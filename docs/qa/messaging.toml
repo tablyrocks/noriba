@@ -3,12 +3,15 @@ title = "LAN terminal messaging (v0.5.4): mDNS discovery, mutual HMAC-SHA256 han
 
 [[item]]
 id = "MSG-001"
-title = "Cryptographic primitive & frame roundtrip: HKDF-SHA256 key derivation, AEAD encryption, tamper rejection"
+title = "Cryptographic primitives: Argon2id master key is bound to project and passcode, the broadcast project hash is one-way, HKDF-SHA256 session key, AEAD roundtrip, tamper rejection"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::crypto::tests::test_project_hash_deterministic",
+  "noriba-messaging[lib]::crypto::tests::project_hash_is_deterministic_and_bound_to_project_and_passcode",
+  "noriba-messaging[lib]::crypto::tests::project_hash_is_not_the_master_key",
+  "noriba-messaging[lib]::crypto::tests::derive_distinguishes_project_name_from_passcode",
+  "noriba-messaging[lib]::crypto::tests::master_key_debug_output_redacts_the_key",
   "noriba-messaging[lib]::crypto::tests::test_mutual_proof_verification",
   "noriba-messaging[lib]::crypto::tests::test_session_key_derivation",
   "noriba-messaging[lib]::protocol::tests::test_encrypt_decrypt_roundtrip",
@@ -17,13 +20,14 @@ tests = [
 
 [[item]]
 id = "MSG-002"
-title = "Handshake state machine: mutual challenge-response with matching passcode succeeds, wrong passcode rejected"
+title = "Handshake: matching key succeeds end to end, server rejects a wrong key, server rejects a client that only knows the broadcast project hash"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-messaging[lib]::net::tests::test_handshake_and_send_roundtrip",
   "noriba-messaging[lib]::net::tests::test_handshake_wrong_key_rejected",
+  "noriba-messaging[lib]::net::tests::client_using_broadcast_project_hash_as_key_is_rejected",
 ]
 
 [[item]]

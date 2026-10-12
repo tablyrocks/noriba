@@ -32,3 +32,8 @@ toml = "0.8"
 unicode-segmentation = "=1.11.0"
 unicode-properties = { version = "0.1", features = ["emoji"] }
 dirs = "6"
+
+# Argon2id (noriba-messaging master key) is ~20x slower unoptimised; keep
+# the debug test suite fast without touching the rest of the dev profile.
+[profile.dev.package.argon2]
+opt-level = 3

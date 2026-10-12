@@ -246,4 +246,3 @@ is_default = true
         assert_eq!(ws.projects[0].passcode, None);
     }
 }
-

@@ -144,4 +144,3 @@ impl DiscoveryService {
         Ok(peers.into_values().collect())
     }
 }
-

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use noriba_messaging::crypto::{compute_project_hash, derive_master_key};
+use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::net::{bind_dynamic_listener, send_message, server_handshake};
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
@@ -36,7 +36,7 @@ pub struct IncomingMessage {
 pub struct MessagingHost {
     project_name: String,
     passcode: String,
-    master_key: [u8; 32],
+    master_key: MasterKey,
     project_hash: String,
     discovery: Arc<DiscoveryService>,
     listener_port: u16,
@@ -48,8 +48,8 @@ pub struct MessagingHost {
 
 impl MessagingHost {
     pub fn new(project_name: &str, passcode: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let master_key = derive_master_key(passcode, project_name);
-        let project_hash = compute_project_hash(passcode, project_name);
+        let master_key = MasterKey::derive(project_name, passcode);
+        let project_hash = master_key.project_hash();
         let discovery = Arc::new(DiscoveryService::new()?);
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
@@ -59,7 +59,7 @@ impl MessagingHost {
 
         let shutdown_clone = shutdown.clone();
         let queue_clone = incoming_queue.clone();
-        let master_key_clone = master_key;
+        let master_key_clone = master_key.clone();
 
         let listener_thread = thread::spawn(move || {
             while !shutdown_clone.load(Ordering::Relaxed) {
@@ -310,4 +310,3 @@ fn gethostname() -> String {
             .unwrap_or_else(|_| "unknown-host".to_string())
     }
 }
-
