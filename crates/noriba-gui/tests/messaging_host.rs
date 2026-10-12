@@ -225,7 +225,12 @@ fn select_targets_by_role_takes_the_first_peer_unless_all() {
         ids(&select_targets(peers.clone(), None, Some("dev"), true)),
         [A, B]
     );
-    assert!(select_targets(peers, None, None, true).is_empty());
+    // `--all` alone is a broadcast; without it nothing is addressed.
+    assert_eq!(
+        ids(&select_targets(peers.clone(), None, None, true)),
+        [A, B, "c"]
+    );
+    assert!(select_targets(peers, None, None, false).is_empty());
 }
 
 #[test]

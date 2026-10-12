@@ -198,7 +198,8 @@ impl NetContext {
 /// Shortest `target_id` accepted as a prefix of a terminal id.
 pub const ID_PREFIX_MIN: usize = 8;
 
-/// Sender-side destination choice. `target_id` is the exact terminal id
+/// Sender-side destination choice. `all` alone (no id, no role) is a
+/// broadcast to every peer of the project. `target_id` is the exact terminal id
 /// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters,
 /// never a substring; `target_role` matches the advertised role
 /// case-insensitively. Without `all` only one peer is kept: the exact id, a
@@ -221,7 +222,8 @@ pub fn select_targets(
                 peer_id == id || (id.len() >= ID_PREFIX_MIN && peer_id.starts_with(id))
             });
             let by_role = target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
-            by_id || by_role
+            let everyone = all && target_id.is_none() && target_role.is_none();
+            by_id || by_role || everyone
         })
         .collect();
     if all {

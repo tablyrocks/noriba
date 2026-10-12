@@ -53,11 +53,25 @@ tests = [
 
 [[item]]
 id = "MSG-005"
-title = "CLI commands and aliases: noriba-cli msg join/leave/status/list/send, stdin piping, secret-zero on CLI flags"
+title = "CLI parsing: view/open/close aliases, msg join/leave/status/list/send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
+  "noriba-gui[bin:noriba-cli]::tests::send_with_a_positional_message_never_needs_stdin",
+  "noriba-gui[bin:noriba-cli]::tests::send_without_a_message_defers_to_stdin",
+  "noriba-gui[bin:noriba-cli]::tests::flag_values_are_never_taken_as_positionals",
+  "noriba-gui[bin:noriba-cli]::tests::send_needs_a_target_unless_all",
+  "noriba-gui[bin:noriba-cli]::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals",
+  "noriba-gui[bin:noriba-cli]::tests::wait_must_be_a_number_and_a_value_flag_needs_its_value",
+  "noriba-gui[bin:noriba-cli]::tests::double_dash_ends_flag_parsing",
+  "noriba-gui[bin:noriba-cli]::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors",
+  "noriba-gui[bin:noriba-cli]::tests::json_is_refused_as_not_implemented",
+  "noriba-gui[bin:noriba-cli]::tests::join_takes_role_desc_and_auto_enter",
+  "noriba-gui[bin:noriba-cli]::tests::leave_status_and_list_parse",
+  "noriba-gui[bin:noriba-cli]::tests::viewer_aliases_parse_like_the_namespaced_form",
+  "noriba-gui[bin:noriba-cli]::tests::help_and_version_parse_first",
+  "noriba-gui[bin:noriba-cli]::tests::a_piped_message_drops_exactly_one_trailing_newline",
   "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
 ]
 
@@ -100,13 +114,18 @@ paths = [
 steps = """
 1. Launch noriba on Machine A (Windows 11) with a project configured with passcode 'secret123'.
 2. Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.
-3. On Machine A, run: noriba-cli msg join --name peer-a --role worker --auto-enter
-4. On Machine B, run: noriba-cli msg join --name peer-b --role manager
+3. On Machine A, run: noriba-cli msg join --role worker --auto-enter
+4. On Machine B, run: noriba-cli msg join --role manager
 5. Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.
-6. From Machine B, run: noriba-cli msg send --target peer-a 'echo Hello from Mac'
-7. Verify text 'echo Hello from Mac' is received and executed in Machine A's terminal.
-8. From Machine A, run: noriba-cli msg send --target peer-b 'echo Hello from Windows'
-9. Verify text 'echo Hello from Windows' is received in Machine B's terminal.
+6. On either machine, run: noriba-cli msg list -- both terminals are listed with their role and host.
+7. From Machine B, run: noriba-cli msg send --role worker 'echo Hello from Mac'
+8. Verify 'echo Hello from Mac' is received and executed in Machine A's terminal.
+9. From Machine A, run: noriba-cli msg send --role manager 'echo Hello from Windows'
+10. Verify 'echo Hello from Windows' is pasted but not executed in Machine B's terminal (auto-enter off).
+11. From Machine A, run: printf 'echo piped\n' | noriba-cli msg send --role manager
+12. Verify 'echo piped' arrives without a trailing newline (one trailing newline is dropped).
+13. Change Machine B's passcode in the project modal; from Machine A, noriba-cli msg send --role manager 'x' fails with "no matching destination".
+14. On Machine B, run noriba-cli msg leave; from Machine A the same send fails with "no matching destination".
 """
 expect = "Terminals discover each other via mDNS, establish authenticated encrypted connection, and inject commands into target PTY sessions with proper auto-enter behavior"
 
