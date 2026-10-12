@@ -928,14 +928,12 @@ impl App {
             // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
             // Enter goes after the paste bracket: a multi-line message is one
             // paste, never a sequence of commands.
-            let enter: &[u8] = if auto_enter && !msg.no_enter {
-                MESSAGE_ENTER
-            } else {
-                b""
-            };
-            // Network text is typed, never interpreted: no escape sequences.
+            let execute = auto_enter && !msg.no_enter;
+            let enter: &[u8] = if execute { MESSAGE_ENTER } else { b"" };
+            // Network text is typed, never interpreted: no escape sequences,
+            // and no raw newline either unless execution was allowed anyway.
             let content = crate::messaging::sanitize_content(&msg.content);
-            if self.paste_into(tid, &content, enter) {
+            if self.paste_into(tid, &content, enter, execute) {
                 self.mark_dirty();
                 self.invalidate();
             }

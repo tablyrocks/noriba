@@ -216,3 +216,15 @@ tests = [
   "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline",
   "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once",
 ]
+
+[[item]]
+id = "MSG-015"
+title = "No-execute guarantee without bracketed paste: a delivery that may not press Enter has its CR / LF flattened to spaces when the shell did not enable bracketed paste, an auto-enter delivery keeps its line breaks, and a clipboard paste is never flattened"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_a_no_enter_delivery_loses_its_line_breaks",
+  "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_an_auto_enter_delivery_keeps_its_line_breaks",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_keeps_its_line_breaks_without_bracketed_paste",
+]

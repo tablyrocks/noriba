@@ -290,3 +290,40 @@ fn a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste() {
 
     assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~xyz\x1b[201~".to_vec());
 }
+
+#[test]
+fn without_bracketed_paste_a_no_enter_delivery_loses_its_line_breaks() {
+    let mut f = Fixture::new();
+    f.join(f.t1, "dev", false);
+    // No `ESC[?2004h`: the shell would run each line of a raw multi-line
+    // write, so a delivery that must not execute is flattened to one line.
+
+    f.deliver(to(f.t1, "line one\r\nline two\nline three"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(
+        outgoing(&f.pty(0)),
+        b"line one line two line three".to_vec()
+    );
+}
+
+#[test]
+fn without_bracketed_paste_an_auto_enter_delivery_keeps_its_line_breaks() {
+    let mut f = Fixture::new();
+    f.join(f.t1, "dev", true);
+
+    f.deliver(to(f.t1, "a\nb"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(outgoing(&f.pty(0)), [b"a\nb", ENTER].concat());
+}
+
+#[test]
+fn a_clipboard_paste_keeps_its_line_breaks_without_bracketed_paste() {
+    let mut f = Fixture::new();
+    f.app.state_mut().active_terminal = Some(f.t1);
+
+    f.app.send_as_paste("x\ny");
+
+    assert_eq!(outgoing(&f.pty(0)), b"x\ny".to_vec());
+}

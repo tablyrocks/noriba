@@ -67,19 +67,23 @@ impl App {
         let Some(tid) = self.state.active_terminal else {
             return;
         };
-        self.paste_into(tid, text, b"");
+        self.paste_into(tid, text, b"", true);
     }
 
     /// Send `text` to `tid` as one paste (bracketed when the shell asked for
     /// it) followed by `trailing` outside the brackets. `false` when the
     /// terminal is dead or gone. Shared by `send_as_paste` and the v0.5.4
     /// messaging receiver, whose Enter must land after the closing bracket so
-    /// a multi-line message never executes line by line.
+    /// a multi-line message never executes line by line. Without bracketed
+    /// paste a raw newline *is* Enter to the shell, so a caller that must not
+    /// execute anything passes `allow_newlines = false` and CR / LF become
+    /// spaces in that case.
     pub(in crate::app) fn paste_into(
         &mut self,
         tid: TerminalId,
         text: &str,
         trailing: &[u8],
+        allow_newlines: bool,
     ) -> bool {
         let is_alive = self
             .state
@@ -110,8 +114,11 @@ impl App {
         // alone, or pasted text could end the paste and run what follows.
         let text = if bracketed {
             crate::messaging::strip_paste_close(text)
-        } else {
+        } else if allow_newlines {
             text.to_string()
+        } else {
+            // CR LF is one line break, so it becomes one space.
+            text.replace("\r\n", "\n").replace(['\r', '\n'], " ")
         };
         let mut buf = Vec::with_capacity(text.len() + trailing.len() + 12);
         if bracketed {

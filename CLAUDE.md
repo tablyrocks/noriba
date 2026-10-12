@@ -416,7 +416,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - Routing: the sender resolves roles / id prefixes (`select_targets`) and addresses each payload to
   one exact peer id; the receiver matches only an exact id of its own joined, alive terminals, runs
   `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into` (one bracketed paste that strips
-  `ESC[201~`, Enter after the bracket only when `auto_enter && !no_enter`).
+  `ESC[201~`, Enter after the bracket only when `auto_enter && !no_enter`; without bracketed paste a
+  delivery that may not execute has its CR / LF flattened, since a raw newline is Enter).
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
