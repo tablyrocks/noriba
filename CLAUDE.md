@@ -418,6 +418,10 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into` (one bracketed paste that strips
   `ESC[201~`, Enter after the bracket only when `auto_enter && !no_enter`; without bracketed paste a
   delivery that may not execute has its CR / LF flattened, since a raw newline is Enter).
+- Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
+  63 bytes) and browsing queries that subtype, then checks TXT `project`. `DiscoveryService::unregister`
+  returns only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread
+  (both bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

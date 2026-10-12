@@ -1,0 +1,126 @@
+//! `DiscoveryService` lifecycle (v0.5.4 Gate 2 review, Important): an
+//! `unregister` returns only once the daemon has put the Goodbye (TTL = 0) on
+//! the wire, and dropping the service shuts the mdns-sd daemon thread down
+//! (its loop otherwise runs until process exit, keeping the 5353 socket).
+//! These tests start a real daemon on this machine's interfaces; they talk
+//! to nobody else.
+
+use std::time::Duration;
+
+use noriba_messaging::discovery::{DiscoveryService, SERVICE_TYPE};
+
+const PROJECT_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn service() -> DiscoveryService {
+    DiscoveryService::new().expect("mDNS daemon starts")
+}
+
+#[test]
+fn unregister_of_an_unknown_instance_is_an_error_not_a_silent_success() {
+    let svc = service();
+    assert!(svc.unregister("nobody_1").is_err());
+}
+
+#[test]
+fn register_then_unregister_is_acknowledged_once() {
+    let svc = service();
+    let instance = svc
+        .register_terminal(PROJECT_HASH, "term-ack", "dev", "ack-host", None, 4321)
+        .expect("register");
+    assert_eq!(instance, "term-ack_4321");
+    svc.unregister(&instance)
+        .expect("the daemon acknowledges the Goodbye");
+    assert!(
+        svc.unregister(&instance).is_err(),
+        "a second unregister finds nothing to say goodbye to"
+    );
+}
+
+#[test]
+fn shutdown_is_acknowledged_and_leaves_a_disabled_service() {
+    let mut svc = service();
+    assert!(svc.is_enabled());
+    svc.shutdown()
+        .expect("the daemon acknowledges the shutdown");
+    assert!(!svc.is_enabled());
+    svc.shutdown().expect("a second shutdown is a no-op");
+    let name = svc
+        .register_terminal(PROJECT_HASH, "term-late", "dev", "h", None, 1)
+        .expect("a shut-down service hands back the name like a disabled one");
+    assert_eq!(name, "term-late_1");
+    assert!(svc.unregister(&name).is_ok());
+}
+
+#[test]
+fn a_disabled_service_has_no_op_unregister_and_shutdown() {
+    let mut svc = DiscoveryService::disabled();
+    assert!(svc.unregister("anything").is_ok());
+    svc.shutdown().expect("nothing to shut down");
+    assert!(
+        svc.browse_peers(PROJECT_HASH, Duration::from_millis(10))
+            .expect("browse")
+            .is_empty()
+    );
+}
+
+#[test]
+fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
+    let svc = service();
+    let instance = svc
+        .register_terminal(
+            PROJECT_HASH,
+            "term-rt",
+            "reviewer",
+            "rt-host",
+            Some("round trip"),
+            4322,
+        )
+        .expect("register");
+
+    let found = svc
+        .browse_peers_until(PROJECT_HASH, Duration::from_secs(3), |peers| {
+            !peers.is_empty()
+        })
+        .expect("browse");
+    let me = found
+        .iter()
+        .find(|p| p.terminal_id == "term-rt")
+        .unwrap_or_else(|| panic!("own registration is browsable, found {found:?}"));
+    assert_eq!(me.instance_name, format!("{instance}.{SERVICE_TYPE}"));
+    assert_eq!(me.role, "reviewer");
+    assert_eq!(me.host, "rt-host");
+    assert_eq!(me.desc.as_deref(), Some("round trip"));
+    assert_eq!(me.port, 4322);
+    assert!(!me.addresses.is_empty(), "addresses are resolved: {me:?}");
+
+    svc.unregister(&instance).expect("goodbye");
+    let after = svc
+        .browse_peers(PROJECT_HASH, Duration::from_millis(600))
+        .expect("browse");
+    assert!(
+        after.iter().all(|p| p.terminal_id != "term-rt"),
+        "the Goodbye (TTL = 0) removes the terminal: {after:?}"
+    );
+}
+
+#[test]
+fn a_terminal_of_another_project_is_not_browsed() {
+    // Hashes nobody else in this binary registers under (the other tests
+    // run in parallel and would otherwise be found here).
+    const REGISTERED: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    const BROWSED: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+    let svc = service();
+    let instance = svc
+        .register_terminal(REGISTERED, "term-other", "dev", "other-host", None, 4323)
+        .expect("register");
+    let found = svc
+        .browse_peers_until(BROWSED, Duration::from_millis(800), |peers| {
+            !peers.is_empty()
+        })
+        .expect("browse");
+    assert!(
+        found.is_empty(),
+        "another project's subtype is not resolved: {found:?}"
+    );
+    svc.unregister(&instance).expect("goodbye");
+}

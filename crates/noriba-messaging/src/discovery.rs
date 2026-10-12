@@ -1,10 +1,30 @@
 //! mDNS discovery and ZeroConf service registration for noriba-messaging.
 
-use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{DaemonStatus, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
+
+/// Hex characters of the project hash that form the DNS-SD subtype label
+/// (spec §3.1). A DNS label holds at most 63 bytes, so the full 64-hex hash
+/// does not fit behind the leading `_`; 32 hex (128 bits) still tells
+/// projects apart, and the TXT `project` carries the full hash.
+pub const SUBTYPE_HASH_LEN: usize = 32;
+
+/// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
+/// registers under and the domain `browse_peers` queries, so only this
+/// project's terminals are resolved.
+pub fn subtype_domain(project_hash: &str) -> String {
+    let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
+    format!("_{short}._sub.{SERVICE_TYPE}")
+}
+
+/// How long `unregister` / `shutdown` wait for the daemon thread to confirm.
+/// The daemon handles a command on its next loop turn, so this is only hit
+/// when the thread is wedged; the caller then carries on without the
+/// confirmation rather than hanging the UI thread that drops a host.
+pub const DAEMON_REPLY_WAIT: Duration = Duration::from_secs(1);
 
 /// Properties of a discovered terminal peer.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +37,42 @@ pub struct DiscoveredPeer {
     pub desc: Option<String>,
     pub port: u16,
     pub addresses: Vec<std::net::IpAddr>,
+}
+
+/// `{terminal_id}_{port}` (spec §3.1).
+fn instance_name(terminal_id: &str, port: u16) -> String {
+    format!("{terminal_id}_{port}")
+}
+
+/// The service record of one terminal: base type `SERVICE_TYPE`, the
+/// project's subtype, TXT `project` / `id` / `role` / `host` / `desc`.
+fn terminal_service_info(
+    project_hash: &str,
+    terminal_id: &str,
+    role: &str,
+    host_name: &str,
+    desc: Option<&str>,
+    port: u16,
+) -> Result<ServiceInfo, Box<dyn std::error::Error>> {
+    let mut properties = HashMap::new();
+    properties.insert("project".to_string(), project_hash.to_string());
+    properties.insert("id".to_string(), terminal_id.to_string());
+    properties.insert("role".to_string(), role.to_string());
+    properties.insert("host".to_string(), host_name.to_string());
+    if let Some(d) = desc {
+        properties.insert("desc".to_string(), d.to_string());
+    }
+    let host_label = format!("{}.local.", host_name.replace(' ', "-"));
+    let info = ServiceInfo::new(
+        &subtype_domain(project_hash),
+        &instance_name(terminal_id, port),
+        &host_label,
+        "",
+        port,
+        properties,
+    )?
+    .enable_addr_auto();
+    Ok(info)
 }
 
 pub struct DiscoveryService {
@@ -54,49 +110,53 @@ impl DiscoveryService {
         desc: Option<&str>,
         port: u16,
     ) -> Result<String, Box<dyn std::error::Error>> {
-        let instance_name = format!("{}_{}", terminal_id, port);
+        let instance_name = instance_name(terminal_id, port);
         let Some(daemon) = &self.daemon else {
             return Ok(instance_name);
         };
-
-        let mut properties = HashMap::new();
-        properties.insert("project".to_string(), project_hash.to_string());
-        properties.insert("id".to_string(), terminal_id.to_string());
-        properties.insert("role".to_string(), role.to_string());
-        properties.insert("host".to_string(), host_name.to_string());
-        if let Some(d) = desc {
-            properties.insert("desc".to_string(), d.to_string());
-        }
-
-        let subtype = format!("_{}._sub.{}", project_hash, SERVICE_TYPE);
-        let service_type_with_sub = format!("{},{}", SERVICE_TYPE, subtype);
-        let host_label = format!("{}.local.", host_name.replace(' ', "-"));
-
-        let service_info = ServiceInfo::new(
-            &service_type_with_sub,
-            &instance_name,
-            &host_label,
-            "",
-            port,
-            properties,
-        )?
-        .enable_addr_auto();
-
+        let service_info =
+            terminal_service_info(project_hash, terminal_id, role, host_name, desc, port)?;
         daemon.register(service_info)?;
         Ok(instance_name)
     }
 
-    /// Unregisters an active service (sends Goodbye with TTL=0).
+    /// Unregisters an active service and returns once the daemon has sent
+    /// the Goodbye (TTL = 0) for it; the daemon repeats that Goodbye once
+    /// 120 ms later on its own. An instance the daemon does not know is an
+    /// error, as is a daemon that stays silent for `DAEMON_REPLY_WAIT`.
     pub fn unregister(&self, instance_name: &str) -> Result<(), Box<dyn std::error::Error>> {
         let Some(daemon) = &self.daemon else {
             return Ok(());
         };
         let full_service_name = format!("{}.{}", instance_name, SERVICE_TYPE);
-        daemon.unregister(&full_service_name)?;
-        Ok(())
+        let status = daemon.unregister(&full_service_name)?;
+        match status.recv_timeout(DAEMON_REPLY_WAIT) {
+            Ok(UnregisterStatus::OK) => Ok(()),
+            Ok(UnregisterStatus::NotFound) => {
+                Err(format!("mDNS service {full_service_name} is not registered").into())
+            }
+            Err(_) => Err("mDNS daemon did not acknowledge the unregister".into()),
+        }
     }
 
-    /// Browses matching peers on LAN filtered by `project_hash` for the whole `timeout`.
+    /// Stops the daemon thread: it says Goodbye for every service still
+    /// registered, ends its browses and releases the mDNS socket. Waits up to
+    /// `DAEMON_REPLY_WAIT` for the confirmation. Afterwards the service
+    /// behaves like `disabled()`; a second call is a no-op. `Drop` calls this.
+    pub fn shutdown(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(daemon) = self.daemon.take() else {
+            return Ok(());
+        };
+        let status = daemon.shutdown()?;
+        match status.recv_timeout(DAEMON_REPLY_WAIT) {
+            Ok(DaemonStatus::Shutdown) => Ok(()),
+            Ok(_) => Err("mDNS daemon reports it is still running".into()),
+            Err(_) => Err("mDNS daemon did not acknowledge the shutdown".into()),
+        }
+    }
+
+    /// Browses this project's peers (its subtype; the TXT `project` is checked
+    /// too) for the whole `timeout`.
     pub fn browse_peers(
         &self,
         project_hash: &str,
@@ -117,7 +177,8 @@ impl DiscoveryService {
         let Some(daemon) = &self.daemon else {
             return Ok(Vec::new());
         };
-        let receiver = daemon.browse(SERVICE_TYPE)?;
+        let domain = subtype_domain(project_hash);
+        let receiver = daemon.browse(&domain)?;
         let start = Instant::now();
         let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
             std::collections::BTreeMap::new();
@@ -184,7 +245,49 @@ impl DiscoveryService {
 
         // Each `browse` schedules a repeating query in the daemon; end it now
         // rather than leaving it to time out on its own.
-        let _ = daemon.stop_browse(SERVICE_TYPE);
+        let _ = daemon.stop_browse(&domain);
         Ok(peers.into_values().collect())
+    }
+}
+
+impl Drop for DiscoveryService {
+    fn drop(&mut self) {
+        // Best effort: a wedged daemon must not keep the dropping thread
+        // (the UI thread, when a project loses its passcode) waiting longer
+        // than `DAEMON_REPLY_WAIT`.
+        let _ = self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn the_subtype_label_is_a_short_hash_that_fits_a_dns_label() {
+        let domain = subtype_domain(HASH);
+        assert_eq!(
+            domain,
+            "_0123456789abcdef0123456789abcdef._sub._noriba._tcp.local."
+        );
+        let label = domain.split('.').next().unwrap();
+        assert!(label.len() <= 63, "DNS label limit: {label}");
+        assert_eq!(subtype_domain("abc"), "_abc._sub._noriba._tcp.local.");
+    }
+
+    #[test]
+    fn the_registered_service_carries_the_subtype_under_the_base_type() {
+        let info = terminal_service_info(HASH, "term-1", "dev", "my host", None, 4000)
+            .expect("service info");
+        assert_eq!(info.get_type(), SERVICE_TYPE);
+        assert_eq!(
+            info.get_subtype().as_deref(),
+            Some(subtype_domain(HASH).as_str())
+        );
+        assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
+        assert_eq!(info.get_hostname(), "my-host.local.");
+        assert_eq!(info.get_property_val_str("project"), Some(HASH));
     }
 }
