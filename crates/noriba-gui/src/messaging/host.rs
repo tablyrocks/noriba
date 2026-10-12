@@ -1,18 +1,50 @@
 //! Background messaging host: discovery, TCP listener, message receiving & sending.
+//!
+//! Threads: the listener thread accepts peers (handshake plus one frame each),
+//! queues the payload and wakes the app so Phase A drains it; the network
+//! worker runs the discovery / delivery jobs that Phase A submits and answers
+//! through the job's reply closure. Nothing here blocks the UI thread, and a
+//! job always answers inside `REPLY_TIMEOUT` (the IPC connection gives up at
+//! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::net::{bind_dynamic_listener, send_message, server_handshake};
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
+use noriba_pty::WakeFn;
+use noriba_viewer::protocol::IpcResponse;
 
 use crate::state::ids::TerminalId;
+use crate::viewer::ipc::REPLY_TIMEOUT;
+
+/// How long `msg list` browses.
+pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
+/// How long `msg send` browses without `--wait`.
+pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
+/// Upper bound of `--wait`: discovery plus one delivery must fit in `REPLY_TIMEOUT`.
+pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
+/// Per-peer connect / handshake / write timeout.
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Whole-job budget, kept under `REPLY_TIMEOUT` so the answer reaches the CLI.
+const JOB_BUDGET: Duration = REPLY_TIMEOUT.saturating_sub(Duration::from_millis(500));
+/// Jobs queued beyond this are refused at once instead of piling up.
+const JOB_QUEUE_DEPTH: usize = 16;
+
+/// Discovery wait for `msg send`: the CLI's `--wait` clamped into the IPC budget.
+pub fn discovery_wait(wait_secs: Option<u64>) -> Duration {
+    match wait_secs {
+        None => DEFAULT_DISCOVERY_WAIT,
+        Some(secs) => Duration::from_secs(secs.clamp(1, MAX_DISCOVERY_WAIT.as_secs())),
+    }
+}
 
 /// Terminal messaging status information.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,21 +65,204 @@ pub struct IncomingMessage {
     pub sender_host: String,
 }
 
+/// Network work that must not run on the UI thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetJob {
+    List {
+        role_filter: Option<String>,
+    },
+    Send {
+        sender_term: Option<String>,
+        target_id: Option<String>,
+        target_role: Option<String>,
+        message: String,
+        no_enter: bool,
+        all: bool,
+        wait_secs: Option<u64>,
+    },
+}
+
+/// Called once, on the worker thread, with the job's answer.
+pub type NetReply = Box<dyn FnOnce(IpcResponse) + Send + 'static>;
+
+/// Everything the worker needs; owned by the worker thread, never by `App`.
+struct NetContext {
+    discovery: Arc<DiscoveryService>,
+    master_key: MasterKey,
+    project_hash: String,
+    hostname: String,
+}
+
+impl NetContext {
+    fn run(&self, job: NetJob) -> IpcResponse {
+        match job {
+            NetJob::List { role_filter } => {
+                match self
+                    .discovery
+                    .browse_peers(&self.project_hash, LIST_DISCOVERY_WAIT)
+                {
+                    Ok(peers) => {
+                        let filtered: Vec<DiscoveredPeer> = peers
+                            .into_iter()
+                            .filter(|p| {
+                                role_filter
+                                    .as_deref()
+                                    .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
+                            })
+                            .collect();
+                        IpcResponse::ok_with_data(format_peer_table(&filtered))
+                    }
+                    Err(e) => IpcResponse::err(format!("discovery error: {e}")),
+                }
+            }
+            NetJob::Send {
+                sender_term,
+                target_id,
+                target_role,
+                message,
+                no_enter,
+                all,
+                wait_secs,
+            } => match self.send(
+                sender_term.as_deref(),
+                target_id.as_deref(),
+                target_role.as_deref(),
+                &message,
+                no_enter,
+                all,
+                wait_secs,
+            ) {
+                Ok(count) => {
+                    IpcResponse::ok_with_data(format!("Message delivered to {count} terminal(s)"))
+                }
+                Err(e) => IpcResponse::err(format!("failed to send message: {e}")),
+            },
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send(
+        &self,
+        sender_term: Option<&str>,
+        target_id: Option<&str>,
+        target_role: Option<&str>,
+        message: &str,
+        no_enter: bool,
+        all: bool,
+        wait_secs: Option<u64>,
+    ) -> Result<usize, Box<dyn std::error::Error>> {
+        let started = Instant::now();
+        let matches = |p: &DiscoveredPeer| peer_matches(p, target_id, target_role);
+
+        // Without `--all` the first match is the destination, so stop browsing
+        // as soon as one shows up instead of sitting out the whole wait.
+        let peers = self.discovery.browse_peers_until(
+            &self.project_hash,
+            discovery_wait(wait_secs),
+            |found| !all && found.iter().any(matches),
+        )?;
+        let mut targets: Vec<DiscoveredPeer> = peers.into_iter().filter(matches).collect();
+        if !all {
+            targets.truncate(1);
+        }
+        if targets.is_empty() {
+            return Err("no matching destination terminals found".into());
+        }
+
+        let mut sent_count = 0;
+        for t in targets {
+            let remaining = JOB_BUDGET.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            let payload = MessagePayload {
+                v: WIRE_VERSION,
+                sender_host: self.hostname.clone(),
+                sender_term: sender_term.map(|s| s.to_string()),
+                target_id: target_id.map(|s| s.to_string()),
+                target_role: target_role.map(|s| s.to_string()),
+                content: message.to_string(),
+                no_enter,
+            };
+
+            // Prefer IPv4
+            let addr = t
+                .addresses
+                .iter()
+                .find(|a| a.is_ipv4())
+                .or_else(|| t.addresses.first());
+
+            if let Some(ip) = addr
+                && send_message(
+                    SocketAddr::new(*ip, t.port),
+                    &self.master_key,
+                    &payload,
+                    CONNECT_TIMEOUT.min(remaining),
+                )
+                .is_ok()
+            {
+                sent_count += 1;
+            }
+        }
+
+        if sent_count == 0 {
+            return Err("failed to deliver message to target terminals".into());
+        }
+
+        Ok(sent_count)
+    }
+}
+
+/// Sender-side destination match. Receiver-side matching lives in
+/// `App::sync_messaging_incoming`.
+fn peer_matches(p: &DiscoveredPeer, target_id: Option<&str>, target_role: Option<&str>) -> bool {
+    let id_matches = target_id
+        .is_some_and(|id| p.terminal_id.eq_ignore_ascii_case(id) || p.instance_name.contains(id));
+    let role_matches = target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
+    id_matches || role_matches
+}
+
+/// The `msg list` table.
+pub fn format_peer_table(peers: &[DiscoveredPeer]) -> String {
+    let mut lines = Vec::with_capacity(peers.len() + 2);
+    lines.push(format!(
+        "{:<18} {:<15} {:<15} {:<6}",
+        "ID", "ROLE", "HOST", "PORT"
+    ));
+    lines.push("-".repeat(58));
+    for p in peers {
+        lines.push(format!(
+            "{:<18} {:<15} {:<15} {:<6}",
+            p.terminal_id, p.role, p.host, p.port
+        ));
+    }
+    lines.join("\n")
+}
+
 pub struct MessagingHost {
     project_name: String,
     passcode: String,
-    master_key: MasterKey,
     project_hash: String,
     discovery: Arc<DiscoveryService>,
     listener_port: u16,
     shutdown: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
+    /// `None` once `Drop` has closed the queue.
+    jobs: Option<SyncSender<(NetJob, NetReply)>>,
+    worker_thread: Option<JoinHandle<()>>,
     incoming_queue: Arc<Mutex<Vec<IncomingMessage>>>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
 impl MessagingHost {
-    pub fn new(project_name: &str, passcode: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    /// Derives the project key (Argon2id, ~100 ms), binds the port-0 listener
+    /// and starts the listener and worker threads. `wake` is called whenever a
+    /// message is queued, exactly like the PTY reader's `WakeFn`.
+    pub fn new(
+        project_name: &str,
+        passcode: &str,
+        wake: WakeFn,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let master_key = MasterKey::derive(project_name, passcode);
         let project_hash = master_key.project_hash();
         let discovery = Arc::new(DiscoveryService::new()?);
@@ -57,56 +272,78 @@ impl MessagingHost {
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
 
-        let shutdown_clone = shutdown.clone();
-        let queue_clone = incoming_queue.clone();
-        let master_key_clone = master_key.clone();
+        let listener_thread = {
+            let shutdown = shutdown.clone();
+            let queue = incoming_queue.clone();
+            let master_key = master_key.clone();
+            thread::Builder::new()
+                .name("noriba-messaging-listener".into())
+                .spawn(move || {
+                    while !shutdown.load(Ordering::Relaxed) {
+                        match listener.accept() {
+                            Ok((mut stream, _)) => {
+                                let _ = stream.set_nonblocking(false);
+                                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
-        let listener_thread = thread::spawn(move || {
-            while !shutdown_clone.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-
-                        match server_handshake(&mut stream, &master_key_clone) {
-                            Ok(session_key) => {
-                                if let Ok(payload) = read_encrypted_frame(&mut stream, &session_key)
-                                    && let Ok(mut q) = queue_clone.lock()
-                                {
-                                    q.push(IncomingMessage {
-                                        target_id: payload.target_id,
-                                        target_role: payload.target_role,
-                                        content: payload.content,
-                                        no_enter: payload.no_enter,
-                                        sender_host: payload.sender_host,
-                                    });
+                                match server_handshake(&mut stream, &master_key) {
+                                    Ok(session_key) => {
+                                        if let Ok(payload) =
+                                            read_encrypted_frame(&mut stream, &session_key)
+                                            && let Ok(mut q) = queue.lock()
+                                        {
+                                            q.push(IncomingMessage {
+                                                target_id: payload.target_id,
+                                                target_role: payload.target_role,
+                                                content: payload.content,
+                                                no_enter: payload.no_enter,
+                                                sender_host: payload.sender_host,
+                                            });
+                                            drop(q);
+                                            wake();
+                                        }
+                                    }
+                                    Err(e) => {
+                                        tracing::debug!("messaging handshake rejected: {e}");
+                                    }
                                 }
                             }
-                            Err(e) => {
-                                tracing::debug!("messaging handshake rejected: {e}");
+                            Err(_) => {
+                                // WouldBlock or a transient accept failure: poll again.
+                                thread::sleep(Duration::from_millis(50));
                             }
                         }
                     }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(50));
+                })?
+        };
+
+        let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
+        let worker_thread = {
+            let ctx = NetContext {
+                discovery: discovery.clone(),
+                master_key,
+                project_hash: project_hash.clone(),
+                hostname: gethostname(),
+            };
+            thread::Builder::new()
+                .name("noriba-messaging-net".into())
+                .spawn(move || {
+                    while let Ok((job, reply)) = job_rx.recv() {
+                        reply(ctx.run(job));
                     }
-                    Err(_) => {
-                        thread::sleep(Duration::from_millis(50));
-                    }
-                }
-            }
-        });
+                })?
+        };
 
         Ok(Self {
             project_name: project_name.to_string(),
             passcode: passcode.to_string(),
-            master_key,
             project_hash,
             discovery,
             listener_port,
             shutdown,
             listener_thread: Some(listener_thread),
+            jobs: Some(jobs),
+            worker_thread: Some(worker_thread),
             incoming_queue,
             terminals: HashMap::new(),
         })
@@ -118,6 +355,10 @@ impl MessagingHost {
 
     pub fn passcode(&self) -> &str {
         &self.passcode
+    }
+
+    pub fn listener_port(&self) -> u16 {
+        self.listener_port
     }
 
     pub fn get_info(&self, tid: TerminalId) -> Option<&TerminalMessagingInfo> {
@@ -171,92 +412,23 @@ impl MessagingHost {
         Ok(())
     }
 
-    pub fn browse_peers(
-        &self,
-        timeout: Duration,
-    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
-        self.discovery.browse_peers(&self.project_hash, timeout)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn send(
-        &self,
-        sender_term: Option<&str>,
-        target_id: Option<&str>,
-        target_role: Option<&str>,
-        message: &str,
-        no_enter: bool,
-        all: bool,
-        wait_secs: Option<u64>,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
-        let timeout = Duration::from_secs(wait_secs.unwrap_or(2).max(1));
-        let peers = self.browse_peers(timeout)?;
-        let hostname = gethostname();
-
-        let mut targets = Vec::new();
-        for p in peers {
-            let id_matches = match target_id {
-                Some(id) => p.terminal_id.eq_ignore_ascii_case(id) || p.instance_name.contains(id),
-                None => true,
-            };
-            let role_matches = match target_role {
-                Some(r) => p.role.eq_ignore_ascii_case(r),
-                None => true,
-            };
-
-            let matched =
-                (target_id.is_some() && id_matches) || (target_role.is_some() && role_matches);
-            if matched {
-                targets.push(p);
-                if !all {
-                    break;
-                }
+    /// Queues a discovery / delivery job for the worker thread and returns at
+    /// once; `reply` runs on the worker with the answer. A full queue answers
+    /// with an error immediately rather than stalling the caller.
+    pub fn submit(&self, job: NetJob, reply: NetReply) {
+        let Some(jobs) = &self.jobs else {
+            reply(IpcResponse::err("messaging worker stopped"));
+            return;
+        };
+        match jobs.try_send((job, reply)) {
+            Ok(()) => {}
+            Err(TrySendError::Full((_, reply))) => {
+                reply(IpcResponse::err("messaging is busy, try again"));
+            }
+            Err(TrySendError::Disconnected((_, reply))) => {
+                reply(IpcResponse::err("messaging worker stopped"));
             }
         }
-
-        if targets.is_empty() {
-            return Err("no matching destination terminals found".into());
-        }
-
-        let mut sent_count = 0;
-        for t in targets {
-            let payload = MessagePayload {
-                v: WIRE_VERSION,
-                sender_host: hostname.clone(),
-                sender_term: sender_term.map(|s| s.to_string()),
-                target_id: target_id.map(|s| s.to_string()),
-                target_role: target_role.map(|s| s.to_string()),
-                content: message.to_string(),
-                no_enter,
-            };
-
-            // Prefer IPv4
-            let addr = t
-                .addresses
-                .iter()
-                .find(|a| a.is_ipv4())
-                .or_else(|| t.addresses.first());
-
-            if let Some(ip) = addr {
-                let socket_addr = SocketAddr::new(*ip, t.port);
-                if send_message(
-                    socket_addr,
-                    &self.master_key,
-                    &payload,
-                    Duration::from_secs(3),
-                )
-                .is_ok()
-                {
-                    sent_count += 1;
-                }
-            }
-        }
-
-        if sent_count == 0 {
-            return Err("failed to deliver message to target terminals".into());
-        }
-
-        Ok(sent_count)
     }
 
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
@@ -276,7 +448,12 @@ impl Drop for MessagingHost {
                 let _ = self.discovery.unregister(inst);
             }
         }
+        // Closing the queue ends the worker after its current job.
+        self.jobs.take();
         if let Some(handle) = self.listener_thread.take() {
+            let _ = handle.join();
+        }
+        if let Some(handle) = self.worker_thread.take() {
             let _ = handle.join();
         }
     }

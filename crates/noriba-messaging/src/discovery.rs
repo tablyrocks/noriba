@@ -75,11 +75,23 @@ impl DiscoveryService {
         Ok(())
     }
 
-    /// Browses matching peers on LAN filtered by `project_hash`.
+    /// Browses matching peers on LAN filtered by `project_hash` for the whole `timeout`.
     pub fn browse_peers(
         &self,
         project_hash: &str,
         timeout: Duration,
+    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
+        self.browse_peers_until(project_hash, timeout, |_| false)
+    }
+
+    /// Like [`browse_peers`](Self::browse_peers), but returns as soon as `stop`
+    /// answers `true` for the peers found so far (e.g. the destination of a
+    /// `send` showed up), so a caller does not sit out the whole wait.
+    pub fn browse_peers_until(
+        &self,
+        project_hash: &str,
+        timeout: Duration,
+        stop: impl Fn(&[DiscoveredPeer]) -> bool,
     ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
         let receiver = self.daemon.browse(SERVICE_TYPE)?;
         let start = Instant::now();
@@ -139,8 +151,16 @@ impl DiscoveryService {
                     },
                 );
             }
+
+            let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
+            if stop(&found) {
+                break;
+            }
         }
 
+        // Each `browse` schedules a repeating query in the daemon; end it now
+        // rather than leaving it to time out on its own.
+        let _ = self.daemon.stop_browse(SERVICE_TYPE);
         Ok(peers.into_values().collect())
     }
 }

@@ -6,11 +6,28 @@ use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
+use crate::messaging::NetJob;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
+
+/// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
+pub(crate) enum IpcStep {
+    /// Answered on the UI thread.
+    Reply(IpcResponse),
+    /// Discovery or delivery: the messaging worker answers from its thread.
+    Network(NetJob),
+}
+
+/// The terminal a `noriba-cli` request names, if it still exists.
+fn tid_of(s: &str, state: &crate::state::app_state::AppState) -> Option<TerminalId> {
+    uuid::Uuid::parse_str(s)
+        .ok()
+        .map(TerminalId::from_uuid)
+        .filter(|t| state.find_terminal(*t).is_some())
+}
 
 /// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,21 +134,95 @@ impl App {
             }
         }
         for p in pending {
-            let resp = self.handle_ipc_request(p.request.clone());
-            p.reply(resp);
+            match self.dispatch_ipc_request(p.request.clone()) {
+                IpcStep::Reply(resp) => p.reply(resp),
+                IpcStep::Network(job) => match &self.messaging {
+                    // The worker answers the CLI from its own thread; the UI
+                    // thread never waits on discovery or a TCP connect.
+                    Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
+                    None => p.reply(IpcResponse::err("no passcode configured for this project")),
+                },
+            }
         }
     }
 
-    /// Execute one request from `noriba-cli`. Never switches the active
-    /// terminal; a document opened in the background is marked unseen by
-    /// `ViewerState::open`.
+    /// Execute one request from `noriba-cli` and wait for its answer. The
+    /// Phase A pump uses `dispatch_ipc_request` instead so a network job never
+    /// blocks the UI thread; this blocking form serves tests and other
+    /// synchronous callers. Never switches the active terminal; a document
+    /// opened in the background is marked unseen by `ViewerState::open`.
     pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
-        let tid_of = |s: &str, state: &crate::state::app_state::AppState| {
-            uuid::Uuid::parse_str(s)
-                .ok()
-                .map(TerminalId::from_uuid)
-                .filter(|t| state.find_terminal(*t).is_some())
-        };
+        match self.dispatch_ipc_request(req) {
+            IpcStep::Reply(resp) => resp,
+            IpcStep::Network(job) => {
+                let Some(host) = &self.messaging else {
+                    return IpcResponse::err("no passcode configured for this project");
+                };
+                let (tx, rx) = std::sync::mpsc::channel();
+                host.submit(
+                    job,
+                    Box::new(move |resp| {
+                        let _ = tx.send(resp);
+                    }),
+                );
+                rx.recv_timeout(crate::viewer::ipc::REPLY_TIMEOUT)
+                    .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+            }
+        }
+    }
+
+    /// Classify one request: answered now, or handed to the messaging worker.
+    pub(crate) fn dispatch_ipc_request(&mut self, req: IpcRequest) -> IpcStep {
+        match req {
+            IpcRequest::MsgList {
+                terminal,
+                role_filter,
+            } => {
+                if tid_of(&terminal, &self.state).is_none() {
+                    return IpcStep::Reply(IpcResponse::err("unknown terminal"));
+                }
+                self.ensure_messaging_host();
+                if self.messaging.is_none() {
+                    return IpcStep::Reply(IpcResponse::err(
+                        "no passcode configured for this project",
+                    ));
+                }
+                IpcStep::Network(NetJob::List { role_filter })
+            }
+            IpcRequest::MsgSend {
+                terminal,
+                target_id,
+                target_role,
+                message,
+                no_enter,
+                all,
+                wait_secs,
+            } => {
+                if tid_of(&terminal, &self.state).is_none() {
+                    return IpcStep::Reply(IpcResponse::err("unknown terminal"));
+                }
+                self.ensure_messaging_host();
+                if self.messaging.is_none() {
+                    return IpcStep::Reply(IpcResponse::err(
+                        "no passcode configured for this project",
+                    ));
+                }
+                IpcStep::Network(NetJob::Send {
+                    sender_term: Some(terminal),
+                    target_id,
+                    target_role,
+                    message,
+                    no_enter,
+                    all,
+                    wait_secs,
+                })
+            }
+            other => IpcStep::Reply(self.answer_ipc_request(other)),
+        }
+    }
+
+    /// The requests that are answered on the UI thread.
+    fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match req {
             IpcRequest::Open { terminal, path } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
@@ -208,77 +299,8 @@ impl App {
                     IpcResponse::ok_with_data("Joined: false\nRole: none")
                 }
             }
-            IpcRequest::MsgList {
-                terminal,
-                role_filter,
-            } => {
-                let Some(_tid) = tid_of(&terminal, &self.state) else {
-                    return IpcResponse::err("unknown terminal");
-                };
-                self.ensure_messaging_host();
-                let Some(messaging) = &self.messaging else {
-                    return IpcResponse::err("no passcode configured for this project");
-                };
-                match messaging.browse_peers(std::time::Duration::from_millis(500)) {
-                    Ok(peers) => {
-                        let filtered: Vec<_> = peers
-                            .into_iter()
-                            .filter(|p| {
-                                if let Some(rf) = &role_filter {
-                                    p.role.eq_ignore_ascii_case(rf)
-                                } else {
-                                    true
-                                }
-                            })
-                            .collect();
-
-                        let mut lines = Vec::new();
-                        lines.push(format!(
-                            "{:<18} {:<15} {:<15} {:<6}",
-                            "ID", "ROLE", "HOST", "PORT"
-                        ));
-                        lines.push("-".repeat(58));
-                        for p in filtered {
-                            lines.push(format!(
-                                "{:<18} {:<15} {:<15} {:<6}",
-                                p.terminal_id, p.role, p.host, p.port
-                            ));
-                        }
-                        IpcResponse::ok_with_data(lines.join("\n"))
-                    }
-                    Err(e) => IpcResponse::err(format!("discovery error: {e}")),
-                }
-            }
-            IpcRequest::MsgSend {
-                terminal,
-                target_id,
-                target_role,
-                message,
-                no_enter,
-                all,
-                wait_secs,
-            } => {
-                let Some(_tid) = tid_of(&terminal, &self.state) else {
-                    return IpcResponse::err("unknown terminal");
-                };
-                self.ensure_messaging_host();
-                let Some(messaging) = &self.messaging else {
-                    return IpcResponse::err("no passcode configured for this project");
-                };
-                match messaging.send(
-                    Some(&terminal),
-                    target_id.as_deref(),
-                    target_role.as_deref(),
-                    &message,
-                    no_enter,
-                    all,
-                    wait_secs,
-                ) {
-                    Ok(count) => IpcResponse::ok_with_data(format!(
-                        "Message delivered to {count} terminal(s)"
-                    )),
-                    Err(e) => IpcResponse::err(format!("failed to send message: {e}")),
-                }
+            IpcRequest::MsgList { .. } | IpcRequest::MsgSend { .. } => {
+                unreachable!("network requests are classified by dispatch_ipc_request")
             }
         }
     }
@@ -797,7 +819,11 @@ impl App {
         }
 
         // Spawn or replace host
-        match crate::messaging::MessagingHost::new(&project_name, &passcode) {
+        let wake = self
+            .wake_fn
+            .clone()
+            .unwrap_or_else(|| self.window().make_wake_fn());
+        match crate::messaging::MessagingHost::new(&project_name, &passcode, wake) {
             Ok(host) => {
                 self.messaging = Some(host);
             }

@@ -110,3 +110,17 @@ steps = """
 """
 expect = "Terminals discover each other via mDNS, establish authenticated encrypted connection, and inject commands into target PTY sessions with proper auto-enter behavior"
 
+
+[[item]]
+id = "MSG-009"
+title = "Threading contract: an accepted message is queued and wakes the app, a rejected peer queues nothing and wakes nothing, list / send jobs return at once and answer inside REPLY_TIMEOUT, --wait is clamped into the IPC budget"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app",
+  "noriba-gui[test:messaging_host]::a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake",
+  "noriba-gui[test:messaging_host]::submit_returns_at_once_and_the_reply_arrives_later",
+  "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers",
+  "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget",
+]

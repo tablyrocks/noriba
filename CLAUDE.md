@@ -401,6 +401,17 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - macOS: window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).
 - Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
+### Terminal messaging (v0.5.4)
+- The project secret is `noriba_messaging::crypto::MasterKey` (Argon2id over the passcode, salted by
+  the project name), built only by `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project`
+  value is `MasterKey::project_hash()`, a one-way HMAC of the key. Nothing derived from the passcode
+  both ways ever goes on the wire unauthenticated.
+- No network work on the UI thread: discovery / delivery go through `MessagingHost::submit(NetJob,
+  reply)` and answer from the worker (`App::dispatch_ipc_request` -> `IpcStep::Network`); `--wait` is
+  clamped by `discovery_wait` to answer inside the IPC `REPLY_TIMEOUT`. `App::handle_ipc_request`
+  (blocking) is for tests only. The listener thread queues a payload and calls the host's `WakeFn`;
+  Phase A drains it in `sync_messaging_incoming`. Host tests bind port 0 and register nothing on mDNS.
+
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
   unix signal handler is async-signal-safe (pre-serialized `PreparedCrashContext`, no
