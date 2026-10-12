@@ -25,7 +25,8 @@ instance, and a macOS `.app` bundle (ad-hoc signed by default).
   `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`,
   `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`.
 - Per-release design / plan: `docs/superpowers/{specs,plans}/<date>-noriba-<version>-*.md`;
-  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; ADRs in `docs/adr/`;
+  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; Gate 2 branch
+  review records under `docs/superpowers/reviews/`; ADRs in `docs/adr/`;
   QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
 - Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
   public paths unchanged (files over the guideline are tracked in roadmap §5.3).
