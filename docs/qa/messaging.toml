@@ -87,14 +87,22 @@ title = "Physical cross-machine messaging: zero-conf mDNS discovery and authenti
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "manual"
-steps = [
-  "Launch noriba on Machine A (Windows 11) with a project configured with passcode 'secret123'.",
-  "Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.",
-  "On Machine A, run: noriba-cli msg join --name peer-a --role worker --auto-enter",
-  "On Machine B, run: noriba-cli msg join --name peer-b --role manager",
-  "Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.",
-  "From Machine B, run: noriba-cli msg send --target peer-a 'echo Hello from Mac'",
-  "Verify text 'echo Hello from Mac' is received and executed in Machine A's terminal.",
-  "From Machine A, run: noriba-cli msg send --target peer-b 'echo Hello from Windows'",
-  "Verify text 'echo Hello from Windows' is received in Machine B's terminal.",
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/**",
+  "crates/noriba-gui/src/messaging/**",
 ]
+steps = """
+1. Launch noriba on Machine A (Windows 11) with a project configured with passcode 'secret123'.
+2. Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.
+3. On Machine A, run: noriba-cli msg join --name peer-a --role worker --auto-enter
+4. On Machine B, run: noriba-cli msg join --name peer-b --role manager
+5. Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.
+6. From Machine B, run: noriba-cli msg send --target peer-a 'echo Hello from Mac'
+7. Verify text 'echo Hello from Mac' is received and executed in Machine A's terminal.
+8. From Machine A, run: noriba-cli msg send --target peer-b 'echo Hello from Windows'
+9. Verify text 'echo Hello from Windows' is received in Machine B's terminal.
+"""
+expect = "Terminals discover each other via mDNS, establish authenticated encrypted connection, and inject commands into target PTY sessions with proper auto-enter behavior"
+

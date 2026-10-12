@@ -218,4 +218,32 @@ sidebar_width = 288.0
         let parsed_old: WorkspaceState = toml::from_str(old).unwrap();
         assert!(!parsed_old.sidebar_collapsed);
     }
+
+    #[test]
+    fn passcode_round_trips_through_toml() {
+        let mut ws = sample();
+        ws.projects[0].passcode = Some("secret123".into());
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(text.contains(r#"passcode = "secret123""#), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert_eq!(parsed.projects[0].passcode.as_deref(), Some("secret123"));
+        assert_eq!(parsed, ws);
+    }
+
+    #[test]
+    fn missing_passcode_defaults_to_none_backward_compatible() {
+        let old = r#"
+schema_version = 1
+sidebar_width = 288.0
+expanded_projects = []
+
+[[projects]]
+id = "01937a1b-3fe2-7000-8000-abcdef012345"
+name = "General"
+is_default = true
+"#;
+        let ws: WorkspaceState = toml::from_str(old).unwrap();
+        assert_eq!(ws.projects[0].passcode, None);
+    }
 }
+
