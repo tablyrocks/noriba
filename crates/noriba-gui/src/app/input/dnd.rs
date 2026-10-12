@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use crate::drop::{DropDecision, DropQuoting, decide_drop_action, format_drop_payload};
+use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
 use super::super::App;
@@ -66,15 +67,29 @@ impl App {
         let Some(tid) = self.state.active_terminal else {
             return;
         };
+        self.paste_into(tid, text, b"");
+    }
+
+    /// Send `text` to `tid` as one paste (bracketed when the shell asked for
+    /// it) followed by `trailing` outside the brackets. `false` when the
+    /// terminal is dead or gone. Shared by `send_as_paste` and the v0.5.4
+    /// messaging receiver, whose Enter must land after the closing bracket so
+    /// a multi-line message never executes line by line.
+    pub(in crate::app) fn paste_into(
+        &mut self,
+        tid: TerminalId,
+        text: &str,
+        trailing: &[u8],
+    ) -> bool {
         let is_alive = self
             .state
             .find_terminal(tid)
             .is_some_and(|t| t.status == TerminalStatus::Alive);
         if !is_alive {
-            return;
+            return false;
         }
         let Some(session) = self.sessions.get_mut(&tid) else {
-            return;
+            return false;
         };
         // Drain any pending shell output so `bracketed_paste_active`
         // reflects the latest `ESC[?2004h/l` the shell sent. Without
@@ -86,21 +101,23 @@ impl App {
         tracing::info!(
             bracketed_paste_active = bracketed,
             payload_len = text.len(),
-            "send_as_paste"
+            "paste_into"
         );
-        // Pasted / dropped text is user input just like typing, so it
-        // dismisses the selection the same way.
+        // Pasted / dropped / delivered text is user input just like typing,
+        // so it dismisses the selection the same way.
         session.clear_selection();
+        let mut buf = Vec::with_capacity(text.len() + trailing.len() + 12);
         if bracketed {
-            let mut buf = Vec::with_capacity(text.len() + 12);
             buf.extend_from_slice(b"\x1b[200~");
-            buf.extend_from_slice(text.as_bytes());
-            buf.extend_from_slice(b"\x1b[201~");
-            let _ = session.send(&buf);
-        } else {
-            let _ = session.send(text.as_bytes());
         }
+        buf.extend_from_slice(text.as_bytes());
+        if bracketed {
+            buf.extend_from_slice(b"\x1b[201~");
+        }
+        buf.extend_from_slice(trailing);
+        let _ = session.send(&buf);
         self.note_user_input(tid);
+        true
     }
 
     /// The v0.3.5 file-drop gate evaluated at `(x, y)` (client-area

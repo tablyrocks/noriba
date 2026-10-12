@@ -152,54 +152,36 @@ impl NetContext {
         wait_secs: Option<u64>,
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let started = Instant::now();
-        let matches = |p: &DiscoveredPeer| peer_matches(p, target_id, target_role);
 
         // Without `--all` the first match is the destination, so stop browsing
         // as soon as one shows up instead of sitting out the whole wait.
         let peers = self.discovery.browse_peers_until(
             &self.project_hash,
             discovery_wait(wait_secs),
-            |found| !all && found.iter().any(matches),
+            |found| {
+                !all && !select_targets(found.to_vec(), target_id, target_role, false).is_empty()
+            },
         )?;
-        let mut targets: Vec<DiscoveredPeer> = peers.into_iter().filter(matches).collect();
-        if !all {
-            targets.truncate(1);
-        }
+        let targets = select_targets(peers, target_id, target_role, all);
         if targets.is_empty() {
             return Err("no matching destination terminals found".into());
         }
 
         let mut sent_count = 0;
-        for t in targets {
+        for (addr, payload) in
+            plan_deliveries(&targets, &self.hostname, sender_term, message, no_enter)
+        {
             let remaining = JOB_BUDGET.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 break;
             }
-            let payload = MessagePayload {
-                v: WIRE_VERSION,
-                sender_host: self.hostname.clone(),
-                sender_term: sender_term.map(|s| s.to_string()),
-                target_id: target_id.map(|s| s.to_string()),
-                target_role: target_role.map(|s| s.to_string()),
-                content: message.to_string(),
-                no_enter,
-            };
-
-            // Prefer IPv4
-            let addr = t
-                .addresses
-                .iter()
-                .find(|a| a.is_ipv4())
-                .or_else(|| t.addresses.first());
-
-            if let Some(ip) = addr
-                && send_message(
-                    SocketAddr::new(*ip, t.port),
-                    &self.master_key,
-                    &payload,
-                    CONNECT_TIMEOUT.min(remaining),
-                )
-                .is_ok()
+            if send_message(
+                addr,
+                &self.master_key,
+                &payload,
+                CONNECT_TIMEOUT.min(remaining),
+            )
+            .is_ok()
             {
                 sent_count += 1;
             }
@@ -213,13 +195,88 @@ impl NetContext {
     }
 }
 
-/// Sender-side destination match. Receiver-side matching lives in
-/// `App::sync_messaging_incoming`.
-fn peer_matches(p: &DiscoveredPeer, target_id: Option<&str>, target_role: Option<&str>) -> bool {
-    let id_matches = target_id
-        .is_some_and(|id| p.terminal_id.eq_ignore_ascii_case(id) || p.instance_name.contains(id));
-    let role_matches = target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
-    id_matches || role_matches
+/// Shortest `target_id` accepted as a prefix of a terminal id.
+pub const ID_PREFIX_MIN: usize = 8;
+
+/// Sender-side destination choice. `target_id` is the exact terminal id
+/// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters,
+/// never a substring; `target_role` matches the advertised role
+/// case-insensitively. Without `all` only one peer is kept: the exact id, a
+/// prefix that fits a single peer (an ambiguous prefix selects nobody rather
+/// than guessing), or the first peer with the role.
+pub fn select_targets(
+    peers: Vec<DiscoveredPeer>,
+    target_id: Option<&str>,
+    target_role: Option<&str>,
+    all: bool,
+) -> Vec<DiscoveredPeer> {
+    let id = target_id
+        .map(str::to_ascii_lowercase)
+        .filter(|s| !s.is_empty());
+    let mut matches: Vec<DiscoveredPeer> = peers
+        .into_iter()
+        .filter(|p| {
+            let by_id = id.as_deref().is_some_and(|id| {
+                let peer_id = p.terminal_id.to_ascii_lowercase();
+                peer_id == id || (id.len() >= ID_PREFIX_MIN && peer_id.starts_with(id))
+            });
+            let by_role = target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
+            by_id || by_role
+        })
+        .collect();
+    if all {
+        return matches;
+    }
+    if let Some(id) = &id {
+        if let Some(exact) = matches
+            .iter()
+            .position(|p| p.terminal_id.eq_ignore_ascii_case(id))
+        {
+            let p = matches.swap_remove(exact);
+            return vec![p];
+        }
+        return if matches.len() == 1 {
+            matches
+        } else {
+            Vec::new()
+        };
+    }
+    matches.truncate(1);
+    matches
+}
+
+/// One payload per target, addressed to that peer's exact terminal id (the
+/// receiver matches nothing else) at its first IPv4 address, else its first
+/// address; a peer that advertised no address is skipped.
+pub fn plan_deliveries(
+    targets: &[DiscoveredPeer],
+    sender_host: &str,
+    sender_term: Option<&str>,
+    message: &str,
+    no_enter: bool,
+) -> Vec<(SocketAddr, MessagePayload)> {
+    targets
+        .iter()
+        .filter_map(|t| {
+            let ip = t
+                .addresses
+                .iter()
+                .find(|a| a.is_ipv4())
+                .or_else(|| t.addresses.first())?;
+            Some((
+                SocketAddr::new(*ip, t.port),
+                MessagePayload {
+                    v: WIRE_VERSION,
+                    sender_host: sender_host.to_string(),
+                    sender_term: sender_term.map(|s| s.to_string()),
+                    target_id: Some(t.terminal_id.clone()),
+                    target_role: None,
+                    content: message.to_string(),
+                    no_enter,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The `msg list` table.

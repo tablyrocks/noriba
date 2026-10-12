@@ -147,3 +147,106 @@ fn discovery_wait_is_clamped_into_the_ipc_budget() {
     assert_eq!(discovery_wait(Some(60)), Duration::from_secs(3));
     assert!(discovery_wait(Some(60)) + Duration::from_millis(1500) < REPLY_TIMEOUT);
 }
+
+// --- sender-side destination choice (C5) ---
+
+use noriba_gui::messaging::{plan_deliveries, select_targets};
+use noriba_messaging::discovery::DiscoveredPeer;
+use std::net::IpAddr;
+
+fn peer(id: &str, role: &str, addrs: &[&str]) -> DiscoveredPeer {
+    DiscoveredPeer {
+        instance_name: format!("{id}_4000._noriba._tcp.local."),
+        project_hash: "h".into(),
+        terminal_id: id.into(),
+        role: role.into(),
+        host: "HOST".into(),
+        desc: None,
+        port: 4000,
+        addresses: addrs.iter().map(|a| a.parse::<IpAddr>().unwrap()).collect(),
+    }
+}
+
+const A: &str = "0b3f2c1a-1111-4aaa-8bbb-000000000001";
+const B: &str = "0b3f2c1a-2222-4aaa-8bbb-000000000002";
+
+fn ids(peers: &[DiscoveredPeer]) -> Vec<&str> {
+    peers.iter().map(|p| p.terminal_id.as_str()).collect()
+}
+
+#[test]
+fn select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring() {
+    let peers = vec![peer(A, "dev", &[]), peer(B, "dev", &[])];
+    let upper = B.to_uppercase();
+    assert_eq!(
+        ids(&select_targets(peers.clone(), Some(&upper), None, false)),
+        [B]
+    );
+    // "noriba" is in every instance name; "4aaa" is inside every id.
+    assert!(select_targets(peers.clone(), Some("noriba"), None, true).is_empty());
+    assert!(select_targets(peers.clone(), Some("4aaa"), None, true).is_empty());
+    assert!(select_targets(peers, Some(""), None, true).is_empty());
+}
+
+#[test]
+fn select_targets_accepts_an_id_prefix_of_at_least_eight_chars() {
+    let peers = vec![peer(A, "dev", &[]), peer(B, "dev", &[])];
+    assert_eq!(
+        ids(&select_targets(
+            peers.clone(),
+            Some("0b3f2c1a-2222"),
+            None,
+            false
+        )),
+        [B]
+    );
+    // Seven chars is too short to be an address.
+    assert!(select_targets(peers.clone(), Some("0b3f2c1"), None, true).is_empty());
+    // A prefix both share is ambiguous: `--all` gets both, a single send none.
+    assert_eq!(
+        ids(&select_targets(peers.clone(), Some("0b3f2c1a"), None, true)),
+        [A, B]
+    );
+    assert!(select_targets(peers, Some("0b3f2c1a"), None, false).is_empty());
+}
+
+#[test]
+fn select_targets_by_role_takes_the_first_peer_unless_all() {
+    let peers = vec![
+        peer(A, "dev", &[]),
+        peer(B, "DEV", &[]),
+        peer("c", "builder", &[]),
+    ];
+    assert_eq!(
+        ids(&select_targets(peers.clone(), None, Some("dev"), false)),
+        [A]
+    );
+    assert_eq!(
+        ids(&select_targets(peers.clone(), None, Some("dev"), true)),
+        [A, B]
+    );
+    assert!(select_targets(peers, None, None, true).is_empty());
+}
+
+#[test]
+fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_and_prefers_ipv4() {
+    let targets = vec![
+        peer(A, "dev", &["fe80::1", "192.168.1.10"]),
+        peer(B, "dev", &["fe80::2"]),
+        peer("no-address", "dev", &[]),
+    ];
+    let plan = plan_deliveries(&targets, "ME", Some("sender-term"), "cargo check", true);
+    assert_eq!(plan.len(), 2, "a peer without an address is skipped");
+    assert_eq!(plan[0].0.to_string(), "192.168.1.10:4000");
+    assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
+    assert_eq!(
+        plan[0].1.target_role, None,
+        "roles are resolved on the sender"
+    );
+    assert_eq!(plan[0].1.sender_host, "ME");
+    assert_eq!(plan[0].1.sender_term.as_deref(), Some("sender-term"));
+    assert_eq!(plan[0].1.content, "cargo check");
+    assert!(plan[0].1.no_enter);
+    assert_eq!(plan[1].0.to_string(), "[fe80::2]:4000");
+    assert_eq!(plan[1].1.target_id.as_deref(), Some(B));
+}

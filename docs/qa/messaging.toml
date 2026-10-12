@@ -139,3 +139,34 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host",
   "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host",
 ]
+
+[[item]]
+id = "MSG-011"
+title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, the text goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_addressed_by_exact_id_reaches_only_that_terminal",
+  "noriba-gui[lib]::app::tests::messaging_inject::the_id_match_is_case_insensitive",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_role_only_message_is_not_injected",
+  "noriba-gui[lib]::app::tests::messaging_inject::an_id_prefix_or_substring_is_not_injected",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_that_did_not_join_gets_nothing",
+  "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_off_pastes_inside_brackets_without_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_on_appends_enter_after_the_closing_bracket",
+  "noriba-gui[lib]::app::tests::messaging_inject::no_enter_from_the_sender_wins_over_auto_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_dead_terminal_gets_nothing",
+]
+
+[[item]]
+id = "MSG-012"
+title = "Sender destination choice: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role takes the first peer unless --all, and each payload is addressed to the peer's exact id at its IPv4 address first"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring",
+  "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars",
+  "noriba-gui[test:messaging_host]::select_targets_by_role_takes_the_first_peer_unless_all",
+  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_and_prefers_ipv4",
+]

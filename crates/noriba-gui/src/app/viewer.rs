@@ -13,6 +13,12 @@ use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_tex
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
+/// The Enter a delivered message ends with when the receiver auto-enters.
+#[cfg(windows)]
+const MESSAGE_ENTER: &[u8] = b"\r";
+#[cfg(not(windows))]
+const MESSAGE_ENTER: &[u8] = b"\n";
+
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
 pub(crate) enum IpcStep {
     /// Answered on the UI thread.
@@ -900,41 +906,34 @@ impl App {
 
     /// Phase A: drain incoming network messages and inject into matching terminals.
     pub(crate) fn sync_messaging_incoming(&mut self) {
-        // A message is matched only against the joins of the host that
-        // received it, i.e. the terminals of its own project.
+        // The sender resolves roles and id prefixes (`select_targets`); the
+        // receiver trusts only the exact id of one of its own joined
+        // terminals, so a message never lands in two terminals.
         let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
         for host in self.messaging.values() {
             for msg in host.drain_incoming() {
-                for (tid, info) in host.joined() {
-                    let id_matches = msg.target_id.as_deref().is_some_and(|target| {
-                        format!("{:?}", tid)
-                            .to_lowercase()
-                            .contains(&target.to_lowercase())
-                    });
-                    let role_matches = msg
-                        .target_role
-                        .as_deref()
-                        .is_some_and(|role| info.role.eq_ignore_ascii_case(role));
-                    if id_matches || role_matches {
-                        deliveries.push((tid, info.auto_enter, msg.clone()));
-                    }
+                let Some(target) = msg.target_id.as_deref() else {
+                    continue;
+                };
+                let hit = host
+                    .joined()
+                    .find(|(tid, _)| tid.into_uuid().to_string().eq_ignore_ascii_case(target));
+                if let Some((tid, info)) = hit {
+                    deliveries.push((tid, info.auto_enter, msg));
                 }
             }
         }
 
         for (tid, auto_enter, msg) in deliveries {
-            let mut text_to_inject = msg.content;
-            let should_enter = auto_enter && !msg.no_enter;
-            if should_enter {
-                #[cfg(windows)]
-                text_to_inject.push('\r');
-                #[cfg(not(windows))]
-                text_to_inject.push('\n');
-            }
-
-            if let Some(session) = self.sessions.get_mut(&tid) {
-                let _ = session.send(text_to_inject.as_bytes());
-                self.note_user_input(tid);
+            // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
+            // Enter goes after the paste bracket: a multi-line message is one
+            // paste, never a sequence of commands.
+            let enter: &[u8] = if auto_enter && !msg.no_enter {
+                MESSAGE_ENTER
+            } else {
+                b""
+            };
+            if self.paste_into(tid, &msg.content, enter) {
                 self.mark_dirty();
                 self.invalidate();
             }
