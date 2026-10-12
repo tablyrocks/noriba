@@ -20,13 +20,28 @@ pub struct DiscoveredPeer {
 }
 
 pub struct DiscoveryService {
-    daemon: ServiceDaemon,
+    /// `None`: a disabled service that registers nothing and finds nobody
+    /// (tests, or a host that must stay off the LAN).
+    daemon: Option<ServiceDaemon>,
 }
 
 impl DiscoveryService {
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let daemon = ServiceDaemon::new()?;
-        Ok(Self { daemon })
+        Ok(Self {
+            daemon: Some(daemon),
+        })
+    }
+
+    /// A service that never touches the network: `register_terminal` hands
+    /// back the instance name without announcing it, `unregister` is a no-op
+    /// and browsing finds nobody.
+    pub fn disabled() -> Self {
+        Self { daemon: None }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.daemon.is_some()
     }
 
     /// Registers a terminal as an mDNS service on LAN.
@@ -40,6 +55,9 @@ impl DiscoveryService {
         port: u16,
     ) -> Result<String, Box<dyn std::error::Error>> {
         let instance_name = format!("{}_{}", terminal_id, port);
+        let Some(daemon) = &self.daemon else {
+            return Ok(instance_name);
+        };
 
         let mut properties = HashMap::new();
         properties.insert("project".to_string(), project_hash.to_string());
@@ -64,14 +82,17 @@ impl DiscoveryService {
         )?
         .enable_addr_auto();
 
-        self.daemon.register(service_info)?;
+        daemon.register(service_info)?;
         Ok(instance_name)
     }
 
     /// Unregisters an active service (sends Goodbye with TTL=0).
     pub fn unregister(&self, instance_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(daemon) = &self.daemon else {
+            return Ok(());
+        };
         let full_service_name = format!("{}.{}", instance_name, SERVICE_TYPE);
-        self.daemon.unregister(&full_service_name)?;
+        daemon.unregister(&full_service_name)?;
         Ok(())
     }
 
@@ -93,7 +114,10 @@ impl DiscoveryService {
         timeout: Duration,
         stop: impl Fn(&[DiscoveredPeer]) -> bool,
     ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
-        let receiver = self.daemon.browse(SERVICE_TYPE)?;
+        let Some(daemon) = &self.daemon else {
+            return Ok(Vec::new());
+        };
+        let receiver = daemon.browse(SERVICE_TYPE)?;
         let start = Instant::now();
         let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
             std::collections::BTreeMap::new();
@@ -160,7 +184,7 @@ impl DiscoveryService {
 
         // Each `browse` schedules a repeating query in the daemon; end it now
         // rather than leaving it to time out on its own.
-        let _ = self.daemon.stop_browse(SERVICE_TYPE);
+        let _ = daemon.stop_browse(SERVICE_TYPE);
         Ok(peers.into_values().collect())
     }
 }

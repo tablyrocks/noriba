@@ -97,6 +97,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: boot.viewer_webview,
         })?;
+        app.messaging_mdns = false;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
         app.set_power_source(crate::platform::macos::os_state::power_source());
@@ -133,6 +134,14 @@ impl App {
         if let Some(save) = self.settings_save.take() {
             save.flush_and_join();
         }
+    }
+
+    /// Test apps never announce on mDNS, the way test windows keep an
+    /// in-memory clipboard: a `noriba-cli msg` request in a test registers
+    /// nothing on the LAN.
+    fn test_without_mdns(mut self) -> Self {
+        self.messaging_mdns = false;
+        self
     }
 
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
@@ -181,6 +190,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: false,
         })
+        .map(Self::test_without_mdns)
     }
 
     /// Test helper (v0.4.17): an `App` on a window the caller made (e.g.
@@ -219,6 +229,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: false,
         })
+        .map(Self::test_without_mdns)
     }
 
     /// Test helper: construct an `App` with pre-populated settings state on
@@ -249,6 +260,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: false,
         })
+        .map(Self::test_without_mdns)
     }
 
     /// Test helper (v0.5.0): `new_test_app` whose shells get the viewer
@@ -340,7 +352,7 @@ impl App {
             &mut tree,
             &self.sessions,
             &self.state.attention,
-            self.messaging.as_ref(),
+            &self.messaging,
         );
         tree
     }
@@ -371,7 +383,7 @@ impl App {
             &mut tree,
             &self.sessions,
             &self.state.attention,
-            self.messaging.as_ref(),
+            &self.messaging,
         );
         self.resize_all_project_sessions_to_layout(&tree);
 

@@ -6,8 +6,8 @@ use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
-use crate::messaging::NetJob;
-use crate::state::ids::TerminalId;
+use crate::messaging::{IncomingMessage, MessagingHost, NetJob};
+use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
@@ -17,8 +17,9 @@ use crate::widget_id::WidgetId;
 pub(crate) enum IpcStep {
     /// Answered on the UI thread.
     Reply(IpcResponse),
-    /// Discovery or delivery: the messaging worker answers from its thread.
-    Network(NetJob),
+    /// Discovery or delivery for the terminal's project: that project's
+    /// messaging worker answers from its thread.
+    Network(ProjectId, NetJob),
 }
 
 /// The terminal a `noriba-cli` request names, if it still exists.
@@ -27,6 +28,16 @@ fn tid_of(s: &str, state: &crate::state::app_state::AppState) -> Option<Terminal
         .ok()
         .map(TerminalId::from_uuid)
         .filter(|t| state.find_terminal(*t).is_some())
+}
+
+/// The terminal a `noriba-cli msg` request names and the project it belongs
+/// to: messaging is always the terminal's own project, never the active one.
+fn tid_and_project_of(
+    s: &str,
+    state: &crate::state::app_state::AppState,
+) -> Option<(TerminalId, ProjectId)> {
+    let tid = tid_of(s, state)?;
+    Some((tid, state.find_project_of(tid)?))
 }
 
 /// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
@@ -136,7 +147,7 @@ impl App {
         for p in pending {
             match self.dispatch_ipc_request(p.request.clone()) {
                 IpcStep::Reply(resp) => p.reply(resp),
-                IpcStep::Network(job) => match &self.messaging {
+                IpcStep::Network(pid, job) => match self.messaging.get(&pid) {
                     // The worker answers the CLI from its own thread; the UI
                     // thread never waits on discovery or a TCP connect.
                     Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
@@ -154,8 +165,8 @@ impl App {
     pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match self.dispatch_ipc_request(req) {
             IpcStep::Reply(resp) => resp,
-            IpcStep::Network(job) => {
-                let Some(host) = &self.messaging else {
+            IpcStep::Network(pid, job) => {
+                let Some(host) = self.messaging.get(&pid) else {
                     return IpcResponse::err("no passcode configured for this project");
                 };
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -178,16 +189,15 @@ impl App {
                 terminal,
                 role_filter,
             } => {
-                if tid_of(&terminal, &self.state).is_none() {
+                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
-                }
-                self.ensure_messaging_host();
-                if self.messaging.is_none() {
+                };
+                if !self.ensure_messaging_host(pid) {
                     return IpcStep::Reply(IpcResponse::err(
                         "no passcode configured for this project",
                     ));
                 }
-                IpcStep::Network(NetJob::List { role_filter })
+                IpcStep::Network(pid, NetJob::List { role_filter })
             }
             IpcRequest::MsgSend {
                 terminal,
@@ -198,24 +208,26 @@ impl App {
                 all,
                 wait_secs,
             } => {
-                if tid_of(&terminal, &self.state).is_none() {
+                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
-                }
-                self.ensure_messaging_host();
-                if self.messaging.is_none() {
+                };
+                if !self.ensure_messaging_host(pid) {
                     return IpcStep::Reply(IpcResponse::err(
                         "no passcode configured for this project",
                     ));
                 }
-                IpcStep::Network(NetJob::Send {
-                    sender_term: Some(terminal),
-                    target_id,
-                    target_role,
-                    message,
-                    no_enter,
-                    all,
-                    wait_secs,
-                })
+                IpcStep::Network(
+                    pid,
+                    NetJob::Send {
+                        sender_term: Some(terminal),
+                        target_id,
+                        target_role,
+                        message,
+                        no_enter,
+                        all,
+                        wait_secs,
+                    },
+                )
             }
             other => IpcStep::Reply(self.answer_ipc_request(other)),
         }
@@ -250,11 +262,13 @@ impl App {
                 desc,
                 auto_enter,
             } => {
-                let Some(tid) = tid_of(&terminal, &self.state) else {
+                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                self.ensure_messaging_host();
-                let Some(messaging) = &mut self.messaging else {
+                if !self.ensure_messaging_host(pid) {
+                    return IpcResponse::err("no passcode configured for this project");
+                }
+                let Some(messaging) = self.messaging.get_mut(&pid) else {
                     return IpcResponse::err("no passcode configured for this project");
                 };
                 match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
@@ -267,10 +281,10 @@ impl App {
                 }
             }
             IpcRequest::MsgLeave { terminal } => {
-                let Some(tid) = tid_of(&terminal, &self.state) else {
+                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                if let Some(messaging) = &mut self.messaging {
+                if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
                     self.mark_dirty();
                     self.invalidate();
@@ -278,11 +292,13 @@ impl App {
                 IpcResponse::ok()
             }
             IpcRequest::MsgStatus { terminal } => {
-                let Some(tid) = tid_of(&terminal, &self.state) else {
+                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                self.ensure_messaging_host();
-                let Some(messaging) = &self.messaging else {
+                if !self.ensure_messaging_host(pid) {
+                    return IpcResponse::err("no passcode configured for this project");
+                }
+                let Some(messaging) = self.messaging.get(&pid) else {
                     return IpcResponse::err("no passcode configured for this project");
                 };
                 if let Some(info) = messaging.get_info(tid) {
@@ -794,96 +810,133 @@ impl App {
         self.hits.rect_of(id)
     }
 
-    /// Ensure the messaging host daemon matches the active project's passcode.
-    pub fn ensure_messaging_host(&mut self) {
-        let (project_name, passcode) = match self
+    /// v0.5.4: every project host, keyed by project.
+    pub fn messaging_hosts(&self) -> &std::collections::HashMap<ProjectId, MessagingHost> {
+        &self.messaging
+    }
+
+    /// Make the host of project `pid` match the project: none without a
+    /// passcode, a fresh one after a rename or passcode change (carrying every
+    /// join over to it). Returns whether a host exists afterwards. Hosts are
+    /// only ever created here, on the first `noriba-cli msg` request from one
+    /// of the project's terminals.
+    pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> bool {
+        let project = self
             .state
-            .active_project
-            .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
-        {
-            Some(p) => (p.name.clone(), p.passcode.clone()),
-            None => return,
+            .projects
+            .iter()
+            .find(|p| p.id == pid)
+            .map(|p| (p.name.clone(), p.passcode.clone()));
+        let Some((project_name, passcode)) = project else {
+            self.messaging.remove(&pid);
+            return false;
         };
-
         let Some(passcode) = passcode.filter(|p| !p.trim().is_empty()) else {
-            // No passcode configured, drop any active host
-            self.messaging = None;
-            return;
+            self.messaging.remove(&pid);
+            return false;
         };
-
-        if let Some(host) = &self.messaging
-            && host.project_name() == project_name.as_str()
-            && host.passcode() == passcode.as_str()
+        if self
+            .messaging
+            .get(&pid)
+            .is_some_and(|h| h.project_name() == project_name && h.passcode() == passcode)
         {
-            return; // Already matched
+            return true;
         }
 
-        // Spawn or replace host
         let wake = self
             .wake_fn
             .clone()
             .unwrap_or_else(|| self.window().make_wake_fn());
-        match crate::messaging::MessagingHost::new(&project_name, &passcode, wake) {
-            Ok(host) => {
-                self.messaging = Some(host);
+        let discovery = if self.messaging_mdns {
+            match noriba_messaging::discovery::DiscoveryService::new() {
+                Ok(d) => d,
+                Err(e) => {
+                    tracing::warn!("failed to start mDNS for messaging: {e}");
+                    self.messaging.remove(&pid);
+                    return false;
+                }
+            }
+        } else {
+            noriba_messaging::discovery::DiscoveryService::disabled()
+        };
+        match MessagingHost::new_with_discovery(&project_name, &passcode, wake, discovery) {
+            Ok(mut host) => {
+                // A rebuilt host keeps the joins of the one it replaces; the old
+                // one unregisters its instances when it drops, before the new
+                // registrations go out.
+                if let Some(old) = self.messaging.remove(&pid) {
+                    let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
+                    drop(old);
+                    for (tid, info) in joins {
+                        if let Err(e) =
+                            host.join(tid, &info.role, info.desc.as_deref(), info.auto_enter)
+                        {
+                            tracing::warn!(
+                                "failed to re-join a terminal after a project change: {e}"
+                            );
+                        }
+                    }
+                }
+                self.messaging.insert(pid, host);
+                true
             }
             Err(e) => {
                 tracing::warn!("failed to initialize messaging host: {e}");
+                self.messaging.remove(&pid);
+                false
             }
+        }
+    }
+
+    /// Phase A: keep the hosts in step with the project list. A deleted
+    /// project or a cleared passcode drops its host; a rename or a new
+    /// passcode rebuilds it with its joins.
+    pub(crate) fn sync_messaging_hosts(&mut self) {
+        let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
+        for pid in pids {
+            self.ensure_messaging_host(pid);
         }
     }
 
     /// Phase A: drain incoming network messages and inject into matching terminals.
     pub(crate) fn sync_messaging_incoming(&mut self) {
-        let incoming = if let Some(messaging) = &self.messaging {
-            messaging.drain_incoming()
-        } else {
-            return;
-        };
-
-        for msg in incoming {
-            // Find target terminals
-            let matching_tids: Vec<(TerminalId, bool)> = if let Some(messaging) = &self.messaging {
-                let mut matches = Vec::new();
-                for (&tid, info) in &messaging.terminals {
-                    let id_matches = match &msg.target_id {
-                        Some(target) => format!("{:?}", tid)
+        // A message is matched only against the joins of the host that
+        // received it, i.e. the terminals of its own project.
+        let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
+        for host in self.messaging.values() {
+            for msg in host.drain_incoming() {
+                for (tid, info) in host.joined() {
+                    let id_matches = msg.target_id.as_deref().is_some_and(|target| {
+                        format!("{:?}", tid)
                             .to_lowercase()
-                            .contains(&target.to_lowercase()),
-                        None => true,
-                    };
-                    let role_matches = match &msg.target_role {
-                        Some(role) => info.role.eq_ignore_ascii_case(role),
-                        None => true,
-                    };
-
-                    if (msg.target_id.is_some() && id_matches)
-                        || (msg.target_role.is_some() && role_matches)
-                    {
-                        matches.push((tid, info.auto_enter));
+                            .contains(&target.to_lowercase())
+                    });
+                    let role_matches = msg
+                        .target_role
+                        .as_deref()
+                        .is_some_and(|role| info.role.eq_ignore_ascii_case(role));
+                    if id_matches || role_matches {
+                        deliveries.push((tid, info.auto_enter, msg.clone()));
                     }
                 }
-                matches
-            } else {
-                Vec::new()
-            };
+            }
+        }
 
-            for (tid, auto_enter) in matching_tids {
-                let mut text_to_inject = msg.content.clone();
-                let should_enter = auto_enter && !msg.no_enter;
-                if should_enter {
-                    #[cfg(windows)]
-                    text_to_inject.push('\r');
-                    #[cfg(not(windows))]
-                    text_to_inject.push('\n');
-                }
+        for (tid, auto_enter, msg) in deliveries {
+            let mut text_to_inject = msg.content;
+            let should_enter = auto_enter && !msg.no_enter;
+            if should_enter {
+                #[cfg(windows)]
+                text_to_inject.push('\r');
+                #[cfg(not(windows))]
+                text_to_inject.push('\n');
+            }
 
-                if let Some(session) = self.sessions.get_mut(&tid) {
-                    let _ = session.send(text_to_inject.as_bytes());
-                    self.note_user_input(tid);
-                    self.mark_dirty();
-                    self.invalidate();
-                }
+            if let Some(session) = self.sessions.get_mut(&tid) {
+                let _ = session.send(text_to_inject.as_bytes());
+                self.note_user_input(tid);
+                self.mark_dirty();
+                self.invalidate();
             }
         }
     }

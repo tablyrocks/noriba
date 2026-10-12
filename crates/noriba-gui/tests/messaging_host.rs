@@ -1,8 +1,8 @@
 //! `MessagingHost` threading contract (v0.5.4 Gate 2 review, C2 / C3): the
 //! listener wakes the app when a message arrives, and discovery / delivery
 //! never run on the caller's thread and always answer inside the IPC reply
-//! budget. Every host here binds its own port-0 listener and registers
-//! nothing on mDNS, so nothing leaves the machine.
+//! budget. Every host here binds its own port-0 listener and uses a disabled
+//! discovery service, so nothing leaves the machine.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use noriba_gui::messaging::{MessagingHost, NetJob, discovery_wait};
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::discovery::DiscoveryService;
 use noriba_messaging::net::send_message;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
@@ -31,7 +32,9 @@ fn counting_wake() -> (WakeFn, Arc<AtomicUsize>) {
 
 fn host() -> (MessagingHost, Arc<AtomicUsize>) {
     let (wake, count) = counting_wake();
-    let host = MessagingHost::new(PROJECT, PASSCODE, wake).expect("messaging host");
+    let host =
+        MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
+            .expect("messaging host");
     (host, count)
 }
 

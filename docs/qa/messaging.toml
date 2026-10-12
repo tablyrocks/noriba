@@ -124,3 +124,18 @@ tests = [
   "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers",
   "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget",
 ]
+
+[[item]]
+id = "MSG-010"
+title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_hosts::join_uses_the_terminals_own_project_not_the_active_one",
+  "noriba-gui[lib]::app::tests::messaging_hosts::switching_the_active_project_keeps_every_join",
+  "noriba-gui[lib]::app::tests::messaging_hosts::clearing_the_passcode_drops_the_host_in_phase_a",
+  "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join",
+  "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host",
+  "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host",
+]

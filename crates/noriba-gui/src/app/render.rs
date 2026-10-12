@@ -74,7 +74,7 @@ pub(super) fn apply_session_badges(
     tree: &mut WidgetTree,
     sessions: &HashMap<TerminalId, Session>,
     attention: &HashMap<TerminalId, Attention>,
-    messaging: Option<&crate::messaging::MessagingHost>,
+    messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
 ) {
     let now = Instant::now();
     for node in &mut tree.nodes {
@@ -86,9 +86,8 @@ pub(super) fn apply_session_badges(
                             && sessions.get(&terminal.tid).is_some_and(|s| {
                                 matches!(s.status(), SessionStatus::Running { .. })
                             });
-                        terminal.messaging_badge = messaging
-                            .and_then(|m| m.get_info(terminal.tid))
-                            .map(|info| {
+                        terminal.messaging_badge =
+                            crate::messaging::info_for(messaging, terminal.tid).map(|info| {
                                 if info.auto_enter {
                                     noriba_gallery::widgets::BadgeKind::MsgAutoEnter
                                 } else {
@@ -101,7 +100,7 @@ pub(super) fn apply_session_badges(
             WidgetNode::PreviewCarousel { cards, .. } => {
                 for card in cards {
                     card.messaging_badge =
-                        messaging.and_then(|m| m.get_info(card.tid)).map(|info| {
+                        crate::messaging::info_for(messaging, card.tid).map(|info| {
                             if info.auto_enter {
                                 noriba_gallery::widgets::BadgeKind::MsgAutoEnter
                             } else {
@@ -121,7 +120,7 @@ pub(super) fn apply_session_badges(
                 ..
             } => {
                 *status_label = active_terminal.and_then(|tid| {
-                    if let Some(info) = messaging.and_then(|m| m.get_info(tid)) {
+                    if let Some(info) = crate::messaging::info_for(messaging, tid) {
                         let icon = if info.auto_enter { "⚡" } else { "⏸️" };
                         let text = format!("{icon} {}", info.role);
                         Some(noriba_gallery::widgets::StatusLabel {
@@ -467,6 +466,7 @@ impl App {
         self.sync_terminal_names();
         self.sync_terminal_cwds();
         self.run_notification_syncs();
+        self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_viewer_activation();
@@ -541,7 +541,7 @@ impl App {
             &mut tree,
             &self.sessions,
             &self.state.attention,
-            self.messaging.as_ref(),
+            &self.messaging,
         );
         self.resize_all_project_sessions_to_layout(&tree);
 

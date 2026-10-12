@@ -22,7 +22,7 @@ use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_fr
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
-use crate::state::ids::TerminalId;
+use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
 /// How long `msg list` browses.
@@ -263,9 +263,20 @@ impl MessagingHost {
         passcode: &str,
         wake: WakeFn,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::new_with_discovery(project_name, passcode, wake, DiscoveryService::new()?)
+    }
+
+    /// `new` with the mDNS service supplied, so a test or a host that must
+    /// stay off the LAN can pass `DiscoveryService::disabled()`.
+    pub fn new_with_discovery(
+        project_name: &str,
+        passcode: &str,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let master_key = MasterKey::derive(project_name, passcode);
         let project_hash = master_key.project_hash();
-        let discovery = Arc::new(DiscoveryService::new()?);
+        let discovery = Arc::new(discovery);
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
 
@@ -365,6 +376,11 @@ impl MessagingHost {
         self.terminals.get(&tid)
     }
 
+    /// Every joined terminal with its role / auto-enter state.
+    pub fn joined(&self) -> impl Iterator<Item = (TerminalId, &TerminalMessagingInfo)> {
+        self.terminals.iter().map(|(tid, info)| (*tid, info))
+    }
+
     pub fn join(
         &mut self,
         tid: TerminalId,
@@ -457,6 +473,14 @@ impl Drop for MessagingHost {
             let _ = handle.join();
         }
     }
+}
+
+/// The join state of `tid` in whichever project host it joined.
+pub fn info_for(
+    hosts: &HashMap<ProjectId, MessagingHost>,
+    tid: TerminalId,
+) -> Option<&TerminalMessagingInfo> {
+    hosts.values().find_map(|h| h.get_info(tid))
 }
 
 fn gethostname() -> String {

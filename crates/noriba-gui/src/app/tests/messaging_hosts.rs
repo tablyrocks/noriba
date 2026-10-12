@@ -1,0 +1,151 @@
+//! Messaging hosts are keyed by project (v0.5.4 Gate 2 review, C4): a
+//! `noriba-cli msg` request uses the passcode of the terminal's own project,
+//! not the active one, and Phase A keeps the hosts in step with the project
+//! list. Test apps never register on mDNS.
+
+use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+
+use crate::app::App;
+use crate::state::ids::{ProjectId, TerminalId};
+
+struct Fixture {
+    app: App,
+    alpha: ProjectId,
+    alpha_term: TerminalId,
+    beta: ProjectId,
+    beta_term: TerminalId,
+}
+
+/// Two projects with a passcode and one terminal each; Alpha is active.
+fn fixture() -> Fixture {
+    let mut app = App::new_test_app().unwrap();
+    let alpha = app.state().active_project.expect("seeded project");
+    set_passcode(&mut app, alpha, Some("alpha-pass"));
+    let alpha_term = app.test_seed_active_terminal();
+
+    let beta = app.state_mut().add_project("Beta".into());
+    set_passcode(&mut app, beta, Some("beta-pass"));
+    app.state_mut().set_active_project(beta);
+    let beta_term = app.test_seed_active_terminal();
+
+    app.state_mut().set_active_project(alpha);
+    Fixture {
+        app,
+        alpha,
+        alpha_term,
+        beta,
+        beta_term,
+    }
+}
+
+fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
+    let p = app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("project");
+    p.passcode = passcode.map(str::to_string);
+}
+
+fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
+    app.handle_ipc_request(IpcRequest::MsgJoin {
+        terminal: tid.into_uuid().to_string(),
+        role: "dev".into(),
+        desc: None,
+        auto_enter: true,
+    })
+}
+
+#[test]
+fn join_uses_the_terminals_own_project_not_the_active_one() {
+    let mut f = fixture();
+    assert_eq!(f.app.state().active_project, Some(f.alpha));
+
+    let resp = join(&mut f.app, f.beta_term);
+    assert!(resp.ok, "{resp:?}");
+
+    let hosts = f.app.messaging_hosts();
+    let beta_host = hosts.get(&f.beta).expect("a host for Beta");
+    assert_eq!(beta_host.project_name(), "Beta");
+    assert_eq!(beta_host.passcode(), "beta-pass");
+    assert!(beta_host.get_info(f.beta_term).is_some());
+    assert!(
+        !hosts.contains_key(&f.alpha),
+        "the active project gets no host until one of its terminals asks"
+    );
+}
+
+#[test]
+fn switching_the_active_project_keeps_every_join() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(join(&mut f.app, f.alpha_term).ok);
+
+    f.app.state_mut().set_active_project(f.beta);
+    f.app.sync_messaging_hosts();
+
+    let hosts = f.app.messaging_hosts();
+    assert!(hosts[&f.alpha].get_info(f.alpha_term).is_some());
+    assert!(hosts[&f.beta].get_info(f.beta_term).is_some());
+}
+
+#[test]
+fn clearing_the_passcode_drops_the_host_in_phase_a() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    let status = f.app.handle_ipc_request(IpcRequest::MsgStatus {
+        terminal: f.beta_term.into_uuid().to_string(),
+    });
+    assert!(!status.ok, "{status:?}");
+}
+
+#[test]
+fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    let old_port = f.app.messaging_hosts()[&f.beta].listener_port();
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    let host = &f.app.messaging_hosts()[&f.beta];
+    assert_eq!(host.project_name(), "Beta2");
+    let info = host.get_info(f.beta_term).expect("join carried over");
+    assert_eq!(info.role, "dev");
+    assert!(info.auto_enter);
+    let _ = old_port; // a rebuilt host may bind a new port; the join is what matters
+}
+
+#[test]
+fn deleting_a_project_drops_its_host() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+#[test]
+fn closing_a_joined_terminal_leaves_its_host() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    f.app.close_terminal(f.beta_term);
+
+    assert!(
+        f.app.messaging_hosts()[&f.beta]
+            .get_info(f.beta_term)
+            .is_none()
+    );
+}

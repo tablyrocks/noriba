@@ -406,11 +406,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   the project name), built only by `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project`
   value is `MasterKey::project_hash()`, a one-way HMAC of the key. Nothing derived from the passcode
   both ways ever goes on the wire unauthenticated.
-- No network work on the UI thread: discovery / delivery go through `MessagingHost::submit(NetJob,
-  reply)` and answer from the worker (`App::dispatch_ipc_request` -> `IpcStep::Network`); `--wait` is
-  clamped by `discovery_wait` to answer inside the IPC `REPLY_TIMEOUT`. `App::handle_ipc_request`
-  (blocking) is for tests only. The listener thread queues a payload and calls the host's `WakeFn`;
-  Phase A drains it in `sync_messaging_incoming`. Host tests bind port 0 and register nothing on mDNS.
+- One `MessagingHost` per project (`App.messaging`), chosen by the requesting terminal's project
+  (`find_project_of`), never the active one; created lazily by the first `msg` request, reconciled
+  in Phase A by `sync_messaging_hosts` (dropped without passcode / project, rebuilt with its joins
+  after a rename or passcode change). Test apps keep `messaging_mdns` off, so nothing hits the LAN.
+- No network work on the UI thread: discovery / delivery go through `MessagingHost::submit` and
+  answer from the worker (`App::dispatch_ipc_request` -> `IpcStep::Network`); `--wait` is clamped by
+  `discovery_wait` to answer inside the IPC `REPLY_TIMEOUT`; the blocking `App::handle_ipc_request`
+  is for tests only. The listener thread queues a payload and calls the host's `WakeFn`; Phase A
+  drains it in `sync_messaging_incoming`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
