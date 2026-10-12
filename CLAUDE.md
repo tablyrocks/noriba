@@ -415,8 +415,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   IPC `REPLY_TIMEOUT`, the blocking `handle_ipc_request` is for tests; the listener calls `WakeFn`.
 - Routing: the sender resolves roles / id prefixes (`select_targets`) and addresses each payload to
   one exact peer id (`plan_deliveries`); the receiver matches only an exact id of its own joined,
-  alive terminals and injects via `paste_into` (one bracketed paste, Enter after the bracket only
-  when `auto_enter && !no_enter`).
+  alive terminals, runs the text through `sanitize_content` (no ESC / C0 / C1) and injects via
+  `paste_into` (one bracketed paste that strips `ESC[201~` from its text, Enter after the bracket
+  only when `auto_enter && !no_enter`).
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

@@ -255,3 +255,37 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_and_prefers_ipv4
     assert_eq!(plan[1].0.to_string(), "[fe80::2]:4000");
     assert_eq!(plan[1].1.target_id.as_deref(), Some(B));
 }
+
+// --- content sanitising (security review of C6) ---
+
+use noriba_gui::messaging::sanitize_content;
+
+#[test]
+fn sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout() {
+    assert_eq!(sanitize_content("a\tb\nc\r\n"), "a\tb\nc\r\n");
+    assert_eq!(
+        sanitize_content("echo a\x1b[201~\necho b"),
+        "echo a[201~\necho b"
+    );
+    assert_eq!(sanitize_content("\x07bell\x00\x7f"), "bell");
+    assert_eq!(sanitize_content("c1 \u{9b}31m csi"), "c1 31m csi");
+    assert_eq!(sanitize_content("日本語 ✓"), "日本語 ✓");
+    assert_eq!(sanitize_content(""), "");
+}
+
+use noriba_gui::messaging::strip_paste_close;
+
+#[test]
+fn strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left() {
+    assert_eq!(strip_paste_close("a\x1b[201~b"), "ab");
+    // Removing the inner sequence must not reassemble an outer one.
+    assert_eq!(strip_paste_close("\x1b[20\x1b[201~1~"), "");
+    assert_eq!(strip_paste_close("x\x1b[20\x1b[20\x1b[201~1~1~y"), "xy");
+    // The 8-bit CSI spelling of the same sequence.
+    assert_eq!(strip_paste_close("a\u{9b}201~b"), "ab");
+    assert_eq!(strip_paste_close("\x1b[20\u{9b}201~1~"), "");
+    assert_eq!(
+        strip_paste_close("plain\n\x1b[200~ok"),
+        "plain\n\x1b[200~ok"
+    );
+}

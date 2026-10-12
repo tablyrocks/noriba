@@ -106,6 +106,13 @@ impl App {
         // Pasted / dropped / delivered text is user input just like typing,
         // so it dismisses the selection the same way.
         session.clear_selection();
+        // Inside a bracketed paste the close sequence must come from us
+        // alone, or pasted text could end the paste and run what follows.
+        let text = if bracketed {
+            crate::messaging::strip_paste_close(text)
+        } else {
+            text.to_string()
+        };
         let mut buf = Vec::with_capacity(text.len() + trailing.len() + 12);
         if bracketed {
             buf.extend_from_slice(b"\x1b[200~");

@@ -933,7 +933,9 @@ impl App {
             } else {
                 b""
             };
-            if self.paste_into(tid, &msg.content, enter) {
+            // Network text is typed, never interpreted: no escape sequences.
+            let content = crate::messaging::sanitize_content(&msg.content);
+            if self.paste_into(tid, &content, enter) {
                 self.mark_dirty();
                 self.invalidate();
             }

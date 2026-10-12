@@ -189,3 +189,17 @@ tests = [
   "noriba-gui[test:messaging_host]::select_targets_by_role_takes_the_first_peer_unless_all",
   "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_and_prefers_ipv4",
 ]
+
+[[item]]
+id = "MSG-013"
+title = "Paste hygiene: delivered content loses ESC, C0 (except tab / newline / CR), DEL and C1 characters before it is pasted, and neither a delivered message nor a clipboard paste can close the bracketed paste early with ESC[201~, its 8-bit CSI form or a nested spelling"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_cannot_close_the_paste_bracket_early",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_cannot_close_the_bracket_early_either",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste",
+  "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left",
+]

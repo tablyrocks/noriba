@@ -251,3 +251,42 @@ fn a_dead_terminal_gets_nothing() {
     let (one, _) = f.settle();
     assert!(one.is_empty(), "{one:?}");
 }
+
+#[test]
+fn a_message_cannot_close_the_paste_bracket_early() {
+    let mut f = Fixture::new();
+    f.join(f.t1, "dev", false);
+    f.pty(0).lock().unwrap().push_incoming(b"\x1b[?2004h");
+
+    // `ESC[201~` inside the content would end the paste and let the rest run
+    // line by line on a receiver with auto-enter off.
+    f.deliver(to(f.t1, "echo a\x1b[201~\necho b\x07"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(
+        outgoing(&f.pty(0)),
+        b"\x1b[200~echo a[201~\necho b\x1b[201~".to_vec()
+    );
+}
+
+#[test]
+fn a_clipboard_paste_cannot_close_the_bracket_early_either() {
+    let mut f = Fixture::new();
+    f.pty(0).lock().unwrap().push_incoming(b"\x1b[?2004h");
+    f.app.state_mut().active_terminal = Some(f.t1);
+
+    f.app.send_as_paste("x\x1b[201~y");
+
+    assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~xy\x1b[201~".to_vec());
+}
+
+#[test]
+fn a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste() {
+    let mut f = Fixture::new();
+    f.pty(0).lock().unwrap().push_incoming(b"\x1b[?2004h");
+    f.app.state_mut().active_terminal = Some(f.t1);
+
+    f.app.send_as_paste("x\x1b[20\x1b[201~1~y\u{9b}201~z");
+
+    assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~xyz\x1b[201~".to_vec());
+}
