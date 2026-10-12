@@ -139,7 +139,7 @@ impl MessagingHost {
         }
 
         let hostname = gethostname();
-        let short_id = format!("{:?}", tid).to_lowercase();
+        let short_id = tid.into_uuid().to_string();
         let instance = self.discovery.register_terminal(
             &self.project_hash,
             &short_id,
@@ -283,7 +283,31 @@ impl Drop for MessagingHost {
 }
 
 fn gethostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "unknown-host".to_string())
+    #[cfg(windows)]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "unknown-host".to_string())
+    }
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        let res = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
+        if res == 0 {
+            let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            if let Ok(name) = std::str::from_utf8(&buf[..len]) {
+                let trimmed = name.trim();
+                let clean = trimmed.strip_suffix(".local").unwrap_or(trimmed);
+                if !clean.is_empty() {
+                    return clean.to_string();
+                }
+            }
+        }
+        std::env::var("HOSTNAME").unwrap_or_else(|_| "unknown-host".to_string())
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "unknown-host".to_string())
+    }
 }
+

@@ -83,7 +83,8 @@ impl DiscoveryService {
     ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
         let receiver = self.daemon.browse(SERVICE_TYPE)?;
         let start = Instant::now();
-        let mut peers = Vec::new();
+        let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
+            std::collections::BTreeMap::new();
 
         while start.elapsed() < timeout {
             let event = match receiver.recv_timeout(Duration::from_millis(150)) {
@@ -116,18 +117,31 @@ impl DiscoveryService {
                 .map(|a| a.to_ip_addr())
                 .collect();
 
-            peers.push(DiscoveredPeer {
-                instance_name: event.get_fullname().to_string(),
-                project_hash: hash.to_string(),
-                terminal_id,
-                role,
-                host,
-                desc,
-                port,
-                addresses,
-            });
+            let instance_name = event.get_fullname().to_string();
+            if let Some(existing) = peers.get_mut(&instance_name) {
+                for addr in addresses {
+                    if !existing.addresses.contains(&addr) {
+                        existing.addresses.push(addr);
+                    }
+                }
+            } else {
+                peers.insert(
+                    instance_name.clone(),
+                    DiscoveredPeer {
+                        instance_name,
+                        project_hash: hash.to_string(),
+                        terminal_id,
+                        role,
+                        host,
+                        desc,
+                        port,
+                        addresses,
+                    },
+                );
+            }
         }
 
-        Ok(peers)
+        Ok(peers.into_values().collect())
     }
 }
+
