@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::{CursorDir, KeyMods, ModalButtonKind, Rect, TextField};
+use noriba_gallery::tokens::TextStyle;
 use noriba_gallery::widgets::ModalFrame;
 
 use crate::app::App;
@@ -161,6 +162,9 @@ fn ease_out_cubic(t: f32) -> f32 {
 }
 
 impl Modal {
+    /// Gap between the last form field and its inline error line.
+    pub const FIELD_ERROR_GAP_DIP: f32 = 6.0;
+
     /// Task 4 (v0.4.0): Terminal settings modal with the WSL translation
     /// toggle in the bottom-left slot (the Windows layout).
     pub fn terminal_settings(
@@ -444,6 +448,16 @@ impl Modal {
                 );
                 passcode_field.rect = passcode_rect;
 
+                // The name-conflict line goes under the last field; the
+                // body (220 − title − footer = 120 DIP) leaves exactly one
+                // BodyMd line plus the 6 DIP gap below the passcode field.
+                let error_rect = Rect::new(
+                    passcode_rect.x,
+                    passcode_rect.bottom() + Self::FIELD_ERROR_GAP_DIP,
+                    passcode_rect.width,
+                    TextStyle::BodyMd.line_height_px(),
+                );
+
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::NameEntry {
                     title,
@@ -472,6 +486,7 @@ impl Modal {
                         scroll_offset_dip: passcode_field.scroll_offset_dip,
                     }),
                     error_text: name_conflict_error,
+                    error_rect,
                     buttons: [
                         // Right-most = Primary (Create/Save)
                         ButtonView {

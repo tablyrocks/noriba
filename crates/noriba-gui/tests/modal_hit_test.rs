@@ -93,6 +93,44 @@ fn build_form_view_flags_conflicting_new_project_name() {
     assert!(error_text.is_some());
 }
 
+/// Gate 2 re-review H: the conflict message used to be drawn 6 DIP under
+/// the name field, which is where the passcode field starts, so the two
+/// overprinted. The layout now hands the draw walker an `error_rect` that
+/// sits below the passcode field and above the footer.
+#[test]
+fn name_conflict_error_sits_below_the_passcode_field_and_above_the_footer() {
+    let existing = project_named("Existing");
+    let mut m = Modal::new_project();
+    m.text_field_mut().unwrap().text = "Existing".into();
+    let frame = m.frame_rect(VIEWPORT);
+    let view = m.build_form_view(&[existing], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        buttons,
+        error_text,
+        error_rect,
+        ..
+    } = view
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(error_text.is_some());
+    assert!(error_rect.height > 0.0 && error_rect.width > 0.0);
+    assert!(
+        error_rect.y >= passcode_field_view.rect.bottom(),
+        "error {error_rect:?} overlaps the passcode field {:?}",
+        passcode_field_view.rect
+    );
+    assert!(error_rect.y >= text_field_view.rect.bottom());
+    let footer_top = buttons.iter().map(|b| b.rect.y).fold(f32::MAX, f32::min);
+    assert!(
+        error_rect.bottom() <= footer_top,
+        "error {error_rect:?} runs into the footer at y = {footer_top}"
+    );
+    assert!(error_rect.bottom() <= frame.bottom());
+}
+
 #[test]
 fn build_form_view_has_no_error_for_unique_name() {
     let existing = project_named("Existing");

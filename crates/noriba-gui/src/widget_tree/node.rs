@@ -239,6 +239,11 @@ pub enum ModalFormView {
         /// (spec change, Manual QA finding B7). `None` when the current
         /// text has no conflict.
         error_text: Option<String>,
+        /// Where `error_text` is drawn: below the passcode field, above the
+        /// footer (v0.5.4 Gate 2 re-review H — drawing it under the name
+        /// field overprinted the passcode field). Laid out here so the draw
+        /// walker never re-derives it.
+        error_rect: Rect,
     },
     Confirm {
         title: String,
