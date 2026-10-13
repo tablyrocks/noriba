@@ -13,8 +13,9 @@ pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 pub const SUBTYPE_HASH_LEN: usize = 32;
 
 /// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
-/// registers under and the domain `browse_peers` queries, so only this
-/// project's terminals are resolved.
+/// registers under (spec §3.1), so a generic DNS-SD browser can narrow to
+/// one project. noriba's own browse does NOT query it (see
+/// [`DiscoveryService::browse_peers_until`]) and relies on the TXT `project`.
 pub fn subtype_domain(project_hash: &str) -> String {
     let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
     format!("_{short}._sub.{SERVICE_TYPE}")
@@ -171,8 +172,8 @@ impl DiscoveryService {
         }
     }
 
-    /// Browses this project's peers (its subtype; the TXT `project` is checked
-    /// too) for the whole `timeout`.
+    /// Browses this project's peers (the base type, filtered by the TXT
+    /// `project`) for the whole `timeout`.
     pub fn browse_peers(
         &self,
         project_hash: &str,
@@ -186,6 +187,15 @@ impl DiscoveryService {
     /// `send` showed up), so a caller does not sit out the whole wait. `stop`
     /// is also asked every 150 ms while nothing arrives, so a predicate that
     /// turns true on its own (the host is shutting down) ends the browse.
+    ///
+    /// The query goes to the base `SERVICE_TYPE`, never to the project's
+    /// subtype: mdns-sd (0.21.5) answers a subtype PTR question with the
+    /// base-type PTR in the answer section and the subtype PTR only among
+    /// the additionals, and a browsing daemon ignores a reply whose answers
+    /// name none of its queries, so a subtype browse found a peer only when
+    /// it happened to catch that peer's unsolicited announcement (v0.5.4:
+    /// `msg list` was empty on both OSes). The TXT `project` match below is
+    /// what keeps other projects out.
     pub fn browse_peers_until(
         &self,
         project_hash: &str,
@@ -195,8 +205,8 @@ impl DiscoveryService {
         let Some(daemon) = &self.daemon else {
             return Ok(Vec::new());
         };
-        let domain = subtype_domain(project_hash);
-        let receiver = daemon.browse(&domain)?;
+        let domain = SERVICE_TYPE;
+        let receiver = daemon.browse(domain)?;
         let start = Instant::now();
         let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
             std::collections::BTreeMap::new();
@@ -281,7 +291,7 @@ impl DiscoveryService {
 
         // Each `browse` schedules a repeating query in the daemon; end it now
         // rather than leaving it to time out on its own.
-        let _ = daemon.stop_browse(&domain);
+        let _ = daemon.stop_browse(domain);
         Ok(peers.into_values().collect())
     }
 }

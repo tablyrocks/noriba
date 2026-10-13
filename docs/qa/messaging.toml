@@ -250,7 +250,7 @@ tests = [
 
 [[item]]
 id = "MSG-016"
-title = "Discovery lifecycle: a terminal registers under the project's short-hash subtype (label within the 63-byte DNS limit) and is browsed through it, a terminal of another project is not resolved, unregister returns only after the daemon acknowledged the Goodbye (an unknown instance is an error), the Goodbye removes the terminal from a following browse, shutdown is acknowledged and leaves a disabled service, and a disabled service is a no-op"
+title = "Discovery lifecycle: a terminal registers under the project's short-hash subtype (label within the 63-byte DNS limit), a browse of the base type finds it whether its own daemon or another daemon registered it (v0.5.5: a subtype browse never saw another daemon's query replies), a terminal of another project is not resolved, unregister returns only after the daemon acknowledged the Goodbye (an unknown instance is an error), the Goodbye removes the terminal from a following browse, shutdown is acknowledged and leaves a disabled service, and a disabled service is a no-op"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -258,6 +258,7 @@ tests = [
   "noriba-messaging[lib]::discovery::tests::the_subtype_label_is_a_short_hash_that_fits_a_dns_label",
   "noriba-messaging[lib]::discovery::tests::the_registered_service_carries_the_subtype_under_the_base_type",
   "noriba-messaging[test:discovery]::register_then_browse_finds_the_terminal_and_goodbye_removes_it",
+  "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
   "noriba-messaging[test:discovery]::a_terminal_of_another_project_is_not_browsed",
   "noriba-messaging[test:discovery]::register_then_unregister_is_acknowledged_once",
   "noriba-messaging[test:discovery]::unregister_of_an_unknown_instance_is_an_error_not_a_silent_success",
@@ -286,4 +287,15 @@ kind = "auto"
 tests = [
   "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
   "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to",
+]
+
+[[item]]
+id = "MSG-019"
+title = "Late discovery (v0.5.5 hotfix): a terminal that joined long ago, after its daemon's probe and both announcements are over, is still found by a daemon created afterwards with nothing cached, at the discovery layer (browse_peers_until from a second daemon) and through a second messaging host's msg list and send by role; proves that discovery works from query replies alone, not only from a peer's unsolicited announcement"
+introduced = "v0.5.5"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
+  "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later",
 ]

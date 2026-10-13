@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.4** (terminal messaging: terminals of one
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.5** (hotfix: the mDNS browse queries the base service type so `msg list` /
+`msg send` see peers registered by another noriba; v0.5.4: terminal messaging: terminals of one
 project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
 previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
 collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
@@ -419,7 +420,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`
   on both OSes; without bracketed paste a delivery that may not execute has its CR / LF flattened).
 - Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
-  63 bytes) and browsing queries that subtype, then checks TXT `project`; every other TXT value goes
+  63 bytes) but browsing queries the base `SERVICE_TYPE` and filters on TXT `project` (v0.5.5: a subtype
+  browse never sees another daemon's query replies with mdns-sd 0.21.5); every other TXT value goes
   through `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns
   only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both
   bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
@@ -502,6 +504,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
+- **A discovery round trip is proven only from a stranger daemon** (v0.5.5): mdns-sd resolves its
+  own registrations locally and a browse started right after a join catches the peer's announcements,
+  so "peer X is found" waits past them (MSG-019: 4 s) and browses from a daemon created after that.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and the in-memory `FakePty`; prefer `FakePty`
   for unit tests that need PTY semantics without a shell.
 - Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,

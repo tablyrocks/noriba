@@ -1941,3 +1941,41 @@ branch `feature/v0.5.4-terminal-messaging`.
   macOS `afa0e65` (2,841 passed / 0 failed), 11/11 gates and MSG-001..018 passing on both OSes;
   `cargo xtask qa merge v0.5.4` / `qa status v0.5.4` reported 0 automated problems. Release
   complete under the Gate 1 + Gate 2 rule on 2026-10-13.
+
+## v0.5.5 messaging discovery hotfix (2026-10-13)
+
+Branch `fix/v0.5.5-msg-list-discovery`, commit `54a9fabc`. No spec / plan: a one-line
+behaviour change found by `superpowers:systematic-debugging` the day v0.5.4 shipped.
+
+- Symptom: on both OSes `noriba-cli msg join` succeeded (`msg status` said joined, no error)
+  but `msg list` printed an empty table and `msg send` found nobody, even for a peer on the
+  same host.
+- Root cause (mdns-sd 0.21.5, read in `service_daemon.rs` / `dns_parser.rs` / `dns_cache.rs`):
+  a responder answers a subtype PTR question through `add_answer_with_additionals`, which puts
+  the PTR named by the *base* type in the answer section and the subtype PTR only among the
+  additionals. The browsing daemon's `handle_response` marks a reply "not for us" when none of
+  the answer-section PTRs is one of its own queries, and `DnsCache::add_or_update` then caches
+  nothing, so a browse of `_<hash>._sub._noriba._tcp.local.` never produced a `ServiceFound`.
+  Only an unsolicited announcement (sent twice within ~2 s of registering) carries the subtype
+  PTR in its answers, so a browse that started right after the peer joined could pass by luck.
+  The same-daemon round trip in `tests/discovery.rs` passed all along because mdns-sd resolves
+  its own registrations locally, which is why Gate 1 never saw it.
+- Fix: `DiscoveryService::browse_peers_until` queries the base `SERVICE_TYPE` and keeps the
+  existing TXT `project` exact match as the project filter; registration still carries the
+  subtype (spec §3.1 updated). New test `a_terminal_registered_by_another_daemon_is_browsed`
+  registers on one daemon, waits 4 s past the announcements, then browses from a second daemon
+  (fails with `found []` before the fix). MSG-016 lists it, and the new MSG-019 pairs it with
+  `a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later`
+  (`tests/messaging_loopback.rs`: a second `MessagingHost` created 4 s after the join lists the
+  peer and delivers by role; the v0.5.4 loopback test listed right after the join and so passed
+  on the peer's announcements alone); `CLAUDE.md` "Discovery" and the testing conventions updated.
+- Observed, not fixed: the macOS peer seen during the probe was registered as
+  `<id>_<port> (2)`, i.e. mdns-sd renamed it after a probe conflict. Harmless (peers are matched
+  by TXT `id`), but why the Mac's earlier record was still live on the LAN is open.
+- Gate 2: `docs/superpowers/reviews/2026-10-13-noriba-v0.5.5-msg-list-discovery-review.md`.
+- Gate 1: Windows `1efc398a` (2,860 passed / 0 failed / 10 ignored) and macOS `921bc5e9`
+  (2,843 passed / 0 failed / 5 ignored; the two commits differ only by the Windows record), 11/11
+  gates and every auto MSG row (MSG-001..019, one manual) passing on both OSes;
+  `cargo xtask qa merge v0.5.5` / `qa status v0.5.5` reported 0 automated problems. Release
+  complete under the Gate 1 + Gate 2 rule on 2026-10-13.
+
