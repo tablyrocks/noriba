@@ -60,7 +60,7 @@ Per project with a passcode, `App.messaging` holds one `MessagingHost`
 (`crates/noriba-gui/src/messaging/host.rs`); the `App` side is `app/messaging.rs`.
 
 ```
-noriba-cli msg …  ─→ IPC server (app/viewer.rs sync_viewer_requests, Phase A)
+noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_requests pumps it in Phase A)
                         └─ App::dispatch_ipc_request
                               ├─ join / leave / status  → answered on the UI thread
                               └─ list / send            → MessagingHost::submit(NetJob)

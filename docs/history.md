@@ -1926,4 +1926,15 @@ branch `feature/v0.5.4-terminal-messaging`.
 - Deferred to roadmap §5.3: `--json`, short terminal ids and `msg list` columns per spec §4,
   stealth (no daemon for `msg status` / `msg list`), channel binding, zeroize of the passcode
   string, an IPv6 listener, a persisted join state.
-- Gate 1: pending (`qa run --record v0.5.4` on both OSes).
+- Gate 2 re-review (2026-10-13, three read-only reviewers over the whole branch): Critical 0,
+  Important 9, all fixed TDD before merge (record §11): a role-addressed payload now carries the
+  requested role and the receiver checks it against the joined role (a forged mDNS record can no
+  longer steer a send into another terminal), the sender's connect + handshake + frame share one
+  absolute deadline, browsed TXT values are stripped of control characters before `msg list`
+  prints them (ID column = full UUID), the Windows busy-pipe retry is bounded again, `MsgLeave` /
+  `MsgList` round-trip tests, `MessagingHost::drop` never joins the worker (a browse in flight is
+  cut at shutdown and still answers; the daemon shutdown wait moved off the UI thread), the
+  auto-enter byte is CR on both OSes (LF is "insert newline" to a raw-mode TUI such as Claude
+  Code), the name-conflict error is laid out below the passcode field, and a host that cannot
+  start is reported to the CLI as such instead of "no passcode configured".
+- Gate 1: recorded at completion (see the "release complete" note below).

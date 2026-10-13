@@ -406,20 +406,27 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   without passcode / project, rebuilt with its joins after a rename). Test apps keep `messaging_mdns` off.
 - Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`),
   `--wait` is clamped by `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking
-  `handle_ipc_request` is for tests. Each peer gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`,
-  more are closed at accept) behind a `DeadlineStream` (absolute `PEER_DEADLINE`), then `WakeFn`.
-- Routing: the sender resolves roles / id prefixes (`select_targets`) and addresses each payload to
-  one exact peer id; the receiver matches only an exact id of its own joined, alive terminals, runs
-  `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into` (one bracketed paste that strips
-  `ESC[201~`, Enter after the bracket only when `auto_enter && !no_enter`; without bracketed paste a
-  delivery that may not execute has its CR / LF flattened, since a raw newline is Enter).
+  `handle_ipc_request` is for tests. `MessagingHost::drop` (UI thread) never joins the worker: the
+  shutdown flag ends a browse at its next poll, the job still answers, the daemon shutdown wait runs
+  on its own thread. Each peer gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`, more are closed
+  at accept) behind a `DeadlineStream` (absolute `PEER_DEADLINE`), then `WakeFn`; `send_message` is
+  bounded the same way (connect + handshake + frame under one deadline).
+- Routing: the sender resolves roles / id prefixes (`select_targets`), addresses each payload to one
+  exact peer id, names the requested role on a role-addressed send, and `deliver_plan` stops at the
+  first peer that takes the frame unless `--all`; the receiver matches only an exact id of its own
+  joined, alive terminals and, when the payload names a role, the role it joined with (advertised
+  roles are unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
+  (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`
+  on both OSes; without bracketed paste a delivery that may not execute has its CR / LF flattened).
 - Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
-  63 bytes) and browsing queries that subtype, then checks TXT `project`. `DiscoveryService::unregister`
-  returns only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread
-  (both bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
+  63 bytes) and browsing queries that subtype, then checks TXT `project`; every other TXT value goes
+  through `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns
+  only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both
+  bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
 - Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
   private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
-  `deliver_first_reachable`, bounded by the job budget.
+  `deliver_first_reachable`, bounded by the job budget. `ensure_messaging_host` answers why a host is
+  missing ("no passcode configured" vs "messaging could not start: …") and the CLI shows that reason.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
@@ -451,11 +458,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   not a gate: `manual` manifest rows list what automation does not cover and are checked only
   when wanted (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states,
   other monitors / IMEs) get automated tests instead. Revisit once noriba has other users.
-- **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
-  its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
-  a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`
-  is no longer written from v0.4.16 (the old files stay as history). Run
-  `cargo xtask qa lint` before committing manifest changes.
+- **QA items live in manifests** (`docs/qa/<area>.toml`, v0.4.16): `auto` first, linked to real
+  tests; a `manual` item needs a `reason` and a recheck policy. Run `cargo xtask qa lint` before
+  committing manifest changes.
 - **An `auto` row must prove every property its title claims, on every OS it
   lists** - a predicate/flag check, a default-valued round trip or a string
   `contains` on a script is not proof; narrow the title or split the unproven
@@ -497,33 +502,18 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
-- **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
-  Windows, openpty on unix) and `FakePty`
-  (in-memory) implementations. Prefer `FakePty` for unit tests that need
-  PTY semantics without spawning a shell.
-- Windows-integration smoke tests live under `crates/*/tests/`
-  (e.g. `noriba-pty/tests/conpty_smoke.rs`,
-  `noriba-render/tests/device_smoke.rs`) and only compile/run on Windows.
-- **Widget-tree tests** live under `crates/noriba-gui/tests/`
-  (`layout_tree.rs`, `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`)
-  and drive the composition pipeline without a real Direct2D device — the
-  taffy layout + `WidgetNode` shape + hit-test math are all pure Rust (but these
-  files are `#![cfg(target_os = "windows")]`, so they run on Windows only).
-- **Gallery widget tests** live inline in each `noriba-gallery` widget
-  module; drawing is `#[cfg(target_os = "windows")]`, but geometry
-  helpers (`name_pill_rect`, `card_rect`, `visible_count`, …) are
-  pure and get unit-tested on any target.
-- CI treats clippy warnings as errors (`-D warnings`) — keep the tree clean.
-- **Metal-device tests** (macOS) use `noriba_render::metal::test_support`
-  (device-check policy + readback harness) and are written to fail loudly
-  under `NORIBA_REQUIRE_METAL=1` rather than silently skip — set that env
-  var when running the workspace suite on a real Mac so a missing/broken
-  Metal device is a hard failure, not a false green.
-- **Every in-process self-dump test must live in
-  `tests/minidump_concurrency.rs`**, never in the main lib unit test binary
-  (v0.4.12 / v0.5.0-mac.3 Task 11b precedent) — a self-dump suspends every
-  other thread in the process, which can deadlock against loader/heap locks
-  held by unrelated concurrently-running tests.
+- **`Pty` is a trait**: `NativePty` (portable-pty) and the in-memory `FakePty`; prefer `FakePty`
+  for unit tests that need PTY semantics without a shell.
+- Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,
+  `device_smoke.rs`) and run on Windows only. **Widget-tree tests** (`layout_tree.rs`,
+  `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`) drive the composition pipeline without
+  a Direct2D device but are `#![cfg(target_os = "windows")]`. **Gallery widget tests** live inline
+  in each widget module; geometry helpers are pure and tested on any target.
+- CI treats clippy warnings as errors (`-D warnings`).
+- **Metal-device tests** (macOS) use `noriba_render::metal::test_support` and fail loudly under
+  `NORIBA_REQUIRE_METAL=1` instead of skipping; set it on a real Mac.
+- **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib
+  test binary: a self-dump suspends every other thread and can deadlock against loader / heap locks.
 
 ## When adding a shell backend
 
