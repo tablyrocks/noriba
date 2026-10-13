@@ -133,6 +133,9 @@ steps = """
 12. Verify 'echo piped' arrives without a trailing newline (one trailing newline is dropped).
 13. Change Machine B's passcode in the project modal; from Machine A, noriba-cli msg send --role manager 'x' fails with "no matching destination".
 14. On Machine B, run noriba-cli msg leave; from Machine A the same send fails with "no matching destination".
+15. Restore Machine B's passcode; on Machine B run: noriba-cli msg join --role manager --auto-enter (macOS is now the auto-enter receiver).
+16. From Machine A, run: noriba-cli msg send --role manager 'echo Hello again from Windows'
+17. Verify the command is executed (not only pasted) in Machine B's zsh, and again inside a raw-mode TUI on Machine B (e.g. Claude Code's prompt: the text is submitted, not inserted as a line break).
 """
 expect = "Terminals discover each other via mDNS, establish authenticated encrypted connection, and inject commands into target PTY sessions with proper auto-enter behavior"
 

@@ -20,10 +20,9 @@ use crate::state::shell_choice::available_picker_shells;
 
 const PASSCODE: &str = "inject-pass";
 
-#[cfg(windows)]
+/// The Enter key's byte on both OSes (what `noriba_input::encode` sends for
+/// Enter); LF would be noriba's "insert newline" and is never appended.
 const ENTER: &[u8] = b"\r";
-#[cfg(not(windows))]
-const ENTER: &[u8] = b"\n";
 
 struct Fixture {
     app: App,

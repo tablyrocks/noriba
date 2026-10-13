@@ -12,11 +12,13 @@ use super::viewer::tid_of;
 use crate::messaging::{IncomingMessage, MessagingHost, NetJob};
 use crate::state::ids::{ProjectId, TerminalId};
 
-/// The Enter a delivered message ends with when the receiver auto-enters.
-#[cfg(windows)]
+/// The Enter a delivered message ends with when the receiver auto-enters:
+/// CR on both OSes, exactly what the key encoder sends for the Enter key
+/// (`noriba_input::encode`). A cooked-mode PTY turns it into LF through
+/// ICRNL, and a raw-mode TUI (Ink, which Claude Code uses) only treats CR as
+/// "return"; LF is noriba's Shift / Ctrl+Enter "insert newline" and would be
+/// swallowed as a line break instead of submitting.
 const MESSAGE_ENTER: &[u8] = b"\r";
-#[cfg(not(windows))]
-const MESSAGE_ENTER: &[u8] = b"\n";
 
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
 pub(crate) enum IpcStep {
