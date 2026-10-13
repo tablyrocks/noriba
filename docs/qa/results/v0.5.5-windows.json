@@ -1,0 +1,2936 @@
+{
+  "schema": 1,
+  "release": "v0.5.5",
+  "os": "windows",
+  "os_version": "10.0.26300.9457",
+  "commit": "0d6610866087872466ec72368b7c622076078da4",
+  "dirty": false,
+  "started_at": "2026-10-13T07:39:08Z",
+  "gates": {
+    "build": "pass",
+    "check-cross": "pass",
+    "clippy": "pass",
+    "doctest": "pass",
+    "fmt": "pass",
+    "ignored": "pass",
+    "link": "pass",
+    "lint": "pass",
+    "pixel-gallery": "pass",
+    "pixel-gui": "pass",
+    "test": "pass"
+  },
+  "items": {
+    "APPEAR-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::appearance::tests::appearance_round_trips_through_toml": "ok",
+        "noriba-config[lib]::appearance::tests::default_is_sky_light_and_a_missing_section_uses_it": "ok",
+        "noriba-config[lib]::appearance::tests::ids_round_trip_and_the_order_is_fixed": "ok",
+        "noriba-config[lib]::appearance::tests::parse_reads_concept_dash_mode": "ok",
+        "noriba-config[lib]::appearance::tests::unknown_values_fall_back_per_field": "ok",
+        "noriba-config[lib]::settings_io::tests::unknown_appearance_values_fall_back_without_losing_other_settings": "ok"
+      }
+    },
+    "APPEAR-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::tokens::themes::tests::danger_is_red_family": "ok",
+        "noriba-gallery[lib]::tokens::themes::tests::every_theme_meets_the_contrast_rules": "ok",
+        "noriba-gallery[lib]::tokens::themes::tests::finish_follows_the_fixed_rules": "ok",
+        "noriba-gallery[lib]::tokens::themes::tests::the_16_palettes_are_all_different": "ok"
+      }
+    },
+    "APPEAR-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::tokens::elevation::tests::level0_has_no_layers": "ok",
+        "noriba-gallery[lib]::tokens::elevation::tests::level1_is_tinted_primary_then_secondary": "ok",
+        "noriba-gallery[lib]::tokens::elevation::tests::terminal_glow_is_cyan_ambient_single_layer": "ok",
+        "noriba-gallery[lib]::tokens::themes::tests::finish_follows_the_fixed_rules": "ok"
+      }
+    },
+    "APPEAR-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:settings_tabs]::arrows_off_the_tab_strip_keep_the_tab": "ok",
+        "noriba-gui[test:settings_tabs]::arrows_on_the_tab_strip_switch_tabs": "ok",
+        "noriba-gui[test:settings_tabs]::ctrl_tab_is_not_a_plain_focus_step": "ok",
+        "noriba-gui[test:settings_tabs]::ctrl_tab_switches_tabs_even_from_the_font_filter": "ok",
+        "noriba-gui[test:settings_tabs]::ctrl_tab_through_the_router_switches_tabs_and_types_nothing_mac_scheme": "ok",
+        "noriba-gui[test:settings_tabs]::ctrl_tab_through_the_router_switches_tabs_and_types_nothing_windows_scheme": "ok",
+        "noriba-gui[test:settings_tabs]::edits_survive_switching_tabs": "ok",
+        "noriba-gui[test:settings_tabs]::only_the_current_tab_is_drawn": "ok",
+        "noriba-gui[test:settings_tabs]::only_the_current_tab_is_hit_testable": "ok",
+        "noriba-gui[test:settings_tabs]::settings_opens_on_the_terminal_tab_titled_settings": "ok",
+        "noriba-gui[test:settings_tabs]::tab_labels_and_wrapping_steps": "ok",
+        "noriba-gui[test:settings_tabs]::tab_order_stays_inside_each_tab": "ok",
+        "noriba-gui[test:settings_tabs]::tab_walks_every_stop_of_the_terminal_tab_and_back": "ok",
+        "noriba-gui[test:settings_tabs]::the_notifications_tab_lays_out_bell_then_os_notifications": "ok"
+      }
+    },
+    "APPEAR-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:settings_tabs]::appearance_controls_take_clicks_only_on_their_tab": "ok",
+        "noriba-gui[test:settings_tabs]::appearance_focus_order_and_mode_toggle": "ok",
+        "noriba-gui[test:settings_tabs]::appearance_tab_starts_from_the_applied_theme": "ok",
+        "noriba-gui[test:settings_tabs]::arrows_move_inside_the_4x2_tiles_without_wrapping": "ok",
+        "noriba-gui[test:settings_tabs]::reopening_settings_shows_the_applied_theme_selected": "ok",
+        "noriba-gui[test:settings_tabs]::tiles_show_each_concept_in_the_selected_mode": "ok"
+      }
+    },
+    "APPEAR-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:app_themes]::a_new_app_uses_sky_light": "ok",
+        "noriba-gui[test:app_themes]::a_saved_theme_is_used_at_boot": "ok",
+        "noriba-gui[test:app_themes]::a_test_window_records_dark_chrome_requests": "ok",
+        "noriba-gui[test:app_themes]::cancel_after_picking_a_theme_changes_nothing": "ok",
+        "noriba-gui[test:app_themes]::esc_after_picking_a_theme_changes_nothing": "ok",
+        "noriba-gui[test:app_themes]::saving_a_dark_theme_applies_it_everywhere": "ok",
+        "noriba-gui[test:app_themes]::saving_a_light_theme_after_a_dark_one_asks_for_a_light_title_bar": "ok",
+        "noriba-gui[test:app_themes]::saving_without_a_theme_change_does_not_reapply_the_theme": "ok"
+      }
+    },
+    "APPEAR-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "APPEAR-008": {
+      "status": "manual",
+      "tests": {}
+    },
+    "APPEAR-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "APPEAR-010": {
+      "status": "manual",
+      "tests": {}
+    },
+    "ATTN-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::notify::a_bel_that_ends_an_osc_is_not_a_bell": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_777_notify_counts_and_other_777_commands_do_not": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_claude_code_triple_counts_once_even_across_takes": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_distinct_ids_and_missing_ids_each_count": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_queries_are_ignored": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_9_message_is_one_notification_with_bel_or_st": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_9_numeric_subcommands_are_not_notifications": "ok"
+      }
+    },
+    "ATTN-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::attention::classify::tests::claude_code_titles": "ok",
+        "noriba-gui[lib]::attention::classify::tests::codex_titles": "ok",
+        "noriba-gui[lib]::attention::classify::tests::gemini_cli_titles": "ok",
+        "noriba-gui[lib]::attention::classify::tests::plain_shell_titles_are_unknown": "ok"
+      }
+    },
+    "ATTN-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::attention::tracker::tests::a_bell_enters_only_after_an_agent_title": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::acknowledging_ends_a_title_wait_until_a_new_cue": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::finish_in_the_same_observation_wins_over_a_title_entry": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::since_is_kept_while_more_waiting_cues_arrive": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_codex_working_to_unknown_wait": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_notification_wait_but_not_a_waiting_title": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_title_wait_once_the_title_moved_on": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::user_input_keeps_a_notification_wait_while_the_title_says_waiting": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::waiting_title_enters_and_working_title_exits": "ok",
+        "noriba-gui[lib]::attention::tracker::tests::working_then_unknown_enters_for_codex": "ok",
+        "noriba-gui[test:attention_pipeline]::a_wait_that_starts_on_the_terminal_being_looked_at_stays": "ok",
+        "noriba-gui[test:attention_pipeline]::activating_a_waiting_terminal_acknowledges_its_wait": "ok",
+        "noriba-gui[test:attention_pipeline]::returning_to_the_window_acknowledges_the_active_terminals_wait": "ok"
+      }
+    },
+    "ATTN-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:attention_pipeline]::a_bell_from_a_plain_shell_keeps_the_bell_badge_and_no_attention": "ok",
+        "noriba-gui[test:attention_pipeline]::a_notification_osc_marks_the_terminal_waiting": "ok",
+        "noriba-gui[test:attention_pipeline]::an_agent_bell_waits_without_the_bell_badge": "ok",
+        "noriba-gui[test:attention_pipeline]::an_agent_waiting_title_marks_the_terminal_waiting": "ok",
+        "noriba-gui[test:attention_pipeline]::antigravity_ready_notification_marks_the_terminal_waiting": "ok",
+        "noriba-gui[test:attention_pipeline]::bell_style_off_still_feeds_attention": "ok",
+        "noriba-gui[test:attention_pipeline]::entering_in_the_background_flashes_once": "ok",
+        "noriba-gui[test:attention_pipeline]::entering_in_the_foreground_does_not_flash": "ok",
+        "noriba-gui[test:attention_pipeline]::the_active_terminal_waits_too": "ok"
+      }
+    },
+    "ATTN-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:attention_pipeline]::a_dead_session_does_not_enter_from_queued_cues": "ok",
+        "noriba-gui[test:attention_pipeline]::closing_a_terminal_forgets_its_attention": "ok",
+        "noriba-gui[test:attention_pipeline]::killing_an_agent_mid_work_leaves_no_badge": "ok",
+        "noriba-gui[test:attention_pipeline]::reconnect_does_not_reenter_from_the_stale_title": "ok",
+        "noriba-gui[test:attention_pipeline]::the_dead_transition_clears_an_existing_wait": "ok"
+      }
+    },
+    "ATTN-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:attention_pipeline]::a_paste_ends_a_notification_wait": "ok",
+        "noriba-gui[test:attention_pipeline]::an_ime_commit_ends_a_notification_wait": "ok",
+        "noriba-gui[test:attention_pipeline]::typing_does_not_end_a_title_wait": "ok",
+        "noriba-gui[test:attention_pipeline]::typing_ends_a_notification_wait": "ok",
+        "noriba-gui[test:attention_pipeline]::typing_ends_a_title_wait_once_the_shell_retitled_without_osc_133_d": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_click_forwarded_to_a_mouse_app_ends_a_notification_wait": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_wheel_report_does_not_end_a_notification_wait": "ok"
+      }
+    },
+    "ATTN-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:attention_pipeline]::a_dead_session_gets_no_focus_reports": "ok",
+        "noriba-gui[test:attention_pipeline]::a_session_without_1004_gets_no_focus_reports": "ok",
+        "noriba-gui[test:attention_pipeline]::enabling_1004_reports_the_current_focus_once": "ok",
+        "noriba-gui[test:attention_pipeline]::losing_window_focus_writes_focus_out_without_a_frame": "ok",
+        "noriba-gui[test:attention_pipeline]::reconnect_stops_focus_reports_until_the_new_shell_asks": "ok",
+        "noriba-gui[test:attention_pipeline]::switching_terminals_moves_the_focus_report": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::focus_reports_pass_through_after_unicode": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::decset_1004_toggles_focus_reporting": "ok"
+      }
+    },
+    "ATTN-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::preview_card::tests::a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue": "ok",
+        "noriba-gallery[lib]::widgets::preview_card::tests::attention_badge_sits_left_of_failed": "ok",
+        "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::attention_bar_shows_on_an_inactive_waiting_row_only": "ok",
+        "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::badge_stack_is_right_to_left_and_waiting_hides_running_and_bell": "ok",
+        "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::glyphs_are_the_agreed_emoji": "ok",
+        "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::waiting_label_wins_and_counts_whole_minutes": "ok",
+        "noriba-gui[test:attention_pipeline]::a_waiting_running_terminal_shows_waiting_not_running": "ok"
+      }
+    },
+    "ATTN-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::attention::jump::tests::from_inside_the_list_goes_to_the_next_and_wraps": "ok",
+        "noriba-gui[lib]::shortcut::tests::ctrl_shift_j_and_cmd_j_jump_to_the_next_waiting_terminal": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_cycles_through_waiting_terminals_oldest_first": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_does_nothing_when_only_the_active_terminal_waits": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_is_ignored_while_a_modal_is_open": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_key_routes_to_the_waiting_terminal_without_a_modal": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_moves_to_another_project_and_expands_it": "ok",
+        "noriba-gui[test:attention_pipeline]::jump_with_nothing_waiting_keeps_the_active_terminal": "ok",
+        "noriba-gui[test:attention_pipeline]::jumping_to_a_waiting_terminal_acknowledges_it": "ok",
+        "noriba-gui[test:menu_commands]::next_waiting_terminal_is_enabled_only_when_something_waits": "ok"
+      }
+    },
+    "ATTN-010": {
+      "status": "manual",
+      "tests": {}
+    },
+    "ATTN-011": {
+      "status": "manual",
+      "tests": {}
+    },
+    "BUNDLE-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::locale::tests::absent_or_blank_apple_locale_falls_back_to_en_us": "ok",
+        "noriba-gui[lib]::locale::tests::any_inherited_locale_variable_disables_it": "ok",
+        "noriba-gui[lib]::locale::tests::calendar_and_other_keywords_are_dropped": "ok",
+        "noriba-gui[lib]::locale::tests::empty_inherited_values_count_as_unset": "ok",
+        "noriba-gui[lib]::locale::tests::missing_locale_falls_back_to_en_us": "ok",
+        "noriba-gui[lib]::locale::tests::unset_environment_uses_the_apple_locale": "ok"
+      }
+    },
+    "BUNDLE-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::login_shell_spec_adds_lang_only_when_given_on_every_branch": "ok",
+        "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::to_pty_spec_passes_lang_to_the_login_shell": "ok"
+      }
+    },
+    "BUNDLE-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-005": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::bundle::icon::tests::icon_sizes_cover_every_iconutil_slot": "ok",
+        "xtask[lib]::bundle::plist::tests::bundle_version_strips_prerelease_and_build_metadata": "ok",
+        "xtask[lib]::bundle::plist::tests::info_plist_escapes_xml_in_the_version": "ok",
+        "xtask[lib]::bundle::plist::tests::info_plist_has_every_required_key": "ok",
+        "xtask[lib]::bundle::plist::tests::read_gui_version_of_the_real_repo_is_a_version": "ok",
+        "xtask[lib]::bundle::plist::tests::read_gui_version_reads_the_package_version": "ok"
+      }
+    },
+    "BUNDLE-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-007": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::bundle::tests::bundle_is_macos_only_elsewhere": "ok",
+        "xtask[lib]::bundle::tests::bundle_refuses_when_target_app_is_running": "ok",
+        "xtask[lib]::bundle::tests::empty_identity_falls_back_to_ad_hoc": "ok",
+        "xtask[lib]::bundle::tests::identity_prefers_flag_then_env_then_ad_hoc": "ok",
+        "xtask[lib]::bundle::tests::options_parse_install_and_sign": "ok",
+        "xtask[lib]::bundle::tests::options_reject_unknown_and_missing_values": "ok"
+      }
+    },
+    "BUNDLE-008": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::bundle::install::tests::decision_table": "ok",
+        "xtask[lib]::bundle::install::tests::failed_second_rename_restores_the_old_app": "ok",
+        "xtask[lib]::bundle::install::tests::leftovers_are_cleaned_and_a_stranded_old_app_is_restored": "ok",
+        "xtask[lib]::bundle::install::tests::replace_bundle_installs_fresh_and_replaces_old": "ok"
+      }
+    },
+    "BUNDLE-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-012": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-014": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-015": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BUNDLE-016": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::session::tests::output_keeps_the_selection": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::feed_preserves_an_active_selection": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::selection_follows_its_text_when_the_live_screen_scrolls": "ok"
+      }
+    },
+    "CLIP-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_mac_scheme": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_windows_scheme": "ok"
+      }
+    },
+    "CLIP-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::selection::drag_keeps_extending_after_output_arrives_mid_drag": "ok"
+      }
+    },
+    "CLIP-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::session::tests::a_scrollback_selection_survives_output_while_scrolled_back": "ok"
+      }
+    },
+    "CLIP-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::selection::selection_shifts_with_scrollback_eviction": "ok"
+      }
+    },
+    "CLIP-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_after_the_selected_rows_were_evicted_leaves_the_clipboard_alone": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::selection_is_cleared_once_its_rows_are_evicted": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::selection_is_cleared_when_one_endpoint_is_evicted": "ok"
+      }
+    },
+    "CLIP-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::committing_ime_text_clears_the_selection_and_sends_utf8": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::typing_a_character_clears_the_selection_and_reaches_the_shell": "ok",
+        "noriba-gui[test:win_runner_e2e]::wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell": "ok"
+      }
+    },
+    "CLIP-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::modifier_keys_repeated_copy_and_scroll_keys_keep_the_selection": "ok"
+      }
+    },
+    "CLIP-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::a_file_drop_clears_the_selection_and_inserts_the_path": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::paste_clears_the_selection_and_inserts_the_text": "ok"
+      }
+    },
+    "CLIP-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::selection::leaving_the_alternate_screen_clears_a_selection": "ok"
+      }
+    },
+    "CLIP-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::selection::clear_screen_drops_a_selection_on_the_live_screen": "ok"
+      }
+    },
+    "CLIP-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::selection::clear_screen_keeps_a_selection_in_scrollback": "ok"
+      }
+    },
+    "CLIP-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::a_forwarded_left_click_still_sends_press_and_release": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_click_forwarded_to_a_mouse_app_clears_the_selection": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_wheel_notch_forwarded_to_a_mouse_app_clears_the_selection": "ok"
+      }
+    },
+    "CLIP-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::dragging_the_splitter_resizes_the_session_and_clears_the_selection": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::resizing_the_window_clears_the_selection": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::resize_clears_an_active_selection": "ok"
+      }
+    },
+    "CLIP-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::drag_double_click_and_triple_click_select_the_drag_word_and_line": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::line_mode_selects_the_whole_row_the_user_clicked": "ok",
+        "noriba-terminal[lib]::terminal::tests::selection::word_mode_widens_a_single_click_to_the_whole_word": "ok"
+      }
+    },
+    "CLIP-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::a_selection_survives_switching_to_another_terminal_and_back": "ok"
+      }
+    },
+    "CLIP-017": {
+      "status": "manual",
+      "tests": {}
+    },
+    "CLIP-018": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-019": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-020": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-021": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_paste_is_bracketed_when_the_shell_asked": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_multi_line_right_click_paste_is_one_bracketed_paste_with_nothing_after": "ok"
+      }
+    },
+    "CLIP-022": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-023": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::copy_on_select_off_leaves_the_clipboard_alone": "ok",
+        "noriba-gui[test:input_router]::right_click_paste_off_leaves_the_pty_untouched": "ok",
+        "noriba-gui[test:input_router]::right_click_with_paste_off_and_no_mouse_app_sends_nothing": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_still_copies_with_both_clipboard_toggles_off": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::right_click_does_not_paste_when_right_click_paste_is_off": "ok"
+      }
+    },
+    "CLIP-024": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::settings::font_default_tests::clipboard_round_trips_through_toml": "ok",
+        "noriba-gui[test:modal_terminal_settings]::clipboard_toggles_start_enabled_and_follow_with_clipboard": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::clipboard_toggles_written_to_settings_toml_come_back_at_start_up": "ok",
+        "noriba-gui[test:terminal_settings_commit]::saving_the_clipboard_toggles_persists_them_to_settings_toml": "ok"
+      }
+    },
+    "CLIP-025": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_outside_the_terminal_body_changes_nothing": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::right_clicking_toast_cards_and_buttons_changes_nothing": "ok"
+      }
+    },
+    "CLIP-026": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_on_a_modal_scrim_keeps_the_modal_open": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles": "ok"
+      }
+    },
+    "CLIP-027": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_during_a_left_selection_drag_is_ignored": "ok",
+        "noriba-gui[test:input_router]::right_click_during_a_splitter_drag_keeps_the_drag_alive": "ok"
+      }
+    },
+    "CLIP-028": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_terminal_settings]::clicking_a_clipboard_toggle_flips_it_and_focuses_it": "ok",
+        "noriba-gui[test:modal_terminal_settings]::space_and_enter_flip_the_focused_clipboard_toggle": "ok",
+        "noriba-gui[test:modal_terminal_settings]::tab_order_visits_the_clipboard_toggles_after_the_bottom_left_panel": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::tab_walks_each_tab_toggles_then_cancel_and_space_flips_each_toggle": "ok"
+      }
+    },
+    "CLIP-029": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_runner_e2e]::after_both_buttons_are_released_a_left_click_reaches_the_mouse_app": "ok",
+        "noriba-gui[test:wnd_proc_translation]::left_then_right_capture_is_released_only_after_the_last_button": "ok",
+        "noriba-gui[test:wnd_proc_translation]::right_then_left_capture_is_released_only_after_the_last_button": "ok"
+      }
+    },
+    "CLIP-030": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_terminal_settings]::clipboard_row_sits_below_the_bottom_row_and_above_the_footer": "ok",
+        "noriba-gui[test:modal_terminal_settings]::every_control_fits_inside_the_frame_in_a_700_dip_window": "ok",
+        "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_600_tall_in_a_roomy_viewport": "ok"
+      }
+    },
+    "CLIP-031": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-032": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CLIP-033": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::input::mouse_clipboard::tests::release_copies_only_for_an_enabled_local_selection_gesture": "ok",
+        "noriba-gui[test:input_router]::a_double_click_copies_the_word": "ok",
+        "noriba-gui[test:input_router]::a_drag_selection_is_copied_on_release": "ok",
+        "noriba-gui[test:input_router]::a_triple_click_copies_the_line": "ok",
+        "noriba-gui[test:win_runner_e2e]::a_wm_mouse_drag_selection_is_copied_on_release": "ok",
+        "noriba-gui[test:win_runner_e2e]::wm_double_and_triple_clicks_copy_the_word_and_the_line": "ok"
+      }
+    },
+    "CLIP-034": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::a_bare_click_leaves_the_clipboard_alone": "ok",
+        "noriba-gui[test:win_runner_e2e]::a_bare_wm_click_leaves_the_clipboard_alone": "ok"
+      }
+    },
+    "CLIP-035": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_pastes_only_when_enabled": "ok",
+        "noriba-gui[test:input_router]::right_click_pastes_the_clipboard_when_enabled": "ok",
+        "noriba-gui[test:win_runner_e2e]::a_wm_right_click_pastes_the_clipboard": "ok"
+      }
+    },
+    "CLIP-036": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_goes_to_a_mouse_app_whatever_the_setting": "ok",
+        "noriba-gui[test:input_router]::right_click_in_a_mouse_app_forwards_button_2_press_and_release": "ok",
+        "noriba-gui[test:input_router]::right_drag_in_a_mouse_app_reports_button_2_motion": "ok",
+        "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_is_not_forwarded": "ok",
+        "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_pastes": "ok",
+        "noriba-gui[test:win_runner_e2e]::a_wm_right_click_in_a_mouse_app_is_button_2_and_shift_right_pastes": "ok"
+      }
+    },
+    "CRASH-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:crash_action_history_report]::panic_report_contains_the_action_history_when_settings_opt_in": "ok"
+      }
+    },
+    "CRASH-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::crash::panic_hook::tests::fatal_error_message_keeps_the_v0_4_8_wording": "ok",
+        "noriba-gui[test:crash_panic_dialog_windows]::a_panic_shows_the_fatal_error_dialog_with_the_report_path_and_writes_one_json": "ok"
+      }
+    },
+    "CRASH-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::cli::tests::native_crash_test_defaults_to_false_and_is_documented": "ok",
+        "noriba-gui[lib]::crash::seh_handler::tests::exception_code_name_maps_known_codes": "ok",
+        "noriba-gui[test:crash_seh_windows]::an_access_violation_writes_one_seh_json_and_dmp_pair": "ok"
+      }
+    },
+    "CRASH-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:startup_detect]::marker_before_crash_finds_it": "ok",
+        "noriba-gui[test:win_runner_e2e]::startup_crash_toast_open_folder_click_opens_the_reports_dir_and_closes_the_toast": "ok"
+      }
+    },
+    "CRASH-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "CRASH-014": {
+      "status": "manual",
+      "tests": {}
+    },
+    "CRASH-015": {
+      "status": "manual",
+      "tests": {}
+    },
+    "CRASH-016": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "IME-001": {
+      "status": "manual",
+      "tests": {}
+    },
+    "IME-002": {
+      "status": "manual",
+      "tests": {}
+    },
+    "IME-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "IME-004": {
+      "status": "manual",
+      "tests": {}
+    },
+    "IME-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::composition::marked_decoration_tests::typing_without_a_thick_run_falls_back_to_the_selection_estimate": "ok",
+        "noriba-render[lib]::grid::composition::tests::without_clauses_only_input_and_unknown_are_underlined_and_nothing_gaps": "ok",
+        "noriba-render[lib]::grid::recording_tests::f_ime_overlay_without_clauses_keeps_the_legacy_fill_stream": "ok"
+      }
+    },
+    "IME-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "IME-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release": "ok",
+        "noriba-gui[test:shortcut_router]::every_shortcut_chord_runs_its_action_once_and_sends_nothing_to_the_shell": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_digit_and_arrow_switch_terminals_from_wm_keydown": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_shortcuts_from_wm_keydown_open_their_modal_once": "ok"
+      }
+    },
+    "KEY-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_mac_scheme": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_windows_scheme": "ok",
+        "noriba-gui[test:shortcut_router]::modal_text_field_chords_move_text_between_the_field_and_the_clipboard": "ok",
+        "noriba-gui[test:shortcut_router]::the_paste_chord_sends_the_clipboard_text_to_the_shell": "ok"
+      }
+    },
+    "KEY-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_terminal_settings]::bottom_left_panel_follows_the_build_target": "ok",
+        "noriba-gui[test:modal_terminal_settings]::view_shows_the_selected_bottom_left_panel": "ok",
+        "noriba-gui[test:option_as_meta_commit]::saving_the_wsl_panel_leaves_option_as_meta_untouched": "ok"
+      }
+    },
+    "KEY-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "KEY-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::alt_f4_and_letter_syskeys_send_nothing_from_the_keydown": "ok",
+        "noriba-gui[test:input_router]::alt_syskeys_without_a_character_reach_pty_with_the_meta_prefix": "ok",
+        "noriba-gui[test:input_router]::modal_drops_alt_syskeys_and_sys_chars": "ok",
+        "noriba-gui[test:input_router]::sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_keys_from_posted_wm_syskeydown_reach_the_shell_once": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_keys_in_a_native_modal_window_never_reach_the_shell": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_numpad_character_codes_send_nothing_while_alt_is_held": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_char_is_forwarded_and_consumed": "ok"
+      }
+    },
+    "KEY-015": {
+      "status": "manual",
+      "tests": {}
+    },
+    "KEY-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_focus::toggle_moves_focus_only_when_a_viewer_is_open": "ok",
+        "noriba-gui[lib]::shortcut::scheme_tests::toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e": "ok"
+      }
+    },
+    "MENU-001": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MENU-011": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MENU-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:drop_accept]::drop_would_accept_has_no_side_effects": "ok",
+        "noriba-gui[test:drop_accept]::on_drop_files_sends_plain_path_verbatim": "ok"
+      }
+    },
+    "MENU-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::drop::tests::decide_sends_with_translation_for_wsl_when_setting_on": "ok",
+        "noriba-gui[lib]::drop::tests::payload_translate_wsl_true_maps_all_windows_paths": "ok",
+        "noriba-gui[lib]::drop::tests::quote_wraps_path_with_space": "ok",
+        "noriba-gui[test:drop_accept]::on_drop_files_keeps_double_quote_form_on_windows": "ok",
+        "noriba-gui[test:drop_accept]::on_drop_files_translates_to_a_quoted_mnt_path_for_wsl_when_enabled": "ok",
+        "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path": "ok"
+      }
+    },
+    "MENU-014": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-001": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-012": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-014": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-015": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-016": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-017": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-018": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-019": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-020": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-022": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-023": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-024": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-025": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-026": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-027": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-028": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-029": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-030": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-031": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-032": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-033": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-034": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-035": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-036": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-037": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-038": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-039": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-040": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-041": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-042": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::a_shortcut_opens_the_modal_in_its_own_window_and_disables_the_main_one": "ok",
+        "noriba-gui[test:modal_render_test]::a_modal_in_a_native_window_adds_no_node_to_the_main_widget_tree": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::a_requested_surface_is_an_owned_window_that_disables_its_owner": "ok"
+      }
+    },
+    "MODAL-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_window_lifecycle]::a_requested_surface_is_an_owned_window_that_disables_its_owner": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::the_modal_frame_has_a_caption_and_close_box_but_no_sizing_border": "ok"
+      }
+    },
+    "MODAL-003": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::modal::tests::closing_an_active_modal_enables_the_owner_before_destroying_it": "ok",
+        "noriba-gui[lib]::platform::windows::modal::tests::closing_an_inactive_modal_never_activates_the_owner": "ok",
+        "noriba-gui[test:modal_app_integration]::escape_in_the_modal_window_closes_it_and_re_enables_the_main_window": "ok",
+        "noriba-gui[test:modal_app_integration]::the_close_box_cancels_the_modal": "ok"
+      }
+    },
+    "MODAL-005": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::a_left_click_on_no_control_of_the_modal_window_never_reaches_the_terminal": "ok",
+        "noriba-gui[test:modal_app_integration]::clicking_the_create_button_in_the_modal_window_creates_the_project": "ok",
+        "noriba-gui[test:modal_app_integration]::right_clicks_inside_the_modal_window_neither_close_paste_nor_toggle": "ok",
+        "noriba-gui[test:modal_app_integration]::the_font_list_scrollbar_can_be_dragged_in_the_modal_window": "ok",
+        "noriba-gui[test:modal_app_integration]::the_wheel_scrolls_the_list_under_the_pointer_in_terminal_settings": "ok",
+        "noriba-gui[test:modal_app_integration]::typing_in_the_modal_window_reaches_its_text_field_including_surrogate_pairs": "ok"
+      }
+    },
+    "MODAL-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::ime_composition_in_the_modal_window_is_shown_in_its_text_field": "ok"
+      }
+    },
+    "MODAL-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::focus_moving_to_the_modal_window_keeps_the_app_focused": "ok"
+      }
+    },
+    "MODAL-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::a_dpi_change_of_the_modal_window_rescales_its_input": "ok"
+      }
+    },
+    "MODAL-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_window_lifecycle]::a_different_modal_at_the_same_depth_gets_a_new_window": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::a_stacked_modal_is_owned_by_the_one_below_which_it_disables": "ok"
+      }
+    },
+    "MODAL-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::a_failed_modal_window_falls_back_to_drawing_inline": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::a_failed_creation_falls_back_to_inline_until_the_stack_empties": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::a_failure_above_a_native_modal_tears_the_whole_stack_down": "ok"
+      }
+    },
+    "MODAL-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::a_main_window_close_request_is_ignored_while_the_modal_is_open": "ok"
+      }
+    },
+    "MODAL-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_app_integration]::dropping_the_app_destroys_its_modal_windows": "ok",
+        "noriba-gui[test:modal_window_lifecycle]::a_modal_of_a_test_window_never_shows_or_takes_the_foreground": "ok"
+      }
+    },
+    "MODAL-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::modal::tests::a_modal_is_centred_on_its_owner": "ok",
+        "noriba-gui[lib]::platform::windows::modal::tests::a_modal_larger_than_the_work_area_keeps_its_caption_visible": "ok",
+        "noriba-gui[lib]::platform::windows::modal::tests::a_modal_over_an_owner_partly_off_screen_stays_inside_the_work_area": "ok"
+      }
+    },
+    "MODAL-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:modal_render_test]::a_native_modal_window_fills_its_client_area_and_draws_no_shadow": "ok",
+        "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates": "ok",
+        "noriba-gui[test:modal_render_test]::a_native_terminal_settings_modal_registers_both_list_scrollbars": "ok"
+      }
+    },
+    "MODAL-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_on_a_modal_scrim_keeps_the_modal_open": "ok",
+        "noriba-gui[test:modal_render_test]::an_inline_modal_still_dims_the_window_behind_a_scrim": "ok"
+      }
+    },
+    "MODAL-017": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-018": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-019": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-020": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MODAL-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-022": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-023": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-024": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-025": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-026": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-027": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-028": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-029": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-030": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-031": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-032": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-033": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-034": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-035": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-036": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::modal_surface::tests::an_emptied_declaration_destroys_everything_top_first": "ok",
+        "noriba-gui[lib]::modal_surface::tests::creates_the_lowest_missing_surface_first": "ok",
+        "noriba-gui[lib]::modal_surface::tests::destroys_from_the_top_above_the_first_mismatch": "ok",
+        "noriba-gui[lib]::modal_surface::tests::fallback_destroys_everything_and_creates_nothing": "ok",
+        "noriba-gui[lib]::modal_surface::tests::nothing_to_do_when_live_matches_desired": "ok"
+      }
+    },
+    "MODAL-037": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-038": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-039": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-040": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-041": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-042": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-043": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-044": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-045": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-046": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-047": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-048": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-049": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-050": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-051": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::state::modal::about::tests::about_body_lines_are_version_commit_rustc_os": "ok",
+        "noriba-gui[lib]::state::modal::about::tests::about_body_lines_with_unknown_values": "ok",
+        "noriba-gui[lib]::state::modal::tests::about_dialog_height_fits_four_body_lines": "ok",
+        "noriba-gui[lib]::state::modal::tests::about_keys_enter_and_escape": "ok",
+        "noriba-gui[lib]::state::modal::tests::about_modal_is_one_ok_button_with_four_body_lines": "ok",
+        "noriba-gui[test:menu_commands]::about_opens_once_and_closes_with_enter_escape_or_ok": "ok",
+        "noriba-gui[test:menu_commands]::menu_about_opens_the_about_modal": "ok",
+        "noriba-gui[test:menu_commands]::menu_commands_do_nothing_while_a_modal_is_open": "ok",
+        "noriba-gui[test:menu_commands]::menu_exit_quits_at_once_without_terminals": "ok",
+        "noriba-gui[test:menu_commands]::menu_exit_with_a_live_terminal_asks_first": "ok"
+      }
+    },
+    "MODAL-052": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::about::tests::embedded_commit_is_a_prefix_of_git_head": "ok",
+        "noriba-gui[lib]::app::about::tests::version_and_arch_come_from_the_build": "ok"
+      }
+    },
+    "MSG-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-messaging[lib]::crypto::tests::derive_distinguishes_project_name_from_passcode": "ok",
+        "noriba-messaging[lib]::crypto::tests::master_key_debug_output_redacts_the_key": "ok",
+        "noriba-messaging[lib]::crypto::tests::project_hash_is_deterministic_and_bound_to_project_and_passcode": "ok",
+        "noriba-messaging[lib]::crypto::tests::project_hash_is_not_the_master_key": "ok",
+        "noriba-messaging[lib]::crypto::tests::test_mutual_proof_verification": "ok",
+        "noriba-messaging[lib]::crypto::tests::test_session_key_derivation": "ok",
+        "noriba-messaging[lib]::protocol::tests::test_encrypt_decrypt_roundtrip": "ok",
+        "noriba-messaging[lib]::protocol::tests::test_tampered_ciphertext_fails": "ok"
+      }
+    },
+    "MSG-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-messaging[lib]::net::tests::client_using_broadcast_project_hash_as_key_is_rejected": "ok",
+        "noriba-messaging[lib]::net::tests::test_handshake_and_send_roundtrip": "ok",
+        "noriba-messaging[lib]::net::tests::test_handshake_wrong_key_rejected": "ok"
+      }
+    },
+    "MSG-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::workspace::tests::missing_passcode_defaults_to_none_backward_compatible": "ok",
+        "noriba-config[lib]::workspace::tests::passcode_round_trips_through_toml": "ok"
+      }
+    },
+    "MSG-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip": "ok"
+      }
+    },
+    "MSG-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[bin:noriba-cli]::tests::a_piped_message_drops_exactly_one_trailing_newline": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::double_dash_ends_flag_parsing": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::flag_values_are_never_taken_as_positionals": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::help_and_version_parse_first": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::join_takes_role_desc_and_auto_enter": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::json_is_refused_as_not_implemented": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::leave_status_and_list_parse": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::send_needs_a_target_unless_all": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::send_with_a_positional_message_never_needs_stdin": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::send_without_a_message_defers_to_stdin": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::viewer_aliases_parse_like_the_namespaced_form": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::wait_must_be_a_number_and_a_value_flag_needs_its_value": "ok",
+        "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip": "ok"
+      }
+    },
+    "MSG-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::status_badges::tests::badge_kinds_render_correct_glyphs": "ok",
+        "noriba-gui[test:attention_pipeline]::a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card": "ok",
+        "noriba-gui[test:attention_pipeline]::a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it": "ok",
+        "noriba-gui[test:attention_pipeline]::a_manual_join_shows_the_pause_badge_in_the_header": "ok",
+        "noriba-gui[test:messaging_host]::header_status_label_keeps_the_session_label_first_and_appends_the_role": "ok"
+      }
+    },
+    "MSG-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_draws_and_measures_bullets_but_keeps_the_raw_text": "ok",
+        "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_never_copies_or_cuts_its_text": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode": "ok",
+        "noriba-gui[test:modal_focus_trap]::shift_tab_from_first_wraps_to_last_new_project": "ok",
+        "noriba-gui[test:modal_focus_trap]::tab_from_last_focusable_wraps_to_first_new_project": "ok",
+        "noriba-gui[test:modal_hit_test]::build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it": "ok",
+        "noriba-gui[test:modal_hit_test]::build_form_view_name_entry_has_text_field_and_two_buttons": "ok",
+        "noriba-gui[test:modal_hit_test]::name_conflict_error_sits_below_the_passcode_field_and_above_the_footer": "ok",
+        "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates": "ok"
+      }
+    },
+    "MSG-008": {
+      "status": "manual",
+      "tests": {}
+    },
+    "MSG-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_host]::a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake": "ok",
+        "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app": "ok",
+        "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget": "ok",
+        "noriba-gui[test:messaging_host]::dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers": "ok",
+        "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers": "ok",
+        "noriba-gui[test:messaging_host]::submit_returns_at_once_and_the_reply_arrives_later": "ok"
+      }
+    },
+    "MSG-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::messaging_hosts::a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::clearing_the_passcode_drops_the_host_in_phase_a": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::join_uses_the_terminals_own_project_not_the_active_one": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join": "ok",
+        "noriba-gui[lib]::app::tests::messaging_hosts::switching_the_active_project_keeps_every_join": "ok"
+      }
+    },
+    "MSG-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::messaging_inject::a_dead_terminal_gets_nothing": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_message_addressed_by_exact_id_reaches_only_that_terminal": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_message_naming_a_role_the_terminal_did_not_join_is_not_injected": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_role_only_message_is_not_injected": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_that_did_not_join_gets_nothing": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::an_id_prefix_or_substring_is_not_injected": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_off_pastes_inside_brackets_without_enter": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_on_appends_enter_after_the_closing_bracket": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::no_enter_from_the_sender_wins_over_auto_enter": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::the_id_match_is_case_insensitive": "ok"
+      }
+    },
+    "MSG-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all": "ok",
+        "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates": "ok",
+        "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send": "ok",
+        "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars": "ok",
+        "noriba-gui[test:messaging_host]::select_targets_by_role_keeps_every_peer_with_that_role_in_order": "ok",
+        "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring": "ok"
+      }
+    },
+    "MSG-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_cannot_close_the_bracket_early_either": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_message_cannot_close_the_paste_bracket_early": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste": "ok",
+        "noriba-gui[test:messaging_host]::sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout": "ok",
+        "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left": "ok",
+        "noriba-gui[test:messaging_host]::the_peer_table_strips_control_characters_and_fits_a_full_uuid": "ok",
+        "noriba-messaging[lib]::discovery::tests::txt_values_lose_control_characters_and_are_capped": "ok"
+      }
+    },
+    "MSG-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message": "ok",
+        "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline": "ok",
+        "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once": "ok",
+        "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle": "ok",
+        "noriba-messaging[lib]::net::tests::send_message_is_cut_at_its_absolute_deadline_while_the_server_trickles": "ok"
+      }
+    },
+    "MSG-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_keeps_its_line_breaks_without_bracketed_paste": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_a_no_enter_delivery_loses_its_line_breaks": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_an_auto_enter_delivery_keeps_its_line_breaks": "ok"
+      }
+    },
+    "MSG-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-messaging[lib]::discovery::tests::the_registered_service_carries_the_subtype_under_the_base_type": "ok",
+        "noriba-messaging[lib]::discovery::tests::the_subtype_label_is_a_short_hash_that_fits_a_dns_label": "ok",
+        "noriba-messaging[test:discovery]::a_disabled_service_has_no_op_unregister_and_shutdown": "ok",
+        "noriba-messaging[test:discovery]::a_terminal_of_another_project_is_not_browsed": "ok",
+        "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed": "ok",
+        "noriba-messaging[test:discovery]::register_then_browse_finds_the_terminal_and_goodbye_removes_it": "ok",
+        "noriba-messaging[test:discovery]::register_then_unregister_is_acknowledged_once": "ok",
+        "noriba-messaging[test:discovery]::shutdown_is_acknowledged_and_leaves_a_disabled_service": "ok",
+        "noriba-messaging[test:discovery]::unregister_of_an_unknown_instance_is_an_error_not_a_silent_success": "ok"
+      }
+    },
+    "MSG-017": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_host]::candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_skips_ipv6": "ok",
+        "noriba-gui[test:messaging_host]::delivery_falls_through_a_refused_candidate_to_the_next_one": "ok",
+        "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates": "ok"
+      }
+    },
+    "MSG-018": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to": "ok",
+        "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "ok"
+      }
+    },
+    "NOTIF-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:bell_app_dispatch]::background_window_bell_requests_one_attention_flash_and_marks_the_badge": "ok",
+        "noriba-gui[test:bell_app_dispatch]::bell_sound_plays_for_all_and_audible_but_not_for_visual_or_off": "ok",
+        "noriba-gui[test:bell_flash_render]::bell_flash_render_lifecycle_clears_expired_flash": "ok",
+        "noriba-gui[test:bell_sync_pipeline]::bell_style_audible_on_active_terminal_triggers_sound_only": "ok",
+        "noriba-gui[test:bell_sync_pipeline]::bell_style_visual_on_active_terminal_triggers_flash_only": "ok"
+      }
+    },
+    "NOTIF-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "NOTIF-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "NOTIF-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "NOTIF-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:bell_app_dispatch]::a_background_terminals_bell_badges_its_row_and_card_until_it_is_activated": "ok",
+        "noriba-gui[test:bell_app_dispatch]::frontmost_window_bell_in_another_terminal_badges_it_without_a_flash": "ok"
+      }
+    },
+    "NOTIF-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "NOTIF-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_runner_e2e]::minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes": "ok",
+        "noriba-gui[test:wnd_proc_translation]::wake_on_a_normal_window_invalidates_instead_of_painting": "ok",
+        "noriba-gui[test:wnd_proc_translation]::wake_on_an_iconic_window_paints_synchronously": "ok"
+      }
+    },
+    "NOTIF-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "NOTIF-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "OSNOTIFY-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::notify::empty_texts_are_none": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::notification_text_is_capped_at_4_kb_and_lossy": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_777_has_title_and_body": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_base64_payload_is_dropped": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_claude_code_triple_joins_title_and_body": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_new_id_discards_the_old_buffer": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_99_plain_payload_is_the_body": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_9_body_is_the_message": "ok",
+        "noriba-terminal[lib]::terminal::tests::notify::osc_9_body_keeps_semicolons": "ok"
+      }
+    },
+    "OSNOTIFY-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::sanitize_collapses_controls_and_caps_graphemes": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal": "ok"
+      }
+    },
+    "OSNOTIFY-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::os_notify::planner::tests::a_later_body_posts_when_the_first_was_not_posted_but_now_qualifies": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_later_body_replaces_and_the_same_body_does_not": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_new_wait_in_the_background_posts_the_fallback": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_new_wait_with_a_text_in_the_same_frame_posts_once_with_the_body": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_re_entered_wait_with_a_new_since_posts_again": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_terminal_without_a_label_is_skipped": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::a_wait_leaving_attention_removes_only_posted_ones": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::an_inactive_terminal_posts_even_when_the_window_is_active": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::disable_removes_all_once": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::disabled_or_unavailable_posts_nothing_but_not_determined_posts": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::hide_body_posts_the_fallback_and_ignores_later_texts": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::new_waits_post_oldest_first": "ok",
+        "noriba-gui[lib]::os_notify::planner::tests::the_active_terminal_in_a_focused_window_does_not_post": "ok"
+      }
+    },
+    "OSNOTIFY-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:os_notify_pipeline]::a_background_terminal_waiting_posts_with_project_and_terminal_title": "ok",
+        "noriba-gui[test:os_notify_pipeline]::a_body_arriving_later_replaces_the_notification": "ok",
+        "noriba-gui[test:os_notify_pipeline]::os_notification_is_removed_on_every_exit_path": "ok",
+        "noriba-gui[test:os_notify_pipeline]::saving_terminal_settings_with_os_notifications_off_removes_all": "ok",
+        "noriba-gui[test:os_notify_pipeline]::the_active_terminal_in_a_focused_window_gets_no_os_notification": "ok",
+        "noriba-gui[test:os_notify_pipeline]::turning_the_setting_off_removes_all": "ok",
+        "noriba-gui[test:os_notify_pipeline]::unavailable_platform_posts_nothing_and_still_flashes": "ok"
+      }
+    },
+    "OSNOTIFY-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:os_notify_pipeline]::click_activates_the_terminal_and_brings_noriba_forward": "ok",
+        "noriba-gui[test:os_notify_pipeline]::click_for_an_unknown_terminal_is_ignored": "ok",
+        "noriba-gui[test:os_notify_pipeline]::click_under_a_modal_brings_forward_without_switching": "ok"
+      }
+    },
+    "OSNOTIFY-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::os_notify::tests::hints_only_when_unavailable": "ok",
+        "noriba-gui[test:modal_terminal_settings]::focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message": "ok",
+        "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master": "ok",
+        "noriba-gui[test:os_notify_pipeline]::terminal_settings_hint_follows_availability_while_open": "ok"
+      }
+    },
+    "OSNOTIFY-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::os_notify::tests::flush_wakes_the_reader_only_when_availability_changes": "ok",
+        "noriba-gui[lib]::platform::windows::os_notify::tests::group_is_per_instance": "ok",
+        "noriba-gui[lib]::platform::windows::os_notify::tests::real_window_commands_are_queued_until_drained": "ok",
+        "noriba-gui[lib]::platform::windows::os_notify::tests::test_windows_never_reach_the_host": "ok",
+        "noriba-gui[lib]::platform::windows::os_notify::tests::toast_xml_escapes_markup": "ok",
+        "noriba-gui[test:os_notify_windows]::wm_noriba_os_notify_activates_the_clicked_terminal": "ok"
+      }
+    },
+    "OSNOTIFY-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "OSNOTIFY-009": {
+      "status": "manual",
+      "tests": {}
+    },
+    "OSNOTIFY-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "OSNOTIFY-011": {
+      "status": "manual",
+      "tests": {}
+    },
+    "PERSIST-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::state::persist::tests::snapshot_then_from_workspace_round_trips": "ok",
+        "noriba-gui[lib]::state::persist::tests::two_projects_with_terminals_survive_a_workspace_file_round_trip": "ok"
+      }
+    },
+    "PERSIST-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:settings_persistence]::a_non_default_bell_and_colour_scheme_survive_save_and_reload": "ok",
+        "noriba-gui[test:terminal_settings_commit]::app_startup_with_custom_terminal_settings_restores_appearance": "ok",
+        "noriba-gui[test:terminal_settings_commit]::confirm_terminal_settings_persists_via_settings_save": "ok"
+      }
+    },
+    "PERSIST-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::settings::last_spawned_shell_tests::last_spawned_shell_round_trips_ps7": "ok",
+        "noriba-gui[lib]::state::modal::shell_picker::tests::shell_picker_initial_focus_follows_last_spawned_ps5": "ok",
+        "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_unavailable_shell": "ok"
+      }
+    },
+    "PERSIST-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "PERSIST-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "QAT-001": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::manifest::tests::unknown_field_is_a_parse_error": "ok"
+      }
+    },
+    "QAT-002": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::manifest::tests::duplicate_ids_across_files_are_rejected": "ok"
+      }
+    },
+    "QAT-003": {
+      "status": "pass",
+      "tests": {
+        "gate:check-cross": "pass",
+        "gate:clippy": "pass",
+        "gate:fmt": "pass",
+        "gate:test": "pass"
+      }
+    },
+    "QAT-004": {
+      "status": "manual",
+      "tests": {}
+    },
+    "QAT-005": {
+      "status": "pass",
+      "tests": {
+        "xtask[test:exec_tree]::grandchild_is_killed_after_timeout": "ok",
+        "xtask[test:exec_tree]::leftover_grandchild_does_not_block_a_normal_exit": "ok"
+      }
+    },
+    "QAT-006": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::checklist::tests::crlf_checklist_keeps_marks": "ok",
+        "xtask[lib]::checklist::tests::unselected_rows_move_to_archive": "ok",
+        "xtask[lib]::checklist::tests::uppercase_x_and_ng_memo_are_kept": "ok"
+      }
+    },
+    "QAT-007": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::results::tests::results_only_diffs_count_as_the_same_code": "ok",
+        "xtask[lib]::results::tests::verdict_rules": "ok"
+      }
+    },
+    "QAT-008": {
+      "status": "manual",
+      "tests": {}
+    },
+    "QAT-009": {
+      "status": "manual",
+      "tests": {}
+    },
+    "QAT-010": {
+      "status": "manual",
+      "tests": {}
+    },
+    "QAT-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::test_runner::tests::accepted_and_rejected_flags": "ok",
+        "noriba-gui[lib]::test_runner::tests::default_run_reports_ok_failed_and_ignored_like_libtest": "ok",
+        "noriba-gui[lib]::test_runner::tests::empty_table_prints_a_zero_summary": "ok",
+        "noriba-gui[lib]::test_runner::tests::ignored_exact_runs_only_that_ignored_test": "ok",
+        "noriba-gui[lib]::test_runner::tests::list_and_list_ignored_match_libtest": "ok",
+        "noriba-gui[lib]::test_runner::tests::substring_filter_and_exact_filter": "ok",
+        "xtask[lib]::testlist::tests::main_thread_runner_list_parses": "ok",
+        "xtask[lib]::testrun::tests::main_thread_runner_output_parses_like_libtest": "ok"
+      }
+    },
+    "QAT-012": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "QAT-013": {
+      "status": "pass",
+      "tests": {
+        "xtask[lib]::merge::tests::status_with_manual_also_needs_every_line_ticked_and_no_ng": "ok",
+        "xtask[lib]::merge::tests::status_without_manual_passes_on_a_clean_automated_verdict": "ok"
+      }
+    },
+    "RENDER-001": {
+      "status": "pass",
+      "tests": {
+        "gate:pixel-gallery": "pass",
+        "gate:pixel-gui": "pass"
+      }
+    },
+    "RENDER-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-007": {
+      "status": "pass",
+      "tests": {
+        "gate:pixel-gallery": "pass",
+        "noriba-gui[test:cursor_focus_render]::the_app_draws_a_filled_block_cursor_when_focused_and_a_hollow_one_when_not": "ok",
+        "noriba-gui[test:window_state]::predicate_falls_when_unfocused": "ok",
+        "noriba-render[lib]::grid::recording_tests::c_unfocused_block_cursor_strokes_the_hollow_inset_rect": "ok"
+      }
+    },
+    "RENDER-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-012": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:window_state]::windows_never_takes_the_partial_redraw_path": "ok",
+        "noriba-gui[test:windows_blink_render]::a_clipped_blink_frame_matches_the_full_frame_inside_the_clip": "ok",
+        "noriba-gui[test:windows_blink_render]::a_clipped_frame_with_a_hovered_sidebar_row_matches_the_full_frame": "ok",
+        "noriba-gui[test:windows_blink_render]::a_windows_blink_tick_invalidates_the_whole_client_never_a_sub_rect": "ok",
+        "noriba-gui[test:windows_blink_render]::windows_does_not_use_the_partial_redraw_model": "ok"
+      }
+    },
+    "RENDER-015": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-016": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-017": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-018": {
+      "status": "pass",
+      "tests": {
+        "noriba-render[test:enclosed_char_render]::cursor_after_enclosed_character_does_not_erase_it": "ok",
+        "noriba-render[test:enclosed_char_render]::enclosed_character_fits_in_single_cell_without_bleeding": "ok",
+        "noriba-render[test:enclosed_char_render]::enclosed_character_followed_by_letter_renders_both_cleanly": "ok"
+      }
+    },
+    "RENDER-019": {
+      "status": "pass",
+      "tests": {
+        "noriba-render[test:enclosed_char_contract]::cursor_on_enclosed_glyph_restamps_with_the_same_cell_bounds": "ok",
+        "noriba-render[test:enclosed_char_contract]::enclosed_glyph_keeps_preview_cell_bounds_and_restores_transform": "ok"
+      }
+    },
+    "RENDER-020": {
+      "status": "manual",
+      "tests": {}
+    },
+    "RENDER-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SESS-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:new_terminal_request]::three_candidates_open_the_shell_picker": "ok",
+        "noriba-gui[test:new_terminal_request]::windows_unchanged::new_terminal_shortcut_opens_the_picker": "ok",
+        "noriba-gui[test:new_terminal_request]::windows_unchanged::picker_opens_with_the_last_spawned_shell_focused_through_the_app": "ok",
+        "noriba-gui[test:new_terminal_request]::windows_unchanged::plus_button_action_opens_the_picker": "ok"
+      }
+    },
+    "SESS-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SESS-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SESS-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code": "ok",
+        "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead": "ok",
+        "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none": "ok",
+        "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead_and_pushes_toast": "ok",
+        "noriba-gui[test:state_semantics]::clean_exit_closes_terminal_immediately": "ok",
+        "noriba-gui[test:state_semantics]::toast_reconnect_clears_toast_and_restores_alive": "ok"
+      }
+    },
+    "SESS-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SESS-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::exit_reap::tests::missing_status_waits_within_the_grace_period": "ok",
+        "noriba-gui[test:session_exit_race]::closing_a_terminal_drops_its_crash_and_completion_toasts": "ok",
+        "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash": "ok"
+      }
+    },
+    "SESS-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-001": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-010": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-011": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::shell_integration::tests::hook_dir_from_matches_the_localappdata_layout": "ok",
+        "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_leaves_a_legacy_wsl_hook_dir_alone": "ok",
+        "noriba-gui[lib]::shell_integration::tests::write_hook_files_deletes_stale_zdotdir_zshrc": "ok",
+        "noriba-gui[lib]::shell_integration::tests::write_hook_files_normalises_crlf": "ok",
+        "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts": "ok"
+      }
+    },
+    "SHELL-013": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SHELL-014": {
+      "status": "manual",
+      "tests": {}
+    },
+    "SHELL-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:shell_integration_windows]::powershell5_with_integration_emits_osc_133_and_7_and_round_trips_utf8": "ok",
+        "noriba-gui[test:shell_integration_windows]::powershell7_with_integration_emits_osc_133_and_7_and_round_trips_utf8": "ok"
+      }
+    },
+    "SHELL-016": {
+      "status": "manual",
+      "tests": {}
+    },
+    "SHELL-017": {
+      "status": "manual",
+      "tests": {}
+    },
+    "SHELL-018": {
+      "status": "manual",
+      "tests": {}
+    },
+    "SHELL-019": {
+      "status": "manual",
+      "tests": {}
+    },
+    "SHELL-020": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "SIDEBAR-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_focus::ctrl_shift_b_from_the_focused_page_toggles_the_sidebar": "ok",
+        "noriba-gui[lib]::shortcut::scheme_tests::toggle_sidebar_is_ctrl_shift_b_and_cmd_b": "ok",
+        "noriba-gui[lib]::viewer::keys::tests::toggle_sidebar_chord_is_taken_back_from_the_viewer_page": "ok",
+        "noriba-gui[test:input_router]::a_letter_shortcut_drops_only_its_own_control_char": "ok",
+        "noriba-gui[test:input_router]::an_unmet_expectation_is_cleared_by_the_next_keydown": "ok",
+        "noriba-gui[test:sidebar_collapse]::cmd_b_toggles_on_the_mac_scheme_and_ctrl_shift_b_does_not": "ok",
+        "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_toggles_and_a_modal_blocks_it": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_b_toggles_the_sidebar_without_typing_ctrl_b": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_e_leaks_nothing_to_the_shell": "ok"
+      }
+    },
+    "SIDEBAR-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::sidebar_header::tests::collapse_button_is_right_aligned_and_add_and_settings_shift_one_slot": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_header::tests::hit_test_inside_collapse_button_returns_collapse": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::expand_button_is_centred_in_the_header_band": "ok",
+        "noriba-gui[lib]::dispatch::tests::sidebar_collapse_and_expand_buttons_map_to_toggle_sidebar": "ok",
+        "noriba-gui[test:sidebar_collapse]::collapse_and_expand_buttons_swap_and_toggle": "ok",
+        "noriba-gui[test:sidebar_collapse]::dispatching_toggle_sidebar_toggles": "ok"
+      }
+    },
+    "SIDEBAR-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table": "ok",
+        "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu": "ok",
+        "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table": "ok",
+        "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once": "ok",
+        "noriba-gui[test:win_menu_bar]::menu_bar_matches_windows_menu_with_accelerators": "ok",
+        "noriba-gui[test:win_menu_bar]::wm_command_runs_each_item_once": "ok"
+      }
+    },
+    "SIDEBAR-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::layout::tests::collapsed_sidebar_is_the_rail_width_and_the_right_side_takes_the_rest": "ok",
+        "noriba-gui[lib]::layout::tests::viewer_widens_when_the_sidebar_collapses": "ok",
+        "noriba-gui[test:sidebar_collapse]::collapsing_widens_the_terminal_grid_and_expanding_restores_it": "ok",
+        "noriba-gui[test:sidebar_collapse]::toggle_flips_the_flag_and_keeps_the_width": "ok"
+      }
+    },
+    "SIDEBAR-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_are_centred_and_stacked_with_item_and_project_gaps": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_follow_the_rail_origin": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::collapsed_projects_list_only_their_cell_in_input_order": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::initial_is_the_first_visible_grapheme": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::one_or_zero_projects_have_no_separator": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::separators_sit_midway_between_projects_and_not_after_the_last": "ok",
+        "noriba-gui[lib]::widget_tree::build::rail_tests::collapsed_tree_drops_the_splitter_and_puts_rows_on_rail_cells": "ok"
+      }
+    },
+    "SIDEBAR-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::terminal_glyph_is_the_most_urgent_badge": "ok"
+      }
+    },
+    "SIDEBAR-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::sidebar_rail::tests::hit_test_finds_the_button_and_each_cell": "ok",
+        "noriba-gui[test:sidebar_collapse]::rail_cells_activate_projects_and_terminals_like_the_rows": "ok",
+        "noriba-gui[test:sidebar_collapse]::rail_terminal_circle_corners_are_not_hits_in_the_app": "ok"
+      }
+    },
+    "SIDEBAR-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::widget_tree::build::rail_tests::expanded_tree_has_a_splitter_and_active_flags": "ok",
+        "noriba-gui[test:sidebar_collapse]::a_splitter_drag_cannot_survive_a_toggle_sidebar_dispatch": "ok",
+        "noriba-gui[test:sidebar_collapse]::collapsed_sidebar_has_no_splitter_hit_or_resize_cursor": "ok",
+        "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_during_a_splitter_drag_ends_the_drag": "ok",
+        "noriba-gui[test:sidebar_collapse]::toggling_ends_a_splitter_drag": "ok"
+      }
+    },
+    "SIDEBAR-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::workspace::tests::sidebar_collapsed_round_trips_and_defaults_to_false": "ok",
+        "noriba-gui[lib]::state::persist::tests::sidebar_collapsed_survives_a_workspace_file_round_trip": "ok"
+      }
+    },
+    "SIDEBAR-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::sidebar::tests::minimum_width_is_216": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_header::tests::label_rect_ends_before_the_settings_button": "ok",
+        "noriba-gallery[lib]::widgets::sidebar_header::tests::projects_label_fits_at_the_minimum_sidebar_width": "ok",
+        "noriba-gui[lib]::state::persist::tests::restored_sidebar_width_is_clamped_and_non_finite_falls_back": "ok",
+        "noriba-gui[lib]::state::persist::tests::sidebar_width_limits_are_the_gallery_ones": "ok"
+      }
+    },
+    "SIDEBAR-011": {
+      "status": "pass",
+      "tests": {
+        "gate:pixel-gallery": "pass",
+        "gate:pixel-gui": "pass"
+      }
+    },
+    "SIDEBAR-012": {
+      "status": "manual",
+      "tests": {}
+    },
+    "START-001": {
+      "status": "manual",
+      "tests": {}
+    },
+    "START-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:exit_request]::cancelling_the_exit_modal_keeps_the_terminals_running": "ok",
+        "noriba-gui[test:exit_request]::close_request_with_live_terminals_asks_for_confirmation": "ok",
+        "noriba-gui[test:exit_request]::confirming_the_exit_modal_saves_the_workspace_and_quits": "ok",
+        "noriba-gui[test:win_runner_e2e]::wm_close_and_sc_close_open_the_exit_modal_with_live_terminals": "ok"
+      }
+    },
+    "START-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:exit_request]::close_request_with_no_terminals_quits_at_once_without_a_modal": "ok"
+      }
+    },
+    "START-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "START-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "START-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "START-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::boot::tests::first_run_keeps_cli_shell_without_warnings": "ok",
+        "noriba-gui[lib]::app::boot::tests::restored_workspace_ignores_cli_shell_with_a_warning": "ok"
+      }
+    },
+    "START-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::boot::tests::load_boot_rejects_an_unavailable_cli_shell": "ok",
+        "noriba-gui[lib]::cli::tests::validate_cli_shell_rejects_login_on_windows": "ok"
+      }
+    },
+    "START-009": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "START-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::single_instance::tests::acquiring_a_unique_key_records_it_as_the_activation_key": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_strips_verbatim_prefixes_on_windows": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_uses_a_fixed_fnv1a_hash": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::instance_key_for_exe_resolves_a_link_to_its_target": "ok",
+        "noriba-gui[lib]::platform::windows::single_instance::tests::test_windows_single_instance_lifecycle": "ok",
+        "noriba-gui[test:single_instance]::a_second_process_reports_already_running_until_the_first_exits": "ok",
+        "noriba-gui[test:single_instance]::different_keys_do_not_block_each_other": "ok",
+        "noriba-gui[test:single_instance]::the_lock_is_released_when_the_first_process_crashes": "ok",
+        "noriba-gui[test:wnd_proc_translation]::a_posted_single_instance_activation_request_reaches_wnd_proc_and_is_recorded": "ok"
+      }
+    },
+    "START-011": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VIEW-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::markdown::tests::block_elements_carry_sourcepos": "ok",
+        "noriba-viewer[lib]::markdown::tests::code_block_keeps_language_class": "ok",
+        "noriba-viewer[lib]::markdown::tests::crlf_source_keeps_line_numbers": "ok",
+        "noriba-viewer[lib]::markdown::tests::gfm_table_tasklist_and_strikethrough_render": "ok",
+        "noriba-viewer[lib]::markdown::tests::javascript_links_are_dropped": "ok",
+        "noriba-viewer[lib]::markdown::tests::raw_html_and_scripts_are_not_emitted": "ok",
+        "noriba-viewer[lib]::markdown::tests::utf8_bom_is_stripped_and_invalid_bytes_are_replaced": "ok"
+      }
+    },
+    "VIEW-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim": "ok",
+        "noriba-viewer[lib]::quote::tests::multi_line_quote_has_a_range_and_one_line_text": "ok",
+        "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute": "ok",
+        "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged": "ok",
+        "noriba-viewer[lib]::quote::tests::single_line_quote_has_one_line_number": "ok",
+        "noriba-viewer[lib]::quote::tests::windows_paths_keep_backslashes_and_unicode": "ok",
+        "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_document_outside_it_as_a_posix_absolute_path": "ok",
+        "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_drive_document_under_mnt": "ok",
+        "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_unc_document_relative_with_slashes": "ok"
+      }
+    },
+    "VIEW-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::markdown::tests::a_list_continuation_indented_like_code_still_gets_its_image": "ok",
+        "noriba-viewer[lib]::markdown::tests::a_query_or_fragment_is_dropped_from_a_local_image": "ok",
+        "noriba-viewer[lib]::markdown::tests::an_already_encoded_image_path_is_not_encoded_twice": "ok",
+        "noriba-viewer[lib]::markdown::tests::relative_image_src_is_rewritten_under_the_asset_base": "ok",
+        "noriba-viewer[lib]::markdown::tests::remote_and_data_images_are_left_for_the_csp_to_block": "ok",
+        "noriba-viewer[lib]::markdown::tests::spaced_image_paths_in_code_are_left_as_written": "ok",
+        "noriba-viewer[lib]::resolve::tests::asset_inside_the_document_folder_resolves": "ok",
+        "noriba-viewer[lib]::resolve::tests::dot_dot_escape_is_refused": "ok",
+        "noriba-viewer[lib]::resolve::tests::markdown_extensions_ignore_case": "ok",
+        "noriba-viewer[lib]::resolve::tests::non_image_types_are_refused": "ok"
+      }
+    },
+    "VIEW-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd": "ok",
+        "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows": "ok",
+        "noriba-viewer[lib]::resolve::tests::wsl_paths_translate": "ok"
+      }
+    },
+    "VIEW-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::protocol::tests::close_request_round_trips": "ok",
+        "noriba-viewer[lib]::protocol::tests::endpoint_names_are_per_instance": "ok",
+        "noriba-viewer[lib]::protocol::tests::non_utf8_path_is_an_encode_error": "ok",
+        "noriba-viewer[lib]::protocol::tests::open_request_round_trips": "ok",
+        "noriba-viewer[lib]::protocol::tests::page_messages_decode": "ok",
+        "noriba-viewer[lib]::protocol::tests::response_round_trips": "ok",
+        "noriba-viewer[lib]::protocol::tests::unknown_version_and_garbage_are_errors": "ok"
+      }
+    },
+    "VIEW-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-viewer[lib]::shell::tests::csp_allows_no_network_connections": "ok",
+        "noriba-viewer[lib]::shell::tests::index_carries_a_csp_for_the_origin": "ok",
+        "noriba-viewer[lib]::shell::tests::known_assets_are_served_and_others_are_not": "ok"
+      }
+    },
+    "VIEW-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::settings::tests::viewer_section_defaults_and_round_trips": "ok",
+        "noriba-config[lib]::workspace::tests::viewer_round_trips_and_is_optional": "ok",
+        "noriba-gui[lib]::app::tests::viewer_badge::a_restored_viewer_starts_watching_when_its_terminal_becomes_active": "ok",
+        "noriba-gui[test:viewer_state]::close_and_forget_remove_the_state": "ok",
+        "noriba-gui[test:viewer_state]::closing_a_terminal_forgets_its_viewer": "ok",
+        "noriba-gui[test:viewer_state]::open_in_the_active_terminal_is_seen_and_in_a_background_one_is_unseen": "ok",
+        "noriba-gui[test:viewer_state]::persisted_round_trip_keeps_path_mode_and_scroll": "ok",
+        "noriba-gui[test:viewer_state]::reopening_replaces_the_file_and_bumps_the_generation": "ok",
+        "noriba-gui[test:viewer_state]::restore_sanitises_a_hand_edited_scroll": "ok",
+        "noriba-gui[test:viewer_state]::sanitize_ratio_falls_back_on_non_finite_and_clamps": "ok",
+        "noriba-gui[test:viewer_state]::workspace_snapshot_carries_the_viewer": "ok"
+      }
+    },
+    "VIEW-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_splitter::dragging_the_viewer_splitter_updates_the_ratio_and_persists_on_release": "ok",
+        "noriba-gui[lib]::app::tests::viewer_splitter::no_viewer_means_no_split": "ok",
+        "noriba-gui[lib]::viewer::layout::tests::drag_ratio_round_trips_with_the_split": "ok",
+        "noriba-gui[lib]::viewer::layout::tests::extreme_ratios_keep_both_minimums": "ok",
+        "noriba-gui[lib]::viewer::layout::tests::half_split_puts_the_splitter_in_the_middle": "ok",
+        "noriba-gui[lib]::viewer::layout::tests::narrow_area_shrinks_the_viewer_first_and_never_overlaps": "ok",
+        "noriba-gui[lib]::viewer::layout::tests::too_narrow_area_hides_the_viewer": "ok",
+        "noriba-gui[test:input_router]::hover_over_the_viewer_splitter_sets_the_resize_cursor": "ok"
+      }
+    },
+    "VIEW-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::viewer_container::tests::body_is_below_the_header_inside_the_padding": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::controls_never_overlap_at_any_width": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::long_file_names_never_overlap_the_mode_segments": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::long_names_are_middle_elided_to_fit_the_pill": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::mode_segments_are_left_and_copy_segments_are_right_of_centre": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::narrow_cards_drop_the_pill_first_then_the_mode_segments": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::updated_is_hidden_at_zero_alpha_and_sits_between_the_groups": "ok",
+        "noriba-gui[lib]::app::tests::viewer_header::header_clicks_switch_mode_copy_format_and_close": "ok",
+        "noriba-gui[lib]::app::tests::viewer_header::segment_ids_resolve_to_actions": "ok",
+        "noriba-gui[lib]::app::tests::viewer_header::the_header_hit_map_has_the_segments_and_close": "ok",
+        "noriba-gui[lib]::viewer::state::flash_tests::flash_active_follows_the_flash_window_plus_slack": "ok",
+        "noriba-gui[lib]::viewer::state::flash_tests::updated_alpha_is_full_then_fades_then_zero": "ok"
+      }
+    },
+    "VIEW-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_documents::a_failed_reload_keeps_the_previous_content": "ok",
+        "noriba-gui[lib]::app::tests::viewer_documents::a_stale_generation_result_is_dropped": "ok",
+        "noriba-gui[lib]::app::tests::viewer_documents::an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash": "ok",
+        "noriba-gui[lib]::app::tests::viewer_documents::deletion_after_content_is_deleted_and_before_content_is_not_found": "ok",
+        "noriba-gui[lib]::app::tests::viewer_documents::open_viewer_loads_the_file_through_phase_a": "ok",
+        "noriba-gui[lib]::viewer::watch::tests::a_file_that_shrinks_back_to_its_last_content_is_loaded_again": "ok",
+        "noriba-gui[lib]::viewer::watch::tests::strip_verbatim_handles_drive_and_unc_forms": "ok",
+        "noriba-gui[lib]::viewer::watch::tests::verbatim_and_plain_forms_match": "ok",
+        "noriba-gui[lib]::viewer::watch::unc_tests::unc_detection_covers_plain_and_verbatim_unc": "ok",
+        "noriba-gui[test:viewer_watch]::a_change_made_while_the_watch_registers_is_picked_up": "ok",
+        "noriba-gui[test:viewer_watch]::a_differently_cased_path_still_follows_changes": "ok",
+        "noriba-gui[test:viewer_watch]::delete_reports_missing_and_reappearing_reloads": "ok",
+        "noriba-gui[test:viewer_watch]::dropping_the_loader_ends_its_thread": "ok",
+        "noriba-gui[test:viewer_watch]::files_over_the_limit_are_not_read": "ok",
+        "noriba-gui[test:viewer_watch]::initial_load_renders_markdown_and_wakes": "ok",
+        "noriba-gui[test:viewer_watch]::rapid_saves_end_with_the_last_content": "ok",
+        "noriba-gui[test:viewer_watch]::rename_over_save_is_followed": "ok",
+        "noriba-gui[test:viewer_watch]::the_first_load_does_not_wait_for_the_watch_registration": "ok",
+        "noriba-gui[test:viewer_watch]::unwatched_keys_produce_no_more_events": "ok"
+      }
+    },
+    "VIEW-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_ipc]::a_client_that_never_sends_is_cut_off": "ok",
+        "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client": "ok",
+        "noriba-gui[test:viewer_ipc]::a_second_server_on_the_same_endpoint_is_refused": "ok",
+        "noriba-gui[test:viewer_ipc]::garbage_and_oversized_requests_get_errors_without_reaching_the_queue": "ok",
+        "noriba-gui[test:viewer_ipc]::no_reply_within_the_timeout_answers_not_responding": "ok",
+        "noriba-gui[test:viewer_ipc]::racing_clients_are_all_served": "ok",
+        "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn": "ok",
+        "noriba-gui[test:viewer_ipc]::the_pipe_grants_only_the_current_user_and_system": "ok"
+      }
+    },
+    "VIEW-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:noriba_cli]::a_busy_pipe_is_retried_until_it_is_free": "ok",
+        "noriba-gui[test:noriba_cli]::a_non_utf8_path_is_reported_and_exits_one": "ok",
+        "noriba-gui[test:noriba_cli]::a_refusal_prints_the_reason_and_exits_one": "ok",
+        "noriba-gui[test:noriba_cli]::concurrent_clis_all_succeed": "ok",
+        "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking": "ok",
+        "noriba-gui[test:noriba_cli]::open_sends_an_absolute_path_and_exits_zero": "ok",
+        "noriba-gui[test:noriba_cli]::outside_noriba_exits_two": "ok",
+        "noriba-gui[test:noriba_cli]::unreachable_endpoint_exits_one": "ok",
+        "noriba-gui[test:noriba_cli]::usage_errors_exit_two_and_help_exits_zero": "ok"
+      }
+    },
+    "VIEW-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once": "ok",
+        "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_when_only_noribas_own_path_has_it": "ok",
+        "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept": "ok",
+        "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries": "ok",
+        "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_get_the_cli_path_translated_through_wslenv": "ok",
+        "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id": "ok",
+        "noriba-gui[test:viewer_session_env]::restored_and_first_run_terminals_get_env": "ok",
+        "noriba-gui[test:viewer_session_env]::spawned_terminals_get_their_own_id_in_the_env": "ok",
+        "noriba-gui[test:viewer_session_env]::without_a_viewer_env_nothing_is_added": "ok"
+      }
+    },
+    "VIEW-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_prefers_noriba_cli_then_the_exe_on_path": "ok",
+        "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts": "ok",
+        "noriba-gui[lib]::shell_integration::tests::wsl_sh_c_wrapper_appends_the_cli_folder_to_path": "ok"
+      }
+    },
+    "VIEW-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_badge::closing_a_background_terminals_viewer_keeps_the_active_viewers_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_badge::closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_badge::switching_terminals_clears_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_platform_error_refuses_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_viewer_whose_surface_was_never_declared_cannot_take_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::an_inline_modal_over_the_page_drops_and_refuses_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::chords_use_the_terminal_when_the_viewer_has_no_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::closing_the_viewer_clears_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::menu_copy_and_paste_follow_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::noriba_copy_and_paste_chords_target_the_page_while_it_has_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::the_toggle_always_returns_focus_to_the_terminal": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::toggle_moves_focus_only_when_a_viewer_is_open": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::viewer_focus_draws_a_hollow_cursor_without_a_focus_report": "ok",
+        "noriba-gui[lib]::shortcut::scheme_tests::toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e": "ok",
+        "noriba-gui[lib]::viewer::keys::tests::mac_edit_chords_belong_to_the_page": "ok",
+        "noriba-gui[lib]::viewer::keys::tests::windows_noriba_chords_stay_with_noriba": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_left_press_forwarded_to_a_mouse_app_clears_viewer_focus": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_left_press_on_the_terminal_clears_viewer_focus_and_still_selects": "ok",
+        "noriba-gui[test:mouse_clipboard_router]::a_right_press_on_the_terminal_keeps_viewer_focus": "ok",
+        "noriba-gui[test:viewer_state]::only_closing_the_active_terminals_viewer_clears_focus": "ok"
+      }
+    },
+    "VIEW-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_messages::a_scroll_for_another_document_version_is_ignored": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::a_url_refused_at_the_sink_records_nothing": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::copy_uses_the_quote_format_relative_to_the_terminal_cwd": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::links_open_https_in_the_browser_and_md_in_the_viewer_and_nothing_else": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::malformed_messages_are_ignored": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::percent_encoded_relative_links_open_and_dotdot_stays_refused": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::plain_format_copies_the_text_as_is": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::scroll_is_remembered_and_focus_terminal_moves_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_messages::select_done_asks_the_page_to_copy_only_when_copy_on_select_is_on": "ok",
+        "noriba-gui[lib]::viewer::url::tests::accepts_plain_http_and_https": "ok",
+        "noriba-gui[lib]::viewer::url::tests::refuses_everything_else": "ok"
+      }
+    },
+    "VIEW-017": {
+      "status": "pass",
+      "tests": {
+        "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::viewer_badge_is_last_and_coexists_with_attention": "ok",
+        "noriba-gui[lib]::app::tests::viewer_badge::a_viewer_opened_through_open_viewer_is_not_watched_again_on_activation": "ok",
+        "noriba-gui[lib]::app::tests::viewer_badge::activating_the_terminal_clears_the_badge_and_shows_the_viewer": "ok",
+        "noriba-gui[lib]::app::tests::viewer_requests::close_removes_the_viewer_and_answers_ok_even_when_none_is_open": "ok",
+        "noriba-gui[lib]::app::tests::viewer_requests::open_from_a_background_terminal_marks_it_unseen_and_does_not_switch": "ok",
+        "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_non_markdown": "ok"
+      }
+    },
+    "VIEW-018": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_surface::an_inline_modal_hides_the_surface": "ok",
+        "noriba-gui[lib]::app::tests::viewer_surface::changing_the_color_scheme_changes_the_theme_without_a_new_doc_version": "ok",
+        "noriba-gui[lib]::app::tests::viewer_surface::changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version": "ok",
+        "noriba-gui[lib]::app::tests::viewer_surface::copy_request_status_and_focus_are_declared": "ok",
+        "noriba-gui[lib]::app::tests::viewer_surface::page_ready_makes_the_next_declaration_resend_the_document": "ok",
+        "noriba-gui[lib]::app::tests::viewer_surface::surface_is_declared_only_for_the_active_terminals_viewer": "ok",
+        "noriba-gui[lib]::platform::windows::tests::a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::a_font_name_cannot_break_out_of_the_css_string": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::derived_colors_follow_the_spec": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme": "ok",
+        "noriba-gui[lib]::viewer::surface::tests::the_page_font_follows_the_terminal_font": "ok",
+        "noriba-gui[test:viewer_webview_windows]::the_page_text_follows_the_terminal_font_size_and_its_code_the_terminal_family": "ok"
+      }
+    },
+    "VIEW-019": {
+      "status": "pass",
+      "tests": {
+        "gate:pixel-gallery": "pass",
+        "gate:pixel-gui": "pass"
+      }
+    },
+    "VIEW-020": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VIEW-021": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VIEW-022": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_exit_windows]::exit_after_viewer_shutdown_leaves_no_crash_report": "ok"
+      }
+    },
+    "VIEW-023": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_webview_windows]::opening_a_viewer_creates_the_webview_and_closing_it_hides_it": "ok",
+        "noriba-gui[test:viewer_webview_windows]::without_a_data_folder_no_webview_is_created": "ok"
+      }
+    },
+    "VIEW-024": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_webview_windows]::a_saved_change_updates_the_page_without_reloading_it": "ok",
+        "noriba-gui[test:viewer_webview_windows]::images_load_from_the_document_folder_and_escapes_do_not": "ok",
+        "noriba-gui[test:viewer_webview_windows]::the_markdown_reaches_the_page_dom_with_sourcepos": "ok",
+        "noriba-gui[test:viewer_webview_windows]::the_page_cannot_navigate_away_from_the_shell": "ok"
+      }
+    },
+    "VIEW-025": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_documents::reopening_after_a_close_never_reuses_a_document_version": "ok",
+        "noriba-gui[lib]::app::tests::viewer_documents::reopening_in_the_same_terminal_never_reuses_a_document_version": "ok",
+        "noriba-gui[lib]::viewer::page_script::tests::document_arguments_are_json_so_any_text_is_safe": "ok",
+        "noriba-gui[lib]::viewer::page_script::tests::status_and_mode_calls": "ok",
+        "noriba-gui[lib]::viewer::page_script::tests::theme_is_an_object_of_css_variables": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_document_push_carries_its_version_and_the_loading_page_none": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_document_that_finishes_loading_after_a_switch_opens_at_its_saved_scroll": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_new_version_on_the_same_terminal_keeps_the_page_scroll": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_status_is_resent_after_a_document_push_hides_it": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::copy_requests_are_edge_triggered_and_a_reset_resends_everything": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::mode_and_status_changes_without_a_new_document": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::opening_another_file_in_the_same_terminal_clears_then_shows_it": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::switching_to_a_terminal_whose_document_is_still_loading_clears_the_page": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::the_first_plan_sends_theme_document_with_scroll_and_status_once": "ok",
+        "noriba-gui[lib]::viewer::resource::tests::doc_assets_are_read_only_inside_the_folder_and_only_images": "ok",
+        "noriba-gui[lib]::viewer::resource::tests::shell_and_doc_urls_are_told_apart": "ok",
+        "noriba-gui[lib]::viewer::resource::tests::svg_is_served_as_an_image_type": "ok"
+      }
+    },
+    "VIEW-026": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_webview_windows]::a_page_copy_reaches_the_clipboard_as_a_quote": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_scroll_in_the_page_is_remembered_by_the_app": "ok"
+      }
+    },
+    "VIEW-027": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::viewer::surface::tests::body_rects_cover_every_physical_pixel_they_touch": "ok",
+        "noriba-gui[test:viewer_webview_windows]::an_inline_modal_hides_the_webview": "ok",
+        "noriba-gui[test:viewer_webview_windows]::minimizing_hides_the_webview_and_restoring_shows_it": "ok",
+        "noriba-gui[test:viewer_webview_windows]::the_webview_follows_the_body_rect_and_the_scale": "ok"
+      }
+    },
+    "VIEW-028": {
+      "status": "pass",
+      "tests": {
+        "gate:pixel-gui": "pass",
+        "noriba-gui[lib]::app::tests::viewer_surface::the_overlay_presents_only_when_its_toasts_change": "ok",
+        "noriba-gui[test:viewer_overlay_windows]::a_window_backend_exposes_its_composition_and_an_offscreen_one_does_not": "ok",
+        "noriba-gui[test:viewer_overlay_windows]::an_overlay_can_be_dropped_before_its_parent": "ok",
+        "noriba-gui[test:viewer_overlay_windows]::an_overlay_presents_on_its_own_swap_chain_and_shares_the_font_loader": "ok",
+        "noriba-gui[test:viewer_webview_windows]::toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable": "ok"
+      }
+    },
+    "VIEW-029": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_mouse::a_leave_during_a_page_press_is_held_until_the_release": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_released_outside_after_a_held_leave_ends_the_hover": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_whose_release_was_lost_stops_owning_the_moves": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::a_press_on_the_body_released_over_the_terminal_still_reaches_the_page": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::a_terminal_selection_dragged_over_the_body_stays_a_selection": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_body_sends_one_leave_and_nothing_is_sent_while_the_page_is_hidden": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_window_from_the_body_sends_a_leave": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::presses_moves_and_releases_over_the_body_go_to_the_page": "ok",
+        "noriba-gui[lib]::app::tests::viewer_mouse::the_second_quick_press_is_a_double_click_and_the_wheel_goes_to_the_page": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_drag_in_the_page_selects_text_without_a_leave": "ok",
+        "noriba-gui[test:viewer_webview_windows]::clicks_and_the_wheel_reach_the_page": "ok"
+      }
+    },
+    "VIEW-030": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_focus::a_page_copy_chord_does_not_swallow_the_next_terminal_character": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_page_paste_chord_does_not_swallow_the_next_terminal_character": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_for_a_background_terminals_viewer_is_refused": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_is_accepted_only_for_the_active_terminals_viewer": "ok",
+        "noriba-gui[lib]::platform::windows::viewer::input::tests::the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases": "ok",
+        "noriba-gui[lib]::viewer::keys::tests::only_noriba_chords_are_taken_from_the_page": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_real_page_focus_change_reaches_the_app": "ok",
+        "noriba-gui[test:viewer_webview_windows]::page_focus_and_key_events_reach_the_app_and_router": "ok"
+      }
+    },
+    "VIEW-031": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_webview_windows]::declaring_focus_moves_real_focus_into_the_page_and_back": "ok"
+      }
+    },
+    "VIEW-032": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::tests::viewer_surface::a_platform_error_replaces_the_body_status": "ok",
+        "noriba-gui[lib]::viewer::crash::tests::a_crash_long_after_the_reload_reloads_again": "ok",
+        "noriba-gui[lib]::viewer::crash::tests::a_first_crash_reloads_and_a_quick_second_one_gives_up": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_failed_creation_is_reported_with_the_create_failed_text": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_given_up_page_shuts_down_cleanly": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_killed_browser_process_is_reported_without_a_reload": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_killed_render_process_is_reloaded_once_then_reported": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_missing_runtime_is_reported_in_the_body_and_nothing_is_created": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_page_that_crashes_again_after_its_reload_is_reported": "ok",
+        "noriba-gui[test:viewer_webview_windows]::giving_up_on_a_focused_page_hands_focus_back_to_the_window": "ok"
+      }
+    },
+    "VIEW-033": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VIEW-034": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VIEW-035": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:viewer_webview_windows]::a_scroll_right_after_a_document_arrives_is_kept": "ok"
+      }
+    },
+    "VIEW-036": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-037": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-038": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-039": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-040": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-041": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-042": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VIEW-043": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::viewer::resources::tests::the_image_pool_runs_every_job_on_a_bounded_number_of_threads": "ok",
+        "noriba-gui[lib]::platform::windows::viewer::tests::a_suspended_handler_is_never_called": "ok",
+        "noriba-gui[lib]::platform::windows::viewer::tests::a_viewer_message_inside_a_handler_waits_for_the_outermost_one": "ok",
+        "noriba-gui[test:viewer_exit_windows]::exit_after_a_failed_attach_leaves_no_crash_report": "ok",
+        "noriba-gui[test:viewer_exit_windows]::exit_while_the_webview_is_being_created_leaves_no_crash_report": "ok",
+        "noriba-gui[test:viewer_exit_windows]::exit_with_the_controller_queued_leaves_no_crash_report": "ok",
+        "noriba-gui[test:viewer_webview_windows]::a_declaration_or_minimize_made_while_the_host_is_out_is_applied": "ok",
+        "noriba-gui[test:viewer_webview_windows]::an_attach_that_fails_after_adding_its_visual_is_reported": "ok"
+      }
+    },
+    "VT-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::line_edit::dl_deletes_lines_and_pulls_rows_up_within_the_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::line_edit::il_inserts_blank_lines_and_pushes_rows_down_within_the_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::lf_at_region_bottom_scrolls_only_the_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::ri_at_region_top_scrolls_the_region_down": "ok",
+        "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected": "ok"
+      }
+    },
+    "VT-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::sd_scrolls_the_region_down": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::su_and_sd_counts_are_clamped_to_the_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::su_scrolls_the_region_up_regardless_of_the_cursor": "ok",
+        "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected": "ok"
+      }
+    },
+    "VT-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::scroll_region::lf_below_the_region_moves_down_then_stays_on_the_bottom_row": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::partial_region_scrolling_never_feeds_scrollback": "ok",
+        "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected": "ok"
+      }
+    },
+    "VT-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::line_edit::dl_deletes_lines_and_pulls_rows_up_within_the_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::line_edit::il_inserts_blank_lines_and_pushes_rows_down_within_the_region": "ok"
+      }
+    },
+    "VT-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::csi::dec_1049_restores_cursor_and_sgr_on_leave": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::ri_inside_the_region_just_moves_up": "ok",
+        "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected": "ok"
+      }
+    },
+    "VT-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::each_screen_keeps_its_own_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::resize_resets_the_scroll_region": "ok",
+        "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected": "ok"
+      }
+    },
+    "VT-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::resize_resets_the_scroll_region": "ok",
+        "noriba-terminal[lib]::terminal::tests::wrap::widening_resize_on_the_alternate_screen_keeps_the_last_glyph": "ok"
+      }
+    },
+    "VT-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::wrap::cr_clears_pending_wrap_and_stays_on_the_row": "ok",
+        "noriba-terminal[lib]::terminal::tests::wrap::next_glyph_after_pending_wrap_starts_the_next_row_marked_wrapped": "ok",
+        "noriba-terminal[lib]::terminal::tests::wrap::printing_into_last_column_parks_cursor_there_with_pending_wrap": "ok"
+      }
+    },
+    "VT-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::wrap::ed1_at_pending_wrap_does_not_panic": "ok",
+        "noriba-terminal[lib]::terminal::tests::wrap::el1_at_pending_wrap_does_not_panic_and_clears_the_whole_row": "ok"
+      }
+    },
+    "VT-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::csi::csi_cup_no_params_moves_to_origin": "ok",
+        "noriba-terminal[lib]::terminal::tests::csi::csi_ed_2_erases_entire_screen": "ok"
+      }
+    },
+    "VT-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::scroll_region::selection_inside_the_region_moves_with_its_text": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::selection_pushed_out_of_the_region_is_dropped": "ok",
+        "noriba-terminal[lib]::terminal::tests::scroll_region::selection_straddling_the_region_is_dropped": "ok"
+      }
+    },
+    "VT-012": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "VT-013": {
+      "status": "manual",
+      "tests": {}
+    },
+    "VT-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[test:char_width]::test_ambiguous_wide_char_detection": "ok",
+        "noriba-terminal[test:char_width]::test_char_cell_width_preserves_single_cell_for_ambiguous_characters": "ok",
+        "noriba-terminal[test:char_width]::test_terminal_feed_enclosed_character_advances_one_cell": "ok"
+      }
+    },
+    "VT-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-pty[test:conpty_unicode_input]::enclosed_input_reaches_console_without_ctrl_or_alt": "ok",
+        "noriba-pty[test:conpty_unicode_input]::unicode_paste_and_meta_text_round_trip_through_vt_console": "ok"
+      }
+    },
+    "VT-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-pty[lib]::native::tests::conpty_input::ascii_and_lone_escape_are_unchanged_before_any_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::escape_sequences_and_alt_ascii_keep_their_vt_form_after_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::trailing_alt_introducers_and_escape_runs_become_key_events_after_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::trailing_lone_escape_becomes_an_escape_key_after_unicode": "ok",
+        "noriba-pty[test:conpty_unicode_input]::alt_introducers_and_alt_escape_after_unicode_input_reach_vt_console": "ok",
+        "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_console_as_escape_key": "ok",
+        "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_vt_console": "ok"
+      }
+    },
+    "WEV-001": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::char_messages_arrive_one_utf16_unit_at_a_time": "ok",
+        "noriba-gui[test:wnd_proc_translation]::key_down_carries_the_thread_keyboard_state_modifiers": "ok",
+        "noriba-gui[test:wnd_proc_translation]::key_down_without_modifiers_reports_none": "ok",
+        "noriba-gui[test:wnd_proc_translation]::key_up_is_forwarded": "ok"
+      }
+    },
+    "WEV-002": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::close_only_requests_close": "ok",
+        "noriba-gui[test:wnd_proc_translation]::other_sys_keys_do_not_close": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sc_keymenu_answers_zero_without_reaching_the_handler": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_char_is_forwarded_and_consumed": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_command_close_reaches_close_request_through_def_window_proc": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_key_down_sets_alt_from_the_context_bit": "ok"
+      }
+    },
+    "WEV-003": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::key_state_guard_resets_the_thread_keyboard_state": "ok",
+        "noriba-gui[test:wnd_proc_translation]::left_then_right_capture_is_released_only_after_the_last_button": "ok",
+        "noriba-gui[test:wnd_proc_translation]::mouse_buttons_carry_signed_client_coordinates_and_modifiers": "ok",
+        "noriba-gui[test:wnd_proc_translation]::mouse_move_maps_mk_bits_to_buttons_and_mods": "ok",
+        "noriba-gui[test:wnd_proc_translation]::right_then_left_capture_is_released_only_after_the_last_button": "ok"
+      }
+    },
+    "WEV-004": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::wheel_converts_screen_to_client_and_keeps_small_deltas": "ok",
+        "noriba-gui[test:wnd_proc_translation]::zero_wheel_delta_sends_nothing": "ok"
+      }
+    },
+    "WEV-005": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::an_empty_drop_sends_nothing": "ok",
+        "noriba-gui[test:wnd_proc_translation]::dropped_files_arrive_with_their_paths_and_point": "ok"
+      }
+    },
+    "WEV-006": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::an_empty_result_is_not_forwarded": "ok",
+        "noriba-gui[test:wnd_proc_translation]::composition_string_attrs_clauses_and_cursor_reach_the_handler": "ok",
+        "noriba-gui[test:wnd_proc_translation]::result_and_composition_in_one_message_arrive_result_first": "ok",
+        "noriba-gui[test:wnd_proc_translation]::result_string_reaches_the_handler": "ok",
+        "noriba-gui[test:wnd_proc_translation]::start_and_end_composition_are_forwarded": "ok"
+      }
+    },
+    "WEV-007": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::document_feed_answers_the_size_query_and_fills_the_buffer": "ok",
+        "noriba-gui[test:wnd_proc_translation]::query_char_position_returns_screen_coordinates_and_line_height": "ok",
+        "noriba-gui[test:wnd_proc_translation]::query_char_position_without_an_answer_falls_back_to_def_window_proc": "ok"
+      }
+    },
+    "WEV-008": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::activate_click_active_counts_as_active": "ok",
+        "noriba-gui[test:wnd_proc_translation]::minimize_and_restore_do_not_take_the_foreground": "ok",
+        "noriba-gui[test:wnd_proc_translation]::move_carries_signed_coordinates": "ok",
+        "noriba-gui[test:wnd_proc_translation]::size_minimized_reports_minimize_then_resize": "ok",
+        "noriba-gui[test:wnd_proc_translation]::size_restored_and_maximized_report_restore_then_resize": "ok"
+      }
+    },
+    "WEV-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::dpi_changed_applies_the_suggested_rect": "ok",
+        "noriba-gui[test:wnd_proc_translation]::power_broadcast_reports_status_change_and_returns_true": "ok",
+        "noriba-gui[test:wnd_proc_translation]::setting_change_reacts_only_to_wheel_scroll_lines": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sync_timer_invalidates_the_window": "ok"
+      }
+    },
+    "WEV-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:wnd_proc_translation]::blink_and_anim_ticks_are_forwarded": "ok",
+        "noriba-gui[test:wnd_proc_translation]::paint_validates_the_update_region": "ok",
+        "noriba-gui[test:wnd_proc_translation]::wake_on_a_normal_window_invalidates_instead_of_painting": "ok",
+        "noriba-gui[test:wnd_proc_translation]::wake_on_an_iconic_window_paints_synchronously": "ok"
+      }
+    },
+    "WEV-011": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_runner_e2e]::a_wm_mouse_drag_selection_is_copied_on_release": "ok",
+        "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path": "ok",
+        "noriba-gui[test:win_runner_e2e]::ctrl_shift_shortcuts_from_wm_keydown_open_their_modal_once": "ok",
+        "noriba-gui[test:win_runner_e2e]::wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell": "ok",
+        "noriba-gui[test:win_runner_e2e]::wm_close_and_sc_close_open_the_exit_modal_with_live_terminals": "ok",
+        "noriba-gui[test:wnd_proc_translation]::a_message_sent_with_no_harness_reaches_no_handler": "ok",
+        "noriba-gui[test:wnd_proc_translation]::harness_drop_unregisters_and_a_second_harness_works_on_the_same_thread": "ok",
+        "noriba-gui[test:wnd_proc_translation]::shown_test_window_does_not_take_the_foreground": "ok"
+      }
+    },
+    "WEV-012": {
+      "status": "manual",
+      "tests": {}
+    },
+    "WEV-013": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::app::menu::tests::about_and_exit_tags_round_trip": "ok",
+        "noriba-gui[lib]::app::menu::tests::every_windows_accelerator_text_resolves_to_its_command_in_the_router": "ok",
+        "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table": "ok",
+        "noriba-gui[lib]::app::menu::tests::windows_menu_is_file_edit_view_help_with_every_command_once": "ok",
+        "noriba-gui[lib]::crash::system_env::tests::build_22000_and_later_is_windows_11": "ok",
+        "noriba-gui[lib]::platform::windows::geometry::normalize_placement_tests::a_menu_bar_adds_the_menu_height_at_every_dpi": "ok",
+        "noriba-gui[test:win_menu_bar]::installing_the_menu_shrinks_the_client_area_the_app_sees": "ok",
+        "noriba-gui[test:win_menu_bar]::menu_bar_matches_windows_menu_with_accelerators": "ok"
+      }
+    },
+    "WEV-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_menu_bar]::init_menu_popup_greys_what_the_app_cannot_run": "ok",
+        "noriba-gui[test:win_menu_bar]::init_menu_popup_matches_menu_item_enabled_in_every_state": "ok",
+        "noriba-gui[test:win_menu_bar]::system_menu_popup_is_left_alone": "ok"
+      }
+    },
+    "WEV-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_menu_bar]::wm_command_from_a_control_or_accelerator_is_ignored": "ok",
+        "noriba-gui[test:win_menu_bar]::wm_command_runs_each_item_once": "ok"
+      }
+    },
+    "WEV-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:win_menu_bar]::sc_keymenu_and_f10_are_swallowed_and_f10_reaches_the_shell": "ok"
+      }
+    },
+    "WEV-017": {
+      "status": "manual",
+      "tests": {}
+    },
+    "WIN-001": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-002": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-003": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-004": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-005": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-006": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-007": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-008": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "WIN-009": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:anim_tick_wake]::minimize_parks_the_anim_tick_and_restore_wakes_it_again": "ok",
+        "noriba-gui[test:win_runner_anim_tick]::os_minimize_parks_the_anim_tick_and_os_restore_wakes_it_through_the_runner": "ok"
+      }
+    },
+    "WIN-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::settings::tests::window_full_round_trip": "ok",
+        "noriba-gui[test:win_window_placement]::maximized_placement_round_trips_through_a_real_window": "ok",
+        "noriba-gui[test:win_window_placement]::normal_placement_round_trips_through_a_real_window": "ok",
+        "noriba-gui[test:win_window_placement]::offscreen_and_degenerate_geometry_fall_back_to_the_primary_centre": "ok",
+        "noriba-gui[test:win_window_placement]::on_screen_geometry_is_kept": "ok",
+        "noriba-gui[test:win_window_placement]::primary_centre_default_is_centred_in_the_work_area": "ok",
+        "noriba-gui[test:win_window_placement]::restore_placement_builds_the_v0_3_4_windowplacement": "ok"
+      }
+    },
+    "WIN-011": {
+      "status": "manual",
+      "tests": {}
+    },
+    "WIN-012": {
+      "status": "not-applicable",
+      "tests": {}
+    }
+  },
+  "test_totals": {
+    "passed": 2859,
+    "failed": 0,
+    "ignored": 10
+  }
+}
