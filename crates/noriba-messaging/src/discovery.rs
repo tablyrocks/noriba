@@ -39,6 +39,22 @@ pub struct DiscoveredPeer {
     pub addresses: Vec<std::net::IpAddr>,
 }
 
+/// Longest TXT value kept per field (a UUID is 36 chars; hostnames are
+/// capped at 63 per label anyway).
+pub const MAX_TXT_VALUE_CHARS: usize = 64;
+
+/// Clean one TXT value of a browsed record. Registering under a project
+/// needs only its broadcast hash, so every value is text from an
+/// unauthenticated LAN peer that `msg list` later writes into the
+/// operator's terminal: drop every control character (ESC and the other
+/// C0 controls, DEL, the C1 range incl. an 8-bit CSI) and cap the length.
+pub fn txt_value(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
+        .take(MAX_TXT_VALUE_CHARS)
+        .collect()
+}
+
 /// `{terminal_id}_{port}` (spec §3.1).
 fn instance_name(terminal_id: &str, port: u16) -> String {
     format!("{terminal_id}_{port}")
@@ -207,16 +223,10 @@ impl DiscoveryService {
                 continue;
             }
 
-            let terminal_id = event.get_property_val_str("id").unwrap_or("?").to_string();
-            let role = event
-                .get_property_val_str("role")
-                .unwrap_or("?")
-                .to_string();
-            let host = event
-                .get_property_val_str("host")
-                .unwrap_or("?")
-                .to_string();
-            let desc = event.get_property_val_str("desc").map(|s| s.to_string());
+            let terminal_id = txt_value(event.get_property_val_str("id").unwrap_or("?"));
+            let role = txt_value(event.get_property_val_str("role").unwrap_or("?"));
+            let host = txt_value(event.get_property_val_str("host").unwrap_or("?"));
+            let desc = event.get_property_val_str("desc").map(txt_value);
             let port = event.get_port();
             let addresses: Vec<std::net::IpAddr> = event
                 .get_addresses()
@@ -274,6 +284,23 @@ mod tests {
     use super::*;
 
     const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// Gate 2 re-review C: anyone on the LAN who knows the broadcast hash
+    /// can advertise a record, so its TXT values are untrusted text that
+    /// `msg list` writes into the operator's terminal.
+    #[test]
+    fn txt_values_lose_control_characters_and_are_capped() {
+        assert_eq!(
+            txt_value("\x1b]0;owned\x07wor\u{9b}ker\r\n\t"),
+            "]0;ownedworker"
+        );
+        assert_eq!(txt_value("\x7f"), "");
+        let uuid = "7a1b3c5d-9e0f-4a2b-8c6d-1e2f3a4b5c6d";
+        assert_eq!(txt_value(uuid), uuid);
+        assert_eq!(txt_value("札幌-mac"), "札幌-mac");
+        let long = "x".repeat(MAX_TXT_VALUE_CHARS + 10);
+        assert_eq!(txt_value(&long).chars().count(), MAX_TXT_VALUE_CHARS);
+    }
 
     #[test]
     fn the_subtype_label_is_a_short_hash_that_fits_a_dns_label() {

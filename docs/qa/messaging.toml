@@ -202,7 +202,7 @@ tests = [
 
 [[item]]
 id = "MSG-013"
-title = "Paste hygiene: delivered content loses ESC, C0 (except tab / newline / CR), DEL and C1 characters before it is pasted, and neither a delivered message nor a clipboard paste can close the bracketed paste early with ESC[201~, its 8-bit CSI form or a nested spelling"
+title = "Paste and listing hygiene: delivered content loses ESC, C0 (except tab / newline / CR), DEL and C1 characters before it is pasted, neither a delivered message nor a clipboard paste can close the bracketed paste early with ESC[201~, its 8-bit CSI form or a nested spelling, and the TXT values of a browsed record (id / role / host / desc) lose every control character and are capped before msg list prints them in a table whose ID column fits a full UUID"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -212,6 +212,8 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_cannot_close_the_bracket_early_either",
   "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste",
   "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left",
+  "noriba-messaging[lib]::discovery::tests::txt_values_lose_control_characters_and_are_capped",
+  "noriba-gui[test:messaging_host]::the_peer_table_strips_control_characters_and_fits_a_full_uuid",
 ]
 
 [[item]]

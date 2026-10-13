@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
+use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService, txt_value};
 use noriba_messaging::net::{
     DeadlineStream, bind_dynamic_listener, send_message, server_handshake,
 };
@@ -343,18 +343,25 @@ pub fn deliver_first_reachable(
     None
 }
 
-/// The `msg list` table.
+/// The `msg list` table. The cells are TXT values of records anyone on the
+/// LAN can publish; discovery already cleans them (`txt_value`) and this
+/// cleans them once more, so no control character ever reaches the
+/// operator's terminal through `noriba-cli`.
 pub fn format_peer_table(peers: &[DiscoveredPeer]) -> String {
+    const ID_WIDTH: usize = 36; // a full UUID
     let mut lines = Vec::with_capacity(peers.len() + 2);
     lines.push(format!(
-        "{:<18} {:<15} {:<15} {:<6}",
+        "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
         "ID", "ROLE", "HOST", "PORT"
     ));
-    lines.push("-".repeat(58));
+    lines.push("-".repeat(ID_WIDTH + 1 + 15 + 1 + 15 + 1 + 6));
     for p in peers {
         lines.push(format!(
-            "{:<18} {:<15} {:<15} {:<6}",
-            p.terminal_id, p.role, p.host, p.port
+            "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
+            txt_value(&p.terminal_id),
+            txt_value(&p.role),
+            txt_value(&p.host),
+            p.port
         ));
     }
     lines.join("\n")

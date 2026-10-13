@@ -359,6 +359,35 @@ fn sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout() 
     assert_eq!(sanitize_content(""), "");
 }
 
+use noriba_gui::messaging::format_peer_table;
+
+/// Gate 2 re-review C: the table goes through `noriba-cli` to the operator's
+/// terminal, and its cells come from mDNS TXT records anyone on the LAN can
+/// publish. A record that bypassed the discovery-side cleaning (built in
+/// process, as here) is cleaned again here, and a 36-char UUID gets a
+/// column of its own width.
+#[test]
+fn the_peer_table_strips_control_characters_and_fits_a_full_uuid() {
+    let mut hostile = peer(A, "wor\x1b]0;owned\x07ker", &["192.168.1.9"]);
+    hostile.host = "mac\u{9b}31m".into();
+    let table = format_peer_table(&[hostile, peer(B, "manager", &["192.168.1.10"])]);
+    assert!(
+        !table
+            .chars()
+            .any(|c| c != '\n' && (c.is_control() || ('\u{80}'..='\u{9f}').contains(&c))),
+        "{table:?}"
+    );
+    assert!(table.contains("wor]0;ownedker"), "{table}");
+    let rows: Vec<&str> = table.lines().collect();
+    assert_eq!(rows.len(), 4);
+    // Every data row starts with the full id followed by a space; the ROLE
+    // column of both rows starts at the same offset.
+    assert!(rows[2].starts_with(&format!("{A} ")));
+    assert!(rows[3].starts_with(&format!("{B} ")));
+    assert_eq!(rows[2].find("wor]0;ownedker"), rows[3].find("manager"));
+    assert_eq!(rows[0].find("ROLE"), rows[3].find("manager"));
+}
+
 use noriba_gui::messaging::strip_paste_close;
 
 #[test]
