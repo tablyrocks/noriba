@@ -162,6 +162,42 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     assert!(wait_for_incoming(&receiver).is_empty());
 }
 
+/// v0.5.5: the round trip above lists the terminal right after it joined,
+/// while its daemon is still announcing, so even the subtype browse of
+/// v0.5.4 found it (the announcement carries the subtype PTR in its answers)
+/// and `msg list` was empty in real use, where the peer joined long before
+/// anyone browsed. Here the browsing host's daemon is created only after the
+/// peer's probe and both announcements are over, so it has nothing cached
+/// and can only learn of the peer from a query reply.
+#[test]
+fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later() {
+    const PROJECT: &str = "loopback-latecomer";
+    let (mut receiver, _) = real_host(PROJECT, PASSCODE);
+    let tid = TerminalId::new();
+    receiver.join(tid, "worker", None, true).expect("join");
+    let id = tid.into_uuid().to_string();
+    // mdns-sd probes for ~750 ms, announces, and announces once more ~1.1 s
+    // later; nothing unsolicited goes out after that.
+    std::thread::sleep(Duration::from_secs(4));
+
+    let (sender, _) = real_host(PROJECT, PASSCODE);
+    let rows = list_rows(&sender);
+    assert!(
+        rows.iter()
+            .any(|r| r.starts_with(&id) && r.contains("worker")),
+        "a daemon started after the announcements still discovers the terminal: {rows:?}"
+    );
+
+    let resp = send(&sender, send_to_role("worker", "echo late", true));
+    assert!(resp.ok, "{:?}", resp.error);
+    let got = wait_for_incoming(&receiver);
+    assert_eq!(got.len(), 1, "exactly one delivery: {got:?}");
+    assert_eq!(got[0].content, "echo late");
+    assert_eq!(got[0].target_id.as_deref(), Some(id.as_str()));
+
+    receiver.leave(tid).expect("leave");
+}
+
 #[test]
 fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
     const PROJECT: &str = "loopback-passcodes";

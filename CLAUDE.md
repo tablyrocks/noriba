@@ -504,6 +504,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
+- **A discovery round trip is proven only from a stranger daemon** (v0.5.5): mdns-sd resolves its
+  own registrations locally and a browse started right after a join catches the peer's announcements,
+  so "peer X is found" waits past them (MSG-019: 4 s) and browses from a daemon created after that.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and the in-memory `FakePty`; prefer `FakePty`
   for unit tests that need PTY semantics without a shell.
 - Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,

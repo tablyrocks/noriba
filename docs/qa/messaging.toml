@@ -288,3 +288,14 @@ tests = [
   "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
   "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to",
 ]
+
+[[item]]
+id = "MSG-019"
+title = "Late discovery (v0.5.5 hotfix): a terminal that joined long ago, after its daemon's probe and both announcements are over, is still found by a daemon created afterwards with nothing cached, at the discovery layer (browse_peers_until from a second daemon) and through a second messaging host's msg list and send by role; proves that discovery works from query replies alone, not only from a peer's unsolicited announcement"
+introduced = "v0.5.5"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
+  "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later",
+]
