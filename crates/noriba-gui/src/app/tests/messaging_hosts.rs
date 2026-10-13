@@ -105,6 +105,50 @@ fn clearing_the_passcode_drops_the_host_in_phase_a() {
     assert!(!status.ok, "{status:?}");
 }
 
+/// Gate 2 re-review I: a daemon / listener that cannot start used to be
+/// reported as "no passcode configured", which sends the user to the wrong
+/// place. The two reasons are distinct on every `msg` path.
+#[test]
+fn a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode() {
+    let mut f = fixture();
+    f.app
+        .test_fail_messaging_host("mDNS daemon: address in use");
+
+    let joined = join(&mut f.app, f.beta_term);
+    let err = joined.error.clone().unwrap_or_default();
+    assert!(
+        !joined.ok
+            && err.starts_with("messaging could not start: ")
+            && err.contains("address in use"),
+        "{joined:?}"
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+
+    let sent = f.app.handle_ipc_request(IpcRequest::MsgSend {
+        terminal: f.beta_term.into_uuid().to_string(),
+        target_id: None,
+        target_role: Some("dev".into()),
+        message: "x".into(),
+        no_enter: false,
+        all: false,
+        wait_secs: None,
+    });
+    assert!(
+        sent.error
+            .as_deref()
+            .is_some_and(|e| e.contains("could not start")),
+        "{sent:?}"
+    );
+
+    // Without a passcode the reason is the passcode, as before.
+    set_passcode(&mut f.app, f.alpha, None);
+    let no_pass = join(&mut f.app, f.alpha_term);
+    assert_eq!(
+        no_pass.error.as_deref(),
+        Some("no passcode configured for this project")
+    );
+}
+
 #[test]
 fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
     let mut f = fixture();

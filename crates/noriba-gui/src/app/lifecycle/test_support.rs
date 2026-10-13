@@ -144,6 +144,14 @@ impl App {
         self
     }
 
+    /// Test seam: every host creation from now on fails with `reason`, the
+    /// way a daemon or listener that cannot start would, so the reply a
+    /// `noriba-cli msg` request gets for it can be checked.
+    #[doc(hidden)]
+    pub fn test_fail_messaging_host(&mut self, reason: &str) {
+        self.messaging_test_failure = Some(reason.to_string());
+    }
+
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]

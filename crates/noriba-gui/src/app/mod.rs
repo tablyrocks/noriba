@@ -108,6 +108,10 @@ pub struct App {
     /// Whether new hosts announce on mDNS; test apps keep it off so nothing
     /// leaves the machine.
     messaging_mdns: bool,
+    /// Test seam (`test_fail_messaging_host`): when set, creating a host fails
+    /// with this reason, as a daemon or listener that cannot start would.
+    /// Inert unless a test sets it.
+    messaging_test_failure: Option<String>,
     /// Bumped when the page should copy its selection (Task 18 mirrors it
     /// into `ViewerSurfaceSpec`).
     viewer_copy_request: u64,

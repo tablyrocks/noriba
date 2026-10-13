@@ -257,6 +257,7 @@ impl App {
             viewer_ipc,
             messaging: std::collections::HashMap::new(),
             messaging_mdns: true,
+            messaging_test_failure: None,
             viewer_copy_request: 0,
             overlay: None,
             overlay_drawn: None,

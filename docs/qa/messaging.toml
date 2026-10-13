@@ -157,7 +157,7 @@ tests = [
 
 [[item]]
 id = "MSG-010"
-title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it"
+title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it, and a host that cannot start is reported to the CLI as such, distinct from a missing passcode"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -168,6 +168,7 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join",
   "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host",
   "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode",
 ]
 
 [[item]]

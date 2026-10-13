@@ -20,6 +20,10 @@ use crate::state::ids::{ProjectId, TerminalId};
 /// swallowed as a line break instead of submitting.
 const MESSAGE_ENTER: &[u8] = b"\r";
 
+/// The reply when the terminal's project has no passcode (the user sets one
+/// in the project modal).
+const NO_PASSCODE: &str = "no passcode configured for this project";
+
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
 pub(crate) enum IpcStep {
     /// Answered on the UI thread.
@@ -50,7 +54,7 @@ impl App {
             IpcStep::Reply(resp) => resp,
             IpcStep::Network(pid, job) => {
                 let Some(host) = self.messaging.get(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
+                    return IpcResponse::err(NO_PASSCODE);
                 };
                 let (tx, rx) = std::sync::mpsc::channel();
                 host.submit(
@@ -75,10 +79,8 @@ impl App {
                 let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
                 };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcStep::Reply(IpcResponse::err(
-                        "no passcode configured for this project",
-                    ));
+                if let Err(reason) = self.ensure_messaging_host(pid) {
+                    return IpcStep::Reply(IpcResponse::err(reason));
                 }
                 IpcStep::Network(pid, NetJob::List { role_filter })
             }
@@ -94,10 +96,8 @@ impl App {
                 let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
                 };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcStep::Reply(IpcResponse::err(
-                        "no passcode configured for this project",
-                    ));
+                if let Err(reason) = self.ensure_messaging_host(pid) {
+                    return IpcStep::Reply(IpcResponse::err(reason));
                 }
                 IpcStep::Network(
                     pid,
@@ -128,11 +128,11 @@ impl App {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcResponse::err("no passcode configured for this project");
+                if let Err(reason) = self.ensure_messaging_host(pid) {
+                    return IpcResponse::err(reason);
                 }
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
+                    return IpcResponse::err(NO_PASSCODE);
                 };
                 match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
                     Ok(()) => {
@@ -158,11 +158,11 @@ impl App {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcResponse::err("no passcode configured for this project");
+                if let Err(reason) = self.ensure_messaging_host(pid) {
+                    return IpcResponse::err(reason);
                 }
                 let Some(messaging) = self.messaging.get(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
+                    return IpcResponse::err(NO_PASSCODE);
                 };
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
@@ -194,10 +194,12 @@ impl App {
 
     /// Make the host of project `pid` match the project: none without a
     /// passcode, a fresh one after a rename or passcode change (carrying every
-    /// join over to it). Returns whether a host exists afterwards. Hosts are
-    /// only ever created here, on the first `noriba-cli msg` request from one
-    /// of the project's terminals.
-    pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> bool {
+    /// join over to it). `Err` says why no host exists afterwards, in the
+    /// words `noriba-cli` shows: a missing passcode is the user's to fix in
+    /// the project modal, a daemon / listener that cannot start is not.
+    /// Hosts are only ever created here, on the first `noriba-cli msg`
+    /// request from one of the project's terminals.
+    pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
         let project = self
             .state
             .projects
@@ -206,37 +208,39 @@ impl App {
             .map(|p| (p.name.clone(), p.passcode.clone()));
         let Some((project_name, passcode)) = project else {
             self.messaging.remove(&pid);
-            return false;
+            return Err(NO_PASSCODE.into());
         };
         let Some(passcode) = passcode.filter(|p| !p.trim().is_empty()) else {
             self.messaging.remove(&pid);
-            return false;
+            return Err(NO_PASSCODE.into());
         };
         if self
             .messaging
             .get(&pid)
             .is_some_and(|h| h.project_name() == project_name && h.passcode() == passcode)
         {
-            return true;
+            return Ok(());
         }
 
         let wake = self
             .wake_fn
             .clone()
             .unwrap_or_else(|| self.window().make_wake_fn());
-        let discovery = if self.messaging_mdns {
-            match noriba_messaging::discovery::DiscoveryService::new() {
-                Ok(d) => d,
-                Err(e) => {
-                    tracing::warn!("failed to start mDNS for messaging: {e}");
-                    self.messaging.remove(&pid);
-                    return false;
-                }
+        let built = match &self.messaging_test_failure {
+            Some(reason) => Err(reason.clone().into()),
+            None => {
+                let discovery = if self.messaging_mdns {
+                    noriba_messaging::discovery::DiscoveryService::new()
+                        .map_err(|e| format!("mDNS: {e}"))
+                } else {
+                    Ok(noriba_messaging::discovery::DiscoveryService::disabled())
+                };
+                discovery.map_err(Into::into).and_then(|discovery| {
+                    MessagingHost::new_with_discovery(&project_name, &passcode, wake, discovery)
+                })
             }
-        } else {
-            noriba_messaging::discovery::DiscoveryService::disabled()
         };
-        match MessagingHost::new_with_discovery(&project_name, &passcode, wake, discovery) {
+        match built {
             Ok(mut host) => {
                 // A rebuilt host keeps the joins of the one it replaces; the old
                 // one unregisters its instances when it drops, before the new
@@ -255,12 +259,12 @@ impl App {
                     }
                 }
                 self.messaging.insert(pid, host);
-                true
+                Ok(())
             }
             Err(e) => {
                 tracing::warn!("failed to initialize messaging host: {e}");
                 self.messaging.remove(&pid);
-                false
+                Err(format!("messaging could not start: {e}"))
             }
         }
     }
@@ -271,7 +275,9 @@ impl App {
     pub(crate) fn sync_messaging_hosts(&mut self) {
         let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
         for pid in pids {
-            self.ensure_messaging_host(pid);
+            // The reason is logged inside; the next `noriba-cli msg` request
+            // reports it to its caller.
+            let _ = self.ensure_messaging_host(pid);
         }
     }
 
