@@ -1964,8 +1964,18 @@ behaviour change found by `superpowers:systematic-debugging` the day v0.5.4 ship
   existing TXT `project` exact match as the project filter; registration still carries the
   subtype (spec §3.1 updated). New test `a_terminal_registered_by_another_daemon_is_browsed`
   registers on one daemon, waits 4 s past the announcements, then browses from a second daemon
-  (fails with `found []` before the fix). MSG-016 lists it; `CLAUDE.md` "Discovery" updated.
+  (fails with `found []` before the fix). MSG-016 lists it, and the new MSG-019 pairs it with
+  `a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later`
+  (`tests/messaging_loopback.rs`: a second `MessagingHost` created 4 s after the join lists the
+  peer and delivers by role; the v0.5.4 loopback test listed right after the join and so passed
+  on the peer's announcements alone); `CLAUDE.md` "Discovery" and the testing conventions updated.
 - Observed, not fixed: the macOS peer seen during the probe was registered as
   `<id>_<port> (2)`, i.e. mdns-sd renamed it after a probe conflict. Harmless (peers are matched
   by TXT `id`), but why the Mac's earlier record was still live on the LAN is open.
+- Gate 2: `docs/superpowers/reviews/2026-10-13-noriba-v0.5.5-msg-list-discovery-review.md`.
+- Gate 1: Windows `1efc398a` (2,860 passed / 0 failed / 10 ignored) and macOS `921bc5e9`
+  (2,843 passed / 0 failed / 5 ignored; the two commits differ only by the Windows record), 11/11
+  gates and every auto MSG row (MSG-001..019, one manual) passing on both OSes;
+  `cargo xtask qa merge v0.5.5` / `qa status v0.5.5` reported 0 automated problems. Release
+  complete under the Gate 1 + Gate 2 rule on 2026-10-13.
 

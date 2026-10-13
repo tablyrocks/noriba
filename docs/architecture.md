@@ -66,7 +66,7 @@ noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_
                               └─ list / send            → MessagingHost::submit(NetJob)
                                                               │
                               worker thread (one per host) ←──┘
-                                ├─ DiscoveryService::browse_peers (mdns-sd, project subtype)
+                                ├─ DiscoveryService::browse_peers (mdns-sd, base type, TXT project filter)
                                 ├─ candidate_addrs → deliver_first_reachable (TCP, handshake, frame)
                                 └─ reply closure → IPC response to the CLI (never the UI thread)
 

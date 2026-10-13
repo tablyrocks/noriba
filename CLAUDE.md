@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.5** (hotfix: `msg list` / `msg send` find peers registered by another noriba — the
-mDNS browse queries the base service type, see history.md; v0.5.4: terminal messaging: terminals of one
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.5** (hotfix: the mDNS browse queries the base service type so `msg list` /
+`msg send` see peers registered by another noriba; v0.5.4: terminal messaging: terminals of one
 project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
 previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
 collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
