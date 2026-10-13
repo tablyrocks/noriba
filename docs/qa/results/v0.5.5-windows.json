@@ -3,9 +3,9 @@
   "release": "v0.5.5",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "0d6610866087872466ec72368b7c622076078da4",
+  "commit": "1efc398a341b4ec7c0f3d334bb04dc03e498026b",
   "dirty": false,
-  "started_at": "2026-10-13T07:39:08Z",
+  "started_at": "2026-10-13T08:04:15Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -1470,6 +1470,13 @@
         "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "ok"
       }
     },
+    "MSG-019": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later": "ok",
+        "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed": "ok"
+      }
+    },
     "NOTIF-001": {
       "status": "pass",
       "tests": {
@@ -2929,7 +2936,7 @@
     }
   },
   "test_totals": {
-    "passed": 2859,
+    "passed": 2860,
     "failed": 0,
     "ignored": 10
   }
