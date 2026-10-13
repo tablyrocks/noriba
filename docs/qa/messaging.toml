@@ -263,3 +263,14 @@ tests = [
   "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
   "noriba-gui[test:messaging_host]::delivery_falls_through_a_refused_candidate_to_the_next_one",
 ]
+
+[[item]]
+id = "MSG-018"
+title = "In-process loopback (spec §7.1): two hosts of one project discover each other over a real mDNS daemon, msg list shows the joined terminal with its role, a send by role is delivered once to that terminal's exact id over loopback TCP and wakes the receiver, a send after leave finds no destination, and a host with another passcode is neither listed nor accepts a mis-keyed direct connection"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
+  "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to",
+]
