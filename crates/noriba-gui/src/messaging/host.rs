@@ -164,17 +164,15 @@ impl NetContext {
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let started = Instant::now();
 
-        // Without `--all` the first match is the destination, so stop browsing
-        // as soon as one shows up instead of sitting out the whole wait; a
-        // host being dropped ends the browse at its next poll.
+        // Without `--all` the first deliverable match is the destination, so
+        // stop browsing as soon as one shows up instead of sitting out the
+        // whole wait; a host being dropped ends the browse at its next poll.
         let peers = self.discovery.browse_peers_until(
             &self.project_hash,
             discovery_wait(wait_secs),
             |found| {
                 self.shutdown.load(Ordering::Relaxed)
-                    || (!all
-                        && !select_targets(found.to_vec(), target_id, target_role, false)
-                            .is_empty())
+                    || (!all && send_can_stop(found, target_id, target_role, &self.hostname))
             },
         )?;
         if self.shutdown.load(Ordering::Relaxed) {
@@ -238,6 +236,28 @@ pub fn deliver_plan(
         }
     }
     sent_count
+}
+
+/// Whether a send without `--all` can stop browsing: one of the peers that
+/// `select_targets` picks for `target_id` / `target_role` already has an
+/// address `candidate_addrs` would try (`deliver_plan` skips the others).
+///
+/// Matching the id alone is not enough (v0.5.6): mdns-sd answers a browse
+/// once per interface and IP family, each reply carrying only that
+/// interface's addresses and delayed by its own random 10-50 ms, and
+/// `stop_browse` empties the cache, so the first `ServiceResolved` of a
+/// send holds exactly one address of the peer's choosing. Stopping there
+/// left a peer on another host with only an IPv6 (or an internal adapter's)
+/// address and the send failed at random with "failed to deliver".
+pub fn send_can_stop(
+    found: &[DiscoveredPeer],
+    target_id: Option<&str>,
+    target_role: Option<&str>,
+    local_host: &str,
+) -> bool {
+    select_targets(found.to_vec(), target_id, target_role, false)
+        .iter()
+        .any(|t| !candidate_addrs(t, local_host).is_empty())
 }
 
 /// Shortest `target_id` accepted as a prefix of a terminal id.

@@ -9,10 +9,12 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.3** (app themes: 8 concepts × Light / Dark from the Settings modal's
-Appearance tab). **v0.5.2** added OS notifications when an agent starts waiting, **v0.5.1**
-collapsed the sidebar into a narrow rail, and **v0.5.0** — the Markdown file viewer — was the first
-release on both Windows and macOS (Apple Silicon).
+Currently at **v0.5.6** (terminal messaging: terminals of one project message each other across
+the LAN through `noriba-cli msg`, authenticated by a per-project passcode; v0.5.5 / v0.5.6 are its
+mDNS discovery and delivery hotfixes). **v0.5.3** added app themes (8 concepts × Light / Dark),
+**v0.5.2** OS notifications when an agent starts waiting, **v0.5.1** collapsed the sidebar into a
+narrow rail, and **v0.5.0** — the Markdown file viewer — was the first release on both Windows and
+macOS (Apple Silicon).
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).

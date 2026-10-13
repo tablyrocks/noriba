@@ -299,3 +299,14 @@ tests = [
   "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
   "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later",
 ]
+
+[[item]]
+id = "MSG-020"
+title = "First-event delivery (v0.5.6 hotfix): a send without --all stops browsing only once a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon ten browses with the send predicate against a peer registered under another host name each return inside 2 s with an IPv4 candidate"
+introduced = "v0.5.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::send_can_stop_only_once_a_matching_peer_has_a_deliverable_address",
+  "noriba-gui[test:messaging_loopback]::a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address",
+]

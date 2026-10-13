@@ -125,12 +125,12 @@ fn a_terminal_of_another_project_is_not_browsed() {
         .expect("browse");
     assert!(
         found.is_empty(),
-        "another project's subtype is not resolved: {found:?}"
+        "another project's terminal is not resolved: {found:?}"
     );
     svc.unregister(&instance).expect("goodbye");
 }
 
-/// v0.5.4 hotfix: `msg list` on one noriba saw nobody registered by another
+/// v0.5.5 hotfix: `msg list` on one noriba saw nobody registered by another
 /// noriba, on the same host or across the LAN. mdns-sd (0.21.5) answers a
 /// subtype PTR question with the base-type PTR in the answer section and the
 /// subtype PTR only among the additionals, and a browsing daemon drops a

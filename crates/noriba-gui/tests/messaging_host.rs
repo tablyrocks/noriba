@@ -289,6 +289,57 @@ fn candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_sk
     assert!(candidate_addrs(&peer(B, "dev", &["fe80::2"]), "x").is_empty());
 }
 
+/// v0.5.6: mdns-sd answers a browse once per interface and IP family, each
+/// reply carrying only that interface's addresses and delayed by its own
+/// random 10-50 ms, and `stop_browse` empties the cache, so the first
+/// `ServiceResolved` of a send carries exactly one address of the peer's
+/// choosing. A send that stopped at the first id match sometimes held only
+/// an IPv6 (or an unreachable internal adapter's) address and failed with
+/// "failed to deliver" on a Windows <-> macOS LAN. The stop predicate must
+/// wait for a peer it can actually reach.
+#[test]
+fn send_can_stop_only_once_a_matching_peer_has_a_deliverable_address() {
+    use noriba_gui::messaging::send_can_stop;
+    let v6_only = peer(A, "worker", &["fe80::9525:b6e3:2ae9:7e1a"]);
+    let v4 = peer(A, "worker", &["fe80::9525:b6e3:2ae9:7e1a", "192.168.0.25"]);
+
+    assert!(
+        !send_can_stop(std::slice::from_ref(&v6_only), Some(A), None, "elsewhere"),
+        "an IPv6-only record of a peer on another host is not deliverable yet"
+    );
+    assert!(
+        send_can_stop(std::slice::from_ref(&v4), Some(A), None, "elsewhere"),
+        "an IPv4 address makes the peer deliverable"
+    );
+    assert!(
+        send_can_stop(std::slice::from_ref(&v6_only), Some(A), None, "host"),
+        "a peer on this very host is reached over loopback whatever it advertised"
+    );
+    assert!(
+        !send_can_stop(std::slice::from_ref(&v4), Some(B), None, "elsewhere"),
+        "a deliverable peer that is not the target does not stop the browse"
+    );
+    assert!(
+        !send_can_stop(
+            std::slice::from_ref(&v6_only),
+            None,
+            Some("worker"),
+            "elsewhere"
+        ),
+        "a role send waits as well"
+    );
+    assert!(
+        send_can_stop(
+            &[v6_only, peer(B, "worker", &["10.0.0.9"])],
+            None,
+            Some("worker"),
+            "elsewhere"
+        ),
+        "a role send stops once any peer of the role is deliverable (deliver_plan skips the rest)"
+    );
+    assert!(!send_can_stop(&[], Some(A), None, "elsewhere"));
+}
+
 #[test]
 fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates() {
     let targets = vec![
