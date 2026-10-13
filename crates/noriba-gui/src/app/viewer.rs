@@ -1,4 +1,5 @@
-//! Viewer header operations on `App` (v0.5.0).
+//! Viewer header operations on `App` (v0.5.0). The `noriba-cli msg`
+//! requests the same IPC server carries are answered in `app/messaging.rs`.
 
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
@@ -6,44 +7,19 @@ use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
-use crate::messaging::{IncomingMessage, MessagingHost, NetJob};
-use crate::state::ids::{ProjectId, TerminalId};
+use super::messaging::IpcStep;
+use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
-/// The Enter a delivered message ends with when the receiver auto-enters.
-#[cfg(windows)]
-const MESSAGE_ENTER: &[u8] = b"\r";
-#[cfg(not(windows))]
-const MESSAGE_ENTER: &[u8] = b"\n";
-
-/// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
-pub(crate) enum IpcStep {
-    /// Answered on the UI thread.
-    Reply(IpcResponse),
-    /// Discovery or delivery for the terminal's project: that project's
-    /// messaging worker answers from its thread.
-    Network(ProjectId, NetJob),
-}
-
 /// The terminal a `noriba-cli` request names, if it still exists.
-fn tid_of(s: &str, state: &crate::state::app_state::AppState) -> Option<TerminalId> {
+pub(super) fn tid_of(s: &str, state: &crate::state::app_state::AppState) -> Option<TerminalId> {
     uuid::Uuid::parse_str(s)
         .ok()
         .map(TerminalId::from_uuid)
         .filter(|t| state.find_terminal(*t).is_some())
-}
-
-/// The terminal a `noriba-cli msg` request names and the project it belongs
-/// to: messaging is always the terminal's own project, never the active one.
-fn tid_and_project_of(
-    s: &str,
-    state: &crate::state::app_state::AppState,
-) -> Option<(TerminalId, ProjectId)> {
-    let tid = tid_of(s, state)?;
-    Some((tid, state.find_project_of(tid)?))
 }
 
 /// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
@@ -163,84 +139,8 @@ impl App {
         }
     }
 
-    /// Execute one request from `noriba-cli` and wait for its answer. The
-    /// Phase A pump uses `dispatch_ipc_request` instead so a network job never
-    /// blocks the UI thread; this blocking form serves tests and other
-    /// synchronous callers. Never switches the active terminal; a document
-    /// opened in the background is marked unseen by `ViewerState::open`.
-    pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
-        match self.dispatch_ipc_request(req) {
-            IpcStep::Reply(resp) => resp,
-            IpcStep::Network(pid, job) => {
-                let Some(host) = self.messaging.get(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
-                };
-                let (tx, rx) = std::sync::mpsc::channel();
-                host.submit(
-                    job,
-                    Box::new(move |resp| {
-                        let _ = tx.send(resp);
-                    }),
-                );
-                rx.recv_timeout(crate::viewer::ipc::REPLY_TIMEOUT)
-                    .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
-            }
-        }
-    }
-
-    /// Classify one request: answered now, or handed to the messaging worker.
-    pub(crate) fn dispatch_ipc_request(&mut self, req: IpcRequest) -> IpcStep {
-        match req {
-            IpcRequest::MsgList {
-                terminal,
-                role_filter,
-            } => {
-                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
-                    return IpcStep::Reply(IpcResponse::err("unknown terminal"));
-                };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcStep::Reply(IpcResponse::err(
-                        "no passcode configured for this project",
-                    ));
-                }
-                IpcStep::Network(pid, NetJob::List { role_filter })
-            }
-            IpcRequest::MsgSend {
-                terminal,
-                target_id,
-                target_role,
-                message,
-                no_enter,
-                all,
-                wait_secs,
-            } => {
-                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
-                    return IpcStep::Reply(IpcResponse::err("unknown terminal"));
-                };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcStep::Reply(IpcResponse::err(
-                        "no passcode configured for this project",
-                    ));
-                }
-                IpcStep::Network(
-                    pid,
-                    NetJob::Send {
-                        sender_term: Some(terminal),
-                        target_id,
-                        target_role,
-                        message,
-                        no_enter,
-                        all,
-                        wait_secs,
-                    },
-                )
-            }
-            other => IpcStep::Reply(self.answer_ipc_request(other)),
-        }
-    }
-
     /// The requests that are answered on the UI thread.
-    fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
+    pub(super) fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match req {
             IpcRequest::Open { terminal, path } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
@@ -262,68 +162,7 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
-            IpcRequest::MsgJoin {
-                terminal,
-                role,
-                desc,
-                auto_enter,
-            } => {
-                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
-                    return IpcResponse::err("unknown terminal");
-                };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcResponse::err("no passcode configured for this project");
-                }
-                let Some(messaging) = self.messaging.get_mut(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
-                };
-                match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
-                    Ok(()) => {
-                        self.mark_dirty();
-                        self.invalidate();
-                        IpcResponse::ok()
-                    }
-                    Err(e) => IpcResponse::err(format!("failed to join messaging: {e}")),
-                }
-            }
-            IpcRequest::MsgLeave { terminal } => {
-                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
-                    return IpcResponse::err("unknown terminal");
-                };
-                if let Some(messaging) = self.messaging.get_mut(&pid) {
-                    let _ = messaging.leave(tid);
-                    self.mark_dirty();
-                    self.invalidate();
-                }
-                IpcResponse::ok()
-            }
-            IpcRequest::MsgStatus { terminal } => {
-                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
-                    return IpcResponse::err("unknown terminal");
-                };
-                if !self.ensure_messaging_host(pid) {
-                    return IpcResponse::err("no passcode configured for this project");
-                }
-                let Some(messaging) = self.messaging.get(&pid) else {
-                    return IpcResponse::err("no passcode configured for this project");
-                };
-                if let Some(info) = messaging.get_info(tid) {
-                    let mut data = format!(
-                        "Joined: true\nRole: {}\nAuto-Enter: {}",
-                        info.role,
-                        if info.auto_enter { "ON" } else { "OFF" }
-                    );
-                    if let Some(d) = &info.desc {
-                        data.push_str(&format!("\nDescription: {}", d));
-                    }
-                    IpcResponse::ok_with_data(data)
-                } else {
-                    IpcResponse::ok_with_data("Joined: false\nRole: none")
-                }
-            }
-            IpcRequest::MsgList { .. } | IpcRequest::MsgSend { .. } => {
-                unreachable!("network requests are classified by dispatch_ipc_request")
-            }
+            other => self.answer_messaging_request(other),
         }
     }
 
@@ -814,129 +653,5 @@ impl App {
         id: &crate::widget_id::WidgetId,
     ) -> Option<noriba_gallery::primitives::Rect> {
         self.hits.rect_of(id)
-    }
-
-    /// v0.5.4: every project host, keyed by project.
-    pub fn messaging_hosts(&self) -> &std::collections::HashMap<ProjectId, MessagingHost> {
-        &self.messaging
-    }
-
-    /// Make the host of project `pid` match the project: none without a
-    /// passcode, a fresh one after a rename or passcode change (carrying every
-    /// join over to it). Returns whether a host exists afterwards. Hosts are
-    /// only ever created here, on the first `noriba-cli msg` request from one
-    /// of the project's terminals.
-    pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> bool {
-        let project = self
-            .state
-            .projects
-            .iter()
-            .find(|p| p.id == pid)
-            .map(|p| (p.name.clone(), p.passcode.clone()));
-        let Some((project_name, passcode)) = project else {
-            self.messaging.remove(&pid);
-            return false;
-        };
-        let Some(passcode) = passcode.filter(|p| !p.trim().is_empty()) else {
-            self.messaging.remove(&pid);
-            return false;
-        };
-        if self
-            .messaging
-            .get(&pid)
-            .is_some_and(|h| h.project_name() == project_name && h.passcode() == passcode)
-        {
-            return true;
-        }
-
-        let wake = self
-            .wake_fn
-            .clone()
-            .unwrap_or_else(|| self.window().make_wake_fn());
-        let discovery = if self.messaging_mdns {
-            match noriba_messaging::discovery::DiscoveryService::new() {
-                Ok(d) => d,
-                Err(e) => {
-                    tracing::warn!("failed to start mDNS for messaging: {e}");
-                    self.messaging.remove(&pid);
-                    return false;
-                }
-            }
-        } else {
-            noriba_messaging::discovery::DiscoveryService::disabled()
-        };
-        match MessagingHost::new_with_discovery(&project_name, &passcode, wake, discovery) {
-            Ok(mut host) => {
-                // A rebuilt host keeps the joins of the one it replaces; the old
-                // one unregisters its instances when it drops, before the new
-                // registrations go out.
-                if let Some(old) = self.messaging.remove(&pid) {
-                    let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
-                    drop(old);
-                    for (tid, info) in joins {
-                        if let Err(e) =
-                            host.join(tid, &info.role, info.desc.as_deref(), info.auto_enter)
-                        {
-                            tracing::warn!(
-                                "failed to re-join a terminal after a project change: {e}"
-                            );
-                        }
-                    }
-                }
-                self.messaging.insert(pid, host);
-                true
-            }
-            Err(e) => {
-                tracing::warn!("failed to initialize messaging host: {e}");
-                self.messaging.remove(&pid);
-                false
-            }
-        }
-    }
-
-    /// Phase A: keep the hosts in step with the project list. A deleted
-    /// project or a cleared passcode drops its host; a rename or a new
-    /// passcode rebuilds it with its joins.
-    pub(crate) fn sync_messaging_hosts(&mut self) {
-        let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
-        for pid in pids {
-            self.ensure_messaging_host(pid);
-        }
-    }
-
-    /// Phase A: drain incoming network messages and inject into matching terminals.
-    pub(crate) fn sync_messaging_incoming(&mut self) {
-        // The sender resolves roles and id prefixes (`select_targets`); the
-        // receiver trusts only the exact id of one of its own joined
-        // terminals, so a message never lands in two terminals.
-        let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
-        for host in self.messaging.values() {
-            for msg in host.drain_incoming() {
-                let Some(target) = msg.target_id.as_deref() else {
-                    continue;
-                };
-                let hit = host
-                    .joined()
-                    .find(|(tid, _)| tid.into_uuid().to_string().eq_ignore_ascii_case(target));
-                if let Some((tid, info)) = hit {
-                    deliveries.push((tid, info.auto_enter, msg));
-                }
-            }
-        }
-
-        for (tid, auto_enter, msg) in deliveries {
-            // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
-            // Enter goes after the paste bracket: a multi-line message is one
-            // paste, never a sequence of commands.
-            let execute = auto_enter && !msg.no_enter;
-            let enter: &[u8] = if execute { MESSAGE_ENTER } else { b"" };
-            // Network text is typed, never interpreted: no escape sequences,
-            // and no raw newline either unless execution was allowed anyway.
-            let content = crate::messaging::sanitize_content(&msg.content);
-            if self.paste_into(tid, &content, enter, execute) {
-                self.mark_dirty();
-                self.invalidate();
-            }
-        }
     }
 }

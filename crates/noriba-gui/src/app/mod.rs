@@ -331,6 +331,7 @@ mod modal_ops;
 mod native_modal;
 mod overlay;
 
+mod messaging;
 mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;
