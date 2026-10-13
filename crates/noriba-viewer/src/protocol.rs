@@ -243,6 +243,37 @@ mod tests {
             decode_request(encode_request(&status).unwrap().trim_end()).unwrap(),
             status
         );
+
+        let leave = IpcRequest::MsgLeave {
+            terminal: "t1".into(),
+        };
+        assert_eq!(
+            decode_request(encode_request(&leave).unwrap().trim_end()).unwrap(),
+            leave
+        );
+
+        // `msg list` with and without `--role`, and a join with no `--desc`:
+        // the `Option` fields must survive both ways.
+        for role_filter in [Some("worker".to_string()), None] {
+            let list = IpcRequest::MsgList {
+                terminal: "t1".into(),
+                role_filter,
+            };
+            assert_eq!(
+                decode_request(encode_request(&list).unwrap().trim_end()).unwrap(),
+                list
+            );
+        }
+        let join_without_desc = IpcRequest::MsgJoin {
+            terminal: "t1".into(),
+            role: "manager".into(),
+            desc: None,
+            auto_enter: false,
+        };
+        assert_eq!(
+            decode_request(encode_request(&join_without_desc).unwrap().trim_end()).unwrap(),
+            join_without_desc
+        );
     }
 
     #[test]
