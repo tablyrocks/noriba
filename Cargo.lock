@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "noriba-gui"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "anyhow",
  "block2",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "noriba-viewer"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "comrak",
  "serde",

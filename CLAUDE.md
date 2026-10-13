@@ -5,9 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.3** (app themes: 8 concepts × Light / Dark from the Settings modal's Appearance tab; previous: v0.5.2,
-OS notifications when an agent starts waiting; v0.5.1, the sidebar collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
-macOS — and the first public release on both OSes).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.4** (terminal messaging: terminals of one
+project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
+previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
+collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
+the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -101,7 +103,7 @@ Close the GUI window with ✕ to terminate the shell and exit.
 
 ## Workspace layout and dependency direction
 
-Seven product crates (plus the dev-only `xtask` workspace member, the QA runner,
+Nine product crates (plus the dev-only `xtask` workspace member, the QA runner,
 which sits outside the product dependency graph and is never depended on).
 Dependency arrows point downward; a crate never depends on a
 crate above it.
@@ -114,6 +116,8 @@ noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-
   │     └── noriba-config
   ├── noriba-render   (OS-neutral Canvas/FontLoader/RenderBackend trait and pure-Rust grid; Direct2D backend on Windows, Metal/CoreText backend on macOS)
   │     └── noriba-terminal
+  ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote; shared by `noriba` and `noriba-cli`)
+  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent)
   ├── noriba-terminal (pure Rust, OS-independent)
@@ -127,8 +131,8 @@ It also ships its own `noriba-gallery` binary — a widget showcase used to
 audit each widget in isolation without the full app around it.
 
 Deliberate splits:
-- **`noriba-terminal`, `noriba-input`, `noriba-config` carry NO `windows-rs`
-  dependency** and are fully OS-independent.
+- **`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` carry NO
+  `windows-rs` dependency** and are fully OS-independent.
 - **`noriba-gallery`'s pure-data structs and tokens compile on any target**;
   every Direct2D-typed impl block is gated with `#[cfg(target_os = "windows")]`.
 - All Windows-specific code in the remaining crates is gated with
@@ -145,15 +149,10 @@ render pipeline diagram is in `docs/architecture.md`.
 
 Key patterns that are easy to break:
 
-- **The `WakeFn` pattern** is how background shell output triggers a repaint
-  without user input, and how a shell that exits (`exit` / Ctrl-D) surfaces
-  to the reap loop. `WakeFn` is `Arc<dyn Fn + Send + Sync>` so the same
-  closure clones into both the reader thread and the child-waiter thread.
-  If you rework the PTY reader or the message loop, preserve the
-  "reader / waiter thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates,
-  next `WM_PAINT` drains" chain. The `HWND` is squashed to `isize` for the
-  cross-thread `Send` boundary and reconstituted inside the closure — do
-  not try to move `HWND` directly.
+- **The `WakeFn` pattern** (`Arc<dyn Fn + Send + Sync>`, cloned into the PTY reader, the
+  child-waiter, the viewer and messaging threads) is how background work triggers a repaint:
+  the thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates, the next `WM_PAINT` drains. Preserve
+  that chain; the `HWND` crosses threads squashed to `isize`, never as an `HWND`.
 - **Sessions are reaped by polling `alive`, not by a dedicated
   `WM_NORIBA_TERMINAL_EXITED`.** `App::render`'s first pass detects any
   session whose `is_alive()` flipped false and calls `terminal_exited(tid)`
@@ -175,14 +174,10 @@ Key patterns that are easy to break:
   math and cursor placement go through the same origin — a change to
   one MUST update `main_terminal_grid_origin_dip` (in `app/render.rs`) so the
   other stays in sync.
-- **DPI change is Windows' job, not `App::rescale`'s.** The
-  `WM_DPICHANGED` handler in `platform/windows/wnd_proc.rs` applies the OS-supplied
-  suggested rect via `SetWindowPos`; `App::rescale(scale)` only
-  updates `dpi_scale`, the surface DPI, the painter's pixel-snapping
-  basis, and rebakes shadows. Do NOT compute a follow-up size from the
-  current grid — in P3 composition `cols/rows` are derived from the
-  container, so a size computed against the OLD DPI viewport collapses
-  the window on 150% → 100% (v0.2.0 fixed-grid contract; obsolete).
+- **DPI change is Windows' job, not `App::rescale`'s.** `WM_DPICHANGED` applies the OS-supplied
+  rect via `SetWindowPos`; `App::rescale(scale)` only updates `dpi_scale`, the surface DPI, the
+  pixel-snapping basis and the shadows. Never compute a window size from the current grid
+  (`cols/rows` derive from the container; the old fixed-grid contract collapsed the window).
 - **PowerShell is launched with `[Console]::InputEncoding =
   OutputEncoding = UTF8`** so bytes produced by `noriba_input::encode`
   (UTF-8) round-trip Japanese and other non-ASCII input without going
@@ -450,18 +445,12 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 
 ## Testing conventions
 
-- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's
-  decision): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and `qa merge <ver>` /
-  `qa status <ver>` exit 0 (both records present, clean, at the same code, every gate
-  passing); Gate 2 = the whole-branch review. Manual QA is no longer a gate: with a
-  single user, daily dogfooding finds most problems (the v0.4.22 Esc / Alt regressions
-  were found that way, while v0.4.10's manual QA had recorded the broken Alt keys as
-  PASS). `manual` manifest rows stay as the list of what automation does not cover and
-  are checked only when wanted (`qa merge --with-manual`, `qa status --with-manual`); the
-  manual checklist is no longer written or committed by default. Paths that daily use
-  rarely reaches (crash dialogs, minimized / hidden states, other monitors, other IMEs)
-  should get automated tests instead. Revisit once noriba has other users.
-  The rules below for `auto` rows (prove every claimed property) still apply.
+- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's decision;
+  reasoning in `docs/history.md`): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and
+  `qa merge <ver>` / `qa status <ver>` exit 0; Gate 2 = the whole-branch review. Manual QA is
+  not a gate: `manual` manifest rows list what automation does not cover and are checked only
+  when wanted (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states,
+  other monitors / IMEs) get automated tests instead. Revisit once noriba has other users.
 - **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
   its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
   a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`
