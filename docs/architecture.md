@@ -54,7 +54,7 @@ Win32 message loop (platform/windows/wnd_proc.rs)
                     └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
-## Terminal messaging threads (v0.5.4)
+## Terminal messaging threads (v0.5.4, discovery / delivery updated in v0.5.5 / v0.5.6)
 
 Per project with a passcode, `App.messaging` holds one `MessagingHost`
 (`crates/noriba-gui/src/messaging/host.rs`); the `App` side is `app/messaging.rs`.

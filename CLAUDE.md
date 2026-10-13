@@ -6,12 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
 management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.6** (hotfix: a `msg send` stops browsing only
-at a peer it can reach, not at the first mDNS reply naming it; v0.5.5: `msg list` / `msg send` see
-peers of another noriba; v0.5.4: terminal messaging: terminals of one
-project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
-previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
-collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
-the first public release on both OSes).
+at a peer with an IPv4 candidate, not at the first mDNS reply naming it; v0.5.5: `msg list` /
+`msg send` see peers of another noriba; v0.5.4: terminal messaging over the LAN through
+`noriba-cli msg`, authenticated by a per-project passcode; v0.5.3: app themes; v0.5.2: OS
+notifications; v0.5.1: the sidebar rail; v0.5.0: the Markdown file viewer and the first public
+release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -430,8 +429,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
   `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops browsing only
   on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an id match alone:
-  mdns-sd answers per interface and IP family and `stop_browse` empties the cache, so the first
-  `ServiceResolved` carries one address of the peer's choosing (v0.5.6). `ensure_messaging_host`
+  mdns-sd answers per interface and IP family (each reply on the interface the query arrived on,
+  with that interface's addresses only) and `stop_browse` empties the cache, so the first
+  `ServiceResolved` carries one address decided by the reply race (v0.5.6). `ensure_messaging_host`
   answers why a host is missing ("no passcode configured" vs "messaging could not start: …") and the
   CLI shows that reason.
 
