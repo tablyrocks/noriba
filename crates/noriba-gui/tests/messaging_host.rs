@@ -211,15 +211,18 @@ fn select_targets_accepts_an_id_prefix_of_at_least_eight_chars() {
 }
 
 #[test]
-fn select_targets_by_role_takes_the_first_peer_unless_all() {
+fn select_targets_by_role_keeps_every_peer_with_that_role_in_order() {
     let peers = vec![
         peer(A, "dev", &[]),
         peer(B, "DEV", &[]),
         peer("c", "builder", &[]),
     ];
+    // Without `--all` the sender still gets every candidate: it delivers to
+    // the first one that authenticates (`deliver_plan`), so a stale or
+    // forged record that nobody answers at cannot block the real peer.
     assert_eq!(
         ids(&select_targets(peers.clone(), None, Some("dev"), false)),
-        [A]
+        [A, B]
     );
     assert_eq!(
         ids(&select_targets(peers.clone(), None, Some("dev"), true)),
@@ -283,7 +286,14 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
         peer(B, "dev", &["fe80::2"]),
         peer("no-address", "dev", &[]),
     ];
-    let plan = plan_deliveries(&targets, "ME", Some("sender-term"), "cargo check", true);
+    let plan = plan_deliveries(
+        &targets,
+        None,
+        "ME",
+        Some("sender-term"),
+        "cargo check",
+        true,
+    );
     assert_eq!(
         plan.len(),
         1,
@@ -297,12 +307,81 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
     assert_eq!(payload.target_id.as_deref(), Some(A));
     assert_eq!(
         payload.target_role, None,
-        "roles are resolved on the sender"
+        "an id-addressed send asks for no role"
     );
     assert_eq!(payload.sender_host, "ME");
     assert_eq!(payload.sender_term.as_deref(), Some("sender-term"));
     assert_eq!(payload.content, "cargo check");
     assert!(payload.no_enter);
+}
+
+/// Gate 2 re-review A: the advertised role is unauthenticated, so a
+/// role-addressed payload names the role it asked for and the receiver
+/// compares it with the role its terminal really joined with.
+#[test]
+fn plan_deliveries_carries_the_requested_role_of_a_role_addressed_send() {
+    let targets = vec![peer(A, "dev", &["192.168.1.10"])];
+    let plan = plan_deliveries(&targets, Some("dev"), "ME", None, "cargo check", false);
+    assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
+    assert_eq!(plan[0].1.target_role.as_deref(), Some("dev"));
+}
+
+/// Gate 2 re-review A: without `--all` a role send goes to the first
+/// candidate whose connection authenticates, so a record nobody answers at
+/// (stale, or forged by a peer without the passcode) is skipped, and the
+/// message still lands in exactly one terminal.
+#[test]
+fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
+    use noriba_gui::messaging::deliver_plan;
+    let (first, first_wakes) = host();
+    let (second, second_wakes) = host();
+    let key = MasterKey::derive(PROJECT, PASSCODE);
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap()
+    };
+    let port_of = |h: &MessagingHost| -> SocketAddr {
+        format!("127.0.0.1:{}", h.listener_port()).parse().unwrap()
+    };
+    let payload_to = |id: &str| MessagePayload {
+        v: noriba_messaging::protocol::WIRE_VERSION,
+        sender_host: "ME".into(),
+        sender_term: None,
+        target_id: Some(id.into()),
+        target_role: Some("dev".into()),
+        content: "one".into(),
+        no_enter: false,
+    };
+    let plan = vec![
+        (vec![closed], payload_to("forged")),
+        (vec![port_of(&first)], payload_to(A)),
+        (vec![port_of(&second)], payload_to(B)),
+    ];
+
+    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), false), 1);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while first.drain_incoming().is_empty() {
+        assert!(Instant::now() < deadline, "the first reachable peer got it");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        second.drain_incoming().is_empty(),
+        "the second peer got nothing"
+    );
+    assert_eq!(first_wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(second_wakes.load(Ordering::SeqCst), 0);
+
+    // `--all` delivers to everyone reachable and counts them.
+    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), true), 2);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while second.drain_incoming().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the second peer got it under --all"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]

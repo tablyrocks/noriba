@@ -175,18 +175,24 @@ impl NetContext {
             return Err("no matching destination terminals found".into());
         }
 
-        let mut sent_count = 0;
-        for (addrs, payload) in
-            plan_deliveries(&targets, &self.hostname, sender_term, message, no_enter)
-        {
-            let remaining = JOB_BUDGET.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                break;
-            }
-            if deliver_first_reachable(&addrs, &self.master_key, &payload, remaining).is_some() {
-                sent_count += 1;
-            }
-        }
+        // The role travels with the payload only when the send asked for
+        // one: the receiver then checks it against the role its terminal
+        // joined with, so a forged record cannot steer the message.
+        let requested_role = target_role.filter(|_| target_id.is_none());
+        let plan = plan_deliveries(
+            &targets,
+            requested_role,
+            &self.hostname,
+            sender_term,
+            message,
+            no_enter,
+        );
+        let sent_count = deliver_plan(
+            &plan,
+            &self.master_key,
+            JOB_BUDGET.saturating_sub(started.elapsed()),
+            all,
+        );
 
         if sent_count == 0 {
             return Err("failed to deliver message to target terminals".into());
@@ -196,6 +202,34 @@ impl NetContext {
     }
 }
 
+/// Delivers a plan in order within `budget`. Without `all` the first peer
+/// whose connection authenticates and takes the frame is the destination
+/// and the rest are left alone, so a stale or forged record that nobody
+/// answers at (or that a peer without the passcode answers at) is skipped;
+/// with `all` every reachable peer gets it. Answers how many took it.
+pub fn deliver_plan(
+    plan: &[(Vec<SocketAddr>, MessagePayload)],
+    key: &MasterKey,
+    budget: Duration,
+    all: bool,
+) -> usize {
+    let started = Instant::now();
+    let mut sent_count = 0;
+    for (addrs, payload) in plan {
+        let remaining = budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            break;
+        }
+        if deliver_first_reachable(addrs, key, payload, remaining).is_some() {
+            sent_count += 1;
+            if !all {
+                break;
+            }
+        }
+    }
+    sent_count
+}
+
 /// Shortest `target_id` accepted as a prefix of a terminal id.
 pub const ID_PREFIX_MIN: usize = 8;
 
@@ -203,9 +237,10 @@ pub const ID_PREFIX_MIN: usize = 8;
 /// broadcast to every peer of the project. `target_id` is the exact terminal id
 /// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters,
 /// never a substring; `target_role` matches the advertised role
-/// case-insensitively. Without `all` only one peer is kept: the exact id, a
-/// prefix that fits a single peer (an ambiguous prefix selects nobody rather
-/// than guessing), or the first peer with the role.
+/// case-insensitively. Without `all` an id keeps one peer: the exact id, or
+/// a prefix that fits a single peer (an ambiguous prefix selects nobody
+/// rather than guessing). A role keeps every peer with that role, in browse
+/// order; `deliver_plan` then stops at the first that takes the frame.
 pub fn select_targets(
     peers: Vec<DiscoveredPeer>,
     target_id: Option<&str>,
@@ -244,7 +279,6 @@ pub fn select_targets(
             Vec::new()
         };
     }
-    matches.truncate(1);
     matches
 }
 
@@ -289,10 +323,13 @@ pub fn candidate_addrs(peer: &DiscoveredPeer, local_host: &str) -> Vec<SocketAdd
 }
 
 /// One payload per target, addressed to that peer's exact terminal id (the
-/// receiver matches nothing else), with the addresses to try in order
-/// (`candidate_addrs`); a peer with no reachable address is skipped.
+/// receiver matches nothing else) and, for a role-addressed send, naming
+/// `requested_role` (the receiver checks it against the role its terminal
+/// joined with), with the addresses to try in order (`candidate_addrs`); a
+/// peer with no reachable address is skipped.
 pub fn plan_deliveries(
     targets: &[DiscoveredPeer],
+    requested_role: Option<&str>,
     sender_host: &str,
     sender_term: Option<&str>,
     message: &str,
@@ -312,7 +349,7 @@ pub fn plan_deliveries(
                     sender_host: sender_host.to_string(),
                     sender_term: sender_term.map(|s| s.to_string()),
                     target_id: Some(t.terminal_id.clone()),
-                    target_role: None,
+                    target_role: requested_role.map(str::to_string),
                     content: message.to_string(),
                     no_enter,
                 },

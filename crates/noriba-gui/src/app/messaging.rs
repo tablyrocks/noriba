@@ -279,7 +279,11 @@ impl App {
     pub(crate) fn sync_messaging_incoming(&mut self) {
         // The sender resolves roles and id prefixes (`select_targets`); the
         // receiver trusts only the exact id of one of its own joined
-        // terminals, so a message never lands in two terminals.
+        // terminals, so a message never lands in two terminals. A role in
+        // the payload is the role the sender asked for: the advertised role
+        // is unauthenticated (anyone with the broadcast hash can publish a
+        // record naming our id under any role), so it must be the role this
+        // terminal really joined with.
         let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
         for host in self.messaging.values() {
             for msg in host.drain_incoming() {
@@ -290,6 +294,18 @@ impl App {
                     .joined()
                     .find(|(tid, _)| tid.into_uuid().to_string().eq_ignore_ascii_case(target));
                 if let Some((tid, info)) = hit {
+                    let role_ok = msg
+                        .target_role
+                        .as_deref()
+                        .is_none_or(|role| info.role.eq_ignore_ascii_case(role));
+                    if !role_ok {
+                        tracing::warn!(
+                            "messaging: dropped a message for {tid:?} addressed to role {:?} (joined as {:?})",
+                            msg.target_role,
+                            info.role
+                        );
+                        continue;
+                    }
                     deliveries.push((tid, info.auto_enter, msg));
                 }
             }

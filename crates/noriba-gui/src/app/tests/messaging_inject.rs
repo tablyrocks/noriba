@@ -176,6 +176,43 @@ fn an_id_prefix_or_substring_is_not_injected() {
     assert!(one.is_empty(), "{one:?}");
 }
 
+/// Gate 2 re-review A: a LAN peer that knows only the broadcast project
+/// hash can advertise one of our joined ids under any role, so a
+/// role-addressed send carries the role it asked for and the receiver
+/// checks it against the role the terminal really joined with.
+#[test]
+fn a_message_naming_a_role_the_terminal_did_not_join_is_not_injected() {
+    let mut f = Fixture::new();
+    f.join(f.t1, "worker", true);
+    let id = f.t1.into_uuid().to_string();
+
+    f.deliver(MessagePayload::new(
+        "PEER",
+        Some(id.clone()),
+        Some("manager".into()),
+        "cargo clean",
+    ));
+    let (one, two) = f.settle();
+    assert!(one.is_empty() && two.is_empty(), "{one:?} / {two:?}");
+
+    // The role the terminal joined with, compared case-insensitively, is
+    // accepted; a message without a role (addressed by id) stays accepted.
+    f.deliver(MessagePayload::new(
+        "PEER",
+        Some(id.clone()),
+        Some("WORKER".into()),
+        "sentinel-role",
+    ));
+    assert!(f.pump_until(|f| {
+        outgoing(&f.pty(0))
+            .windows(13)
+            .any(|w| w == b"sentinel-role")
+    }));
+    f.deliver(MessagePayload::new("PEER", Some(id), None, "sentinel-id"));
+    assert!(f.pump_until(|f| outgoing(&f.pty(0)).windows(11).any(|w| w == b"sentinel-id")));
+    assert!(outgoing(&f.pty(1)).is_empty());
+}
+
 #[test]
 fn a_terminal_that_did_not_join_gets_nothing() {
     let mut f = Fixture::new();

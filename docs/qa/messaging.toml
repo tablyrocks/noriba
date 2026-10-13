@@ -171,7 +171,7 @@ tests = [
 
 [[item]]
 id = "MSG-011"
-title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, the text goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
+title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, a message that also names a role is injected only when it is the role the terminal joined with (case-insensitive), the text goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -181,6 +181,7 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_inject::a_role_only_message_is_not_injected",
   "noriba-gui[lib]::app::tests::messaging_inject::an_id_prefix_or_substring_is_not_injected",
   "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_that_did_not_join_gets_nothing",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_naming_a_role_the_terminal_did_not_join_is_not_injected",
   "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_off_pastes_inside_brackets_without_enter",
   "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_on_appends_enter_after_the_closing_bracket",
   "noriba-gui[lib]::app::tests::messaging_inject::no_enter_from_the_sender_wins_over_auto_enter",
@@ -189,15 +190,17 @@ tests = [
 
 [[item]]
 id = "MSG-012"
-title = "Sender destination choice: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role takes the first peer unless --all, and each payload is addressed to the peer's exact id with its candidate addresses"
+title = "Sender destination choice: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role keeps every peer with that role in browse order and the plan is delivered to the first one that takes the frame unless --all, and each payload is addressed to the peer's exact id with its candidate addresses and names the requested role only for a role-addressed send"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring",
   "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars",
-  "noriba-gui[test:messaging_host]::select_targets_by_role_takes_the_first_peer_unless_all",
+  "noriba-gui[test:messaging_host]::select_targets_by_role_keeps_every_peer_with_that_role_in_order",
   "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
+  "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
+  "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all",
 ]
 
 [[item]]
