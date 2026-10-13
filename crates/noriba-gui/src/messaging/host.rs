@@ -99,6 +99,9 @@ struct NetContext {
     master_key: MasterKey,
     project_hash: String,
     hostname: String,
+    /// Set by the host's `Drop`: a browse in flight ends at its next poll
+    /// instead of sitting out its wait, and the worker answers at once.
+    shutdown: Arc<AtomicBool>,
 }
 
 impl NetContext {
@@ -162,14 +165,21 @@ impl NetContext {
         let started = Instant::now();
 
         // Without `--all` the first match is the destination, so stop browsing
-        // as soon as one shows up instead of sitting out the whole wait.
+        // as soon as one shows up instead of sitting out the whole wait; a
+        // host being dropped ends the browse at its next poll.
         let peers = self.discovery.browse_peers_until(
             &self.project_hash,
             discovery_wait(wait_secs),
             |found| {
-                !all && !select_targets(found.to_vec(), target_id, target_role, false).is_empty()
+                self.shutdown.load(Ordering::Relaxed)
+                    || (!all
+                        && !select_targets(found.to_vec(), target_id, target_role, false)
+                            .is_empty())
             },
         )?;
+        if self.shutdown.load(Ordering::Relaxed) {
+            return Err("messaging host is shutting down".into());
+        }
         let targets = select_targets(peers, target_id, target_role, all);
         if targets.is_empty() {
             return Err("no matching destination terminals found".into());
@@ -496,6 +506,7 @@ impl MessagingHost {
                 master_key,
                 project_hash: project_hash.clone(),
                 hostname: gethostname(),
+                shutdown: shutdown.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -618,6 +629,15 @@ impl MessagingHost {
 }
 
 impl Drop for MessagingHost {
+    /// Runs on the UI thread (a project rename / passcode change / delete in
+    /// Phase A, or exit), so it waits only for what is bounded and short: the
+    /// Goodbye acknowledgement of each join (`DAEMON_REPLY_WAIT` apiece) and
+    /// the listener's next 50 ms poll. The worker is never joined: the
+    /// shutdown flag cuts a browse in flight at its next poll, the closed
+    /// queue ends the thread after that job, and the job's reply closure
+    /// still answers its caller from there. The daemon's own shutdown wait
+    /// happens on whichever thread drops the last `DiscoveryService`
+    /// reference, which is moved off this one.
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Relaxed);
         for (_, info) in self.terminals.drain() {
@@ -630,8 +650,17 @@ impl Drop for MessagingHost {
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
-        if let Some(handle) = self.worker_thread.take() {
-            let _ = handle.join();
+        // Detach the worker; its `NetContext` keeps a daemon reference.
+        self.worker_thread.take();
+        // Shut the daemon down (Goodbye for anything left, `DaemonStatus::
+        // Shutdown` wait) away from this thread.
+        let discovery =
+            std::mem::replace(&mut self.discovery, Arc::new(DiscoveryService::disabled()));
+        let spawned = thread::Builder::new()
+            .name("noriba-messaging-shutdown".into())
+            .spawn(move || drop(discovery));
+        if let Err(e) = spawned {
+            tracing::warn!("messaging: daemon shutdown runs inline: {e}");
         }
     }
 }

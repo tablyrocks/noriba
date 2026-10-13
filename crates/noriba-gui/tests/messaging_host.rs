@@ -421,6 +421,50 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
     );
 }
 
+/// Gate 2 re-review F: every host drop happens on the UI thread (rename,
+/// passcode change, delete, exit). It must not wait for the worker's current
+/// job: the worker is told to stop, the queue is closed, and the reply of
+/// the job in flight still reaches its caller from the worker thread.
+#[test]
+fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers() {
+    let (wake, _) = counting_wake();
+    let discovery = DiscoveryService::new().expect("mDNS daemon");
+    let host = MessagingHost::new_with_discovery("drop-latency-project", PASSCODE, wake, discovery)
+        .expect("messaging host");
+    let (tx, rx) = mpsc::channel();
+    host.submit(
+        NetJob::Send {
+            sender_term: None,
+            target_id: None,
+            target_role: Some("nobody-has-this-role".into()),
+            message: "x".into(),
+            no_enter: false,
+            all: false,
+            wait_secs: Some(3),
+        },
+        Box::new(move |resp| {
+            let _ = tx.send(resp);
+        }),
+    );
+    // Let the worker pick the job up and start browsing.
+    std::thread::sleep(Duration::from_millis(300));
+
+    let started = Instant::now();
+    drop(host);
+    let drop_took = started.elapsed();
+    assert!(
+        drop_took < Duration::from_millis(500),
+        "drop blocked the UI thread for {drop_took:?}"
+    );
+
+    // The browse is cut short by the shutdown flag rather than sitting out
+    // its 3 s, and the caller still gets an answer.
+    let resp = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the job in flight still answers after the drop");
+    assert!(!resp.ok, "{resp:?}");
+}
+
 // --- content sanitising (security review of C6) ---
 
 use noriba_gui::messaging::sanitize_content;

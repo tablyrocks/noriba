@@ -142,7 +142,7 @@ expect = "Terminals discover each other via mDNS, establish authenticated encryp
 
 [[item]]
 id = "MSG-009"
-title = "Threading contract: an accepted message is queued and wakes the app, a rejected peer queues nothing and wakes nothing, list / send jobs return at once and answer inside REPLY_TIMEOUT, --wait is clamped into the IPC budget"
+title = "Threading contract: an accepted message is queued and wakes the app, a rejected peer queues nothing and wakes nothing, list / send jobs return at once and answer inside REPLY_TIMEOUT, --wait is clamped into the IPC budget, and dropping a host never waits for the job in flight (it is cut short and still answers its caller)"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -152,6 +152,7 @@ tests = [
   "noriba-gui[test:messaging_host]::submit_returns_at_once_and_the_reply_arrives_later",
   "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers",
   "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget",
+  "noriba-gui[test:messaging_host]::dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers",
 ]
 
 [[item]]

@@ -183,7 +183,9 @@ impl DiscoveryService {
 
     /// Like [`browse_peers`](Self::browse_peers), but returns as soon as `stop`
     /// answers `true` for the peers found so far (e.g. the destination of a
-    /// `send` showed up), so a caller does not sit out the whole wait.
+    /// `send` showed up), so a caller does not sit out the whole wait. `stop`
+    /// is also asked every 150 ms while nothing arrives, so a predicate that
+    /// turns true on its own (the host is shutting down) ends the browse.
     pub fn browse_peers_until(
         &self,
         project_hash: &str,
@@ -212,7 +214,16 @@ impl DiscoveryService {
                     peers.remove(&fullname);
                     continue;
                 }
-                _ => continue,
+                _ => {
+                    // Nothing new: ask `stop` anyway, so a caller whose
+                    // predicate turns true on its own (a host shutting down)
+                    // is not kept waiting for the next event or the timeout.
+                    let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
+                    if stop(&found) {
+                        break;
+                    }
+                    continue;
+                }
             };
 
             let Some(hash) = event.get_property_val_str("project") else {
