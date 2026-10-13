@@ -3,9 +3,9 @@
   "release": "v0.5.4",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "6b8b21c072d771eee3e6c1397e91998cd970f3c3",
+  "commit": "afa0e65016c0a84aae58fb7ff7dd158ba5262262",
   "dirty": false,
-  "started_at": "2026-10-13T04:52:29Z",
+  "started_at": "2026-10-13T06:35:57Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -1612,6 +1612,7 @@
         "noriba-gui[test:modal_focus_trap]::tab_from_last_focusable_wraps_to_first_new_project": "ok",
         "noriba-gui[test:modal_hit_test]::build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it": "ok",
         "noriba-gui[test:modal_hit_test]::build_form_view_name_entry_has_text_field_and_two_buttons": "ok",
+        "noriba-gui[test:modal_hit_test]::name_conflict_error_sits_below_the_passcode_field_and_above_the_footer": "ok",
         "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates": "ok"
       }
     },
@@ -1625,6 +1626,7 @@
         "noriba-gui[test:messaging_host]::a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake": "ok",
         "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app": "ok",
         "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget": "ok",
+        "noriba-gui[test:messaging_host]::dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers": "ok",
         "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers": "ok",
         "noriba-gui[test:messaging_host]::submit_returns_at_once_and_the_reply_arrives_later": "ok"
       }
@@ -1632,6 +1634,7 @@
     "MSG-010": {
       "status": "pass",
       "tests": {
+        "noriba-gui[lib]::app::tests::messaging_hosts::a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode": "ok",
         "noriba-gui[lib]::app::tests::messaging_hosts::clearing_the_passcode_drops_the_host_in_phase_a": "ok",
         "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host": "ok",
         "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host": "ok",
@@ -1645,6 +1648,7 @@
       "tests": {
         "noriba-gui[lib]::app::tests::messaging_inject::a_dead_terminal_gets_nothing": "ok",
         "noriba-gui[lib]::app::tests::messaging_inject::a_message_addressed_by_exact_id_reaches_only_that_terminal": "ok",
+        "noriba-gui[lib]::app::tests::messaging_inject::a_message_naming_a_role_the_terminal_did_not_join_is_not_injected": "ok",
         "noriba-gui[lib]::app::tests::messaging_inject::a_role_only_message_is_not_injected": "ok",
         "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_that_did_not_join_gets_nothing": "ok",
         "noriba-gui[lib]::app::tests::messaging_inject::an_id_prefix_or_substring_is_not_injected": "ok",
@@ -1657,9 +1661,11 @@
     "MSG-012": {
       "status": "pass",
       "tests": {
+        "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all": "ok",
         "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates": "ok",
+        "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send": "ok",
         "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars": "ok",
-        "noriba-gui[test:messaging_host]::select_targets_by_role_takes_the_first_peer_unless_all": "ok",
+        "noriba-gui[test:messaging_host]::select_targets_by_role_keeps_every_peer_with_that_role_in_order": "ok",
         "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring": "ok"
       }
     },
@@ -1670,7 +1676,9 @@
         "noriba-gui[lib]::app::tests::messaging_inject::a_message_cannot_close_the_paste_bracket_early": "ok",
         "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste": "ok",
         "noriba-gui[test:messaging_host]::sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout": "ok",
-        "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left": "ok"
+        "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left": "ok",
+        "noriba-gui[test:messaging_host]::the_peer_table_strips_control_characters_and_fits_a_full_uuid": "ok",
+        "noriba-messaging[lib]::discovery::tests::txt_values_lose_control_characters_and_are_capped": "ok"
       }
     },
     "MSG-014": {
@@ -1679,7 +1687,8 @@
         "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message": "ok",
         "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline": "ok",
         "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once": "ok",
-        "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle": "ok"
+        "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle": "ok",
+        "noriba-messaging[lib]::net::tests::send_message_is_cut_at_its_absolute_deadline_while_the_server_trickles": "ok"
       }
     },
     "MSG-015": {
@@ -3208,7 +3217,7 @@
     }
   },
   "test_totals": {
-    "passed": 2832,
+    "passed": 2841,
     "failed": 0,
     "ignored": 5
   }
