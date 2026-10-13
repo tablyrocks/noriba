@@ -1937,4 +1937,7 @@ branch `feature/v0.5.4-terminal-messaging`.
   auto-enter byte is CR on both OSes (LF is "insert newline" to a raw-mode TUI such as Claude
   Code), the name-conflict error is laid out below the passcode field, and a host that cannot
   start is reported to the CLI as such instead of "no passcode configured".
-- Gate 1: recorded at completion (see the "release complete" note below).
+- Gate 1 (after the re-review fixes): Windows `65df582` (2,858 passed / 0 failed / 10 ignored) and
+  macOS `afa0e65` (2,841 passed / 0 failed), 11/11 gates and MSG-001..018 passing on both OSes;
+  `cargo xtask qa merge v0.5.4` / `qa status v0.5.4` reported 0 automated problems. Release
+  complete under the Gate 1 + Gate 2 rule on 2026-10-13.
