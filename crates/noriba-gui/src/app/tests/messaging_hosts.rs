@@ -1,0 +1,272 @@
+//! Messaging hosts are keyed by project (v0.5.4 Gate 2 review, C4): a
+//! `noriba-cli msg` request uses the passcode of the terminal's own project,
+//! not the active one, and Phase A keeps the hosts in step with the project
+//! list. Test apps never register on mDNS.
+
+use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+
+use crate::app::App;
+use crate::state::ids::{ProjectId, TerminalId};
+
+struct Fixture {
+    app: App,
+    alpha: ProjectId,
+    alpha_term: TerminalId,
+    beta: ProjectId,
+    beta_term: TerminalId,
+}
+
+/// Two projects with a passcode and one terminal each; Alpha is active.
+fn fixture() -> Fixture {
+    let mut app = App::new_test_app().unwrap();
+    let alpha = app.state().active_project.expect("seeded project");
+    set_passcode(&mut app, alpha, Some("alpha-pass"));
+    let alpha_term = app.test_seed_active_terminal();
+
+    let beta = app.state_mut().add_project("Beta".into());
+    set_passcode(&mut app, beta, Some("beta-pass"));
+    app.state_mut().set_active_project(beta);
+    let beta_term = app.test_seed_active_terminal();
+
+    app.state_mut().set_active_project(alpha);
+    Fixture {
+        app,
+        alpha,
+        alpha_term,
+        beta,
+        beta_term,
+    }
+}
+
+fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
+    let p = app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("project");
+    p.passcode = passcode.map(str::to_string);
+}
+
+fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
+    app.handle_ipc_request(IpcRequest::MsgJoin {
+        terminal: tid.into_uuid().to_string(),
+        role: "dev".into(),
+        desc: None,
+        auto_enter: true,
+    })
+}
+
+#[test]
+fn join_uses_the_terminals_own_project_not_the_active_one() {
+    let mut f = fixture();
+    assert_eq!(f.app.state().active_project, Some(f.alpha));
+
+    let resp = join(&mut f.app, f.beta_term);
+    assert!(resp.ok, "{resp:?}");
+
+    let hosts = f.app.messaging_hosts();
+    let beta_host = hosts.get(&f.beta).expect("a host for Beta");
+    assert_eq!(beta_host.project_name(), "Beta");
+    assert_eq!(beta_host.passcode(), "beta-pass");
+    assert!(beta_host.get_info(f.beta_term).is_some());
+    assert!(
+        !hosts.contains_key(&f.alpha),
+        "the active project gets no host until one of its terminals asks"
+    );
+}
+
+#[test]
+fn switching_the_active_project_keeps_every_join() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(join(&mut f.app, f.alpha_term).ok);
+
+    f.app.state_mut().set_active_project(f.beta);
+    f.app.sync_messaging_hosts();
+
+    let hosts = f.app.messaging_hosts();
+    assert!(hosts[&f.alpha].get_info(f.alpha_term).is_some());
+    assert!(hosts[&f.beta].get_info(f.beta_term).is_some());
+}
+
+#[test]
+fn clearing_the_passcode_drops_the_host_in_phase_a() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    let status = f.app.handle_ipc_request(IpcRequest::MsgStatus {
+        terminal: f.beta_term.into_uuid().to_string(),
+    });
+    assert!(!status.ok, "{status:?}");
+}
+
+/// Gate 2 re-review I: a daemon / listener that cannot start used to be
+/// reported as "no passcode configured", which sends the user to the wrong
+/// place. The two reasons are distinct on every `msg` path.
+#[test]
+fn a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode() {
+    let mut f = fixture();
+    f.app
+        .test_fail_messaging_host("mDNS daemon: address in use");
+
+    let joined = join(&mut f.app, f.beta_term);
+    let err = joined.error.clone().unwrap_or_default();
+    assert!(
+        !joined.ok
+            && err.starts_with("messaging could not start: ")
+            && err.contains("address in use"),
+        "{joined:?}"
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+
+    let sent = f.app.handle_ipc_request(IpcRequest::MsgSend {
+        terminal: f.beta_term.into_uuid().to_string(),
+        target_id: None,
+        target_role: Some("dev".into()),
+        message: "x".into(),
+        no_enter: false,
+        all: false,
+        wait_secs: None,
+    });
+    assert!(
+        sent.error
+            .as_deref()
+            .is_some_and(|e| e.contains("could not start")),
+        "{sent:?}"
+    );
+
+    // Without a passcode the reason is the passcode, as before.
+    set_passcode(&mut f.app, f.alpha, None);
+    let no_pass = join(&mut f.app, f.alpha_term);
+    assert_eq!(
+        no_pass.error.as_deref(),
+        Some("no passcode configured for this project")
+    );
+}
+
+#[test]
+fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    let old_port = f.app.messaging_hosts()[&f.beta].listener_port();
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    let host = &f.app.messaging_hosts()[&f.beta];
+    assert_eq!(host.project_name(), "Beta2");
+    let info = host.get_info(f.beta_term).expect("join carried over");
+    assert_eq!(info.role, "dev");
+    assert!(info.auto_enter);
+    let _ = old_port; // a rebuilt host may bind a new port; the join is what matters
+}
+
+#[test]
+fn deleting_a_project_drops_its_host() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+#[test]
+fn closing_a_joined_terminal_leaves_its_host() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+
+    f.app.close_terminal(f.beta_term);
+
+    assert!(
+        f.app.messaging_hosts()[&f.beta]
+            .get_info(f.beta_term)
+            .is_none()
+    );
+}
+
+// --- the project modal is the only way a passcode reaches `Project.passcode` ---
+
+use crate::state::modal::Modal;
+
+fn type_into_focused(app: &mut App, text: &str) {
+    let modal = app.state_mut().modal_stack.last_mut().expect("modal");
+    let field = modal.text_field_mut().expect("a text field is focused");
+    field.select_all();
+    let _ = field.cut();
+    for c in text.chars() {
+        field.insert_char(c);
+    }
+}
+
+/// Confirms the top modal and lets its closing animation finish (instant
+/// for a native modal on Windows, ~100 ms inline on a headless macOS test
+/// window), so `on_complete` has run.
+fn confirm_and_settle(app: &mut App) {
+    app.confirm_top_modal();
+    for _ in 0..100 {
+        app.drive_modal_animation();
+        if app.state().modal_stack.is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the modal never closed");
+}
+
+fn passcode_of(app: &App, name: &str) -> Option<String> {
+    app.state()
+        .projects
+        .iter()
+        .find(|p| p.name == name)
+        .unwrap_or_else(|| panic!("project {name}"))
+        .passcode
+        .clone()
+}
+
+#[test]
+fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode() {
+    let mut app = App::new_test_app().unwrap();
+
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "  s3cret  ");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret"));
+    let pid = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.name == "Lan")
+        .unwrap()
+        .id;
+
+    // Rename keeps a passcode it was opened with ...
+    app.push_modal(Modal::rename_project(pid, "Lan", Some("s3cret")));
+    type_into_focused(&mut app, "Lan2");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
+
+    // ... and clearing the field removes it (whitespace counts as empty).
+    app.push_modal(Modal::rename_project(pid, "Lan2", Some("s3cret")));
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "   ");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan2"), None);
+
+    // A project created without a passcode has none.
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Plain");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Plain"), None);
+}

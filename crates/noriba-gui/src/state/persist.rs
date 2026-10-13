@@ -57,6 +57,7 @@ fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
         id: p.id.into_uuid(),
         name: p.name.clone(),
         is_default: p.is_default,
+        passcode: p.passcode.clone(),
         terminals: p
             .terminals
             .iter()
@@ -147,6 +148,7 @@ fn project_from_persisted(p: &PersistedProject) -> Project {
         id: ProjectId::from_uuid(p.id),
         name: p.name.clone(),
         is_default: p.is_default,
+        passcode: p.passcode.clone(),
         terminals: p.terminals.iter().map(terminal_from_persisted).collect(),
     }
 }
@@ -415,6 +417,7 @@ mod tests {
                 id,
                 name: format!("p-{}", id.into_uuid()),
                 is_default: false,
+                passcode: None,
                 terminals: vec![],
             });
             state.expanded_projects.insert(id);

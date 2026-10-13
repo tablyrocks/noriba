@@ -1,0 +1,206 @@
+//! spec §7.1 `messaging_loopback`: the whole delivery path inside one process
+//! with a real mDNS daemon. Two `MessagingHost`s of the same project (as two
+//! noriba instances on one LAN would be) register, discover each other through
+//! the project's subtype, reach the peer over loopback (`candidate_addrs`),
+//! authenticate with the project key and hand the frame to the joined
+//! terminal's queue, waking the app. A host with another passcode is neither
+//! listed nor delivered to, and a terminal that left is gone for the next send.
+//! Every test uses its own project name so their mDNS worlds do not overlap.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use noriba_gui::messaging::{IncomingMessage, MessagingHost, NetJob};
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
+use noriba_messaging::discovery::DiscoveryService;
+use noriba_pty::WakeFn;
+use noriba_viewer::protocol::IpcResponse;
+
+const PASSCODE: &str = "loopback passcode";
+
+/// A host with a live mDNS daemon.
+fn real_host(project: &str, passcode: &str) -> (MessagingHost, Arc<AtomicUsize>) {
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = wakes.clone();
+    let wake: WakeFn = Arc::new(move || {
+        w.fetch_add(1, Ordering::SeqCst);
+    });
+    let discovery = DiscoveryService::new().expect("mDNS daemon");
+    let host = MessagingHost::new_with_discovery(project, passcode, wake, discovery)
+        .expect("messaging host");
+    (host, wakes)
+}
+
+fn run(host: &MessagingHost, job: NetJob) -> IpcResponse {
+    let (tx, rx) = mpsc::channel();
+    host.submit(
+        job,
+        Box::new(move |resp| {
+            let _ = tx.send(resp);
+        }),
+    );
+    rx.recv_timeout(REPLY_TIMEOUT)
+        .expect("the worker answers inside the IPC budget")
+}
+
+/// `msg list` as the CLI would see it; a fresh registration can take a
+/// browse or two to resolve, so this asks up to five times.
+fn list_rows(host: &MessagingHost) -> Vec<String> {
+    for _ in 0..5 {
+        let resp = run(host, NetJob::List { role_filter: None });
+        assert!(resp.ok, "{:?}", resp.error);
+        let rows: Vec<String> = resp
+            .data
+            .unwrap_or_default()
+            .lines()
+            .skip(2)
+            .map(str::to_string)
+            .collect();
+        if !rows.is_empty() {
+            return rows;
+        }
+    }
+    Vec::new()
+}
+
+fn send(host: &MessagingHost, job: NetJob) -> IpcResponse {
+    run(host, job)
+}
+
+fn send_to_role(role: &str, message: &str, no_enter: bool) -> NetJob {
+    NetJob::Send {
+        sender_term: Some("sender-term".into()),
+        target_id: None,
+        target_role: Some(role.into()),
+        message: message.into(),
+        no_enter,
+        all: false,
+        wait_secs: Some(3),
+    }
+}
+
+fn wait_for_incoming(host: &MessagingHost) -> Vec<IncomingMessage> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let got = host.drain_incoming();
+        if !got.is_empty() || Instant::now() >= deadline {
+            return got;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp() {
+    const PROJECT: &str = "loopback-roundtrip";
+    let (mut receiver, wakes) = real_host(PROJECT, PASSCODE);
+    let (sender, _) = real_host(PROJECT, PASSCODE);
+    let tid = TerminalId::new();
+    receiver
+        .join(tid, "worker", Some("loopback"), true)
+        .expect("join");
+    let id = tid.into_uuid().to_string();
+
+    let rows = list_rows(&sender);
+    assert!(
+        rows.iter()
+            .any(|r| r.starts_with(&id) && r.contains("worker")),
+        "the joined terminal is discovered through mDNS: {rows:?}"
+    );
+
+    let resp = send(&sender, send_to_role("worker", "echo loopback", true));
+    assert!(resp.ok, "{:?}", resp.error);
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+
+    let got = wait_for_incoming(&receiver);
+    assert_eq!(got.len(), 1, "exactly one delivery: {got:?}");
+    assert_eq!(got[0].content, "echo loopback");
+    assert_eq!(
+        got[0].target_id.as_deref(),
+        Some(id.as_str()),
+        "the sender resolved the role to the exact terminal id"
+    );
+    assert!(got[0].no_enter);
+    assert!(
+        wakes.load(Ordering::SeqCst) >= 1,
+        "the receiver wakes the app"
+    );
+    assert!(
+        sender.drain_incoming().is_empty(),
+        "the sender never delivers to itself"
+    );
+
+    receiver.leave(tid).expect("leave");
+    // A Wi-Fi access point can reflect the receiver's last announcement back
+    // tens of ms after its Goodbye, so a send that starts at once may still
+    // see the terminal for a moment; it is retried until discovery settled.
+    let settle = Instant::now() + Duration::from_secs(3);
+    let resp = loop {
+        let resp = send(&sender, send_to_role("worker", "echo again", false));
+        if !resp.ok || Instant::now() >= settle {
+            break resp;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Whatever a send inside that window delivered is not the point here.
+    let _ = receiver.drain_incoming();
+    assert!(!resp.ok, "{resp:?}");
+    assert!(
+        resp.error
+            .as_deref()
+            .unwrap_or("")
+            .contains("no matching destination"),
+        "after leave the Goodbye removed the terminal: {:?}",
+        resp.error
+    );
+    assert!(wait_for_incoming(&receiver).is_empty());
+}
+
+#[test]
+fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
+    const PROJECT: &str = "loopback-passcodes";
+    let (mut other, other_wakes) = real_host(PROJECT, "a different passcode");
+    let (sender, _) = real_host(PROJECT, PASSCODE);
+    let tid = TerminalId::new();
+    other.join(tid, "worker", None, true).expect("join");
+
+    // Even a direct, mis-keyed connection to its port is refused at the
+    // handshake; through discovery the terminal is simply not there.
+    let addr = format!("127.0.0.1:{}", other.listener_port())
+        .parse()
+        .unwrap();
+    let key = noriba_messaging::crypto::MasterKey::derive(PROJECT, PASSCODE);
+    let payload = noriba_messaging::protocol::MessagePayload::new(
+        "ME",
+        Some(tid.into_uuid().to_string()),
+        None,
+        "x",
+    );
+    assert!(
+        noriba_messaging::net::send_message(addr, &key, &payload, Duration::from_secs(3)).is_err(),
+        "the wrong project key does not pass the handshake"
+    );
+
+    let resp = send(&sender, send_to_role("worker", "echo nope", false));
+    assert!(!resp.ok, "{resp:?}");
+    assert!(
+        resp.error
+            .as_deref()
+            .unwrap_or("")
+            .contains("no matching destination"),
+        "{:?}",
+        resp.error
+    );
+    assert!(wait_for_incoming(&other).is_empty());
+    assert_eq!(
+        other_wakes.load(Ordering::SeqCst),
+        0,
+        "nothing woke the other app"
+    );
+}

@@ -24,6 +24,7 @@ fn build_form_view_name_entry_has_text_field_and_two_buttons() {
     let view = m.build_form_view(&[], VIEWPORT);
     let ModalFormView::NameEntry {
         text_field_view,
+        passcode_field_view,
         buttons,
         ..
     } = view
@@ -34,6 +35,11 @@ fn build_form_view_name_entry_has_text_field_and_two_buttons() {
     assert_eq!(text_field_view.widget_id, WidgetId::ModalTextField);
     assert!(text_field_view.rect.width > 0.0);
     assert!(text_field_view.rect.height > 0.0);
+
+    assert_eq!(passcode_field_view.widget_id, WidgetId::ModalPasscodeField);
+    assert!(passcode_field_view.rect.width > 0.0);
+    assert!(passcode_field_view.rect.height > 0.0);
+    assert!(passcode_field_view.rect.y > text_field_view.rect.y);
 
     assert_eq!(buttons[0].widget_id, WidgetId::ModalPrimaryButton);
     assert_eq!(buttons[1].widget_id, WidgetId::ModalSecondaryButton);
@@ -70,6 +76,7 @@ fn project_named(name: &str) -> noriba_gui::state::project::Project {
         id: ProjectId::new(),
         name: name.into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     }
 }
@@ -84,6 +91,44 @@ fn build_form_view_flags_conflicting_new_project_name() {
         panic!("NewProject must build a NameEntry view");
     };
     assert!(error_text.is_some());
+}
+
+/// Gate 2 re-review H: the conflict message used to be drawn 6 DIP under
+/// the name field, which is where the passcode field starts, so the two
+/// overprinted. The layout now hands the draw walker an `error_rect` that
+/// sits below the passcode field and above the footer.
+#[test]
+fn name_conflict_error_sits_below_the_passcode_field_and_above_the_footer() {
+    let existing = project_named("Existing");
+    let mut m = Modal::new_project();
+    m.text_field_mut().unwrap().text = "Existing".into();
+    let frame = m.frame_rect(VIEWPORT);
+    let view = m.build_form_view(&[existing], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        buttons,
+        error_text,
+        error_rect,
+        ..
+    } = view
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(error_text.is_some());
+    assert!(error_rect.height > 0.0 && error_rect.width > 0.0);
+    assert!(
+        error_rect.y >= passcode_field_view.rect.bottom(),
+        "error {error_rect:?} overlaps the passcode field {:?}",
+        passcode_field_view.rect
+    );
+    assert!(error_rect.y >= text_field_view.rect.bottom());
+    let footer_top = buttons.iter().map(|b| b.rect.y).fold(f32::MAX, f32::min);
+    assert!(
+        error_rect.bottom() <= footer_top,
+        "error {error_rect:?} runs into the footer at y = {footer_top}"
+    );
+    assert!(error_rect.bottom() <= frame.bottom());
 }
 
 #[test]
@@ -120,4 +165,44 @@ fn scrim_close_ok_false_for_close_terminal() {
 fn scrim_close_ok_false_for_exit_app() {
     let m = Modal::exit_app(3);
     assert!(!m.scrim_close_ok);
+}
+
+#[test]
+fn build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it() {
+    let mut m = Modal::rename_project(ProjectId::new(), "proj", Some("s3cret"));
+    let view = m.build_form_view(&[], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        ..
+    } = view
+    else {
+        panic!("RenameProject must build a NameEntry view");
+    };
+    assert!(!text_field_view.masked);
+    assert!(passcode_field_view.masked);
+    assert_eq!(
+        passcode_field_view.text, "s3cret",
+        "the view carries the raw text; the draw walker masks it"
+    );
+
+    // Focus the passcode field (ordinal 1) and try to copy it.
+    m.focus_next();
+    let field = m.text_field_mut().expect("passcode field focused");
+    assert!(field.masked);
+    field.select_all();
+    assert_eq!(field.copy(), None);
+    assert_eq!(field.cut(), None);
+
+    let mut fresh = Modal::new_project();
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        ..
+    } = fresh.build_form_view(&[], VIEWPORT)
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(!text_field_view.masked);
+    assert!(passcode_field_view.masked);
 }

@@ -1,0 +1,289 @@
+area = "messaging"
+title = "LAN terminal messaging (v0.5.4): mDNS discovery, mutual HMAC-SHA256 handshake, ChaCha20-Poly1305 encryption, noriba-cli commands, GUI badges, passcode per-project"
+
+[[item]]
+id = "MSG-001"
+title = "Cryptographic primitives: Argon2id master key is bound to project and passcode, the broadcast project hash is one-way, HKDF-SHA256 session key, AEAD roundtrip, tamper rejection"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::crypto::tests::project_hash_is_deterministic_and_bound_to_project_and_passcode",
+  "noriba-messaging[lib]::crypto::tests::project_hash_is_not_the_master_key",
+  "noriba-messaging[lib]::crypto::tests::derive_distinguishes_project_name_from_passcode",
+  "noriba-messaging[lib]::crypto::tests::master_key_debug_output_redacts_the_key",
+  "noriba-messaging[lib]::crypto::tests::test_mutual_proof_verification",
+  "noriba-messaging[lib]::crypto::tests::test_session_key_derivation",
+  "noriba-messaging[lib]::protocol::tests::test_encrypt_decrypt_roundtrip",
+  "noriba-messaging[lib]::protocol::tests::test_tampered_ciphertext_fails",
+]
+
+[[item]]
+id = "MSG-002"
+title = "Handshake: matching key succeeds end to end, server rejects a wrong key, server rejects a client that only knows the broadcast project hash"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::net::tests::test_handshake_and_send_roundtrip",
+  "noriba-messaging[lib]::net::tests::test_handshake_wrong_key_rejected",
+  "noriba-messaging[lib]::net::tests::client_using_broadcast_project_hash_as_key_is_rejected",
+]
+
+[[item]]
+id = "MSG-003"
+title = "Config persistence: PersistedProject optional passcode serde, roundtrip, backward compatibility"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::workspace::tests::passcode_round_trips_through_toml",
+  "noriba-config[lib]::workspace::tests::missing_passcode_defaults_to_none_backward_compatible",
+]
+
+[[item]]
+id = "MSG-004"
+title = "Local IPC messaging commands: MsgJoin, MsgLeave, MsgStatus, MsgList, MsgSend"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
+]
+
+[[item]]
+id = "MSG-005"
+title = "CLI parsing: view/open/close aliases, msg join/leave/status/list/send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::tests::send_with_a_positional_message_never_needs_stdin",
+  "noriba-gui[bin:noriba-cli]::tests::send_without_a_message_defers_to_stdin",
+  "noriba-gui[bin:noriba-cli]::tests::flag_values_are_never_taken_as_positionals",
+  "noriba-gui[bin:noriba-cli]::tests::send_needs_a_target_unless_all",
+  "noriba-gui[bin:noriba-cli]::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals",
+  "noriba-gui[bin:noriba-cli]::tests::wait_must_be_a_number_and_a_value_flag_needs_its_value",
+  "noriba-gui[bin:noriba-cli]::tests::double_dash_ends_flag_parsing",
+  "noriba-gui[bin:noriba-cli]::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors",
+  "noriba-gui[bin:noriba-cli]::tests::json_is_refused_as_not_implemented",
+  "noriba-gui[bin:noriba-cli]::tests::join_takes_role_desc_and_auto_enter",
+  "noriba-gui[bin:noriba-cli]::tests::leave_status_and_list_parse",
+  "noriba-gui[bin:noriba-cli]::tests::viewer_aliases_parse_like_the_namespaced_form",
+  "noriba-gui[bin:noriba-cli]::tests::help_and_version_parse_first",
+  "noriba-gui[bin:noriba-cli]::tests::a_piped_message_drops_exactly_one_trailing_newline",
+  "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
+]
+
+[[item]]
+id = "MSG-006"
+title = "GUI integration: a joined terminal gets the ⚡ (auto-enter) / ⏸️ (manual) badge on its sidebar row and preview card and its role in the main header, an unjoined terminal gets none, and the header keeps the Running / ✋ Waiting attention label first (with its tone) and appends the role after it"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::badge_kinds_render_correct_glyphs",
+  "noriba-gui[test:messaging_host]::header_status_label_keeps_the_session_label_first_and_appends_the_role",
+  "noriba-gui[test:attention_pipeline]::a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it",
+  "noriba-gui[test:attention_pipeline]::a_manual_join_shows_the_pause_badge_in_the_header",
+  "noriba-gui[test:attention_pipeline]::a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card",
+]
+
+[[item]]
+id = "MSG-007"
+title = "Project modal passcode input: NewProject & RenameProject have 4 focusables, Tab cycles, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing), the name field is not, the passcode is never handed to the clipboard by copy / cut, Create / Rename write the trimmed passcode to Project.passcode (a blank field clears it), and the name-conflict error is laid out below the passcode field and above the footer"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_draws_and_measures_bullets_but_keeps_the_raw_text",
+  "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_never_copies_or_cuts_its_text",
+  "noriba-gui[test:modal_hit_test]::name_conflict_error_sits_below_the_passcode_field_and_above_the_footer",
+  "noriba-gui[test:modal_hit_test]::build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it",
+  "noriba-gui[lib]::app::tests::messaging_hosts::creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode",
+  "noriba-gui[test:modal_focus_trap]::tab_from_last_focusable_wraps_to_first_new_project",
+  "noriba-gui[test:modal_focus_trap]::shift_tab_from_first_wraps_to_last_new_project",
+  "noriba-gui[test:modal_hit_test]::build_form_view_name_entry_has_text_field_and_two_buttons",
+  "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates",
+]
+
+[[item]]
+id = "MSG-008"
+title = "Physical cross-machine messaging: zero-conf mDNS discovery and authenticated bidirectional terminal injection between Windows and Apple Silicon macOS"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/**",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+1. Launch noriba on Machine A (Windows 11) with a project configured with passcode 'secret123'.
+2. Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.
+3. On Machine A, run: noriba-cli msg join --role worker --auto-enter
+4. On Machine B, run: noriba-cli msg join --role manager
+5. Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.
+6. On either machine, run: noriba-cli msg list -- both terminals are listed with their role and host.
+7. From Machine B, run: noriba-cli msg send --role worker 'echo Hello from Mac'
+8. Verify 'echo Hello from Mac' is received and executed in Machine A's terminal.
+9. From Machine A, run: noriba-cli msg send --role manager 'echo Hello from Windows'
+10. Verify 'echo Hello from Windows' is pasted but not executed in Machine B's terminal (auto-enter off).
+11. From Machine A, run: printf 'echo piped\n' | noriba-cli msg send --role manager
+12. Verify 'echo piped' arrives without a trailing newline (one trailing newline is dropped).
+13. Change Machine B's passcode in the project modal; from Machine A, noriba-cli msg send --role manager 'x' fails with "no matching destination".
+14. On Machine B, run noriba-cli msg leave; from Machine A the same send fails with "no matching destination".
+15. Restore Machine B's passcode; on Machine B run: noriba-cli msg join --role manager --auto-enter (macOS is now the auto-enter receiver).
+16. From Machine A, run: noriba-cli msg send --role manager 'echo Hello again from Windows'
+17. Verify the command is executed (not only pasted) in Machine B's zsh, and again inside a raw-mode TUI on Machine B (e.g. Claude Code's prompt: the text is submitted, not inserted as a line break).
+"""
+expect = "Terminals discover each other via mDNS, establish authenticated encrypted connection, and inject commands into target PTY sessions with proper auto-enter behavior"
+
+
+[[item]]
+id = "MSG-009"
+title = "Threading contract: an accepted message is queued and wakes the app, a rejected peer queues nothing and wakes nothing, list / send jobs return at once and answer inside REPLY_TIMEOUT, --wait is clamped into the IPC budget, and dropping a host never waits for the job in flight (it is cut short and still answers its caller)"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app",
+  "noriba-gui[test:messaging_host]::a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake",
+  "noriba-gui[test:messaging_host]::submit_returns_at_once_and_the_reply_arrives_later",
+  "noriba-gui[test:messaging_host]::send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers",
+  "noriba-gui[test:messaging_host]::discovery_wait_is_clamped_into_the_ipc_budget",
+  "noriba-gui[test:messaging_host]::dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers",
+]
+
+[[item]]
+id = "MSG-010"
+title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it, and a host that cannot start is reported to the CLI as such, distinct from a missing passcode"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_hosts::join_uses_the_terminals_own_project_not_the_active_one",
+  "noriba-gui[lib]::app::tests::messaging_hosts::switching_the_active_project_keeps_every_join",
+  "noriba-gui[lib]::app::tests::messaging_hosts::clearing_the_passcode_drops_the_host_in_phase_a",
+  "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join",
+  "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host",
+  "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode",
+]
+
+[[item]]
+id = "MSG-011"
+title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, a message that also names a role is injected only when it is the role the terminal joined with (case-insensitive), the text goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_addressed_by_exact_id_reaches_only_that_terminal",
+  "noriba-gui[lib]::app::tests::messaging_inject::the_id_match_is_case_insensitive",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_role_only_message_is_not_injected",
+  "noriba-gui[lib]::app::tests::messaging_inject::an_id_prefix_or_substring_is_not_injected",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_that_did_not_join_gets_nothing",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_naming_a_role_the_terminal_did_not_join_is_not_injected",
+  "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_off_pastes_inside_brackets_without_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::auto_enter_on_appends_enter_after_the_closing_bracket",
+  "noriba-gui[lib]::app::tests::messaging_inject::no_enter_from_the_sender_wins_over_auto_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_dead_terminal_gets_nothing",
+]
+
+[[item]]
+id = "MSG-012"
+title = "Sender destination choice: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role keeps every peer with that role in browse order and the plan is delivered to the first one that takes the frame unless --all, and each payload is addressed to the peer's exact id with its candidate addresses and names the requested role only for a role-addressed send"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring",
+  "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars",
+  "noriba-gui[test:messaging_host]::select_targets_by_role_keeps_every_peer_with_that_role_in_order",
+  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
+  "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
+  "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all",
+]
+
+[[item]]
+id = "MSG-013"
+title = "Paste and listing hygiene: delivered content loses ESC, C0 (except tab / newline / CR), DEL and C1 characters before it is pasted, neither a delivered message nor a clipboard paste can close the bracketed paste early with ESC[201~, its 8-bit CSI form or a nested spelling, and the TXT values of a browsed record (id / role / host / desc) lose every control character and are capped before msg list prints them in a table whose ID column fits a full UUID"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_message_cannot_close_the_paste_bracket_early",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_cannot_close_the_bracket_early_either",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste",
+  "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left",
+  "noriba-messaging[lib]::discovery::tests::txt_values_lose_control_characters_and_are_capped",
+  "noriba-gui[test:messaging_host]::the_peer_table_strips_control_characters_and_fits_a_full_uuid",
+]
+
+[[item]]
+id = "MSG-014"
+title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, peers beyond MAX_INFLIGHT_PEERS are closed at accept, and the sender's connect + handshake + frame share one absolute deadline too"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle",
+  "noriba-messaging[lib]::net::tests::send_message_is_cut_at_its_absolute_deadline_while_the_server_trickles",
+  "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message",
+  "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline",
+  "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once",
+]
+
+[[item]]
+id = "MSG-015"
+title = "No-execute guarantee without bracketed paste: a delivery that may not press Enter has its CR / LF flattened to spaces when the shell did not enable bracketed paste, an auto-enter delivery keeps its line breaks, and a clipboard paste is never flattened"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_a_no_enter_delivery_loses_its_line_breaks",
+  "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_an_auto_enter_delivery_keeps_its_line_breaks",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_clipboard_paste_keeps_its_line_breaks_without_bracketed_paste",
+]
+
+[[item]]
+id = "MSG-016"
+title = "Discovery lifecycle: a terminal registers under the project's short-hash subtype (label within the 63-byte DNS limit) and is browsed through it, a terminal of another project is not resolved, unregister returns only after the daemon acknowledged the Goodbye (an unknown instance is an error), the Goodbye removes the terminal from a following browse, shutdown is acknowledged and leaves a disabled service, and a disabled service is a no-op"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::discovery::tests::the_subtype_label_is_a_short_hash_that_fits_a_dns_label",
+  "noriba-messaging[lib]::discovery::tests::the_registered_service_carries_the_subtype_under_the_base_type",
+  "noriba-messaging[test:discovery]::register_then_browse_finds_the_terminal_and_goodbye_removes_it",
+  "noriba-messaging[test:discovery]::a_terminal_of_another_project_is_not_browsed",
+  "noriba-messaging[test:discovery]::register_then_unregister_is_acknowledged_once",
+  "noriba-messaging[test:discovery]::unregister_of_an_unknown_instance_is_an_error_not_a_silent_success",
+  "noriba-messaging[test:discovery]::shutdown_is_acknowledged_and_leaves_a_disabled_service",
+  "noriba-messaging[test:discovery]::a_disabled_service_has_no_op_unregister_and_shutdown",
+]
+
+[[item]]
+id = "MSG-017"
+title = "Delivery addresses: a peer on this host is tried over loopback first, then private IPv4 (192.168/16, 10/8, then 172.16/12), other IPv4, link-local last, IPv6 and duplicates never; a peer with no IPv4 is skipped; a refused candidate falls through to the next one and no reachable candidate is a failed delivery"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_skips_ipv6",
+  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
+  "noriba-gui[test:messaging_host]::delivery_falls_through_a_refused_candidate_to_the_next_one",
+]
+
+[[item]]
+id = "MSG-018"
+title = "In-process loopback (spec §7.1): two hosts of one project discover each other over a real mDNS daemon, msg list shows the joined terminal with its role, a send by role is delivered once to that terminal's exact id over loopback TCP and wakes the receiver, a send after leave finds no destination, and a host with another passcode is neither listed nor accepts a mis-keyed direct connection"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
+  "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to",
+]

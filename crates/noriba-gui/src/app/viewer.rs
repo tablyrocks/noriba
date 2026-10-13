@@ -1,4 +1,5 @@
-//! Viewer header operations on `App` (v0.5.0).
+//! Viewer header operations on `App` (v0.5.0). The `noriba-cli msg`
+//! requests the same IPC server carries are answered in `app/messaging.rs`.
 
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
@@ -6,11 +7,20 @@ use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
+use super::messaging::IpcStep;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
+
+/// The terminal a `noriba-cli` request names, if it still exists.
+pub(super) fn tid_of(s: &str, state: &crate::state::app_state::AppState) -> Option<TerminalId> {
+    uuid::Uuid::parse_str(s)
+        .ok()
+        .map(TerminalId::from_uuid)
+        .filter(|t| state.find_terminal(*t).is_some())
+}
 
 /// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,21 +127,20 @@ impl App {
             }
         }
         for p in pending {
-            let resp = self.handle_ipc_request(p.request.clone());
-            p.reply(resp);
+            match self.dispatch_ipc_request(p.request.clone()) {
+                IpcStep::Reply(resp) => p.reply(resp),
+                IpcStep::Network(pid, job) => match self.messaging.get(&pid) {
+                    // The worker answers the CLI from its own thread; the UI
+                    // thread never waits on discovery or a TCP connect.
+                    Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
+                    None => p.reply(IpcResponse::err(super::messaging::NO_PASSCODE)),
+                },
+            }
         }
     }
 
-    /// Execute one request from `noriba-cli`. Never switches the active
-    /// terminal; a document opened in the background is marked unseen by
-    /// `ViewerState::open`.
-    pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
-        let tid_of = |s: &str, state: &crate::state::app_state::AppState| {
-            uuid::Uuid::parse_str(s)
-                .ok()
-                .map(TerminalId::from_uuid)
-                .filter(|t| state.find_terminal(*t).is_some())
-        };
+    /// The requests that are answered on the UI thread.
+    pub(super) fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match req {
             IpcRequest::Open { terminal, path } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
@@ -153,6 +162,7 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
+            other => self.answer_messaging_request(other),
         }
     }
 

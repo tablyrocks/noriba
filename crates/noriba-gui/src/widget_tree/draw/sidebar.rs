@@ -144,6 +144,7 @@ fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
         failed: row.has_unread_failure,
         dead: row.is_dead,
         viewer_unseen: row.has_unseen_viewer,
+        messaging_badge: row.messaging_badge,
     }
 }
 

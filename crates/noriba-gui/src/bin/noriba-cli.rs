@@ -1,20 +1,50 @@
-//! `noriba-cli`: console front end for the file viewer (spec §6.1, D14).
+//! `noriba-cli`: console front end for file viewer and cross-machine messaging.
 //! A console-subsystem program so PowerShell and cmd wait for it and see
 //! its output and exit code (the GUI `noriba.exe` is GUI-subsystem).
+//!
+//! The command line is parsed by `parse_args` into a `Cli` before anything
+//! else is consulted (no environment, no stdin), so every form is unit
+//! tested; `main` only maps the result onto an `IpcRequest`.
 
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
-const USAGE: &str = "usage:\n  noriba-cli open <file>   show <file> in this terminal's viewer\n  noriba-cli close         close this terminal's viewer\n  noriba-cli --help | --version\n";
-const TIMEOUT: Duration = Duration::from_secs(5);
+const USAGE: &str = r#"noriba-cli: CLI interface for noriba terminal and tools
 
-/// Writes `text` ignoring any error: `print!` would panic (exit 101) when the
-/// stream is closed, e.g. `noriba-cli --help | head -0`.
+USAGE:
+  File viewer:
+    noriba-cli view open <file>       show <file> in this terminal's viewer
+    noriba-cli view close             close this terminal's viewer
+    noriba-cli open <file>            (shortcut for view open)
+    noriba-cli close                  (shortcut for view close)
+
+  Cross-machine terminal messaging:
+    noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter]
+                                      join terminal messaging bus
+    noriba-cli msg leave              leave terminal messaging bus
+    noriba-cli msg status             display current terminal bus status
+    noriba-cli msg list [--role <ROLE>]
+                                      discover reachable terminals on LAN
+    noriba-cli msg send (<ID> | --role <ROLE> | --all) [<MSG>] [--wait <SECS>] [--no-enter]
+                                      send <MSG> to the target terminal(s); without
+                                      <MSG> the message is read from stdin (one
+                                      trailing newline is dropped)
+
+  A flag takes its value as the next word or as --flag=value; `--` ends the
+  flags so a message may start with `-`.
+
+  General:
+    noriba-cli --help | -h            show this help message
+    noriba-cli --version              show version
+"#;
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
 fn emit(w: &mut impl Write, text: &str) {
     let _ = w.write_all(text.as_bytes());
     let _ = w.flush();
@@ -28,124 +58,448 @@ fn err(text: &str) {
     emit(&mut std::io::stderr(), text);
 }
 
-enum Op {
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Cli {
+    Help,
+    Version,
     Open(OsString),
     Close,
+    MsgJoin {
+        role: String,
+        desc: Option<String>,
+        auto_enter: bool,
+    },
+    MsgLeave,
+    MsgStatus,
+    MsgList {
+        role_filter: Option<String>,
+    },
+    MsgSend {
+        target_id: Option<String>,
+        target_role: Option<String>,
+        /// `None`: read the message from stdin.
+        message: Option<String>,
+        no_enter: bool,
+        all: bool,
+        wait_secs: Option<u64>,
+    },
+}
+
+/// The text to print on stderr before exiting with status 2.
+#[derive(Debug, PartialEq, Eq)]
+struct UsageError(String);
+
+fn usage_err(text: impl AsRef<str>) -> UsageError {
+    UsageError(format!("noriba-cli: {}\n", text.as_ref()))
+}
+
+/// The flags and positionals of one `msg` subcommand.
+#[derive(Default)]
+struct Tokens {
+    values: Vec<(String, String)>,
+    switches: Vec<String>,
+    positionals: Vec<String>,
+}
+
+impl Tokens {
+    fn value(&self, flag: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .rev()
+            .find(|(f, _)| f == flag)
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn switch(&self, flag: &str) -> bool {
+        self.switches.iter().any(|f| f == flag)
+    }
+}
+
+/// Split `args` into flags and positionals. A value flag takes the next
+/// word (never another `--flag`) or `--flag=value`; `--` ends flag parsing;
+/// anything else starting with `-` is an unknown flag.
+fn tokenize(
+    sub: &str,
+    args: &[String],
+    value_flags: &[&str],
+    switches: &[&str],
+) -> Result<Tokens, UsageError> {
+    let mut tokens = Tokens::default();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            tokens.positionals.extend(args[i + 1..].iter().cloned());
+            break;
+        }
+        if let Some(flag) = arg.strip_prefix("--") {
+            let (name, inline) = match flag.split_once('=') {
+                Some((n, v)) => (n, Some(v)),
+                None => (flag, None),
+            };
+            let full = format!("--{name}");
+            if value_flags.contains(&full.as_str()) {
+                let value = match inline {
+                    Some(v) => v.to_string(),
+                    None => {
+                        i += 1;
+                        match args.get(i) {
+                            Some(v) if !v.starts_with("--") => v.clone(),
+                            _ => {
+                                return Err(usage_err(format!("msg {sub}: {full} needs a value")));
+                            }
+                        }
+                    }
+                };
+                tokens.values.push((full, value));
+            } else if switches.contains(&full.as_str()) {
+                if inline.is_some() {
+                    return Err(usage_err(format!("msg {sub}: {full} takes no value")));
+                }
+                tokens.switches.push(full);
+            } else if full == "--json" {
+                return Err(usage_err(format!(
+                    "msg {sub}: --json is not implemented yet"
+                )));
+            } else {
+                return Err(usage_err(format!("msg {sub}: unknown flag {full}")));
+            }
+        } else if arg.starts_with('-') && arg.len() > 1 {
+            return Err(usage_err(format!(
+                "msg {sub}: unknown flag {arg} (use -- before a message that starts with -)"
+            )));
+        } else {
+            tokens.positionals.push(arg.clone());
+        }
+        i += 1;
+    }
+    Ok(tokens)
+}
+
+fn no_positionals(sub: &str, tokens: &Tokens) -> Result<(), UsageError> {
+    match tokens.positionals.first() {
+        None => Ok(()),
+        Some(extra) => Err(usage_err(format!(
+            "msg {sub}: unexpected argument {extra:?}"
+        ))),
+    }
+}
+
+fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
+    match sub {
+        "join" => {
+            let t = tokenize(sub, rest, &["--role", "--desc"], &["--auto-enter"])?;
+            no_positionals(sub, &t)?;
+            let Some(role) = t.value("--role") else {
+                return Err(usage_err("msg join: missing required flag --role <ROLE>"));
+            };
+            Ok(Cli::MsgJoin {
+                role: role.to_string(),
+                desc: t.value("--desc").map(str::to_string),
+                auto_enter: t.switch("--auto-enter"),
+            })
+        }
+        "leave" => {
+            let t = tokenize(sub, rest, &[], &[])?;
+            no_positionals(sub, &t)?;
+            Ok(Cli::MsgLeave)
+        }
+        "status" => {
+            let t = tokenize(sub, rest, &[], &[])?;
+            no_positionals(sub, &t)?;
+            Ok(Cli::MsgStatus)
+        }
+        "list" => {
+            let t = tokenize(sub, rest, &["--role"], &[])?;
+            no_positionals(sub, &t)?;
+            Ok(Cli::MsgList {
+                role_filter: t.value("--role").map(str::to_string),
+            })
+        }
+        "send" => {
+            let t = tokenize(sub, rest, &["--role", "--wait"], &["--no-enter", "--all"])?;
+            let target_role = t.value("--role").map(str::to_string);
+            let all = t.switch("--all");
+            let wait_secs = match t.value("--wait") {
+                None => None,
+                Some(w) => Some(w.parse::<u64>().map_err(|_| {
+                    usage_err("msg send: --wait must be a whole number of seconds")
+                })?),
+            };
+            let mut positionals = t.positionals.iter();
+            // With a role or --all the only positional is the message; otherwise
+            // the first one is the target id.
+            let target_id = if target_role.is_none() && !all {
+                let Some(id) = positionals.next() else {
+                    return Err(usage_err(
+                        "msg send: specify a target <ID>, --role <ROLE> or --all",
+                    ));
+                };
+                Some(id.clone())
+            } else {
+                None
+            };
+            let message = positionals.next().cloned();
+            if let Some(extra) = positionals.next() {
+                let hint = if target_role.is_some() {
+                    " (a target <ID> cannot be combined with --role)"
+                } else {
+                    ""
+                };
+                return Err(usage_err(format!(
+                    "msg send: unexpected argument {extra:?}{hint}"
+                )));
+            }
+            Ok(Cli::MsgSend {
+                target_id,
+                target_role,
+                message,
+                no_enter: t.switch("--no-enter"),
+                all,
+                wait_secs,
+            })
+        }
+        other => Err(usage_err(format!(
+            "msg: unknown subcommand {other:?} (join, leave, status, list, send)"
+        ))),
+    }
+}
+
+/// Parse the command line (without the program name).
+fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
+    let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
+    match words.as_slice() {
+        [] => Err(UsageError(USAGE.into())),
+        [Some("--help"), ..] | [Some("-h"), ..] => Ok(Cli::Help),
+        [Some("--version"), ..] => Ok(Cli::Version),
+        // Viewer shortcuts and namespaced forms (the path stays an OsString).
+        [Some("open"), _] => Ok(Cli::Open(args[1].clone())),
+        [Some("view"), Some("open"), _] => Ok(Cli::Open(args[2].clone())),
+        [Some("close")] | [Some("view"), Some("close")] => Ok(Cli::Close),
+        [Some("msg"), Some(sub), rest @ ..] => {
+            let rest: Option<Vec<String>> = rest.iter().map(|w| w.map(str::to_string)).collect();
+            let Some(rest) = rest else {
+                return Err(usage_err("msg: arguments must be valid UTF-8"));
+            };
+            parse_msg(sub, &rest)
+        }
+        _ => Err(UsageError(USAGE.into())),
+    }
+}
+
+/// A message piped through stdin: `echo` and most shells add one newline the
+/// user did not type, so exactly one trailing newline is dropped.
+fn message_from_stdin(raw: String) -> String {
+    let trimmed = raw
+        .strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(&raw);
+    trimmed.to_string()
 }
 
 fn main() -> ExitCode {
-    // `args_os` so a non-UTF-8 file name does not panic; only the file
-    // argument of `open` may be non-UTF-8.
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
-    let op = match words.as_slice() {
-        [Some("--help")] | [Some("-h")] => {
-            out(USAGE);
-            return ExitCode::SUCCESS;
-        }
-        [Some("--version")] => {
-            out(&format!(
-                "noriba-cli {}
-",
-                env!("CARGO_PKG_VERSION")
-            ));
-            return ExitCode::SUCCESS;
-        }
-        [Some("open"), _] => Op::Open(args[1].clone()),
-        [Some("close")] => Op::Close,
-        _ => {
-            err(USAGE);
+    let cli = match parse_args(&args) {
+        Ok(cli) => cli,
+        Err(UsageError(text)) => {
+            err(&text);
             return ExitCode::from(2);
         }
     };
+    match cli {
+        Cli::Help => {
+            out(USAGE);
+            return ExitCode::SUCCESS;
+        }
+        Cli::Version => {
+            out(&format!("noriba-cli {}\n", env!("CARGO_PKG_VERSION")));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+
     let (Ok(terminal), Ok(endpoint)) = (
         std::env::var("NORIBA_TERMINAL_ID"),
         std::env::var("NORIBA_IPC"),
     ) else {
-        err("noriba-cli: run this inside a noriba terminal (NORIBA_TERMINAL_ID / NORIBA_IPC are not set)
-");
+        err(
+            "noriba-cli: run this inside a noriba terminal (NORIBA_TERMINAL_ID / NORIBA_IPC are not set)\n",
+        );
         return ExitCode::from(2);
     };
-    let request = match op {
-        Op::Open(file) => {
+
+    let request = match cli {
+        Cli::Help | Cli::Version => unreachable!("answered above"),
+        Cli::Open(path) => {
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
             IpcRequest::Open {
                 terminal,
-                path: resolve_path(&file, &cwd, distro.as_deref()),
+                path: resolve_path(&path, &cwd, distro.as_deref()),
             }
         }
-        Op::Close => IpcRequest::Close { terminal },
+        Cli::Close => IpcRequest::Close { terminal },
+        Cli::MsgJoin {
+            role,
+            desc,
+            auto_enter,
+        } => IpcRequest::MsgJoin {
+            terminal,
+            role,
+            desc,
+            auto_enter,
+        },
+        Cli::MsgLeave => IpcRequest::MsgLeave { terminal },
+        Cli::MsgStatus => IpcRequest::MsgStatus { terminal },
+        Cli::MsgList { role_filter } => IpcRequest::MsgList {
+            terminal,
+            role_filter,
+        },
+        Cli::MsgSend {
+            target_id,
+            target_role,
+            message,
+            no_enter,
+            all,
+            wait_secs,
+        } => {
+            // A message given as an argument is used as is, whatever stdin
+            // is: agents and scripts never have a TTY on stdin.
+            let message = match message {
+                Some(m) => m,
+                None if atty_stdin() => {
+                    err(
+                        "noriba-cli msg send: missing message text (give it as an argument or pipe it on stdin)\n",
+                    );
+                    return ExitCode::from(2);
+                }
+                None => {
+                    let mut raw = String::new();
+                    let _ = std::io::stdin().read_to_string(&mut raw);
+                    message_from_stdin(raw)
+                }
+            };
+            if message.is_empty() {
+                err("noriba-cli msg send: the message is empty\n");
+                return ExitCode::from(2);
+            }
+            IpcRequest::MsgSend {
+                terminal,
+                target_id,
+                target_role,
+                message,
+                no_enter,
+                all,
+                wait_secs,
+            }
+        }
     };
+
     let line = match encode_request(&request) {
         Ok(line) => line,
         Err(e) => {
-            err(&format!(
-                "noriba-cli: {e}
-"
-            ));
+            err(&format!("noriba-cli: {e}\n"));
             return ExitCode::from(1);
         }
     };
+
     match round_trip(&endpoint, &line) {
         Ok(answer) => match decode_response(answer.trim_end()) {
-            Ok(r) if r.ok => ExitCode::SUCCESS,
+            Ok(r) if r.ok => {
+                if let Some(data) = r.data {
+                    out(&format!("{}\n", data));
+                }
+                ExitCode::SUCCESS
+            }
             Ok(r) => {
                 err(&format!(
-                    "noriba-cli: {}
-",
+                    "noriba-cli: {}\n",
                     r.error.unwrap_or_else(|| "refused".into())
                 ));
                 ExitCode::from(1)
             }
             Err(e) => {
                 err(&format!(
-                    "noriba-cli: bad answer from noriba: {e}
-"
+                    "noriba-cli: corrupted response from noriba: {e}\n"
                 ));
                 ExitCode::from(1)
             }
         },
         Err(e) => {
             err(&format!(
-                "noriba-cli: cannot reach noriba: {e}
-"
+                "noriba-cli: cannot communicate with noriba: {e}\n"
             ));
             ExitCode::from(1)
         }
     }
 }
 
-/// Resolves `file` like the viewer does; a non-UTF-8 name skips the
-/// string-based resolver and is joined to the cwd as is (the encoder then
-/// reports it).
-fn resolve_path(file: &OsString, cwd: &Path, distro: Option<&str>) -> PathBuf {
-    match file.to_str() {
-        Some(s) => noriba_viewer::resolve::absolutize(s, cwd, distro),
-        None => cwd.join(file),
-    }
+fn atty_stdin() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
 }
 
-/// `ERROR_PIPE_BUSY`: every instance is connected to another client.
+fn resolve_path(arg: &OsString, cwd: &Path, distro: Option<&str>) -> PathBuf {
+    let p = Path::new(arg);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        cwd.join(p)
+    };
+    #[cfg(windows)]
+    {
+        if let Some(distro) = distro {
+            return translate_wsl_path(&abs, distro);
+        }
+    }
+    let _ = distro;
+    abs
+}
+
+#[cfg(windows)]
+fn translate_wsl_path(path: &Path, distro: &str) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix("/mnt/")
+        && let Some((drive, after)) = rest.split_once('/')
+        && drive.len() == 1
+        && drive
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+    {
+        let drive_upper = drive.to_ascii_uppercase();
+        let backslash_tail = after.replace('/', "\\");
+        return PathBuf::from(format!(r"{}:\{}", drive_upper, backslash_tail));
+    }
+    let unc_tail = s.trim_start_matches('/').replace('/', "\\");
+    PathBuf::from(format!(r"\\wsl$\{}\{}", distro, unc_tail))
+}
+
+/// `ERROR_PIPE_BUSY`: every instance of the pipe is connected to another
+/// client.
 #[cfg(windows)]
 const ERROR_PIPE_BUSY: i32 = 231;
 
+/// Whether a failed pipe open is worth another try: only a busy pipe, and
+/// only while the budget lasts. Without the deadline a wedged noriba (or a
+/// crowd of agents) would spin the caller forever instead of failing with
+/// "cannot communicate with noriba".
+#[cfg(windows)]
+fn retry_busy_pipe(err: &std::io::Error, deadline: std::time::Instant) -> bool {
+    err.raw_os_error() == Some(ERROR_PIPE_BUSY) && std::time::Instant::now() < deadline
+}
+
 #[cfg(windows)]
 fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
+    use std::fs::OpenOptions;
     // Several clients at once can find every pipe instance taken until the
     // server has created the next one: retry a busy pipe within the budget.
     let deadline = std::time::Instant::now() + TIMEOUT;
     let mut pipe = loop {
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(endpoint)
-        {
-            Ok(p) => break p,
-            Err(e)
-                if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
-                    && std::time::Instant::now() < deadline =>
-            {
+        match OpenOptions::new().read(true).write(true).open(endpoint) {
+            Ok(f) => break f,
+            Err(e) if retry_busy_pipe(&e, deadline) => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(e) => return Err(e),
@@ -181,7 +535,22 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::R
 
 #[cfg(test)]
 mod tests {
-    use super::emit;
+    use super::{Cli, UsageError, emit, message_from_stdin, parse_args};
+    use std::ffi::OsString;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_busy_pipe_is_retried_only_until_the_deadline() {
+        use super::{ERROR_PIPE_BUSY, retry_busy_pipe};
+        use std::time::{Duration, Instant};
+        let busy = std::io::Error::from_raw_os_error(ERROR_PIPE_BUSY);
+        let other = std::io::Error::from_raw_os_error(2);
+        let later = Instant::now() + Duration::from_secs(60);
+        let passed = Instant::now() - Duration::from_millis(1);
+        assert!(retry_busy_pipe(&busy, later));
+        assert!(!retry_busy_pipe(&busy, passed));
+        assert!(!retry_busy_pipe(&other, later));
+    }
 
     struct Broken;
     impl std::io::Write for Broken {
@@ -195,10 +564,230 @@ mod tests {
 
     #[test]
     fn emit_ignores_write_errors() {
-        emit(
-            &mut Broken,
-            "hello
-",
+        emit(&mut Broken, "hello\n");
+    }
+
+    fn parse(line: &[&str]) -> Result<Cli, UsageError> {
+        let args: Vec<OsString> = line.iter().map(OsString::from).collect();
+        parse_args(&args)
+    }
+
+    fn ok(line: &[&str]) -> Cli {
+        parse(line).unwrap_or_else(|e| panic!("{line:?}: {e:?}"))
+    }
+
+    #[test]
+    fn send_with_a_positional_message_never_needs_stdin() {
+        // The agent case: stdin is a pipe or /dev/null, the message is an argument.
+        assert_eq!(
+            ok(&["msg", "send", "--role", "mac", "cargo check"]),
+            Cli::MsgSend {
+                target_id: None,
+                target_role: Some("mac".into()),
+                message: Some("cargo check".into()),
+                no_enter: false,
+                all: false,
+                wait_secs: None,
+            }
         );
+    }
+
+    #[test]
+    fn send_without_a_message_defers_to_stdin() {
+        assert_eq!(
+            ok(&["msg", "send", "term-1"]),
+            Cli::MsgSend {
+                target_id: Some("term-1".into()),
+                target_role: None,
+                message: None,
+                no_enter: false,
+                all: false,
+                wait_secs: None,
+            }
+        );
+    }
+
+    #[test]
+    fn flag_values_are_never_taken_as_positionals() {
+        let expected = Cli::MsgSend {
+            target_id: Some("term-1".into()),
+            target_role: None,
+            message: Some("hi".into()),
+            no_enter: true,
+            all: false,
+            wait_secs: Some(5),
+        };
+        assert_eq!(
+            ok(&["msg", "send", "term-1", "hi", "--wait", "5", "--no-enter"]),
+            expected
+        );
+        assert_eq!(
+            ok(&["msg", "send", "--wait", "5", "--no-enter", "term-1", "hi"]),
+            expected
+        );
+        assert_eq!(
+            ok(&["msg", "send", "term-1", "--wait=5", "--no-enter", "hi"]),
+            expected
+        );
+        assert_eq!(
+            ok(&["msg", "send", "--role", "x", "msg", "--wait", "3"]),
+            Cli::MsgSend {
+                target_id: None,
+                target_role: Some("x".into()),
+                message: Some("msg".into()),
+                no_enter: false,
+                all: false,
+                wait_secs: Some(3),
+            }
+        );
+    }
+
+    #[test]
+    fn send_needs_a_target_unless_all() {
+        assert!(parse(&["msg", "send"]).is_err());
+        assert_eq!(
+            ok(&["msg", "send", "--all", "hi"]),
+            Cli::MsgSend {
+                target_id: None,
+                target_role: None,
+                message: Some("hi".into()),
+                no_enter: false,
+                all: true,
+                wait_secs: None,
+            }
+        );
+    }
+
+    #[test]
+    fn send_rejects_a_target_id_together_with_a_role_and_extra_positionals() {
+        assert!(parse(&["msg", "send", "term-1", "--role", "x", "hi"]).is_err());
+        assert!(parse(&["msg", "send", "term-1", "a", "b"]).is_err());
+        assert!(parse(&["msg", "send", "--role", "x", "a", "b"]).is_err());
+    }
+
+    #[test]
+    fn wait_must_be_a_number_and_a_value_flag_needs_its_value() {
+        assert!(parse(&["msg", "send", "term-1", "hi", "--wait", "abc"]).is_err());
+        assert!(parse(&["msg", "send", "term-1", "hi", "--wait"]).is_err());
+        assert!(parse(&["msg", "join", "--role", "--auto-enter"]).is_err());
+        assert!(parse(&["msg", "join", "--role"]).is_err());
+    }
+
+    #[test]
+    fn double_dash_ends_flag_parsing() {
+        assert_eq!(
+            ok(&["msg", "send", "term-1", "--", "-v"]),
+            Cli::MsgSend {
+                target_id: Some("term-1".into()),
+                target_role: None,
+                message: Some("-v".into()),
+                no_enter: false,
+                all: false,
+                wait_secs: None,
+            }
+        );
+        assert_eq!(
+            ok(&["msg", "send", "--role", "x", "--", "--no-enter"]),
+            Cli::MsgSend {
+                target_id: None,
+                target_role: Some("x".into()),
+                message: Some("--no-enter".into()),
+                no_enter: false,
+                all: false,
+                wait_secs: None,
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_flags_subcommands_and_stray_arguments_are_usage_errors() {
+        assert!(parse(&["msg", "frob"]).is_err());
+        assert!(parse(&["msg"]).is_err());
+        assert!(parse(&["bogus"]).is_err());
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["msg", "send", "term-1", "hi", "--bogus"]).is_err());
+        assert!(parse(&["msg", "leave", "junk"]).is_err());
+        assert!(parse(&["msg", "status", "junk"]).is_err());
+        assert!(parse(&["msg", "join", "--role", "dev", "junk"]).is_err());
+        assert!(parse(&["view", "close", "junk"]).is_err());
+        assert!(parse(&["close", "junk"]).is_err());
+        assert!(parse(&["open"]).is_err());
+        assert!(parse(&["open", "a.md", "b.md"]).is_err());
+    }
+
+    #[test]
+    fn json_is_refused_as_not_implemented() {
+        let e = parse(&["msg", "list", "--json"]).unwrap_err();
+        assert!(e.0.contains("--json"), "{e:?}");
+        assert!(parse(&["msg", "status", "--json"]).is_err());
+    }
+
+    #[test]
+    fn join_takes_role_desc_and_auto_enter() {
+        assert_eq!(
+            ok(&[
+                "msg",
+                "join",
+                "--role",
+                "win-dev",
+                "--desc",
+                "Windows UI",
+                "--auto-enter"
+            ]),
+            Cli::MsgJoin {
+                role: "win-dev".into(),
+                desc: Some("Windows UI".into()),
+                auto_enter: true,
+            }
+        );
+        assert_eq!(
+            ok(&["msg", "join", "--role=dev"]),
+            Cli::MsgJoin {
+                role: "dev".into(),
+                desc: None,
+                auto_enter: false,
+            }
+        );
+        assert!(parse(&["msg", "join"]).is_err());
+    }
+
+    #[test]
+    fn leave_status_and_list_parse() {
+        assert_eq!(ok(&["msg", "leave"]), Cli::MsgLeave);
+        assert_eq!(ok(&["msg", "status"]), Cli::MsgStatus);
+        assert_eq!(ok(&["msg", "list"]), Cli::MsgList { role_filter: None });
+        assert_eq!(
+            ok(&["msg", "list", "--role", "mac"]),
+            Cli::MsgList {
+                role_filter: Some("mac".into())
+            }
+        );
+    }
+
+    #[test]
+    fn viewer_aliases_parse_like_the_namespaced_form() {
+        assert_eq!(ok(&["open", "a.md"]), Cli::Open(OsString::from("a.md")));
+        assert_eq!(
+            ok(&["view", "open", "a.md"]),
+            Cli::Open(OsString::from("a.md"))
+        );
+        assert_eq!(ok(&["close"]), Cli::Close);
+        assert_eq!(ok(&["view", "close"]), Cli::Close);
+    }
+
+    #[test]
+    fn help_and_version_parse_first() {
+        assert_eq!(ok(&["--help"]), Cli::Help);
+        assert_eq!(ok(&["-h"]), Cli::Help);
+        assert_eq!(ok(&["--version"]), Cli::Version);
+    }
+
+    #[test]
+    fn a_piped_message_drops_exactly_one_trailing_newline() {
+        assert_eq!(message_from_stdin("foo\n".into()), "foo");
+        assert_eq!(message_from_stdin("foo\r\n".into()), "foo");
+        assert_eq!(message_from_stdin("a\n\n".into()), "a\n");
+        assert_eq!(message_from_stdin("line1\nline2".into()), "line1\nline2");
+        assert_eq!(message_from_stdin(String::new()), "");
     }
 }

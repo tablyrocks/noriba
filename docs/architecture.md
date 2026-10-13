@@ -54,3 +54,26 @@ Win32 message loop (platform/windows/wnd_proc.rs)
                     └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
+## Terminal messaging threads (v0.5.4)
+
+Per project with a passcode, `App.messaging` holds one `MessagingHost`
+(`crates/noriba-gui/src/messaging/host.rs`); the `App` side is `app/messaging.rs`.
+
+```
+noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_requests pumps it in Phase A)
+                        └─ App::dispatch_ipc_request
+                              ├─ join / leave / status  → answered on the UI thread
+                              └─ list / send            → MessagingHost::submit(NetJob)
+                                                              │
+                              worker thread (one per host) ←──┘
+                                ├─ DiscoveryService::browse_peers (mdns-sd, project subtype)
+                                ├─ candidate_addrs → deliver_first_reachable (TCP, handshake, frame)
+                                └─ reply closure → IPC response to the CLI (never the UI thread)
+
+peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ MAX_INFLIGHT_PEERS,
+                                            DeadlineStream under PEER_DEADLINE)
+                                              ├─ server_handshake + read_encrypted_frame
+                                              └─ incoming queue + WakeFn
+                                                     └─ Phase A sync_messaging_incoming
+                                                           → exact terminal id → paste_into
+```

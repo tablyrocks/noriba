@@ -59,6 +59,7 @@ fn a_restored_power_shell5_terminal_opens_the_login_shell_and_logs_the_warning()
             id: project_id,
             name: "General".into(),
             is_default: true,
+            passcode: None,
             terminals: vec![PersistedTerminalSpec {
                 id: terminal_id,
                 name: "shell".into(),

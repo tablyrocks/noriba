@@ -99,13 +99,16 @@ fn draw_modal_contents(
     match form_view {
         ModalFormView::NameEntry {
             text_field_view,
+            passcode_field_view,
             buttons,
             error_text,
+            error_rect,
             ..
         } => {
             draw_modal_text_field(canvas, fonts, palette, text_field_view);
+            draw_modal_text_field(canvas, fonts, palette, passcode_field_view);
             if let Some(msg) = error_text {
-                draw_modal_field_error(canvas, fonts, palette, text_field_view, msg);
+                draw_modal_field_error(canvas, fonts, palette, *error_rect, msg);
             }
             for button in buttons {
                 draw_modal_button(canvas, fonts, palette, button);
@@ -164,10 +167,16 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
     match form_view {
         ModalFormView::NameEntry {
             text_field_view,
+            passcode_field_view,
             buttons,
             ..
         } => {
             hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
+            hits.push(
+                passcode_field_view.rect,
+                0.0,
+                passcode_field_view.widget_id.clone(),
+            );
             for b in buttons {
                 button(hits, b);
             }
@@ -323,6 +332,7 @@ pub(super) fn draw_modal_text_field(
         placeholder: view.placeholder.clone(),
         ime: view.ime.clone(),
         max_len: None,
+        masked: view.masked,
         scroll_offset_dip: view.scroll_offset_dip,
     };
     let metrics = BodyMdCaretMetrics(fonts);
@@ -332,29 +342,18 @@ pub(super) fn draw_modal_text_field(
     }
 }
 
-/// Draws a name-conflict validation message below the modal's text
-/// field (Manual QA finding B7) so a disabled Create/Save button has a
-/// visible reason rather than just silently refusing to enable.
+/// Draws a name-conflict validation message (Manual QA finding B7) so a
+/// disabled Create/Save button has a visible reason rather than just
+/// silently refusing to enable. The rect comes from the layout
+/// (`Modal::build_form_view`), under the last field of the form.
 pub(super) fn draw_modal_field_error(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
     palette: &Palette,
-    text_field_view: &TextFieldView,
+    rect: Rect,
     message: &str,
 ) {
-    let line_h = TextStyle::BodyMd.line_height_px();
-    Text::new(
-        Rect::new(
-            text_field_view.rect.x,
-            text_field_view.rect.bottom() + 6.0,
-            text_field_view.rect.width,
-            line_h,
-        ),
-        message.to_string(),
-        TextStyle::BodyMd,
-        palette.danger,
-    )
-    .draw(canvas, fonts);
+    Text::new(rect, message.to_string(), TextStyle::BodyMd, palette.danger).draw(canvas, fonts);
 }
 
 /// Draws one modal footer button (spec §9.2 `ModalButton`) by rebuilding

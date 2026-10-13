@@ -48,6 +48,8 @@ pub struct TerminalRow {
     pub is_waiting: bool,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
+    /// v0.5.4: LAN messaging status badge.
+    pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -74,6 +76,8 @@ pub struct PreviewCardLayout {
     pub is_waiting: bool,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
+    /// v0.5.4: LAN messaging status badge.
+    pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by
@@ -200,6 +204,8 @@ pub struct TextFieldView {
     pub placeholder: String,
     pub ime: Option<CompositionSnapshot>,
     pub widget_id: WidgetId,
+    /// Drawn as bullets (`TextField::masked`, v0.5.4 passcode field).
+    pub masked: bool,
     /// Snapshot of `TextField::scroll_offset_dip` (Manual QA finding
     /// B8 follow-up) so the draw walker paints with the same scroll
     /// the state layer computed via `ensure_caret_visible`.
@@ -225,12 +231,19 @@ pub enum ModalFormView {
         /// Boxed so the one-button Confirm variant does not leave this
         /// variant far larger than the rest (clippy::large_enum_variant).
         text_field_view: Box<TextFieldView>,
+        /// v0.5.4: LAN messaging passcode field (optional).
+        passcode_field_view: Box<TextFieldView>,
         buttons: [ButtonView; 2],
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project
         /// (spec change, Manual QA finding B7). `None` when the current
         /// text has no conflict.
         error_text: Option<String>,
+        /// Where `error_text` is drawn: below the passcode field, above the
+        /// footer (v0.5.4 Gate 2 re-review H — drawing it under the name
+        /// field overprinted the passcode field). Laid out here so the draw
+        /// walker never re-derives it.
+        error_rect: Rect,
     },
     Confirm {
         title: String,

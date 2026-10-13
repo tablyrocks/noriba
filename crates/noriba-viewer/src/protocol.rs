@@ -11,8 +11,39 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum IpcRequest {
-    Open { terminal: String, path: PathBuf },
-    Close { terminal: String },
+    Open {
+        terminal: String,
+        path: PathBuf,
+    },
+    Close {
+        terminal: String,
+    },
+    // v0.5.4 messaging operations
+    MsgJoin {
+        terminal: String,
+        role: String,
+        desc: Option<String>,
+        auto_enter: bool,
+    },
+    MsgLeave {
+        terminal: String,
+    },
+    MsgStatus {
+        terminal: String,
+    },
+    MsgList {
+        terminal: String,
+        role_filter: Option<String>,
+    },
+    MsgSend {
+        terminal: String,
+        target_id: Option<String>,
+        target_role: Option<String>,
+        message: String,
+        no_enter: bool,
+        all: bool,
+        wait_secs: Option<u64>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -27,6 +58,9 @@ pub struct IpcResponse {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// v0.5.4: optional response payload (JSON string or formatted data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 impl IpcResponse {
@@ -34,12 +68,21 @@ impl IpcResponse {
         Self {
             ok: true,
             error: None,
+            data: None,
+        }
+    }
+    pub fn ok_with_data(data: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            error: None,
+            data: Some(data.into()),
         }
     }
     pub fn err(msg: impl Into<String>) -> Self {
         Self {
             ok: false,
             error: Some(msg.into()),
+            data: None,
         }
     }
 }
@@ -163,6 +206,73 @@ mod tests {
         assert_eq!(
             decode_request(encode_request(&req).unwrap().trim_end()).unwrap(),
             req
+        );
+    }
+
+    #[test]
+    fn msg_ipc_requests_roundtrip() {
+        let join = IpcRequest::MsgJoin {
+            terminal: "t1".into(),
+            role: "worker".into(),
+            desc: Some("DirectX tests".into()),
+            auto_enter: true,
+        };
+        assert_eq!(
+            decode_request(encode_request(&join).unwrap().trim_end()).unwrap(),
+            join
+        );
+
+        let send = IpcRequest::MsgSend {
+            terminal: "t1".into(),
+            target_id: Some("peer-a".into()),
+            target_role: None,
+            message: "ls -la".into(),
+            wait_secs: Some(5),
+            no_enter: false,
+            all: false,
+        };
+        assert_eq!(
+            decode_request(encode_request(&send).unwrap().trim_end()).unwrap(),
+            send
+        );
+
+        let status = IpcRequest::MsgStatus {
+            terminal: "t1".into(),
+        };
+        assert_eq!(
+            decode_request(encode_request(&status).unwrap().trim_end()).unwrap(),
+            status
+        );
+
+        let leave = IpcRequest::MsgLeave {
+            terminal: "t1".into(),
+        };
+        assert_eq!(
+            decode_request(encode_request(&leave).unwrap().trim_end()).unwrap(),
+            leave
+        );
+
+        // `msg list` with and without `--role`, and a join with no `--desc`:
+        // the `Option` fields must survive both ways.
+        for role_filter in [Some("worker".to_string()), None] {
+            let list = IpcRequest::MsgList {
+                terminal: "t1".into(),
+                role_filter,
+            };
+            assert_eq!(
+                decode_request(encode_request(&list).unwrap().trim_end()).unwrap(),
+                list
+            );
+        }
+        let join_without_desc = IpcRequest::MsgJoin {
+            terminal: "t1".into(),
+            role: "manager".into(),
+            desc: None,
+            auto_enter: false,
+        };
+        assert_eq!(
+            decode_request(encode_request(&join_without_desc).unwrap().trim_end()).unwrap(),
+            join_without_desc
         );
     }
 

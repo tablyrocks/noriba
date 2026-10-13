@@ -5,9 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.3** (app themes: 8 concepts × Light / Dark from the Settings modal's Appearance tab; previous: v0.5.2,
-OS notifications when an agent starts waiting; v0.5.1, the sidebar collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
-macOS — and the first public release on both OSes).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.4** (terminal messaging: terminals of one
+project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
+previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
+collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
+the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -25,7 +27,8 @@ instance, and a macOS `.app` bundle (ad-hoc signed by default).
   `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`,
   `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`.
 - Per-release design / plan: `docs/superpowers/{specs,plans}/<date>-noriba-<version>-*.md`;
-  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; ADRs in `docs/adr/`;
+  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; Gate 2 branch
+  review records under `docs/superpowers/reviews/`; ADRs in `docs/adr/`;
   QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
 - Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
   public paths unchanged (files over the guideline are tracked in roadmap §5.3).
@@ -100,7 +103,7 @@ Close the GUI window with ✕ to terminate the shell and exit.
 
 ## Workspace layout and dependency direction
 
-Seven product crates (plus the dev-only `xtask` workspace member, the QA runner,
+Nine product crates (plus the dev-only `xtask` workspace member, the QA runner,
 which sits outside the product dependency graph and is never depended on).
 Dependency arrows point downward; a crate never depends on a
 crate above it.
@@ -113,6 +116,8 @@ noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-
   │     └── noriba-config
   ├── noriba-render   (OS-neutral Canvas/FontLoader/RenderBackend trait and pure-Rust grid; Direct2D backend on Windows, Metal/CoreText backend on macOS)
   │     └── noriba-terminal
+  ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote; shared by `noriba` and `noriba-cli`)
+  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent)
   ├── noriba-terminal (pure Rust, OS-independent)
@@ -126,8 +131,8 @@ It also ships its own `noriba-gallery` binary — a widget showcase used to
 audit each widget in isolation without the full app around it.
 
 Deliberate splits:
-- **`noriba-terminal`, `noriba-input`, `noriba-config` carry NO `windows-rs`
-  dependency** and are fully OS-independent.
+- **`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` carry NO
+  `windows-rs` dependency** and are fully OS-independent.
 - **`noriba-gallery`'s pure-data structs and tokens compile on any target**;
   every Direct2D-typed impl block is gated with `#[cfg(target_os = "windows")]`.
 - All Windows-specific code in the remaining crates is gated with
@@ -144,15 +149,10 @@ render pipeline diagram is in `docs/architecture.md`.
 
 Key patterns that are easy to break:
 
-- **The `WakeFn` pattern** is how background shell output triggers a repaint
-  without user input, and how a shell that exits (`exit` / Ctrl-D) surfaces
-  to the reap loop. `WakeFn` is `Arc<dyn Fn + Send + Sync>` so the same
-  closure clones into both the reader thread and the child-waiter thread.
-  If you rework the PTY reader or the message loop, preserve the
-  "reader / waiter thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates,
-  next `WM_PAINT` drains" chain. The `HWND` is squashed to `isize` for the
-  cross-thread `Send` boundary and reconstituted inside the closure — do
-  not try to move `HWND` directly.
+- **The `WakeFn` pattern** (`Arc<dyn Fn + Send + Sync>`, cloned into the PTY reader, the
+  child-waiter, the viewer and messaging threads) is how background work triggers a repaint:
+  the thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates, the next `WM_PAINT` drains. Preserve
+  that chain; the `HWND` crosses threads squashed to `isize`, never as an `HWND`.
 - **Sessions are reaped by polling `alive`, not by a dedicated
   `WM_NORIBA_TERMINAL_EXITED`.** `App::render`'s first pass detects any
   session whose `is_alive()` flipped false and calls `terminal_exited(tid)`
@@ -174,14 +174,10 @@ Key patterns that are easy to break:
   math and cursor placement go through the same origin — a change to
   one MUST update `main_terminal_grid_origin_dip` (in `app/render.rs`) so the
   other stays in sync.
-- **DPI change is Windows' job, not `App::rescale`'s.** The
-  `WM_DPICHANGED` handler in `platform/windows/wnd_proc.rs` applies the OS-supplied
-  suggested rect via `SetWindowPos`; `App::rescale(scale)` only
-  updates `dpi_scale`, the surface DPI, the painter's pixel-snapping
-  basis, and rebakes shadows. Do NOT compute a follow-up size from the
-  current grid — in P3 composition `cols/rows` are derived from the
-  container, so a size computed against the OLD DPI viewport collapses
-  the window on 150% → 100% (v0.2.0 fixed-grid contract; obsolete).
+- **DPI change is Windows' job, not `App::rescale`'s.** `WM_DPICHANGED` applies the OS-supplied
+  rect via `SetWindowPos`; `App::rescale(scale)` only updates `dpi_scale`, the surface DPI, the
+  pixel-snapping basis and the shadows. Never compute a window size from the current grid
+  (`cols/rows` derive from the container; the old fixed-grid contract collapsed the window).
 - **PowerShell is launched with `[Console]::InputEncoding =
   OutputEncoding = UTF8`** so bytes produced by `noriba_input::encode`
   (UTF-8) round-trip Japanese and other non-ASCII input without going
@@ -353,8 +349,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   is hollow and no `ESC[O` is sent.
 - The IPC endpoint is current-user only (pipe DACL = user SID + SYSTEM,
   `PIPE_REJECT_REMOTE_CLIENTS`, unix socket 0600); one round trip per connection, requests up to
-  64 KB, 5 s reply timeout, and a stalled client never pins a thread. `noriba-cli` (`open` /
-  `close`) is a separate console bin and must not panic on a closed stdout.
+  64 KB, 5 s reply timeout, and a stalled client never pins a thread. `noriba-cli` is a separate
+  console bin that must not panic on a closed stdout; it parses with `parse_args` before touching
+  env / stdin and reads stdin only when `msg send` has no message argument (agents have no TTY).
 - A render-process (Windows) / WebContent (macOS) failure reloads the page once; another within
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
@@ -400,6 +397,37 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - macOS: window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).
 - Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
+### Terminal messaging (v0.5.4)
+- Secret = `MasterKey` (Argon2id over the passcode, salt = project name), built only by
+  `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project` is the one-way `project_hash()`.
+  Nothing derived from the passcode both ways goes on the wire unauthenticated.
+- One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project,
+  never the active one; lazily created, reconciled in Phase A by `sync_messaging_hosts` (dropped
+  without passcode / project, rebuilt with its joins after a rename). Test apps keep `messaging_mdns` off.
+- Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`),
+  `--wait` is clamped by `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking
+  `handle_ipc_request` is for tests. `MessagingHost::drop` (UI thread) never joins the worker: the
+  shutdown flag ends a browse at its next poll, the job still answers, the daemon shutdown wait runs
+  on its own thread. Each peer gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`, more are closed
+  at accept) behind a `DeadlineStream` (absolute `PEER_DEADLINE`), then `WakeFn`; `send_message` is
+  bounded the same way (connect + handshake + frame under one deadline).
+- Routing: the sender resolves roles / id prefixes (`select_targets`), addresses each payload to one
+  exact peer id, names the requested role on a role-addressed send, and `deliver_plan` stops at the
+  first peer that takes the frame unless `--all`; the receiver matches only an exact id of its own
+  joined, alive terminals and, when the payload names a role, the role it joined with (advertised
+  roles are unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
+  (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`
+  on both OSes; without bracketed paste a delivery that may not execute has its CR / LF flattened).
+- Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
+  63 bytes) and browsing queries that subtype, then checks TXT `project`; every other TXT value goes
+  through `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns
+  only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both
+  bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
+- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
+  private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
+  `deliver_first_reachable`, bounded by the job budget. `ensure_messaging_host` answers why a host is
+  missing ("no passcode configured" vs "messaging could not start: …") and the CLI shows that reason.
+
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
   unix signal handler is async-signal-safe (pre-serialized `PreparedCrashContext`, no
@@ -424,23 +452,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 
 ## Testing conventions
 
-- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's
-  decision): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and `qa merge <ver>` /
-  `qa status <ver>` exit 0 (both records present, clean, at the same code, every gate
-  passing); Gate 2 = the whole-branch review. Manual QA is no longer a gate: with a
-  single user, daily dogfooding finds most problems (the v0.4.22 Esc / Alt regressions
-  were found that way, while v0.4.10's manual QA had recorded the broken Alt keys as
-  PASS). `manual` manifest rows stay as the list of what automation does not cover and
-  are checked only when wanted (`qa merge --with-manual`, `qa status --with-manual`); the
-  manual checklist is no longer written or committed by default. Paths that daily use
-  rarely reaches (crash dialogs, minimized / hidden states, other monitors, other IMEs)
-  should get automated tests instead. Revisit once noriba has other users.
-  The rules below for `auto` rows (prove every claimed property) still apply.
-- **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
-  its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
-  a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`
-  is no longer written from v0.4.16 (the old files stay as history). Run
-  `cargo xtask qa lint` before committing manifest changes.
+- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's decision;
+  reasoning in `docs/history.md`): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and
+  `qa merge <ver>` / `qa status <ver>` exit 0; Gate 2 = the whole-branch review. Manual QA is
+  not a gate: `manual` manifest rows list what automation does not cover and are checked only
+  when wanted (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states,
+  other monitors / IMEs) get automated tests instead. Revisit once noriba has other users.
+- **QA items live in manifests** (`docs/qa/<area>.toml`, v0.4.16): `auto` first, linked to real
+  tests; a `manual` item needs a `reason` and a recheck policy. Run `cargo xtask qa lint` before
+  committing manifest changes.
 - **An `auto` row must prove every property its title claims, on every OS it
   lists** - a predicate/flag check, a default-valued round trip or a string
   `contains` on a script is not proof; narrow the title or split the unproven
@@ -482,33 +502,18 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
-- **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
-  Windows, openpty on unix) and `FakePty`
-  (in-memory) implementations. Prefer `FakePty` for unit tests that need
-  PTY semantics without spawning a shell.
-- Windows-integration smoke tests live under `crates/*/tests/`
-  (e.g. `noriba-pty/tests/conpty_smoke.rs`,
-  `noriba-render/tests/device_smoke.rs`) and only compile/run on Windows.
-- **Widget-tree tests** live under `crates/noriba-gui/tests/`
-  (`layout_tree.rs`, `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`)
-  and drive the composition pipeline without a real Direct2D device — the
-  taffy layout + `WidgetNode` shape + hit-test math are all pure Rust (but these
-  files are `#![cfg(target_os = "windows")]`, so they run on Windows only).
-- **Gallery widget tests** live inline in each `noriba-gallery` widget
-  module; drawing is `#[cfg(target_os = "windows")]`, but geometry
-  helpers (`name_pill_rect`, `card_rect`, `visible_count`, …) are
-  pure and get unit-tested on any target.
-- CI treats clippy warnings as errors (`-D warnings`) — keep the tree clean.
-- **Metal-device tests** (macOS) use `noriba_render::metal::test_support`
-  (device-check policy + readback harness) and are written to fail loudly
-  under `NORIBA_REQUIRE_METAL=1` rather than silently skip — set that env
-  var when running the workspace suite on a real Mac so a missing/broken
-  Metal device is a hard failure, not a false green.
-- **Every in-process self-dump test must live in
-  `tests/minidump_concurrency.rs`**, never in the main lib unit test binary
-  (v0.4.12 / v0.5.0-mac.3 Task 11b precedent) — a self-dump suspends every
-  other thread in the process, which can deadlock against loader/heap locks
-  held by unrelated concurrently-running tests.
+- **`Pty` is a trait**: `NativePty` (portable-pty) and the in-memory `FakePty`; prefer `FakePty`
+  for unit tests that need PTY semantics without a shell.
+- Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,
+  `device_smoke.rs`) and run on Windows only. **Widget-tree tests** (`layout_tree.rs`,
+  `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`) drive the composition pipeline without
+  a Direct2D device but are `#![cfg(target_os = "windows")]`. **Gallery widget tests** live inline
+  in each widget module; geometry helpers are pure and tested on any target.
+- CI treats clippy warnings as errors (`-D warnings`).
+- **Metal-device tests** (macOS) use `noriba_render::metal::test_support` and fail loudly under
+  `NORIBA_REQUIRE_METAL=1` instead of skipping; set it on a real Mac.
+- **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib
+  test binary: a self-dump suspends every other thread and can deadlock against loader / heap locks.
 
 ## When adding a shell backend
 

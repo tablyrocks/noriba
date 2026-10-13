@@ -524,13 +524,21 @@ impl App {
             return;
         };
         match &modal.form {
-            ModalForm::NewProject { text_field } => {
+            ModalForm::NewProject {
+                text_field,
+                passcode_field,
+            } => {
                 let name = text_field.text.trim().to_string();
                 if name.is_empty() || self.state.project_name_conflict(&name, None) {
                     return;
                 }
+                let passcode = (!passcode_field.text.trim().is_empty())
+                    .then(|| passcode_field.text.trim().to_string());
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
+                    if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
+                        p.passcode = passcode;
+                    }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
                         pid: format!("{pid:?}"),
@@ -539,24 +547,33 @@ impl App {
                     app.invalidate();
                 });
             }
-            ModalForm::RenameProject { pid, text_field } => {
+            ModalForm::RenameProject {
+                pid,
+                text_field,
+                passcode_field,
+            } => {
                 let pid = *pid;
                 let name = text_field.text.trim().to_string();
                 if name.is_empty() || self.state.project_name_conflict(&name, Some(pid)) {
                     return;
                 }
+                let passcode = (!passcode_field.text.trim().is_empty())
+                    .then(|| passcode_field.text.trim().to_string());
                 let unchanged = self
                     .state
                     .projects
                     .iter()
                     .find(|p| p.id == pid)
-                    .is_some_and(|p| p.name == name);
+                    .is_some_and(|p| p.name == name && p.passcode == passcode);
                 if unchanged {
                     self.close_top_modal_cancel();
                     return;
                 }
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
+                    if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
+                        p.passcode = passcode;
+                    }
                     app.mark_dirty();
                     app.invalidate();
                 });
@@ -730,7 +747,8 @@ impl App {
                     return None;
                 }
                 let name = project.name.clone();
-                self.push_modal(Modal::rename_project(pid, &name));
+                let passcode = project.passcode.as_deref();
+                self.push_modal(Modal::rename_project(pid, &name, passcode));
                 None
             }
             WidgetAction::DeleteProject(pid) => {
@@ -876,6 +894,16 @@ impl App {
                     self.set_focused_widget(WidgetId::ModalTextField);
                     if let Some(modal) = self.state.modal_stack.last_mut() {
                         modal.focused_ordinal = 0;
+                    }
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::ModalFocusPasscodeField => {
+                if self.state.modal_stack.last_mut().is_some() {
+                    self.set_focused_widget(WidgetId::ModalPasscodeField);
+                    if let Some(modal) = self.state.modal_stack.last_mut() {
+                        modal.focused_ordinal = 1;
                     }
                     self.invalidate();
                 }

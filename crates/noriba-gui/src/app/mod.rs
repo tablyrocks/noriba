@@ -100,6 +100,18 @@ pub struct App {
     viewer_last_active: Option<TerminalId>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
     viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// v0.5.4: one LAN messaging host per project that has a passcode, created
+    /// on the first `noriba-cli msg` request from one of its terminals and
+    /// reconciled with the project list in Phase A (`sync_messaging_hosts`).
+    messaging:
+        std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
+    /// Whether new hosts announce on mDNS; test apps keep it off so nothing
+    /// leaves the machine.
+    messaging_mdns: bool,
+    /// Test seam (`test_fail_messaging_host`): when set, creating a host fails
+    /// with this reason, as a daemon or listener that cannot start would.
+    /// Inert unless a test sets it.
+    messaging_test_failure: Option<String>,
     /// Bumped when the page should copy its selection (Task 18 mirrors it
     /// into `ViewerSurfaceSpec`).
     viewer_copy_request: u64,
@@ -323,6 +335,7 @@ mod modal_ops;
 mod native_modal;
 mod overlay;
 
+mod messaging;
 mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;

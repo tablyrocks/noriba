@@ -1876,3 +1876,68 @@ Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md`, pla
 - QA: `docs/qa/appearance.toml` (APPEAR-001..007 auto, APPEAR-008..010 manual); MEV-043 (`macos_events`).
 - Gate 1: Windows `f5acbf1` (2,762 passed / 0 failed / 10 ignored) and macOS `02e2f99` (with 11/11 gates passing on both OSes); `cargo xtask qa status v0.5.3` reported 0 automated problems.
 - Gate 2 (whole-branch review): Ready to merge (Critical 0 / Important 0 / Minor 0). All review focus invariants (lenient serde, Ctrl+Tab priority, Cancel discard, unchanged Save skip, reopen state) and platform-specific window chrome rules verified.
+
+## Release gates (2026-10-05 decision, moved here from CLAUDE.md on 2026-10-13)
+
+A release is complete when Gate 1 (`qa run --record <ver>` exits 0 on both OSes and
+`qa merge <ver>` / `qa status <ver>` exit 0: both records present, clean, at the same code,
+every gate passing) and Gate 2 (the whole-branch review) pass. Manual QA stopped being a gate:
+with a single user, daily dogfooding finds most problems (the v0.4.22 Esc / Alt regressions
+were found that way, while v0.4.10's manual QA had recorded the broken Alt keys as PASS).
+`manual` manifest rows stay as the list of what automation does not cover and are checked only
+when wanted (`qa merge --with-manual`, `qa status --with-manual`); the manual checklist is no
+longer written or committed by default. Paths that daily use rarely reaches (crash dialogs,
+minimized / hidden states, other monitors, other IMEs) should get automated tests instead.
+Revisit once noriba has other users.
+
+## v0.5.4 terminal messaging (2026-10-13)
+
+Spec `docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`, plan
+`docs/superpowers/plans/2026-10-11-noriba-v0.5.4-terminal-messaging.md`, spike
+`docs/superpowers/spikes/2026-10-11-terminal-messaging-spike-findings.md`, Gate 2 review and
+fix log `docs/superpowers/reviews/2026-10-12-noriba-v0.5.4-terminal-messaging-review.md`,
+branch `feature/v0.5.4-terminal-messaging`.
+
+- What it does: terminals of one project can message each other across machines on a LAN
+  without any server. A project gets an optional passcode (project modal, drawn as bullets,
+  persisted in `workspace.toml`); `noriba-cli msg join --role <role> [--auto-enter]` registers
+  the terminal on mDNS (`_noriba._tcp.local.` plus the project's subtype), `msg list` shows the
+  project's terminals, `msg send --role <role> | <id> | --all <text>` (or piped stdin) pastes
+  the text into the destination terminal, and the receiver decides whether Enter is pressed
+  (`--auto-enter` at join; the sender's `--no-enter` always wins). `msg leave` / closing the
+  terminal says Goodbye. Sidebar rows, preview cards and the main header show ⚡ / ⏸️ badges.
+- Crate: `noriba-messaging` (pure Rust): `MasterKey` = Argon2id over the passcode with the
+  project name as salt, a one-way `project_hash()` for the TXT record and the subtype, HMAC
+  mutual challenge-response handshake, HKDF session key, ChaCha20-Poly1305 frames; mDNS through
+  `mdns-sd` with acknowledged unregister (Goodbye on the wire) and daemon shutdown on drop.
+- GUI: one `MessagingHost` per project (`App.messaging`, picked by the requesting terminal's
+  project), a listener thread that serves each peer on a bounded short-lived thread under an
+  absolute deadline, a worker thread for discovery / delivery that answers the CLI through a
+  deferred IPC reply, Phase A reconciliation (`sync_messaging_hosts`) and injection
+  (`sync_messaging_incoming`, bracketed paste with sanitised text). `app/messaging.rs` holds
+  the `App` side; the IPC server stays in `app/viewer.rs`.
+- Delivery addresses: `candidate_addrs` tries loopback for a same-host peer, then private IPv4
+  (192.168 / 10 / 172.16), other IPv4, link-local last, and falls through on a refused candidate;
+  IPv6 is skipped because the listener binds IPv4 only.
+- Gate 2 (2026-10-12): 7 Critical findings (key leak via TXT, UI-thread blocking, missing wake,
+  host bound to the active project, double / mis-delivery, auto-enter bypass, CLI unusable from
+  agents) and the Important ones were fixed in the order the review record lists, each TDD.
+- QA: `docs/qa/messaging.toml` MSG-001..018 (MSG-008 manual: the physical two-machine run).
+- Deferred to roadmap §5.3: `--json`, short terminal ids and `msg list` columns per spec §4,
+  stealth (no daemon for `msg status` / `msg list`), channel binding, zeroize of the passcode
+  string, an IPv6 listener, a persisted join state.
+- Gate 2 re-review (2026-10-13, three read-only reviewers over the whole branch): Critical 0,
+  Important 9, all fixed TDD before merge (record §11): a role-addressed payload now carries the
+  requested role and the receiver checks it against the joined role (a forged mDNS record can no
+  longer steer a send into another terminal), the sender's connect + handshake + frame share one
+  absolute deadline, browsed TXT values are stripped of control characters before `msg list`
+  prints them (ID column = full UUID), the Windows busy-pipe retry is bounded again, `MsgLeave` /
+  `MsgList` round-trip tests, `MessagingHost::drop` never joins the worker (a browse in flight is
+  cut at shutdown and still answers; the daemon shutdown wait moved off the UI thread), the
+  auto-enter byte is CR on both OSes (LF is "insert newline" to a raw-mode TUI such as Claude
+  Code), the name-conflict error is laid out below the passcode field, and a host that cannot
+  start is reported to the CLI as such instead of "no passcode configured".
+- Gate 1 (after the re-review fixes): Windows `65df582` (2,858 passed / 0 failed / 10 ignored) and
+  macOS `afa0e65` (2,841 passed / 0 failed), 11/11 gates and MSG-001..018 passing on both OSes;
+  `cargo xtask qa merge v0.5.4` / `qa status v0.5.4` reported 0 automated problems. Release
+  complete under the Gate 1 + Gate 2 rule on 2026-10-13.

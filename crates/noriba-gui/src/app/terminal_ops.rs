@@ -271,6 +271,9 @@ impl App {
     pub fn close_terminal(&mut self, tid: TerminalId) {
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        for host in self.messaging.values_mut() {
+            let _ = host.leave(tid);
+        }
         let watched = self.viewer_watched_generations();
         self.state.close_terminal(tid);
         self.viewer_unwatch_gone(&watched);

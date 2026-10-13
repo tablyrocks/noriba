@@ -5,9 +5,16 @@ use super::*;
 
 impl Modal {
     pub fn new_project() -> Self {
-        let text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
+        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
+        text_field.placeholder = "Project name".to_string();
+        let mut passcode_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
+        passcode_field.placeholder = "Passcode (optional)".to_string();
+        passcode_field.masked = true;
         Self {
-            form: ModalForm::NewProject { text_field },
+            form: ModalForm::NewProject {
+                text_field,
+                passcode_field,
+            },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },
@@ -16,11 +23,25 @@ impl Modal {
         }
     }
 
-    pub fn rename_project(pid: ProjectId, current_name: &str) -> Self {
+    pub fn rename_project(
+        pid: ProjectId,
+        current_name: &str,
+        current_passcode: Option<&str>,
+    ) -> Self {
         let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name);
         text_field.selection = Some(0..current_name.len());
+        let mut passcode_field = TextField::new(
+            Rect::new(0.0, 0.0, 360.0, 32.0),
+            current_passcode.unwrap_or(""),
+        );
+        passcode_field.placeholder = "Passcode (optional)".to_string();
+        passcode_field.masked = true;
         Self {
-            form: ModalForm::RenameProject { pid, text_field },
+            form: ModalForm::RenameProject {
+                pid,
+                text_field,
+                passcode_field,
+            },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },

@@ -549,3 +549,112 @@ fn antigravity_ready_notification_marks_the_terminal_waiting() {
     f.feed(&bg, b"\x1b]9;Antigravity CLI is ready for input\x07");
     assert!(f.waiting(bg.0));
 }
+
+// --- v0.5.4: the header keeps the attention / session label next to the messaging role ---
+
+use noriba_viewer::protocol::IpcRequest;
+
+fn join_active(f: &mut Fx, auto_enter: bool) {
+    let pid = f.app.state().active_project.expect("seeded project");
+    let project = f
+        .app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("project");
+    project.passcode = Some("hunter2".into());
+    let resp = f.app.handle_ipc_request(IpcRequest::MsgJoin {
+        terminal: f.active.0.into_uuid().to_string(),
+        role: "dev".into(),
+        desc: None,
+        auto_enter,
+    });
+    assert!(resp.ok, "{resp:?}");
+}
+
+fn header_label(f: &mut Fx) -> Option<noriba_gallery::widgets::StatusLabel> {
+    let tree = f.app.test_build_widget_tree();
+    tree.nodes
+        .iter()
+        .find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { status_label, .. } => Some(status_label.clone()),
+            _ => None,
+        })
+        .expect("main terminal container")
+}
+
+#[test]
+fn a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it() {
+    let mut f = fx();
+    join_active(&mut f, true);
+    let label = header_label(&mut f).expect("a joined idle terminal shows its role");
+    assert_eq!(label.text, "⚡ dev");
+
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]133;C\x1b\\");
+    let label = header_label(&mut f).expect("running");
+    assert!(label.text.starts_with("⏳ Running — "), "{}", label.text);
+    assert!(label.text.ends_with(" · ⚡ dev"), "{}", label.text);
+    assert_eq!(label.tone, noriba_gallery::widgets::StatusTone::Running);
+
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07"); // "✳ Claude Code": waiting
+    let label = header_label(&mut f).expect("waiting");
+    assert!(
+        label.text.starts_with("✋ Waiting for input — "),
+        "the v0.5.2 attention label survives a join: {}",
+        label.text
+    );
+    assert!(label.text.ends_with(" · ⚡ dev"), "{}", label.text);
+    assert_eq!(
+        label.tone,
+        noriba_gallery::widgets::StatusTone::Waiting,
+        "the attention tone wins"
+    );
+}
+
+#[test]
+fn a_manual_join_shows_the_pause_badge_in_the_header() {
+    let mut f = fx();
+    join_active(&mut f, false);
+    assert_eq!(header_label(&mut f).expect("label").text, "⏸️ dev");
+}
+
+#[test]
+fn a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card() {
+    use noriba_gallery::widgets::BadgeKind;
+    let mut f = fx();
+    join_active(&mut f, true);
+    let active = f.active.0;
+    let other = f.background.0;
+    let tree = f.app.test_build_widget_tree();
+    let (mut saw_row, mut saw_card) = (false, false);
+    for node in &tree.nodes {
+        match node {
+            WidgetNode::Sidebar { project_rows, .. } => {
+                for row in project_rows {
+                    for terminal in &row.terminals {
+                        if terminal.tid == active {
+                            assert_eq!(terminal.messaging_badge, Some(BadgeKind::MsgAutoEnter));
+                            saw_row = true;
+                        } else if terminal.tid == other {
+                            assert_eq!(terminal.messaging_badge, None);
+                        }
+                    }
+                }
+            }
+            WidgetNode::PreviewCarousel { cards, .. } => {
+                for card in cards {
+                    if card.tid == active {
+                        assert_eq!(card.messaging_badge, Some(BadgeKind::MsgAutoEnter));
+                        saw_card = true;
+                    } else if card.tid == other {
+                        assert_eq!(card.messaging_badge, None);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_row && saw_card, "row {saw_row}, card {saw_card}");
+}

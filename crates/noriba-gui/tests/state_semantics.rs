@@ -40,6 +40,7 @@ fn find_project_of_returns_the_owner() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -65,6 +66,7 @@ fn move_project_to_front_makes_pid_index_0() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -83,6 +85,7 @@ fn move_project_to_front_is_a_noop_when_already_at_front() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     s.projects.push(second);
@@ -144,6 +147,7 @@ fn set_active_terminal_updates_both_ids_and_mrus_the_owner_project() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -184,6 +188,7 @@ fn set_active_project_leaves_terminal_active_if_still_owned() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     s.projects.push(second);
@@ -205,6 +210,7 @@ fn set_active_project_activates_first_terminal_of_new_project() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -233,6 +239,7 @@ fn set_active_project_clears_terminal_if_new_project_has_no_terminals() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -278,6 +285,7 @@ fn toggle_expanded_inserts_when_absent() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -307,6 +315,7 @@ fn toggle_expanded_default_project_works_same_as_others() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Named".into(),
         is_default: false,
+        passcode: None,
         terminals: vec![],
     };
     s.projects.push(named);

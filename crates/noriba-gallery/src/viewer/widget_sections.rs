@@ -613,6 +613,7 @@ fn draw_sidebar_rail_section(
         failed,
         dead,
         viewer_unseen,
+        messaging_badge: None,
     };
     let none = TerminalBadges::default();
     // (name, active, expanded, [(terminal, active, badges)])

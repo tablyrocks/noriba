@@ -1,0 +1,346 @@
+//! mDNS discovery and ZeroConf service registration for noriba-messaging.
+
+use mdns_sd::{DaemonStatus, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
+
+/// Hex characters of the project hash that form the DNS-SD subtype label
+/// (spec §3.1). A DNS label holds at most 63 bytes, so the full 64-hex hash
+/// does not fit behind the leading `_`; 32 hex (128 bits) still tells
+/// projects apart, and the TXT `project` carries the full hash.
+pub const SUBTYPE_HASH_LEN: usize = 32;
+
+/// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
+/// registers under and the domain `browse_peers` queries, so only this
+/// project's terminals are resolved.
+pub fn subtype_domain(project_hash: &str) -> String {
+    let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
+    format!("_{short}._sub.{SERVICE_TYPE}")
+}
+
+/// How long `unregister` / `shutdown` wait for the daemon thread to confirm.
+/// The daemon handles a command on its next loop turn, so this is only hit
+/// when the thread is wedged; the caller then carries on without the
+/// confirmation rather than hanging the UI thread that drops a host.
+pub const DAEMON_REPLY_WAIT: Duration = Duration::from_secs(1);
+
+/// Properties of a discovered terminal peer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiscoveredPeer {
+    pub instance_name: String,
+    pub project_hash: String,
+    pub terminal_id: String,
+    pub role: String,
+    pub host: String,
+    pub desc: Option<String>,
+    pub port: u16,
+    pub addresses: Vec<std::net::IpAddr>,
+}
+
+/// Longest TXT value kept per field (a UUID is 36 chars; hostnames are
+/// capped at 63 per label anyway).
+pub const MAX_TXT_VALUE_CHARS: usize = 64;
+
+/// Clean one TXT value of a browsed record. Registering under a project
+/// needs only its broadcast hash, so every value is text from an
+/// unauthenticated LAN peer that `msg list` later writes into the
+/// operator's terminal: drop every control character (ESC and the other
+/// C0 controls, DEL, the C1 range incl. an 8-bit CSI) and cap the length.
+pub fn txt_value(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
+        .take(MAX_TXT_VALUE_CHARS)
+        .collect()
+}
+
+/// `{terminal_id}_{port}` (spec §3.1).
+fn instance_name(terminal_id: &str, port: u16) -> String {
+    format!("{terminal_id}_{port}")
+}
+
+/// The service record of one terminal: base type `SERVICE_TYPE`, the
+/// project's subtype, TXT `project` / `id` / `role` / `host` / `desc`.
+fn terminal_service_info(
+    project_hash: &str,
+    terminal_id: &str,
+    role: &str,
+    host_name: &str,
+    desc: Option<&str>,
+    port: u16,
+) -> Result<ServiceInfo, Box<dyn std::error::Error>> {
+    let mut properties = HashMap::new();
+    properties.insert("project".to_string(), project_hash.to_string());
+    properties.insert("id".to_string(), terminal_id.to_string());
+    properties.insert("role".to_string(), role.to_string());
+    properties.insert("host".to_string(), host_name.to_string());
+    if let Some(d) = desc {
+        properties.insert("desc".to_string(), d.to_string());
+    }
+    let host_label = format!("{}.local.", host_name.replace(' ', "-"));
+    let info = ServiceInfo::new(
+        &subtype_domain(project_hash),
+        &instance_name(terminal_id, port),
+        &host_label,
+        "",
+        port,
+        properties,
+    )?
+    .enable_addr_auto();
+    Ok(info)
+}
+
+pub struct DiscoveryService {
+    /// `None`: a disabled service that registers nothing and finds nobody
+    /// (tests, or a host that must stay off the LAN).
+    daemon: Option<ServiceDaemon>,
+}
+
+impl DiscoveryService {
+    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let daemon = ServiceDaemon::new()?;
+        Ok(Self {
+            daemon: Some(daemon),
+        })
+    }
+
+    /// A service that never touches the network: `register_terminal` hands
+    /// back the instance name without announcing it, `unregister` is a no-op
+    /// and browsing finds nobody.
+    pub fn disabled() -> Self {
+        Self { daemon: None }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.daemon.is_some()
+    }
+
+    /// Registers a terminal as an mDNS service on LAN.
+    pub fn register_terminal(
+        &self,
+        project_hash: &str,
+        terminal_id: &str,
+        role: &str,
+        host_name: &str,
+        desc: Option<&str>,
+        port: u16,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let instance_name = instance_name(terminal_id, port);
+        let Some(daemon) = &self.daemon else {
+            return Ok(instance_name);
+        };
+        let service_info =
+            terminal_service_info(project_hash, terminal_id, role, host_name, desc, port)?;
+        daemon.register(service_info)?;
+        Ok(instance_name)
+    }
+
+    /// Unregisters an active service and returns once the daemon has sent
+    /// the Goodbye (TTL = 0) for it; the daemon repeats that Goodbye once
+    /// 120 ms later on its own. An instance the daemon does not know is an
+    /// error, as is a daemon that stays silent for `DAEMON_REPLY_WAIT`.
+    pub fn unregister(&self, instance_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(daemon) = &self.daemon else {
+            return Ok(());
+        };
+        let full_service_name = format!("{}.{}", instance_name, SERVICE_TYPE);
+        let status = daemon.unregister(&full_service_name)?;
+        match status.recv_timeout(DAEMON_REPLY_WAIT) {
+            Ok(UnregisterStatus::OK) => Ok(()),
+            Ok(UnregisterStatus::NotFound) => {
+                Err(format!("mDNS service {full_service_name} is not registered").into())
+            }
+            Err(_) => Err("mDNS daemon did not acknowledge the unregister".into()),
+        }
+    }
+
+    /// Stops the daemon thread: it says Goodbye for every service still
+    /// registered, ends its browses and releases the mDNS socket. Waits up to
+    /// `DAEMON_REPLY_WAIT` for the confirmation. Afterwards the service
+    /// behaves like `disabled()`; a second call is a no-op. `Drop` calls this.
+    pub fn shutdown(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(daemon) = self.daemon.take() else {
+            return Ok(());
+        };
+        let status = daemon.shutdown()?;
+        match status.recv_timeout(DAEMON_REPLY_WAIT) {
+            Ok(DaemonStatus::Shutdown) => Ok(()),
+            Ok(_) => Err("mDNS daemon reports it is still running".into()),
+            Err(_) => Err("mDNS daemon did not acknowledge the shutdown".into()),
+        }
+    }
+
+    /// Browses this project's peers (its subtype; the TXT `project` is checked
+    /// too) for the whole `timeout`.
+    pub fn browse_peers(
+        &self,
+        project_hash: &str,
+        timeout: Duration,
+    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
+        self.browse_peers_until(project_hash, timeout, |_| false)
+    }
+
+    /// Like [`browse_peers`](Self::browse_peers), but returns as soon as `stop`
+    /// answers `true` for the peers found so far (e.g. the destination of a
+    /// `send` showed up), so a caller does not sit out the whole wait. `stop`
+    /// is also asked every 150 ms while nothing arrives, so a predicate that
+    /// turns true on its own (the host is shutting down) ends the browse.
+    pub fn browse_peers_until(
+        &self,
+        project_hash: &str,
+        timeout: Duration,
+        stop: impl Fn(&[DiscoveredPeer]) -> bool,
+    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
+        let Some(daemon) = &self.daemon else {
+            return Ok(Vec::new());
+        };
+        let domain = subtype_domain(project_hash);
+        let receiver = daemon.browse(&domain)?;
+        let start = Instant::now();
+        let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
+            std::collections::BTreeMap::new();
+
+        while start.elapsed() < timeout {
+            let event = match receiver.recv_timeout(Duration::from_millis(150)) {
+                Ok(ServiceEvent::ServiceResolved(info)) => info,
+                Err(mdns_sd::RecvTimeoutError::Disconnected) => {
+                    // The daemon thread is gone: nothing more will arrive, so
+                    // do not spin on an instant error until the timeout.
+                    return Err("mDNS daemon stopped while browsing".into());
+                }
+                Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
+                    // The daemon evicted the peer: its Goodbye (TTL = 0)
+                    // arrived and the one-second grace of RFC 6762 §10.1
+                    // passed. A Wi-Fi access point can reflect a peer's last
+                    // announcement back tens of ms after its Goodbye, so a
+                    // resolve and this removal may both arrive inside one
+                    // browse; the peer is gone, whatever was resolved before.
+                    peers.remove(&fullname);
+                    continue;
+                }
+                _ => {
+                    // Nothing new: ask `stop` anyway, so a caller whose
+                    // predicate turns true on its own (a host shutting down)
+                    // is not kept waiting for the next event or the timeout.
+                    let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
+                    if stop(&found) {
+                        break;
+                    }
+                    continue;
+                }
+            };
+
+            let Some(hash) = event.get_property_val_str("project") else {
+                continue;
+            };
+
+            if hash != project_hash {
+                continue;
+            }
+
+            let terminal_id = txt_value(event.get_property_val_str("id").unwrap_or("?"));
+            let role = txt_value(event.get_property_val_str("role").unwrap_or("?"));
+            let host = txt_value(event.get_property_val_str("host").unwrap_or("?"));
+            let desc = event.get_property_val_str("desc").map(txt_value);
+            let port = event.get_port();
+            let addresses: Vec<std::net::IpAddr> = event
+                .get_addresses()
+                .iter()
+                .map(|a| a.to_ip_addr())
+                .collect();
+
+            let instance_name = event.get_fullname().to_string();
+            if let Some(existing) = peers.get_mut(&instance_name) {
+                for addr in addresses {
+                    if !existing.addresses.contains(&addr) {
+                        existing.addresses.push(addr);
+                    }
+                }
+            } else {
+                peers.insert(
+                    instance_name.clone(),
+                    DiscoveredPeer {
+                        instance_name,
+                        project_hash: hash.to_string(),
+                        terminal_id,
+                        role,
+                        host,
+                        desc,
+                        port,
+                        addresses,
+                    },
+                );
+            }
+
+            let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
+            if stop(&found) {
+                break;
+            }
+        }
+
+        // Each `browse` schedules a repeating query in the daemon; end it now
+        // rather than leaving it to time out on its own.
+        let _ = daemon.stop_browse(&domain);
+        Ok(peers.into_values().collect())
+    }
+}
+
+impl Drop for DiscoveryService {
+    fn drop(&mut self) {
+        // Best effort: a wedged daemon must not keep the dropping thread
+        // (the UI thread, when a project loses its passcode) waiting longer
+        // than `DAEMON_REPLY_WAIT`.
+        let _ = self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// Gate 2 re-review C: anyone on the LAN who knows the broadcast hash
+    /// can advertise a record, so its TXT values are untrusted text that
+    /// `msg list` writes into the operator's terminal.
+    #[test]
+    fn txt_values_lose_control_characters_and_are_capped() {
+        assert_eq!(
+            txt_value("\x1b]0;owned\x07wor\u{9b}ker\r\n\t"),
+            "]0;ownedworker"
+        );
+        assert_eq!(txt_value("\x7f"), "");
+        let uuid = "7a1b3c5d-9e0f-4a2b-8c6d-1e2f3a4b5c6d";
+        assert_eq!(txt_value(uuid), uuid);
+        assert_eq!(txt_value("札幌-mac"), "札幌-mac");
+        let long = "x".repeat(MAX_TXT_VALUE_CHARS + 10);
+        assert_eq!(txt_value(&long).chars().count(), MAX_TXT_VALUE_CHARS);
+    }
+
+    #[test]
+    fn the_subtype_label_is_a_short_hash_that_fits_a_dns_label() {
+        let domain = subtype_domain(HASH);
+        assert_eq!(
+            domain,
+            "_0123456789abcdef0123456789abcdef._sub._noriba._tcp.local."
+        );
+        let label = domain.split('.').next().unwrap();
+        assert!(label.len() <= 63, "DNS label limit: {label}");
+        assert_eq!(subtype_domain("abc"), "_abc._sub._noriba._tcp.local.");
+    }
+
+    #[test]
+    fn the_registered_service_carries_the_subtype_under_the_base_type() {
+        let info = terminal_service_info(HASH, "term-1", "dev", "my host", None, 4000)
+            .expect("service info");
+        assert_eq!(info.get_type(), SERVICE_TYPE);
+        assert_eq!(
+            info.get_subtype().as_deref(),
+            Some(subtype_domain(HASH).as_str())
+        );
+        assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
+        assert_eq!(info.get_hostname(), "my-host.local.");
+        assert_eq!(info.get_property_val_str("project"), Some(HASH));
+    }
+}

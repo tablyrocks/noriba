@@ -19,6 +19,7 @@ use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, Ren
 use crate::animation::AnimationState;
 use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
+use crate::messaging::{TerminalMessagingInfo, header_status_label};
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::ids::TerminalId;
@@ -74,6 +75,7 @@ pub(super) fn apply_session_badges(
     tree: &mut WidgetTree,
     sessions: &HashMap<TerminalId, Session>,
     attention: &HashMap<TerminalId, Attention>,
+    messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
 ) {
     let now = Instant::now();
     for node in &mut tree.nodes {
@@ -85,11 +87,16 @@ pub(super) fn apply_session_badges(
                             && sessions.get(&terminal.tid).is_some_and(|s| {
                                 matches!(s.status(), SessionStatus::Running { .. })
                             });
+                        terminal.messaging_badge =
+                            crate::messaging::info_for(messaging, terminal.tid)
+                                .map(TerminalMessagingInfo::badge_kind);
                     }
                 }
             }
             WidgetNode::PreviewCarousel { cards, .. } => {
                 for card in cards {
+                    card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
+                        .map(TerminalMessagingInfo::badge_kind);
                     let Some(session) = sessions.get(&card.tid) else {
                         continue;
                     };
@@ -103,9 +110,11 @@ pub(super) fn apply_session_badges(
                 ..
             } => {
                 *status_label = active_terminal.and_then(|tid| {
-                    let session = sessions.get(&tid)?;
-                    let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
-                    main_terminal_status_label(session.status(), waiting_since, now)
+                    let session_label = sessions.get(&tid).and_then(|session| {
+                        let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
+                        main_terminal_status_label(session.status(), waiting_since, now)
+                    });
+                    header_status_label(session_label, crate::messaging::info_for(messaging, tid))
                 });
             }
             _ => {}
@@ -440,7 +449,9 @@ impl App {
         self.sync_terminal_names();
         self.sync_terminal_cwds();
         self.run_notification_syncs();
+        self.sync_messaging_hosts();
         self.sync_viewer_requests();
+        self.sync_messaging_incoming();
         self.sync_viewer_activation();
         self.sync_viewer_documents();
 
@@ -509,7 +520,12 @@ impl App {
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
-        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
+        apply_session_badges(
+            &mut tree,
+            &self.sessions,
+            &self.state.attention,
+            &self.messaging,
+        );
         self.resize_all_project_sessions_to_layout(&tree);
 
         // A page this frame cannot show must not keep the keys: drop its

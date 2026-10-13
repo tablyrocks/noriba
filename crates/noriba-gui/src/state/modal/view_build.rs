@@ -399,6 +399,7 @@ pub(super) fn terminal_settings_view(
             placeholder: state.font_filter.placeholder.clone(),
             ime: state.font_filter.ime.clone(),
             widget_id: WidgetId::TerminalSettingsFontFilter,
+            masked: false,
             scroll_offset_dip: state.font_filter.scroll_offset_dip,
         },
         font_size: TextFieldView {
@@ -411,6 +412,7 @@ pub(super) fn terminal_settings_view(
             placeholder: state.font_size_field.placeholder.clone(),
             ime: state.font_size_field.ime.clone(),
             widget_id: WidgetId::TerminalSettingsFontSizeField,
+            masked: false,
             scroll_offset_dip: state.font_size_field.scroll_offset_dip,
         },
         size_minus_rect: minus_rect,

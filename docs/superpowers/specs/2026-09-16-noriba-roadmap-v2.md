@@ -1324,6 +1324,25 @@ Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md` 承�
 
 ---
 
+### 3.38 v0.5.4 — ターミナル間メッセージング (LAN 上のターミナル同士が passcode で認証して文字列を送り合う) 【2026-10-11 新設】
+
+**Status**: 実装完了 (2026-10-13)。Gate 2 (2026-10-12) の Critical 7 件 + Important、および Gate 2 再レビュー
+(2026-10-13) の Important 9 件 (ロール宛て送信の誘導、送信側の絶対期限、TXT 値のサニタイズ、pipe-busy の
+無限ループ、macOS auto-enter の LF、エラー文の重なり、起動失敗の誤報告、`Drop` の UI 停止、MSG-004) を修正済み
+(記録 `docs/superpowers/reviews/2026-10-12-noriba-v0.5.4-terminal-messaging-review.md` §10 / §11)。
+✅ **2026-10-13 完了** (Gate 1: Windows `65df582` / macOS `afa0e65` で 11/11 gates pass、
+`qa merge` / `qa status v0.5.4` 0 automated problems; Gate 2: 再レビュー + 検証で Critical / Important 0)。
+Spec `docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`。
+
+**スコープ**:
+- プロジェクト単位の passcode (プロジェクトモーダル、マスク表示、`workspace.toml` に永続化)。
+- `noriba-cli msg join / leave / status / list / send` (エージェントの非 TTY シェルから使える)。
+- `noriba-messaging` クレート: Argon2id マスター鍵、一方向 project hash、HMAC 相互認証、HKDF + ChaCha20-Poly1305、mDNS (`_noriba._tcp.local.` + サブタイプ)。
+- 受信者主権: `--auto-enter` の端末だけが Enter を押す (送信側 `--no-enter` が常に優先)。ブラケットペーストで 1 回の貼り付け、ESC / C0 / C1 は除去。
+- サイドバー / プレビューカード / ヘッダーの ⚡ / ⏸️ バッジ (ヘッダーは attention ラベルを先頭に併記)。
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -1459,6 +1478,8 @@ Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md` 承�
 | **v0.5.2 の小さなテストの穴** 【2026-10-09 v0.5.2 Gate 2 レビュー (T5 / T6)】 | `crates/noriba-gui/tests/modal_terminal_settings.rs`、`crates/noriba-gui/src/platform/windows/os_notify.rs` | OS Notifications がオフのときの Hide Message への Enter / Space とクリックの当たり判定はコードで防いでいるがテストがない。`test_windows_never_reach_the_host` の `HOST.is_none()` は常に成り立つ (スレッドの `QUEUE` が空であることを見れば意味のあるテストになる)。`Setting()` の失敗は「有効」とみなし、`debug!` も出さない |
 | **System テーマ (OS の Dark / Light 設定への自動追従)** 【2026-10-10 v0.5.3 で見送り】 | `noriba-config` / `noriba-gui` | 現状は明示的な Light / Dark 選択のみ。OS の外観モード (Windows システムテーマ、macOS System Appearance) 変更イベントを検知して自動で mode を切り替えるオプション。実運用で需要が出たら |
 | **Windows のメニューバーがダークテーマ時もライトのまま残る** 【2026-10-06 v0.4.24、2026-10-10 v0.5.3 で再確認】 | `crates/noriba-gui/src/platform/windows/menu.rs` | ダークテーマ適用時も Windows の標準メニューバーは白地のまま残る。非公開 UAH メッセージでのオーナードローが必要。実運用で気になったら |
+| **メッセージングの spec §4 契約の残り: `--json`、短縮 ID (`term-1@HOST`) と `msg list` の `AUTO-ENTER / DESCRIPTION` 列、ステルス (`msg status` / `msg list` だけではデーモンを起動しない)** 【2026-10-12 v0.5.4 Gate 2 で先送り】 | `crates/noriba-gui/src/bin/noriba-cli.rs` / `crates/noriba-gui/src/messaging/host.rs` (`format_peer_table`) / `crates/noriba-gui/src/app/messaging.rs` (`ensure_messaging_host`) | v0.5.4 は 36 文字 UUID をそのまま ID にし (8 文字以上の前方一致で指定可)、`--json` は usage エラーで明示的に拒否する。エージェントが ID を手で打つ場面や JSON を読むツールが出てきたら着手 |
+| **メッセージングの防御の追加: チャネルバインディング (同一 passcode 内の中継)、passcode / master key の `zeroize`、IPv6 リスナー、join 状態の永続化、Rename 後の master key 変更の警告、配送 ACK (パスコードを知らない相手が偽の mDNS レコードで自分の広告をぶつけると、ロール宛て送信は「別ターミナルへ誘導」はされないが「落とされる」ことはある — 2026-10-13 再レビュー A の残り)、frame 上限 10 MB と IPC 上限 64 KB の定数共有、`MessagePayload.v` の受信時検査、偽 `ServerProof` の拒否テスト、sanitizer の Cf (bidi override / zero-width) 除去、`MasterKey::derive` / `ServiceDaemon::new` の UI スレッド外への移動** 【2026-10-12 v0.5.4 Gate 2 Important、2026-10-13 再レビュー Minor】 | `crates/noriba-messaging/src/{net,crypto}.rs` / `crates/noriba-gui/src/messaging/host.rs` | 単一ユーザーの LAN では実害がない。passcode を共有する相手が増える、IPv6 だけの LAN、再起動後も join を保ちたい、のいずれかが出たら着手 |
 
 ### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
 
@@ -1606,3 +1627,4 @@ spec ではなく、brainstorming に持ち込む前提のメモ。着手は引�
 23. **v0.5.0 の次** — 2026-10-08 洋一郎さん指示により **v0.5.1 はサイドバーの折りたたみ** (§3.35) に決定、✅ **2026-10-08 完了** (tag `v0.5.1`、Gate 1 + Gate 2 通過)。次の候補は 3 つ (どれから進めるかは洋一郎さんが決める): (a) **v0.5.x ファイルビューアの拡張** (§4、v0.5.2 以降: コードのハイライト + 行番号、PDF、画像、Quote コピー)、(b) **公開の準備** (§5.3 の `Cargo.toml` の repository のずれ、§5.4 の CI (GitHub Actions) と GitHub Releases)、(c) **§5.5 ③ エージェント間メッセージング** (要件は未確定、まず (a) 人の受け渡しを楽にするか (b) エージェント同士の自律的なやり取りかを決める)。Windows 側の issue は引き続き v0.4.25 以降の patch 枠。
 24. **v0.5.2 (OS 通知、§3.36)** — 2026-10-08 洋一郎さん指示により、PDF 表示より先に OS 通知を v0.5.2 とした。brainstorming を始め、目的・出す条件・設定を決めたところで中断 (討議メモ [`2026-10-08-noriba-v0.5.2-os-notifications-discussion.md`](2026-10-08-noriba-v0.5.2-os-notifications-discussion.md))。**再開は討議メモの §6 から**: 実現方法 (案 A を推している) の承認、spike をやるか、設計の各節。PDF 表示 (v0.5.3 以降) はその後で、spike の推奨は同じ討議メモの §7。**2026-10-09: 案 A と「spec の前に spike」に決定。Windows の spike は完了し、案 A が成り立つことを確かめた** ([`../spikes/2026-10-09-os-notifications-windows-spike.md`](../spikes/2026-10-09-os-notifications-windows-spike.md))。**同日、macOS の spike も完了し、案 A が成り立つことを確かめた** ([`../spikes/2026-10-09-os-notifications-macos-spike.md`](../spikes/2026-10-09-os-notifications-macos-spike.md))。**次は設計**: 討議メモ §6 の 3 (仮の前提の確認) と 4 (設計を節ごとに提示して承認)。 **2026-10-09: 設計の各節を承認、spec [2026-10-09-noriba-v0.5.2-os-notifications-design.md](2026-10-09-noriba-v0.5.2-os-notifications-design.md) を書いた (コードとの突き合わせで、✋ の解除を `AppState::attention` と見比べて拾う形に直した)。**2026-10-09: `feature/v0.5.2-os-notifications` に Windows 側 (Task 0-7) と macOS 側 (Task 8) を実装し、Task 9 (QA マニフェスト・docs・0.5.2) も書いた。手動 smoke は両 OS で通過。** ✅ **2026-10-09 完了** (tag `v0.5.2`、Gate 1 + Gate 2。Gate 2 の指摘はコードも直して Gate 1 を取り直した、§3.36)。
 25. **v0.5.3 (アプリテーマ、§3.37)** — 2026-10-09 洋一郎さん承認により、8 コンセプト × Light / Dark = 16 テーマの GUI カラーテーマ機能および Settings モーダル分割 (Terminal / Appearance / Notifications) を `v0.5.3` として着手 (spec [`2026-10-09-noriba-v0.5.3-app-themes-design.md`](2026-10-09-noriba-v0.5.3-app-themes-design.md)、plan [`../plans/2026-10-09-noriba-v0.5.3-app-themes.md`](../plans/2026-10-09-noriba-v0.5.3-app-themes.md))。`feature/v0.5.3-app-themes` にて Task 0-11 を実装。✅ **2026-10-10 完了** (tag `v0.5.3`、Gate 1 は Windows `f5acbf1` / macOS `02e2f99` で全11ゲート pass、`qa status v0.5.3` 0 automated problems; Gate 2 はブランチ全体レビュー Ready to merge)。次のフェーズは **v0.5.4+ ファイルビューアの拡張** (PDF 等)。
+26. **v0.5.4 (ターミナル間メッセージング、§3.38)** — 2026-10-11 洋一郎さん承認により、PDF 表示より先に LAN 上のターミナル間メッセージングを v0.5.4 とした (討議 [`2026-10-11-noriba-terminal-messaging-discussion.md`](2026-10-11-noriba-terminal-messaging-discussion.md)、spike [`../spikes/2026-10-11-terminal-messaging-spike-findings.md`](../spikes/2026-10-11-terminal-messaging-spike-findings.md)、spec [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](2026-10-11-noriba-v0.5.4-terminal-messaging-design.md))。`feature/v0.5.4-terminal-messaging` で Task 0-8 を実装、2026-10-12 の Gate 2 レビューで Critical 7 件 / Important 多数が出て同日〜13 日に修正 (記録 [`../reviews/2026-10-12-noriba-v0.5.4-terminal-messaging-review.md`](../reviews/2026-10-12-noriba-v0.5.4-terminal-messaging-review.md) §10)。2026-10-13 の Gate 2 再レビュー (3 名、Critical 0 / Important 9) の指摘も同日に修正 (同記録 §11)。✅ **2026-10-13 完了** (Gate 1 は Windows `65df582` / macOS `afa0e65` で全 11 ゲート pass、`qa status v0.5.4` 0 automated problems; Gate 2 は検証レビューで Critical / Important 0)。次のフェーズは **v0.5.5+ ファイルビューアの拡張** (PDF 等)。
