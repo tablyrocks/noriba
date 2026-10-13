@@ -1,7 +1,8 @@
 //! spec §7.1 `messaging_loopback`: the whole delivery path inside one process
 //! with a real mDNS daemon. Two `MessagingHost`s of the same project (as two
 //! noriba instances on one LAN would be) register, discover each other through
-//! the project's subtype, reach the peer over loopback (`candidate_addrs`),
+//! the base service type filtered on the TXT `project` (v0.5.5), reach the peer
+//! over loopback (`candidate_addrs`),
 //! authenticate with the project key and hand the frame to the joined
 //! terminal's queue, waking the app. A host with another passcode is neither
 //! listed nor delivered to, and a terminal that left is gone for the next send.
@@ -46,8 +47,10 @@ fn run(host: &MessagingHost, job: NetJob) -> IpcResponse {
         .expect("the worker answers inside the IPC budget")
 }
 
-/// `msg list` as the CLI would see it; a fresh registration can take a
-/// browse or two to resolve, so this asks up to five times.
+/// `msg list` as the CLI would see it. A list right after a join falls inside
+/// mdns-sd's probe (~750 ms), during which the record is not announced and
+/// answers no query, and the browse is 500 ms, so this asks up to five times
+/// (v0.5.5 Gate 2 C1 wanted the first answer asserted; the probe forbids it).
 fn list_rows(host: &MessagingHost) -> Vec<String> {
     for _ in 0..5 {
         let resp = run(host, NetJob::List { role_filter: None });
@@ -239,4 +242,56 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
         0,
         "nothing woke the other app"
     );
+}
+
+/// v0.5.6: a send stops browsing at the first *deliverable* match. mdns-sd
+/// answers a browse once per interface and IP family (each reply holding
+/// only that interface's addresses, delayed by its own random 10-50 ms) and
+/// `stop_browse` empties the cache, so the first `ServiceResolved` of every
+/// send carries one address chosen by that race: measured on a Windows host
+/// with the v0.5.5 predicate, 20 of 20 first events held exactly one address
+/// and 2 of 20 only an IPv6 one. The peer here advertises another host name,
+/// so loopback is not an option and the send must find an IPv4 address. The
+/// deterministic proof is the `send_can_stop` unit test; this one shows the
+/// predicate working against a real daemon (with the v0.5.5 predicate a round
+/// fails only when its first event was IPv6-only, about 65 % over ten rounds).
+/// The id is fresh so a Gate 1 run on another host of the same LAN cannot
+/// answer for this peer.
+#[test]
+fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address() {
+    use noriba_gui::messaging::{candidate_addrs, select_targets, send_can_stop};
+    const PROJECT: &str = "loopback-first-event";
+    const LOCAL_HOST: &str = "the-sending-host";
+    const PEER_HOST: &str = "a-peer-elsewhere";
+    let id = TerminalId::new().into_uuid().to_string();
+    let key = noriba_messaging::crypto::MasterKey::derive(PROJECT, PASSCODE);
+    let hash = key.project_hash();
+
+    let registrar = DiscoveryService::new().expect("mDNS daemon");
+    let instance = registrar
+        .register_terminal(&hash, &id, "worker", PEER_HOST, None, 40060)
+        .expect("register");
+    // Past the probe and both announcements, as a peer that joined long ago.
+    std::thread::sleep(Duration::from_secs(4));
+
+    let browser = DiscoveryService::new().expect("mDNS daemon");
+    for round in 0..10 {
+        let peers = browser
+            .browse_peers_until(&hash, Duration::from_secs(2), |found| {
+                send_can_stop(found, Some(&id), None, LOCAL_HOST)
+            })
+            .expect("browse");
+        let targets = select_targets(peers, Some(&id), None, false);
+        assert_eq!(targets.len(), 1, "round {round}: the peer is found");
+        let candidates = candidate_addrs(&targets[0], LOCAL_HOST);
+        assert!(
+            !candidates.is_empty(),
+            "round {round}: the browse stopped with a deliverable address, advertised {:?}",
+            targets[0].addresses
+        );
+        // Outside the responder's one-second multicast rate limit, so each
+        // round starts from a fresh query reply like a real send.
+        std::thread::sleep(Duration::from_millis(1200));
+    }
+    registrar.unregister(&instance).expect("unregister");
 }

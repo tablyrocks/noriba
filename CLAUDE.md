@@ -5,8 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.5** (hotfix: the mDNS browse queries the base service type so `msg list` /
-`msg send` see peers registered by another noriba; v0.5.4: terminal messaging: terminals of one
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.6** (hotfix: a `msg send` stops browsing only
+at a peer it can reach, not at the first mDNS reply naming it; v0.5.5: `msg list` / `msg send` see
+peers of another noriba; v0.5.4: terminal messaging: terminals of one
 project message each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode;
 previous: v0.5.3, app themes; v0.5.2, OS notifications when an agent starts waiting; v0.5.1, the sidebar
 collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on macOS — and
@@ -427,8 +428,12 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
 - Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
   private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
-  `deliver_first_reachable`, bounded by the job budget. `ensure_messaging_host` answers why a host is
-  missing ("no passcode configured" vs "messaging could not start: …") and the CLI shows that reason.
+  `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops browsing only
+  on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an id match alone:
+  mdns-sd answers per interface and IP family and `stop_browse` empties the cache, so the first
+  `ServiceResolved` carries one address of the peer's choosing (v0.5.6). `ensure_messaging_host`
+  answers why a host is missing ("no passcode configured" vs "messaging could not start: …") and the
+  CLI shows that reason.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
