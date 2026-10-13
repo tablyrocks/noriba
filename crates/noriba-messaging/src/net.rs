@@ -129,16 +129,19 @@ pub fn client_handshake<S: Read + Write>(
     Ok(session_key)
 }
 
-/// Connects to a target peer, performs handshake, and delivers the message payload.
+/// Connects to a target peer, performs handshake, and delivers the message
+/// payload. `timeout` is one absolute budget for the connect, the handshake
+/// and the frame together (`DeadlineStream`): a peer that answers a byte at
+/// a time cannot hold the sender past it.
 pub fn send_message(
     target_addr: SocketAddr,
     master_key: &MasterKey,
     payload: &MessagePayload,
     timeout: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut stream = TcpStream::connect_timeout(&target_addr, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    let deadline = Instant::now() + timeout;
+    let raw = TcpStream::connect_timeout(&target_addr, timeout)?;
+    let mut stream = DeadlineStream::new(raw, deadline);
 
     let session_key = client_handshake(&mut stream, master_key)?;
     write_encrypted_frame(&mut stream, &session_key, payload)?;
@@ -262,6 +265,41 @@ mod tests {
             started.elapsed()
         );
         drop(stream);
+        trickler.join().unwrap();
+    }
+
+    /// Gate 2 re-review B: the sender's side had per-read timeouts only, so
+    /// a peer advertised under the public hash that trickles its "nonce" a
+    /// byte at a time held the worker for 32 reads × timeout. One absolute
+    /// deadline covers connect, handshake and frame.
+    #[test]
+    fn send_message_is_cut_at_its_absolute_deadline_while_the_server_trickles() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let trickler = thread::spawn(move || {
+            let (mut peer, _) = listener.accept().expect("accept");
+            for _ in 0..40 {
+                if peer.write_all(&[7u8]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let key = MasterKey::from_bytes([9u8; 32]);
+        let payload = MessagePayload::new("ME", Some("t".into()), None, "x");
+        let started = Instant::now();
+        let err = send_message(target_addr, &key, &payload, Duration::from_millis(300))
+            .expect_err("a trickling server never completes the handshake");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{err} after {:?}",
+            started.elapsed()
+        );
+        let io = err
+            .downcast_ref::<std::io::Error>()
+            .unwrap_or_else(|| panic!("an io error, got {err}"));
+        assert_eq!(io.kind(), std::io::ErrorKind::TimedOut, "{io:?}");
         trickler.join().unwrap();
     }
 }
