@@ -267,7 +267,11 @@ pub fn select_targets(
                 let peer_id = p.terminal_id.to_ascii_lowercase();
                 peer_id == id || (id.len() >= ID_PREFIX_MIN && peer_id.starts_with(id))
             });
-            let by_role = target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
+            // An id decides on its own: a role given alongside it never widens
+            // the match (the CLI refuses the pair; a hand-written IPC client
+            // gets the same answer).
+            let by_role =
+                id.is_none() && target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
             let everyone = all && target_id.is_none() && target_role.is_none();
             by_id || by_role || everyone
         })

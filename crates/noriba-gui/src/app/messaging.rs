@@ -22,7 +22,7 @@ const MESSAGE_ENTER: &[u8] = b"\r";
 
 /// The reply when the terminal's project has no passcode (the user sets one
 /// in the project modal).
-const NO_PASSCODE: &str = "no passcode configured for this project";
+pub(crate) const NO_PASSCODE: &str = "no passcode configured for this project";
 
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
 pub(crate) enum IpcStep {

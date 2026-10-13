@@ -185,7 +185,17 @@ fn select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring(
     // "noriba" is in every instance name; "4aaa" is inside every id.
     assert!(select_targets(peers.clone(), Some("noriba"), None, true).is_empty());
     assert!(select_targets(peers.clone(), Some("4aaa"), None, true).is_empty());
-    assert!(select_targets(peers, Some(""), None, true).is_empty());
+    assert!(select_targets(peers.clone(), Some(""), None, true).is_empty());
+    // An id that matches nobody is not rescued by a role given alongside it.
+    assert!(
+        select_targets(
+            peers,
+            Some("ffffffff-0000-4aaa-8bbb-000000000009"),
+            Some("dev"),
+            false
+        )
+        .is_empty()
+    );
 }
 
 #[test]

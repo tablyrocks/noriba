@@ -133,7 +133,7 @@ impl App {
                     // The worker answers the CLI from its own thread; the UI
                     // thread never waits on discovery or a TCP connect.
                     Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
-                    None => p.reply(IpcResponse::err("no passcode configured for this project")),
+                    None => p.reply(IpcResponse::err(super::messaging::NO_PASSCODE)),
                 },
             }
         }

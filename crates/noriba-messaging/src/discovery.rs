@@ -204,6 +204,11 @@ impl DiscoveryService {
         while start.elapsed() < timeout {
             let event = match receiver.recv_timeout(Duration::from_millis(150)) {
                 Ok(ServiceEvent::ServiceResolved(info)) => info,
+                Err(mdns_sd::RecvTimeoutError::Disconnected) => {
+                    // The daemon thread is gone: nothing more will arrive, so
+                    // do not spin on an instant error until the timeout.
+                    return Err("mDNS daemon stopped while browsing".into());
+                }
                 Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
                     // The daemon evicted the peer: its Goodbye (TTL = 0)
                     // arrived and the one-second grace of RFC 6762 §10.1
