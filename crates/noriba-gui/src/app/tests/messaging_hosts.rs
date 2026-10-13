@@ -149,3 +149,80 @@ fn closing_a_joined_terminal_leaves_its_host() {
             .is_none()
     );
 }
+
+// --- the project modal is the only way a passcode reaches `Project.passcode` ---
+
+use crate::state::modal::Modal;
+
+fn type_into_focused(app: &mut App, text: &str) {
+    let modal = app.state_mut().modal_stack.last_mut().expect("modal");
+    let field = modal.text_field_mut().expect("a text field is focused");
+    field.select_all();
+    let _ = field.cut();
+    for c in text.chars() {
+        field.insert_char(c);
+    }
+}
+
+/// Confirms the top modal and lets its closing animation finish (instant
+/// for a native modal on Windows, ~100 ms inline on a headless macOS test
+/// window), so `on_complete` has run.
+fn confirm_and_settle(app: &mut App) {
+    app.confirm_top_modal();
+    for _ in 0..100 {
+        app.drive_modal_animation();
+        if app.state().modal_stack.is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the modal never closed");
+}
+
+fn passcode_of(app: &App, name: &str) -> Option<String> {
+    app.state()
+        .projects
+        .iter()
+        .find(|p| p.name == name)
+        .unwrap_or_else(|| panic!("project {name}"))
+        .passcode
+        .clone()
+}
+
+#[test]
+fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode() {
+    let mut app = App::new_test_app().unwrap();
+
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "  s3cret  ");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret"));
+    let pid = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.name == "Lan")
+        .unwrap()
+        .id;
+
+    // Rename keeps a passcode it was opened with ...
+    app.push_modal(Modal::rename_project(pid, "Lan", Some("s3cret")));
+    type_into_focused(&mut app, "Lan2");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
+
+    // ... and clearing the field removes it (whitespace counts as empty).
+    app.push_modal(Modal::rename_project(pid, "Lan2", Some("s3cret")));
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "   ");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Lan2"), None);
+
+    // A project created without a passcode has none.
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Plain");
+    confirm_and_settle(&mut app);
+    assert_eq!(passcode_of(&app, "Plain"), None);
+}

@@ -91,7 +91,7 @@ tests = [
 
 [[item]]
 id = "MSG-007"
-title = "Project modal passcode input: NewProject & RenameProject have 4 focusables, Tab cycles, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing), the name field is not, and the passcode is never handed to the clipboard by copy / cut"
+title = "Project modal passcode input: NewProject & RenameProject have 4 focusables, Tab cycles, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing), the name field is not, the passcode is never handed to the clipboard by copy / cut, and Create / Rename write the trimmed passcode to Project.passcode (a blank field clears it)"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -99,6 +99,7 @@ tests = [
   "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_draws_and_measures_bullets_but_keeps_the_raw_text",
   "noriba-gallery[lib]::primitives::text_field::tests::a_masked_field_never_copies_or_cuts_its_text",
   "noriba-gui[test:modal_hit_test]::build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it",
+  "noriba-gui[lib]::app::tests::messaging_hosts::creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode",
   "noriba-gui[test:modal_focus_trap]::tab_from_last_focusable_wraps_to_first_new_project",
   "noriba-gui[test:modal_focus_trap]::shift_tab_from_first_wraps_to_last_new_project",
   "noriba-gui[test:modal_hit_test]::build_form_view_name_entry_has_text_field_and_two_buttons",
