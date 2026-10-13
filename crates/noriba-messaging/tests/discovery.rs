@@ -129,3 +129,42 @@ fn a_terminal_of_another_project_is_not_browsed() {
     );
     svc.unregister(&instance).expect("goodbye");
 }
+
+/// v0.5.4 hotfix: `msg list` on one noriba saw nobody registered by another
+/// noriba, on the same host or across the LAN. mdns-sd (0.21.5) answers a
+/// subtype PTR question with the base-type PTR in the answer section and the
+/// subtype PTR only among the additionals, and a browsing daemon drops a
+/// reply whose answers name none of its own queries, so a subtype browse
+/// never learned of a peer. The same-daemon round trip above passes anyway
+/// (own registrations are resolved locally), which is why this went unseen.
+#[test]
+fn a_terminal_registered_by_another_daemon_is_browsed() {
+    const HASH: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+    let registrar = service();
+    let instance = registrar
+        .register_terminal(HASH, "term-remote", "worker", "remote-host", None, 4324)
+        .expect("register");
+    // Let the registrar finish probing and send its unsolicited announcements
+    // (mdns-sd announces twice within ~2 s of registering): a browse that
+    // starts while an announcement is in flight is handed the subtype PTR in
+    // that announcement's answers and passes by luck. A real `msg list` runs
+    // long after the peer joined and only ever sees query replies.
+    std::thread::sleep(Duration::from_secs(4));
+
+    let browser = service();
+    let found = browser
+        .browse_peers_until(HASH, Duration::from_secs(5), |peers| !peers.is_empty())
+        .expect("browse");
+    let peer = found
+        .iter()
+        .find(|p| p.terminal_id == "term-remote")
+        .unwrap_or_else(|| panic!("another daemon's registration is browsable, found {found:?}"));
+    assert_eq!(peer.role, "worker");
+    assert_eq!(peer.port, 4324);
+    assert!(
+        !peer.addresses.is_empty(),
+        "addresses are resolved: {peer:?}"
+    );
+
+    registrar.unregister(&instance).expect("goodbye");
+}

@@ -419,7 +419,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`
   on both OSes; without bracketed paste a delivery that may not execute has its CR / LF flattened).
 - Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
-  63 bytes) and browsing queries that subtype, then checks TXT `project`; every other TXT value goes
+  63 bytes) but browsing queries the base `SERVICE_TYPE` and filters on TXT `project` (v0.5.5: a subtype
+  browse never sees another daemon's query replies with mdns-sd 0.21.5); every other TXT value goes
   through `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns
   only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both
   bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
