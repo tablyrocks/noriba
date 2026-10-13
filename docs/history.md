@@ -1979,3 +1979,40 @@ behaviour change found by `superpowers:systematic-debugging` the day v0.5.4 ship
   `cargo xtask qa merge v0.5.5` / `qa status v0.5.5` reported 0 automated problems. Release
   complete under the Gate 1 + Gate 2 rule on 2026-10-13.
 
+## v0.5.6 messaging first-event delivery hotfix (2026-10-13)
+
+Branch `fix/v0.5.6-msg-send-first-event-addrs`. No spec / plan: a one-function behaviour change
+found by `superpowers:systematic-debugging` the day v0.5.5 shipped.
+
+- Symptom: between a wired Windows host and a Wi-Fi Mac, `noriba-cli msg send <id>` succeeded or
+  failed at random with `failed to deliver message to target terminals`, while `msg list` always
+  showed the peer. 50 sends between two hosts in one process on the Windows machine all succeeded.
+- Root cause (mdns-sd 0.21.5, `handle_query` / `add_answer_with_additionals` /
+  `exec_command_stop_browse`): a responder answers a PTR query once per interface and IP family,
+  each reply carrying only that interface's addresses and deferred by its own random 10-50 ms
+  (RFC 6762 §6 shared-response delay), and `stop_browse` removes the type's records (and the host
+  address records nothing else references) from the cache, so every send starts from an empty
+  cache and its first `ServiceResolved` holds exactly one address decided by that race (measured:
+  20 of 20 first events held one address — 127.0.0.1, the WSL vEthernet 172.28.x, the LAN 192.168.x,
+  `::1` or `fe80::` —, 2 of 20 only an IPv6 one). `NetContext::send` stopped the browse at the first
+  record naming the target id; `candidate_addrs` skips IPv6 and adds loopback only for a same-host
+  peer, so a peer on another machine was left with no candidate (or an unreachable one and a 1.5 s
+  connect timeout) and `deliver_plan` delivered to nobody. The in-process loopback tests never saw
+  it because both hosts advertise the same `COMPUTERNAME`, so 127.0.0.1 is always tried first.
+- Fix: `send_can_stop` (`messaging/host.rs`) ends the browse of a send without `--all` only once
+  a peer `select_targets` picks has a non-empty `candidate_addrs`; the later per-interface replies
+  arrive within tens of milliseconds, so the wait is not noticeable. MSG-020 pairs the unit test
+  `send_can_stop_only_once_a_matching_peer_has_a_deliverable_address` with
+  `a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address`
+  (`tests/messaging_loopback.rs`: a peer registered under another host name, browsed ten times with
+  the send predicate from a second daemon, always returns with an IPv4 candidate); `CLAUDE.md`
+  "Delivery", the v0.5.4 spec §6, `docs/architecture.md` and roadmap §5.3 / item 28 updated. The
+  test-comment fixes deferred by the v0.5.5 Gate 2 (`messaging_loopback.rs` module doc,
+  `tests/discovery.rs` wording) ride along; `list_rows` keeps its retry because a browse right after
+  a join falls inside mdns-sd's probe.
+- Observed, not fixed (roadmap §5.3): addresses of one rank keep mdns-sd's `HashSet` order, so two
+  reachable 192.168.x adapters are tried in random order; the responder's one-second multicast
+  rate limit makes a send inside a second of the previous browse wait for the +1 s re-query
+  (about 1.1 s instead of 0.1 s); a burst of sends queues behind one 4.5 s job and the second can
+  hit the 5 s IPC reply timeout (`noriba is not responding`).
+
