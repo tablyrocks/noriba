@@ -476,14 +476,31 @@ fn translate_wsl_path(path: &Path, distro: &str) -> PathBuf {
     PathBuf::from(format!(r"\\wsl$\{}\{}", distro, unc_tail))
 }
 
+/// `ERROR_PIPE_BUSY`: every instance of the pipe is connected to another
+/// client.
+#[cfg(windows)]
+const ERROR_PIPE_BUSY: i32 = 231;
+
+/// Whether a failed pipe open is worth another try: only a busy pipe, and
+/// only while the budget lasts. Without the deadline a wedged noriba (or a
+/// crowd of agents) would spin the caller forever instead of failing with
+/// "cannot communicate with noriba".
+#[cfg(windows)]
+fn retry_busy_pipe(err: &std::io::Error, deadline: std::time::Instant) -> bool {
+    err.raw_os_error() == Some(ERROR_PIPE_BUSY) && std::time::Instant::now() < deadline
+}
+
 #[cfg(windows)]
 fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
     use std::fs::OpenOptions;
+    // Several clients at once can find every pipe instance taken until the
+    // server has created the next one: retry a busy pipe within the budget.
+    let deadline = std::time::Instant::now() + TIMEOUT;
     let mut pipe = loop {
         match OpenOptions::new().read(true).write(true).open(endpoint) {
             Ok(f) => break f,
-            Err(e) if e.raw_os_error() == Some(231) => {
-                std::thread::sleep(Duration::from_millis(10));
+            Err(e) if retry_busy_pipe(&e, deadline) => {
+                std::thread::sleep(Duration::from_millis(20));
             }
             Err(e) => return Err(e),
         }
@@ -520,6 +537,20 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::R
 mod tests {
     use super::{Cli, UsageError, emit, message_from_stdin, parse_args};
     use std::ffi::OsString;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_busy_pipe_is_retried_only_until_the_deadline() {
+        use super::{ERROR_PIPE_BUSY, retry_busy_pipe};
+        use std::time::{Duration, Instant};
+        let busy = std::io::Error::from_raw_os_error(ERROR_PIPE_BUSY);
+        let other = std::io::Error::from_raw_os_error(2);
+        let later = Instant::now() + Duration::from_secs(60);
+        let passed = Instant::now() - Duration::from_millis(1);
+        assert!(retry_busy_pipe(&busy, later));
+        assert!(!retry_busy_pipe(&busy, passed));
+        assert!(!retry_busy_pipe(&other, later));
+    }
 
     struct Broken;
     impl std::io::Write for Broken {
