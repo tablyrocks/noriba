@@ -94,8 +94,13 @@ fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
     assert!(!me.addresses.is_empty(), "addresses are resolved: {me:?}");
 
     svc.unregister(&instance).expect("goodbye");
+    // RFC 6762 §10.1: a record withdrawn by a Goodbye is kept for one more
+    // second (mdns-sd reads its TTL 0 as 1) and only then evicted, which is
+    // what hands the browse its `ServiceRemoved`. A Wi-Fi access point can
+    // also reflect the last announcement back tens of ms after the Goodbye
+    // and restart that second, so the browse outlasts it.
     let after = svc
-        .browse_peers(PROJECT_HASH, Duration::from_millis(600))
+        .browse_peers(PROJECT_HASH, Duration::from_millis(1500))
         .expect("browse");
     assert!(
         after.iter().all(|p| p.terminal_id != "term-rt"),

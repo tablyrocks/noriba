@@ -137,7 +137,19 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     );
 
     receiver.leave(tid).expect("leave");
-    let resp = send(&sender, send_to_role("worker", "echo again", false));
+    // A Wi-Fi access point can reflect the receiver's last announcement back
+    // tens of ms after its Goodbye, so a send that starts at once may still
+    // see the terminal for a moment; it is retried until discovery settled.
+    let settle = Instant::now() + Duration::from_secs(3);
+    let resp = loop {
+        let resp = send(&sender, send_to_role("worker", "echo again", false));
+        if !resp.ok || Instant::now() >= settle {
+            break resp;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Whatever a send inside that window delivered is not the point here.
+    let _ = receiver.drain_incoming();
     assert!(!resp.ok, "{resp:?}");
     assert!(
         resp.error

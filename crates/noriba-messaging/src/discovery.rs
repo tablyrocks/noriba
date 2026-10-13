@@ -186,6 +186,16 @@ impl DiscoveryService {
         while start.elapsed() < timeout {
             let event = match receiver.recv_timeout(Duration::from_millis(150)) {
                 Ok(ServiceEvent::ServiceResolved(info)) => info,
+                Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
+                    // The daemon evicted the peer: its Goodbye (TTL = 0)
+                    // arrived and the one-second grace of RFC 6762 §10.1
+                    // passed. A Wi-Fi access point can reflect a peer's last
+                    // announcement back tens of ms after its Goodbye, so a
+                    // resolve and this removal may both arrive inside one
+                    // browse; the peer is gone, whatever was resolved before.
+                    peers.remove(&fullname);
+                    continue;
+                }
                 _ => continue,
             };
 

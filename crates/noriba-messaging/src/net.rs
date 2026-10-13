@@ -38,17 +38,28 @@ impl DeadlineStream {
     }
 }
 
+/// A socket timeout surfaces as `TimedOut` on Windows but as `WouldBlock`
+/// (EAGAIN) on unix; `DeadlineStream` promises one kind. Its streams are
+/// blocking, so `WouldBlock` can only mean the timeout.
+fn timeout_as_timed_out(err: std::io::Error) -> std::io::Error {
+    if err.kind() == std::io::ErrorKind::WouldBlock {
+        std::io::Error::new(std::io::ErrorKind::TimedOut, err)
+    } else {
+        err
+    }
+}
+
 impl Read for DeadlineStream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.arm()?;
-        self.inner.read(buf)
+        self.inner.read(buf).map_err(timeout_as_timed_out)
     }
 }
 
 impl Write for DeadlineStream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.arm()?;
-        self.inner.write(buf)
+        self.inner.write(buf).map_err(timeout_as_timed_out)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
