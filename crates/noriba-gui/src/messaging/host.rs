@@ -382,6 +382,7 @@ pub fn plan_deliveries(
                     v: WIRE_VERSION,
                     sender_host: sender_host.to_string(),
                     sender_term: sender_term.map(|s| s.to_string()),
+                    sender_role: None,
                     target_id: Some(t.terminal_id.clone()),
                     target_role: requested_role.map(str::to_string),
                     content: message.to_string(),
