@@ -422,19 +422,21 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   the role is resolved on the UI thread (`dispatch_ipc_request`, from the host's join table), never by the
   worker. The receiver pastes `format_sender_header` (`[noriba msg from <role|->@<host> <id|->]`, every
   value through `txt_value`) + LF + text as one paste unless `TerminalMessagingInfo.raw` (`msg join --raw`);
-  the header is the sender's claim, shown but never trusted, and `raw` survives a rename's host rebuild.
+  a `-` role also means a pre-v0.5.7 sender; the header is the sender's claim, shown but never trusted, and `raw` survives a rename's host rebuild.
 - Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
   63 bytes) but browsing queries the base `SERVICE_TYPE` and filters on TXT `project` (a subtype browse
   never sees another daemon's replies, v0.5.5); every other TXT value goes through `txt_value` (no
   control chars, capped) and `msg list` prints nothing else. `unregister` returns only after the daemon
   acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both bounded by
   `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
-- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, private IPv4, other IPv4,
-  link-local last; IPv6 never, the listener binds IPv4 only) through `deliver_first_reachable`. A send
+- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
+  private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
+  `deliver_first_reachable`, bounded by the job budget. A send
   without `--all` stops browsing only on `send_can_stop` (a selected peer with a non-empty
   `candidate_addrs`), never on an id match alone: mdns-sd answers per interface and IP family and
   `stop_browse` empties the cache, so the first `ServiceResolved` may carry one unusable address
-  (v0.5.6). `ensure_messaging_host` answers why a host is missing and the CLI shows that reason.
+  (v0.5.6). `ensure_messaging_host` answers why a host is missing ("no passcode configured" vs
+  "messaging could not start: …") and the CLI shows that reason.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

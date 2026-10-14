@@ -193,18 +193,12 @@ fn status_reports_whether_the_sender_header_is_on() {
     assert!(join_with(&mut f.app, f.alpha_term, false).ok);
     assert_eq!(
         status(&mut f.app, f.alpha_term),
-        "Joined: true
-Role: dev
-Auto-Enter: ON
-Sender-Header: ON"
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: ON"
     );
     assert!(join_with(&mut f.app, f.beta_term, true).ok);
     assert_eq!(
         status(&mut f.app, f.beta_term),
-        "Joined: true
-Role: dev
-Auto-Enter: ON
-Sender-Header: OFF"
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: OFF"
     );
     let info = f.app.messaging_hosts()[&f.beta]
         .get_info(f.beta_term)

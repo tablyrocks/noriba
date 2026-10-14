@@ -29,7 +29,9 @@ USAGE:
                                       message is pasted after a line naming its
                                       sender ("[noriba msg from <role>@<host> <id>]"),
                                       --raw pastes the message text as is (for a
-                                      plain shell that runs delivered commands)
+                                      plain shell that runs delivered commands);
+                                      only a joined terminal receives messages, so
+                                      join before expecting a reply
     noriba-cli msg leave              leave terminal messaging bus
     noriba-cli msg status             display current terminal bus status
     noriba-cli msg list [--role <ROLE>]

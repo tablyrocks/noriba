@@ -176,8 +176,7 @@ impl App {
                 };
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
-                        "Joined: true\nRole: {}\nAuto-Enter: {}
-Sender-Header: {}",
+                        "Joined: true\nRole: {}\nAuto-Enter: {}\nSender-Header: {}",
                         info.role,
                         if info.auto_enter { "ON" } else { "OFF" },
                         if info.raw { "OFF" } else { "ON" }

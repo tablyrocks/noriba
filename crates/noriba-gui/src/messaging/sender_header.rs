@@ -7,9 +7,9 @@ use noriba_messaging::discovery::txt_value;
 pub const SENDER_HEADER_PREFIX: &str = "[noriba msg from ";
 
 /// `[noriba msg from <role>@<host> <id>]`: `role` is the role the sending
-/// terminal joined with (`-` when it joined none), `host` the sender's host
-/// name and `id` the sending terminal's full UUID (`-` when the payload names
-/// none), so the agent can answer with `noriba-cli msg send <id>`. Every value
+/// terminal joined with (`-` when it joined none or runs a pre-v0.5.7
+/// noriba), `host` the sender's host name and `id` the sending terminal's
+/// full UUID (`-` when the payload names none), so the agent can answer with `noriba-cli msg send <id>`. Every value
 /// is the sender's own claim (an authenticated peer could already inject any
 /// text), so it is not verified, but it passes the TXT hygiene (`txt_value`:
 /// no control / C1 characters, capped) so the line can neither steer the

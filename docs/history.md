@@ -2054,3 +2054,6 @@ Branch `feature/v0.5.7-msg-sender-header`. Spec
   `--raw`, or it runs the header line (intended; the usage text says so).
 - Tests: MSG-021 (18 rows across protocol, `sender_header`, `messaging_inject`,
   `messaging_hosts`, `messaging_host`, `messaging_loopback`); MSG-004 / 005 / 011 widened.
+- Replies: only a joined terminal can be replied to. A `-` role means the sender did not join (or
+  runs a pre-v0.5.7 noriba), and its id is not a reply address: an unjoined terminal has no mDNS
+  record and receives nothing.
