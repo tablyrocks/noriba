@@ -2057,3 +2057,13 @@ Branch `feature/v0.5.7-msg-sender-header`. Spec
 - Replies: only a joined terminal can be replied to. A `-` role means the sender did not join (or
   runs a pre-v0.5.7 noriba), and its id is not a reply address: an unjoined terminal has no mDNS
   record and receives nothing.
+- Gate 2: `docs/superpowers/reviews/2026-10-14-noriba-v0.5.7-msg-sender-header-review.md`
+  (subagent-driven: seven task reviews, one whole-branch review on the most capable model with
+  Critical 0 / Important 1 — the spec promised a reply to an unjoined sender, fixed in `acad3d49`
+  with the minors M1-M4 / M7 —, scoped re-review all addressed).
+- Gate 1: Windows `a5346c4d` (2,877 passed / 0 failed / 10 ignored, 208 items) and macOS
+  `8044a0e0` (2,860 passed / 0 failed / 5 ignored, 301 items), 11/11 gates and every auto MSG row
+  (MSG-001..021) passing on both OSes; `cargo xtask qa merge v0.5.7` / `qa status v0.5.7` reported
+  0 automated problems. The macOS run was requested and reported back over noriba messaging
+  itself (`msg send --role mac` / `--role win`). Release complete under the Gate 1 + Gate 2 rule
+  on 2026-10-14.
