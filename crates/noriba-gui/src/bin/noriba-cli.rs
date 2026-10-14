@@ -24,8 +24,14 @@ USAGE:
     noriba-cli close                  (shortcut for view close)
 
   Cross-machine terminal messaging:
-    noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter]
-                                      join terminal messaging bus
+    noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter] [--raw]
+                                      join terminal messaging bus; a delivered
+                                      message is pasted after a line naming its
+                                      sender ("[noriba msg from <role>@<host> <id>]"),
+                                      --raw pastes the message text as is (for a
+                                      plain shell that runs delivered commands);
+                                      only a joined terminal receives messages, so
+                                      join before expecting a reply
     noriba-cli msg leave              leave terminal messaging bus
     noriba-cli msg status             display current terminal bus status
     noriba-cli msg list [--role <ROLE>]
@@ -69,6 +75,7 @@ enum Cli {
         role: String,
         desc: Option<String>,
         auto_enter: bool,
+        raw: bool,
     },
     MsgLeave,
     MsgStatus,
@@ -189,7 +196,7 @@ fn no_positionals(sub: &str, tokens: &Tokens) -> Result<(), UsageError> {
 fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
     match sub {
         "join" => {
-            let t = tokenize(sub, rest, &["--role", "--desc"], &["--auto-enter"])?;
+            let t = tokenize(sub, rest, &["--role", "--desc"], &["--auto-enter", "--raw"])?;
             no_positionals(sub, &t)?;
             let Some(role) = t.value("--role") else {
                 return Err(usage_err("msg join: missing required flag --role <ROLE>"));
@@ -198,6 +205,7 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
                 role: role.to_string(),
                 desc: t.value("--desc").map(str::to_string),
                 auto_enter: t.switch("--auto-enter"),
+                raw: t.switch("--raw"),
             })
         }
         "leave" => {
@@ -344,11 +352,13 @@ fn main() -> ExitCode {
             role,
             desc,
             auto_enter,
+            raw,
         } => IpcRequest::MsgJoin {
             terminal,
             role,
             desc,
             auto_enter,
+            raw,
         },
         Cli::MsgLeave => IpcRequest::MsgLeave { terminal },
         Cli::MsgStatus => IpcRequest::MsgStatus { terminal },
@@ -738,6 +748,7 @@ mod tests {
                 role: "win-dev".into(),
                 desc: Some("Windows UI".into()),
                 auto_enter: true,
+                raw: false,
             }
         );
         assert_eq!(
@@ -746,9 +757,35 @@ mod tests {
                 role: "dev".into(),
                 desc: None,
                 auto_enter: false,
+                raw: false,
             }
         );
         assert!(parse(&["msg", "join"]).is_err());
+    }
+
+    /// v0.5.7: `--raw` is a switch; it takes no value and leaves no positional.
+    #[test]
+    fn join_takes_raw_as_a_switch() {
+        assert_eq!(
+            ok(&["msg", "join", "--role", "shell", "--auto-enter", "--raw"]),
+            Cli::MsgJoin {
+                role: "shell".into(),
+                desc: None,
+                auto_enter: true,
+                raw: true,
+            }
+        );
+        assert_eq!(
+            ok(&["msg", "join", "--raw", "--role=shell"]),
+            Cli::MsgJoin {
+                role: "shell".into(),
+                desc: None,
+                auto_enter: false,
+                raw: true,
+            }
+        );
+        assert!(parse(&["msg", "join", "--role", "shell", "--raw=1"]).is_err());
+        assert!(parse(&["msg", "join", "--role", "shell", "--raw", "extra"]).is_err());
     }
 
     #[test]

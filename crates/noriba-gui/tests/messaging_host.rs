@@ -45,7 +45,9 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
         .parse()
         .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
-    let payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    let mut payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    payload.sender_term = Some("sender-1".into());
+    payload.sender_role = Some("dev".into());
     send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -57,6 +59,8 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
     assert_eq!(got.len(), 1, "one message queued");
     assert_eq!(got[0].content, "echo hi");
     assert_eq!(got[0].sender_host, "PEER");
+    assert_eq!(got[0].sender_term.as_deref(), Some("sender-1"));
+    assert_eq!(got[0].sender_role.as_deref(), Some("dev"));
     assert!(
         wakes.load(Ordering::SeqCst) >= 1,
         "the listener must wake the app so Phase A drains the queue"
@@ -112,6 +116,7 @@ fn send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers() {
     host.submit(
         NetJob::Send {
             sender_term: None,
+            sender_role: None,
             target_id: Some("nobody".into()),
             target_role: None,
             message: "ls".into(),
@@ -150,7 +155,7 @@ fn discovery_wait_is_clamped_into_the_ipc_budget() {
 
 // --- sender-side destination choice (C5) ---
 
-use noriba_gui::messaging::{plan_deliveries, select_targets};
+use noriba_gui::messaging::{Sender, plan_deliveries, select_targets};
 use noriba_messaging::discovery::DiscoveredPeer;
 use std::net::IpAddr;
 
@@ -350,8 +355,11 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
     let plan = plan_deliveries(
         &targets,
         None,
-        "ME",
-        Some("sender-term"),
+        Sender {
+            host: "ME",
+            term: Some("sender-term"),
+            role: Some("mac"),
+        },
         "cargo check",
         true,
     );
@@ -372,6 +380,11 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
     );
     assert_eq!(payload.sender_host, "ME");
     assert_eq!(payload.sender_term.as_deref(), Some("sender-term"));
+    assert_eq!(
+        payload.sender_role.as_deref(),
+        Some("mac"),
+        "v0.5.7: the sender's joined role rides along"
+    );
     assert_eq!(payload.content, "cargo check");
     assert!(payload.no_enter);
 }
@@ -382,7 +395,21 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
 #[test]
 fn plan_deliveries_carries_the_requested_role_of_a_role_addressed_send() {
     let targets = vec![peer(A, "dev", &["192.168.1.10"])];
-    let plan = plan_deliveries(&targets, Some("dev"), "ME", None, "cargo check", false);
+    let plan = plan_deliveries(
+        &targets,
+        Some("dev"),
+        Sender {
+            host: "ME",
+            term: None,
+            role: None,
+        },
+        "cargo check",
+        false,
+    );
+    assert_eq!(
+        plan[0].1.sender_role, None,
+        "an unjoined sender names no role"
+    );
     assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
     assert_eq!(plan[0].1.target_role.as_deref(), Some("dev"));
 }
@@ -408,6 +435,7 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
         v: noriba_messaging::protocol::WIRE_VERSION,
         sender_host: "ME".into(),
         sender_term: None,
+        sender_role: None,
         target_id: Some(id.into()),
         target_role: Some("dev".into()),
         content: "one".into(),
@@ -462,6 +490,7 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
         v: noriba_messaging::protocol::WIRE_VERSION,
         sender_host: "ME".into(),
         sender_term: None,
+        sender_role: None,
         target_id: Some("t".into()),
         target_role: None,
         content: "fallback".into(),
@@ -496,6 +525,7 @@ fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answer
     host.submit(
         NetJob::Send {
             sender_term: None,
+            sender_role: None,
             target_id: None,
             target_role: Some("nobody-has-this-role".into()),
             message: "x".into(),
@@ -706,6 +736,7 @@ fn info(role: &str, auto_enter: bool) -> TerminalMessagingInfo {
         role: role.into(),
         desc: None,
         auto_enter,
+        raw: false,
         mdns_instance: None,
     }
 }

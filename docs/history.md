@@ -2028,3 +2028,42 @@ behaviour change found by `superpowers:systematic-debugging` the day v0.5.5 ship
   `cargo xtask qa merge v0.5.6` / `qa status v0.5.6` reported 0 automated problems. Release
   complete under the Gate 1 + Gate 2 rule on 2026-10-13.
 
+## v0.5.7 message sender header (2026-10-14)
+
+Branch `feature/v0.5.7-msg-sender-header`. Spec
+`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`, plan
+`docs/superpowers/plans/2026-10-14-noriba-v0.5.7-msg-sender-header.md`.
+
+- Symptom (2026-10-14, Windows `DANDY` role `win` <- macOS `penkichi-1054` role `mac`): a
+  delivered message reached the receiving agent (Claude Code) as the bare text, indistinguishable
+  from something the user typed, with no way to tell which terminal to answer. The wire already
+  carried `sender_host` and `sender_term`; the receiver dropped `sender_term` in `serve_peer` and
+  pasted `content` alone, and nothing carried the sender's role.
+- Decisions (洋一郎さん): one header line before the text; the receiver decides at join time
+  (`msg join --raw` turns it off, default on, no sender flag); the full 36-char UUID.
+- Wire: `MessagePayload.sender_role` (`#[serde(default)]`, `WIRE_VERSION` stays 1: a v0.5.6
+  payload reads as `None`, a v0.5.6 receiver ignores the field). The role is resolved on the UI
+  thread in `App::dispatch_ipc_request` from the host's join table and carried by
+  `NetJob::Send` / `Sender` into `plan_deliveries`.
+- Receiver: `IncomingMessage` keeps `sender_term` / `sender_role`; `sync_messaging_incoming`
+  pastes `format_sender_header` (`[noriba msg from <role|->@<host> <id|->]`, each value through
+  `txt_value`) + LF + text as one bracketed paste unless `TerminalMessagingInfo.raw`. Without
+  bracketed paste the existing no-execute flattening makes it one line. `msg status` gained
+  `Sender-Header: ON | OFF`; `--raw` survives a rename's host rebuild. UI unchanged.
+- Compatibility: a plain shell that received commands with `--auto-enter` must now join with
+  `--raw`, or it runs the header line (intended; the usage text says so).
+- Tests: MSG-021 (18 rows across protocol, `sender_header`, `messaging_inject`,
+  `messaging_hosts`, `messaging_host`, `messaging_loopback`); MSG-004 / 005 / 011 widened.
+- Replies: only a joined terminal can be replied to. A `-` role means the sender did not join (or
+  runs a pre-v0.5.7 noriba), and its id is not a reply address: an unjoined terminal has no mDNS
+  record and receives nothing.
+- Gate 2: `docs/superpowers/reviews/2026-10-14-noriba-v0.5.7-msg-sender-header-review.md`
+  (subagent-driven: seven task reviews, one whole-branch review on the most capable model with
+  Critical 0 / Important 1 — the spec promised a reply to an unjoined sender, fixed in `acad3d49`
+  with the minors M1-M4 / M7 —, scoped re-review all addressed).
+- Gate 1: Windows `a5346c4d` (2,877 passed / 0 failed / 10 ignored, 208 items) and macOS
+  `8044a0e0` (2,860 passed / 0 failed / 5 ignored, 301 items), 11/11 gates and every auto MSG row
+  (MSG-001..021) passing on both OSes; `cargo xtask qa merge v0.5.7` / `qa status v0.5.7` reported
+  0 automated problems. The macOS run was requested and reported back over noriba messaging
+  itself (`msg send --role mac` / `--role win`). Release complete under the Gate 1 + Gate 2 rule
+  on 2026-10-14.

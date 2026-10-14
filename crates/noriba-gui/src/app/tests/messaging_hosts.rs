@@ -49,11 +49,16 @@ fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
 }
 
 fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
+    join_with(app, tid, false)
+}
+
+fn join_with(app: &mut App, tid: TerminalId, raw: bool) -> IpcResponse {
     app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: tid.into_uuid().to_string(),
         role: "dev".into(),
         desc: None,
         auto_enter: true,
+        raw,
     })
 }
 
@@ -152,7 +157,7 @@ fn a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode() {
 #[test]
 fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
     let mut f = fixture();
-    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(join_with(&mut f.app, f.beta_term, true).ok);
     let old_port = f.app.messaging_hosts()[&f.beta].listener_port();
 
     f.app
@@ -166,7 +171,39 @@ fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
     let info = host.get_info(f.beta_term).expect("join carried over");
     assert_eq!(info.role, "dev");
     assert!(info.auto_enter);
+    assert!(
+        info.raw,
+        "v0.5.7: --raw is carried over to the rebuilt host"
+    );
     let _ = old_port; // a rebuilt host may bind a new port; the join is what matters
+}
+
+/// v0.5.7: `msg status` tells the agent whether deliveries carry the sender
+/// header, so a plain-shell receiver can see it forgot `--raw`.
+#[test]
+fn status_reports_whether_the_sender_header_is_on() {
+    let mut f = fixture();
+    let status = |app: &mut App, tid: TerminalId| {
+        app.handle_ipc_request(IpcRequest::MsgStatus {
+            terminal: tid.into_uuid().to_string(),
+        })
+        .data
+        .unwrap_or_default()
+    };
+    assert!(join_with(&mut f.app, f.alpha_term, false).ok);
+    assert_eq!(
+        status(&mut f.app, f.alpha_term),
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: ON"
+    );
+    assert!(join_with(&mut f.app, f.beta_term, true).ok);
+    assert_eq!(
+        status(&mut f.app, f.beta_term),
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: OFF"
+    );
+    let info = f.app.messaging_hosts()[&f.beta]
+        .get_info(f.beta_term)
+        .expect("joined");
+    assert!(info.raw);
 }
 
 #[test]
@@ -269,4 +306,46 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     type_into_focused(&mut app, "Plain");
     confirm_and_settle(&mut app);
     assert_eq!(passcode_of(&app, "Plain"), None);
+}
+
+/// v0.5.7: a send names the role its own terminal joined with, resolved on
+/// the UI thread; a terminal that only sends names none.
+#[test]
+fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
+    use crate::app::messaging::IpcStep;
+    use crate::messaging::NetJob;
+
+    let mut f = fixture();
+    let send = |tid: TerminalId| IpcRequest::MsgSend {
+        terminal: tid.into_uuid().to_string(),
+        target_id: Some("ae800694-f7ae-42cd-9c9d-1560e7ff05bd".into()),
+        target_role: None,
+        message: "hi".into(),
+        no_enter: false,
+        all: false,
+        wait_secs: None,
+    };
+
+    let IpcStep::Network(
+        pid,
+        NetJob::Send {
+            sender_term,
+            sender_role,
+            ..
+        },
+    ) = f.app.dispatch_ipc_request(send(f.alpha_term))
+    else {
+        panic!("a send is a network job");
+    };
+    assert_eq!(pid, f.alpha);
+    assert_eq!(sender_term, Some(f.alpha_term.into_uuid().to_string()));
+    assert_eq!(sender_role, None, "not joined: no role to name");
+
+    assert!(join(&mut f.app, f.alpha_term).ok);
+    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) =
+        f.app.dispatch_ipc_request(send(f.alpha_term))
+    else {
+        panic!("a send is a network job");
+    };
+    assert_eq!(sender_role.as_deref(), Some("dev"));
 }

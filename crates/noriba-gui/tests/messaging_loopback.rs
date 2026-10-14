@@ -76,6 +76,7 @@ fn send(host: &MessagingHost, job: NetJob) -> IpcResponse {
 fn send_to_role(role: &str, message: &str, no_enter: bool) -> NetJob {
     NetJob::Send {
         sender_term: Some("sender-term".into()),
+        sender_role: Some("mac".into()),
         target_id: None,
         target_role: Some(role.into()),
         message: message.into(),
@@ -103,7 +104,7 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     let (sender, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
     receiver
-        .join(tid, "worker", Some("loopback"), true)
+        .join(tid, "worker", Some("loopback"), true, false)
         .expect("join");
     let id = tid.into_uuid().to_string();
 
@@ -130,6 +131,12 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
         "the sender resolved the role to the exact terminal id"
     );
     assert!(got[0].no_enter);
+    assert_eq!(
+        got[0].sender_term.as_deref(),
+        Some("sender-term"),
+        "v0.5.7: the receiver keeps the sending terminal's id for the header"
+    );
+    assert_eq!(got[0].sender_role.as_deref(), Some("mac"));
     assert!(
         wakes.load(Ordering::SeqCst) >= 1,
         "the receiver wakes the app"
@@ -177,7 +184,9 @@ fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later
     const PROJECT: &str = "loopback-latecomer";
     let (mut receiver, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
-    receiver.join(tid, "worker", None, true).expect("join");
+    receiver
+        .join(tid, "worker", None, true, false)
+        .expect("join");
     let id = tid.into_uuid().to_string();
     // mdns-sd probes for ~750 ms, announces, and announces once more ~1.1 s
     // later; nothing unsolicited goes out after that.
@@ -207,7 +216,7 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
     let (mut other, other_wakes) = real_host(PROJECT, "a different passcode");
     let (sender, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
-    other.join(tid, "worker", None, true).expect("join");
+    other.join(tid, "worker", None, true, false).expect("join");
 
     // Even a direct, mis-keyed connection to its port is refused at the
     // handshake; through discovery the terminal is simply not there.

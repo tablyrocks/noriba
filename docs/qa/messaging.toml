@@ -43,17 +43,18 @@ tests = [
 
 [[item]]
 id = "MSG-004"
-title = "Local IPC messaging commands: MsgJoin, MsgLeave, MsgStatus, MsgList, MsgSend"
+title = "Local IPC messaging commands: MsgJoin, MsgLeave, MsgStatus, MsgList, MsgSend, MsgJoin.raw (v0.5.7, false when absent)"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
+  "noriba-viewer[lib]::protocol::tests::a_join_without_raw_reads_as_a_header_join",
 ]
 
 [[item]]
 id = "MSG-005"
-title = "CLI parsing: view/open/close aliases, msg join/leave/status/list/send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
+title = "CLI parsing: view/open/close aliases, msg join (--role / --desc / --auto-enter / --raw) / leave / status / list / send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -68,6 +69,7 @@ tests = [
   "noriba-gui[bin:noriba-cli]::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors",
   "noriba-gui[bin:noriba-cli]::tests::json_is_refused_as_not_implemented",
   "noriba-gui[bin:noriba-cli]::tests::join_takes_role_desc_and_auto_enter",
+  "noriba-gui[bin:noriba-cli]::tests::join_takes_raw_as_a_switch",
   "noriba-gui[bin:noriba-cli]::tests::leave_status_and_list_parse",
   "noriba-gui[bin:noriba-cli]::tests::viewer_aliases_parse_like_the_namespaced_form",
   "noriba-gui[bin:noriba-cli]::tests::help_and_version_parse_first",
@@ -174,7 +176,7 @@ tests = [
 
 [[item]]
 id = "MSG-011"
-title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, a message that also names a role is injected only when it is the role the terminal joined with (case-insensitive), the text goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
+title = "Receiver injection: only the terminal whose exact id (case-insensitive) a message names gets it, a role-only / prefix / substring address or an unjoined or dead terminal gets nothing, a message that also names a role is injected only when it is the role the terminal joined with (case-insensitive), the text (bare, for a --raw join; see MSG-021 for the default header) goes through the bracketed-paste path with Enter after the closing bracket only when auto-enter is on and the sender did not say no-enter"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -309,4 +311,31 @@ kind = "auto"
 tests = [
   "noriba-gui[test:messaging_host]::send_can_stop_only_once_a_matching_peer_has_a_deliverable_address",
   "noriba-gui[test:messaging_loopback]::a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address",
+]
+
+[[item]]
+id = "MSG-021"
+title = "Sender header (v0.5.7): the payload carries the sender's joined role (serde default, wire version 1; a v0.5.6 payload reads as none), a send names the role its own terminal joined with (resolved on the UI thread; none when it only sends) and the real worker -> wire -> listener path keeps the sender's id and role, a default join pastes '[noriba msg from <role|->@<host> <full id|->]' + LF + text as one bracketed paste with Enter after the closing bracket only under auto-enter, header values lose control / C1 characters and are capped like TXT values, without bracketed paste a delivery that may not execute is flattened to one line, a --raw join pastes the bare text, msg status reports Sender-Header ON / OFF, and --raw survives the host rebuild of a rename"
+introduced = "v0.5.7"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::protocol::tests::sender_role_survives_the_frame_and_a_payload_without_it_reads_as_none",
+  "noriba-gui[lib]::messaging::sender_header::tests::a_joined_sender_is_named_role_at_host_and_its_full_id",
+  "noriba-gui[lib]::messaging::sender_header::tests::a_missing_or_empty_role_or_id_becomes_a_dash",
+  "noriba-gui[lib]::messaging::sender_header::tests::header_values_lose_control_characters_and_never_add_a_line",
+  "noriba-gui[lib]::messaging::sender_header::tests::header_values_are_capped_like_txt_values",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_default_join_pastes_the_sender_header_then_the_text_in_one_bracketed_paste",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_default_join_without_auto_enter_pastes_the_header_and_text_without_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_sender_without_a_role_or_id_shows_dashes_in_the_header",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_raw_join_pastes_the_text_alone",
+  "noriba-gui[lib]::app::tests::messaging_inject::without_bracketed_paste_a_header_delivery_that_may_not_execute_is_one_line",
+  "noriba-gui[lib]::app::tests::messaging_inject::header_values_from_the_network_lose_control_characters",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_send_names_the_role_the_sending_terminal_joined_with_or_none",
+  "noriba-gui[lib]::app::tests::messaging_hosts::status_reports_whether_the_sender_header_is_on",
+  "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join",
+  "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app",
+  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
+  "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
+  "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
 ]

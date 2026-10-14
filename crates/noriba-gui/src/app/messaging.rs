@@ -93,16 +93,25 @@ impl App {
                 all,
                 wait_secs,
             } => {
-                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
+                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
                 };
                 if let Err(reason) = self.ensure_messaging_host(pid) {
                     return IpcStep::Reply(IpcResponse::err(reason));
                 }
+                // v0.5.7: the payload names the role this terminal joined
+                // with (none if it only sends), resolved here because the
+                // worker has no join table.
+                let sender_role = self
+                    .messaging
+                    .get(&pid)
+                    .and_then(|host| host.get_info(tid))
+                    .map(|info| info.role.clone());
                 IpcStep::Network(
                     pid,
                     NetJob::Send {
                         sender_term: Some(terminal),
+                        sender_role,
                         target_id,
                         target_role,
                         message,
@@ -124,6 +133,7 @@ impl App {
                 role,
                 desc,
                 auto_enter,
+                raw,
             } => {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
@@ -134,7 +144,7 @@ impl App {
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
                     return IpcResponse::err(NO_PASSCODE);
                 };
-                match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
+                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw) {
                     Ok(()) => {
                         self.mark_dirty();
                         self.invalidate();
@@ -166,9 +176,10 @@ impl App {
                 };
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
-                        "Joined: true\nRole: {}\nAuto-Enter: {}",
+                        "Joined: true\nRole: {}\nAuto-Enter: {}\nSender-Header: {}",
                         info.role,
-                        if info.auto_enter { "ON" } else { "OFF" }
+                        if info.auto_enter { "ON" } else { "OFF" },
+                        if info.raw { "OFF" } else { "ON" }
                     );
                     if let Some(d) = &info.desc {
                         data.push_str(&format!("\nDescription: {}", d));
@@ -249,9 +260,13 @@ impl App {
                     let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
                     drop(old);
                     for (tid, info) in joins {
-                        if let Err(e) =
-                            host.join(tid, &info.role, info.desc.as_deref(), info.auto_enter)
-                        {
+                        if let Err(e) = host.join(
+                            tid,
+                            &info.role,
+                            info.desc.as_deref(),
+                            info.auto_enter,
+                            info.raw,
+                        ) {
                             tracing::warn!(
                                 "failed to re-join a terminal after a project change: {e}"
                             );
@@ -290,7 +305,7 @@ impl App {
         // is unauthenticated (anyone with the broadcast hash can publish a
         // record naming our id under any role), so it must be the role this
         // terminal really joined with.
-        let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
+        let mut deliveries: Vec<(TerminalId, bool, bool, IncomingMessage)> = Vec::new();
         for host in self.messaging.values() {
             for msg in host.drain_incoming() {
                 let Some(target) = msg.target_id.as_deref() else {
@@ -312,20 +327,34 @@ impl App {
                         );
                         continue;
                     }
-                    deliveries.push((tid, info.auto_enter, msg));
+                    deliveries.push((tid, info.auto_enter, info.raw, msg));
                 }
             }
         }
 
-        for (tid, auto_enter, msg) in deliveries {
+        for (tid, auto_enter, raw, msg) in deliveries {
             // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
             // Enter goes after the paste bracket: a multi-line message is one
             // paste, never a sequence of commands.
             let execute = auto_enter && !msg.no_enter;
             let enter: &[u8] = if execute { MESSAGE_ENTER } else { b"" };
-            // Network text is typed, never interpreted: no escape sequences,
-            // and no raw newline either unless execution was allowed anyway.
-            let content = crate::messaging::sanitize_content(&msg.content);
+            // v0.5.7: the sender header comes first so the receiving agent
+            // knows who is talking and where to answer; a `--raw` join (a
+            // plain shell running the delivered commands) gets the text
+            // alone. Either way the result is typed, never interpreted: no
+            // escape sequences, and no raw newline either unless execution
+            // was allowed anyway.
+            let text = if raw {
+                msg.content
+            } else {
+                let header = crate::messaging::format_sender_header(
+                    &msg.sender_host,
+                    msg.sender_term.as_deref(),
+                    msg.sender_role.as_deref(),
+                );
+                format!("{header}\n{}", msg.content)
+            };
+            let content = crate::messaging::sanitize_content(&text);
             if self.paste_into(tid, &content, enter, execute) {
                 self.mark_dirty();
                 self.invalidate();
