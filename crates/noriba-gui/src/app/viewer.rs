@@ -439,6 +439,7 @@ impl App {
                 text,
                 start_line,
                 end_line,
+                unit,
                 ..
             } => {
                 let Some(s) = self.state.viewer.get(tid) else {
@@ -450,6 +451,7 @@ impl App {
                         text: &text,
                         start_line,
                         end_line,
+                        unit,
                     },
                     self.state.viewer.copy_format,
                     &s.path,
@@ -473,6 +475,10 @@ impl App {
                 }
             }
             PageMessage::FocusTerminal => self.set_viewer_focused(false),
+            // v0.5.8: handled once the PDF viewer is wired in (later tasks).
+            PageMessage::PdfPosition { .. }
+            | PageMessage::PdfInfo { .. }
+            | PageMessage::PdfError { .. } => {}
         }
     }
 

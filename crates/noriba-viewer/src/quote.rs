@@ -1,4 +1,5 @@
-//! Copy formats (spec §4.5): `Quote` = `<path>:<line>[-<line>] "<text>"`,
+//! Copy formats (spec §4.5): `Quote` = `<path>:<line>[-<line>] "<text>"`
+//! (Markdown) or `<path> p.<page>[-<page>] "<text>"` (PDF, v0.5.8),
 //! `Plain` = the selected text as is.
 
 use std::path::Path;
@@ -13,23 +14,38 @@ pub enum CopyFormat {
     Plain,
 }
 
+/// What `start_line` / `end_line` of a selection count (v0.5.8): source
+/// lines (Markdown) or pages (PDF).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CopyUnit {
+    #[default]
+    Line,
+    Page,
+}
+
 pub struct Selection<'a> {
     pub text: &'a str,
     pub start_line: u32,
     pub end_line: u32,
+    pub unit: CopyUnit,
 }
 
 pub fn format_copy(sel: &Selection, format: CopyFormat, doc: &Path, cwd: Option<&Path>) -> String {
     match format {
         CopyFormat::Plain => sel.text.to_string(),
         CopyFormat::Quote => {
-            let lines = if sel.end_line > sel.start_line {
+            let range = if sel.end_line > sel.start_line {
                 format!("{}-{}", sel.start_line, sel.end_line)
             } else {
                 sel.start_line.to_string()
             };
             let text = sel.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("{}:{lines} \"{text}\"", display_path(doc, cwd))
+            let path = display_path(doc, cwd);
+            match sel.unit {
+                CopyUnit::Line => format!("{path}:{range} \"{text}\""),
+                CopyUnit::Page => format!("{path} p.{range} \"{text}\""),
+            }
         }
     }
 }
@@ -126,7 +142,56 @@ mod tests {
             text,
             start_line: a,
             end_line: b,
+            unit: CopyUnit::Line,
         }
+    }
+
+    fn page_sel(text: &str, a: u32, b: u32) -> Selection<'_> {
+        Selection {
+            text,
+            start_line: a,
+            end_line: b,
+            unit: CopyUnit::Page,
+        }
+    }
+
+    #[test]
+    fn a_pdf_quote_names_the_page() {
+        let out = format_copy(
+            &page_sel("引用  テキスト", 3, 3),
+            CopyFormat::Quote,
+            Path::new("/w/docs/report.pdf"),
+            Some(Path::new("/w")),
+        );
+        assert_eq!(out, "docs/report.pdf p.3 \"引用 テキスト\"");
+    }
+
+    #[test]
+    fn a_pdf_quote_across_pages_names_the_range() {
+        let out = format_copy(
+            &page_sel(
+                "a
+b", 3, 4,
+            ),
+            CopyFormat::Quote,
+            Path::new("/w/report.pdf"),
+            Some(Path::new("/w")),
+        );
+        assert_eq!(out, "report.pdf p.3-4 \"a b\"");
+        let plain = format_copy(
+            &page_sel(
+                "a
+b", 3, 4,
+            ),
+            CopyFormat::Plain,
+            Path::new("/w/r.pdf"),
+            None,
+        );
+        assert_eq!(
+            plain,
+            "a
+b"
+        );
     }
 
     #[test]

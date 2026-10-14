@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::quote::CopyUnit;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
@@ -141,6 +143,9 @@ pub enum PageMessage {
         start_line: u32,
         end_line: u32,
         mode: String,
+        /// v0.5.8: pages for a PDF selection; absent from older shells.
+        #[serde(default)]
+        unit: CopyUnit,
     },
     Link {
         href: String,
@@ -154,6 +159,37 @@ pub enum PageMessage {
     },
     FocusTerminal,
     SelectDone,
+    /// v0.5.8: the page the PDF viewport's top edge is in, its ratio within
+    /// that page, and the zoom (`None` = fit-width); echoes the version.
+    PdfPosition {
+        version: u64,
+        page: u32,
+        pages: u32,
+        y_ratio: f32,
+        #[serde(default)]
+        zoom: Option<f32>,
+    },
+    /// v0.5.8: the PDF opened: page count and the number of annotations
+    /// collected for the list panel.
+    PdfInfo {
+        version: u64,
+        pages: u32,
+        annotations: u32,
+    },
+    /// v0.5.8: pdf.js could not show the document, or the WebKit is too old.
+    PdfError {
+        #[serde(default)]
+        version: Option<u64>,
+        error: PdfErrorKind,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PdfErrorKind {
+    Open,
+    Unsupported,
 }
 
 pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
@@ -335,6 +371,81 @@ mod tests {
     }
 
     #[test]
+    fn pdf_messages_decode_and_copy_unit_defaults_to_line() {
+        let copy = decode_page_message(
+            r#"{"kind":"copy","text":"t","start_line":3,"end_line":4,"mode":"preview"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            copy,
+            PageMessage::Copy {
+                text: "t".into(),
+                start_line: 3,
+                end_line: 4,
+                mode: "preview".into(),
+                unit: CopyUnit::Line
+            }
+        );
+        let copy = decode_page_message(r#"{"kind":"copy","text":"t","start_line":3,"end_line":4,"mode":"preview","unit":"page"}"#).unwrap();
+        assert!(matches!(
+            copy,
+            PageMessage::Copy {
+                unit: CopyUnit::Page,
+                ..
+            }
+        ));
+        let pos = decode_page_message(
+            r#"{"kind":"pdf-position","version":7,"page":3,"pages":12,"y_ratio":0.25,"zoom":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pos,
+            PageMessage::PdfPosition {
+                version: 7,
+                page: 3,
+                pages: 12,
+                y_ratio: 0.25,
+                zoom: None
+            }
+        );
+        let info =
+            decode_page_message(r#"{"kind":"pdf-info","version":7,"pages":12,"annotations":5}"#)
+                .unwrap();
+        assert_eq!(
+            info,
+            PageMessage::PdfInfo {
+                version: 7,
+                pages: 12,
+                annotations: 5
+            }
+        );
+        let err = decode_page_message(
+            r#"{"kind":"pdf-error","version":7,"error":"unsupported","message":"import failed"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            err,
+            PageMessage::PdfError {
+                version: Some(7),
+                error: PdfErrorKind::Unsupported,
+                message: "import failed".into()
+            }
+        );
+        let err = decode_page_message(
+            r#"{"kind":"pdf-error","version":null,"error":"open","message":"Invalid PDF"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            err,
+            PageMessage::PdfError {
+                version: None,
+                error: PdfErrorKind::Open,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn page_messages_decode() {
         assert_eq!(
             decode_page_message(
@@ -345,7 +456,8 @@ mod tests {
                 text: "a".into(),
                 start_line: 3,
                 end_line: 4,
-                mode: "preview".into()
+                mode: "preview".into(),
+                unit: CopyUnit::Line
             }
         );
         assert_eq!(
