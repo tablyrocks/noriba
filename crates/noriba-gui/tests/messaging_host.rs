@@ -708,6 +708,7 @@ fn info(role: &str, auto_enter: bool) -> TerminalMessagingInfo {
         role: role.into(),
         desc: None,
         auto_enter,
+        raw: false,
         mdns_instance: None,
     }
 }

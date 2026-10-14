@@ -60,6 +60,9 @@ pub struct TerminalMessagingInfo {
     pub role: String,
     pub desc: Option<String>,
     pub auto_enter: bool,
+    /// v0.5.7: `msg join --raw` — deliveries are pasted without the sender
+    /// header (a plain shell that runs them would execute the header line).
+    pub raw: bool,
     pub mdns_instance: Option<String>,
 }
 
@@ -584,6 +587,7 @@ impl MessagingHost {
         role: &str,
         desc: Option<&str>,
         auto_enter: bool,
+        raw: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // If already registered, unregister first
         if let Some(existing) = self.terminals.get(&tid)
@@ -609,6 +613,7 @@ impl MessagingHost {
                 role: role.to_string(),
                 desc: desc.map(|s| s.to_string()),
                 auto_enter,
+                raw,
                 mdns_instance: Some(instance),
             },
         );

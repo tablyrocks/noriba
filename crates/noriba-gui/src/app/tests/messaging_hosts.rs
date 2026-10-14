@@ -49,11 +49,16 @@ fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
 }
 
 fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
+    join_with(app, tid, false)
+}
+
+fn join_with(app: &mut App, tid: TerminalId, raw: bool) -> IpcResponse {
     app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: tid.into_uuid().to_string(),
         role: "dev".into(),
         desc: None,
         auto_enter: true,
+        raw,
     })
 }
 
@@ -152,7 +157,7 @@ fn a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode() {
 #[test]
 fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
     let mut f = fixture();
-    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(join_with(&mut f.app, f.beta_term, true).ok);
     let old_port = f.app.messaging_hosts()[&f.beta].listener_port();
 
     f.app
@@ -166,7 +171,45 @@ fn renaming_the_project_rebuilds_the_host_and_keeps_the_join() {
     let info = host.get_info(f.beta_term).expect("join carried over");
     assert_eq!(info.role, "dev");
     assert!(info.auto_enter);
+    assert!(
+        info.raw,
+        "v0.5.7: --raw is carried over to the rebuilt host"
+    );
     let _ = old_port; // a rebuilt host may bind a new port; the join is what matters
+}
+
+/// v0.5.7: `msg status` tells the agent whether deliveries carry the sender
+/// header, so a plain-shell receiver can see it forgot `--raw`.
+#[test]
+fn status_reports_whether_the_sender_header_is_on() {
+    let mut f = fixture();
+    let status = |app: &mut App, tid: TerminalId| {
+        app.handle_ipc_request(IpcRequest::MsgStatus {
+            terminal: tid.into_uuid().to_string(),
+        })
+        .data
+        .unwrap_or_default()
+    };
+    assert!(join_with(&mut f.app, f.alpha_term, false).ok);
+    assert_eq!(
+        status(&mut f.app, f.alpha_term),
+        "Joined: true
+Role: dev
+Auto-Enter: ON
+Sender-Header: ON"
+    );
+    assert!(join_with(&mut f.app, f.beta_term, true).ok);
+    assert_eq!(
+        status(&mut f.app, f.beta_term),
+        "Joined: true
+Role: dev
+Auto-Enter: ON
+Sender-Header: OFF"
+    );
+    let info = f.app.messaging_hosts()[&f.beta]
+        .get_info(f.beta_term)
+        .expect("joined");
+    assert!(info.raw);
 }
 
 #[test]

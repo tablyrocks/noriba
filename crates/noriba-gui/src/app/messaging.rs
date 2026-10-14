@@ -124,6 +124,7 @@ impl App {
                 role,
                 desc,
                 auto_enter,
+                raw,
             } => {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
@@ -134,7 +135,7 @@ impl App {
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
                     return IpcResponse::err(NO_PASSCODE);
                 };
-                match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
+                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw) {
                     Ok(()) => {
                         self.mark_dirty();
                         self.invalidate();
@@ -166,9 +167,11 @@ impl App {
                 };
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
-                        "Joined: true\nRole: {}\nAuto-Enter: {}",
+                        "Joined: true\nRole: {}\nAuto-Enter: {}
+Sender-Header: {}",
                         info.role,
-                        if info.auto_enter { "ON" } else { "OFF" }
+                        if info.auto_enter { "ON" } else { "OFF" },
+                        if info.raw { "OFF" } else { "ON" }
                     );
                     if let Some(d) = &info.desc {
                         data.push_str(&format!("\nDescription: {}", d));
@@ -249,9 +252,13 @@ impl App {
                     let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
                     drop(old);
                     for (tid, info) in joins {
-                        if let Err(e) =
-                            host.join(tid, &info.role, info.desc.as_deref(), info.auto_enter)
-                        {
+                        if let Err(e) = host.join(
+                            tid,
+                            &info.role,
+                            info.desc.as_deref(),
+                            info.auto_enter,
+                            info.raw,
+                        ) {
                             tracing::warn!(
                                 "failed to re-join a terminal after a project change: {e}"
                             );

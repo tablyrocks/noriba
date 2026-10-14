@@ -349,6 +349,7 @@ fn main() -> ExitCode {
             role,
             desc,
             auto_enter,
+            raw: false,
         },
         Cli::MsgLeave => IpcRequest::MsgLeave { terminal },
         Cli::MsgStatus => IpcRequest::MsgStatus { terminal },

@@ -569,6 +569,7 @@ fn join_active(f: &mut Fx, auto_enter: bool) {
         role: "dev".into(),
         desc: None,
         auto_enter,
+        raw: false,
     });
     assert!(resp.ok, "{resp:?}");
 }

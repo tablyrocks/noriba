@@ -58,6 +58,7 @@ impl Fixture {
             role: role.into(),
             desc: None,
             auto_enter,
+            raw: false,
         });
         assert!(resp.ok, "{resp:?}");
     }

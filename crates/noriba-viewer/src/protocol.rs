@@ -24,6 +24,10 @@ pub enum IpcRequest {
         role: String,
         desc: Option<String>,
         auto_enter: bool,
+        /// v0.5.7: paste delivered text as is, without the sender header.
+        /// `default` so a join from an older `noriba-cli` keeps the header.
+        #[serde(default)]
+        raw: bool,
     },
     MsgLeave {
         terminal: String,
@@ -216,6 +220,7 @@ mod tests {
             role: "worker".into(),
             desc: Some("DirectX tests".into()),
             auto_enter: true,
+            raw: true,
         };
         assert_eq!(
             decode_request(encode_request(&join).unwrap().trim_end()).unwrap(),
@@ -269,10 +274,31 @@ mod tests {
             role: "manager".into(),
             desc: None,
             auto_enter: false,
+            raw: false,
         };
         assert_eq!(
             decode_request(encode_request(&join_without_desc).unwrap().trim_end()).unwrap(),
             join_without_desc
+        );
+    }
+
+    /// v0.5.7: `raw` is optional on the wire so a join sent by an older
+    /// `noriba-cli` keeps the sender header.
+    #[test]
+    fn a_join_without_raw_reads_as_a_header_join() {
+        let req = decode_request(
+            r#"{"v":1,"op":"msgjoin","terminal":"t1","role":"dev","desc":null,"auto_enter":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            req,
+            IpcRequest::MsgJoin {
+                terminal: "t1".into(),
+                role: "dev".into(),
+                desc: None,
+                auto_enter: true,
+                raw: false,
+            }
         );
     }
 
