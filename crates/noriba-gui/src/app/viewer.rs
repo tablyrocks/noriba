@@ -4,7 +4,7 @@
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage, PdfErrorKind};
 
 use super::App;
 use super::messaging::IpcStep;
@@ -307,6 +307,7 @@ impl App {
                 s.content = Some(content);
                 s.version = next_version;
                 s.status = DocStatus::Ready;
+                s.annotation_count = 0; // counted again by the page (spec §3.4)
                 if had && active {
                     s.updated_at = Some(std::time::Instant::now());
                     flash_started = true;
@@ -483,10 +484,72 @@ impl App {
                 }
             }
             PageMessage::FocusTerminal => self.set_viewer_focused(false),
-            // v0.5.8: handled once the PDF viewer is wired in (later tasks).
-            PageMessage::PdfPosition { .. }
-            | PageMessage::PdfInfo { .. }
-            | PageMessage::PdfError { .. } => {}
+            PageMessage::PdfPosition {
+                version,
+                page,
+                pages,
+                y_ratio,
+                zoom,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    s.pdf_view = Some(
+                        crate::viewer::state::PdfView {
+                            page,
+                            pages,
+                            y_ratio,
+                            zoom,
+                        }
+                        .sanitized(),
+                    );
+                    self.mark_dirty();
+                    self.invalidate(); // the header's page indicator
+                }
+            }
+            PageMessage::PdfInfo {
+                version,
+                pages,
+                annotations,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    s.annotation_count = annotations;
+                    if let Some(v) = s.pdf_view.as_mut() {
+                        v.pages = pages;
+                    } else {
+                        s.pdf_view = Some(crate::viewer::state::PdfView {
+                            page: 1,
+                            pages,
+                            y_ratio: 0.0,
+                            zoom: None,
+                        });
+                    }
+                    self.invalidate();
+                }
+            }
+            PageMessage::PdfError {
+                version,
+                error,
+                message,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version.is_none_or(|v| v == s.version)
+                {
+                    s.status = DocStatus::Error(match error {
+                        PdfErrorKind::Unsupported => {
+                            "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です"
+                                .to_string()
+                        }
+                        PdfErrorKind::Open => message,
+                    });
+                    if error == PdfErrorKind::Unsupported {
+                        tracing::warn!("viewer: the WebKit is too old for pdf.js");
+                    }
+                    self.invalidate();
+                }
+            }
         }
     }
 
@@ -622,6 +685,12 @@ impl App {
         })
     }
 
+    /// The header's `💬` chip (v0.5.8 §4.1): one flag for every terminal.
+    pub fn viewer_toggle_annotations(&mut self) {
+        self.state.viewer.annotations_panel = !self.state.viewer.annotations_panel;
+        self.invalidate();
+    }
+
     /// What the platform WebView should show for the active terminal this
     /// frame, or `None` when it has no viewer or no body rect was drawn.
     pub fn viewer_surface(&self) -> Option<ViewerSurfaceSpec> {
@@ -646,6 +715,14 @@ impl App {
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,
             doc_dir: s.path.parent().map(std::path::Path::to_path_buf),
+            pdf: s.content.as_ref().filter(|c| c.is_pdf()).map(|c| {
+                crate::viewer::surface::PdfBytes {
+                    version: s.version,
+                    content: c.clone(),
+                }
+            }),
+            pdf_view: s.pdf_view,
+            annotations_panel: self.state.viewer.annotations_panel,
             scale: self.present_scale(),
         })
     }

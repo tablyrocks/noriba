@@ -20,6 +20,24 @@ pub struct PageTheme {
     pub vars: Vec<(&'static str, String)>,
 }
 
+/// The declared PDF version's bytes (spec §2.2): the resource handler
+/// answers `pdf/<version>` from this and nothing else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfBytes {
+    pub version: u64,
+    /// Always `DocContent::Pdf`; shared with `ViewerState.content`.
+    pub content: Arc<DocContent>,
+}
+
+impl PdfBytes {
+    pub fn bytes(&self) -> &[u8] {
+        match &*self.content {
+            DocContent::Pdf { bytes, .. } => bytes,
+            DocContent::Markdown { .. } => &[],
+        }
+    }
+}
+
 /// One frame's declaration of the viewer page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewerSurfaceSpec {
@@ -36,6 +54,12 @@ pub struct ViewerSurfaceSpec {
     pub focus: bool,
     /// The shown document's folder (images are served from under it).
     pub doc_dir: Option<std::path::PathBuf>,
+    /// v0.5.8: the PDF bytes of `doc_version` when the document is a PDF.
+    pub pdf: Option<PdfBytes>,
+    /// v0.5.8: where the terminal was reading its PDF (sent on a switch / restore).
+    pub pdf_view: Option<crate::viewer::state::PdfView>,
+    /// v0.5.8: the annotation list panel is open.
+    pub annotations_panel: bool,
     /// The window's DIP to physical pixel scale for `body_rect_dip`.
     pub scale: f32,
 }
@@ -96,6 +120,7 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
             DocumentKind::Markdown => "大きすぎます (10 MB まで)".to_string(),
             DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
         }),
+        DocStatus::Error(e) if e.starts_with("PDF の表示には") => Some(e.clone()),
         DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
     }
 }
@@ -441,5 +466,16 @@ mod status_tests {
             Some("大きすぎます (PDF は 50 MB まで)")
         );
         assert_eq!(status_text(&DocStatus::Loading), None);
+        assert_eq!(
+            status_text(&DocStatus::Error(
+                "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です".into()
+            ))
+            .as_deref(),
+            Some("PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です")
+        );
+        assert_eq!(
+            status_text(&DocStatus::Error("x".into())).as_deref(),
+            Some("表示できませんでした: x")
+        );
     }
 }

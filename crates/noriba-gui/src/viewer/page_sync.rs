@@ -16,6 +16,8 @@ pub struct PageSync {
     /// An empty document was sent for a terminal still loading; its real
     /// content opens at the saved scroll instead of the page's position.
     scroll_pending: bool,
+    /// The annotation panel flag last sent (PDF documents only).
+    panel: Option<bool>,
 }
 
 impl PageSync {
@@ -38,24 +40,23 @@ impl PageSync {
         if self.doc != Some(key) {
             match &spec.content {
                 Some(c) => {
-                    let scroll = (switched || self.scroll_pending).then_some(spec.scroll);
+                    let restore = switched || self.scroll_pending;
                     match &**c {
                         DocContent::Markdown { html, raw } => out.push(page_script::set_document(
                             html,
                             raw,
                             spec.mode,
-                            scroll,
+                            restore.then_some(spec.scroll),
                             Some(spec.doc_version),
                         )),
                         DocContent::Pdf { .. } => {
-                            // Task 3 pushes the PDF to the page; until then it stays blank.
-                            out.push(page_script::set_document(
-                                "",
-                                "",
-                                spec.mode,
-                                scroll,
-                                Some(spec.doc_version),
-                            ))
+                            out.push(page_script::set_pdf_document(
+                                spec.doc_version,
+                                restore.then_some(spec.pdf_view).flatten(),
+                            ));
+                            // The flag is sent after every PDF push (viewer.js keeps it across documents).
+                            out.push(page_script::set_annotations_panel(spec.annotations_panel));
+                            self.panel = Some(spec.annotations_panel);
                         }
                     }
                     self.scroll_pending = false;
@@ -84,6 +85,11 @@ impl PageSync {
         if self.mode != Some(spec.mode) {
             out.push(page_script::set_mode(spec.mode));
             self.mode = Some(spec.mode);
+        }
+        let is_pdf = spec.content.as_ref().is_some_and(|c| c.is_pdf());
+        if is_pdf && self.panel != Some(spec.annotations_panel) {
+            out.push(page_script::set_annotations_panel(spec.annotations_panel));
+            self.panel = Some(spec.annotations_panel);
         }
         if self.status.as_ref() != Some(&spec.status_text) {
             out.push(page_script::set_status(spec.status_text.as_deref()));
@@ -150,8 +156,91 @@ mod tests {
             visible: true,
             focus: false,
             doc_dir: None,
+            pdf: None,
+            pdf_view: None,
+            annotations_panel: false,
             scale: 1.0,
         }
+    }
+
+    fn pdf_spec(t: TerminalId, version: u64, panel: bool) -> ViewerSurfaceSpec {
+        let content = Arc::new(DocContent::Pdf {
+            bytes: vec![1, 2, 3],
+            digest: 42,
+        });
+        ViewerSurfaceSpec {
+            content: Some(content.clone()),
+            pdf: Some(crate::viewer::surface::PdfBytes { version, content }),
+            pdf_view: Some(crate::viewer::state::PdfView {
+                page: 2,
+                pages: 5,
+                y_ratio: 0.5,
+                zoom: Some(1.25),
+            }),
+            annotations_panel: panel,
+            ..spec(t, version, None)
+        }
+    }
+
+    #[test]
+    fn plan_sends_position_on_a_terminal_switch_and_null_on_a_reload() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let mut s = PageSync::default();
+        let first = s.plan(&pdf_spec(a, 1, false));
+        let doc = first
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .expect("pdf pushed");
+        assert!(
+            doc.contains("\"position\":{\"page\":2"),
+            "a first push carries the position: {doc}"
+        );
+        assert!(
+            first
+                .iter()
+                .any(|c| c == "window.noriba.setAnnotationsPanel(false);"),
+            "{first:?}"
+        );
+        let reload = s.plan(&pdf_spec(a, 2, false));
+        let doc = reload
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .expect("new version pushed");
+        assert!(
+            doc.contains("\"position\":null"),
+            "a reload keeps the page's own position: {doc}"
+        );
+        let switched = s.plan(&pdf_spec(b, 3, false));
+        let doc = switched
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .unwrap();
+        assert!(doc.contains("\"position\":{\"page\":2"), "{doc}");
+        assert!(
+            s.plan(&pdf_spec(b, 3, false))
+                .iter()
+                .all(|c| !c.contains("setDocument")),
+            "unchanged: nothing"
+        );
+        let toggled = s.plan(&pdf_spec(b, 3, true));
+        assert_eq!(
+            toggled,
+            vec!["window.noriba.setAnnotationsPanel(true);".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_panel_flag_is_not_sent_for_a_markdown_document() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let md = s.plan(&ViewerSurfaceSpec {
+            annotations_panel: true,
+            ..spec(t, 1, Some("<p>a</p>"))
+        });
+        assert!(
+            md.iter().all(|c| !c.contains("setAnnotationsPanel")),
+            "{md:?}"
+        );
     }
 
     fn doc_call(calls: &[String]) -> &String {

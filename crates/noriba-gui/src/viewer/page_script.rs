@@ -34,6 +34,19 @@ pub fn set_document(
     format!("window.noriba.setDocument({arg});")
 }
 
+/// v0.5.8: a PDF document; `position` restores a page / ratio / zoom
+/// (terminal switch, restart), `None` keeps the page's own.
+pub fn set_pdf_document(version: u64, position: Option<crate::viewer::state::PdfView>) -> String {
+    let position = position
+        .map(|p| json!({ "page": p.page, "pages": p.pages, "y_ratio": p.y_ratio, "zoom": p.zoom }));
+    let arg = json!({ "kind": "pdf", "position": position, "scroll": null, "version": version });
+    format!("window.noriba.setDocument({arg});")
+}
+
+pub fn set_annotations_panel(open: bool) -> String {
+    format!("window.noriba.setAnnotationsPanel({});", json!(open))
+}
+
 pub fn set_theme(theme: &PageTheme) -> String {
     let map: serde_json::Map<String, serde_json::Value> = theme
         .vars
@@ -60,6 +73,31 @@ pub fn request_copy() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pdf_document_and_panel_calls() {
+        let js = set_pdf_document(
+            9,
+            Some(crate::viewer::state::PdfView {
+                page: 3,
+                pages: 12,
+                y_ratio: 0.25,
+                zoom: None,
+            }),
+        );
+        assert_eq!(
+            js,
+            "window.noriba.setDocument({\"kind\":\"pdf\",\"position\":{\"page\":3,\"pages\":12,\"y_ratio\":0.25,\"zoom\":null},\"scroll\":null,\"version\":9});"
+        );
+        assert_eq!(
+            set_pdf_document(9, None),
+            "window.noriba.setDocument({\"kind\":\"pdf\",\"position\":null,\"scroll\":null,\"version\":9});"
+        );
+        assert_eq!(
+            set_annotations_panel(true),
+            "window.noriba.setAnnotationsPanel(true);"
+        );
+    }
+
     use super::*;
 
     #[test]

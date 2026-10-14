@@ -84,6 +84,42 @@ pub struct ViewerState {
     pub updated_at: Option<Instant>,
     /// 📄: opened while the terminal was in the background (spec §3.1).
     pub unseen_open: bool,
+    /// v0.5.8: where this terminal is reading its PDF (`None` for Markdown).
+    pub pdf_view: Option<PdfView>,
+    /// v0.5.8: the annotation count the page last reported for this PDF.
+    pub annotation_count: u32,
+}
+
+/// Where a PDF is being read (spec v0.5.8 §3.4): the page the viewport's
+/// top edge is in, how far into it, and the zoom (`None` = fit-width).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdfView {
+    pub page: u32,
+    pub pages: u32,
+    pub y_ratio: f32,
+    pub zoom: Option<f32>,
+}
+
+pub const PDF_ZOOM_MIN: f32 = 0.25;
+pub const PDF_ZOOM_MAX: f32 = 5.0;
+
+/// A zoom from the page or a hand-edited file: non-finite becomes
+/// fit-width, anything else is clamped to `PDF_ZOOM_MIN..=PDF_ZOOM_MAX`.
+pub fn sanitize_zoom(z: Option<f32>) -> Option<f32> {
+    z.filter(|z| z.is_finite())
+        .map(|z| z.clamp(PDF_ZOOM_MIN, PDF_ZOOM_MAX))
+}
+
+impl PdfView {
+    /// A view from the page or a file made safe: page >= 1, ratio 0..=1.
+    pub fn sanitized(self) -> PdfView {
+        PdfView {
+            page: self.page.max(1),
+            pages: self.pages,
+            y_ratio: sanitize_ratio(self.y_ratio, 0.0),
+            zoom: sanitize_zoom(self.zoom),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +139,9 @@ pub struct ViewerHub {
     /// Why the platform cannot show the page (WebView2 missing or failed);
     /// drawn in the body instead.
     pub platform_error: Option<String>,
+    /// The annotation list panel is open (v0.5.8 §4.1); one flag for every
+    /// terminal, not persisted.
+    pub annotations_panel: bool,
 }
 
 impl Default for ViewerHub {
@@ -115,6 +154,7 @@ impl Default for ViewerHub {
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
             platform_error: None,
+            annotations_panel: false,
         }
     }
 }
@@ -175,6 +215,8 @@ impl ViewerHub {
                 generation,
                 updated_at: None,
                 unseen_open: !active,
+                pdf_view: None,
+                annotation_count: 0,
             },
         );
         generation
@@ -236,6 +278,15 @@ impl ViewerHub {
             PersistedViewMode::Raw => ViewMode::Raw,
         };
         s.scroll = sanitize_ratio(p.scroll, 0.0);
+        s.pdf_view = p.pdf_page.map(|page| {
+            PdfView {
+                page,
+                pages: 0,
+                y_ratio: 0.0,
+                zoom: p.pdf_zoom,
+            }
+            .sanitized()
+        });
     }
 
     pub fn persisted(&self, tid: TerminalId) -> Option<PersistedViewer> {
@@ -246,6 +297,8 @@ impl ViewerHub {
                 ViewMode::Raw => PersistedViewMode::Raw,
             },
             scroll: s.scroll,
+            pdf_page: s.pdf_view.map(|v| v.page),
+            pdf_zoom: s.pdf_view.and_then(|v| v.zoom),
         })
     }
 }

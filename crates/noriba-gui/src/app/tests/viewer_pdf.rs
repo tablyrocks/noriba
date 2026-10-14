@@ -1,0 +1,151 @@
+use crate::app::App;
+use crate::state::ids::TerminalId;
+use crate::viewer::state::{DocContent, DocStatus, PdfView};
+use crate::viewer::watch::{LoadEvent, WatchKey};
+use std::sync::Arc;
+
+fn app_with_pdf() -> (App, TerminalId, u64) {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/r.pdf"), true);
+    let generation = app.state().viewer.get(tid).unwrap().generation;
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key: WatchKey { tid, generation },
+        content: Arc::new(DocContent::Pdf {
+            bytes: vec![0x25, 0x50, 0x44, 0x46],
+            digest: 1,
+        }),
+    });
+    let version = app.state().viewer.get(tid).unwrap().version;
+    (app, tid, version)
+}
+
+#[test]
+fn pdf_position_is_stored_for_the_matching_version_only() {
+    let (mut app, tid, version) = app_with_pdf();
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-position","version":{version},"page":3,"pages":12,"y_ratio":0.25,"zoom":1.5}}"#
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().pdf_view,
+        Some(PdfView {
+            page: 3,
+            pages: 12,
+            y_ratio: 0.25,
+            zoom: Some(1.5)
+        })
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-position","version":{},"page":9,"pages":12,"y_ratio":0.0,"zoom":null}}"#,
+        version + 1
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().pdf_view.unwrap().page,
+        3,
+        "a stale version is dropped"
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-position","version":{version},"page":0,"pages":12,"y_ratio":7.0,"zoom":0.01}}"#
+    ));
+    let v = app.state().viewer.get(tid).unwrap().pdf_view.unwrap();
+    assert_eq!(
+        (v.page, v.y_ratio, v.zoom),
+        (1, 1.0, Some(0.25)),
+        "values are sanitised"
+    );
+}
+
+#[test]
+fn pdf_info_sets_the_annotation_count_and_a_new_version_resets_it() {
+    let (mut app, tid, version) = app_with_pdf();
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-info","version":{version},"pages":12,"annotations":7}}"#
+    ));
+    assert_eq!(app.state().viewer.get(tid).unwrap().annotation_count, 7);
+    let generation = app.state().viewer.get(tid).unwrap().generation;
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key: WatchKey { tid, generation },
+        content: Arc::new(DocContent::Pdf {
+            bytes: vec![1],
+            digest: 2,
+        }),
+    });
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().annotation_count,
+        0,
+        "counted again by the page"
+    );
+}
+
+#[test]
+fn pdf_error_sets_the_status_for_the_matching_version_only() {
+    let (mut app, tid, version) = app_with_pdf();
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-error","version":{},"error":"open","message":"stale"}}"#,
+        version + 5
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().status,
+        DocStatus::Ready
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-error","version":{version},"error":"open","message":"Invalid PDF structure"}}"#
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().status,
+        DocStatus::Error("Invalid PDF structure".into())
+    );
+    assert!(
+        app.state().viewer.get(tid).unwrap().content.is_some(),
+        "the bytes stay (spec §3.7)"
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-error","version":{version},"error":"unsupported","message":"SyntaxError"}}"#
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().status,
+        DocStatus::Error("PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です".into())
+    );
+}
+
+#[test]
+fn the_surface_carries_the_declared_pdf_bytes_view_and_panel() {
+    let (mut app, tid, version) = app_with_pdf();
+    app.resize(1600, 900);
+    app.render().expect("render");
+    let spec = app.viewer_surface().expect("surface");
+    let pdf = spec.pdf.expect("pdf bytes declared");
+    assert_eq!(pdf.version, version);
+    assert!(
+        Arc::ptr_eq(
+            &pdf.content,
+            app.state()
+                .viewer
+                .get(tid)
+                .unwrap()
+                .content
+                .as_ref()
+                .unwrap()
+        ),
+        "no copy"
+    );
+    assert!(!spec.annotations_panel);
+    app.viewer_toggle_annotations();
+    assert!(app.state().viewer.annotations_panel);
+    app.render().expect("render");
+    assert!(app.viewer_surface().unwrap().annotations_panel);
+}
+
+#[test]
+fn a_markdown_surface_declares_no_pdf_bytes() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/a.md"), true);
+    app.resize(1600, 900);
+    app.render().expect("render");
+    assert!(app.viewer_surface().unwrap().pdf.is_none());
+}
