@@ -313,3 +313,45 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     confirm_and_settle(&mut app);
     assert_eq!(passcode_of(&app, "Plain"), None);
 }
+
+/// v0.5.7: a send names the role its own terminal joined with, resolved on
+/// the UI thread; a terminal that only sends names none.
+#[test]
+fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
+    use crate::app::messaging::IpcStep;
+    use crate::messaging::NetJob;
+
+    let mut f = fixture();
+    let send = |tid: TerminalId| IpcRequest::MsgSend {
+        terminal: tid.into_uuid().to_string(),
+        target_id: Some("ae800694-f7ae-42cd-9c9d-1560e7ff05bd".into()),
+        target_role: None,
+        message: "hi".into(),
+        no_enter: false,
+        all: false,
+        wait_secs: None,
+    };
+
+    let IpcStep::Network(
+        pid,
+        NetJob::Send {
+            sender_term,
+            sender_role,
+            ..
+        },
+    ) = f.app.dispatch_ipc_request(send(f.alpha_term))
+    else {
+        panic!("a send is a network job");
+    };
+    assert_eq!(pid, f.alpha);
+    assert_eq!(sender_term, Some(f.alpha_term.into_uuid().to_string()));
+    assert_eq!(sender_role, None, "not joined: no role to name");
+
+    assert!(join(&mut f.app, f.alpha_term).ok);
+    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) =
+        f.app.dispatch_ipc_request(send(f.alpha_term))
+    else {
+        panic!("a send is a network job");
+    };
+    assert_eq!(sender_role.as_deref(), Some("dev"));
+}

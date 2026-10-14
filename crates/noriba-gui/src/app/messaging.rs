@@ -93,16 +93,25 @@ impl App {
                 all,
                 wait_secs,
             } => {
-                let Some((_, pid)) = tid_and_project_of(&terminal, &self.state) else {
+                let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcStep::Reply(IpcResponse::err("unknown terminal"));
                 };
                 if let Err(reason) = self.ensure_messaging_host(pid) {
                     return IpcStep::Reply(IpcResponse::err(reason));
                 }
+                // v0.5.7: the payload names the role this terminal joined
+                // with (none if it only sends), resolved here because the
+                // worker has no join table.
+                let sender_role = self
+                    .messaging
+                    .get(&pid)
+                    .and_then(|host| host.get_info(tid))
+                    .map(|info| info.role.clone());
                 IpcStep::Network(
                     pid,
                     NetJob::Send {
                         sender_term: Some(terminal),
+                        sender_role,
                         target_id,
                         target_role,
                         message,

@@ -76,6 +76,7 @@ fn send(host: &MessagingHost, job: NetJob) -> IpcResponse {
 fn send_to_role(role: &str, message: &str, no_enter: bool) -> NetJob {
     NetJob::Send {
         sender_term: Some("sender-term".into()),
+        sender_role: Some("mac".into()),
         target_id: None,
         target_role: Some(role.into()),
         message: message.into(),
@@ -130,6 +131,12 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
         "the sender resolved the role to the exact terminal id"
     );
     assert!(got[0].no_enter);
+    assert_eq!(
+        got[0].sender_term.as_deref(),
+        Some("sender-term"),
+        "v0.5.7: the receiver keeps the sending terminal's id for the header"
+    );
+    assert_eq!(got[0].sender_role.as_deref(), Some("mac"));
     assert!(
         wakes.load(Ordering::SeqCst) >= 1,
         "the receiver wakes the app"

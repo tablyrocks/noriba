@@ -88,6 +88,7 @@ pub enum NetJob {
     },
     Send {
         sender_term: Option<String>,
+        sender_role: Option<String>,
         target_id: Option<String>,
         target_role: Option<String>,
         message: String,
@@ -135,6 +136,7 @@ impl NetContext {
             }
             NetJob::Send {
                 sender_term,
+                sender_role,
                 target_id,
                 target_role,
                 message,
@@ -142,7 +144,11 @@ impl NetContext {
                 all,
                 wait_secs,
             } => match self.send(
-                sender_term.as_deref(),
+                Sender {
+                    host: &self.hostname,
+                    term: sender_term.as_deref(),
+                    role: sender_role.as_deref(),
+                },
                 target_id.as_deref(),
                 target_role.as_deref(),
                 &message,
@@ -161,7 +167,7 @@ impl NetContext {
     #[allow(clippy::too_many_arguments)]
     fn send(
         &self,
-        sender_term: Option<&str>,
+        sender: Sender<'_>,
         target_id: Option<&str>,
         target_role: Option<&str>,
         message: &str,
@@ -179,7 +185,7 @@ impl NetContext {
             discovery_wait(wait_secs),
             |found| {
                 self.shutdown.load(Ordering::Relaxed)
-                    || (!all && send_can_stop(found, target_id, target_role, &self.hostname))
+                    || (!all && send_can_stop(found, target_id, target_role, sender.host))
             },
         )?;
         if self.shutdown.load(Ordering::Relaxed) {
@@ -194,14 +200,7 @@ impl NetContext {
         // one: the receiver then checks it against the role its terminal
         // joined with, so a forged record cannot steer the message.
         let requested_role = target_role.filter(|_| target_id.is_none());
-        let plan = plan_deliveries(
-            &targets,
-            requested_role,
-            &self.hostname,
-            sender_term,
-            message,
-            no_enter,
-        );
+        let plan = plan_deliveries(&targets, requested_role, sender, message, no_enter);
         let sent_count = deliver_plan(
             &plan,
             &self.master_key,
@@ -363,6 +362,17 @@ pub fn candidate_addrs(peer: &DiscoveredPeer, local_host: &str) -> Vec<SocketAdd
         .collect()
 }
 
+/// Who a send is from, as the payload names it: this host, the sending
+/// terminal's id and the role it joined with. The role is resolved on the UI
+/// thread (`App::dispatch_ipc_request`, from the host's join table); the
+/// worker only carries it.
+#[derive(Debug, Clone, Copy)]
+pub struct Sender<'a> {
+    pub host: &'a str,
+    pub term: Option<&'a str>,
+    pub role: Option<&'a str>,
+}
+
 /// One payload per target, addressed to that peer's exact terminal id (the
 /// receiver matches nothing else) and, for a role-addressed send, naming
 /// `requested_role` (the receiver checks it against the role its terminal
@@ -371,15 +381,14 @@ pub fn candidate_addrs(peer: &DiscoveredPeer, local_host: &str) -> Vec<SocketAdd
 pub fn plan_deliveries(
     targets: &[DiscoveredPeer],
     requested_role: Option<&str>,
-    sender_host: &str,
-    sender_term: Option<&str>,
+    sender: Sender<'_>,
     message: &str,
     no_enter: bool,
 ) -> Vec<(Vec<SocketAddr>, MessagePayload)> {
     targets
         .iter()
         .filter_map(|t| {
-            let addrs = candidate_addrs(t, sender_host);
+            let addrs = candidate_addrs(t, sender.host);
             if addrs.is_empty() {
                 return None;
             }
@@ -387,9 +396,9 @@ pub fn plan_deliveries(
                 addrs,
                 MessagePayload {
                     v: WIRE_VERSION,
-                    sender_host: sender_host.to_string(),
-                    sender_term: sender_term.map(|s| s.to_string()),
-                    sender_role: None,
+                    sender_host: sender.host.to_string(),
+                    sender_term: sender.term.map(str::to_string),
+                    sender_role: sender.role.map(str::to_string),
                     target_id: Some(t.terminal_id.clone()),
                     target_role: requested_role.map(str::to_string),
                     content: message.to_string(),

@@ -116,6 +116,7 @@ fn send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers() {
     host.submit(
         NetJob::Send {
             sender_term: None,
+            sender_role: None,
             target_id: Some("nobody".into()),
             target_role: None,
             message: "ls".into(),
@@ -154,7 +155,7 @@ fn discovery_wait_is_clamped_into_the_ipc_budget() {
 
 // --- sender-side destination choice (C5) ---
 
-use noriba_gui::messaging::{plan_deliveries, select_targets};
+use noriba_gui::messaging::{Sender, plan_deliveries, select_targets};
 use noriba_messaging::discovery::DiscoveredPeer;
 use std::net::IpAddr;
 
@@ -354,8 +355,11 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
     let plan = plan_deliveries(
         &targets,
         None,
-        "ME",
-        Some("sender-term"),
+        Sender {
+            host: "ME",
+            term: Some("sender-term"),
+            role: Some("mac"),
+        },
         "cargo check",
         true,
     );
@@ -376,6 +380,11 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
     );
     assert_eq!(payload.sender_host, "ME");
     assert_eq!(payload.sender_term.as_deref(), Some("sender-term"));
+    assert_eq!(
+        payload.sender_role.as_deref(),
+        Some("mac"),
+        "v0.5.7: the sender's joined role rides along"
+    );
     assert_eq!(payload.content, "cargo check");
     assert!(payload.no_enter);
 }
@@ -386,7 +395,21 @@ fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candida
 #[test]
 fn plan_deliveries_carries_the_requested_role_of_a_role_addressed_send() {
     let targets = vec![peer(A, "dev", &["192.168.1.10"])];
-    let plan = plan_deliveries(&targets, Some("dev"), "ME", None, "cargo check", false);
+    let plan = plan_deliveries(
+        &targets,
+        Some("dev"),
+        Sender {
+            host: "ME",
+            term: None,
+            role: None,
+        },
+        "cargo check",
+        false,
+    );
+    assert_eq!(
+        plan[0].1.sender_role, None,
+        "an unjoined sender names no role"
+    );
     assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
     assert_eq!(plan[0].1.target_role.as_deref(), Some("dev"));
 }
@@ -502,6 +525,7 @@ fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answer
     host.submit(
         NetJob::Send {
             sender_term: None,
+            sender_role: None,
             target_id: None,
             target_role: Some("nobody-has-this-role".into()),
             message: "x".into(),
