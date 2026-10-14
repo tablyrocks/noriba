@@ -297,7 +297,7 @@ Sender-Header: {}",
         // is unauthenticated (anyone with the broadcast hash can publish a
         // record naming our id under any role), so it must be the role this
         // terminal really joined with.
-        let mut deliveries: Vec<(TerminalId, bool, IncomingMessage)> = Vec::new();
+        let mut deliveries: Vec<(TerminalId, bool, bool, IncomingMessage)> = Vec::new();
         for host in self.messaging.values() {
             for msg in host.drain_incoming() {
                 let Some(target) = msg.target_id.as_deref() else {
@@ -319,20 +319,34 @@ Sender-Header: {}",
                         );
                         continue;
                     }
-                    deliveries.push((tid, info.auto_enter, msg));
+                    deliveries.push((tid, info.auto_enter, info.raw, msg));
                 }
             }
         }
 
-        for (tid, auto_enter, msg) in deliveries {
+        for (tid, auto_enter, raw, msg) in deliveries {
             // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
             // Enter goes after the paste bracket: a multi-line message is one
             // paste, never a sequence of commands.
             let execute = auto_enter && !msg.no_enter;
             let enter: &[u8] = if execute { MESSAGE_ENTER } else { b"" };
-            // Network text is typed, never interpreted: no escape sequences,
-            // and no raw newline either unless execution was allowed anyway.
-            let content = crate::messaging::sanitize_content(&msg.content);
+            // v0.5.7: the sender header comes first so the receiving agent
+            // knows who is talking and where to answer; a `--raw` join (a
+            // plain shell running the delivered commands) gets the text
+            // alone. Either way the result is typed, never interpreted: no
+            // escape sequences, and no raw newline either unless execution
+            // was allowed anyway.
+            let text = if raw {
+                msg.content
+            } else {
+                let header = crate::messaging::format_sender_header(
+                    &msg.sender_host,
+                    msg.sender_term.as_deref(),
+                    msg.sender_role.as_deref(),
+                );
+                format!("{header}\n{}", msg.content)
+            };
+            let content = crate::messaging::sanitize_content(&text);
             if self.paste_into(tid, &content, enter, execute) {
                 self.mark_dirty();
                 self.invalidate();

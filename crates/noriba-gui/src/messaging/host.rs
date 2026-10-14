@@ -74,6 +74,10 @@ pub struct IncomingMessage {
     pub content: String,
     pub no_enter: bool,
     pub sender_host: String,
+    /// v0.5.7: the sending terminal's id and joined role, as the payload
+    /// names them (the sender's own claim; the receiver shows, never trusts).
+    pub sender_term: Option<String>,
+    pub sender_role: Option<String>,
 }
 
 /// Network work that must not run on the UI thread.
@@ -738,6 +742,8 @@ fn serve_peer(
             content: payload.content,
             no_enter: payload.no_enter,
             sender_host: payload.sender_host,
+            sender_term: payload.sender_term,
+            sender_role: payload.sender_role,
         });
         drop(q);
         wake();

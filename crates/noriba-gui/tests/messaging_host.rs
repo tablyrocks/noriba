@@ -45,7 +45,9 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
         .parse()
         .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
-    let payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    let mut payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    payload.sender_term = Some("sender-1".into());
+    payload.sender_role = Some("dev".into());
     send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -57,6 +59,8 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
     assert_eq!(got.len(), 1, "one message queued");
     assert_eq!(got[0].content, "echo hi");
     assert_eq!(got[0].sender_host, "PEER");
+    assert_eq!(got[0].sender_term.as_deref(), Some("sender-1"));
+    assert_eq!(got[0].sender_role.as_deref(), Some("dev"));
     assert!(
         wakes.load(Ordering::SeqCst) >= 1,
         "the listener must wake the app so Phase A drains the queue"
