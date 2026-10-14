@@ -9,9 +9,10 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.6** (terminal messaging: terminals of one project message each other across
-the LAN through `noriba-cli msg`, authenticated by a per-project passcode; v0.5.5 / v0.5.6 are its
-mDNS discovery and delivery hotfixes). **v0.5.3** added app themes (8 concepts × Light / Dark),
+Currently at **v0.5.7** (message sender header: a delivered message is pasted after a line naming
+its sender, `msg join --raw` turns it off; v0.5.4-v0.5.6: terminal messaging: terminals of one
+project message each other across the LAN through `noriba-cli msg`, authenticated by a
+per-project passcode, with two mDNS discovery and delivery hotfixes). **v0.5.3** added app themes (8 concepts × Light / Dark),
 **v0.5.2** OS notifications when an agent starts waiting, **v0.5.1** collapsed the sidebar into a
 narrow rail, and **v0.5.0** — the Markdown file viewer — was the first release on both Windows and
 macOS (Apple Silicon).

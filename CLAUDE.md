@@ -5,12 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.6** (hotfix: a `msg send` stops browsing only
-at a peer with an IPv4 candidate, not at the first mDNS reply naming it; v0.5.5: `msg list` /
-`msg send` see peers of another noriba; v0.5.4: terminal messaging over the LAN through
-`noriba-cli msg`, authenticated by a per-project passcode; v0.5.3: app themes; v0.5.2: OS
-notifications; v0.5.1: the sidebar rail; v0.5.0: the Markdown file viewer and the first public
-release on both OSes).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.7** (the message sender header: a delivered message is pasted after
+`[noriba msg from <role>@<host> <id>]` unless the terminal joined with `--raw`; v0.5.6 / v0.5.5: `msg send` /
+`msg list` discovery hotfixes; v0.5.4: terminal messaging over the LAN through `noriba-cli msg`,
+authenticated by a per-project passcode; v0.5.3: themes; v0.5.2: OS notifications; v0.5.1: the
+sidebar rail; v0.5.0: the Markdown file viewer, first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -419,21 +418,23 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   roles are unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
   (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`
   on both OSes; without bracketed paste a delivery that may not execute has its CR / LF flattened).
+- Sender header (v0.5.7): `MessagePayload.sender_role` is `#[serde(default)]` and `WIRE_VERSION` stays 1;
+  the role is resolved on the UI thread (`dispatch_ipc_request`, from the host's join table), never by the
+  worker. The receiver pastes `format_sender_header` (`[noriba msg from <role|->@<host> <id|->]`, every
+  value through `txt_value`) + LF + text as one paste unless `TerminalMessagingInfo.raw` (`msg join --raw`);
+  the header is the sender's claim, shown but never trusted, and `raw` survives a rename's host rebuild.
 - Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex; a DNS label is
-  63 bytes) but browsing queries the base `SERVICE_TYPE` and filters on TXT `project` (v0.5.5: a subtype
-  browse never sees another daemon's query replies with mdns-sd 0.21.5); every other TXT value goes
-  through `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns
-  only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both
-  bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
-- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
-  private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
-  `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops browsing only
-  on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an id match alone:
-  mdns-sd answers per interface and IP family (each reply on the interface the query arrived on,
-  with that interface's addresses only) and `stop_browse` empties the cache, so the first
-  `ServiceResolved` carries one address decided by the reply race (v0.5.6). `ensure_messaging_host`
-  answers why a host is missing ("no passcode configured" vs "messaging could not start: …") and the
-  CLI shows that reason.
+  63 bytes) but browsing queries the base `SERVICE_TYPE` and filters on TXT `project` (a subtype browse
+  never sees another daemon's replies, v0.5.5); every other TXT value goes through `txt_value` (no
+  control chars, capped) and `msg list` prints nothing else. `unregister` returns only after the daemon
+  acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both bounded by
+  `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
+- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, private IPv4, other IPv4,
+  link-local last; IPv6 never, the listener binds IPv4 only) through `deliver_first_reachable`. A send
+  without `--all` stops browsing only on `send_can_stop` (a selected peer with a non-empty
+  `candidate_addrs`), never on an id match alone: mdns-sd answers per interface and IP family and
+  `stop_browse` empties the cache, so the first `ServiceResolved` may carry one unusable address
+  (v0.5.6). `ensure_messaging_host` answers why a host is missing and the CLI shows that reason.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
