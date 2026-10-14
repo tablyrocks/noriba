@@ -20,7 +20,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{HSTRING, PWSTR};
 
-use crate::viewer::resource::{PageResource, Served, classify, serve_shell};
+use crate::viewer::resource::{PageResource, Served, ServedBytes, classify, serve_shell};
 
 struct Pending {
     hwnd: isize,
@@ -35,6 +35,8 @@ thread_local! {
     /// The declared document's folder per window (images are served from
     /// under it only).
     static DOC_DIRS: RefCell<HashMap<isize, PathBuf>> = RefCell::new(HashMap::new());
+    /// v0.5.8: the declared PDF per window (`pdf/<version>` is answered from it).
+    static PDF_BYTES: RefCell<HashMap<isize, crate::viewer::surface::PdfBytes>> = RefCell::new(HashMap::new());
 }
 
 /// The document folder of `hwnd`'s current declaration (`None`: no viewer).
@@ -53,6 +55,24 @@ pub(super) fn set_doc_dir(hwnd: HWND, dir: Option<PathBuf>) {
 /// Forget every window's document folder (`shutdown_all`).
 pub(super) fn clear_doc_dirs() {
     DOC_DIRS.with(|m| m.borrow_mut().clear());
+}
+
+/// The declared PDF of `hwnd` (`None`: no PDF shown).
+pub(super) fn set_pdf(hwnd: HWND, pdf: Option<crate::viewer::surface::PdfBytes>) {
+    let k = hwnd.0 as isize;
+    PDF_BYTES.with(|m| match pdf {
+        Some(p) => {
+            m.borrow_mut().insert(k, p);
+        }
+        None => {
+            m.borrow_mut().remove(&k);
+        }
+    });
+}
+
+/// Forget every window's declared PDF (`shutdown_all`).
+pub(super) fn clear_pdf() {
+    PDF_BYTES.with(|m| m.borrow_mut().clear());
 }
 
 pub(super) fn on_request(
@@ -96,6 +116,12 @@ pub(super) fn on_request(
                 let result = crate::viewer::resource::load_doc_asset(&dir, &rel);
                 super::queue_from_thread(raw, super::ThreadItem::AssetLoaded { id, result });
             }));
+        }
+        PageResource::PdfBytes(version) => {
+            let r = PDF_BYTES.with(|m| {
+                crate::viewer::resource::serve_pdf(m.borrow().get(&(hwnd.0 as isize)), version)
+            });
+            respond(env, args, r);
         }
         PageResource::Unknown => respond(env, args, Err(404)),
     }
@@ -221,11 +247,11 @@ fn respond(
             i32::from(code),
             "Refused",
             "Content-Type: text/plain".to_string(),
-            Vec::new(),
+            ServedBytes::Owned(Vec::new()),
         ),
     };
     unsafe {
-        let stream = SHCreateMemStream(Some(&bytes));
+        let stream = SHCreateMemStream(Some(bytes.as_slice()));
         match env.CreateWebResourceResponse(
             stream.as_ref(),
             status,

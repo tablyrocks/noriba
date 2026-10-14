@@ -248,6 +248,7 @@ pub(crate) fn apply_viewer(
         return;
     };
     scheme.set_doc_dir(spec.as_ref().and_then(|s| s.doc_dir.clone()));
+    scheme.set_pdf(spec.as_ref().and_then(|s| s.pdf.clone()));
     if let Some((r, g, b)) = background.as_deref().and_then(parse_hex_rgb) {
         let c = |v: u8| f64::from(v) / 255.0;
         let color = NSColor::colorWithSRGBRed_green_blue_alpha(c(r), c(g), c(b), 1.0);

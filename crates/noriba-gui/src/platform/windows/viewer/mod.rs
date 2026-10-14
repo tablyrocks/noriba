@@ -173,6 +173,7 @@ pub(super) fn configure(hwnd: HWND, cfg: ViewerHostConfig) {
 /// running (tests, `flush_all` already ran), else after the outermost one.
 pub(super) fn declare(hwnd: HWND, spec: Option<ViewerSurfaceSpec>) {
     resources::set_doc_dir(hwnd, spec.as_ref().and_then(|s| s.doc_dir.clone()));
+    resources::set_pdf(hwnd, spec.as_ref().and_then(|s| s.pdf.clone()));
     // No focus event is waiting for the App: this declaration answers
     // every `GotFocus` the host has seen.
     let focus_seen = OUTBOX.with(|q| {
@@ -333,6 +334,7 @@ pub(super) fn shutdown(hwnd: HWND) {
     INBOX.with(|m| m.borrow_mut().remove(&key(hwnd)));
     DEFERRED.with(|d| d.borrow_mut().retain(|k| *k != key(hwnd)));
     resources::set_doc_dir(hwnd, None);
+    resources::set_pdf(hwnd, None);
     drop(take_from_threads(hwnd));
     let queued: Vec<Internal> = INTERNAL.with(|q| {
         let mut q = q.borrow_mut();
@@ -357,6 +359,7 @@ pub fn shutdown_all() {
         INTERNAL.with(|q| q.borrow_mut().drain(..).map(|(_, item)| item).collect());
     close_queued(queued);
     resources::clear_doc_dirs();
+    resources::clear_pdf();
     OUTBOX.with(|q| q.borrow_mut().clear());
     INBOX.with(|m| m.borrow_mut().clear());
     CONFIGURED.with(|c| c.borrow_mut().clear());
