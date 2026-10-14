@@ -138,3 +138,33 @@ fn workspace_snapshot_carries_the_viewer() {
     let back = AppState::from_workspace(&ws);
     assert!(back.viewer.get(t).is_some());
 }
+
+#[test]
+fn pdf_content_equality_is_by_digest_not_by_bytes() {
+    use noriba_gui::viewer::state::DocContent;
+    let a = DocContent::Pdf {
+        bytes: vec![1, 2, 3],
+        digest: 7,
+    };
+    let b = DocContent::Pdf {
+        bytes: vec![9, 9, 9],
+        digest: 7,
+    };
+    let c = DocContent::Pdf {
+        bytes: vec![1, 2, 3],
+        digest: 8,
+    };
+    assert_eq!(
+        a, b,
+        "same digest and length: equal without comparing bytes"
+    );
+    assert_ne!(a, c);
+    assert!(a.is_pdf());
+    assert!(
+        !DocContent::Markdown {
+            html: String::new(),
+            raw: String::new()
+        }
+        .is_pdf()
+    );
+}

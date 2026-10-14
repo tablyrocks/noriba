@@ -14,6 +14,8 @@ use noriba_pty::WakeFn;
 use notify::{PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::state::ids::TerminalId;
+use noriba_viewer::resolve::DocumentKind;
+
 use crate::viewer::state::DocContent;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -169,6 +171,7 @@ struct Entry {
     /// Canonical parent directory + file name: the key events match on.
     dir: PathBuf,
     name: std::ffi::OsString,
+    kind: DocumentKind,
     last: Option<Arc<DocContent>>,
     due: Option<Instant>,
     retries: usize,
@@ -259,11 +262,14 @@ fn run(
                     }
                     *n += 1;
                 }
+                let kind =
+                    noriba_viewer::resolve::document_kind(&path).unwrap_or(DocumentKind::Markdown);
                 entries.insert(
                     key,
                     Entry {
                         dir: canonical_dir(path.parent().unwrap_or(Path::new(""))),
                         name: path.file_name().unwrap_or_default().to_owned(),
+                        kind,
                         path,
                         last: None,
                         due: Some(Instant::now()),
@@ -355,6 +361,16 @@ pub fn event_matches(dir: &Path, name: &std::ffi::OsStr, path: &Path) -> bool {
     names_equal(name, file) && canonical_dir(parent) == dir
 }
 
+/// FNV-1a 64 of `bytes`: the PDF change detector (spec §3.1).
+pub fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
 /// One load attempt; `None` when nothing changed or a retry was scheduled.
 fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
     let meta = match std::fs::metadata(&e.path) {
@@ -367,7 +383,7 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
         }
         Err(err) => return retry(key, e, err.to_string()),
     };
-    if meta.len() > noriba_viewer::resolve::MAX_FILE_BYTES {
+    if meta.len() > e.kind.max_bytes() {
         // As for a missing file: a file that shrinks back to the content
         // last shown must be reported as loaded again, not left too large.
         e.last = None;
@@ -377,15 +393,35 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
         Ok(b) => b,
         Err(err) => return retry(key, e, err.to_string()),
     };
-    let raw = noriba_viewer::markdown::normalize_source(&bytes);
-    if e.last.as_ref().is_some_and(|c| c.raw == raw) {
-        return None;
-    }
-    let html = noriba_viewer::markdown::render(
-        &raw,
-        &noriba_viewer::markdown::RenderOptions { asset_base: base },
-    );
-    let content = Arc::new(DocContent { html, raw });
+    let content = match e.kind {
+        DocumentKind::Pdf => {
+            let digest = fnv1a64(&bytes);
+            if let Some(DocContent::Pdf {
+                digest: last,
+                bytes: last_bytes,
+            }) = e.last.as_deref()
+                && *last == digest
+                && last_bytes.len() == bytes.len()
+            {
+                return None;
+            }
+            DocContent::Pdf { bytes, digest }
+        }
+        DocumentKind::Markdown => {
+            let raw = noriba_viewer::markdown::normalize_source(&bytes);
+            if let Some(DocContent::Markdown { raw: last, .. }) = e.last.as_deref()
+                && *last == raw
+            {
+                return None;
+            }
+            let html = noriba_viewer::markdown::render(
+                &raw,
+                &noriba_viewer::markdown::RenderOptions { asset_base: base },
+            );
+            DocContent::Markdown { html, raw }
+        }
+    };
+    let content = Arc::new(content);
     e.last = Some(content.clone());
     e.retries = 0;
     Some(LoadEvent::Loaded { key, content })
@@ -405,6 +441,7 @@ fn retry(key: WatchKey, e: &mut Entry, error: String) -> Option<LoadEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use noriba_viewer::resolve::{MAX_FILE_BYTES, MAX_PDF_BYTES};
 
     #[cfg(windows)]
     #[test]
@@ -424,10 +461,76 @@ mod tests {
             path: path.to_path_buf(),
             dir: canonical_dir(path.parent().unwrap()),
             name: path.file_name().unwrap().to_os_string(),
+            kind: noriba_viewer::resolve::document_kind(path).unwrap_or(DocumentKind::Markdown),
             last: None,
             due: None,
             retries: 0,
         }
+    }
+
+    #[test]
+    fn a_pdf_is_loaded_as_bytes_with_a_digest_and_only_when_it_changes() {
+        let key = WatchKey {
+            tid: crate::state::ids::TerminalId::new(),
+            generation: 1,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("r.pdf");
+        let one = noriba_viewer::test_pdf::simple_text(1);
+        std::fs::write(&path, &one).unwrap();
+        let mut e = entry(&path);
+        let base = "https://noriba.viewer/";
+        let Some(LoadEvent::Loaded { content, .. }) = load(key, &mut e, base) else {
+            panic!("loaded")
+        };
+        let DocContent::Pdf { bytes, digest } = &*content else {
+            panic!("pdf content")
+        };
+        assert_eq!(bytes, &one);
+        assert_eq!(*digest, fnv1a64(&one));
+        assert!(
+            load(key, &mut e, base).is_none(),
+            "same bytes: nothing pushed"
+        );
+        std::fs::write(&path, noriba_viewer::test_pdf::simple_text(2)).unwrap();
+        assert!(matches!(
+            load(key, &mut e, base),
+            Some(LoadEvent::Loaded { .. })
+        ));
+    }
+
+    #[test]
+    fn the_size_limit_depends_on_the_kind() {
+        let key = WatchKey {
+            tid: crate::state::ids::TerminalId::new(),
+            generation: 1,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        for (name, limit) in [("a.md", MAX_FILE_BYTES), ("a.pdf", MAX_PDF_BYTES)] {
+            let path = dir.path().join(name);
+            let f = std::fs::File::create(&path).unwrap();
+            f.set_len(limit + 1).unwrap();
+            drop(f);
+            let mut e = entry(&path);
+            assert!(
+                matches!(load(key, &mut e, "x/"), Some(LoadEvent::TooLarge { .. })),
+                "{name}"
+            );
+            // At the limit the file is read (a PDF that is not one is still "loaded": pdf.js decides).
+            let f = std::fs::File::create(&path).unwrap();
+            f.set_len(limit).unwrap();
+            drop(f);
+            assert!(
+                matches!(load(key, &mut e, "x/"), Some(LoadEvent::Loaded { .. })),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn fnv1a64_matches_the_reference_vectors() {
+        assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
     }
 
     /// A file that grows past the limit and then shrinks back to the content

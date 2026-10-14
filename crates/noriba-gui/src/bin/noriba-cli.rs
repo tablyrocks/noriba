@@ -18,7 +18,7 @@ const USAGE: &str = r#"noriba-cli: CLI interface for noriba terminal and tools
 
 USAGE:
   File viewer:
-    noriba-cli view open <file>       show <file> in this terminal's viewer
+    noriba-cli view open <file>       show a Markdown or PDF <file> in this terminal's viewer
     noriba-cli view close             close this terminal's viewer
     noriba-cli open <file>            (shortcut for view open)
     noriba-cli close                  (shortcut for view close)

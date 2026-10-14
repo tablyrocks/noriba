@@ -149,8 +149,11 @@ impl App {
                 if !path.is_file() {
                     return IpcResponse::err(format!("no such file: {}", path.display()));
                 }
-                if !noriba_viewer::resolve::is_markdown(&path) {
-                    return IpcResponse::err(format!("not a Markdown file: {}", path.display()));
+                if noriba_viewer::resolve::document_kind(&path).is_none() {
+                    return IpcResponse::err(format!(
+                        "not a viewable file (.md / .markdown / .pdf): {}",
+                        path.display()
+                    ));
                 }
                 self.open_viewer(tid, path);
                 IpcResponse::ok()
@@ -316,7 +319,12 @@ impl App {
                     DocStatus::NotFound
                 };
             }
-            LoadEvent::TooLarge { .. } => s.status = DocStatus::TooLarge,
+            LoadEvent::TooLarge { .. } => {
+                s.status = DocStatus::TooLarge(
+                    noriba_viewer::resolve::document_kind(&s.path)
+                        .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
+                )
+            }
             LoadEvent::Failed { error, .. } => {
                 if s.content.is_none() {
                     s.status = DocStatus::Error(error);
@@ -520,7 +528,7 @@ impl App {
             .ok()
             .zip(dir.canonicalize().ok())
             .is_some_and(|(t, d)| t.starts_with(d));
-        if inside && noriba_viewer::resolve::is_markdown(&target) && target.is_file() {
+        if inside && noriba_viewer::resolve::document_kind(&target).is_some() && target.is_file() {
             self.open_viewer(tid, target);
         }
     }

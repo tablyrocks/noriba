@@ -10,6 +10,7 @@ use noriba_render::Rect;
 
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocContent, DocStatus, ViewMode};
+use noriba_viewer::resolve::DocumentKind;
 
 /// CSS variables derived from the terminal colour scheme. Switching the
 /// scheme swaps these without reloading the document (spec §4.3).
@@ -91,7 +92,10 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
         DocStatus::Loading | DocStatus::Ready => None,
         DocStatus::NotFound => Some("見つかりません".to_string()),
         DocStatus::Deleted => Some("削除されました".to_string()),
-        DocStatus::TooLarge => Some("大きすぎます (10 MB まで)".to_string()),
+        DocStatus::TooLarge(kind) => Some(match kind {
+            DocumentKind::Markdown => "大きすぎます (10 MB まで)".to_string(),
+            DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
+        }),
         DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
     }
 }
@@ -418,5 +422,24 @@ mod tests {
             "{mono}"
         );
         assert!(!mono.contains('\n'), "{mono}");
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use noriba_viewer::resolve::DocumentKind;
+
+    #[test]
+    fn too_large_names_the_limit_of_the_kind() {
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Markdown)).as_deref(),
+            Some("大きすぎます (10 MB まで)")
+        );
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Pdf)).as_deref(),
+            Some("大きすぎます (PDF は 50 MB まで)")
+        );
+        assert_eq!(status_text(&DocStatus::Loading), None);
     }
 }

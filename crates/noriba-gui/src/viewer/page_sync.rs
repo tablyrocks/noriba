@@ -36,19 +36,28 @@ impl PageSync {
         let key = (spec.terminal, spec.doc_version);
         let switched = self.doc.map(|(t, _)| t) != Some(spec.terminal);
         if self.doc != Some(key) {
-            let empty = DocContent {
-                html: String::new(),
-                raw: String::new(),
-            };
             match &spec.content {
                 Some(c) => {
                     let scroll = (switched || self.scroll_pending).then_some(spec.scroll);
-                    out.push(page_script::set_document(
-                        c,
-                        spec.mode,
-                        scroll,
-                        Some(spec.doc_version),
-                    ));
+                    match &**c {
+                        DocContent::Markdown { html, raw } => out.push(page_script::set_document(
+                            html,
+                            raw,
+                            spec.mode,
+                            scroll,
+                            Some(spec.doc_version),
+                        )),
+                        DocContent::Pdf { .. } => {
+                            // Task 3 pushes the PDF to the page; until then it stays blank.
+                            out.push(page_script::set_document(
+                                "",
+                                "",
+                                spec.mode,
+                                scroll,
+                                Some(spec.doc_version),
+                            ))
+                        }
+                    }
                     self.scroll_pending = false;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
@@ -57,7 +66,8 @@ impl PageSync {
                 // file opened in this one): never leave the previous one up.
                 None => {
                     out.push(page_script::set_document(
-                        &empty,
+                        "",
+                        "",
                         spec.mode,
                         Some(0.0),
                         None,
@@ -124,7 +134,7 @@ mod tests {
             terminal: t,
             doc_version: version,
             content: html.map(|h| {
-                Arc::new(DocContent {
+                Arc::new(DocContent::Markdown {
                     html: h.into(),
                     raw: h.into(),
                 })
@@ -246,7 +256,7 @@ mod tests {
         sp.status_text = Some("削除されました".into());
         s.plan(&sp);
         sp.doc_version = 2;
-        sp.content = Some(Arc::new(DocContent {
+        sp.content = Some(Arc::new(DocContent::Markdown {
             html: "b".into(),
             raw: "b".into(),
         }));

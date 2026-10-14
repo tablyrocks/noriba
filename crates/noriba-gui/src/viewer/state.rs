@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
 use noriba_viewer::quote::CopyFormat;
+use noriba_viewer::resolve::DocumentKind;
 
 use crate::state::ids::TerminalId;
 
@@ -23,14 +24,48 @@ pub enum DocStatus {
     Ready,
     NotFound,
     Deleted,
-    TooLarge,
+    /// Over the kind's limit (spec v0.5.8 D8: Markdown 10 MB, PDF 50 MB).
+    TooLarge(DocumentKind),
     Error(String),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct DocContent {
-    pub html: String,
-    pub raw: String,
+/// What the loader produced (spec v0.5.8 §2.1). PDF bytes are kept as read;
+/// the page fetches them through the resource handler.
+#[derive(Debug, Eq)]
+pub enum DocContent {
+    Markdown { html: String, raw: String },
+    Pdf { bytes: Vec<u8>, digest: u64 },
+}
+
+impl DocContent {
+    pub fn is_pdf(&self) -> bool {
+        matches!(self, DocContent::Pdf { .. })
+    }
+}
+
+/// `Pdf` compares by digest and length only: the macOS host compares the
+/// whole declaration every frame, and a 50 MB byte compare there would
+/// cost more than the frame.
+impl PartialEq for DocContent {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                DocContent::Markdown { html: a, raw: b },
+                DocContent::Markdown { html: c, raw: d },
+            ) => a == c && b == d,
+            (
+                DocContent::Pdf {
+                    bytes: a,
+                    digest: x,
+                },
+                DocContent::Pdf {
+                    bytes: b,
+                    digest: y,
+                },
+            ) => x == y && a.len() == b.len(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
