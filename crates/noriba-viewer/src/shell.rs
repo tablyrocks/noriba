@@ -10,10 +10,37 @@ const CSS: &[u8] = include_bytes!("../assets/viewer.css");
 const JS: &[u8] = include_bytes!("../assets/viewer.js");
 const HLJS: &[u8] = include_bytes!("../assets/highlight.min.js");
 
+const PDF_VIEW_JS: &[u8] = include_bytes!("../assets/pdf-view.js");
+
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/pdfjs_assets.rs"));
+}
+pub use generated::PDFJS_FILE_COUNT;
+
+/// v0.5.8 (spec §2.4): the shell's own origin for scripts, workers and
+/// fetches; `'wasm-unsafe-eval'` for pdf.js's image decoders. Nothing else.
 pub fn csp(origin: &str) -> String {
     format!(
-        "default-src 'none'; script-src {origin}; style-src {origin} 'unsafe-inline'; img-src {origin} data:"
+        "default-src 'none'; script-src {origin} 'wasm-unsafe-eval'; worker-src {origin}; connect-src {origin}; style-src {origin} 'unsafe-inline'; img-src {origin} data:"
     )
+}
+
+/// A file of the bundled pdf.js runtime (`pdfjs/<path>` on the page), with
+/// its MIME type; `None` for anything not in the generated table.
+pub fn pdfjs_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
+    let (_, bytes) = generated::PDFJS_ASSETS.iter().find(|(p, _)| *p == path)?;
+    Some((bytes, pdfjs_mime(path)))
+}
+
+fn pdfjs_mime(path: &str) -> &'static str {
+    let ext = path.rsplit('.').next().unwrap_or("");
+    match ext {
+        "mjs" | "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "wasm" => "application/wasm",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
 }
 
 pub fn shell_asset(path: &str, origin: &str) -> Option<(Vec<u8>, &'static str)> {
@@ -25,6 +52,7 @@ pub fn shell_asset(path: &str, origin: &str) -> Option<(Vec<u8>, &'static str)> 
         "viewer.css" => Some((CSS.to_vec(), "text/css; charset=utf-8")),
         "viewer.js" => Some((JS.to_vec(), "text/javascript; charset=utf-8")),
         "highlight.min.js" => Some((HLJS.to_vec(), "text/javascript; charset=utf-8")),
+        "pdf-view.js" => Some((PDF_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         _ => None,
     }
 }
@@ -48,13 +76,59 @@ mod tests {
     }
 
     #[test]
-    fn csp_allows_no_network_connections() {
+    fn csp_allows_only_the_shell_origin_plus_workers_and_wasm() {
         let c = csp(MACOS_ORIGIN);
-        assert!(!c.contains("connect-src"), "{c}");
-        assert!(
-            c.contains("style-src noriba-viewer://app/ 'unsafe-inline'"),
-            "{c}"
+        assert_eq!(
+            c,
+            "default-src 'none'; script-src noriba-viewer://app/ 'wasm-unsafe-eval'; worker-src noriba-viewer://app/; connect-src noriba-viewer://app/; style-src noriba-viewer://app/ 'unsafe-inline'; img-src noriba-viewer://app/ data:"
         );
+        assert!(!c.contains("blob:"), "{c}");
+        assert!(!c.contains("https://"), "{c}");
+    }
+
+    #[test]
+    fn pdfjs_runtime_files_are_served_with_their_mime() {
+        for (path, mime) in [
+            ("pdf.mjs", "text/javascript; charset=utf-8"),
+            ("pdf.worker.mjs", "text/javascript; charset=utf-8"),
+            ("cmaps/UniJIS-UTF16-H.bcmap", "application/octet-stream"),
+            ("wasm/openjpeg.wasm", "application/wasm"),
+            (
+                "wasm/openjpeg_nowasm_fallback.js",
+                "text/javascript; charset=utf-8",
+            ),
+            ("images/annotation-note.svg", "image/svg+xml"),
+            ("pdf-layers.css", "text/css; charset=utf-8"),
+        ] {
+            let (bytes, got) = pdfjs_asset(path).unwrap_or_else(|| panic!("{path} missing"));
+            assert!(!bytes.is_empty(), "{path}");
+            assert_eq!(got, mime, "{path}");
+        }
+        assert!(pdfjs_asset("../Cargo.toml").is_none());
+        assert!(
+            pdfjs_asset("wasm/quickjs-eval.wasm").is_none(),
+            "PDF scripting is never shipped"
+        );
+        assert!(pdfjs_asset("pdf.sandbox.mjs").is_none());
+    }
+
+    #[test]
+    fn the_generated_table_matches_the_asset_folder() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("pdfjs");
+        fn count(dir: &std::path::Path) -> usize {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| {
+                    let p = e.unwrap().path();
+                    if p.is_dir() { count(&p) } else { 1 }
+                })
+                .sum()
+        }
+        assert_eq!(PDFJS_FILE_COUNT, count(&root));
+        // cmaps alone are 169 files.
+        const { assert!(PDFJS_FILE_COUNT > 180) };
     }
 
     #[test]
