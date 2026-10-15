@@ -90,15 +90,20 @@ async function ensure(p) {
   }
   if (!p.annots) {
     const al = document.createElement('div'); al.className = 'annotationLayer'; p.div.appendChild(al); p.annots = al;
-    try {
-      const annotations = await p.page.getAnnotations();
-      if (st !== s || p.gen !== g) return;
-      const layer = new lib.AnnotationLayer({ div: al, page: p.page, viewport: viewport.clone({ dontFlip: true }), linkService,
-        accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null });
-      await layer.render({ annotations, imageResourcesPath: u('pdfjs/images/'), renderForms: false, linkService,
-        downloadManager: null, enableScripting: false, hasJSActions: false, fieldObjects: null });
-    } catch (e) { post({ kind: 'log', text: 'annotation layer p.' + p.index + ': ' + e.message }); }
+    // Kept on the page so a caller that needs the rendered layer (the panel
+    // click) can wait for it even when another ensure() started it.
+    p.annotsDone = (async () => {
+      try {
+        const annotations = await p.page.getAnnotations();
+        if (st !== s || p.gen !== g) return;
+        const layer = new lib.AnnotationLayer({ div: al, page: p.page, viewport: viewport.clone({ dontFlip: true }), linkService,
+          accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null });
+        await layer.render({ annotations, imageResourcesPath: u('pdfjs/images/'), renderForms: false, linkService,
+          downloadManager: null, enableScripting: false, hasJSActions: false, fieldObjects: null });
+      } catch (e) { post({ kind: 'log', text: 'annotation layer p.' + p.index + ': ' + e.message }); }
+    })();
   }
+  if (p.annotsDone) await p.annotsDone;
 }
 
 const linkService = {
@@ -142,7 +147,7 @@ function rerenderAll() {
     p.gen++;
     releaseCanvas(p);
     if (p.text) { p.text.remove(); p.text = null; }
-    if (p.annots) { p.annots.remove(); p.annots = null; }
+    if (p.annots) { p.annots.remove(); p.annots = null; p.annotsDone = null; }
   }
   layout();
   for (const p of st.pages) if (p.near) ensure(p);
@@ -182,11 +187,18 @@ function renderPanel() {
     head.textContent = 'p.' + a.page + ' · ' + a.subtype + (a.author ? ' · ' + a.author : '');
     const body = document.createElement('div'); body.className = 'annot-body'; body.textContent = a.body || '(本文なし)';
     item.append(head, body);
-    head.addEventListener('click', () => {
-      if (!st) return;
+    head.addEventListener('click', async () => {
+      const s = st;
+      if (!s) return;
       scrollToPage(a.page);
-      const pg = st.pages[a.page - 1];
-      const el = pg && pg.annots && pg.annots.querySelector('[data-annotation-id="' + CSS.escape(a.id) + '"]');
+      const pg = s.pages[a.page - 1];
+      if (!pg) return;
+      // The observer reports the page as near only later: build its layers
+      // now so a page far from the old position can flash its annotation.
+      pg.near = true;
+      await ensure(pg);
+      if (st !== s) return;
+      const el = pg.annots && pg.annots.querySelector('[data-annotation-id="' + CSS.escape(a.id) + '"]');
       if (el) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1000); }
     });
     panel.appendChild(item);
@@ -236,7 +248,13 @@ export function close() {
 export async function open(opts) {
   post = opts.post || post;
   // The host pushes the same version twice on Windows (spec R6).
-  if ((st && st.version === opts.version) || pending === opts.version) return;
+  if (st && st.version === opts.version) {
+    // Back to the shown version: a newer load in flight (another terminal's
+    // document) is superseded and must not replace it when it finishes.
+    if (pending !== null) { gen++; pending = null; }
+    return;
+  }
+  if (pending === opts.version) return;
   // Read the position before anything replaces the document (spec §3.5).
   const keep = st && !opts.position ? currentPosition() : null;
   const prevZoom = st ? st.zoom : null;
@@ -275,7 +293,7 @@ export async function open(opts) {
       const page = await doc.getPage(i);
       if (g !== gen) { task.destroy().catch(() => {}); return; }
       const div = document.createElement('div'); div.className = 'page'; div.dataset.page = String(i);
-      pages.push({ index: i, page, base: page.getViewport({ scale: 1 }), div, canvas: null, render: null, text: null, annots: null, near: false, gen: 0 });
+      pages.push({ index: i, page, base: page.getViewport({ scale: 1 }), div, canvas: null, render: null, text: null, annots: null, annotsDone: null, near: false, gen: 0 });
     }
   } catch (e) {
     task.destroy().catch(() => {});
