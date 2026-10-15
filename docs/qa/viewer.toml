@@ -958,7 +958,7 @@ tests_windows = [
 
 [[item]]
 id = "VIEW-044"
-title = "A PDF is shown by pdf.js inside the shell on both OSes: pages with a text layer render and the page reports its position, a selection copies as <path> p.N \"...\", annotations fill the list panel and the host's annotation count, a saved change replaces the document at the same page, a reload that pdf.js rejects keeps the old pages and sets the error status, a version pushed twice is not rebuilt the second time, a version no longer declared is refused, opening a Markdown file tears the PDF view down, a non-embedded Japanese font shows and extracts Japanese, and a JPEG 2000 image renders. The header chip itself is VIEW-050; the on-page annotation icons, hover popups and fit-width are VIEW-051 (manual)"
+title = "A PDF is shown by pdf.js inside the shell on both OSes: pages with a text layer render and the page reports its position, a selection copies as <path> p.N \"...\", annotations fill the list panel and the host's annotation count, a saved change replaces the document at the same page, a reload that pdf.js rejects keeps the old pages and sets the error status, a version pushed twice is not rebuilt the second time, a version no longer declared is refused, opening a Markdown file tears the PDF view down, a non-embedded Japanese font shows and extracts Japanese, a JPEG 2000 image renders, a switch between two PDF terminals drops the previous terminal's pages as soon as it is pushed (the 読み込み中… placeholder stands in), a switch to a terminal whose PDF cannot open shows its error and no other terminal's pages, each terminal opens at its own saved page and zoom (page 1 / fit-width without one), the placeholder shows until a PDF opens and stays for a version that cannot be fetched, and closing the viewer releases the PDF from the hidden page. The header chip itself is VIEW-050; the on-page annotation icons, hover popups and fit-width are VIEW-051 (manual)"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
@@ -973,6 +973,11 @@ tests_windows = [
   "noriba-gui[test:viewer_pdf_windows]::switching_to_markdown_tears_the_pdf_view_down",
   "noriba-gui[test:viewer_pdf_windows]::a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
   "noriba-gui[test:viewer_pdf_windows]::a_jpeg2000_image_renders",
+  "noriba-gui[test:viewer_pdf_windows]::switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+  "noriba-gui[test:viewer_pdf_windows]::switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+  "noriba-gui[test:viewer_pdf_windows]::each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+  "noriba-gui[test:viewer_pdf_windows]::the_loading_placeholder_shows_until_a_pdf_opens",
+  "noriba-gui[test:viewer_pdf_windows]::closing_the_viewer_releases_the_pdf",
 ]
 tests_macos = [
   "noriba-gui[test:macos_events]::viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
@@ -985,6 +990,11 @@ tests_macos = [
   "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down",
   "noriba-gui[test:macos_events]::viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
   "noriba-gui[test:macos_events]::viewer_pdf::view044_a_jpeg2000_image_renders",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_closing_the_viewer_releases_the_pdf",
 ]
 
 [[item]]
@@ -1006,7 +1016,7 @@ tests = [
 
 [[item]]
 id = "VIEW-046"
-title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines, and pdf-position / pdf-info / pdf-error decode"
+title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines (and without a version means none, a PDF copy carries its version), and pdf-position / pdf-info / pdf-error decode"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1018,7 +1028,7 @@ tests = [
 
 [[item]]
 id = "VIEW-047"
-title = "PDF view state: the position is stored only for the version the page shows and sanitised, pdf-info sets the annotation count which a new version resets, pdf-error sets the status for the matching version only (an unsupported WebKit gets its own text) while the bytes stay, the surface declares the PDF bytes without copying plus the view and the panel flag, a Markdown surface declares none, and pdf_page / pdf_zoom round-trip through workspace.toml (absent in old files, sanitised when hand-edited)"
+title = "PDF view state: the position is stored only for the version the page shows and sanitised, pdf-info sets the annotation count which a new version resets, pdf-error sets the status for the matching version only (an unsupported WebKit gets its own text, warned once) while the bytes stay, a PDF copy naming another version is dropped while one without a version is quoted as before, the surface declares the PDF bytes without copying plus the view and the panel flag, a Markdown surface declares none, and pdf_page / pdf_zoom round-trip through workspace.toml (absent in old files, sanitised when hand-edited)"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1028,19 +1038,24 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_pdf::pdf_error_sets_the_status_for_the_matching_version_only",
   "noriba-gui[lib]::app::tests::viewer_pdf::the_surface_carries_the_declared_pdf_bytes_view_and_panel",
   "noriba-gui[lib]::app::tests::viewer_pdf::a_markdown_surface_declares_no_pdf_bytes",
+  "noriba-gui[lib]::app::tests::viewer_pdf::a_pdf_copy_for_another_version_is_dropped",
+  "noriba-gui[lib]::app::tests::viewer_pdf::the_unsupported_warning_is_logged_once",
   "noriba-gui[test:viewer_state]::restore_sanitises_pdf_page_and_zoom",
   "noriba-config[lib]::workspace::tests::pdf_fields_round_trip_and_are_optional",
 ]
 
 [[item]]
 id = "VIEW-048"
-title = "The PDF push: setDocument({kind:\"pdf\"}) carries the position on a terminal switch or restore and null on a reload, the annotation panel flag is sent after a PDF push and when it changes but never for a Markdown document, and the scripts are JSON-safe"
+title = "The PDF push: setDocument({kind:\"pdf\"}) carries the position on a terminal switch or restore (page 1 / fit-width when the terminal has no saved view) and null on a reload, a PDF left in the page is released by an empty document once nothing is declared (never a Markdown one) and pushed again with its position after that, the annotation panel flag is sent after a PDF push and when it changes but never for a Markdown document, and the scripts are JSON-safe"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::viewer::page_sync::tests::plan_sends_position_on_a_terminal_switch_and_null_on_a_reload",
   "noriba-gui[lib]::viewer::page_sync::tests::the_panel_flag_is_not_sent_for_a_markdown_document",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_switch_or_restore_without_a_saved_view_sends_page_one_fit_width",
+  "noriba-gui[lib]::viewer::page_sync::tests::release_empties_a_pdf_page_once_and_the_next_plan_pushes_it_again",
+  "noriba-gui[lib]::viewer::page_sync::tests::release_leaves_a_markdown_page_alone",
   "noriba-gui[lib]::viewer::page_script::tests::pdf_document_and_panel_calls",
 ]
 
@@ -1061,12 +1076,13 @@ tests = [
 
 [[item]]
 id = "VIEW-050"
-title = "The PDF header: p.N / M replaces Preview | Raw, a chip with the annotation count left of the copy segments toggles the annotation panel and is absent at zero, Updated stays left of the chip, nothing overlaps at any width, and the chip's id resolves to the toggle action"
+title = "The PDF header: p.N / M replaces Preview | Raw (p.N alone while the page count is unknown), a chip with the annotation count left of the copy segments toggles the annotation panel and is absent at zero, Updated stays left of the chip, nothing overlaps at any width, and the chip's id resolves to the toggle action"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::viewer_container::tests::a_pdf_card_hides_the_mode_segments_and_shows_the_page_indicator",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::the_page_indicator_omits_an_unknown_page_count",
   "noriba-gallery[lib]::widgets::viewer_container::tests::the_annotations_chip_sits_left_of_the_copy_segments_and_hides_at_zero",
   "noriba-gallery[lib]::widgets::viewer_container::tests::pdf_controls_never_overlap_at_any_width",
   "noriba-gui[lib]::app::tests::viewer_header::a_pdf_header_has_the_annotations_chip_and_no_mode_segments",
