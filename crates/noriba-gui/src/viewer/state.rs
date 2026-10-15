@@ -142,6 +142,9 @@ pub struct ViewerHub {
     /// The annotation list panel is open (v0.5.8 §4.1); one flag for every
     /// terminal, not persisted.
     pub annotations_panel: bool,
+    /// The "WebKit too old for pdf.js" warning was logged (once per App,
+    /// spec §3.7).
+    pub unsupported_warned: bool,
 }
 
 impl Default for ViewerHub {
@@ -155,6 +158,7 @@ impl Default for ViewerHub {
             copy_format: CopyFormat::Quote,
             platform_error: None,
             annotations_panel: false,
+            unsupported_warned: false,
         }
     }
 }

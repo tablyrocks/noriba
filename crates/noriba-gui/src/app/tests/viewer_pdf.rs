@@ -176,3 +176,49 @@ fn a_pdf_copy_for_another_version_is_dropped() {
         "a copy without a version is quoted as before"
     );
 }
+
+/// M8 (final review): the "WebKit too old" warning is logged once, not on
+/// every report (spec §3.7).
+#[test]
+fn the_unsupported_warning_is_logged_once() {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
+        type Writer = Buf;
+        fn make_writer(&'a self) -> Buf {
+            self.clone()
+        }
+    }
+
+    let (mut app, _tid, version) = app_with_pdf();
+    let buf = Buf::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(buf.clone())
+        .with_ansi(false)
+        .finish();
+    let msg = format!(
+        r#"{{"kind":"pdf-error","version":{version},"error":"unsupported","message":"SyntaxError"}}"#
+    );
+    tracing::subscriber::with_default(subscriber, || {
+        app.on_viewer_message(&msg);
+        app.on_viewer_message(&msg);
+    });
+    let logged = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(
+        logged.matches("the WebKit is too old for pdf.js").count(),
+        1,
+        "{logged}"
+    );
+}

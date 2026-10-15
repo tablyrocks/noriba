@@ -550,7 +550,9 @@ impl App {
                         }
                         PdfErrorKind::Open => message,
                     });
-                    if error == PdfErrorKind::Unsupported {
+                    // Spec §3.7: warned once, not on every report.
+                    if error == PdfErrorKind::Unsupported && !self.state.viewer.unsupported_warned {
+                        self.state.viewer.unsupported_warned = true;
                         tracing::warn!("viewer: the WebKit is too old for pdf.js");
                     }
                     self.invalidate();

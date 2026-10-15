@@ -85,7 +85,7 @@ async function ensure(p) {
   if (!p.text) {
     const tl = document.createElement('div'); tl.className = 'textLayer'; p.div.appendChild(tl); p.text = tl;
     try { await new lib.TextLayer({ textContentSource: p.page.streamTextContent(), container: tl, viewport }).render(); }
-    catch (e) { post({ kind: 'log', text: 'text layer p.' + p.index + ': ' + e.message }); }
+    catch (e) { console.warn('noriba: text layer p.' + p.index, e); } // the page keeps its canvas
     if (st !== s || p.gen !== g) return;
   }
   if (!p.annots) {
@@ -100,7 +100,7 @@ async function ensure(p) {
           accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null });
         await layer.render({ annotations, imageResourcesPath: u('pdfjs/images/'), renderForms: false, linkService,
           downloadManager: null, enableScripting: false, hasJSActions: false, fieldObjects: null });
-      } catch (e) { post({ kind: 'log', text: 'annotation layer p.' + p.index + ': ' + e.message }); }
+      } catch (e) { console.warn('noriba: annotation layer p.' + p.index, e); }
     })();
   }
   if (p.annotsDone) await p.annotsDone;

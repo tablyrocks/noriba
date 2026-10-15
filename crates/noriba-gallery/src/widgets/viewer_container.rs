@@ -96,6 +96,8 @@ impl ViewerContainer {
 
     pub fn page_indicator_text(&self) -> String {
         match self.pdf_page {
+            // A restored view knows its page before the page count arrives.
+            Some((p, 0)) => format!("p.{p}"),
             Some((p, n)) => format!("p.{p} / {n}"),
             None => String::new(),
         }
@@ -682,6 +684,18 @@ mod tests {
             card().page_indicator_rect(&m).is_none(),
             "Markdown has none"
         );
+    }
+
+    /// M2 (final review): a restored view has `pages: 0` until the page
+    /// reports the count; the indicator never shows `/ 0`.
+    #[test]
+    fn the_page_indicator_omits_an_unknown_page_count() {
+        let m = FixedAdvance::new(7.0);
+        let c = pdf_card(600.0).with_pdf(true, Some((4, 0)));
+        assert_eq!(c.page_indicator_text(), "p.4");
+        let full = pdf_card(600.0).page_indicator_rect(&m).expect("indicator");
+        let short = c.page_indicator_rect(&m).expect("indicator");
+        assert!(short.width < full.width, "{short:?} {full:?}");
     }
 
     #[test]
