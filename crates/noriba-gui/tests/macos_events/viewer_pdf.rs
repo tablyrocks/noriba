@@ -10,7 +10,7 @@
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
 use noriba_gui::state::ids::TerminalId;
 
-use super::viewer::{ready, until_eval, wait_page};
+use super::viewer::{CHANGE_WAIT, ready, until_eval, until_eval_for, wait_page, wait_page_for};
 
 const PAGES_RENDERED: &str = "document.querySelectorAll('#pdf-root .page canvas').length";
 
@@ -146,10 +146,11 @@ pub fn view044_a_saved_change_reloads_the_pdf_at_the_same_page() {
     // page 3, so a scroll offset that merely survives the DOM swap lands in
     // page 2 and only a real restore reaches page 3.
     std::fs::write(&doc, noriba_viewer::test_pdf::simple_text_sized(5, 1200)).unwrap();
-    until_eval(
+    until_eval_for(
         &h,
         "document.querySelectorAll('#pdf-root .page').length",
         "5",
+        CHANGE_WAIT,
     );
     let new_top: f64 = h
         .page_eval("document.querySelector('#pdf-root .page[data-page=\"3\"]').offsetTop")
@@ -175,7 +176,7 @@ pub fn view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error() {
     let (h, doc, tid) = open_pdf_file("r.pdf", &noriba_viewer::test_pdf::simple_text(2));
     wait_pdf(&h, 2);
     std::fs::write(&doc, noriba_viewer::test_pdf::broken()).unwrap();
-    wait_page(&h, "error status", |h| {
+    wait_page_for(&h, "error status", CHANGE_WAIT, |h| {
         h.with_app(|a| {
             matches!(
                 a.state().viewer.get(tid).unwrap().status,

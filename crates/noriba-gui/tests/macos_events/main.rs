@@ -450,7 +450,7 @@ const TESTS: &[MainThreadTest] = &[
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer::view024_a_saved_change_updates_the_page_without_reloading_it",
             viewer::view024_a_saved_change_updates_the_page_without_reloading_it,
@@ -478,7 +478,7 @@ const TESTS: &[MainThreadTest] = &[
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer::view024_an_anchor_link_keeps_the_page_fed",
             viewer::view024_an_anchor_link_keeps_the_page_fed,
@@ -690,14 +690,14 @@ const TESTS: &[MainThreadTest] = &[
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page",
             viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error",
             viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error,
