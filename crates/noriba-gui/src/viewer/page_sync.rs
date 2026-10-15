@@ -16,8 +16,6 @@ pub struct PageSync {
     /// An empty document was sent for a terminal still loading; its real
     /// content opens at the saved scroll instead of the page's position.
     scroll_pending: bool,
-    /// The annotation panel flag last sent (PDF documents only).
-    panel: Option<bool>,
     /// The last document pushed was a PDF (`release` empties the page).
     pdf_shown: bool,
 }
@@ -69,9 +67,6 @@ impl PageSync {
                                 spec.doc_version,
                                 restore.then(|| spec.pdf_view.unwrap_or(PDF_START)),
                             ));
-                            // The flag is sent after every PDF push (viewer.js keeps it across documents).
-                            out.push(page_script::set_annotations_panel(spec.annotations_panel));
-                            self.panel = Some(spec.annotations_panel);
                         }
                     }
                     self.scroll_pending = false;
@@ -102,11 +97,6 @@ impl PageSync {
         if self.mode != Some(spec.mode) {
             out.push(page_script::set_mode(spec.mode));
             self.mode = Some(spec.mode);
-        }
-        let is_pdf = spec.content.as_ref().is_some_and(|c| c.is_pdf());
-        if is_pdf && self.panel != Some(spec.annotations_panel) {
-            out.push(page_script::set_annotations_panel(spec.annotations_panel));
-            self.panel = Some(spec.annotations_panel);
         }
         if self.status.as_ref() != Some(&spec.status_text) {
             out.push(page_script::set_status(spec.status_text.as_deref()));
@@ -198,12 +188,11 @@ mod tests {
             doc_dir: None,
             pdf: None,
             pdf_view: None,
-            annotations_panel: false,
             scale: 1.0,
         }
     }
 
-    fn pdf_spec(t: TerminalId, version: u64, panel: bool) -> ViewerSurfaceSpec {
+    fn pdf_spec(t: TerminalId, version: u64) -> ViewerSurfaceSpec {
         let content = Arc::new(DocContent::Pdf {
             bytes: vec![1, 2, 3],
             digest: 42,
@@ -217,7 +206,6 @@ mod tests {
                 y_ratio: 0.5,
                 zoom: Some(1.25),
             }),
-            annotations_panel: panel,
             ..spec(t, version, None)
         }
     }
@@ -226,7 +214,7 @@ mod tests {
     fn plan_sends_position_on_a_terminal_switch_and_null_on_a_reload() {
         let (a, b) = (TerminalId::new(), TerminalId::new());
         let mut s = PageSync::default();
-        let first = s.plan(&pdf_spec(a, 1, false));
+        let first = s.plan(&pdf_spec(a, 1));
         let doc = first
             .iter()
             .find(|c| c.contains("\"kind\":\"pdf\""))
@@ -235,13 +223,7 @@ mod tests {
             doc.contains("\"position\":{\"page\":2"),
             "a first push carries the position: {doc}"
         );
-        assert!(
-            first
-                .iter()
-                .any(|c| c == "window.noriba.setAnnotationsPanel(false);"),
-            "{first:?}"
-        );
-        let reload = s.plan(&pdf_spec(a, 2, false));
+        let reload = s.plan(&pdf_spec(a, 2));
         let doc = reload
             .iter()
             .find(|c| c.contains("\"kind\":\"pdf\""))
@@ -250,22 +232,17 @@ mod tests {
             doc.contains("\"position\":null"),
             "a reload keeps the page's own position: {doc}"
         );
-        let switched = s.plan(&pdf_spec(b, 3, false));
+        let switched = s.plan(&pdf_spec(b, 3));
         let doc = switched
             .iter()
             .find(|c| c.contains("\"kind\":\"pdf\""))
             .unwrap();
         assert!(doc.contains("\"position\":{\"page\":2"), "{doc}");
         assert!(
-            s.plan(&pdf_spec(b, 3, false))
+            s.plan(&pdf_spec(b, 3))
                 .iter()
                 .all(|c| !c.contains("setDocument")),
             "unchanged: nothing"
-        );
-        let toggled = s.plan(&pdf_spec(b, 3, true));
-        assert_eq!(
-            toggled,
-            vec!["window.noriba.setAnnotationsPanel(true);".to_string()]
         );
     }
 
@@ -279,7 +256,7 @@ mod tests {
         let start = "\"position\":{\"page\":1,\"pages\":0,\"y_ratio\":0.0,\"zoom\":null}";
         let unseen = |t, v| ViewerSurfaceSpec {
             pdf_view: None,
-            ..pdf_spec(t, v, false)
+            ..pdf_spec(t, v)
         };
         let mut s = PageSync::default();
         let first = s.plan(&unseen(a, 1));
@@ -288,7 +265,7 @@ mod tests {
             .find(|c| c.contains("\"kind\":\"pdf\""))
             .unwrap();
         assert!(doc.contains(start), "a first push (restore): {doc}");
-        s.plan(&pdf_spec(b, 2, false));
+        s.plan(&pdf_spec(b, 2));
         let back = s.plan(&unseen(a, 1));
         let doc = back
             .iter()
@@ -320,7 +297,7 @@ mod tests {
     fn release_empties_a_pdf_page_once_and_the_next_plan_pushes_it_again() {
         let t = TerminalId::new();
         let mut s = PageSync::default();
-        s.plan(&pdf_spec(t, 1, false));
+        s.plan(&pdf_spec(t, 1));
         let released = s.release();
         assert_eq!(released.len(), 1, "{released:?}");
         assert!(
@@ -330,7 +307,7 @@ mod tests {
             "{released:?}"
         );
         assert!(s.release().is_empty(), "once");
-        let again = s.plan(&pdf_spec(t, 1, false));
+        let again = s.plan(&pdf_spec(t, 1));
         let doc = again
             .iter()
             .find(|c| c.contains("\"kind\":\"pdf\""))
@@ -345,26 +322,12 @@ mod tests {
         assert!(s.release().is_empty(), "nothing pushed yet");
         s.plan(&spec(t, 1, Some("<p>a</p>")));
         assert!(s.release().is_empty());
-        s.plan(&pdf_spec(t, 2, false));
+        s.plan(&pdf_spec(t, 2));
         s.plan(&spec(t, 3, Some("<p>b</p>")));
         assert!(s.release().is_empty(), "the PDF was already torn down");
         assert!(
             s.plan(&spec(t, 3, Some("<p>b</p>"))).is_empty(),
             "the Markdown page is not pushed again"
-        );
-    }
-
-    #[test]
-    fn the_panel_flag_is_not_sent_for_a_markdown_document() {
-        let t = TerminalId::new();
-        let mut s = PageSync::default();
-        let md = s.plan(&ViewerSurfaceSpec {
-            annotations_panel: true,
-            ..spec(t, 1, Some("<p>a</p>"))
-        });
-        assert!(
-            md.iter().all(|c| !c.contains("setAnnotationsPanel")),
-            "{md:?}"
         );
     }
 

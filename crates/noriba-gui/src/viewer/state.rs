@@ -86,8 +86,6 @@ pub struct ViewerState {
     pub unseen_open: bool,
     /// v0.5.8: where this terminal is reading its PDF (`None` for Markdown).
     pub pdf_view: Option<PdfView>,
-    /// v0.5.8: the annotation count the page last reported for this PDF.
-    pub annotation_count: u32,
 }
 
 /// Where a PDF is being read (spec v0.5.8 §3.4): the page the viewport's
@@ -139,9 +137,6 @@ pub struct ViewerHub {
     /// Why the platform cannot show the page (WebView2 missing or failed);
     /// drawn in the body instead.
     pub platform_error: Option<String>,
-    /// The annotation list panel is open (v0.5.8 §4.1); one flag for every
-    /// terminal, not persisted.
-    pub annotations_panel: bool,
     /// The "WebKit too old for pdf.js" warning was logged (once per App,
     /// spec §3.7).
     pub unsupported_warned: bool,
@@ -157,7 +152,6 @@ impl Default for ViewerHub {
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
             platform_error: None,
-            annotations_panel: false,
             unsupported_warned: false,
         }
     }
@@ -220,7 +214,6 @@ impl ViewerHub {
                 updated_at: None,
                 unseen_open: !active,
                 pdf_view: None,
-                annotation_count: 0,
             },
         );
         generation

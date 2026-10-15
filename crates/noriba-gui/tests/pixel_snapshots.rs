@@ -139,7 +139,7 @@ fn scene_viewer(app: &mut App) {
         .viewer
         .open(tid, std::path::PathBuf::from("/w/README.md"), true);
 }
-/// v0.5.8: a PDF card with the page indicator and the comment-count chip.
+/// v0.5.8: a PDF card with the page indicator.
 fn scene_viewer_pdf(app: &mut App) {
     scene_base(app);
     let tid = app.test_state_mut().active_terminal.expect("active");
@@ -153,7 +153,6 @@ fn scene_viewer_pdf(app: &mut App) {
         y_ratio: 0.0,
         zoom: None,
     });
-    s.annotation_count = 7;
 }
 /// A viewer opened in the inactive terminal: its row and card show 📄.
 fn scene_viewer_badge(app: &mut App) {

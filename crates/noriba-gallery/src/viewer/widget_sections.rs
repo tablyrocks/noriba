@@ -592,7 +592,7 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "ViewerContainer — PDF: page indicator + annotations chip (v0.5.8)",
+        "ViewerContainer — PDF: page indicator (v0.5.8)",
     );
     y += CAPTION_HEIGHT;
     ViewerContainer::new(
@@ -600,7 +600,6 @@ pub fn draw_widgets_page(
         "report.pdf",
     )
     .with_pdf(true, Some((3, 12)))
-    .with_annotations(7, true)
     .draw(canvas, fonts, palette, glow);
     y += VIEWER_SAMPLE_H + SECTION_GAP;
 

@@ -98,31 +98,24 @@ fn a_quote_from_a_pdf_names_the_page() {
     });
 }
 
+/// VIEW-044: the annotated PDF's three annotations (a Text note, a
+/// Highlight and the second page's note) are drawn by the annotation layer,
+/// and the sticky note's popup shows its author and text on hover.
 #[test]
-fn annotations_fill_the_panel_and_the_chip_count() {
+fn the_annotation_layer_draws_the_annotated_pdfs_annotations() {
     let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::annotated());
     wait_pdf(&mut f, 2);
-    let tid = f.tid;
-    f.until("counted", |f| {
-        f.app().state().viewer.get(tid).unwrap().annotation_count == 3
-    });
+    f.eval("scrollTo(0, document.documentElement.scrollHeight); 1");
     f.until_eval(
-        "document.querySelectorAll('#pdf-annots .annot').length",
+        "document.querySelectorAll('#pdf-root .annotationLayer section:not(.popupAnnotation)').length",
         "3",
     );
-    assert!(
-        f.eval("document.querySelector('#pdf-annots .annot-head').textContent")
-            .contains("agent-claude")
+    // pdf.js fills a popup when it is first shown (hover on its trigger).
+    f.eval("document.querySelector('#pdf-root .popupTriggerArea[data-annotation-id=\"6R\"]').dispatchEvent(new PointerEvent('pointerenter')); 1");
+    f.until_eval(
+        "(() => { const p = document.querySelector('#pdf-root .popupAnnotation[aria-controls=\"pdfjs_internal_id_6R\"]'); return !p.hidden && p.textContent.includes('agent-claude') && p.textContent.includes('please rewrite the intro'); })()",
+        "true",
     );
-    assert_eq!(
-        f.eval("document.getElementById('pdf-annots').hidden"),
-        "true"
-    );
-    f.app().viewer_toggle_annotations();
-    f.until_eval("document.getElementById('pdf-annots').hidden", "false");
-    f.until("popup icon", |f| {
-        f.eval("document.querySelectorAll('#pdf-root .annotationLayer section').length") != "0"
-    });
 }
 
 #[test]
@@ -466,10 +459,9 @@ fn closing_the_viewer_releases_the_pdf() {
 }
 
 /// The visible area of the viewer column (`.pdfViewer`'s rect, widened to
-/// its pages when they overflow it, clipped to the window viewport and
-/// kept left of the open annotation panel), as JS `{left, top, right,
-/// bottom}`; the same rule as pdf-view.js' `visibleArea`.
-const VISIBLE_AREA: &str = "(() => { const de = document.documentElement; const v = document.querySelector('#pdf-root .pdfViewer').getBoundingClientRect(); let right = v.right; for (const p of document.querySelectorAll('#pdf-root .page')) right = Math.max(right, p.getBoundingClientRect().right); const left = Math.max(0, v.left); right = Math.min(de.clientWidth, right); const pa = document.getElementById('pdf-annots'); if (!pa.hidden) { const pr = pa.getBoundingClientRect(); if (pr.left > left) right = Math.min(right, pr.left); } return { left, top: Math.max(0, v.top), right, bottom: Math.min(de.clientHeight, v.bottom) }; })()";
+/// its pages when they overflow it, clipped to the window viewport), as JS
+/// `{left, top, right, bottom}`; the same rule as pdf-view.js' `visibleArea`.
+const VISIBLE_AREA: &str = "(() => { const de = document.documentElement; const v = document.querySelector('#pdf-root .pdfViewer').getBoundingClientRect(); let right = v.right; for (const p of document.querySelectorAll('#pdf-root .page')) right = Math.max(right, p.getBoundingClientRect().right); const left = Math.max(0, v.left); right = Math.min(de.clientWidth, right); return { left, top: Math.max(0, v.top), right, bottom: Math.min(de.clientHeight, v.bottom) }; })()";
 
 /// A 1400 x 620 window: the viewer gets a realistic width (the 800 x 600
 /// test window leaves it ~120 px), still shorter than a fit-width page.
@@ -600,7 +592,7 @@ fn unhover(f: &mut Fixture, id: &str) {
 /// `id`'s shown popup lies inside the visible viewer area.
 fn assert_popup_inside(f: &mut Fixture, id: &str, case: &str) {
     let js = format!(
-        "(() => {{ const a = {VISIBLE_AREA}; const r = {}.getBoundingClientRect(); const de = document.documentElement; const pa = document.getElementById('pdf-annots'); const pr = pa.getBoundingClientRect(); const overPanel = !pa.hidden && r.left < pr.right && r.right > pr.left && r.top < pr.bottom && r.bottom > pr.top; const ok = r.width > 0 && r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5 && r.left >= -0.5 && r.right <= de.clientWidth + 0.5 && r.top >= -0.5 && r.bottom <= de.clientHeight + 0.5 && !overPanel; return ok ? 'ok' : JSON.stringify({{ area: a, popup: r, panel: pa.hidden ? null : pr, scrollX, scrollY }}); }})()",
+        "(() => {{ const a = {VISIBLE_AREA}; const r = {}.getBoundingClientRect(); const de = document.documentElement; const ok = r.width > 0 && r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5 && r.left >= -0.5 && r.right <= de.clientWidth + 0.5 && r.top >= -0.5 && r.bottom <= de.clientHeight + 0.5; return ok ? 'ok' : JSON.stringify({{ area: a, popup: r, scrollX, scrollY }}); }})()",
         popup_js(id)
     );
     let got = f.eval(&js);
@@ -703,20 +695,6 @@ fn edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in() {
     assert_popup_inside(&mut f, EDGE_LONG_ID, "zoom 5, long line");
 }
 
-/// VIEW-044: with the annotation panel open (it takes the right third), a
-/// popup at the page's right edge stays left of the panel.
-#[test]
-fn an_edge_popup_stays_left_of_the_open_annotation_panel() {
-    use noriba_viewer::test_pdf::EDGE_RIGHT_ID;
-    let mut f = open_edges();
-    f.app().viewer_toggle_annotations();
-    f.until_eval("document.getElementById('pdf-annots').hidden", "false");
-    wait_triggers(&mut f);
-    hover(&mut f, EDGE_RIGHT_ID, AT_RIGHT);
-    assert_popup_inside(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
-    assert_popup_left_of_its_annotation(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
-}
-
 /// `id`'s shown popup does not overlap its annotation's trigger.
 fn assert_popup_off_its_annotation(f: &mut Fixture, id: &str, case: &str) {
     let js = format!(
@@ -726,6 +704,21 @@ fn assert_popup_off_its_annotation(f: &mut Fixture, id: &str, case: &str) {
     );
     let got = f.eval(&js);
     assert_eq!(got, "\"ok\"", "{case}: popup {id} over its annotation");
+}
+
+/// `id`'s shown popup went below or above its annotation (no room on
+/// either side of it in this viewer).
+fn assert_popup_above_or_below_its_annotation(f: &mut Fixture, id: &str, case: &str) {
+    let js = format!(
+        "(() => {{ const r = {}.getBoundingClientRect(); const t = {}.getBoundingClientRect(); return r.top >= t.bottom - 0.5 || r.bottom <= t.top + 0.5 ? 'ok' : JSON.stringify({{ popup: r, annotation: t }}); }})()",
+        popup_js(id),
+        trigger_js(id)
+    );
+    let got = f.eval(&js);
+    assert_eq!(
+        got, "\"ok\"",
+        "{case}: popup {id} not below or above its annotation"
+    );
 }
 
 /// VIEW-044 (review I1): a popup the PDF marks `/Open true` is shown by
@@ -786,23 +779,21 @@ fn a_popup_open_on_load_stays_inside_the_visible_viewer_area() {
     assert_popup_off_its_annotation(&mut f, LAST_PAGE_OPEN_ID, "open on load, last page");
 }
 
-/// VIEW-044 (review I2): with the panel open the viewer is too narrow for a
-/// centred note's popup on either side; it goes below (or above) the note,
-/// never over it (a hover popup under the pointer would flicker).
+/// VIEW-044 (review I2): the widened test viewer (~420 px) is too narrow
+/// for a centred note's popup on either side; it goes below (or above) the
+/// note, never over it (a hover popup under the pointer would flicker).
 #[test]
 fn a_popup_with_no_room_beside_its_note_never_covers_it() {
     use noriba_viewer::test_pdf::EDGE_CENTRE_ID;
     let mut f = open_edges();
-    f.app().viewer_toggle_annotations();
-    f.until_eval("document.getElementById('pdf-annots').hidden", "false");
-    wait_triggers(&mut f);
     hover(
         &mut f,
         EDGE_CENTRE_ID,
         "t.scrollIntoView({ block: 'center' })",
     );
-    assert_popup_inside(&mut f, EDGE_CENTRE_ID, "panel open, centre note");
-    assert_popup_off_its_annotation(&mut f, EDGE_CENTRE_ID, "panel open, centre note");
+    assert_popup_inside(&mut f, EDGE_CENTRE_ID, "centre note");
+    assert_popup_off_its_annotation(&mut f, EDGE_CENTRE_ID, "centre note");
+    assert_popup_above_or_below_its_annotation(&mut f, EDGE_CENTRE_ID, "centre note");
     let pe = format!(
         "getComputedStyle({}.querySelector('.popup')).pointerEvents",
         popup_js(EDGE_CENTRE_ID)

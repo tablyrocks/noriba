@@ -27,8 +27,3 @@ blockquote { margin:0; padding-left:12px; border-left:3px solid var(--border); c
 #pdf-root .pdfViewer .page { margin:0 auto 8px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); }
 #pdf-root .pdfViewer .page canvas { display:block; }
 #pdf-root .pdfViewer .textLayer { z-index:1; } #pdf-root .pdfViewer .annotationLayer { z-index:2; }
-#pdf-annots { flex:0 0 33%; max-width:360px; position:sticky; top:0; max-height:calc(100vh - 32px); overflow:auto; font-size:.92em; }
-#pdf-annots .annot { border:1px solid var(--border); border-radius:6px; padding:6px 8px; margin-bottom:8px; }
-#pdf-annots .annot-head { color:var(--accent); cursor:pointer; font-family:var(--mono-font); font-size:.85em; }
-#pdf-annots .annot-body { white-space:pre-wrap; }
-.annotationLayer section.flash { outline:2px solid var(--accent); outline-offset:2px; }

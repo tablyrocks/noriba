@@ -58,24 +58,45 @@ fn pdf_position_is_stored_for_the_matching_version_only() {
 }
 
 #[test]
-fn pdf_info_sets_the_annotation_count_and_a_new_version_resets_it() {
+fn pdf_info_fills_the_page_count_for_the_matching_version_only() {
     let (mut app, tid, version) = app_with_pdf();
     app.on_viewer_message(&format!(
-        r#"{{"kind":"pdf-info","version":{version},"pages":12,"annotations":7}}"#
+        r#"{{"kind":"pdf-info","version":{},"pages":12}}"#,
+        version + 1
     ));
-    assert_eq!(app.state().viewer.get(tid).unwrap().annotation_count, 7);
-    let generation = app.state().viewer.get(tid).unwrap().generation;
-    app.test_apply_load_event(LoadEvent::Loaded {
-        key: WatchKey { tid, generation },
-        content: Arc::new(DocContent::Pdf {
-            bytes: vec![1],
-            digest: 2,
-        }),
-    });
     assert_eq!(
-        app.state().viewer.get(tid).unwrap().annotation_count,
-        0,
-        "counted again by the page"
+        app.state().viewer.get(tid).unwrap().pdf_view,
+        None,
+        "a stale version is dropped"
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-info","version":{version},"pages":12}}"#
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().pdf_view,
+        Some(PdfView {
+            page: 1,
+            pages: 12,
+            y_ratio: 0.0,
+            zoom: None
+        }),
+        "no view yet: page 1, fit-width"
+    );
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-position","version":{version},"page":3,"pages":12,"y_ratio":0.25,"zoom":1.5}}"#
+    ));
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-info","version":{version},"pages":14}}"#
+    ));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().pdf_view,
+        Some(PdfView {
+            page: 3,
+            pages: 14,
+            y_ratio: 0.25,
+            zoom: Some(1.5)
+        }),
+        "only the page count changes"
     );
 }
 
@@ -111,11 +132,23 @@ fn pdf_error_sets_the_status_for_the_matching_version_only() {
 }
 
 #[test]
-fn the_surface_carries_the_declared_pdf_bytes_view_and_panel() {
+fn the_surface_carries_the_declared_pdf_bytes_and_view() {
     let (mut app, tid, version) = app_with_pdf();
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"pdf-position","version":{version},"page":3,"pages":12,"y_ratio":0.25,"zoom":1.5}}"#
+    ));
     app.resize(1600, 900);
     app.render().expect("render");
     let spec = app.viewer_surface().expect("surface");
+    assert_eq!(
+        spec.pdf_view,
+        Some(PdfView {
+            page: 3,
+            pages: 12,
+            y_ratio: 0.25,
+            zoom: Some(1.5)
+        })
+    );
     let pdf = spec.pdf.expect("pdf bytes declared");
     assert_eq!(pdf.version, version);
     assert!(
@@ -131,11 +164,6 @@ fn the_surface_carries_the_declared_pdf_bytes_view_and_panel() {
         ),
         "no copy"
     );
-    assert!(!spec.annotations_panel);
-    app.viewer_toggle_annotations();
-    assert!(app.state().viewer.annotations_panel);
-    app.render().expect("render");
-    assert!(app.viewer_surface().unwrap().annotations_panel);
 }
 
 #[test]

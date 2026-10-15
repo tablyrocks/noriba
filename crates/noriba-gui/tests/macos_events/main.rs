@@ -685,8 +685,8 @@ const TESTS: &[MainThreadTest] = &[
     MainThreadTest {
         timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
-            "viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count",
-            viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count,
+            "viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations",
+            viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations,
         )
     },
     MainThreadTest {
@@ -785,13 +785,6 @@ const TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
             viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in,
-        )
-    },
-    MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
-        ..test_runner::test(
-            "viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel",
-            viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel,
         )
     },
     MainThreadTest {

@@ -58,7 +58,6 @@ pub enum WidgetAction {
     ViewerSetMode(TerminalId, crate::viewer::state::ViewMode),
     ViewerSetCopyFormat(noriba_viewer::quote::CopyFormat),
     ViewerClose(TerminalId),
-    ViewerToggleAnnotations,
     ViewerFocusBody,
     MainTerminalBody {
         x_in_body: f32,
@@ -218,7 +217,6 @@ pub fn widget_id_to_action(
             noriba_viewer::quote::CopyFormat::Plain
         })),
         WidgetId::ViewerClose(tid) => Some(WidgetAction::ViewerClose(tid)),
-        WidgetId::ViewerAnnotationsToggle(_) => Some(WidgetAction::ViewerToggleAnnotations),
         WidgetId::ViewerBody(_) => Some(WidgetAction::ViewerFocusBody),
         WidgetId::EditProjectButton(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::DeleteProjectButton(pid) => Some(WidgetAction::DeleteProject(pid)),

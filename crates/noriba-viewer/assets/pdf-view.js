@@ -7,7 +7,6 @@ const ZOOM_MIN = 0.25, ZOOM_MAX = 5, SIDE = 16;
 let lib = null;
 let st = null; // the open document, see open()
 let post = () => {};
-let panelOpen = false;
 let posTimer = 0;
 let resizeTimer = 0;
 let gen = 0; // bumped by every open() and by close(): a stale open() gives up
@@ -90,8 +89,8 @@ async function ensure(p) {
   }
   if (!p.annots) {
     const al = document.createElement('div'); al.className = 'annotationLayer'; p.div.appendChild(al); p.annots = al;
-    // Kept on the page so a caller that needs the rendered layer (the panel
-    // click) can wait for it even when another ensure() started it.
+    // Kept on the page so every ensure() of it waits for the rendered layer,
+    // even one that did not start it.
     p.annotsDone = (async () => {
       try {
         const annotations = await p.page.getAnnotations();
@@ -133,15 +132,14 @@ const linkService = {
 // computes once and never checks against what is visible. noriba places a
 // popup inside the visible viewer area, never over its annotation, with its
 // size capped independent of the zoom: whenever it is shown (the observer
-// below), when its layer renders it already open (ensure), and on resize /
-// panel toggles. Hover popups take no pointer events (one under the pointer
+// below), when its layer renders it already open (ensure), and on resize.
+// Hover popups take no pointer events (one under the pointer
 // would hide itself on the trigger's pointerleave and flicker); pinned ones
 // (`noriba-pinned`) keep them so their text stays selectable.
 const POPUP_MAX_W = 360, POPUP_MARGIN = 8, POPUP_GAP = 4, POPUP_MIN_H = 24;
 
 /// The viewer column's visible rect (widened to its pages when a zoom makes
-/// them overflow it) clipped to the window viewport and kept left of the
-/// open annotation panel, in client coordinates.
+/// them overflow it) clipped to the window viewport, in client coordinates.
 function visibleArea(s) {
   const de = document.documentElement;
   const v = s.viewer.getBoundingClientRect();
@@ -149,10 +147,6 @@ function visibleArea(s) {
   for (const p of s.pages) right = Math.max(right, p.div.getBoundingClientRect().right);
   const left = Math.max(0, v.left);
   right = Math.min(de.clientWidth, right);
-  if (!s.panel.hidden) {
-    const pr = s.panel.getBoundingClientRect();
-    if (pr.left > left) right = Math.min(right, pr.left);
-  }
   return { left, top: Math.max(0, v.top), right, bottom: Math.min(de.clientHeight, v.bottom) };
 }
 
@@ -297,63 +291,6 @@ function setZoom(z, keep) {
   reportPosition();
 }
 
-async function collectAnnotations(s) {
-  const list = [];
-  for (const p of s.pages) {
-    let annots = [];
-    try { annots = await p.page.getAnnotations(); } catch (e) { continue; }
-    if (st !== s) return list;
-    for (const a of annots) {
-      if (a.annotationType === lib.AnnotationType.POPUP || a.noHTML || a.hidden) continue;
-      if (a.subtype === 'Link' || a.subtype === 'Widget') continue;
-      list.push({ page: p.index, id: a.id, subtype: a.subtype, author: (a.titleObj && a.titleObj.str) || '', body: (a.contentsObj && a.contentsObj.str) || '', y: a.rect ? -a.rect[3] : 0 });
-    }
-  }
-  list.sort((a, b) => a.page - b.page || a.y - b.y);
-  return list;
-}
-
-function renderPanel() {
-  const panel = st.panel;
-  panel.innerHTML = '';
-  for (const a of st.annotations) {
-    const item = document.createElement('div'); item.className = 'annot'; item.dataset.page = String(a.page); item.dataset.id = a.id;
-    const head = document.createElement('div'); head.className = 'annot-head';
-    head.textContent = 'p.' + a.page + ' · ' + a.subtype + (a.author ? ' · ' + a.author : '');
-    const body = document.createElement('div'); body.className = 'annot-body'; body.textContent = a.body || '(本文なし)';
-    item.append(head, body);
-    head.addEventListener('click', async () => {
-      const s = st;
-      if (!s) return;
-      scrollToPage(a.page);
-      const pg = s.pages[a.page - 1];
-      if (!pg) return;
-      // The observer reports the page as near only later: build its layers
-      // now so a page far from the old position can flash its annotation.
-      pg.near = true;
-      await ensure(pg);
-      if (st !== s) return;
-      const el = pg.annots && pg.annots.querySelector('[data-annotation-id="' + CSS.escape(a.id) + '"]');
-      if (el) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1000); }
-    });
-    panel.appendChild(item);
-  }
-  panel.hidden = !panelOpen;
-  st.root.classList.toggle('panel-open', panelOpen);
-}
-
-export function setPanel(open) {
-  panelOpen = !!open;
-  if (!st) return;
-  st.panel.hidden = !panelOpen;
-  st.root.classList.toggle('panel-open', panelOpen);
-  const pos = currentPosition();
-  computeFit();
-  if (st.zoom == null) rerenderAll(); else layout();
-  restore(pos);
-  placeShownPopups(st);
-}
-
 export function pageOf(node) {
   for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
     if (n.dataset && n.dataset.page) return +n.dataset.page;
@@ -471,14 +408,13 @@ export async function open(opts) {
   dispose();
   const root = document.createElement('div'); root.id = 'pdf-root';
   const viewer = document.createElement('div'); viewer.className = 'pdfViewer';
-  const panel = document.createElement('div'); panel.id = 'pdf-annots'; panel.hidden = true;
   for (const p of pages) viewer.appendChild(p.div);
-  root.append(viewer, panel);
+  root.append(viewer);
   host.replaceChildren(root);
   // A reload keeps the page's zoom; another document takes its own (null =
   // fit-width), never the previous document's.
   const z = reload ? prevZoom : opts.position.zoom;
-  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, panel, io: null, ro: null, mo: null, annotations: [] };
+  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, io: null, ro: null, mo: null };
   st = s;
   computeFit(); layout(); observe(); watchPopups(s);
   s.ro = new ResizeObserver(() => {
@@ -488,10 +424,7 @@ export async function open(opts) {
   s.ro.observe(viewer);
   restore(opts.position || keep);
   reportPosition();
-  s.annotations = await collectAnnotations(s);
-  if (st !== s) return;
-  renderPanel();
-  post({ kind: 'pdf-info', version: s.version, pages: pages.length, annotations: s.annotations.length });
+  post({ kind: 'pdf-info', version: s.version, pages: pages.length });
 }
 
 addEventListener('scroll', () => { if (st) reportPosition(); });

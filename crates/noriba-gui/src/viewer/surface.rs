@@ -58,8 +58,6 @@ pub struct ViewerSurfaceSpec {
     pub pdf: Option<PdfBytes>,
     /// v0.5.8: where the terminal was reading its PDF (sent on a switch / restore).
     pub pdf_view: Option<crate::viewer::state::PdfView>,
-    /// v0.5.8: the annotation list panel is open.
-    pub annotations_panel: bool,
     /// The window's DIP to physical pixel scale for `body_rect_dip`.
     pub scale: f32,
 }

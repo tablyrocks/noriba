@@ -307,7 +307,6 @@ impl App {
                 s.content = Some(content);
                 s.version = next_version;
                 s.status = DocStatus::Ready;
-                s.annotation_count = 0; // counted again by the page (spec §3.4)
                 if had && active {
                     s.updated_at = Some(std::time::Instant::now());
                     flash_started = true;
@@ -513,15 +512,10 @@ impl App {
                     self.invalidate(); // the header's page indicator
                 }
             }
-            PageMessage::PdfInfo {
-                version,
-                pages,
-                annotations,
-            } => {
+            PageMessage::PdfInfo { version, pages } => {
                 if let Some(s) = self.state.viewer.get_mut(tid)
                     && version == s.version
                 {
-                    s.annotation_count = annotations;
                     if let Some(v) = s.pdf_view.as_mut() {
                         v.pages = pages;
                     } else {
@@ -693,12 +687,6 @@ impl App {
         })
     }
 
-    /// The header's `💬` chip (v0.5.8 §4.1): one flag for every terminal.
-    pub fn viewer_toggle_annotations(&mut self) {
-        self.state.viewer.annotations_panel = !self.state.viewer.annotations_panel;
-        self.invalidate();
-    }
-
     /// What the platform WebView should show for the active terminal this
     /// frame, or `None` when it has no viewer or no body rect was drawn.
     pub fn viewer_surface(&self) -> Option<ViewerSurfaceSpec> {
@@ -730,7 +718,6 @@ impl App {
                 }
             }),
             pdf_view: s.pdf_view,
-            annotations_panel: self.state.viewer.annotations_panel,
             scale: self.present_scale(),
         })
     }

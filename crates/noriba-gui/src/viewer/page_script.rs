@@ -43,10 +43,6 @@ pub fn set_pdf_document(version: u64, position: Option<crate::viewer::state::Pdf
     format!("window.noriba.setDocument({arg});")
 }
 
-pub fn set_annotations_panel(open: bool) -> String {
-    format!("window.noriba.setAnnotationsPanel({});", json!(open))
-}
-
 pub fn set_theme(theme: &PageTheme) -> String {
     let map: serde_json::Map<String, serde_json::Value> = theme
         .vars
@@ -74,7 +70,7 @@ pub fn request_copy() -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn pdf_document_and_panel_calls() {
+    fn pdf_document_calls() {
         let js = set_pdf_document(
             9,
             Some(crate::viewer::state::PdfView {
@@ -91,10 +87,6 @@ mod tests {
         assert_eq!(
             set_pdf_document(9, None),
             "window.noriba.setDocument({\"kind\":\"pdf\",\"position\":null,\"scroll\":null,\"version\":9});"
-        );
-        assert_eq!(
-            set_annotations_panel(true),
-            "window.noriba.setAnnotationsPanel(true);"
         );
     }
 

@@ -173,12 +173,10 @@ pub enum PageMessage {
         #[serde(default)]
         zoom: Option<f32>,
     },
-    /// v0.5.8: the PDF opened: page count and the number of annotations
-    /// collected for the list panel.
+    /// v0.5.8: the PDF opened: its page count.
     PdfInfo {
         version: u64,
         pages: u32,
-        annotations: u32,
     },
     /// v0.5.8: pdf.js could not show the document, or the WebKit is too old.
     PdfError {
@@ -422,15 +420,12 @@ mod tests {
                 zoom: None
             }
         );
-        let info =
-            decode_page_message(r#"{"kind":"pdf-info","version":7,"pages":12,"annotations":5}"#)
-                .unwrap();
+        let info = decode_page_message(r#"{"kind":"pdf-info","version":7,"pages":12}"#).unwrap();
         assert_eq!(
             info,
             PageMessage::PdfInfo {
                 version: 7,
-                pages: 12,
-                annotations: 5
+                pages: 12
             }
         );
         let err = decode_page_message(

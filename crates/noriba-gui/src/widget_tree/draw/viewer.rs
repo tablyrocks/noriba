@@ -20,8 +20,7 @@ pub(super) fn draw_viewer_container(
         .with_copy_plain(view.copy_format == CopyFormat::Plain)
         .with_updated_alpha(view.updated_alpha)
         .with_status_text(view.status_text.clone())
-        .with_pdf(view.is_pdf, view.pdf_page)
-        .with_annotations(view.annotation_count, view.annotations_panel);
+        .with_pdf(view.is_pdf, view.pdf_page);
     hits.push(card.body_rect(), 0.0, WidgetId::ViewerBody(tid));
     // A control dropped at a narrow width has a zero-width rect: no hit.
     for (i, r) in card
@@ -39,13 +38,6 @@ pub(super) fn draw_viewer_container(
         .filter(|(_, r)| r.width > 0.0)
     {
         hits.push(*r, 0.0, WidgetId::ViewerCopySegment(tid, i as u8));
-    }
-    if let Some(r) = card.annotations_rect(fonts) {
-        hits.push(
-            r,
-            Radius::Full.px(r.height),
-            WidgetId::ViewerAnnotationsToggle(tid),
-        );
     }
     let close = card.close_button().rect;
     hits.push(

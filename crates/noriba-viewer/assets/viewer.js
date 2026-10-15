@@ -12,7 +12,6 @@
   let pdf = null;         // the pdf-view module once imported
   let pdfImport = null;   // the import in flight
   let pdfReq = 0;         // bumped by every setDocument: a PDF push superseded while importing gives up
-  let panelOpen = false;
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const lineOf = (node, edge) => {
     if (isPdf()) return pdf.pageOf(node);
@@ -81,12 +80,11 @@
         }
         const m = await pdfImport;
         if (!m) { if (req === pdfReq) $('doc').replaceChildren(); return; }
-        if (!pdf) { pdf = m; pdf.setPanel(panelOpen); }
+        if (!pdf) pdf = m;
         if (req !== pdfReq) return;
       }
       pdf.open({ version, position: position || null, host: $('doc'), post });
     },
-    setAnnotationsPanel(open) { panelOpen = !!open; if (pdf) pdf.setPanel(panelOpen); },
     /// Test seam (inert until called): hidden test windows get no animation
     /// frames, which stalls pdf.js's rendering; a timer stands in for them.
     testPolyfillRaf() { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); },

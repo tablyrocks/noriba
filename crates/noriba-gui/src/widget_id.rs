@@ -58,8 +58,6 @@ pub enum WidgetId {
     /// v0.5.0: `Quote | Plain` segment (0 = Quote, 1 = Plain).
     ViewerCopySegment(TerminalId, u8),
     ViewerClose(TerminalId),
-    /// v0.5.8: the comment-count chip (annotation list panel).
-    ViewerAnnotationsToggle(TerminalId),
     ProjectHeader,
     EditProjectButton(ProjectId),
     DeleteProjectButton(ProjectId),
