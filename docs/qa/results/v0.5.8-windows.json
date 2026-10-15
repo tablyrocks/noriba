@@ -3,9 +3,9 @@
   "release": "v0.5.8",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "c8b2cdbd8b9dc6d3f3ab9a773c98aa5163ceb271",
+  "commit": "822a860d4700ab274480b5bcd71c8f7b34e43e30",
   "dirty": false,
-  "started_at": "2026-10-15T02:16:58Z",
+  "started_at": "2026-10-15T04:19:42Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2228,6 +2228,8 @@
     "VIEW-004": {
       "status": "pass",
       "tests": {
+        "noriba-gui[bin:noriba-cli]::tests::windows_arguments_are_only_made_absolute": "ok",
+        "noriba-gui[bin:noriba-cli]::tests::wsl_arguments_are_translated_once": "ok",
         "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd": "ok",
         "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows": "ok",
         "noriba-viewer[lib]::resolve::tests::wsl_paths_translate": "ok"
@@ -3061,7 +3063,7 @@
     }
   },
   "test_totals": {
-    "passed": 2930,
+    "passed": 2932,
     "failed": 0,
     "ignored": 10
   }
