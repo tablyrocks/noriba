@@ -2136,5 +2136,15 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   (VIEW-029): not caused by v0.5.8 but there since v0.5.0 (pointer input sent before the page's first frame is
   dropped by WebView2); fixed by `6dabc5be` (the tests wait for the first frame).
 - Open (roadmap 5.3): macOS 14.x real-machine check of the PDF path, and the Task-level minors listed there.
-- Gate 2: PLACEHOLDER (to be filled when the whole-branch review is recorded)
-- Gate 1: PLACEHOLDER (to be filled when `qa run --record v0.5.8` / `qa merge` / `qa status` are recorded on both OSes)
+- Gate 2: `docs/superpowers/reviews/2026-10-15-noriba-v0.5.8-pdf-viewer-review.md`
+  (subagent-driven: per-task reviews on every task, then one whole-branch review on Opus — a first attempt on
+  Fable stopped on a rate limit — with verdict "With fixes", Critical 0 / Important 2: a terminal switch between
+  PDFs was treated as a reload, and the 「読み込み中…」 placeholder was missing; fixed in `71eca2bb` / `3fa79dda` /
+  `85dffb03` with the minors, re-review all addressed, no new Critical / Important).
+- Gate 1: Windows `c6a78cb2` (2,930 passed / 0 failed / 10 ignored, 215 items) and macOS `c6a78cb2` (record
+  committed as `79248fad`, same code; 2,911 passed / 0 failed / 5 ignored, 308 items), 11/11 gates on both
+  OSes; `cargo xtask qa merge v0.5.8` / `qa status v0.5.8` reported 0 automated problems (exit 0). The macOS
+  record failed twice first (2026-10-15, about 11:20-12:15 JST) on `messaging_loopback::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp`
+  (mDNS browse found nothing within about 1.7 s); bisected on the Mac, not caused by v0.5.8 (v0.5.7 and v0.5.8
+  alternated 6/6 pass afterwards), a time-window Wi-Fi multicast / full-run-load flake, and the third record
+  passed. Release complete under the Gate 1 + Gate 2 rule on 2026-10-15.
