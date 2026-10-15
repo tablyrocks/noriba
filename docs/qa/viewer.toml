@@ -101,7 +101,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-004"
-title = "WSL paths are translated to Windows paths and the CLI's relative path arguments are made absolute against the cwd (the translation of WSL absolute arguments is checked on Windows only)"
+title = "WSL paths are translated to Windows paths and the CLI's relative path arguments are made absolute against the cwd; noriba-cli's own argument resolution translates a WSL argument exactly once against the Windows form of the shell's cwd (the translation of WSL absolute arguments and noriba-cli's resolution are checked on Windows only)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -113,6 +113,8 @@ tests_windows = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
   "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
   "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows",
+  "noriba-gui[bin:noriba-cli]::tests::wsl_arguments_are_translated_once",
+  "noriba-gui[bin:noriba-cli]::tests::windows_arguments_are_only_made_absolute",
 ]
 tests_macos = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",

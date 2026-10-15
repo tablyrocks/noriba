@@ -2132,6 +2132,15 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   releases the PDF (`PageSync::release`), the header shows `p.N` while the page count is unknown, `build.rs`
   also watches every folder under `assets/pdfjs/`, the page posts no undecoded `log` messages, and the
   unsupported-WebKit warning is logged once.
+- WSL fix (2026-10-15, 洋一郎さん's report): `noriba-cli view open` from a WSL shell never opened anything
+  since v0.5.4. Adding the `msg` subcommands (`ae61e77e`) replaced the CLI's call to the tested
+  `noriba_viewer::resolve::absolutize` with its own `resolve_path`, which joined the WSL argument with the
+  Windows form of the shell's cwd (`\\wsl.localhost\<distro>\…` / `C:\…`) first and then translated that
+  Windows path again, so noriba got `\\wsl$\<distro>\\\wsl.localhost\<distro>\home\…` (or
+  `\\wsl$\<distro>\C:\…`) for absolute, relative and `/mnt/<d>/` arguments alike. VIEW-004 tested only
+  `absolutize`, which stayed correct, so nothing covered the CLI's own path. `resolve_path` delegates to
+  `absolutize` again, and `noriba-cli`'s `wsl_arguments_are_translated_once` /
+  `windows_arguments_are_only_made_absolute` (VIEW-004, Windows) pin the cases observed from Ubuntu 24.04.
 - Windows flakes `clicks_and_the_wheel_reach_the_page` / `a_drag_in_the_page_selects_text_without_a_leave`
   (VIEW-029): not caused by v0.5.8 but there since v0.5.0 (pointer input sent before the page's first frame is
   dropped by WebView2); fixed by `6dabc5be` (the tests wait for the first frame).

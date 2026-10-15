@@ -304,7 +304,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `PIPE_REJECT_REMOTE_CLIENTS`, unix socket 0600); one round trip per connection, requests up to
   64 KB, 5 s reply timeout, and a stalled client never pins a thread. `noriba-cli` is a separate
   console bin that must not panic on a closed stdout; it parses with `parse_args` before touching
-  env / stdin and reads stdin only when `msg send` has no message argument (agents have no TTY).
+  env / stdin and reads stdin only when `msg send` has no message argument (agents have no TTY);
+  file arguments resolve only via `resolve::absolutize` (WSL: translate once).
 - A render-process (Windows) / WebContent (macOS) failure reloads the page once; another within
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
