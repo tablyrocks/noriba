@@ -88,5 +88,5 @@ generates an `include_bytes!` table that `shell` serves with MIME types, and not
 reachable. The document itself is never read from disk by the page: the loader thread's snapshot of a PDF
 (`DocContent::Pdf`, bytes + digest) is declared on the viewer surface (`PdfBytes { version, content }`) and
 served to the page at `pdf/<version>`; the page `fetch`es it and calls `getDocument({data})`. `PageSync`
-decides what to push (`setDocument({kind: "pdf"}, position)`, then `setAnnotationsPanel`); `pdf-position`,
+decides what to push (`setDocument({kind: "pdf"}, position)`); `pdf-position`,
 `pdf-info` and `pdf-error` messages come back and are applied in Phase A.

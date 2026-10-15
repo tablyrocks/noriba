@@ -2083,13 +2083,13 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   first becomes visible and kept (cross-page selection). Fit-width is the default zoom; Ctrl / Cmd + wheel
   and Ctrl / Cmd + `+` `-` `0` zoom around the page being read. A selection copies as
   `<path> p.N "..."` / `p.N-M` (`PageMessage::Copy.unit`). The header shows `p.N / M` instead of
-  Preview | Raw and a chip with the annotation count that toggles the annotation list panel; pdf.js's own
-  popups show on the page. `PersistedViewer.pdf_page` / `pdf_zoom` restore the place. A saved change
+  Preview | Raw; annotations are read on the page through pdf.js's own icons and popups (the annotation
+  list panel and its header chip were removed before release, see below). `PersistedViewer.pdf_page` / `pdf_zoom` restore the place. A saved change
   reloads the document at the same page; a reload pdf.js rejects keeps the old pages and sets the
   error status.
 - Decisions (洋一郎さん, 2026-10-14; D1-D15 in the spec): D1 requirements A (page-numbered quote) + B (annotation
   bodies: list panel + pdf.js popups) + C (a saved change reloads keeping page, position and zoom), D
-  (new-annotation highlight) next; D2 list panel + pdf.js popups; D3 reuse
+  (new-annotation highlight) next; D2 list panel + pdf.js popups (amended 2026-10-15: popups only, see below); D3 reuse
   the existing shell (`index.html` / `viewer.js`) and branch on kind, no second shell and no iframe of
   pdf.js's own viewer (one page, one WebView, one focus path); D4 spike first (done); D5
   `LSMinimumSystemVersion` stays 14.0; D6 modern build only, an older WebKit (no
@@ -2118,9 +2118,8 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
 - Tests: QA rows VIEW-044..051 in `docs/qa/viewer.toml` (VIEW-051 is manual: real drag-selection, hover
   popups, zoom, splitter and the old-WebKit message), VIEW-022 / 023 gained the PDF exit and
   keep-the-WebView variants on Windows only (their macOS counterparts are deferred). Windows WebView2 tests are in `tests/viewer_pdf_windows.rs`, macOS WKWebView tests
-  in the `viewer_pdf` module of `macos_events`. Two honest gaps: the Windows / macOS annotations tests check
-  the host's `annotation_count`, not the drawn chip (the chip is VIEW-050's widget tests), and the double-push
-  test proves "the document is not rebuilt", not "fetched once".
+  in the `viewer_pdf` module of `macos_events`. One honest gap: the double-push test proves "the document is
+  not rebuilt", not "fetched once".
 - Final review fixes (2026-10-15): a terminal switch is no longer treated as a reload of the shown PDF.
   `PageSync` always sends a position on a switch / restore (page 1, fit-width when the terminal has no saved
   view; a reload in the same terminal still sends `null`), and `pdf-view.js` drops the shown document at once
@@ -2148,12 +2147,23 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   places a popup inside the visible viewer area when pdf.js clears its `hidden` attribute (hover / click) and,
   for a popup the PDF marks `/Open true` (shown before its layer is in the document, so no attribute change is
   observed), right after its layer renders: left of the annotation when the right has no room, below / above it
-  (never over it) when neither side has room, moved up at the bottom, clamped with an 8 px margin, left of the
-  open annotation panel, with `max-width: min(360px, visible width - 16px)` and `max-height` = the visible
+  (never over it) when neither side has room, moved up at the bottom, clamped with an 8 px margin, with `max-width: min(360px, visible width - 16px)` and `max-height` = the visible
   height - 16 px (the note scrolls). The page no longer clips, `.popup` wraps anywhere, a hover popup takes no
   pointer events (one under the pointer would flicker; pinned ones keep them) and the layer showing a popup
   stacks above the next page's. VIEW-044 gained five tests per OS (`edge_annotations` /
   `open_popup_on_last_page` fixtures); the second batch came from the Gate 2-style review of the first fix.
+- Annotation panel removed (2026-10-15, 洋一郎さん's decision): the annotation list panel (`#pdf-annots`: page,
+  type, author and body per annotation, a click scrolled to the page and flashed the annotation) and the
+  header's comment-count chip that toggled it were taken out of v0.5.8 before release, as not needed:
+  annotations stay readable on the page through pdf.js's icons and the hover / click popups (with the popup
+  placement fix above unchanged). Gone with them: `setPanel` / `setAnnotationsPanel`, the `annotations` field
+  of `pdf-info` (it now carries only the page count), `PageSync`'s panel flag, `ViewerHub.annotations_panel`,
+  `ViewerState.annotation_count`, `WidgetId::ViewerAnnotationsToggle` / `WidgetAction::ViewerToggleAnnotations`
+  and the chip in `ViewerContainer` (a PDF card's `✨ Updated` sits left of the copy segments again). The
+  panel-only tests went; the annotations test now checks that the annotation layer draws the three
+  annotations and that a popup shows its author and text, the popup test that needed the open panel for a
+  narrow viewer runs in the widened viewer and also asserts the popup went below / above its note, and the
+  "left of the open panel" popup test was dropped (the fit-width right-edge test already covers that case).
 - Windows flakes `clicks_and_the_wheel_reach_the_page` / `a_drag_in_the_page_selects_text_without_a_leave`
   (VIEW-029): not caused by v0.5.8 but there since v0.5.0 (pointer input sent before the page's first frame is
   dropped by WebView2); fixed by `6dabc5be` (the tests wait for the first frame).

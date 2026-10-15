@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes, an
-annotation panel, `pdf_page` / `pdf_zoom` restore; earlier releases are in `docs/history.md`).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes,
+annotation popups, `pdf_page` / `pdf_zoom` restore; earlier releases are in `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -321,7 +321,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - Only canvases are virtualized; text and annotation layers persist until the zoom or fit changes.
 - A PDF push with a `position` is another document (switch / restore; `PageSync` never sends `null`
   there): `pdf-view.js` drops the shown one at once. `null` = a reload, swapped only once it opens.
-- `setAnnotationsPanel` is sent only after a PDF push; `PdfPosition` is accepted only for the version the page shows.
+- `PdfPosition` / `PdfInfo` are accepted only for the version the page shows.
 - `testPolyfillRaf` (the macOS harness's rAF seam) is inert in production.
 
 ### Sidebar (v0.5.1)
