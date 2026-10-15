@@ -28,6 +28,18 @@ impl Fixture {
     pub fn open_without_waiting(markdown: &str) -> Fixture {
         Fixture::open_file_without_waiting("a.md", markdown.as_bytes())
     }
+
+    /// Wait until the page has drawn a frame of its current content (two
+    /// animation frames). Pointer input sent before the first composited
+    /// frame finds nothing to hit-test and is dropped, so a test that sends
+    /// input right after the DOM is built waits for this first.
+    pub fn until_painted(&mut self) {
+        self.eval(
+            "window.__painted = false; \
+             requestAnimationFrame(() => requestAnimationFrame(() => { window.__painted = true; })); 1",
+        );
+        self.until_eval("window.__painted", "true");
+    }
 }
 
 #[test]
@@ -309,6 +321,7 @@ fn clicks_and_the_wheel_reach_the_page() {
     let mut f = Fixture::open(&long);
     f.ready_page();
     f.until_eval("document.querySelectorAll('#doc p').length", "300");
+    f.until_painted();
     f.eval("window.__downs = 0; addEventListener('mousedown', () => window.__downs++); 1");
     let (l, t, r, b) = f.window.test_viewer_bounds_px().unwrap();
     let (x, y) = ((l + r) / 2, (t + b) / 2);
@@ -331,6 +344,7 @@ fn a_drag_in_the_page_selects_text_without_a_leave() {
     let mut f = Fixture::open(&format!("{words}\n"));
     f.ready_page();
     f.until_eval("document.querySelectorAll('#doc p').length", "1");
+    f.until_painted();
     f.eval(
         "window.__dragMoves = 0; window.__leaves = 0; \
          addEventListener('mousemove', e => { if (e.buttons === 1) window.__dragMoves++; }); \
