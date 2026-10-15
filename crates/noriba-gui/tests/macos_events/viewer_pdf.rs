@@ -74,6 +74,14 @@ pub fn view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position() 
 pub fn view044_a_quote_from_a_pdf_names_the_page() {
     let (h, doc, tid) = open_pdf_file("r.pdf", &noriba_viewer::test_pdf::simple_text(2));
     wait_pdf(&h, 2);
+    // The ResizeObserver's first callback (fit unchanged) must not throw the
+    // text layer away: a selection made in it would be lost.
+    h.page_eval("window.__firstSpan = document.querySelector('#pdf-root .textLayer span'); 1");
+    let settle = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while std::time::Instant::now() < settle {
+        h.pump();
+    }
+    assert_eq!(h.page_eval("window.__firstSpan.isConnected"), "true");
     let cwd = doc.parent().unwrap().to_string_lossy().into_owned();
     h.with_app(|a| a.test_set_terminal_cwd(tid, &cwd));
     // Page 2's text layer is built once the page is near the viewport.

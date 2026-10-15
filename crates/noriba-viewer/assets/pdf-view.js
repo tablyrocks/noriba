@@ -318,7 +318,7 @@ export async function open(opts) {
   computeFit(); layout(); observe();
   s.ro = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); computeFit(); if (s.zoom == null) rerenderAll(); else layout(); observe(); restore(pos); }, 100);
+    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); const before = s.fit; computeFit(); if (s.zoom == null && s.fit !== before) rerenderAll(); else layout(); observe(); restore(pos); }, 100);
   });
   s.ro.observe(viewer);
   restore(opts.position || keep);
