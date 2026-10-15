@@ -2163,10 +2163,10 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   Fable stopped on a rate limit — with verdict "With fixes", Critical 0 / Important 2: a terminal switch between
   PDFs was treated as a reload, and the 「読み込み中…」 placeholder was missing; fixed in `71eca2bb` / `3fa79dda` /
   `85dffb03` with the minors, re-review all addressed, no new Critical / Important).
-- Gate 1 (re-recorded after the WSL fix `822a860d`): Windows `822a860d` (record `f163d994`; 2,932 passed /
-  0 failed / 10 ignored, 215 items) and macOS `f163d994` (record `34a209d1`, same code; 2,911 passed / 0 failed /
-  5 ignored, 308 items), 11/11 gates on both OSes; the first records at `c6a78cb2` had passed too (Windows
-  2,930 passed); `cargo xtask qa merge v0.5.8` / `qa status v0.5.8` reported 0 automated problems (exit 0). The macOS
+- Gate 1 (re-recorded after the WSL fix `822a860d` and the popup fixes `11cbef07` / `c2a602e8`): Windows
+  `ed8baacf` (record `ecfc6d3d`; 2,939 passed / 0 failed / 10 ignored, 215 items) and macOS `ecfc6d3d` (record
+  `b9049a2c`, same code; 2,918 passed / 0 failed / 5 ignored, 308 items), 11/11 gates on both OSes; the earlier
+  records at `c6a78cb2` and `822a860d` / `f163d994` had passed too; `cargo xtask qa merge v0.5.8` / `qa status v0.5.8` reported 0 automated problems (exit 0). The macOS
   record failed twice first (2026-10-15, about 11:20-12:15 JST) on `messaging_loopback::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp`
   (mDNS browse found nothing within about 1.7 s); bisected on the Mac, not caused by v0.5.8 (v0.5.7 and v0.5.8
   alternated 6/6 pass afterwards), a time-window Wi-Fi multicast / full-run-load flake, and the third record
