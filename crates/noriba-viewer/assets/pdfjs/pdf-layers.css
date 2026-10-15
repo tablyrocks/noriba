@@ -963,5 +963,7 @@
 
 .pdfViewer { --scale-factor: 1; }
 .pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; overflow: visible; }
-/* An annotation popup may extend past its page (pdf-view.js keeps it inside the visible viewer area and caps its width); a long unbroken line wraps. */
-.pdfViewer .annotationLayer .popup { overflow-wrap: anywhere; }
+/* An annotation popup may extend past its page (pdf-view.js keeps it inside the visible viewer area and caps its size): a long unbroken line wraps, a tall note scrolls, a hover popup takes no pointer events (pinned ones keep them), and the layer showing it stacks above the next page's. */
+.pdfViewer .annotationLayer .popup { overflow-wrap: anywhere; overflow: auto; box-sizing: border-box; }
+.pdfViewer .annotationLayer .popupAnnotation:not(.noriba-pinned) .popup { pointer-events: none; }
+#pdf-root .pdfViewer .annotationLayer:has(> .popupAnnotation:not([hidden])) { z-index: 3; }

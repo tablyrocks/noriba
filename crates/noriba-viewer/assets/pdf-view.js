@@ -100,6 +100,11 @@ async function ensure(p) {
           accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null });
         await layer.render({ annotations, imageResourcesPath: u('pdfjs/images/'), renderForms: false, linkService,
           downloadManager: null, enableScripting: false, hasJSActions: false, fieldObjects: null });
+        // A popup the PDF marks open was shown before the layer reached the
+        // document, so the observer never saw it: place it now (it is pinned).
+        if (st === s && p.gen === g) {
+          for (const el of al.querySelectorAll('.popupAnnotation:not([hidden])')) { el.classList.add('noriba-pinned'); placePopup(s, el); }
+        }
       } catch (e) { console.warn('noriba: annotation layer p.' + p.index, e); }
     })();
   }
@@ -123,11 +128,16 @@ const linkService = {
 };
 
 // Annotation popups. pdf.js shows one by clearing its `hidden` attribute
-// (pointerenter / click on the trigger), right of the annotation at its top,
-// at a position it computes once and never checks against what is visible.
-// Every time a popup is shown it is re-placed inside the visible viewer
-// area, with its width capped independent of the zoom.
-const POPUP_MAX_W = 360, POPUP_MARGIN = 8;
+// (pointerenter / click on the trigger, or while rendering a popup the PDF
+// marks open), right of the annotation at its top, at a position it
+// computes once and never checks against what is visible. noriba places a
+// popup inside the visible viewer area, never over its annotation, with its
+// size capped independent of the zoom: whenever it is shown (the observer
+// below), when its layer renders it already open (ensure), and on resize /
+// panel toggles. Hover popups take no pointer events (one under the pointer
+// would hide itself on the trigger's pointerleave and flicker); pinned ones
+// (`noriba-pinned`) keep them so their text stays selectable.
+const POPUP_MAX_W = 360, POPUP_MARGIN = 8, POPUP_GAP = 4, POPUP_MIN_H = 24;
 
 /// The viewer column's visible rect (widened to its pages when a zoom makes
 /// them overflow it) clipped to the window viewport and kept left of the
@@ -154,7 +164,8 @@ function popupAnchor(el) {
     const t = id && document.getElementById(id);
     if (!t) continue;
     const r = t.getBoundingClientRect();
-    box = box ? { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right) } : { left: r.left, right: r.right };
+    box = box ? { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right), top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom) }
+      : { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
   }
   return box;
 }
@@ -167,20 +178,42 @@ function placePopup(s, el) {
   if (style.top !== d.noribaTop) d.pdfjsTop = style.top;
   style.left = d.pdfjsLeft || '';
   style.top = d.pdfjsTop || '';
-  const a = visibleArea(s);
-  style.maxWidth = Math.max(0, Math.min(POPUP_MAX_W, a.right - a.left - 2 * POPUP_MARGIN)) + 'px';
-  const r = el.getBoundingClientRect();
-  const minX = a.left + POPUP_MARGIN, maxX = a.right - POPUP_MARGIN - r.width;
+  const a = visibleArea(s), M = POPUP_MARGIN;
+  style.maxWidth = Math.max(0, Math.min(POPUP_MAX_W, a.right - a.left - 2 * M)) + 'px';
+  // A tall note (large zoom) scrolls inside the popup instead of running
+  // past the bottom (`.popup` is border-box with overflow auto).
+  const box = el.querySelector('.popup');
+  if (box) box.style.maxHeight = Math.max(POPUP_MIN_H, a.bottom - a.top - 2 * M) + 'px';
+  let r = el.getBoundingClientRect();
+  const an = popupAnchor(el);
+  const minX = a.left + M, maxX = a.right - M - r.width;
   let x = r.left, y = r.top;
+  let beside = true;
   if (x > maxX) {
     // No room on the right: left of the annotation, with pdf.js' gap.
-    const an = popupAnchor(el);
-    const lx = an ? an.left - Math.max(0, r.left - an.right) - r.width : -Infinity;
-    x = lx >= minX ? lx : maxX;
+    const gap = an ? Math.max(0, r.left - an.right) : 0;
+    const lx = an ? an.left - gap - r.width : -Infinity;
+    if (lx >= minX || !an) x = lx >= minX ? lx : maxX;
+    else beside = false;
   }
-  if (x < minX) x = minX;
-  if (y > a.bottom - POPUP_MARGIN - r.height) y = a.bottom - POPUP_MARGIN - r.height;
-  if (y < a.top + POPUP_MARGIN) y = a.top + POPUP_MARGIN;
+  if (beside) {
+    if (x < minX) x = minX;
+    if (y > a.bottom - M - r.height) y = a.bottom - M - r.height;
+    if (y < a.top + M) y = a.top + M;
+  } else {
+    // No room on either side: below the annotation, else above it (the
+    // side with more room when neither fits, the popup shortened to it);
+    // never over it.
+    const below = a.bottom - M - (an.bottom + POPUP_GAP), above = an.top - POPUP_GAP - (a.top + M);
+    const under = r.height <= below || (r.height > above && below >= above);
+    const room = under ? below : above;
+    if (r.height > room && box) {
+      box.style.maxHeight = Math.max(POPUP_MIN_H, room) + 'px';
+      r = el.getBoundingClientRect();
+    }
+    x = Math.max(minX, Math.min(an.left, a.right - M - r.width));
+    y = under ? an.bottom + POPUP_GAP : an.top - POPUP_GAP - r.height;
+  }
   const cs = getComputedStyle(el);
   if (x !== r.left) style.left = (parseFloat(cs.left) + x - r.left) + 'px';
   if (y !== r.top) style.top = (parseFloat(cs.top) + y - r.top) + 'px';
@@ -192,17 +225,36 @@ function placeShownPopups(s) {
   for (const el of s.viewer.querySelectorAll('.popupAnnotation:not([hidden])')) placePopup(s, el);
 }
 
+/// The popups whose `aria-controls` names `trigger`.
+function popupsOf(s, trigger) {
+  const out = [];
+  for (const el of s.viewer.querySelectorAll('.popupAnnotation')) {
+    if ((el.getAttribute('aria-controls') || '').split(',').includes(trigger.id)) out.push(el);
+  }
+  return out;
+}
+
 /// Re-places a popup in the same task pdf.js shows it (the observer runs as
-/// a microtask), so it is never painted at pdf.js' position first.
+/// a microtask), so it is never painted at pdf.js' position first. Tracks
+/// pinning: a click on a trigger or a popup toggles pdf.js' pin, after
+/// which the popup is visible exactly when it is pinned.
 function watchPopups(s) {
   s.mo = new MutationObserver((records) => {
     if (st !== s) return;
     for (const m of records) {
       const el = m.target;
-      if (el.classList.contains('popupAnnotation') && !el.hidden) placePopup(s, el);
+      if (!el.classList.contains('popupAnnotation')) continue;
+      if (el.hidden) el.classList.remove('noriba-pinned'); else placePopup(s, el);
     }
   });
   s.mo.observe(s.viewer, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  s.viewer.addEventListener('click', (e) => {
+    if (st !== s) return;
+    const t = e.target instanceof Element ? e.target.closest('.popupTriggerArea, .popupAnnotation') : null;
+    if (!t) return;
+    const els = t.classList.contains('popupAnnotation') ? [t] : popupsOf(s, t);
+    for (const el of els) el.classList.toggle('noriba-pinned', !el.hidden);
+  });
 }
 
 function scrollToPage(n) {

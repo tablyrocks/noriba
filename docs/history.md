@@ -2145,10 +2145,15 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   a long line made it wider than the viewer. pdf.js places a popup once, right of the annotation at its top, as
   % of the page, never checking what is visible; our `.pdfViewer .page { overflow: hidden }` clipped it at the
   page edge; and pdf.js' `max-width: 45%` (of the page) exceeded the viewer when zoomed in. `pdf-view.js` now
-  watches the `hidden` attribute pdf.js toggles and re-places every shown popup inside the visible viewer area
-  (left of the annotation when the right has no room, moved up at the bottom, clamped with an 8 px margin, left
-  of the open annotation panel) with `max-width: min(360px, visible width - 16px)`; the page no longer clips
-  and `.popup` wraps anywhere. VIEW-044 gained three tests per OS (`edge_annotations` fixture).
+  places a popup inside the visible viewer area when pdf.js clears its `hidden` attribute (hover / click) and,
+  for a popup the PDF marks `/Open true` (shown before its layer is in the document, so no attribute change is
+  observed), right after its layer renders: left of the annotation when the right has no room, below / above it
+  (never over it) when neither side has room, moved up at the bottom, clamped with an 8 px margin, left of the
+  open annotation panel, with `max-width: min(360px, visible width - 16px)` and `max-height` = the visible
+  height - 16 px (the note scrolls). The page no longer clips, `.popup` wraps anywhere, a hover popup takes no
+  pointer events (one under the pointer would flicker; pinned ones keep them) and the layer showing a popup
+  stacks above the next page's. VIEW-044 gained five tests per OS (`edge_annotations` /
+  `open_popup_on_last_page` fixtures); the second batch came from the Gate 2-style review of the first fix.
 - Windows flakes `clicks_and_the_wheel_reach_the_page` / `a_drag_in_the_page_selects_text_without_a_leave`
   (VIEW-029): not caused by v0.5.8 but there since v0.5.0 (pointer input sent before the page's first frame is
   dropped by WebView2); fixed by `6dabc5be` (the tests wait for the first frame).

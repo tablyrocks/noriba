@@ -492,29 +492,38 @@ fn widen(f: &mut Fixture) {
     f.until("a wide viewer", |f| {
         f.eval("document.documentElement.clientWidth > 400") == "true"
     });
-    // Fit-width follows the new width once the ResizeObserver has run.
-    f.until("the page fit to the wider viewer", |f| {
-        f.eval("document.querySelector('#pdf-root .page').offsetWidth > 300") == "true"
-    });
 }
 
-/// `edge_annotations` open in a widened viewer, every trigger built.
+/// `edge_annotations` opened in a viewer widened beforehand (a Markdown
+/// file is shown while the window grows), so the PDF loads at its final
+/// size as in real use, every trigger built.
 fn open_edges() -> Fixture {
-    let mut f = Fixture::open_file("e.pdf", &noriba_viewer::test_pdf::edge_annotations());
-    wait_pdf(&mut f, 1);
+    let mut f = Fixture::open_file("a.md", b"# A\n");
+    f.ready_page();
+    f.until_eval("document.querySelector('#doc h1')?.textContent", "\"A\"");
     widen(&mut f);
+    let pdf = f.dir.path().join("doc").join("e.pdf");
+    std::fs::write(&pdf, noriba_viewer::test_pdf::edge_annotations()).unwrap();
+    let tid = f.tid;
+    f.app().open_viewer(tid, pdf);
+    wait_pdf(&mut f, 1);
+    f.until("a fit-width page in the wide viewer", |f| {
+        f.eval("document.querySelector('#pdf-root .page').offsetWidth > 300") == "true"
+    });
     wait_triggers(&mut f);
     f
 }
 
-/// Wait until the page's three popup triggers are built and its layers
-/// stay put for 400 ms (a resize or zoom rebuilds them, debounced).
+/// Wait until the page's five popup triggers are built and its layers
+/// stay put for 400 ms (a resize or zoom rebuilds them, debounced); fails
+/// after 30 s.
 fn wait_triggers(f: &mut Fixture) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
         f.until("popup triggers", |f| {
             f.eval(
                 "document.querySelectorAll('#pdf-root .annotationLayer .popupTriggerArea').length",
-            ) == "3"
+            ) == "5"
         });
         f.eval("document.querySelector('#pdf-root .annotationLayer').dataset.settle = '1'; 1");
         let until = std::time::Instant::now() + Duration::from_millis(400);
@@ -524,6 +533,10 @@ fn wait_triggers(f: &mut Fixture) {
         {
             return;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the annotation layer never settled"
+        );
     }
 }
 
@@ -587,7 +600,7 @@ fn unhover(f: &mut Fixture, id: &str) {
 /// `id`'s shown popup lies inside the visible viewer area.
 fn assert_popup_inside(f: &mut Fixture, id: &str, case: &str) {
     let js = format!(
-        "(() => {{ const a = {VISIBLE_AREA}; const r = {}.getBoundingClientRect(); const ok = r.width > 0 && r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5; return ok ? 'ok' : JSON.stringify({{ area: a, popup: r, scrollX, scrollY }}); }})()",
+        "(() => {{ const a = {VISIBLE_AREA}; const r = {}.getBoundingClientRect(); const de = document.documentElement; const pa = document.getElementById('pdf-annots'); const pr = pa.getBoundingClientRect(); const overPanel = !pa.hidden && r.left < pr.right && r.right > pr.left && r.top < pr.bottom && r.bottom > pr.top; const ok = r.width > 0 && r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5 && r.left >= -0.5 && r.right <= de.clientWidth + 0.5 && r.top >= -0.5 && r.bottom <= de.clientHeight + 0.5 && !overPanel; return ok ? 'ok' : JSON.stringify({{ area: a, popup: r, panel: pa.hidden ? null : pr, scrollX, scrollY }}); }})()",
         popup_js(id)
     );
     let got = f.eval(&js);
@@ -675,6 +688,19 @@ fn edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in() {
     hover(&mut f, EDGE_LONG_ID, AT_LEFT);
     assert_popup_inside(&mut f, EDGE_LONG_ID, "zoomed, long line");
     assert_long_popup_wraps(&mut f, "zoomed");
+    unhover(&mut f, EDGE_LONG_ID);
+    // The largest zoom: the long note would be taller than the viewer.
+    for _ in 0..8 {
+        f.eval(
+            "window.dispatchEvent(new KeyboardEvent('keydown', { key: '+', ctrlKey: true, cancelable: true })); 1",
+        );
+    }
+    f.until("zoom 5", |f| {
+        f.eval("document.querySelector('#pdf-root .pdfViewer').style.getPropertyValue('--scale-factor')") == "\"5\""
+    });
+    wait_triggers(&mut f);
+    hover(&mut f, EDGE_LONG_ID, AT_LEFT);
+    assert_popup_inside(&mut f, EDGE_LONG_ID, "zoom 5, long line");
 }
 
 /// VIEW-044: with the annotation panel open (it takes the right third), a
@@ -689,4 +715,107 @@ fn an_edge_popup_stays_left_of_the_open_annotation_panel() {
     hover(&mut f, EDGE_RIGHT_ID, AT_RIGHT);
     assert_popup_inside(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
     assert_popup_left_of_its_annotation(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
+}
+
+/// `id`'s shown popup does not overlap its annotation's trigger.
+fn assert_popup_off_its_annotation(f: &mut Fixture, id: &str, case: &str) {
+    let js = format!(
+        "(() => {{ const r = {}.getBoundingClientRect(); const t = {}.getBoundingClientRect(); const over = r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; return over ? JSON.stringify({{ popup: r, annotation: t }}) : 'ok'; }})()",
+        popup_js(id),
+        trigger_js(id)
+    );
+    let got = f.eval(&js);
+    assert_eq!(got, "\"ok\"", "{case}: popup {id} over its annotation");
+}
+
+/// VIEW-044 (review I1): a popup the PDF marks `/Open true` is shown by
+/// pdf.js before its layer is in the document, so no `hidden` change is
+/// observed. On page 1 the load's resizes would re-place it anyway; on the
+/// last page its layer is built only when scrolled near, with no resize
+/// after it, and it must still lie inside the visible viewer area with no
+/// hover, keep pointer events (pinned: its text stays selectable) and its
+/// layer must stack above the next page's.
+#[test]
+fn a_popup_open_on_load_stays_inside_the_visible_viewer_area() {
+    use noriba_viewer::test_pdf::{EDGE_OPEN_ID, LAST_PAGE_OPEN_ID};
+    let mut f = open_edges();
+    f.until_eval(
+        &format!(
+            "(() => {{ const p = {}; return !!p && !p.hidden; }})()",
+            popup_js(EDGE_OPEN_ID)
+        ),
+        "true",
+    );
+    assert_popup_inside(&mut f, EDGE_OPEN_ID, "open on load, page 1");
+    assert_eq!(
+        f.eval(&format!(
+            "getComputedStyle({}.closest('.annotationLayer')).zIndex",
+            popup_js(EDGE_OPEN_ID)
+        )),
+        "\"3\"",
+        "the layer showing a popup stacks above the next page's layer"
+    );
+    assert_eq!(
+        f.eval(&format!(
+            "getComputedStyle({}.querySelector('.popup')).pointerEvents",
+            popup_js(EDGE_OPEN_ID)
+        )),
+        "\"auto\"",
+        "an open (pinned) popup keeps pointer events"
+    );
+    let pdf = f.dir.path().join("doc").join("far.pdf");
+    std::fs::write(&pdf, noriba_viewer::test_pdf::open_popup_on_last_page(4)).unwrap();
+    let tid = f.tid;
+    f.app().open_viewer(tid, pdf);
+    f.until_eval("document.querySelectorAll('#pdf-root .page').length", "4");
+    f.until("page 4 laid out at fit-width", |f| {
+        f.eval("document.querySelector('#pdf-root .page[data-page=\"4\"]').offsetWidth > 300")
+            == "true"
+    });
+    let until = std::time::Instant::now() + Duration::from_millis(500);
+    f.until("load resizes done", |_| std::time::Instant::now() >= until);
+    f.eval("scrollTo(0, document.querySelector('#pdf-root .page[data-page=\"4\"]').offsetTop); 1");
+    f.until_eval(
+        &format!(
+            "(() => {{ const p = {}; return !!p && !p.hidden; }})()",
+            popup_js(LAST_PAGE_OPEN_ID)
+        ),
+        "true",
+    );
+    assert_popup_inside(&mut f, LAST_PAGE_OPEN_ID, "open on load, last page");
+    assert_popup_off_its_annotation(&mut f, LAST_PAGE_OPEN_ID, "open on load, last page");
+}
+
+/// VIEW-044 (review I2): with the panel open the viewer is too narrow for a
+/// centred note's popup on either side; it goes below (or above) the note,
+/// never over it (a hover popup under the pointer would flicker).
+#[test]
+fn a_popup_with_no_room_beside_its_note_never_covers_it() {
+    use noriba_viewer::test_pdf::EDGE_CENTRE_ID;
+    let mut f = open_edges();
+    f.app().viewer_toggle_annotations();
+    f.until_eval("document.getElementById('pdf-annots').hidden", "false");
+    wait_triggers(&mut f);
+    hover(
+        &mut f,
+        EDGE_CENTRE_ID,
+        "t.scrollIntoView({ block: 'center' })",
+    );
+    assert_popup_inside(&mut f, EDGE_CENTRE_ID, "panel open, centre note");
+    assert_popup_off_its_annotation(&mut f, EDGE_CENTRE_ID, "panel open, centre note");
+    let pe = format!(
+        "getComputedStyle({}.querySelector('.popup')).pointerEvents",
+        popup_js(EDGE_CENTRE_ID)
+    );
+    assert_eq!(
+        f.eval(&pe),
+        "\"none\"",
+        "a hover popup takes no pointer events"
+    );
+    f.eval(&format!("{}.click(); 1", trigger_js(EDGE_CENTRE_ID)));
+    assert_eq!(
+        f.eval(&pe),
+        "\"auto\"",
+        "a pinned popup keeps pointer events"
+    );
 }

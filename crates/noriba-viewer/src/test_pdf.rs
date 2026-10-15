@@ -93,30 +93,77 @@ pub fn annotated() -> Vec<u8> {
     assemble(&objs)
 }
 
-/// The object ids (`<n>R`) of `edge_annotations`' three Text notes.
+/// The object ids (`<n>R`) of `edge_annotations`' Text notes.
 pub const EDGE_RIGHT_ID: &str = "6R";
 pub const EDGE_BOTTOM_ID: &str = "7R";
 pub const EDGE_LONG_ID: &str = "8R";
+/// The note whose Popup (object 10) is `/Open true`: shown on load.
+pub const EDGE_OPEN_ID: &str = "9R";
+pub const EDGE_CENTRE_ID: &str = "11R";
 
-/// One 612 x 792 pt page with three Text (sticky note) annotations by
-/// `agent-edge`, no appearance streams: `EDGE_RIGHT_ID` touches the right
-/// edge, `EDGE_BOTTOM_ID` the bottom edge (pdf.js would open their popups
-/// past the page), and `EDGE_LONG_ID` has a 400-character `/Contents` with
-/// no space in it (its popup must wrap, not grow as wide as the line).
+/// One 612 x 792 pt page of Text (sticky note) annotations by `agent-edge`,
+/// no appearance streams: `EDGE_RIGHT_ID` touches the right edge,
+/// `EDGE_BOTTOM_ID` the bottom edge (pdf.js would open their popups past
+/// the page), `EDGE_LONG_ID` has a 400-character `/Contents` with no space
+/// in it (its popup must wrap, not grow as wide as the line),
+/// `EDGE_OPEN_ID` at the right edge has a `/Popup` (object 10) that is
+/// `/Open true` (shown as soon as the layer renders), and `EDGE_CENTRE_ID`
+/// sits mid-page with a comment long enough that a narrow viewer has room
+/// on neither side of it.
 pub fn edge_annotations() -> Vec<u8> {
     let long = edge_long_contents();
-    let content = "BT /F1 18 Tf 72 720 Td (Annotations at the page edges) Tj ET
-";
+    let content = "BT /F1 18 Tf 72 740 Td (Annotations at the page edges) Tj ET\n";
     let objs = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_string(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>".to_string(),
         stream(content),
         "<< /Type /Annot /Subtype /Text /Rect [590 600 610 620] /Contents (Right edge note: this popup must stay inside the viewer.) /T (agent-edge) /Name /Note /Open false /F 4 >>".to_string(),
         "<< /Type /Annot /Subtype /Text /Rect [300 2 320 22] /Contents (Bottom edge note: this popup must stay inside the viewer.) /T (agent-edge) /Name /Note /Open false /F 4 >>".to_string(),
         format!("<< /Type /Annot /Subtype /Text /Rect [72 400 92 420] /Contents ({long}) /T (agent-edge) /Name /Note /Open false /F 4 >>"),
+        "<< /Type /Annot /Subtype /Text /Rect [590 690 610 710] /Contents (Open note: left open by its author, shown on load.) /T (agent-edge) /Name /Note /Popup 10 0 R /F 4 >>".to_string(),
+        "<< /Type /Annot /Subtype /Popup /Rect [612 590 812 710] /Parent 9 0 R /Open true /F 4 >>".to_string(),
+        "<< /Type /Annot /Subtype /Text /Rect [296 500 316 520] /Contents (Centre note: a comment of a few dozen words, long enough that a narrow viewer has no room for its popup on either side of the note, so it must go below or above the note and never over it.) /T (agent-edge) /Name /Note /Open false /F 4 >>".to_string(),
     ];
+    assemble(&objs)
+}
+
+/// The note of `open_popup_on_last_page` whose Popup (object 5) is open.
+pub const LAST_PAGE_OPEN_ID: &str = "4R";
+
+/// `pages` pages of `simple_text`-like text; the last one carries a Text
+/// note at its right edge whose `/Popup` is `/Open true`. Its annotation
+/// layer is built only when the page comes near the viewport, long after
+/// the load's resizes.
+pub fn open_popup_on_last_page(pages: u32) -> Vec<u8> {
+    let mut objs = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        String::new(), // pages, filled below
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        "<< /Type /Annot /Subtype /Text /Rect [590 690 610 710] /Contents (Open note on the last page: left open by its author.) /T (agent-edge) /Name /Note /Popup 5 0 R /F 4 >>".to_string(),
+        "<< /Type /Annot /Subtype /Popup /Rect [612 590 812 710] /Parent 4 0 R /Open true /F 4 >>".to_string(),
+    ];
+    let mut kids = Vec::new();
+    for p in 1..=pages {
+        objs.push(stream(&format!(
+            "BT /F1 24 Tf 72 720 Td (Page {p}) Tj ET\n"
+        )));
+        let content_id = objs.len();
+        let annots = if p == pages {
+            " /Annots [4 0 R 5 0 R]"
+        } else {
+            ""
+        };
+        objs.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R{annots} >>"
+        ));
+        kids.push(format!("{} 0 R", objs.len()));
+    }
+    objs[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+        kids.join(" ")
+    );
     assemble(&objs)
 }
 
@@ -174,42 +221,73 @@ mod tests {
     }
 
     #[test]
-    fn edge_annotations_holds_three_text_notes_at_the_edges_with_a_valid_xref() {
+    fn edge_annotations_holds_its_notes_and_open_popup_with_a_valid_xref() {
         let pdf = edge_annotations();
         let text: String = pdf
             .iter()
             .map(|&b| if b < 0x80 { b as char } else { '?' })
             .collect();
-        assert_eq!(text.matches("/Subtype /Text").count(), 3);
-        assert_eq!(text.matches("/T (agent-edge)").count(), 3);
-        assert!(text.contains("/Annots [6 0 R 7 0 R 8 0 R]"));
+        assert_eq!(text.matches("/Subtype /Text").count(), 5);
+        assert_eq!(text.matches("/T (agent-edge)").count(), 5);
+        assert!(text.contains("/Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R]"));
         for (id, rect) in [
             (EDGE_RIGHT_ID, "/Rect [590 600 610 620]"),
             (EDGE_BOTTOM_ID, "/Rect [300 2 320 22]"),
             (EDGE_LONG_ID, "/Rect [72 400 92 420]"),
+            (EDGE_OPEN_ID, "/Rect [590 690 610 710]"),
+            (EDGE_CENTRE_ID, "/Rect [296 500 316 520]"),
         ] {
             let n = id.trim_end_matches('R');
-            let at = text
-                .find(&format!(
-                    "
-{n} 0 obj
-"
-                ))
-                .unwrap();
+            let at = text.find(&format!("\n{n} 0 obj\n")).unwrap();
             assert!(text[at..].contains(rect), "object {n}");
         }
+        let open = text.find("\n9 0 obj\n").unwrap();
+        assert!(text[open..].contains("/Popup 10 0 R"));
+        let popup = text.find("\n10 0 obj\n").unwrap();
+        assert!(
+            text[popup..]
+                .contains("/Subtype /Popup /Rect [612 590 812 710] /Parent 9 0 R /Open true")
+        );
         let long = edge_long_contents();
         assert!(long.len() >= 300 && !long.contains(char::is_whitespace));
         assert!(text.contains(&format!("/Contents ({long})")));
-        let start = text
-            .rfind(
-                "startxref
-",
-            )
-            .unwrap()
-            + "startxref
-"
-            .len();
+        let start = text.rfind("startxref\n").unwrap() + "startxref\n".len();
+        let xref: usize = text[start..].lines().next().unwrap().parse().unwrap();
+        let mut objects = 0;
+        for (i, line) in text[xref..]
+            .lines()
+            .skip(3)
+            .take_while(|l| l.ends_with(" n "))
+            .enumerate()
+        {
+            let off: usize = line[..10].parse().unwrap();
+            assert!(text[off..].starts_with(&format!("{} 0 obj", i + 1)));
+            objects += 1;
+        }
+        assert_eq!(objects, 11);
+    }
+
+    #[test]
+    fn open_popup_on_last_page_puts_the_open_popup_on_the_last_page_only() {
+        let pdf = open_popup_on_last_page(4);
+        let text: String = pdf
+            .iter()
+            .map(|&b| if b < 0x80 { b as char } else { '?' })
+            .collect();
+        assert_eq!(text.matches("/Type /Page ").count(), 4);
+        assert_eq!(text.matches("/Annots [4 0 R 5 0 R]").count(), 1);
+        let last = text.rfind("/Type /Page ").unwrap();
+        assert!(text[last..].contains("/Annots [4 0 R 5 0 R]"));
+        let note = text.find("\n4 0 obj\n").unwrap();
+        assert!(text[note..].contains("/Subtype /Text /Rect [590 690 610 710]"));
+        assert!(text[note..].contains("/Popup 5 0 R"));
+        let popup = text.find("\n5 0 obj\n").unwrap();
+        assert!(
+            text[popup..]
+                .contains("/Subtype /Popup /Rect [612 590 812 710] /Parent 4 0 R /Open true")
+        );
+        assert_eq!(LAST_PAGE_OPEN_ID, "4R");
+        let start = text.rfind("startxref\n").unwrap() + "startxref\n".len();
         let xref: usize = text[start..].lines().next().unwrap().parse().unwrap();
         for (i, line) in text[xref..]
             .lines()

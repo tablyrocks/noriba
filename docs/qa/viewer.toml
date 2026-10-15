@@ -960,7 +960,7 @@ tests_windows = [
 
 [[item]]
 id = "VIEW-044"
-title = "A PDF is shown by pdf.js inside the shell on both OSes: pages with a text layer render and the page reports its position, a selection copies as <path> p.N \"...\", annotations fill the list panel and the host's annotation count, a saved change replaces the document at the same page, a reload that pdf.js rejects keeps the old pages and sets the error status, a version pushed twice is not rebuilt the second time, a version no longer declared is refused, opening a Markdown file tears the PDF view down, a non-embedded Japanese font shows and extracts Japanese, a JPEG 2000 image renders, a switch between two PDF terminals drops the previous terminal's pages as soon as it is pushed (the 読み込み中… placeholder stands in), a switch to a terminal whose PDF cannot open shows its error and no other terminal's pages, each terminal opens at its own saved page and zoom (page 1 / fit-width without one), the placeholder shows until a PDF opens and stays for a version that cannot be fetched, closing the viewer releases the PDF from the hidden page, and an annotation popup shown the way pdf.js shows it on hover (pointerenter on its trigger) lies inside the visible viewer area (left of the annotation when the right has no room, moved up at the bottom, left of the open annotation panel, re-checked on every show) at fit-width and zoomed past the viewer, with a long unbroken line wrapped inside a width of at most 360 px and the visible width - 16. The header chip itself is VIEW-050; the on-page annotation icons, hover popups and fit-width are VIEW-051 (manual)"
+title = "A PDF is shown by pdf.js inside the shell on both OSes: pages with a text layer render and the page reports its position, a selection copies as <path> p.N \"...\", annotations fill the list panel and the host's annotation count, a saved change replaces the document at the same page, a reload that pdf.js rejects keeps the old pages and sets the error status, a version pushed twice is not rebuilt the second time, a version no longer declared is refused, opening a Markdown file tears the PDF view down, a non-embedded Japanese font shows and extracts Japanese, a JPEG 2000 image renders, a switch between two PDF terminals drops the previous terminal's pages as soon as it is pushed (the 読み込み中… placeholder stands in), a switch to a terminal whose PDF cannot open shows its error and no other terminal's pages, each terminal opens at its own saved page and zoom (page 1 / fit-width without one), the placeholder shows until a PDF opens and stays for a version that cannot be fetched, closing the viewer releases the PDF from the hidden page, and an annotation popup lies inside the visible viewer area whether shown the way pdf.js shows it on hover (pointerenter on its trigger) or open on load (/Open true, also on a page whose layer is built only when scrolled near): left of the annotation when the right has no room, below / above it and never over it when neither side has room, moved up at the bottom, left of the open annotation panel, re-checked on every show, at fit-width, zoomed past the viewer and at the largest zoom (a tall note is capped to the visible height), with a long unbroken line wrapped inside a width of at most 360 px and the visible width - 16; a hover popup takes no pointer events while a pinned (clicked or open) one keeps them, and the layer showing a popup stacks above the next page's. The header chip itself is VIEW-050; the on-page annotation icons, hover popups and fit-width are VIEW-051 (manual)"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
@@ -983,6 +983,8 @@ tests_windows = [
   "noriba-gui[test:viewer_pdf_windows]::edge_popups_stay_inside_the_visible_viewer_area_at_fit_width",
   "noriba-gui[test:viewer_pdf_windows]::edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
   "noriba-gui[test:viewer_pdf_windows]::an_edge_popup_stays_left_of_the_open_annotation_panel",
+  "noriba-gui[test:viewer_pdf_windows]::a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+  "noriba-gui[test:viewer_pdf_windows]::a_popup_with_no_room_beside_its_note_never_covers_it",
 ]
 tests_macos = [
   "noriba-gui[test:macos_events]::viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
@@ -1003,6 +1005,8 @@ tests_macos = [
   "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width",
   "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
   "noriba-gui[test:macos_events]::viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it",
 ]
 
 [[item]]

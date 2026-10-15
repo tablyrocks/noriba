@@ -794,6 +794,20 @@ const TESTS: &[MainThreadTest] = &[
             viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+            viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it",
+            viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it,
+        )
+    },
     test_runner::test(
         "os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
         os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command,
