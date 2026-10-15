@@ -155,7 +155,7 @@ pub fn a_turn_queued_before_shutdown_does_not_recreate_the_page() {
 const PAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Pump until `f` holds; panics with `what` after `PAGE_WAIT`.
-fn wait_page(h: &MacHarness, what: &str, mut f: impl FnMut(&MacHarness) -> bool) {
+pub(crate) fn wait_page(h: &MacHarness, what: &str, mut f: impl FnMut(&MacHarness) -> bool) {
     let deadline = std::time::Instant::now() + PAGE_WAIT;
     while !f(h) {
         assert!(
@@ -167,7 +167,7 @@ fn wait_page(h: &MacHarness, what: &str, mut f: impl FnMut(&MacHarness) -> bool)
 }
 
 /// Evaluate `js` until its JSON result is `want`.
-fn until_eval(h: &MacHarness, js: &str, want: &str) {
+pub(crate) fn until_eval(h: &MacHarness, js: &str, want: &str) {
     let deadline = std::time::Instant::now() + PAGE_WAIT;
     loop {
         let got = h.page_eval(js);
@@ -182,7 +182,7 @@ fn until_eval(h: &MacHarness, js: &str, want: &str) {
 }
 
 /// Wait until the page reported `ready`.
-fn ready(h: &MacHarness) {
+pub(crate) fn ready(h: &MacHarness) {
     wait_page(h, "page ready", |h| {
         h.main_window_services().test_viewer_page_ready()
     });

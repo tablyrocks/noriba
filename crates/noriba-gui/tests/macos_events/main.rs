@@ -24,6 +24,8 @@ mod smoke;
 #[cfg(target_os = "macos")]
 mod viewer;
 #[cfg(target_os = "macos")]
+mod viewer_pdf;
+#[cfg(target_os = "macos")]
 mod window;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -663,6 +665,77 @@ const TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
             viewer::view032_a_termination_before_the_first_commit_loads_the_shell,
+        )
+    },
+    // v0.5.8: the PDF path in the real WKWebView.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
+            viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_quote_from_a_pdf_names_the_page",
+            viewer_pdf::view044_a_quote_from_a_pdf_names_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count",
+            viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page",
+            viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error",
+            viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_the_same_version_pushed_twice_loads_once",
+            viewer_pdf::view044_the_same_version_pushed_twice_loads_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_stale_pdf_version_is_refused",
+            viewer_pdf::view044_a_stale_pdf_version_is_refused,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down",
+            viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
+            viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_jpeg2000_image_renders",
+            viewer_pdf::view044_a_jpeg2000_image_renders,
         )
     },
     test_runner::test(
