@@ -2,17 +2,20 @@
 
 A terminal for Windows and macOS built around projects, sessions and AI coding agents.
 Group your terminals into projects, see every session at a glance, know which agent is
-waiting for you, and read the Markdown files your agents write right next to the terminal.
+waiting for you, read the Markdown and PDF files your agents write right next to the
+terminal, and let terminals message each other across the LAN.
 
 Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Windows,
 `objc2` / AppKit / Metal / CoreText / WKWebView on macOS.
 
 ## Status
 
-Currently at **v0.5.7** (message sender header: a delivered message is pasted after a line naming
-its sender, `msg join --raw` turns it off; v0.5.4-v0.5.6: terminal messaging: terminals of one
-project message each other across the LAN through `noriba-cli msg`, authenticated by a
-per-project passcode, with two mDNS discovery and delivery hotfixes). **v0.5.3** added app themes (8 concepts × Light / Dark),
+Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes,
+annotation popups, and the page and zoom restored on the next launch; `noriba-cli view open`
+from WSL resolves paths again). **v0.5.7** put a sender header line before each delivered
+message, and **v0.5.4**-**v0.5.6** added terminal messaging: terminals of one project message
+each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode
+(v0.5.5 / v0.5.6 fixed mDNS discovery and delivery). **v0.5.3** added app themes (8 concepts × Light / Dark),
 **v0.5.2** OS notifications when an agent starts waiting, **v0.5.1** collapsed the sidebar into a
 narrow rail, and **v0.5.0** — the Markdown file viewer — was the first release on both Windows and
 macOS (Apple Silicon).
@@ -37,19 +40,38 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   restored on the next launch; only one main window runs per executable (a second launch
   brings the running one to the front).
 
-### File viewer (v0.5.0)
-- `noriba-cli open <file>` shows a Markdown file to the right of the terminal it was run
-  from; `noriba-cli close` closes it. It works from PowerShell, WSL (including the
-  non-interactive shells agents use) and macOS login shells.
+### File viewer (v0.5.0, PDF since v0.5.8)
+- `noriba-cli view open <file>` shows a Markdown or PDF file to the right of the terminal
+  it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
+  (including the non-interactive shells agents use) and macOS login shells.
 - GitHub Flavored Markdown with local images and highlighted code blocks, a
   **Preview | Raw** switch, and colours and font size that follow the terminal's theme.
 - **Live reload**: when an agent saves the file, the page updates in place (scroll
   position kept) and the header shows ✨ Updated.
 - **Copy as a quote**: selecting text copies it as `README.md:12-15 "quoted text"`
   (or plain text) — paste it into the agent's prompt with a right click.
+- **PDF** (v0.5.8, pdf.js): fit-width pages with selectable text, `p.N / M` page indicator
+  in the header, zoom with `Ctrl` / `⌘` + wheel or `+` / `-` / `0`, annotation icons with
+  hover / click popups, and quotes such as `spec.pdf p.3 "quoted text"` (`p.3-4` across
+  pages). A saved change reloads at the same page, and the page and zoom are restored on
+  the next launch.
 - One viewer per terminal; opening a file from a background terminal never steals the
   screen and shows a 📄 badge instead.
 - `Ctrl+Shift+E` / `⌘E` moves focus between the terminal and the viewer.
+
+### Terminal messaging (v0.5.4)
+- Terminals of one project message each other — on the same machine or across machines
+  on a LAN — with no server: `noriba-cli msg join --role <role>` makes a terminal
+  reachable, `msg send --role <role> "text"` pastes the text into it. Agents can ask each
+  other for work (for example a Windows terminal asking a Mac terminal to run a build).
+- Discovery over mDNS; each connection is authenticated with the project's passcode
+  (Argon2id-derived key, mutual HMAC handshake, ChaCha20-Poly1305 frames). Projects without
+  a passcode never join.
+- A delivered message is pasted after a sender line
+  (`[noriba msg from <role>@<host> <id>]`, v0.5.7) so the receiving agent knows whom to
+  answer. The receiver decides whether Enter is pressed (`--auto-enter`).
+- Joined terminals show ⚡ (deliveries are executed) or ⏸️ (pasted only) on the sidebar
+  row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
 
 ### AI agents and notifications
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
@@ -151,17 +173,42 @@ cargo xtask bundle --install   # ...and replace /Applications/noriba.app
 Inside a noriba terminal:
 
 ```sh
-noriba-cli open README.md     # open (or replace) this terminal's viewer
-noriba-cli close              # close it
+noriba-cli view open README.md   # open (or replace) this terminal's viewer
+noriba-cli view open spec.pdf    # PDFs open in the same viewer
+noriba-cli view close            # close it
 ```
 
-- Only `.md` / `.markdown` files up to 10 MB. WSL paths (`/mnt/c/...`, `/home/...`) are
-  translated automatically.
+- `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
+- Markdown (`.md` / `.markdown`) up to 10 MB and PDF (`.pdf`) up to 50 MB. WSL paths
+  (`/mnt/c/...`, `/home/...`) are translated automatically.
 - Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error or not run
   inside a noriba terminal.
 - In the viewer: `Esc` returns focus to the terminal, and `Ctrl+Shift+W` / `⌘W` closes the
   viewer while it has focus. `http(s)` links open in your browser, and relative links to
   other Markdown files in the same folder (or below it) open in the viewer.
+
+### Terminal messaging
+
+1. Give the project a passcode: **Passcode (optional)** in the New Project / Rename Project
+   dialog. Use the same project name and passcode on every machine that should talk.
+2. In each terminal that should receive messages:
+
+```sh
+noriba-cli msg join --role mac                 # paste only (⏸️); --auto-enter also presses Enter (⚡)
+noriba-cli msg join --role win --auto-enter
+noriba-cli msg list                            # terminals of this project on the LAN
+noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message
+noriba-cli msg status                          # this terminal's join state
+noriba-cli msg leave
+```
+
+- `--no-enter` on `msg send` never presses Enter, whatever the receiver chose; `--wait <secs>`
+  waits longer for discovery.
+- Only a joined terminal receives messages, so join before expecting a reply. The sender
+  line names the sender's role (`-` when the sender has not joined).
+- A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
+  which pastes the text without the sender line.
+- noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
 
 ### OS notifications
 
@@ -245,13 +292,14 @@ Notes:
 
 ## Architecture
 
-A Cargo workspace of eight product crates (arrows point to dependencies):
+A Cargo workspace of nine product crates (arrows point to dependencies):
 
 ```
 noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, taffy layout, per-OS platform layer)
   ├── noriba-gallery  (design tokens, primitives, composed widgets; `noriba-gallery` showcase bin)
   ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend; Direct2D on Windows, Metal + CoreText on macOS)
-  ├── noriba-viewer   (pure Rust: Markdown to HTML, quote format, path resolution, IPC protocol, viewer page)
+  ├── noriba-viewer   (pure Rust: Markdown to HTML, quote format, path resolution, IPC protocol, viewer page, bundled pdf.js)
+  ├── noriba-messaging (pure Rust: passcode-derived key, HMAC handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust: keyboard / mouse encoding)
   ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)
@@ -260,7 +308,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
 
 Only the direct dependencies of `noriba-gui` are shown (for example, `noriba-config`
 and `noriba-pty` also depend on `noriba-terminal`). `noriba-terminal`, `noriba-input`,
-`noriba-config` and `noriba-viewer` carry no OS dependency. A dev-only `xtask` member (the QA runner and the macOS bundler) sits outside
+`noriba-config`, `noriba-viewer` and `noriba-messaging` carry no OS dependency. A dev-only `xtask` member (the QA runner and the macOS bundler) sits outside
 this graph. See [`docs/architecture.md`](docs/architecture.md) for the message loop and
 render pipeline.
 
@@ -302,12 +350,15 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 - UI architecture: [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - macOS support: [`docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`](docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md)
 - File viewer: [`docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`](docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md)
+- PDF viewer: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md)
+- Terminal messaging: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md),
+  sender header: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
 - ADRs: [`docs/adr/`](docs/adr/)
 
 ## Roadmap
 
-- **v0.5.x**: file viewer extensions — code files with syntax highlighting and line numbers,
-  PDF, images.
+- **v0.5.9+**: file viewer extensions — code files with syntax highlighting and line numbers,
+  images.
 - **Public release preparation**: CI (GitHub Actions) and GitHub Releases.
 - **v0.6.0+**: polish — accessibility, ligatures, i18n, user-configurable key map, custom
   colour themes.
