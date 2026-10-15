@@ -2067,3 +2067,60 @@ Branch `feature/v0.5.7-msg-sender-header`. Spec
   0 automated problems. The macOS run was requested and reported back over noriba messaging
   itself (`msg send --role mac` / `--role win`). Release complete under the Gate 1 + Gate 2 rule
   on 2026-10-14.
+
+## v0.5.8 PDF viewer (2026-10-14 to 2026-10-15)
+
+Branch `feature/v0.5.8-pdf-viewer`. Spec `docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md`,
+plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
+`docs/superpowers/spikes/2026-10-14-pdfjs-wkwebview-spike.md` (macOS + Windows, run before the spec).
+
+- What shipped: `noriba-cli view open x.pdf` shows a PDF in the WebView file viewer on both OSes with
+  pdf.js 6.4.299 (modern build, bundled under `crates/noriba-viewer/assets/pdfjs/`, about 7 MB). A
+  `DocumentKind` (`Markdown` / `Pdf`, from the extension, case-insensitive) replaces every `is_markdown`
+  decision; `DocContent::Pdf` carries the bytes plus an FNV-1a digest. The page fetches `pdf/<version>`
+  (served from the loader snapshot the surface declares, never from disk) and calls `getDocument({data})`.
+  Canvases are virtualized (visible pages +- 1 viewport); text and annotation layers are built when a page
+  first becomes visible and kept (cross-page selection). Fit-width is the default zoom; Ctrl / Cmd + wheel
+  and Ctrl / Cmd + `+` `-` `0` zoom around the page being read. A selection copies as
+  `<path> p.N "..."` / `p.N-M` (`PageMessage::Copy.unit`). The header shows `p.N / M` instead of
+  Preview | Raw and a chip with the annotation count that toggles the annotation list panel; pdf.js's own
+  popups show on the page. `PersistedViewer.pdf_page` / `pdf_zoom` restore the place. A saved change
+  reloads the document at the same page; a reload pdf.js rejects keeps the old pages and sets the
+  error status.
+- Decisions (洋一郎さん, 2026-10-14; D1-D15 in the spec): D1 requirements A (display) + B (annotations) +
+  C (page-numbered quote and reload), D (new-annotation marker) next; D2 list panel + pdf.js popups; D3 reuse
+  the existing shell (`index.html` / `viewer.js`) and branch on kind, no second shell and no iframe of
+  pdf.js's own viewer (one page, one WebView, one focus path); D4 spike first (done); D5
+  `LSMinimumSystemVersion` stays 14.0; D6 modern build only, an older WebKit (no
+  `Promise.withResolvers`, before Safari 17.4) gets an "update WebKit" text instead of the PDF; D7 bytes through
+  the loader snapshot as `pdf/<version>` + `getDocument({data})`; D8 50 MB for a PDF, Markdown stays
+  10 MB (the host holds the snapshot, WebContent reached 2 GB at 100 MB without virtualization); D9
+  position = `{page, y_ratio, zoom}`; D10 fit-width default; D11 canvas-only virtualization; D12 a generated
+  `include_bytes!` table from `build.rs` over `assets/pdfjs/` (a new file is a new file in the folder, never
+  a hand edit); D13 quote format `p.3` / `p.3-4` (2026-10-01 agreement); D14 only the spike's two doc commits
+  went to main, its hack code was dropped; D15 `modal_ops.rs` is not split (the new action sits beside the
+  four existing viewer arms; the 1,212-line fix stays in roadmap 5.3).
+- Spike findings that drove the design: (1) pdf.js 6.4.299's `openjpeg.wasm` uses relaxed SIMD, which
+  JavaScriptCore refuses even in WebKit 26; pdf.js falls back to `openjpeg_nowasm_fallback.js` on its own
+  (JPEG 2000 is slower on macOS, still correct), so `'wasm-unsafe-eval'` stays for `jbig2` / `qcms` and no
+  `useWasm` switch exists. (2) `getDocument({url})` and `{data}` are equally fast on macOS (the scheme handler
+  answers a whole file at once, no Range requests), so `{data}` over `pdf/<version>`. (3) Memory: all-page
+  canvases cost 0.8 GB at 30 MB and 2.0 GB at 100 MB (Retina) and replacing the document 20 times
+  saw-tooths up to 1.2 GB until GC, so virtualization and a 50 MB cap are mandatory. (4) A real Worker starts
+  from the shell origin on both OSes (no `blob:` wrapper), so the CSP has no `blob:` anywhere. (5) The spike
+  read `scrollY` after replacing the DOM; the shipped page reads the position first, then replaces. (6) On
+  Windows the same version is pushed twice right after `open`; the page and `PageSync` drop the duplicate.
+  (7) Hidden macOS harness windows run no animation frames, so the `macos_events` PDF tests install the
+  `testPolyfillRaf` seam (inert in production).
+- Compatibility: `pdf_page` / `pdf_zoom` are optional in `workspace.toml` (an old file loads unchanged);
+  no wire change (IPC, messaging). The binary grows by about 7 MB.
+- Tests: QA rows VIEW-044..051 in `docs/qa/viewer.toml` (VIEW-051 is manual: real drag-selection, hover
+  popups, zoom, splitter and the old-WebKit message), VIEW-022 / 023 gained the PDF exit and
+  keep-the-WebView variants. Windows WebView2 tests are in `tests/viewer_pdf_windows.rs`, macOS WKWebView tests
+  in the `viewer_pdf` module of `macos_events`. Two honest gaps: the Windows / macOS annotations tests check
+  the host's `annotation_count`, not the drawn chip (the chip is VIEW-050's widget tests), and the double-push
+  test proves "the document is not rebuilt", not "fetched once".
+- Open (roadmap 5.3): macOS 14.x real-machine check of the PDF path, the existing flaky
+  `clicks_and_the_wheel_reach_the_page`, and the Task-level minors listed there.
+- Gate 2: PLACEHOLDER (to be filled when the whole-branch review is recorded)
+- Gate 1: PLACEHOLDER (to be filled when `qa run --record v0.5.8` / `qa merge` / `qa status` are recorded on both OSes)

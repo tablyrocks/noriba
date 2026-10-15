@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.7** (the message sender header: a delivered message is pasted after
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes, an annotation panel, `pdf_page` / `pdf_zoom` restore; v0.5.7: the message sender header: a delivered message is pasted after
 `[noriba msg from <role>@<host> <id>]` unless the terminal joined with `--raw`; v0.5.6 / v0.5.5: `msg send` /
 `msg list` discovery hotfixes; v0.5.4: terminal messaging over the LAN through `noriba-cli msg`,
 authenticated by a per-project passcode; v0.5.3: themes; v0.5.2: OS notifications; v0.5.1: the
@@ -356,6 +356,17 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
+
+### PDF (v0.5.8)
+- A document's kind comes from `document_kind` (extension, case-insensitive); never branch on `is_markdown` elsewhere.
+- `DocContent::Pdf` equality is digest + length, not the bytes (the macOS host compares the declaration every frame).
+- `pdf/<version>` is served only from the declared `PdfBytes` (never from disk); another or no version is 404 and a stale version is refused.
+- pdf.js files reach the page only through the generated table (`build.rs` watches each file): add a file = put it in `assets/pdfjs/`, never hand-edit the table.
+- The CSP is exactly `shell::csp` (script / worker / connect = the shell origin plus `'wasm-unsafe-eval'`; no `blob:`).
+- `pdf-view.js` is ES2020 only, and every non-PDF `setDocument` tears it down first.
+- Only canvases are virtualized; text and annotation layers persist once built.
+- `setAnnotationsPanel` is sent only after a PDF push; `PdfPosition` is accepted only for the version the page shows.
+- `testPolyfillRaf` (the macOS harness's rAF seam) is inert in production.
 
 ### Sidebar (v0.5.1)
 - The collapsed rail reuses the expanded rows' `WidgetId`s (`SidebarProject` / `TerminalListItem`)
