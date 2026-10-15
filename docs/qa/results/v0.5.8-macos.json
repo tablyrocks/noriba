@@ -3,9 +3,9 @@
   "release": "v0.5.8",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "f163d994fab5dc3d16313eaedcbead24656d4d0e",
+  "commit": "ecfc6d3d456f1187b201b4f2d9bffb10bce8b6b0",
   "dirty": false,
-  "started_at": "2026-10-15T04:26:21Z",
+  "started_at": "2026-10-15T06:55:28Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -3010,12 +3010,17 @@
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_jpeg2000_image_renders": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_quote_from_a_pdf_names_the_page": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_stale_pdf_version_is_refused": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_closing_the_viewer_releases_the_pdf": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down": "ok",
@@ -3348,7 +3353,7 @@
     }
   },
   "test_totals": {
-    "passed": 2911,
+    "passed": 2918,
     "failed": 0,
     "ignored": 5
   }
