@@ -133,14 +133,29 @@ fn a_saved_change_reloads_the_pdf_at_the_same_page() {
         "true",
     );
     f.eval("window.__marker = 42");
+    let old_top: f64 = f
+        .eval("document.querySelector('#pdf-root .page[data-page=\"3\"]').offsetTop")
+        .parse()
+        .unwrap();
+    // Taller pages: page 3 of the new document starts far below the old
+    // page 3, so a scroll offset that merely survives the DOM swap lands in
+    // page 2 and only a real restore reaches page 3.
     std::fs::write(
         f.dir.path().join("doc").join("r.pdf"),
-        noriba_viewer::test_pdf::simple_text(5),
+        noriba_viewer::test_pdf::simple_text_sized(5, 1200),
     )
     .unwrap();
     f.until_eval("document.querySelectorAll('#pdf-root .page').length", "5");
+    let new_top: f64 = f
+        .eval("document.querySelector('#pdf-root .page[data-page=\"3\"]').offsetTop")
+        .parse()
+        .unwrap();
+    assert!(
+        new_top > old_top + 50.0,
+        "the new page 3 must start lower ({new_top} vs {old_top}) for this test to mean anything"
+    );
     f.until_eval(
-        "Math.abs(document.querySelector('#pdf-root .page[data-page=\"3\"]').offsetTop - scrollY) < 2",
+        "(() => { const p = document.querySelector('#pdf-root .page[data-page=\"3\"]'); return p.offsetTop <= scrollY + 1 && scrollY < p.offsetTop + p.offsetHeight; })()",
         "true",
     );
     assert_eq!(f.eval("window.__marker"), "42", "the page was reloaded");
