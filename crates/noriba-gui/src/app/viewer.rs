@@ -449,11 +449,17 @@ impl App {
                 start_line,
                 end_line,
                 unit,
+                version,
                 ..
             } => {
                 let Some(s) = self.state.viewer.get(tid) else {
                     return;
                 };
+                // A PDF selection made before a switch to another terminal
+                // must not be quoted under this terminal's file.
+                if version.is_some_and(|v| v != s.version) {
+                    return;
+                }
                 let cwd = self.state.find_terminal(tid).and_then(|t| t.cwd.clone());
                 let out = noriba_viewer::quote::format_copy(
                     &noriba_viewer::quote::Selection {

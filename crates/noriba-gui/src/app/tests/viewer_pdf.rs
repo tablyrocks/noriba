@@ -149,3 +149,30 @@ fn a_markdown_surface_declares_no_pdf_bytes() {
     app.render().expect("render");
     assert!(app.viewer_surface().unwrap().pdf.is_none());
 }
+
+/// I1 (final review): a PDF copy names its version; one from a document no
+/// longer the active terminal's (posted before a switch) is dropped, the
+/// current version's is quoted, and a copy without a version (Markdown,
+/// older shells) is unchanged.
+#[test]
+fn a_pdf_copy_for_another_version_is_dropped() {
+    let (mut app, _tid, version) = app_with_pdf();
+    let copy = |v: &str| {
+        format!(
+            r#"{{"kind":"copy","text":"x","start_line":2,"end_line":2,"mode":"preview","unit":"page"{v}}}"#
+        )
+    };
+    app.on_viewer_message(&copy(&format!(r#","version":{}"#, version + 3)));
+    assert_eq!(app.window().read_clipboard_text(), None, "dropped");
+    app.on_viewer_message(&copy(&format!(r#","version":{version}"#)));
+    let quoted = app.window().read_clipboard_text().expect("quoted");
+    assert!(quoted.contains("p.2"), "{quoted}");
+    app.window().write_clipboard_text("");
+    app.on_viewer_message(&copy(""));
+    assert!(
+        app.window()
+            .read_clipboard_text()
+            .is_some_and(|t| t.contains("p.2")),
+        "a copy without a version is quoted as before"
+    );
+}

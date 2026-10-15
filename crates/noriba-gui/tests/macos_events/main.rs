@@ -738,6 +738,41 @@ const TESTS: &[MainThreadTest] = &[
             viewer_pdf::view044_a_jpeg2000_image_renders,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+            viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+            viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+            viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens",
+            viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_closing_the_viewer_releases_the_pdf",
+            viewer_pdf::view044_closing_the_viewer_releases_the_pdf,
+        )
+    },
     test_runner::test(
         "os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
         os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command,

@@ -146,6 +146,10 @@ pub enum PageMessage {
         /// v0.5.8: pages for a PDF selection; absent from older shells.
         #[serde(default)]
         unit: CopyUnit,
+        /// v0.5.8: the PDF version the selection came from (the host drops
+        /// a copy for another version); absent from Markdown copies.
+        #[serde(default)]
+        version: Option<u64>,
     },
     Link {
         href: String,
@@ -383,7 +387,8 @@ mod tests {
                 start_line: 3,
                 end_line: 4,
                 mode: "preview".into(),
-                unit: CopyUnit::Line
+                unit: CopyUnit::Line,
+                version: None
             }
         );
         let copy = decode_page_message(r#"{"kind":"copy","text":"t","start_line":3,"end_line":4,"mode":"preview","unit":"page"}"#).unwrap();
@@ -391,6 +396,15 @@ mod tests {
             copy,
             PageMessage::Copy {
                 unit: CopyUnit::Page,
+                version: None,
+                ..
+            }
+        ));
+        let copy = decode_page_message(r#"{"kind":"copy","text":"t","start_line":3,"end_line":3,"mode":"preview","unit":"page","version":9}"#).unwrap();
+        assert!(matches!(
+            copy,
+            PageMessage::Copy {
+                version: Some(9),
                 ..
             }
         ));
@@ -457,7 +471,8 @@ mod tests {
                 start_line: 3,
                 end_line: 4,
                 mode: "preview".into(),
-                unit: CopyUnit::Line
+                unit: CopyUnit::Line,
+                version: None
             }
         );
         assert_eq!(

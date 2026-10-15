@@ -3,7 +3,7 @@
 
 use crate::state::ids::TerminalId;
 use crate::viewer::page_script;
-use crate::viewer::state::{DocContent, ViewMode};
+use crate::viewer::state::{DocContent, PdfView, ViewMode};
 use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
 
 #[derive(Debug, Default)]
@@ -18,7 +18,20 @@ pub struct PageSync {
     scroll_pending: bool,
     /// The annotation panel flag last sent (PDF documents only).
     panel: Option<bool>,
+    /// The last document pushed was a PDF (`release` empties the page).
+    pdf_shown: bool,
 }
+
+/// Where a PDF opens on a switch or a restore when its terminal has no
+/// saved view yet (opened in the background, never shown): page 1,
+/// fit-width. Never `null`, which the page reads as "a reload: keep the
+/// shown document's page and zoom" (another terminal's).
+const PDF_START: PdfView = PdfView {
+    page: 1,
+    pages: 0,
+    y_ratio: 0.0,
+    zoom: None,
+};
 
 impl PageSync {
     pub fn reset(&mut self) {
@@ -50,9 +63,11 @@ impl PageSync {
                             Some(spec.doc_version),
                         )),
                         DocContent::Pdf { .. } => {
+                            // Switch / restore: always a position (spec
+                            // §3.2); a reload in this terminal: null.
                             out.push(page_script::set_pdf_document(
                                 spec.doc_version,
-                                restore.then_some(spec.pdf_view).flatten(),
+                                restore.then(|| spec.pdf_view.unwrap_or(PDF_START)),
                             ));
                             // The flag is sent after every PDF push (viewer.js keeps it across documents).
                             out.push(page_script::set_annotations_panel(spec.annotations_panel));
@@ -60,6 +75,7 @@ impl PageSync {
                         }
                     }
                     self.scroll_pending = false;
+                    self.pdf_shown = c.is_pdf();
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
@@ -74,6 +90,7 @@ impl PageSync {
                         None,
                     ));
                     self.scroll_pending = true;
+                    self.pdf_shown = false;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
@@ -102,6 +119,29 @@ impl PageSync {
         }
         self.copy_request = Some(spec.copy_request);
         out
+    }
+
+    /// Nothing is declared (the viewer closed, or the active terminal has
+    /// none) while the hidden page may still hold a PDF: push the empty
+    /// document so pdf.js lets go of it (worker data, canvases, text
+    /// layers). The next declaration pushes its document again, as after a
+    /// switch. Markdown is left alone (nothing heavy to release).
+    pub fn release(&mut self) -> Vec<String> {
+        if !self.pdf_shown {
+            return Vec::new();
+        }
+        self.pdf_shown = false;
+        self.doc = None;
+        self.scroll_pending = false;
+        self.mode = Some(ViewMode::Preview);
+        self.status = Some(None);
+        vec![page_script::set_document(
+            "",
+            "",
+            ViewMode::Preview,
+            Some(0.0),
+            None,
+        )]
     }
 }
 
@@ -226,6 +266,91 @@ mod tests {
         assert_eq!(
             toggled,
             vec!["window.noriba.setAnnotationsPanel(true);".to_string()]
+        );
+    }
+
+    /// I1 (final review): a switch to a terminal whose PDF has no saved
+    /// view yet still sends a position (page 1, fit-width), never `null`,
+    /// which the page would read as a reload of the previous terminal's
+    /// document and keep its page and zoom.
+    #[test]
+    fn a_switch_or_restore_without_a_saved_view_sends_page_one_fit_width() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let start = "\"position\":{\"page\":1,\"pages\":0,\"y_ratio\":0.0,\"zoom\":null}";
+        let unseen = |t, v| ViewerSurfaceSpec {
+            pdf_view: None,
+            ..pdf_spec(t, v, false)
+        };
+        let mut s = PageSync::default();
+        let first = s.plan(&unseen(a, 1));
+        let doc = first
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .unwrap();
+        assert!(doc.contains(start), "a first push (restore): {doc}");
+        s.plan(&pdf_spec(b, 2, false));
+        let back = s.plan(&unseen(a, 1));
+        let doc = back
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .unwrap();
+        assert!(doc.contains(start), "a switch: {doc}");
+        let reload = s.plan(&unseen(a, 3));
+        let doc = reload
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .unwrap();
+        assert!(
+            doc.contains("\"position\":null"),
+            "a reload stays null: {doc}"
+        );
+        s.reset();
+        let reloaded_shell = s.plan(&unseen(a, 3));
+        let doc = reloaded_shell
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .unwrap();
+        assert!(doc.contains(start), "after a shell reload: {doc}");
+    }
+
+    /// M1 (final review): with nothing declared, a PDF left in the hidden
+    /// page is released once; the next declaration pushes it again with
+    /// its position.
+    #[test]
+    fn release_empties_a_pdf_page_once_and_the_next_plan_pushes_it_again() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        s.plan(&pdf_spec(t, 1, false));
+        let released = s.release();
+        assert_eq!(released.len(), 1, "{released:?}");
+        assert!(
+            released[0].starts_with("window.noriba.setDocument(")
+                && released[0].contains("\"html\":\"\"")
+                && !released[0].contains("\"kind\":\"pdf\""),
+            "{released:?}"
+        );
+        assert!(s.release().is_empty(), "once");
+        let again = s.plan(&pdf_spec(t, 1, false));
+        let doc = again
+            .iter()
+            .find(|c| c.contains("\"kind\":\"pdf\""))
+            .expect("the same version is pushed again");
+        assert!(doc.contains("\"position\":{\"page\":2"), "{doc}");
+    }
+
+    #[test]
+    fn release_leaves_a_markdown_page_alone() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        assert!(s.release().is_empty(), "nothing pushed yet");
+        s.plan(&spec(t, 1, Some("<p>a</p>")));
+        assert!(s.release().is_empty());
+        s.plan(&pdf_spec(t, 2, false));
+        s.plan(&spec(t, 3, Some("<p>b</p>")));
+        assert!(s.release().is_empty(), "the PDF was already torn down");
+        assert!(
+            s.plan(&spec(t, 3, Some("<p>b</p>"))).is_empty(),
+            "the Markdown page is not pushed again"
         );
     }
 

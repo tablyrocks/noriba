@@ -294,10 +294,15 @@ impl ViewerHost {
             wv.set_visible(want);
             self.visible = Some(want);
         }
-        if self.page_ready
-            && let Some(spec) = self.declared.as_ref().filter(|s| s.visible)
-        {
-            for js in self.sync.plan(spec) {
+        if self.page_ready {
+            // Nothing declared (closed, or a terminal without a viewer):
+            // a PDF in the hidden page is released (`PageSync::release`).
+            let scripts = match self.declared.as_ref() {
+                Some(spec) if spec.visible => self.sync.plan(spec),
+                Some(_) => Vec::new(),
+                None => self.sync.release(),
+            };
+            for js in scripts {
                 wv.execute(&js, None);
             }
         }

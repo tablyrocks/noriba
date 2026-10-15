@@ -244,27 +244,52 @@ export function close() {
   dispose();
 }
 
-/// opts: { version, position, host, post: fn }
+/// The body while no PDF is shown and one loads (spec §4.2): the same words
+/// as the host's `Loading`. `host.replaceChildren(root)` removes it.
+function showLoading(host) {
+  const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = '読み込み中…';
+  host.replaceChildren(d);
+}
+
+/// opts: { version, position, host, post: fn }. `position` null = a reload
+/// of the shown document (keep its page and zoom, swap only once the new
+/// version opens, spec §3.5); a position = another document (a terminal
+/// switch or a restore), which never shows the previous one's pages.
 export async function open(opts) {
   post = opts.post || post;
   // The host pushes the same version twice on Windows (spec R6).
   if (st && st.version === opts.version) {
-    // Back to the shown version: a newer load in flight (another terminal's
-    // document) is superseded and must not replace it when it finishes.
+    // Back to the shown version: a newer load in flight is superseded and
+    // must not replace it when it finishes.
     if (pending !== null) { gen++; pending = null; }
     return;
   }
   if (pending === opts.version) return;
+  const host = opts.host;
+  const reload = !opts.position;
   // Read the position before anything replaces the document (spec §3.5).
-  const keep = st && !opts.position ? currentPosition() : null;
-  const prevZoom = st ? st.zoom : null;
+  const keep = st && reload ? currentPosition() : null;
+  const prevZoom = st && reload ? st.zoom : null;
+  // Another document: the shown one (another terminal's) goes now, so its
+  // pages can neither stay under this terminal's header nor be quoted as
+  // this terminal's file, and an error status is not hidden below them.
+  if (!reload) dispose();
+  if (!st) showLoading(host);
   const g = ++gen;
   pending = opts.version;
   const done = () => { if (g === gen) pending = null; };
+  // A failure with nothing shown leaves the body empty, so the host's
+  // status line (after #doc) is what the user sees.
+  const failed = () => { if (!st) host.replaceChildren(); };
   if (!lib) {
     let m = null;
     try { m = await import('./pdfjs/pdf.mjs'); }
-    catch (e) { done(); post({ kind: 'pdf-error', version: opts.version, error: 'unsupported', message: String(e && e.message || e) }); return; }
+    catch (e) {
+      if (g !== gen) return;
+      done(); failed();
+      post({ kind: 'pdf-error', version: opts.version, error: 'unsupported', message: String(e && e.message || e) });
+      return;
+    }
     m.GlobalWorkerOptions.workerSrc = u('pdfjs/pdf.worker.mjs');
     lib = m;
   }
@@ -283,8 +308,9 @@ export async function open(opts) {
     if (g !== gen) return;
     done();
     if (e instanceof TypeError && !task) return; // the fetch itself failed (macOS refuse): stale version
+    failed();
     post({ kind: 'pdf-error', version: opts.version, error: 'open', message: String(e && e.message || e) });
-    return; // the previous document stays on screen (spec §3.5)
+    return; // on a reload the previous document stays on screen (spec §3.5)
   }
   if (g !== gen) { task.destroy().catch(() => {}); return; }
   const pages = [];
@@ -299,22 +325,24 @@ export async function open(opts) {
     task.destroy().catch(() => {});
     if (g !== gen) return;
     done();
+    failed();
     post({ kind: 'pdf-error', version: opts.version, error: 'open', message: String(e && e.message || e) });
     return;
   }
   done();
-  // Opened: now replace the old document.
+  // Opened: now replace the old document (a reload's) or the placeholder.
   dispose();
-  const host = opts.host;
   const root = document.createElement('div'); root.id = 'pdf-root';
   const viewer = document.createElement('div'); viewer.className = 'pdfViewer';
   const panel = document.createElement('div'); panel.id = 'pdf-annots'; panel.hidden = true;
   for (const p of pages) viewer.appendChild(p.div);
   root.append(viewer, panel);
   host.replaceChildren(root);
-  const s = { version: opts.version, task, doc, pages, zoom: prevZoom, fit: 1, root, viewer, panel, io: null, ro: null, annotations: [] };
+  // A reload keeps the page's zoom; another document takes its own (null =
+  // fit-width), never the previous document's.
+  const z = reload ? prevZoom : opts.position.zoom;
+  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, panel, io: null, ro: null, annotations: [] };
   st = s;
-  if (opts.position && opts.position.zoom != null) s.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, opts.position.zoom));
   computeFit(); layout(); observe();
   s.ro = new ResizeObserver(() => {
     clearTimeout(resizeTimer);

@@ -239,8 +239,11 @@ pub(crate) fn apply_viewer(
         if bg.is_some() {
             p.background.clone_from(&bg);
         }
+        // Nothing declared (closed, or a terminal without a viewer): a PDF
+        // in the hidden page is released (`PageSync::release`).
         let scripts = match &spec {
             Some(s) if p.ready && s.visible => p.sync.plan(s),
+            None if p.ready => p.sync.release(),
             _ => Vec::new(),
         };
         (p.scheme.clone(), scripts, bg)

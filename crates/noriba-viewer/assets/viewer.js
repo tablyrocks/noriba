@@ -34,7 +34,13 @@
     if (page) { if (!a) a = b; if (!b) b = a; }
     return { text: s.toString(), start_line: a, end_line: b, mode, unit: page ? 'page' : 'line' };
   };
-  const sendCopy = () => { const sel = selection(); if (sel) post({ kind: 'copy', ...sel }); return !!sel; };
+  // A PDF copy names the version it came from: the host drops one that
+  // reaches it after a switch to another terminal (v0.5.8).
+  const sendCopy = () => {
+    const sel = selection();
+    if (sel) post(sel.unit === 'page' ? { kind: 'copy', ...sel, version: docVersion } : { kind: 'copy', ...sel });
+    return !!sel;
+  };
   window.noriba = {
     setDocument(args) {
       pdfReq++;
@@ -56,7 +62,12 @@
     async setPdfDocument({ version, position }, req) {
       docVersion = version ?? null;
       // Leaving a Markdown document: do not leave its text under the PDF.
-      if (!isPdf()) $('doc').innerHTML = '';
+      // With no PDF shown the body says 「読み込み中…」 until one opens
+      // (spec §4.2; pdf-view.js puts the same placeholder up on a switch).
+      if (!isPdf()) {
+        const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = '読み込み中…';
+        $('doc').replaceChildren(d);
+      }
       $('raw').innerHTML = '';
       this.setMode('preview');
       $('status').hidden = true;
@@ -69,7 +80,7 @@
           });
         }
         const m = await pdfImport;
-        if (!m) return;
+        if (!m) { if (req === pdfReq) $('doc').replaceChildren(); return; }
         if (!pdf) { pdf = m; pdf.setPanel(panelOpen); }
         if (req !== pdfReq) return;
       }
