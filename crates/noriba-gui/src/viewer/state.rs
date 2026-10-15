@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
 use noriba_viewer::quote::CopyFormat;
+use noriba_viewer::resolve::DocumentKind;
 
 use crate::state::ids::TerminalId;
 
@@ -23,14 +24,48 @@ pub enum DocStatus {
     Ready,
     NotFound,
     Deleted,
-    TooLarge,
+    /// Over the kind's limit (spec v0.5.8 D8: Markdown 10 MB, PDF 50 MB).
+    TooLarge(DocumentKind),
     Error(String),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct DocContent {
-    pub html: String,
-    pub raw: String,
+/// What the loader produced (spec v0.5.8 §2.1). PDF bytes are kept as read;
+/// the page fetches them through the resource handler.
+#[derive(Debug, Eq)]
+pub enum DocContent {
+    Markdown { html: String, raw: String },
+    Pdf { bytes: Vec<u8>, digest: u64 },
+}
+
+impl DocContent {
+    pub fn is_pdf(&self) -> bool {
+        matches!(self, DocContent::Pdf { .. })
+    }
+}
+
+/// `Pdf` compares by digest and length only: the macOS host compares the
+/// whole declaration every frame, and a 50 MB byte compare there would
+/// cost more than the frame.
+impl PartialEq for DocContent {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                DocContent::Markdown { html: a, raw: b },
+                DocContent::Markdown { html: c, raw: d },
+            ) => a == c && b == d,
+            (
+                DocContent::Pdf {
+                    bytes: a,
+                    digest: x,
+                },
+                DocContent::Pdf {
+                    bytes: b,
+                    digest: y,
+                },
+            ) => x == y && a.len() == b.len(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +84,40 @@ pub struct ViewerState {
     pub updated_at: Option<Instant>,
     /// 📄: opened while the terminal was in the background (spec §3.1).
     pub unseen_open: bool,
+    /// v0.5.8: where this terminal is reading its PDF (`None` for Markdown).
+    pub pdf_view: Option<PdfView>,
+}
+
+/// Where a PDF is being read (spec v0.5.8 §3.4): the page the viewport's
+/// top edge is in, how far into it, and the zoom (`None` = fit-width).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdfView {
+    pub page: u32,
+    pub pages: u32,
+    pub y_ratio: f32,
+    pub zoom: Option<f32>,
+}
+
+pub const PDF_ZOOM_MIN: f32 = 0.25;
+pub const PDF_ZOOM_MAX: f32 = 5.0;
+
+/// A zoom from the page or a hand-edited file: non-finite becomes
+/// fit-width, anything else is clamped to `PDF_ZOOM_MIN..=PDF_ZOOM_MAX`.
+pub fn sanitize_zoom(z: Option<f32>) -> Option<f32> {
+    z.filter(|z| z.is_finite())
+        .map(|z| z.clamp(PDF_ZOOM_MIN, PDF_ZOOM_MAX))
+}
+
+impl PdfView {
+    /// A view from the page or a file made safe: page >= 1, ratio 0..=1.
+    pub fn sanitized(self) -> PdfView {
+        PdfView {
+            page: self.page.max(1),
+            pages: self.pages,
+            y_ratio: sanitize_ratio(self.y_ratio, 0.0),
+            zoom: sanitize_zoom(self.zoom),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +137,9 @@ pub struct ViewerHub {
     /// Why the platform cannot show the page (WebView2 missing or failed);
     /// drawn in the body instead.
     pub platform_error: Option<String>,
+    /// The "WebKit too old for pdf.js" warning was logged (once per App,
+    /// spec §3.7).
+    pub unsupported_warned: bool,
 }
 
 impl Default for ViewerHub {
@@ -80,6 +152,7 @@ impl Default for ViewerHub {
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
             platform_error: None,
+            unsupported_warned: false,
         }
     }
 }
@@ -140,6 +213,7 @@ impl ViewerHub {
                 generation,
                 updated_at: None,
                 unseen_open: !active,
+                pdf_view: None,
             },
         );
         generation
@@ -201,6 +275,15 @@ impl ViewerHub {
             PersistedViewMode::Raw => ViewMode::Raw,
         };
         s.scroll = sanitize_ratio(p.scroll, 0.0);
+        s.pdf_view = p.pdf_page.map(|page| {
+            PdfView {
+                page,
+                pages: 0,
+                y_ratio: 0.0,
+                zoom: p.pdf_zoom,
+            }
+            .sanitized()
+        });
     }
 
     pub fn persisted(&self, tid: TerminalId) -> Option<PersistedViewer> {
@@ -211,6 +294,8 @@ impl ViewerHub {
                 ViewMode::Raw => PersistedViewMode::Raw,
             },
             scroll: s.scroll,
+            pdf_page: s.pdf_view.map(|v| v.page),
+            pdf_zoom: s.pdf_view.and_then(|v| v.zoom),
         })
     }
 }

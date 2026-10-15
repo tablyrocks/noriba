@@ -3,17 +3,53 @@
 //! answers its WebView's requests with these.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::viewer::state::DocContent;
+use crate::viewer::surface::PdfBytes;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageResource {
     Shell(String),
     DocAsset(String),
+    /// v0.5.8: `pdf/<version>`, the declared PDF's bytes.
+    PdfBytes(u64),
     Unknown,
+}
+
+/// The body of an answer: owned, a bundled file, or the declared PDF
+/// (shared with the App's state; no copy until the OS stream is built).
+#[derive(Debug)]
+pub enum ServedBytes {
+    Owned(Vec<u8>),
+    Static(&'static [u8]),
+    Pdf(Arc<DocContent>),
+}
+
+impl ServedBytes {
+    pub fn as_slice(&self) -> &[u8] {
+        match self {
+            ServedBytes::Owned(v) => v,
+            ServedBytes::Static(s) => s,
+            ServedBytes::Pdf(c) => match &**c {
+                DocContent::Pdf { bytes, .. } => bytes,
+                DocContent::Markdown { .. } => &[],
+            },
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 #[derive(Debug)]
 pub struct Served {
-    pub bytes: Vec<u8>,
+    pub bytes: ServedBytes,
     pub mime: &'static str,
 }
 
@@ -23,6 +59,12 @@ pub fn classify(uri: &str, origin: &str) -> PageResource {
         return PageResource::Unknown;
     };
     let path = rest.split(['?', '#']).next().unwrap_or("");
+    if let Some(v) = path.strip_prefix("pdf/") {
+        return match v.parse::<u64>() {
+            Ok(v) => PageResource::PdfBytes(v),
+            Err(_) => PageResource::Unknown,
+        };
+    }
     match path.strip_prefix("doc/") {
         Some(rel) if !rel.is_empty() => PageResource::DocAsset(rel.to_string()),
         Some(_) => PageResource::Unknown,
@@ -31,7 +73,28 @@ pub fn classify(uri: &str, origin: &str) -> PageResource {
 }
 
 pub fn serve_shell(path: &str, origin: &str) -> Option<Served> {
-    noriba_viewer::shell::shell_asset(path, origin).map(|(bytes, mime)| Served { bytes, mime })
+    if let Some(rel) = path.strip_prefix("pdfjs/") {
+        let (bytes, mime) = noriba_viewer::shell::pdfjs_asset(rel)?;
+        return Some(Served {
+            bytes: ServedBytes::Static(bytes),
+            mime,
+        });
+    }
+    noriba_viewer::shell::shell_asset(path, origin).map(|(bytes, mime)| Served {
+        bytes: ServedBytes::Owned(bytes),
+        mime,
+    })
+}
+
+/// `pdf/<version>` (spec §2.2): only the declared version, from memory.
+pub fn serve_pdf(declared: Option<&PdfBytes>, version: u64) -> Result<Served, u16> {
+    match declared {
+        Some(d) if d.version == version => Ok(Served {
+            bytes: ServedBytes::Pdf(d.content.clone()),
+            mime: "application/pdf",
+        }),
+        _ => Err(404),
+    }
 }
 
 pub fn image_mime(path: &Path) -> &'static str {
@@ -63,7 +126,7 @@ pub fn load_doc_asset(doc_dir: &Path, rel: &str) -> Result<Served, u16> {
     })?;
     let bytes = std::fs::read(&full).map_err(|_| 404_u16)?;
     Ok(Served {
-        bytes,
+        bytes: ServedBytes::Owned(bytes),
         mime: image_mime(&full),
     })
 }
@@ -119,5 +182,62 @@ mod tests {
     fn svg_is_served_as_an_image_type() {
         assert_eq!(image_mime(std::path::Path::new("a.SVG")), "image/svg+xml");
         assert_eq!(image_mime(std::path::Path::new("a.jpeg")), "image/jpeg");
+    }
+
+    #[test]
+    fn classify_pdf_versions() {
+        assert_eq!(
+            classify("https://noriba.viewer/pdf/12", O),
+            PageResource::PdfBytes(12)
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/pdf/12?x=1", O),
+            PageResource::PdfBytes(12)
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/pdf/", O),
+            PageResource::Unknown
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/pdf/x", O),
+            PageResource::Unknown
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/pdfjs/pdf.mjs", O),
+            PageResource::Shell("pdfjs/pdf.mjs".into())
+        );
+    }
+
+    #[test]
+    fn the_declared_pdf_version_is_served_and_others_are_refused() {
+        use crate::viewer::state::DocContent;
+        use crate::viewer::surface::PdfBytes;
+        let content = std::sync::Arc::new(DocContent::Pdf {
+            bytes: b"%PDF".to_vec(),
+            digest: 1,
+        });
+        let declared = PdfBytes {
+            version: 4,
+            content: content.clone(),
+        };
+        let ok = serve_pdf(Some(&declared), 4).unwrap();
+        assert_eq!(
+            (ok.bytes.as_slice(), ok.mime),
+            (&b"%PDF"[..], "application/pdf")
+        );
+        assert!(
+            matches!(ok.bytes, ServedBytes::Pdf(ref c) if std::sync::Arc::ptr_eq(c, &content)),
+            "no copy"
+        );
+        assert_eq!(serve_pdf(Some(&declared), 5).unwrap_err(), 404);
+        assert_eq!(serve_pdf(None, 4).unwrap_err(), 404);
+    }
+
+    #[test]
+    fn pdfjs_runtime_files_come_from_the_static_table() {
+        let s = serve_shell("pdfjs/pdf.mjs", O).unwrap();
+        assert!(matches!(s.bytes, ServedBytes::Static(_)));
+        assert_eq!(s.mime, "text/javascript; charset=utf-8");
+        assert!(serve_shell("pdfjs/../Cargo.toml", O).is_none());
     }
 }

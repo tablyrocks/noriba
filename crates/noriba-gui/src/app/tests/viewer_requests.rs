@@ -50,7 +50,12 @@ fn open_rejects_unknown_terminals_missing_files_and_non_markdown() {
         terminal: t,
         path: txt,
     });
-    assert!(not_md.error.unwrap().starts_with("not a Markdown file: "));
+    assert!(
+        not_md
+            .error
+            .unwrap()
+            .starts_with("not a viewable file (.md / .markdown / .pdf): ")
+    );
 }
 
 #[test]

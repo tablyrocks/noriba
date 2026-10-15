@@ -78,3 +78,15 @@ peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ M
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → paste_into
 ```
+
+## Viewer assets and the PDF path (v0.5.8)
+
+The viewer page is one WebView per window. Its shell files (`index.html`, `viewer.js`, `pdf-view.js`,
+CSS) live in `crates/noriba-viewer/assets/` and are served by `noriba_viewer::shell`. The bundled pdf.js
+runtime (`assets/pdfjs/`, modern build 6.4.299) is not hand-listed: `build.rs` enumerates the folder and
+generates an `include_bytes!` table that `shell` serves with MIME types, and nothing outside the table is
+reachable. The document itself is never read from disk by the page: the loader thread's snapshot of a PDF
+(`DocContent::Pdf`, bytes + digest) is declared on the viewer surface (`PdfBytes { version, content }`) and
+served to the page at `pdf/<version>`; the page `fetch`es it and calls `getDocument({data})`. `PageSync`
+decides what to push (`setDocument({kind: "pdf"}, position)`); `pdf-position`,
+`pdf-info` and `pdf-error` messages come back and are applied in Phase A.

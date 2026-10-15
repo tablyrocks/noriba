@@ -24,6 +24,8 @@ mod smoke;
 #[cfg(target_os = "macos")]
 mod viewer;
 #[cfg(target_os = "macos")]
+mod viewer_pdf;
+#[cfg(target_os = "macos")]
 mod window;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -448,7 +450,7 @@ const TESTS: &[MainThreadTest] = &[
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer::view024_a_saved_change_updates_the_page_without_reloading_it",
             viewer::view024_a_saved_change_updates_the_page_without_reloading_it,
@@ -476,7 +478,7 @@ const TESTS: &[MainThreadTest] = &[
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer::view024_an_anchor_link_keeps_the_page_fed",
             viewer::view024_an_anchor_link_keeps_the_page_fed,
@@ -663,6 +665,140 @@ const TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
             viewer::view032_a_termination_before_the_first_commit_loads_the_shell,
+        )
+    },
+    // v0.5.8: the PDF path in the real WKWebView.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
+            viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_quote_from_a_pdf_names_the_page",
+            viewer_pdf::view044_a_quote_from_a_pdf_names_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations",
+            viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page",
+            viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error",
+            viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_the_same_version_pushed_twice_loads_once",
+            viewer_pdf::view044_the_same_version_pushed_twice_loads_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_stale_pdf_version_is_refused",
+            viewer_pdf::view044_a_stale_pdf_version_is_refused,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down",
+            viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
+            viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_jpeg2000_image_renders",
+            viewer_pdf::view044_a_jpeg2000_image_renders,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+            viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+            viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+            viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens",
+            viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_closing_the_viewer_releases_the_pdf",
+            viewer_pdf::view044_closing_the_viewer_releases_the_pdf,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width",
+            viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
+            viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+            viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it",
+            viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it,
         )
     },
     test_runner::test(

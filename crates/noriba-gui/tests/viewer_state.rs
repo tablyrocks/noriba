@@ -71,6 +71,8 @@ fn persisted_round_trip_keeps_path_mode_and_scroll() {
             path: PathBuf::from("/w/a.md"),
             mode: PersistedViewMode::Raw,
             scroll: 0.3,
+            pdf_page: None,
+            pdf_zoom: None,
         },
     );
     let p = hub.persisted(a).unwrap();
@@ -86,6 +88,8 @@ fn restore_sanitises_a_hand_edited_scroll() {
         path: PathBuf::from("/w/a.md"),
         mode: PersistedViewMode::Preview,
         scroll,
+        pdf_page: None,
+        pdf_zoom: None,
     };
     hub.restore(a, mk(f32::NAN));
     hub.restore(b, mk(5.0));
@@ -137,4 +141,90 @@ fn workspace_snapshot_carries_the_viewer() {
     );
     let back = AppState::from_workspace(&ws);
     assert!(back.viewer.get(t).is_some());
+}
+
+#[test]
+fn pdf_content_equality_is_by_digest_not_by_bytes() {
+    use noriba_gui::viewer::state::DocContent;
+    let a = DocContent::Pdf {
+        bytes: vec![1, 2, 3],
+        digest: 7,
+    };
+    let b = DocContent::Pdf {
+        bytes: vec![9, 9, 9],
+        digest: 7,
+    };
+    let c = DocContent::Pdf {
+        bytes: vec![1, 2, 3],
+        digest: 8,
+    };
+    assert_eq!(
+        a, b,
+        "same digest and length: equal without comparing bytes"
+    );
+    assert_ne!(a, c);
+    assert!(a.is_pdf());
+    assert!(
+        !DocContent::Markdown {
+            html: String::new(),
+            raw: String::new()
+        }
+        .is_pdf()
+    );
+}
+
+#[test]
+fn restore_sanitises_pdf_page_and_zoom() {
+    use noriba_gui::viewer::state::PdfView;
+    let mut hub = ViewerHub::default();
+    let a = tid();
+    hub.restore(
+        a,
+        PersistedViewer {
+            path: PathBuf::from("/w/r.pdf"),
+            mode: PersistedViewMode::Preview,
+            scroll: 0.0,
+            pdf_page: Some(0),
+            pdf_zoom: Some(f32::NAN),
+        },
+    );
+    assert_eq!(
+        hub.get(a).unwrap().pdf_view,
+        Some(PdfView {
+            page: 1,
+            pages: 0,
+            y_ratio: 0.0,
+            zoom: None
+        })
+    );
+    hub.restore(
+        a,
+        PersistedViewer {
+            path: PathBuf::from("/w/r.pdf"),
+            mode: PersistedViewMode::Preview,
+            scroll: 0.0,
+            pdf_page: Some(7),
+            pdf_zoom: Some(50.0),
+        },
+    );
+    let v = hub.get(a).unwrap().pdf_view.unwrap();
+    assert_eq!(
+        (v.page, v.zoom),
+        (7, Some(5.0)),
+        "zoom is clamped to 0.25..=5"
+    );
+    let p = hub.persisted(a).unwrap();
+    assert_eq!((p.pdf_page, p.pdf_zoom), (Some(7), Some(5.0)));
+    hub.restore(
+        a,
+        PersistedViewer {
+            path: PathBuf::from("/w/a.md"),
+            mode: PersistedViewMode::Raw,
+            scroll: 0.3,
+            pdf_page: None,
+            pdf_zoom: None,
+        },
+    );
+    assert_eq!(hub.get(a).unwrap().pdf_view, None);
+    assert_eq!(hub.persisted(a).unwrap().pdf_page, None);
 }

@@ -5,6 +5,38 @@
 use std::path::{Component, Path, PathBuf};
 
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// v0.5.8 (spec D8): PDFs may be larger than Markdown files.
+pub const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
+
+/// What the viewer can show (spec v0.5.8 §2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentKind {
+    Markdown,
+    Pdf,
+}
+
+impl DocumentKind {
+    pub fn max_bytes(self) -> u64 {
+        match self {
+            DocumentKind::Markdown => MAX_FILE_BYTES,
+            DocumentKind::Pdf => MAX_PDF_BYTES,
+        }
+    }
+}
+
+/// The kind from the extension (case-insensitive): `md` / `markdown` /
+/// `pdf`; `None` for anything else.
+pub fn document_kind(path: &Path) -> Option<DocumentKind> {
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") {
+        Some(DocumentKind::Markdown)
+    } else if ext.eq_ignore_ascii_case("pdf") {
+        Some(DocumentKind::Pdf)
+    } else {
+        None
+    }
+}
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,9 +48,7 @@ pub enum AssetError {
 }
 
 pub fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+    document_kind(path) == Some(DocumentKind::Markdown)
 }
 
 pub fn resolve_asset(doc_dir: &Path, url_path: &str) -> Result<PathBuf, AssetError> {
@@ -118,6 +148,26 @@ mod tests {
         assert!(is_markdown(Path::new("A.MarkDown")));
         assert!(!is_markdown(Path::new("a.txt")));
         assert!(!is_markdown(Path::new("md")));
+    }
+
+    #[test]
+    fn document_kind_comes_from_the_extension() {
+        assert_eq!(
+            document_kind(Path::new("a.md")),
+            Some(DocumentKind::Markdown)
+        );
+        assert_eq!(
+            document_kind(Path::new("A.MarkDown")),
+            Some(DocumentKind::Markdown)
+        );
+        assert_eq!(
+            document_kind(Path::new("report.PDF")),
+            Some(DocumentKind::Pdf)
+        );
+        assert_eq!(document_kind(Path::new("a.txt")), None);
+        assert_eq!(document_kind(Path::new("pdf")), None);
+        assert_eq!(MAX_PDF_BYTES, 50 * 1024 * 1024);
+        assert_eq!(MAX_FILE_BYTES, 10 * 1024 * 1024);
     }
 
     #[test]

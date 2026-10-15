@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use crate::viewer::state::{DocContent, ViewMode};
+use crate::viewer::state::ViewMode;
 use crate::viewer::surface::PageTheme;
 
 fn mode_str(m: ViewMode) -> &'static str {
@@ -18,18 +18,28 @@ fn mode_str(m: ViewMode) -> &'static str {
 /// messages (`None` for the empty page shown while a document loads, whose
 /// scroll position means nothing).
 pub fn set_document(
-    content: &DocContent,
+    html: &str,
+    raw: &str,
     mode: ViewMode,
     scroll: Option<f32>,
     version: Option<u64>,
 ) -> String {
     let arg = json!({
-        "html": content.html,
-        "raw": content.raw,
+        "html": html,
+        "raw": raw,
         "mode": mode_str(mode),
         "scroll": scroll,
         "version": version,
     });
+    format!("window.noriba.setDocument({arg});")
+}
+
+/// v0.5.8: a PDF document; `position` restores a page / ratio / zoom
+/// (terminal switch, restart), `None` keeps the page's own.
+pub fn set_pdf_document(version: u64, position: Option<crate::viewer::state::PdfView>) -> String {
+    let position = position
+        .map(|p| json!({ "page": p.page, "pages": p.pages, "y_ratio": p.y_ratio, "zoom": p.zoom }));
+    let arg = json!({ "kind": "pdf", "position": position, "scroll": null, "version": version });
     format!("window.noriba.setDocument({arg});")
 }
 
@@ -59,15 +69,38 @@ pub fn request_copy() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pdf_document_calls() {
+        let js = set_pdf_document(
+            9,
+            Some(crate::viewer::state::PdfView {
+                page: 3,
+                pages: 12,
+                y_ratio: 0.25,
+                zoom: None,
+            }),
+        );
+        assert_eq!(
+            js,
+            "window.noriba.setDocument({\"kind\":\"pdf\",\"position\":{\"page\":3,\"pages\":12,\"y_ratio\":0.25,\"zoom\":null},\"scroll\":null,\"version\":9});"
+        );
+        assert_eq!(
+            set_pdf_document(9, None),
+            "window.noriba.setDocument({\"kind\":\"pdf\",\"position\":null,\"scroll\":null,\"version\":9});"
+        );
+    }
+
     use super::*;
 
     #[test]
     fn document_arguments_are_json_so_any_text_is_safe() {
-        let c = DocContent {
-            html: "<p>a</p>".into(),
-            raw: "a\"b\u{2028}</script>".into(),
-        };
-        let js = set_document(&c, ViewMode::Raw, Some(0.25), Some(9));
+        let js = set_document(
+            "<p>a</p>",
+            "a\"b\u{2028}</script>",
+            ViewMode::Raw,
+            Some(0.25),
+            Some(9),
+        );
         assert!(js.starts_with("window.noriba.setDocument("), "{js}");
         let arg = js
             .trim_start_matches("window.noriba.setDocument(")
@@ -77,7 +110,13 @@ mod tests {
         assert_eq!(v["mode"], "raw");
         assert_eq!(v["scroll"], 0.25);
         assert_eq!(v["version"], 9);
-        let keep = set_document(&c, ViewMode::Preview, None, None);
+        let keep = set_document(
+            "<p>a</p>",
+            "a\"b\u{2028}</script>",
+            ViewMode::Preview,
+            None,
+            None,
+        );
         assert!(keep.contains("\"scroll\":null"), "{keep}");
         assert!(keep.contains("\"version\":null"), "{keep}");
     }

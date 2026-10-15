@@ -101,7 +101,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-004"
-title = "WSL paths are translated to Windows paths and the CLI's relative path arguments are made absolute against the cwd (the translation of WSL absolute arguments is checked on Windows only)"
+title = "WSL paths are translated to Windows paths and the CLI's relative path arguments are made absolute against the cwd; noriba-cli's own argument resolution translates a WSL argument exactly once against the Windows form of the shell's cwd (the translation of WSL absolute arguments and noriba-cli's resolution are checked on Windows only)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -113,6 +113,8 @@ tests_windows = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
   "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
   "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows",
+  "noriba-gui[bin:noriba-cli]::tests::wsl_arguments_are_translated_once",
+  "noriba-gui[bin:noriba-cli]::tests::windows_arguments_are_only_made_absolute",
 ]
 tests_macos = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
@@ -137,13 +139,13 @@ tests = [
 
 [[item]]
 id = "VIEW-006"
-title = "The viewer shell page carries a CSP that allows no network connections and only the shell origin plus data: images; only known assets are served"
+title = "The viewer shell page carries a CSP that allows nothing but the shell origin (scripts, workers, fetches, styles, images; plus data: images, wasm and inline styles), no blob: and no remote origin; only known assets are served"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-viewer[lib]::shell::tests::index_carries_a_csp_for_the_origin",
-  "noriba-viewer[lib]::shell::tests::csp_allows_no_network_connections",
+  "noriba-viewer[lib]::shell::tests::csp_allows_only_the_shell_origin_plus_workers_and_wasm",
   "noriba-viewer[lib]::shell::tests::known_assets_are_served_and_others_are_not",
 ]
 
@@ -552,6 +554,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
   "noriba-gui[test:viewer_exit_windows]::exit_after_viewer_shutdown_leaves_no_crash_report",
+  "noriba-gui[test:viewer_exit_windows]::exit_while_a_pdf_is_shown_leaves_no_crash_report",
 ]
 tests_macos = [
   "noriba-gui[test:viewer_exit_macos]::quitting_with_the_page_focused_leaves_no_crash_report_or_web_process",
@@ -567,6 +570,7 @@ kind = "auto"
 tests_windows = [
   "noriba-gui[test:viewer_webview_windows]::opening_a_viewer_creates_the_webview_and_closing_it_hides_it",
   "noriba-gui[test:viewer_webview_windows]::without_a_data_folder_no_webview_is_created",
+  "noriba-gui[test:viewer_pdf_windows]::closing_keeps_the_webview_for_a_pdf_too",
 ]
 tests_macos = [
   "noriba-gui[test:macos_events]::viewer::viewer_page_is_created_in_the_container_above_the_terminal",
@@ -953,3 +957,160 @@ tests_windows = [
   "noriba-gui[test:viewer_webview_windows]::a_declaration_or_minimize_made_while_the_host_is_out_is_applied",
   "noriba-gui[lib]::platform::windows::viewer::resources::tests::the_image_pool_runs_every_job_on_a_bounded_number_of_threads",
 ]
+
+[[item]]
+id = "VIEW-044"
+title = "A PDF is shown by pdf.js inside the shell on both OSes: pages with a text layer render and the page reports its position, a selection copies as <path> p.N \"...\", the annotation layer draws an annotated PDF's annotations and a sticky note's popup shows its author and text on hover, a saved change replaces the document at the same page, a reload that pdf.js rejects keeps the old pages and sets the error status, a version pushed twice is not rebuilt the second time, a version no longer declared is refused, opening a Markdown file tears the PDF view down, a non-embedded Japanese font shows and extracts Japanese, a JPEG 2000 image renders, a switch between two PDF terminals drops the previous terminal's pages as soon as it is pushed (the 読み込み中… placeholder stands in), a switch to a terminal whose PDF cannot open shows its error and no other terminal's pages, each terminal opens at its own saved page and zoom (page 1 / fit-width without one), the placeholder shows until a PDF opens and stays for a version that cannot be fetched, closing the viewer releases the PDF from the hidden page, and an annotation popup lies inside the visible viewer area whether shown the way pdf.js shows it on hover (pointerenter on its trigger) or open on load (/Open true, also on a page whose layer is built only when scrolled near): left of the annotation when the right has no room, below / above it and never over it when neither side has room, moved up at the bottom, re-checked on every show, at fit-width, zoomed past the viewer and at the largest zoom (a tall note is capped to the visible height), with a long unbroken line wrapped inside a width of at most 360 px and the visible width - 16; a hover popup takes no pointer events while a pinned (clicked or open) one keeps them, and the layer showing a popup stacks above the next page's. The PDF header is VIEW-050; real pointer hover / click on the popups and fit-width are VIEW-051 (manual)"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:viewer_pdf_windows]::a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
+  "noriba-gui[test:viewer_pdf_windows]::a_quote_from_a_pdf_names_the_page",
+  "noriba-gui[test:viewer_pdf_windows]::the_annotation_layer_draws_the_annotated_pdfs_annotations",
+  "noriba-gui[test:viewer_pdf_windows]::a_saved_change_reloads_the_pdf_at_the_same_page",
+  "noriba-gui[test:viewer_pdf_windows]::a_broken_reload_keeps_the_old_pages_and_reports_an_error",
+  "noriba-gui[test:viewer_pdf_windows]::the_same_version_pushed_twice_loads_once",
+  "noriba-gui[test:viewer_pdf_windows]::a_stale_pdf_version_is_refused",
+  "noriba-gui[test:viewer_pdf_windows]::switching_to_markdown_tears_the_pdf_view_down",
+  "noriba-gui[test:viewer_pdf_windows]::a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
+  "noriba-gui[test:viewer_pdf_windows]::a_jpeg2000_image_renders",
+  "noriba-gui[test:viewer_pdf_windows]::switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+  "noriba-gui[test:viewer_pdf_windows]::switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+  "noriba-gui[test:viewer_pdf_windows]::each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+  "noriba-gui[test:viewer_pdf_windows]::the_loading_placeholder_shows_until_a_pdf_opens",
+  "noriba-gui[test:viewer_pdf_windows]::closing_the_viewer_releases_the_pdf",
+  "noriba-gui[test:viewer_pdf_windows]::edge_popups_stay_inside_the_visible_viewer_area_at_fit_width",
+  "noriba-gui[test:viewer_pdf_windows]::edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
+  "noriba-gui[test:viewer_pdf_windows]::a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+  "noriba-gui[test:viewer_pdf_windows]::a_popup_with_no_room_beside_its_note_never_covers_it",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_pdf_renders_pages_with_a_text_layer_and_reports_its_position",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_quote_from_a_pdf_names_the_page",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_the_same_version_pushed_twice_loads_once",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_stale_pdf_version_is_refused",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_japanese_pdf_with_a_non_embedded_font_has_japanese_in_its_text_layer",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_jpeg2000_image_renders",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_closing_the_viewer_releases_the_pdf",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_open_on_load_stays_inside_the_visible_viewer_area",
+  "noriba-gui[test:macos_events]::viewer_pdf::view044_a_popup_with_no_room_beside_its_note_never_covers_it",
+]
+
+[[item]]
+id = "VIEW-045"
+title = "Document kinds and limits: .md / .markdown / .pdf are accepted case-insensitively and nothing else, Markdown stays at 10 MB while a PDF may be 50 MB, a PDF is loaded as bytes with a digest and pushed again only when it changes, and the status text names the limit of the kind. The generated test PDFs keep a valid xref"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::resolve::tests::document_kind_comes_from_the_extension",
+  "noriba-viewer[lib]::test_pdf::tests::simple_text_sized_sets_every_page_height_and_keeps_the_xref_valid",
+  "noriba-viewer[lib]::test_pdf::tests::the_xref_offsets_point_at_the_objects",
+  "noriba-gui[lib]::viewer::watch::tests::a_pdf_is_loaded_as_bytes_with_a_digest_and_only_when_it_changes",
+  "noriba-gui[lib]::viewer::watch::tests::the_size_limit_depends_on_the_kind",
+  "noriba-gui[lib]::viewer::watch::tests::fnv1a64_matches_the_reference_vectors",
+  "noriba-gui[lib]::viewer::surface::status_tests::too_large_names_the_limit_of_the_kind",
+  "noriba-gui[test:viewer_state]::pdf_content_equality_is_by_digest_not_by_bytes",
+]
+
+[[item]]
+id = "VIEW-046"
+title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines and without a version means none (an optional version decodes), and pdf-position / pdf-info / pdf-error decode"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::quote::tests::a_pdf_quote_names_the_page",
+  "noriba-viewer[lib]::quote::tests::a_pdf_quote_across_pages_names_the_range",
+  "noriba-viewer[lib]::protocol::tests::pdf_messages_decode_and_copy_unit_defaults_to_line",
+]
+
+[[item]]
+id = "VIEW-047"
+title = "PDF view state: the position is stored only for the version the page shows and sanitised, pdf-info fills the page count for the matching version only (page 1 / fit-width when no view is stored yet), pdf-error sets the status for the matching version only (an unsupported WebKit gets its own text, warned once) while the bytes stay, a PDF copy naming another version is dropped while one without a version is quoted as before, the surface declares the PDF bytes without copying plus the view, a Markdown surface declares none, and pdf_page / pdf_zoom round-trip through workspace.toml (absent in old files, sanitised when hand-edited)"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_pdf::pdf_position_is_stored_for_the_matching_version_only",
+  "noriba-gui[lib]::app::tests::viewer_pdf::pdf_info_fills_the_page_count_for_the_matching_version_only",
+  "noriba-gui[lib]::app::tests::viewer_pdf::pdf_error_sets_the_status_for_the_matching_version_only",
+  "noriba-gui[lib]::app::tests::viewer_pdf::the_surface_carries_the_declared_pdf_bytes_and_view",
+  "noriba-gui[lib]::app::tests::viewer_pdf::a_markdown_surface_declares_no_pdf_bytes",
+  "noriba-gui[lib]::app::tests::viewer_pdf::a_pdf_copy_for_another_version_is_dropped",
+  "noriba-gui[lib]::app::tests::viewer_pdf::the_unsupported_warning_is_logged_once",
+  "noriba-gui[test:viewer_state]::restore_sanitises_pdf_page_and_zoom",
+  "noriba-config[lib]::workspace::tests::pdf_fields_round_trip_and_are_optional",
+]
+
+[[item]]
+id = "VIEW-048"
+title = "The PDF push: setDocument({kind:\"pdf\"}) carries the position on a terminal switch or restore (page 1 / fit-width when the terminal has no saved view) and null on a reload, a PDF left in the page is released by an empty document once nothing is declared (never a Markdown one) and pushed again with its position after that, and the scripts are JSON-safe"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::page_sync::tests::plan_sends_position_on_a_terminal_switch_and_null_on_a_reload",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_switch_or_restore_without_a_saved_view_sends_page_one_fit_width",
+  "noriba-gui[lib]::viewer::page_sync::tests::release_empties_a_pdf_page_once_and_the_next_plan_pushes_it_again",
+  "noriba-gui[lib]::viewer::page_sync::tests::release_leaves_a_markdown_page_alone",
+  "noriba-gui[lib]::viewer::page_script::tests::pdf_document_calls",
+]
+
+[[item]]
+id = "VIEW-049"
+title = "Resources for the PDF: pdf/<version> is classified and served from the declared snapshot only (another version or none is 404), the bundled pdf.js files come from the generated static table with their MIME types and nothing outside it, the CSP allows only the shell origin for scripts / workers / fetches plus wasm, and the table matches the asset folder"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::resource::tests::classify_pdf_versions",
+  "noriba-gui[lib]::viewer::resource::tests::the_declared_pdf_version_is_served_and_others_are_refused",
+  "noriba-gui[lib]::viewer::resource::tests::pdfjs_runtime_files_come_from_the_static_table",
+  "noriba-viewer[lib]::shell::tests::csp_allows_only_the_shell_origin_plus_workers_and_wasm",
+  "noriba-viewer[lib]::shell::tests::pdfjs_runtime_files_are_served_with_their_mime",
+  "noriba-viewer[lib]::shell::tests::the_generated_table_matches_the_asset_folder",
+]
+
+[[item]]
+id = "VIEW-050"
+title = "The PDF header: p.N / M replaces Preview | Raw (p.N alone while the page count is unknown) and the App's PDF header has the copy segments but no mode segments, Updated sits between the page indicator and the copy segments, and nothing overlaps at any width"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::viewer_container::tests::a_pdf_card_hides_the_mode_segments_and_shows_the_page_indicator",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::the_page_indicator_omits_an_unknown_page_count",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::a_pdf_cards_updated_chip_sits_between_the_page_indicator_and_the_copy_segments",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::pdf_controls_never_overlap_at_any_width",
+  "noriba-gui[lib]::app::tests::viewer_header::a_pdf_header_has_the_copy_segments_and_no_mode_segments",
+]
+
+[[item]]
+id = "VIEW-051"
+title = "Real pointer operation of the PDF viewer: drag-selecting across two pages copies p.N-M with the text of both pages, hovering a sticky note shows its popup and clicking pins it, Ctrl / Cmd + wheel and Ctrl / Cmd + plus / minus / 0 zoom around the page being read, dragging the splitter keeps fit-width, and an old WebKit (macOS 14.0-14.3 without a Safari update) shows the update message instead of the PDF"
+introduced = "v0.5.8"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/pdf-view.js", "crates/noriba-viewer/assets/viewer.js"]
+steps = """
+1. Open a multi-page PDF (`noriba-cli view open x.pdf`), drag from the middle of page 3 to the top of page 4 and release; paste in the terminal
+2. Hover the sticky note icon of an annotation; click it; move away
+3. Ctrl / Cmd + wheel over the page, then Ctrl / Cmd + `+`, `-`, `0`
+4. Drag the terminal / viewer splitter
+5. (macOS 14.x machine without Safari 18, if available) open any PDF
+"""
+expect = "1: the clipboard holds `x.pdf p.3-4 \"...\"` with text from both pages; 2: the popup shows on hover and stays after the click; 3: the zoom changes and the page under the cursor stays in view, `0` returns to fit-width; 4: the pages refit the column; 5: the body shows the WebKit update message"

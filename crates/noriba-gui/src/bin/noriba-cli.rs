@@ -18,7 +18,7 @@ const USAGE: &str = r#"noriba-cli: CLI interface for noriba terminal and tools
 
 USAGE:
   File viewer:
-    noriba-cli view open <file>       show <file> in this terminal's viewer
+    noriba-cli view open <file>       show a Markdown or PDF <file> in this terminal's viewer
     noriba-cli view close             close this terminal's viewer
     noriba-cli open <file>            (shortcut for view open)
     noriba-cli close                  (shortcut for view close)
@@ -450,40 +450,16 @@ fn atty_stdin() -> bool {
     std::io::stdin().is_terminal()
 }
 
+/// The file argument as noriba must see it. From WSL (`distro` set) the
+/// argument is the path the WSL shell typed while `cwd` is the Windows form
+/// of that shell's cwd, so an absolute WSL path is translated on its own and
+/// a relative one is joined with the Windows cwd — never both
+/// (`noriba_viewer::resolve::absolutize`, VIEW-004).
 fn resolve_path(arg: &OsString, cwd: &Path, distro: Option<&str>) -> PathBuf {
-    let p = Path::new(arg);
-    let abs = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        cwd.join(p)
-    };
-    #[cfg(windows)]
-    {
-        if let Some(distro) = distro {
-            return translate_wsl_path(&abs, distro);
-        }
+    match arg.to_str() {
+        Some(s) => noriba_viewer::resolve::absolutize(s, cwd, distro),
+        None => cwd.join(arg),
     }
-    let _ = distro;
-    abs
-}
-
-#[cfg(windows)]
-fn translate_wsl_path(path: &Path, distro: &str) -> PathBuf {
-    let s = path.to_string_lossy();
-    if let Some(rest) = s.strip_prefix("/mnt/")
-        && let Some((drive, after)) = rest.split_once('/')
-        && drive.len() == 1
-        && drive
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic())
-    {
-        let drive_upper = drive.to_ascii_uppercase();
-        let backslash_tail = after.replace('/', "\\");
-        return PathBuf::from(format!(r"{}:\{}", drive_upper, backslash_tail));
-    }
-    let unc_tail = s.trim_start_matches('/').replace('/', "\\");
-    PathBuf::from(format!(r"\\wsl$\{}\{}", distro, unc_tail))
 }
 
 /// `ERROR_PIPE_BUSY`: every instance of the pipe is connected to another
@@ -547,6 +523,48 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::R
 mod tests {
     use super::{Cli, UsageError, emit, message_from_stdin, parse_args};
     use std::ffi::OsString;
+
+    /// v0.5.8: from WSL, `noriba-cli.exe` runs with the Windows form of the
+    /// shell's cwd (`\\wsl.localhost\<distro>\…` or `C:\…`) and gets the
+    /// argument as the WSL shell typed it. Each case is translated exactly
+    /// once (v0.5.4 joined first and translated the joined Windows path
+    /// again, sending `\\wsl$\<distro>\\\wsl.localhost\…` to noriba).
+    #[cfg(windows)]
+    #[test]
+    fn wsl_arguments_are_translated_once() {
+        use super::resolve_path;
+        use std::path::Path;
+        let home = Path::new(r"\\wsl.localhost\Ubuntu_24.04\home\yoichiro");
+        let mnt = Path::new(r"C:\Users");
+        let d = Some("Ubuntu_24.04");
+        let r = |arg: &str, cwd: &Path| resolve_path(&OsString::from(arg), cwd, d);
+        assert_eq!(
+            r("/home/u/x.md", home),
+            Path::new(r"\\wsl.localhost\Ubuntu_24.04\home\u\x.md")
+        );
+        assert_eq!(
+            r("x.md", home),
+            Path::new(r"\\wsl.localhost\Ubuntu_24.04\home\yoichiro\x.md")
+        );
+        assert_eq!(
+            r("docs/a.md", home),
+            Path::new(r"\\wsl.localhost\Ubuntu_24.04\home\yoichiro\docs\a.md")
+        );
+        assert_eq!(r("x.md", mnt), Path::new(r"C:\Users\x.md"));
+        assert_eq!(r("/mnt/c/x.md", home), Path::new(r"C:\x.md"));
+    }
+
+    /// Outside WSL the argument is only made absolute against the cwd.
+    #[cfg(windows)]
+    #[test]
+    fn windows_arguments_are_only_made_absolute() {
+        use super::resolve_path;
+        use std::path::Path;
+        let cwd = Path::new(r"C:\w");
+        let r = |arg: &str| resolve_path(&OsString::from(arg), cwd, None);
+        assert_eq!(r(r"docs\a.md"), Path::new(r"C:\w\docs\a.md"));
+        assert_eq!(r(r"D:\x\a.md"), Path::new(r"D:\x\a.md"));
+    }
 
     #[cfg(windows)]
     #[test]

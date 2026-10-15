@@ -80,3 +80,23 @@ fn segment_ids_resolve_to_actions() {
         Some(WidgetAction::ViewerFocusBody)
     );
 }
+
+#[test]
+fn a_pdf_header_has_the_copy_segments_and_no_mode_segments() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/report.pdf"), true);
+    app.resize(1600, 900);
+    app.render().expect("render");
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerCopySegment(tid, 0))
+            .is_some()
+    );
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerModeSegment(tid, 0))
+            .is_none(),
+        "no Preview | Raw for a PDF"
+    );
+}

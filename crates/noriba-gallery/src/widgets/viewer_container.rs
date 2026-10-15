@@ -16,6 +16,7 @@ struct Plan {
     pill: Rect,
     mode: [Rect; 2],
     copy: [Rect; 2],
+    page: Rect,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +32,10 @@ pub struct ViewerContainer {
     /// Centred in the body (load failures, WebView unavailable).
     pub status_text: Option<String>,
     pub close_state: InteractionState,
+    /// v0.5.8: a PDF card swaps `Preview | Raw` for the page indicator.
+    pub is_pdf: bool,
+    /// `(current page, page count)` of the PDF, once known.
+    pub pdf_page: Option<(u32, u32)>,
 }
 
 impl ViewerContainer {
@@ -65,7 +70,30 @@ impl ViewerContainer {
             updated_alpha: 0.0,
             status_text: None,
             close_state: InteractionState::Idle,
+            is_pdf: false,
+            pdf_page: None,
         }
+    }
+
+    pub fn with_pdf(mut self, is_pdf: bool, page: Option<(u32, u32)>) -> Self {
+        self.is_pdf = is_pdf;
+        self.pdf_page = page;
+        self
+    }
+
+    pub fn page_indicator_text(&self) -> String {
+        match self.pdf_page {
+            // A restored view knows its page before the page count arrives.
+            Some((p, 0)) => format!("p.{p}"),
+            Some((p, n)) => format!("p.{p} / {n}"),
+            None => String::new(),
+        }
+    }
+
+    /// `p.3 / 12` text rect (PDF only; `None` for Markdown or when hidden).
+    pub fn page_indicator_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let r = self.plan(m).page;
+        (r.width > 0.0).then_some(r)
     }
 
     pub fn with_mode_raw(mut self, raw: bool) -> Self {
@@ -165,7 +193,11 @@ impl ViewerContainer {
         let x0 = header.x + Self::PAD_X;
         let close_x = self.close_button().rect.x;
         let cw = Self::segment_widths(m, Self::COPY_LABELS);
-        let mw = Self::segment_widths(m, Self::MODE_LABELS);
+        let mw = if self.is_pdf {
+            [0.0, 0.0]
+        } else {
+            Self::segment_widths(m, Self::MODE_LABELS)
+        };
         let none_at = |x: f32| {
             let y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
             [Rect::new(x, y, 0.0, Self::SEGMENT_HEIGHT_PX); 2]
@@ -178,13 +210,22 @@ impl ViewerContainer {
         } else {
             none_at(close_x)
         };
-        let right_limit = if copy_visible { copy_left } else { close_x };
+        let copy_edge = if copy_visible { copy_left } else { close_x };
+        let seg_y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
+        let right_limit = copy_edge;
+        // A PDF reserves room for the page indicator right of the pill.
+        let pw = if self.is_pdf && self.pdf_page.is_some() {
+            m.measure(Self::SEGMENT_STYLE, &self.page_indicator_text())
+        } else {
+            0.0
+        };
+        let reserve = if pw > 0.0 { pw + Self::GAP_PX } else { 0.0 };
 
         let mode_visible = x0 + mw[0] + mw[1] + Self::GAP_PX <= right_limit;
         let pill_y = header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0;
         let hidden_pill = Rect::new(x0, pill_y, 0.0, Self::NAME_PILL_HEIGHT_PX);
         let (pill, mode) = if mode_visible {
-            let avail = right_limit - Self::GAP_PX - (mw[0] + mw[1]) - Self::GAP_PX - x0;
+            let avail = right_limit - Self::GAP_PX - (mw[0] + mw[1]) - Self::GAP_PX - x0 - reserve;
             let natural =
                 m.measure(Self::NAME_STYLE, &self.pill_label()) + Self::NAME_PILL_PAD_X * 2.0;
             let width = natural.min(avail);
@@ -197,7 +238,27 @@ impl ViewerContainer {
         } else {
             (hidden_pill, none_at(x0))
         };
-        Plan { pill, mode, copy }
+        let (mode, page) = if self.is_pdf {
+            let px = if pill.width > 0.0 {
+                pill.right() + Self::GAP_PX
+            } else {
+                x0
+            };
+            let page = if pw > 0.0 && mode_visible && px + pw + Self::GAP_PX <= right_limit {
+                Rect::new(px, seg_y, pw, Self::SEGMENT_HEIGHT_PX)
+            } else {
+                Rect::new(px, seg_y, 0.0, Self::SEGMENT_HEIGHT_PX)
+            };
+            (none_at(x0), page)
+        } else {
+            (mode, Rect::new(x0, seg_y, 0.0, Self::SEGMENT_HEIGHT_PX))
+        };
+        Plan {
+            pill,
+            mode,
+            copy,
+            page,
+        }
     }
 
     /// The pill's text: `📄 ` plus the file name, middle-elided so the
@@ -235,7 +296,11 @@ impl ViewerContainer {
         // The gap is kept to the chip drawn around the text, not the text.
         let x = copy[0].x - Self::GAP_PX - Self::UPDATED_CHIP_PAD_X - width;
         let mode = self.mode_segments(m);
-        let left = if mode[1].width > 0.0 {
+        let left = if let Some(p) = self.page_indicator_rect(m) {
+            p.right()
+        } else if self.is_pdf && self.name_pill_rect(m).width > 0.0 {
+            self.name_pill_rect(m).right()
+        } else if mode[1].width > 0.0 {
             mode[1].right()
         } else {
             self.header_rect().x + Self::PAD_X
@@ -385,6 +450,16 @@ impl ViewerContainer {
             usize::from(self.copy_plain),
         );
 
+        if let Some(r) = self.page_indicator_rect(fonts) {
+            let lh = Self::SEGMENT_STYLE.line_height_px();
+            Text::new(
+                Rect::new(r.x, r.y + (r.height - lh) / 2.0, r.width, lh),
+                self.page_indicator_text(),
+                Self::SEGMENT_STYLE,
+                palette.outline,
+            )
+            .draw(canvas, fonts);
+        }
         if let (Some(r), Some(chip)) = (self.updated_rect(fonts), self.updated_chip_rect(fonts)) {
             let a = self.updated_alpha.clamp(0.0, 1.0);
             RoundedRect {
@@ -512,6 +587,79 @@ mod tests {
             "chip {chip:?} copy {copy:?}"
         );
         assert!(chip.x - mode.right() >= ViewerContainer::GAP_PX - 0.01);
+    }
+
+    fn pdf_card(w: f32) -> ViewerContainer {
+        ViewerContainer::new(Rect::new(0.0, 0.0, w, 400.0), "report.pdf")
+            .with_pdf(true, Some((3, 12)))
+    }
+
+    #[test]
+    fn a_pdf_card_hides_the_mode_segments_and_shows_the_page_indicator() {
+        let c = pdf_card(600.0);
+        let m = FixedAdvance::new(7.0);
+        assert!(
+            c.mode_segments(&m).iter().all(|r| r.width == 0.0),
+            "{:?}",
+            c.mode_segments(&m)
+        );
+        let page = c.page_indicator_rect(&m).expect("indicator");
+        assert!(page.x > c.name_pill_rect(&m).right(), "right of the pill");
+        assert_eq!(c.page_indicator_text(), "p.3 / 12");
+        assert!(
+            card().page_indicator_rect(&m).is_none(),
+            "Markdown has none"
+        );
+    }
+
+    /// M2 (final review): a restored view has `pages: 0` until the page
+    /// reports the count; the indicator never shows `/ 0`.
+    #[test]
+    fn the_page_indicator_omits_an_unknown_page_count() {
+        let m = FixedAdvance::new(7.0);
+        let c = pdf_card(600.0).with_pdf(true, Some((4, 0)));
+        assert_eq!(c.page_indicator_text(), "p.4");
+        let full = pdf_card(600.0).page_indicator_rect(&m).expect("indicator");
+        let short = c.page_indicator_rect(&m).expect("indicator");
+        assert!(short.width < full.width, "{short:?} {full:?}");
+    }
+
+    #[test]
+    fn a_pdf_cards_updated_chip_sits_between_the_page_indicator_and_the_copy_segments() {
+        let m = FixedAdvance::new(7.0);
+        let c = pdf_card(600.0).with_updated_alpha(1.0);
+        let u = c.updated_chip_rect(&m).expect("updated fits at 600");
+        let copy = c.copy_segments(&m);
+        let page = c.page_indicator_rect(&m).expect("indicator");
+        assert!(
+            u.right() + ViewerContainer::GAP_PX <= copy[0].x + 0.01,
+            "{u:?} {copy:?}"
+        );
+        assert!(
+            page.right() + ViewerContainer::GAP_PX <= u.x + 0.01,
+            "{page:?} {u:?}"
+        );
+    }
+
+    #[test]
+    fn pdf_controls_never_overlap_at_any_width() {
+        let m = FixedAdvance::new(7.0);
+        for w in (120..900).step_by(7) {
+            let c = pdf_card(w as f32).with_updated_alpha(1.0);
+            let mut rects = vec![c.name_pill_rect(&m), c.close_button().rect];
+            rects.extend(c.copy_segments(&m));
+            rects.extend(c.page_indicator_rect(&m));
+            rects.extend(c.updated_chip_rect(&m));
+            let rects: Vec<Rect> = rects.into_iter().filter(|r| r.width > 0.0).collect();
+            for (i, a) in rects.iter().enumerate() {
+                for b in &rects[i + 1..] {
+                    assert!(
+                        a.right() <= b.x + 0.01 || b.right() <= a.x + 0.01,
+                        "overlap at {w}: {a:?} {b:?}"
+                    );
+                }
+            }
+        }
     }
 
     fn overlaps(a: &Rect, b: &Rect) -> bool {

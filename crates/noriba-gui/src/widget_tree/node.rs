@@ -89,6 +89,8 @@ pub struct ViewerHeaderView {
     pub copy_format: noriba_viewer::quote::CopyFormat,
     pub updated_alpha: f32,
     pub status_text: Option<String>,
+    pub is_pdf: bool,
+    pub pdf_page: Option<(u32, u32)>,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`

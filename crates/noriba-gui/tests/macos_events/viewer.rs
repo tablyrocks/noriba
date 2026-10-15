@@ -154,9 +154,26 @@ pub fn a_turn_queued_before_shutdown_does_not_recreate_the_page() {
 /// loads WebKit's frameworks).
 const PAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
+/// How long a test waits for a saved change to reach the page. notify
+/// 8.2.0's FSEvents watcher sends fseventsd a device-wide
+/// `FSEventsPurgeEventsForDeviceUpToEventId` on every stop; in a full run the
+/// earlier harnesses' teardowns queue them up and hold the next watcher's
+/// events back past 15 s (roadmap §5.3).
+pub(crate) const CHANGE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Pump until `f` holds; panics with `what` after `PAGE_WAIT`.
-fn wait_page(h: &MacHarness, what: &str, mut f: impl FnMut(&MacHarness) -> bool) {
-    let deadline = std::time::Instant::now() + PAGE_WAIT;
+pub(crate) fn wait_page(h: &MacHarness, what: &str, f: impl FnMut(&MacHarness) -> bool) {
+    wait_page_for(h, what, PAGE_WAIT, f);
+}
+
+/// Pump until `f` holds; panics with `what` after `limit`.
+pub(crate) fn wait_page_for(
+    h: &MacHarness,
+    what: &str,
+    limit: std::time::Duration,
+    mut f: impl FnMut(&MacHarness) -> bool,
+) {
+    let deadline = std::time::Instant::now() + limit;
     while !f(h) {
         assert!(
             std::time::Instant::now() < deadline,
@@ -167,8 +184,13 @@ fn wait_page(h: &MacHarness, what: &str, mut f: impl FnMut(&MacHarness) -> bool)
 }
 
 /// Evaluate `js` until its JSON result is `want`.
-fn until_eval(h: &MacHarness, js: &str, want: &str) {
-    let deadline = std::time::Instant::now() + PAGE_WAIT;
+pub(crate) fn until_eval(h: &MacHarness, js: &str, want: &str) {
+    until_eval_for(h, js, want, PAGE_WAIT);
+}
+
+/// Evaluate `js` until its JSON result is `want`; panics after `limit`.
+pub(crate) fn until_eval_for(h: &MacHarness, js: &str, want: &str, limit: std::time::Duration) {
+    let deadline = std::time::Instant::now() + limit;
     loop {
         let got = h.page_eval(js);
         if got == want {
@@ -182,7 +204,7 @@ fn until_eval(h: &MacHarness, js: &str, want: &str) {
 }
 
 /// Wait until the page reported `ready`.
-fn ready(h: &MacHarness) {
+pub(crate) fn ready(h: &MacHarness) {
     wait_page(h, "page ready", |h| {
         h.main_window_services().test_viewer_page_ready()
     });
@@ -224,10 +246,11 @@ pub fn view024_a_saved_change_updates_the_page_without_reloading_it() {
     );
     h.page_eval("window.__marker = 42");
     std::fs::write(&doc, "# Two\n").unwrap();
-    until_eval(
+    until_eval_for(
         &h,
         "document.querySelector('#doc h1')?.textContent",
         "\"Two\"",
+        CHANGE_WAIT,
     );
     assert_eq!(
         h.page_eval("window.__marker"),
@@ -300,10 +323,11 @@ pub fn view024_an_anchor_link_keeps_the_page_fed() {
     }
     assert!(h.main_window_services().test_viewer_page_ready());
     std::fs::write(&doc, "[down](#end)\n\n# Two\n").unwrap();
-    until_eval(
+    until_eval_for(
         &h,
         "document.querySelector('#doc h1')?.textContent",
         "\"Two\"",
+        CHANGE_WAIT,
     );
 }
 

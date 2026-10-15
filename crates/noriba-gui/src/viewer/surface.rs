@@ -10,6 +10,7 @@ use noriba_render::Rect;
 
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocContent, DocStatus, ViewMode};
+use noriba_viewer::resolve::DocumentKind;
 
 /// CSS variables derived from the terminal colour scheme. Switching the
 /// scheme swaps these without reloading the document (spec §4.3).
@@ -17,6 +18,24 @@ use crate::viewer::state::{DocContent, DocStatus, ViewMode};
 pub struct PageTheme {
     pub dark: bool,
     pub vars: Vec<(&'static str, String)>,
+}
+
+/// The declared PDF version's bytes (spec §2.2): the resource handler
+/// answers `pdf/<version>` from this and nothing else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfBytes {
+    pub version: u64,
+    /// Always `DocContent::Pdf`; shared with `ViewerState.content`.
+    pub content: Arc<DocContent>,
+}
+
+impl PdfBytes {
+    pub fn bytes(&self) -> &[u8] {
+        match &*self.content {
+            DocContent::Pdf { bytes, .. } => bytes,
+            DocContent::Markdown { .. } => &[],
+        }
+    }
 }
 
 /// One frame's declaration of the viewer page.
@@ -35,6 +54,10 @@ pub struct ViewerSurfaceSpec {
     pub focus: bool,
     /// The shown document's folder (images are served from under it).
     pub doc_dir: Option<std::path::PathBuf>,
+    /// v0.5.8: the PDF bytes of `doc_version` when the document is a PDF.
+    pub pdf: Option<PdfBytes>,
+    /// v0.5.8: where the terminal was reading its PDF (sent on a switch / restore).
+    pub pdf_view: Option<crate::viewer::state::PdfView>,
     /// The window's DIP to physical pixel scale for `body_rect_dip`.
     pub scale: f32,
 }
@@ -91,7 +114,11 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
         DocStatus::Loading | DocStatus::Ready => None,
         DocStatus::NotFound => Some("見つかりません".to_string()),
         DocStatus::Deleted => Some("削除されました".to_string()),
-        DocStatus::TooLarge => Some("大きすぎます (10 MB まで)".to_string()),
+        DocStatus::TooLarge(kind) => Some(match kind {
+            DocumentKind::Markdown => "大きすぎます (10 MB まで)".to_string(),
+            DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
+        }),
+        DocStatus::Error(e) if e.starts_with("PDF の表示には") => Some(e.clone()),
         DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
     }
 }
@@ -418,5 +445,35 @@ mod tests {
             "{mono}"
         );
         assert!(!mono.contains('\n'), "{mono}");
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use noriba_viewer::resolve::DocumentKind;
+
+    #[test]
+    fn too_large_names_the_limit_of_the_kind() {
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Markdown)).as_deref(),
+            Some("大きすぎます (10 MB まで)")
+        );
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Pdf)).as_deref(),
+            Some("大きすぎます (PDF は 50 MB まで)")
+        );
+        assert_eq!(status_text(&DocStatus::Loading), None);
+        assert_eq!(
+            status_text(&DocStatus::Error(
+                "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です".into()
+            ))
+            .as_deref(),
+            Some("PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です")
+        );
+        assert_eq!(
+            status_text(&DocStatus::Error("x".into())).as_deref(),
+            Some("表示できませんでした: x")
+        );
     }
 }

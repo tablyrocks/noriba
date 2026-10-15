@@ -1,128 +1,44 @@
 //! v0.5.0 plan 2: the real WebView2 in a real-proc test window. The page is
 //! checked through its DOM (ExecuteScript), never through pixels (spec §9.4).
-//! One WebView at a time per binary, each with its own data folder.
+//! One WebView at a time per binary, each with its own data folder. The
+//! fixture lives in `support/webview_fixture.rs` (shared with the PDF tests
+//! in `viewer_pdf_windows.rs`).
 #![cfg(target_os = "windows")]
 
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+#[path = "support/webview_fixture.rs"]
+mod fixture;
 
+use std::time::Duration;
+
+use fixture::{Fixture, WEBVIEW_LOCK};
 use noriba_gui::app::App;
-use noriba_gui::window::test_synth::{HandlerHarness, install_handler_for_test};
+use noriba_gui::window::test_synth::install_handler_for_test;
 use noriba_gui::window::{Runner, Window};
 use windows::Win32::UI::WindowsAndMessaging::WM_PAINT;
-
-static WEBVIEW_LOCK: Mutex<()> = Mutex::new(());
-
-pub struct Fixture {
-    pub h: HandlerHarness<Runner>,
-    pub window: Window,
-    pub dir: tempfile::TempDir,
-    pub tid: noriba_gui::state::ids::TerminalId,
-    /// A test that provokes a creation failure on purpose.
-    pub expect_failure: bool,
-    _guard: std::sync::MutexGuard<'static, ()>,
-}
 
 impl Fixture {
     /// A viewer on `markdown` (written to `<tmp>/doc/a.md`), rendered until
     /// the WebView exists.
     pub fn open(markdown: &str) -> Fixture {
-        let mut f = Fixture::open_without_waiting(markdown);
-        f.until("WebView2 created", |f| {
-            f.window.test_viewer_phase() == "ready"
-        });
-        f
+        Fixture::open_file("a.md", markdown.as_bytes())
     }
 
     /// The same setup as `open`, but nothing is pumped yet: the caller may
     /// arm a test seam before the first frame creates the WebView.
     pub fn open_without_waiting(markdown: &str) -> Fixture {
-        let guard = WEBVIEW_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("doc")).unwrap();
-        let doc = dir.path().join("doc").join("a.md");
-        std::fs::write(&doc, markdown).unwrap();
-        let window = Window::create_test_with_real_proc_shown().unwrap();
-        let mut app = App::new_test_app_on(
-            window,
-            noriba_config::settings::SettingsState::default(),
-            Vec::new(),
-        )
-        .unwrap();
-        app.test_enable_viewer_webview(&dir.path().join("webview2"));
-        let tid = app.test_seed_active_terminal();
-        app.open_viewer(tid, doc);
-        let h = install_handler_for_test(window, Runner::new(app));
-        Fixture {
-            h,
-            window,
-            dir,
-            tid,
-            expect_failure: false,
-            _guard: guard,
-        }
+        Fixture::open_file_without_waiting("a.md", markdown.as_bytes())
     }
 
-    /// Paint, pump every message of this thread (WebView2 delivers its
-    /// callbacks through its own windows), until `cond` or 30 s.
-    pub fn until(&mut self, what: &str, mut cond: impl FnMut(&mut Fixture) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            self.h.send(WM_PAINT, 0, 0);
-            self.h.pump_all();
-            if cond(self) {
-                return;
-            }
-            // No WebView2 Runtime (or a broken one) fails loudly, never skips.
-            if let Some(msg) = self.window.test_viewer_failure()
-                && !self.expect_failure
-            {
-                panic!("WebView2 failed while waiting for {what}: {msg}");
-            }
-            assert!(Instant::now() < deadline, "timed out waiting for: {what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    pub fn app(&mut self) -> &mut App {
-        self.h.handler_mut().app_mut()
-    }
-}
-
-impl Fixture {
-    /// Run `js` in the page and return its JSON result.
-    pub fn eval(&mut self, js: &str) -> String {
-        let id = self
-            .window
-            .test_viewer_eval_start(js)
-            .expect("WebView ready");
-        let mut out = None;
-        self.until("script result", |f| {
-            out = f.window.test_viewer_eval_result(id);
-            out.is_some()
-        });
-        out.unwrap()
-    }
-
-    pub fn ready_page(&mut self) {
-        self.until("page ready", |f| f.window.test_viewer_page_ready());
-    }
-
-    /// Wait until `js` (an expression) evaluates to `want` (JSON).
-    pub fn until_eval(&mut self, js: &str, want: &str) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if self.eval(js) == want {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{js} never became {want}");
-        }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        noriba_gui::window::shutdown_viewers();
+    /// Wait until the page has drawn a frame of its current content (two
+    /// animation frames). Pointer input sent before the first composited
+    /// frame finds nothing to hit-test and is dropped, so a test that sends
+    /// input right after the DOM is built waits for this first.
+    pub fn until_painted(&mut self) {
+        self.eval(
+            "window.__painted = false; \
+             requestAnimationFrame(() => requestAnimationFrame(() => { window.__painted = true; })); 1",
+        );
+        self.until_eval("window.__painted", "true");
     }
 }
 
@@ -405,6 +321,7 @@ fn clicks_and_the_wheel_reach_the_page() {
     let mut f = Fixture::open(&long);
     f.ready_page();
     f.until_eval("document.querySelectorAll('#doc p').length", "300");
+    f.until_painted();
     f.eval("window.__downs = 0; addEventListener('mousedown', () => window.__downs++); 1");
     let (l, t, r, b) = f.window.test_viewer_bounds_px().unwrap();
     let (x, y) = ((l + r) / 2, (t + b) / 2);
@@ -427,6 +344,7 @@ fn a_drag_in_the_page_selects_text_without_a_leave() {
     let mut f = Fixture::open(&format!("{words}\n"));
     f.ready_page();
     f.until_eval("document.querySelectorAll('#doc p').length", "1");
+    f.until_painted();
     f.eval(
         "window.__dragMoves = 0; window.__leaves = 0; \
          addEventListener('mousemove', e => { if (e.buttons === 1) window.__dragMoves++; }); \

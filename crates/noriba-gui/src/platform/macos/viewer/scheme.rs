@@ -57,6 +57,8 @@ pub struct SchemeIvars {
     /// The shown document's folder: set by `apply_viewer` from the
     /// declaration before the page can ask for an image.
     doc_dir: RefCell<Option<PathBuf>>,
+    /// v0.5.8: the declared PDF (`pdf/<version>` is answered from it).
+    pdf: RefCell<Option<crate::viewer::surface::PdfBytes>>,
 }
 
 define_class!(
@@ -88,6 +90,7 @@ impl NoribaSchemeHandler {
     pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SchemeIvars {
             doc_dir: RefCell::new(None),
+            pdf: RefCell::new(None),
         });
         // SAFETY: `init` is NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
@@ -96,6 +99,11 @@ impl NoribaSchemeHandler {
     /// The folder images are served from (`None`: no image is served).
     pub(crate) fn set_doc_dir(&self, dir: Option<PathBuf>) {
         *self.ivars().doc_dir.borrow_mut() = dir;
+    }
+
+    /// v0.5.8: the declared PDF (`pdf/<version>` is answered from it).
+    pub(crate) fn set_pdf(&self, pdf: Option<crate::viewer::surface::PdfBytes>) {
+        *self.ivars().pdf.borrow_mut() = pdf;
     }
 
     /// Drop every task of this handler still waiting for a read (the page
@@ -159,6 +167,14 @@ impl NoribaSchemeHandler {
                     let result = load_doc_asset(&dir, &rel);
                     DispatchQueue::main().exec_async(move || finish_read(id, result));
                 });
+            }
+            PageResource::PdfBytes(version) => {
+                let r =
+                    crate::viewer::resource::serve_pdf(self.ivars().pdf.borrow().as_ref(), version);
+                match r {
+                    Ok(served) => respond(task, &url, &served),
+                    Err(_) => refuse(task),
+                }
             }
             PageResource::Unknown => refuse(task),
         }
@@ -226,7 +242,7 @@ fn respond(task: &ProtocolObject<dyn WKURLSchemeTask>, url: &NSURL, served: &Ser
     // data and finish are sent once each, in that order.
     unsafe {
         task.didReceiveResponse(&response);
-        task.didReceiveData(&NSData::with_bytes(&served.bytes));
+        task.didReceiveData(&NSData::with_bytes(served.bytes.as_slice()));
         task.didFinish();
     }
 }

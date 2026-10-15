@@ -64,6 +64,12 @@ pub struct PersistedViewer {
     pub mode: PersistedViewMode,
     #[serde(default)]
     pub scroll: f32,
+    /// v0.5.8: the PDF page (1-based) and zoom (absent = fit-width) the
+    /// terminal was looking at; absent for Markdown and in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_page: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_zoom: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -124,6 +130,8 @@ mod tests {
             path: PathBuf::from("/w/README.md"),
             mode: PersistedViewMode::Raw,
             scroll: 0.25,
+            pdf_page: None,
+            pdf_zoom: None,
         });
         let text = toml::to_string_pretty(&ws).unwrap();
         assert!(text.contains("mode = \"raw\""), "{text}");
@@ -134,6 +142,35 @@ mod tests {
         assert!(!old.contains("viewer"), "{old}");
         let parsed_old: WorkspaceState = toml::from_str(&old).unwrap();
         assert!(parsed_old.projects[0].terminals[0].viewer.is_none());
+    }
+
+    #[test]
+    fn pdf_fields_round_trip_and_are_optional() {
+        let v = PersistedViewer {
+            path: PathBuf::from("/w/r.pdf"),
+            mode: PersistedViewMode::Preview,
+            scroll: 0.0,
+            pdf_page: Some(3),
+            pdf_zoom: Some(1.5),
+        };
+        let toml = toml::to_string(&v).unwrap();
+        assert!(
+            toml.contains("pdf_page = 3") && toml.contains("pdf_zoom = 1.5"),
+            "{toml}"
+        );
+        assert_eq!(toml::from_str::<PersistedViewer>(&toml).unwrap(), v);
+        let old: PersistedViewer =
+            toml::from_str("path = \"/w/a.md\"\nmode = \"raw\"\nscroll = 0.25\n").unwrap();
+        assert_eq!((old.pdf_page, old.pdf_zoom), (None, None));
+        let md = PersistedViewer {
+            pdf_page: None,
+            pdf_zoom: None,
+            ..old
+        };
+        assert!(
+            !toml::to_string(&md).unwrap().contains("pdf_"),
+            "absent fields are not written"
+        );
     }
 
     #[test]

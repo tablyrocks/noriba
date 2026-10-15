@@ -20,3 +20,10 @@ blockquote { margin:0; padding-left:12px; border-left:3px solid var(--border); c
 .hljs-keyword,.hljs-built_in { color:var(--hl-keyword); } .hljs-string { color:var(--hl-string); }
 .hljs-comment { color:var(--hl-comment); font-style:italic; } .hljs-number,.hljs-literal { color:var(--hl-number); }
 .hljs-title { color:var(--hl-title); } .hljs-type { color:var(--hl-type); }
+/* v0.5.8: PDF mode */
+#pdf-loading { color:var(--muted); padding:24px 0; user-select:none; }
+#pdf-root { display:flex; align-items:flex-start; gap:12px; }
+#pdf-root .pdfViewer { flex:1 1 auto; min-width:0; }
+#pdf-root .pdfViewer .page { margin:0 auto 8px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); }
+#pdf-root .pdfViewer .page canvas { display:block; }
+#pdf-root .pdfViewer .textLayer { z-index:1; } #pdf-root .pdfViewer .annotationLayer { z-index:2; }

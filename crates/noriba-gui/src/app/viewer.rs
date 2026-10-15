@@ -4,7 +4,7 @@
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage, PdfErrorKind};
 
 use super::App;
 use super::messaging::IpcStep;
@@ -149,8 +149,11 @@ impl App {
                 if !path.is_file() {
                     return IpcResponse::err(format!("no such file: {}", path.display()));
                 }
-                if !noriba_viewer::resolve::is_markdown(&path) {
-                    return IpcResponse::err(format!("not a Markdown file: {}", path.display()));
+                if noriba_viewer::resolve::document_kind(&path).is_none() {
+                    return IpcResponse::err(format!(
+                        "not a viewable file (.md / .markdown / .pdf): {}",
+                        path.display()
+                    ));
                 }
                 self.open_viewer(tid, path);
                 IpcResponse::ok()
@@ -316,7 +319,12 @@ impl App {
                     DocStatus::NotFound
                 };
             }
-            LoadEvent::TooLarge { .. } => s.status = DocStatus::TooLarge,
+            LoadEvent::TooLarge { .. } => {
+                s.status = DocStatus::TooLarge(
+                    noriba_viewer::resolve::document_kind(&s.path)
+                        .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
+                )
+            }
             LoadEvent::Failed { error, .. } => {
                 if s.content.is_none() {
                     s.status = DocStatus::Error(error);
@@ -439,17 +447,25 @@ impl App {
                 text,
                 start_line,
                 end_line,
+                unit,
+                version,
                 ..
             } => {
                 let Some(s) = self.state.viewer.get(tid) else {
                     return;
                 };
+                // A PDF selection made before a switch to another terminal
+                // must not be quoted under this terminal's file.
+                if version.is_some_and(|v| v != s.version) {
+                    return;
+                }
                 let cwd = self.state.find_terminal(tid).and_then(|t| t.cwd.clone());
                 let out = noriba_viewer::quote::format_copy(
                     &noriba_viewer::quote::Selection {
                         text: &text,
                         start_line,
                         end_line,
+                        unit,
                     },
                     self.state.viewer.copy_format,
                     &s.path,
@@ -473,6 +489,69 @@ impl App {
                 }
             }
             PageMessage::FocusTerminal => self.set_viewer_focused(false),
+            PageMessage::PdfPosition {
+                version,
+                page,
+                pages,
+                y_ratio,
+                zoom,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    s.pdf_view = Some(
+                        crate::viewer::state::PdfView {
+                            page,
+                            pages,
+                            y_ratio,
+                            zoom,
+                        }
+                        .sanitized(),
+                    );
+                    self.mark_dirty();
+                    self.invalidate(); // the header's page indicator
+                }
+            }
+            PageMessage::PdfInfo { version, pages } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    if let Some(v) = s.pdf_view.as_mut() {
+                        v.pages = pages;
+                    } else {
+                        s.pdf_view = Some(crate::viewer::state::PdfView {
+                            page: 1,
+                            pages,
+                            y_ratio: 0.0,
+                            zoom: None,
+                        });
+                    }
+                    self.invalidate();
+                }
+            }
+            PageMessage::PdfError {
+                version,
+                error,
+                message,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version.is_none_or(|v| v == s.version)
+                {
+                    s.status = DocStatus::Error(match error {
+                        PdfErrorKind::Unsupported => {
+                            "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です"
+                                .to_string()
+                        }
+                        PdfErrorKind::Open => message,
+                    });
+                    // Spec §3.7: warned once, not on every report.
+                    if error == PdfErrorKind::Unsupported && !self.state.viewer.unsupported_warned {
+                        self.state.viewer.unsupported_warned = true;
+                        tracing::warn!("viewer: the WebKit is too old for pdf.js");
+                    }
+                    self.invalidate();
+                }
+            }
         }
     }
 
@@ -514,7 +593,7 @@ impl App {
             .ok()
             .zip(dir.canonicalize().ok())
             .is_some_and(|(t, d)| t.starts_with(d));
-        if inside && noriba_viewer::resolve::is_markdown(&target) && target.is_file() {
+        if inside && noriba_viewer::resolve::document_kind(&target).is_some() && target.is_file() {
             self.open_viewer(tid, target);
         }
     }
@@ -632,6 +711,13 @@ impl App {
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,
             doc_dir: s.path.parent().map(std::path::Path::to_path_buf),
+            pdf: s.content.as_ref().filter(|c| c.is_pdf()).map(|c| {
+                crate::viewer::surface::PdfBytes {
+                    version: s.version,
+                    content: c.clone(),
+                }
+            }),
+            pdf_view: s.pdf_view,
             scale: self.present_scale(),
         })
     }

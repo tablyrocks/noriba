@@ -3,7 +3,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::viewer::state::DocContent;
 use noriba_gui::viewer::watch::{LoadEvent, Loader, WatchKey};
+
+fn raw_of(c: &DocContent) -> &str {
+    match c {
+        DocContent::Markdown { raw, .. } => raw,
+        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+    }
+}
+
+fn html_of(c: &DocContent) -> &str {
+    match c {
+        DocContent::Markdown { html, .. } => html,
+        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+    }
+}
 
 fn loader() -> (Loader, Arc<AtomicUsize>) {
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -60,8 +75,8 @@ fn initial_load_renders_markdown_and_wakes() {
     match next(&l, Duration::from_secs(5)).expect("loaded") {
         LoadEvent::Loaded { key, content } => {
             assert_eq!(key, k);
-            assert!(content.html.contains("<h1"));
-            assert_eq!(content.raw, "# Hi\n");
+            assert!(html_of(&content).contains("<h1"));
+            assert_eq!(raw_of(&content), "# Hi\n");
         }
         other => panic!("{other:?}"),
     }
@@ -85,7 +100,7 @@ fn rapid_saves_end_with_the_last_content() {
     let mut last = None;
     while let Some(e) = next(&l, Duration::from_secs(2)) {
         if let LoadEvent::Loaded { content, .. } = e {
-            last = Some(content.raw.clone());
+            last = Some(raw_of(&content).to_string());
         }
     }
     assert_eq!(last.as_deref(), Some("v5\n"));
@@ -105,7 +120,7 @@ fn rename_over_save_is_followed() {
     std::fs::write(&tmp, "new\n").unwrap();
     std::fs::rename(&tmp, &f).unwrap();
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
-        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        LoadEvent::Loaded { content, .. } => Some(raw_of(&content).to_string()),
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("new\n"));
@@ -127,10 +142,9 @@ fn delete_reports_missing_and_reappearing_reloads() {
             .any(|e| matches!(e, LoadEvent::Missing { .. }))
     );
     std::fs::write(&f, "back\n").unwrap();
-    assert!(
-        std::iter::from_fn(|| next(&l, Duration::from_secs(3)))
-            .any(|e| matches!(e, LoadEvent::Loaded { ref content, .. } if content.raw == "back\n"))
-    );
+    assert!(std::iter::from_fn(|| next(&l, Duration::from_secs(3))).any(
+        |e| matches!(e, LoadEvent::Loaded { ref content, .. } if raw_of(content) == "back\n")
+    ));
 }
 
 #[test]
@@ -196,7 +210,7 @@ fn a_differently_cased_path_still_follows_changes() {
     wait_registered(&l, 1);
     std::fs::write(&f, "two\n").unwrap();
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
-        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        LoadEvent::Loaded { content, .. } => Some(raw_of(&content).to_string()),
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("two\n"));
@@ -217,7 +231,7 @@ fn a_symlinked_parent_still_follows_changes() {
     wait_registered(&l, 1);
     std::fs::write(real.join("a.md"), "two\n").unwrap();
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
-        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        LoadEvent::Loaded { content, .. } => Some(raw_of(&content).to_string()),
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("two\n"));
@@ -233,7 +247,7 @@ fn the_first_load_does_not_wait_for_the_watch_registration() {
     l.watch(key(), f);
     // The registration is held by the gate, yet the file is already loaded.
     match next(&l, Duration::from_secs(5)).expect("loaded before the watch is registered") {
-        LoadEvent::Loaded { content, .. } => assert_eq!(content.raw, "first\n"),
+        LoadEvent::Loaded { content, .. } => assert_eq!(raw_of(&content), "first\n"),
         other => panic!("{other:?}"),
     }
     assert_eq!(l.test_registrations_done(), 0);
@@ -254,7 +268,7 @@ fn a_change_made_while_the_watch_registers_is_picked_up() {
     gate.send(()).unwrap();
     wait_registered(&l, 1);
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
-        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        LoadEvent::Loaded { content, .. } => Some(raw_of(&content).to_string()),
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("during\n"));

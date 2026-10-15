@@ -4,6 +4,20 @@ use crate::app::App;
 use crate::viewer::state::{DocContent, DocStatus};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 
+fn markdown_raw(c: &DocContent) -> &str {
+    match c {
+        DocContent::Markdown { raw, .. } => raw,
+        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+    }
+}
+
+fn markdown_html(c: &DocContent) -> &str {
+    match c {
+        DocContent::Markdown { html, .. } => html,
+        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+    }
+}
+
 #[test]
 fn a_stale_generation_result_is_dropped() {
     let mut app = App::new_test_app().unwrap();
@@ -21,7 +35,7 @@ fn a_stale_generation_result_is_dropped() {
             tid,
             generation: g1,
         },
-        content: Arc::new(DocContent {
+        content: Arc::new(DocContent::Markdown {
             html: "<p>old</p>".into(),
             raw: "old".into(),
         }),
@@ -42,7 +56,7 @@ fn a_failed_reload_keeps_the_previous_content() {
     let key = WatchKey { tid, generation: g };
     app.test_apply_load_event(LoadEvent::Loaded {
         key,
-        content: Arc::new(DocContent {
+        content: Arc::new(DocContent::Markdown {
             html: "<p>a</p>".into(),
             raw: "a".into(),
         }),
@@ -53,7 +67,7 @@ fn a_failed_reload_keeps_the_previous_content() {
         error: "locked".into(),
     });
     let s = app.state().viewer.get(tid).unwrap();
-    assert_eq!(s.content.as_ref().unwrap().raw, "a");
+    assert_eq!(markdown_raw(s.content.as_ref().unwrap()), "a");
     assert_eq!(s.version, loaded, "a failed reload is not a new document");
 }
 
@@ -73,7 +87,7 @@ fn deletion_after_content_is_deleted_and_before_content_is_not_found() {
     );
     app.test_apply_load_event(LoadEvent::Loaded {
         key,
-        content: Arc::new(DocContent {
+        content: Arc::new(DocContent::Markdown {
             html: "<p>a</p>".into(),
             raw: "a".into(),
         }),
@@ -82,7 +96,7 @@ fn deletion_after_content_is_deleted_and_before_content_is_not_found() {
     let s = app.state().viewer.get(tid).unwrap();
     assert_eq!(s.status, DocStatus::Deleted);
     assert_eq!(
-        s.content.as_ref().unwrap().raw,
+        markdown_raw(s.content.as_ref().unwrap()),
         "a",
         "the last content stays on screen"
     );
@@ -98,7 +112,7 @@ fn an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash() {
         .open(tid, "/w/a.md".into(), true);
     let key = WatchKey { tid, generation: g };
     let doc = |s: &str| {
-        Arc::new(DocContent {
+        Arc::new(DocContent::Markdown {
             html: format!("<p>{s}</p>"),
             raw: s.into(),
         })
@@ -135,7 +149,7 @@ fn open_viewer_loads_the_file_through_phase_a() {
     }
     let s = app.state().viewer.get(tid).unwrap();
     assert_eq!(s.status, DocStatus::Ready);
-    assert!(s.content.as_ref().unwrap().html.contains("<h1"));
+    assert!(markdown_html(s.content.as_ref().unwrap()).contains("<h1"));
     app.close_viewer(tid);
     assert!(app.state().viewer.get(tid).is_none());
 }
@@ -143,7 +157,7 @@ fn open_viewer_loads_the_file_through_phase_a() {
 fn load(app: &mut App, tid: crate::state::ids::TerminalId, generation: u64, body: &str) {
     app.test_apply_load_event(LoadEvent::Loaded {
         key: WatchKey { tid, generation },
-        content: Arc::new(DocContent {
+        content: Arc::new(DocContent::Markdown {
             html: format!("<p>{body}</p>"),
             raw: body.into(),
         }),

@@ -10,3 +10,12 @@ crates/noriba-terminal/tests/fixtures/vt/**/output.bin binary
 
 # xtask fixtures include CRLF cases whose meaning must survive core.autocrlf=true clones.
 xtask/tests/fixtures/** text eol=lf
+
+# v0.5.8: pdf.js runtime bundled into noriba-viewer; the data files are binary.
+*.mjs text eol=lf
+crates/noriba-viewer/assets/pdfjs/**/*.bcmap binary
+crates/noriba-viewer/assets/pdfjs/**/*.wasm binary
+crates/noriba-viewer/assets/pdfjs/**/*.pfb binary
+crates/noriba-viewer/assets/pdfjs/**/*.ttf binary
+crates/noriba-viewer/assets/pdfjs/**/*.icc binary
+crates/noriba-gui/tests/fixtures/*.pdf binary

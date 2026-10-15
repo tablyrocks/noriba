@@ -139,6 +139,21 @@ fn scene_viewer(app: &mut App) {
         .viewer
         .open(tid, std::path::PathBuf::from("/w/README.md"), true);
 }
+/// v0.5.8: a PDF card with the page indicator.
+fn scene_viewer_pdf(app: &mut App) {
+    scene_base(app);
+    let tid = app.test_state_mut().active_terminal.expect("active");
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/report.pdf"), true);
+    let s = app.test_state_mut().viewer.get_mut(tid).unwrap();
+    s.pdf_view = Some(noriba_gui::viewer::state::PdfView {
+        page: 3,
+        pages: 12,
+        y_ratio: 0.0,
+        zoom: None,
+    });
+}
 /// A viewer opened in the inactive terminal: its row and card show 📄.
 fn scene_viewer_badge(app: &mut App) {
     scene_base(app);
@@ -173,6 +188,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("unfocused", scene_unfocused, None),
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),
+    ("viewer-pdf", scene_viewer_pdf, None),
     ("sidebar-collapsed", scene_sidebar_collapsed, None),
     (
         "partial-clip",

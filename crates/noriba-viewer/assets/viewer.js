@@ -9,7 +9,12 @@
   // echoed in scroll messages so a late one cannot land on another document.
   let docVersion = null;
   const $ = (id) => document.getElementById(id);
+  let pdf = null;         // the pdf-view module once imported
+  let pdfImport = null;   // the import in flight
+  let pdfReq = 0;         // bumped by every setDocument: a PDF push superseded while importing gives up
+  const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const lineOf = (node, edge) => {
+    if (isPdf()) return pdf.pageOf(node);
     for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
       if (mode === 'raw' && n.dataset && n.dataset.line) return +n.dataset.line;
       if (n.dataset && n.dataset.sourcepos) {
@@ -23,11 +28,24 @@
     const s = window.getSelection();
     if (!s || s.isCollapsed) return null;
     const r = s.getRangeAt(0);
-    return { text: s.toString(), start_line: lineOf(r.startContainer, 'start'), end_line: lineOf(r.endContainer, 'end'), mode };
+    const page = isPdf();
+    let a = lineOf(r.startContainer, 'start'), b = lineOf(r.endContainer, 'end');
+    if (page) { if (!a) a = b; if (!b) b = a; }
+    return { text: s.toString(), start_line: a, end_line: b, mode, unit: page ? 'page' : 'line' };
   };
-  const sendCopy = () => { const sel = selection(); if (sel) post({ kind: 'copy', ...sel }); return !!sel; };
+  // A PDF copy names the version it came from: the host drops one that
+  // reaches it after a switch to another terminal (v0.5.8).
+  const sendCopy = () => {
+    const sel = selection();
+    if (sel) post(sel.unit === 'page' ? { kind: 'copy', ...sel, version: docVersion } : { kind: 'copy', ...sel });
+    return !!sel;
+  };
   window.noriba = {
-    setDocument({ html, raw, mode: m, scroll, version }) {
+    setDocument(args) {
+      pdfReq++;
+      if (args.kind === 'pdf') { this.setPdfDocument(args, pdfReq); return; }
+      if (pdf) pdf.close();
+      const { html, raw, mode: m, scroll, version } = args;
       const keep = scroll ?? scrollRatio();
       docVersion = version ?? null;
       $('doc').innerHTML = html;
@@ -40,6 +58,36 @@
       // restore deferred to the next frame would undo a scroll made before it.
       setScrollRatio(keep);
     },
+    async setPdfDocument({ version, position }, req) {
+      docVersion = version ?? null;
+      // Leaving a Markdown document: do not leave its text under the PDF.
+      // With no PDF shown the body says 「読み込み中…」 until one opens
+      // (spec §4.2; pdf-view.js puts the same placeholder up on a switch).
+      if (!isPdf()) {
+        const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = '読み込み中…';
+        $('doc').replaceChildren(d);
+      }
+      $('raw').innerHTML = '';
+      this.setMode('preview');
+      $('status').hidden = true;
+      if (!pdf) {
+        if (!pdfImport) {
+          pdfImport = import('./pdf-view.js').catch((e) => {
+            post({ kind: 'pdf-error', version, error: 'unsupported', message: String(e && e.message || e) });
+            pdfImport = null;
+            return null;
+          });
+        }
+        const m = await pdfImport;
+        if (!m) { if (req === pdfReq) $('doc').replaceChildren(); return; }
+        if (!pdf) pdf = m;
+        if (req !== pdfReq) return;
+      }
+      pdf.open({ version, position: position || null, host: $('doc'), post });
+    },
+    /// Test seam (inert until called): hidden test windows get no animation
+    /// frames, which stalls pdf.js's rendering; a timer stands in for them.
+    testPolyfillRaf() { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); },
     setMode(m) { mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
     setTheme(vars) { for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v); },
     setStatus(text) { $('status').textContent = text; $('status').hidden = !text; },

@@ -55,6 +55,20 @@ mod exit {
         assert_eq!(reports, 0, "exit left a crash report");
     }
 
+    /// VIEW-022 with a PDF shown: pdf.js (its worker, the canvases, the
+    /// `pdf/<version>` and bundled-file requests) is released by the same
+    /// exit path, so no report either.
+    pub fn exit_while_a_pdf_is_shown_leaves_no_crash_report() {
+        let (stdout, reports) = run_child("clean-pdf");
+        assert!(
+            stdout.contains("VIEWER_READY"),
+            "the child never had a WebView: {stdout}"
+        );
+        assert!(stdout.contains("PDF_RENDERED"), "{stdout}");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "exit with a PDF shown left a crash report");
+    }
+
     /// Self-check that the test above can fail, in the production shape:
     /// skip `shutdown_viewers()`, keep the window alive, drop the Runner /
     /// App and return. Leaves a report (0x87A) every time (2026-10-07: 6 of 6
@@ -177,7 +191,8 @@ mod exit {
     }
 
     /// The child: a real-proc window, an App with the WebView enabled on a
-    /// temp data folder, a viewer opened on a Markdown file, wait until the
+    /// temp data folder, a viewer opened on a Markdown file (`clean-pdf`: a
+    /// one-page PDF, waited for until a page canvas exists), wait until the
     /// page is ready, drive the mouse / key / script paths once, then end as `role` says and return from `main`.
     pub fn child(role: &str, dir: PathBuf) {
         use noriba_gui::app::App;
@@ -191,8 +206,15 @@ mod exit {
         });
         noriba_gui::crash::install_seh_handler();
 
-        let doc = dir.join("a.md");
-        std::fs::write(&doc, "# Exit\n\nbody\n").unwrap();
+        let doc = if role == "clean-pdf" {
+            let doc = dir.join("r.pdf");
+            std::fs::write(&doc, noriba_viewer::test_pdf::simple_text(1)).unwrap();
+            doc
+        } else {
+            let doc = dir.join("a.md");
+            std::fs::write(&doc, "# Exit\n\nbody\n").unwrap();
+            doc
+        };
         let window = Window::create_test_with_real_proc_shown().expect("window");
         let settings = noriba_config::settings::SettingsState::default();
         let mut app = App::new_test_app_on(window, settings, Vec::new()).expect("app");
@@ -253,6 +275,30 @@ mod exit {
             h.pump_all();
             std::thread::sleep(Duration::from_millis(10));
         }
+        if role == "clean-pdf" {
+            // pdf.js is imported lazily: wait until it rendered a page.
+            loop {
+                let id = window
+                    .test_viewer_eval_start(
+                        "document.querySelectorAll('#pdf-root .page canvas').length",
+                    )
+                    .expect("a ready WebView");
+                let result = loop {
+                    if let Some(r) = window.test_viewer_eval_result(id) {
+                        break r;
+                    }
+                    assert!(Instant::now() < deadline, "the script never answered");
+                    h.send(windows::Win32::UI::WindowsAndMessaging::WM_PAINT, 0, 0);
+                    h.pump_all();
+                    std::thread::sleep(Duration::from_millis(10));
+                };
+                if result != "0" {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "the PDF never rendered");
+            }
+            println!("PDF_RENDERED");
+        }
         let (version, _) = window.test_viewer_runtime().expect("a ready WebView");
         println!("VIEWER_READY runtime={version}");
         match role {
@@ -260,7 +306,7 @@ mod exit {
             // the event loop returns with the main window still alive, then
             // `shutdown_viewers()` and `drop(runner)`. The window is never
             // destroyed, so no WM_NCDESTROY can close the WebView for us.
-            "clean" => {
+            "clean" | "clean-pdf" => {
                 noriba_gui::window::shutdown_viewers();
                 assert_eq!(window.test_viewer_phase(), "idle", "a host survived");
                 assert!(window.test_viewer_runtime().is_none(), "a WebView survived");
@@ -290,6 +336,13 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
         ..noriba_gui::test_runner::test(
             "exit_after_viewer_shutdown_leaves_no_crash_report",
             exit::exit_after_viewer_shutdown_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "exit_while_a_pdf_is_shown_leaves_no_crash_report",
+            exit::exit_while_a_pdf_is_shown_leaves_no_crash_report,
         )
     },
     noriba_gui::test_runner::MainThreadTest {

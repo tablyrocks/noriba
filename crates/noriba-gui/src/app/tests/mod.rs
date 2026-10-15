@@ -14,6 +14,7 @@ mod viewer_focus;
 mod viewer_header;
 mod viewer_messages;
 mod viewer_mouse;
+mod viewer_pdf;
 mod viewer_requests;
 mod viewer_splitter;
 mod viewer_surface;

@@ -7,3 +7,5 @@ pub mod protocol;
 pub mod quote;
 pub mod resolve;
 pub mod shell;
+// Test fixtures shared by the GUI test binaries (doc(hidden)).
+pub mod test_pdf;
