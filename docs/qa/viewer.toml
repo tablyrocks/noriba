@@ -1016,7 +1016,7 @@ tests = [
 
 [[item]]
 id = "VIEW-046"
-title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines (and without a version means none, a PDF copy carries its version), and pdf-position / pdf-info / pdf-error decode"
+title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines and without a version means none (an optional version decodes), and pdf-position / pdf-info / pdf-error decode"
 introduced = "v0.5.8"
 os = ["windows", "macos"]
 kind = "auto"
