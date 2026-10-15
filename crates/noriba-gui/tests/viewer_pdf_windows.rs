@@ -35,10 +35,11 @@ fn a_pdf_renders_pages_with_a_text_layer_and_reports_its_position() {
         f.eval("document.querySelector('#pdf-root .page').dataset.page"),
         "\"1\""
     );
-    assert!(
+    // wait_pdf returns once any page has text; page 1's own layer may still be filling.
+    f.until("page 1 text", |f| {
         f.eval("document.querySelector('#pdf-root .textLayer').textContent")
             .contains("Page 1")
-    );
+    });
     let tid = f.tid;
     f.until("position reported", |f| {
         f.app().state().viewer.get(tid).unwrap().pdf_view.is_some()
