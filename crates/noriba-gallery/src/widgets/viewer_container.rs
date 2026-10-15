@@ -16,6 +16,8 @@ struct Plan {
     pill: Rect,
     mode: [Rect; 2],
     copy: [Rect; 2],
+    page: Rect,
+    annots: Rect,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +33,13 @@ pub struct ViewerContainer {
     /// Centred in the body (load failures, WebView unavailable).
     pub status_text: Option<String>,
     pub close_state: InteractionState,
+    /// v0.5.8: a PDF card swaps `Preview | Raw` for the page indicator.
+    pub is_pdf: bool,
+    /// `(current page, page count)` of the PDF, once known.
+    pub pdf_page: Option<(u32, u32)>,
+    pub annotation_count: u32,
+    /// `true` while the annotation list panel is open.
+    pub annotations_open: bool,
 }
 
 impl ViewerContainer {
@@ -51,6 +60,7 @@ impl ViewerContainer {
     pub const NAME_PILL_MIN_PX: f32 = 48.0;
     pub const MODE_LABELS: [&'static str; 2] = ["Preview", "Raw"];
     pub const COPY_LABELS: [&'static str; 2] = ["\u{1F4CB} Quote", "Plain"];
+    pub const ANNOTATIONS_PREFIX: &'static str = "\u{1F4AC} ";
     pub const UPDATED_LABEL: &'static str = "\u{2728} Updated";
     /// The outlined chip around the `✨ Updated` text.
     pub const UPDATED_CHIP_PAD_X: f32 = 8.0;
@@ -65,7 +75,46 @@ impl ViewerContainer {
             updated_alpha: 0.0,
             status_text: None,
             close_state: InteractionState::Idle,
+            is_pdf: false,
+            pdf_page: None,
+            annotation_count: 0,
+            annotations_open: false,
         }
+    }
+
+    pub fn with_pdf(mut self, is_pdf: bool, page: Option<(u32, u32)>) -> Self {
+        self.is_pdf = is_pdf;
+        self.pdf_page = page;
+        self
+    }
+
+    pub fn with_annotations(mut self, count: u32, open: bool) -> Self {
+        self.annotation_count = count;
+        self.annotations_open = open;
+        self
+    }
+
+    pub fn page_indicator_text(&self) -> String {
+        match self.pdf_page {
+            Some((p, n)) => format!("p.{p} / {n}"),
+            None => String::new(),
+        }
+    }
+
+    pub fn annotations_text(&self) -> String {
+        format!("{}{}", Self::ANNOTATIONS_PREFIX, self.annotation_count)
+    }
+
+    /// `p.3 / 12` text rect (PDF only; `None` for Markdown or when hidden).
+    pub fn page_indicator_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let r = self.plan(m).page;
+        (r.width > 0.0).then_some(r)
+    }
+
+    /// The comment-count chip (`None` when there are no annotations or it does not fit).
+    pub fn annotations_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let r = self.plan(m).annots;
+        (r.width > 0.0).then_some(r)
     }
 
     pub fn with_mode_raw(mut self, raw: bool) -> Self {
@@ -165,7 +214,11 @@ impl ViewerContainer {
         let x0 = header.x + Self::PAD_X;
         let close_x = self.close_button().rect.x;
         let cw = Self::segment_widths(m, Self::COPY_LABELS);
-        let mw = Self::segment_widths(m, Self::MODE_LABELS);
+        let mw = if self.is_pdf {
+            [0.0, 0.0]
+        } else {
+            Self::segment_widths(m, Self::MODE_LABELS)
+        };
         let none_at = |x: f32| {
             let y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
             [Rect::new(x, y, 0.0, Self::SEGMENT_HEIGHT_PX); 2]
@@ -178,13 +231,37 @@ impl ViewerContainer {
         } else {
             none_at(close_x)
         };
-        let right_limit = if copy_visible { copy_left } else { close_x };
+        let copy_edge = if copy_visible { copy_left } else { close_x };
+        let seg_y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
+        let aw = if self.annotation_count > 0 {
+            m.measure(Self::SEGMENT_STYLE, &self.annotations_text()) + Self::SEGMENT_PAD_X * 2.0
+        } else {
+            0.0
+        };
+        let annots_left = copy_edge - Self::GAP_PX - aw;
+        let annots = if aw > 0.0 && annots_left >= x0 {
+            Rect::new(annots_left, seg_y, aw, Self::SEGMENT_HEIGHT_PX)
+        } else {
+            Rect::new(copy_edge, seg_y, 0.0, Self::SEGMENT_HEIGHT_PX)
+        };
+        let right_limit = if annots.width > 0.0 {
+            annots.x
+        } else {
+            copy_edge
+        };
+        // A PDF reserves room for the page indicator right of the pill.
+        let pw = if self.is_pdf && self.pdf_page.is_some() {
+            m.measure(Self::SEGMENT_STYLE, &self.page_indicator_text())
+        } else {
+            0.0
+        };
+        let reserve = if pw > 0.0 { pw + Self::GAP_PX } else { 0.0 };
 
         let mode_visible = x0 + mw[0] + mw[1] + Self::GAP_PX <= right_limit;
         let pill_y = header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0;
         let hidden_pill = Rect::new(x0, pill_y, 0.0, Self::NAME_PILL_HEIGHT_PX);
         let (pill, mode) = if mode_visible {
-            let avail = right_limit - Self::GAP_PX - (mw[0] + mw[1]) - Self::GAP_PX - x0;
+            let avail = right_limit - Self::GAP_PX - (mw[0] + mw[1]) - Self::GAP_PX - x0 - reserve;
             let natural =
                 m.measure(Self::NAME_STYLE, &self.pill_label()) + Self::NAME_PILL_PAD_X * 2.0;
             let width = natural.min(avail);
@@ -197,7 +274,28 @@ impl ViewerContainer {
         } else {
             (hidden_pill, none_at(x0))
         };
-        Plan { pill, mode, copy }
+        let (mode, page) = if self.is_pdf {
+            let px = if pill.width > 0.0 {
+                pill.right() + Self::GAP_PX
+            } else {
+                x0
+            };
+            let page = if pw > 0.0 && mode_visible && px + pw + Self::GAP_PX <= right_limit {
+                Rect::new(px, seg_y, pw, Self::SEGMENT_HEIGHT_PX)
+            } else {
+                Rect::new(px, seg_y, 0.0, Self::SEGMENT_HEIGHT_PX)
+            };
+            (none_at(x0), page)
+        } else {
+            (mode, Rect::new(x0, seg_y, 0.0, Self::SEGMENT_HEIGHT_PX))
+        };
+        Plan {
+            pill,
+            mode,
+            copy,
+            page,
+            annots,
+        }
     }
 
     /// The pill's text: `📄 ` plus the file name, middle-elided so the
@@ -233,9 +331,14 @@ impl ViewerContainer {
         let copy = self.copy_segments(m);
         let width = m.measure(Self::SEGMENT_STYLE, Self::UPDATED_LABEL);
         // The gap is kept to the chip drawn around the text, not the text.
-        let x = copy[0].x - Self::GAP_PX - Self::UPDATED_CHIP_PAD_X - width;
+        let anchor = self.annotations_rect(m).map_or(copy[0].x, |a| a.x);
+        let x = anchor - Self::GAP_PX - Self::UPDATED_CHIP_PAD_X - width;
         let mode = self.mode_segments(m);
-        let left = if mode[1].width > 0.0 {
+        let left = if let Some(p) = self.page_indicator_rect(m) {
+            p.right()
+        } else if self.is_pdf && self.name_pill_rect(m).width > 0.0 {
+            self.name_pill_rect(m).right()
+        } else if mode[1].width > 0.0 {
             mode[1].right()
         } else {
             self.header_rect().x + Self::PAD_X
@@ -385,6 +488,49 @@ impl ViewerContainer {
             usize::from(self.copy_plain),
         );
 
+        if let Some(r) = self.page_indicator_rect(fonts) {
+            let lh = Self::SEGMENT_STYLE.line_height_px();
+            Text::new(
+                Rect::new(r.x, r.y + (r.height - lh) / 2.0, r.width, lh),
+                self.page_indicator_text(),
+                Self::SEGMENT_STYLE,
+                palette.outline,
+            )
+            .draw(canvas, fonts);
+        }
+        if let Some(r) = self.annotations_rect(fonts) {
+            RoundedRect {
+                rect: r,
+                radius: Radius::Full,
+                fill: self
+                    .annotations_open
+                    .then_some((palette.on_primary_soft, 0.8)),
+                stroke: Some(StrokeSpec {
+                    color: palette.primary,
+                    alpha: 0.4,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
+            let lh = Self::SEGMENT_STYLE.line_height_px();
+            Text::new(
+                Rect::new(
+                    r.x + Self::SEGMENT_PAD_X,
+                    r.y + (r.height - lh) / 2.0,
+                    (r.width - Self::SEGMENT_PAD_X * 2.0).max(0.0),
+                    lh,
+                ),
+                self.annotations_text(),
+                Self::SEGMENT_STYLE,
+                if self.annotations_open {
+                    palette.primary_soft
+                } else {
+                    palette.terminal_fg
+                },
+            )
+            .draw(canvas, fonts);
+        }
+
         if let (Some(r), Some(chip)) = (self.updated_rect(fonts), self.updated_chip_rect(fonts)) {
             let a = self.updated_alpha.clamp(0.0, 1.0);
             RoundedRect {
@@ -512,6 +658,77 @@ mod tests {
             "chip {chip:?} copy {copy:?}"
         );
         assert!(chip.x - mode.right() >= ViewerContainer::GAP_PX - 0.01);
+    }
+
+    fn pdf_card(w: f32) -> ViewerContainer {
+        ViewerContainer::new(Rect::new(0.0, 0.0, w, 400.0), "report.pdf")
+            .with_pdf(true, Some((3, 12)))
+            .with_annotations(7, false)
+    }
+
+    #[test]
+    fn a_pdf_card_hides_the_mode_segments_and_shows_the_page_indicator() {
+        let c = pdf_card(600.0);
+        let m = FixedAdvance::new(7.0);
+        assert!(
+            c.mode_segments(&m).iter().all(|r| r.width == 0.0),
+            "{:?}",
+            c.mode_segments(&m)
+        );
+        let page = c.page_indicator_rect(&m).expect("indicator");
+        assert!(page.x > c.name_pill_rect(&m).right(), "right of the pill");
+        assert_eq!(c.page_indicator_text(), "p.3 / 12");
+        assert!(
+            card().page_indicator_rect(&m).is_none(),
+            "Markdown has none"
+        );
+    }
+
+    #[test]
+    fn the_annotations_chip_sits_left_of_the_copy_segments_and_hides_at_zero() {
+        let c = pdf_card(600.0);
+        let m = FixedAdvance::new(7.0);
+        let chip = c.annotations_rect(&m).expect("chip");
+        let copy = c.copy_segments(&m);
+        assert!(
+            chip.right() + ViewerContainer::GAP_PX <= copy[0].x + 0.01,
+            "{chip:?} {copy:?}"
+        );
+        assert_eq!(c.annotations_text(), "\u{1F4AC} 7");
+        assert!(
+            pdf_card(600.0)
+                .with_annotations(0, false)
+                .annotations_rect(&m)
+                .is_none()
+        );
+        let updated = pdf_card(600.0).with_updated_alpha(1.0);
+        let u = updated.updated_chip_rect(&m).expect("updated fits at 600");
+        assert!(
+            u.right() + ViewerContainer::GAP_PX <= updated.annotations_rect(&m).unwrap().x + 0.01,
+            "Updated is left of the chip"
+        );
+    }
+
+    #[test]
+    fn pdf_controls_never_overlap_at_any_width() {
+        let m = FixedAdvance::new(7.0);
+        for w in (120..900).step_by(7) {
+            let c = pdf_card(w as f32).with_updated_alpha(1.0);
+            let mut rects = vec![c.name_pill_rect(&m), c.close_button().rect];
+            rects.extend(c.copy_segments(&m));
+            rects.extend(c.page_indicator_rect(&m));
+            rects.extend(c.annotations_rect(&m));
+            rects.extend(c.updated_chip_rect(&m));
+            let rects: Vec<Rect> = rects.into_iter().filter(|r| r.width > 0.0).collect();
+            for (i, a) in rects.iter().enumerate() {
+                for b in &rects[i + 1..] {
+                    assert!(
+                        a.right() <= b.x + 0.01 || b.right() <= a.x + 0.01,
+                        "overlap at {w}: {a:?} {b:?}"
+                    );
+                }
+            }
+        }
     }
 
     fn overlaps(a: &Rect, b: &Rect) -> bool {

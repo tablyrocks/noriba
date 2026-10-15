@@ -39,6 +39,11 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
         copy_format: state.viewer.copy_format,
         updated_alpha: crate::viewer::state::updated_alpha(s.updated_at, std::time::Instant::now()),
         status_text,
+        is_pdf: noriba_viewer::resolve::document_kind(&s.path)
+            == Some(noriba_viewer::resolve::DocumentKind::Pdf),
+        pdf_page: s.pdf_view.map(|v| (v.page, v.pages)),
+        annotation_count: s.annotation_count,
+        annotations_panel: state.viewer.annotations_panel,
     })
 }
 

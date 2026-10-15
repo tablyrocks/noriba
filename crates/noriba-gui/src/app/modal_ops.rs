@@ -810,6 +810,10 @@ impl App {
                 self.close_viewer(tid);
                 None
             }
+            WidgetAction::ViewerToggleAnnotations => {
+                self.viewer_toggle_annotations();
+                None
+            }
             WidgetAction::ViewerFocusBody => {
                 self.viewer_focus_body();
                 None

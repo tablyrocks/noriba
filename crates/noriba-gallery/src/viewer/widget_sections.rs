@@ -63,6 +63,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + RAIL_SAMPLE_H + SECTION_GAP; // SidebarRail (last: keeps earlier tiles stable)
     header + buttons + sidebar + right + 80.0
 }
@@ -583,6 +584,23 @@ pub fn draw_widgets_page(
         "README.md",
     )
     .with_updated_alpha(1.0)
+    .draw(canvas, fonts, palette, glow);
+    y += VIEWER_SAMPLE_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "ViewerContainer — PDF: page indicator + annotations chip (v0.5.8)",
+    );
+    y += CAPTION_HEIGHT;
+    ViewerContainer::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, VIEWER_SAMPLE_H),
+        "report.pdf",
+    )
+    .with_pdf(true, Some((3, 12)))
+    .with_annotations(7, true)
     .draw(canvas, fonts, palette, glow);
     y += VIEWER_SAMPLE_H + SECTION_GAP;
 

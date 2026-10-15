@@ -80,3 +80,45 @@ fn segment_ids_resolve_to_actions() {
         Some(WidgetAction::ViewerFocusBody)
     );
 }
+
+#[test]
+fn a_pdf_header_has_the_annotations_chip_and_no_mode_segments() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/report.pdf"), true);
+    app.test_state_mut()
+        .viewer
+        .get_mut(tid)
+        .unwrap()
+        .annotation_count = 7;
+    app.resize(1600, 900);
+    app.render().expect("render");
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerAnnotationsToggle(tid))
+            .is_some()
+    );
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerModeSegment(tid, 0))
+            .is_none(),
+        "no Preview | Raw for a PDF"
+    );
+    app.dispatch(WidgetAction::ViewerToggleAnnotations);
+    assert!(app.state().viewer.annotations_panel);
+    let ctx = crate::dispatch::ClickCtx {
+        button: crate::dispatch::MouseButton::Left,
+        click_count: 1,
+        mods: 0,
+    };
+    assert_eq!(
+        crate::dispatch::widget_id_to_action(
+            WidgetId::ViewerAnnotationsToggle(tid),
+            0.0,
+            0.0,
+            None,
+            &ctx
+        ),
+        Some(WidgetAction::ViewerToggleAnnotations)
+    );
+}
