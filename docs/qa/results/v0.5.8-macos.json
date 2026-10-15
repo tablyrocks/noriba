@@ -3,9 +3,9 @@
   "release": "v0.5.8",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "ecfc6d3d456f1187b201b4f2d9bffb10bce8b6b0",
+  "commit": "b1fb90ab32f821326d9aceeaa92479c09711b572",
   "dirty": false,
-  "started_at": "2026-10-15T06:55:28Z",
+  "started_at": "2026-10-15T08:09:10Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -3015,8 +3015,6 @@
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_quote_from_a_pdf_names_the_page": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_saved_change_reloads_the_pdf_at_the_same_page": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_a_stale_pdf_version_is_refused": "ok",
-        "noriba-gui[test:macos_events]::viewer_pdf::view044_an_edge_popup_stays_left_of_the_open_annotation_panel": "ok",
-        "noriba-gui[test:macos_events]::viewer_pdf::view044_annotations_fill_the_panel_and_the_chip_count": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_closing_the_viewer_releases_the_pdf": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_edge_popups_stay_inside_the_visible_viewer_area_at_fit_width": "ok",
@@ -3024,6 +3022,7 @@
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_between_pdf_terminals_never_shows_the_previous_terminals_pages": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and_no_other_pages": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_switching_to_markdown_tears_the_pdf_view_down": "ok",
+        "noriba-gui[test:macos_events]::viewer_pdf::view044_the_annotation_layer_draws_the_annotated_pdfs_annotations": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_the_loading_placeholder_shows_until_a_pdf_opens": "ok",
         "noriba-gui[test:macos_events]::viewer_pdf::view044_the_same_version_pushed_twice_loads_once": "ok"
       }
@@ -3056,9 +3055,9 @@
         "noriba-gui[lib]::app::tests::viewer_pdf::a_markdown_surface_declares_no_pdf_bytes": "ok",
         "noriba-gui[lib]::app::tests::viewer_pdf::a_pdf_copy_for_another_version_is_dropped": "ok",
         "noriba-gui[lib]::app::tests::viewer_pdf::pdf_error_sets_the_status_for_the_matching_version_only": "ok",
-        "noriba-gui[lib]::app::tests::viewer_pdf::pdf_info_sets_the_annotation_count_and_a_new_version_resets_it": "ok",
+        "noriba-gui[lib]::app::tests::viewer_pdf::pdf_info_fills_the_page_count_for_the_matching_version_only": "ok",
         "noriba-gui[lib]::app::tests::viewer_pdf::pdf_position_is_stored_for_the_matching_version_only": "ok",
-        "noriba-gui[lib]::app::tests::viewer_pdf::the_surface_carries_the_declared_pdf_bytes_view_and_panel": "ok",
+        "noriba-gui[lib]::app::tests::viewer_pdf::the_surface_carries_the_declared_pdf_bytes_and_view": "ok",
         "noriba-gui[lib]::app::tests::viewer_pdf::the_unsupported_warning_is_logged_once": "ok",
         "noriba-gui[test:viewer_state]::restore_sanitises_pdf_page_and_zoom": "ok"
       }
@@ -3066,12 +3065,11 @@
     "VIEW-048": {
       "status": "pass",
       "tests": {
-        "noriba-gui[lib]::viewer::page_script::tests::pdf_document_and_panel_calls": "ok",
+        "noriba-gui[lib]::viewer::page_script::tests::pdf_document_calls": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::a_switch_or_restore_without_a_saved_view_sends_page_one_fit_width": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::plan_sends_position_on_a_terminal_switch_and_null_on_a_reload": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::release_empties_a_pdf_page_once_and_the_next_plan_pushes_it_again": "ok",
-        "noriba-gui[lib]::viewer::page_sync::tests::release_leaves_a_markdown_page_alone": "ok",
-        "noriba-gui[lib]::viewer::page_sync::tests::the_panel_flag_is_not_sent_for_a_markdown_document": "ok"
+        "noriba-gui[lib]::viewer::page_sync::tests::release_leaves_a_markdown_page_alone": "ok"
       }
     },
     "VIEW-049": {
@@ -3089,10 +3087,10 @@
       "status": "pass",
       "tests": {
         "noriba-gallery[lib]::widgets::viewer_container::tests::a_pdf_card_hides_the_mode_segments_and_shows_the_page_indicator": "ok",
+        "noriba-gallery[lib]::widgets::viewer_container::tests::a_pdf_cards_updated_chip_sits_between_the_page_indicator_and_the_copy_segments": "ok",
         "noriba-gallery[lib]::widgets::viewer_container::tests::pdf_controls_never_overlap_at_any_width": "ok",
-        "noriba-gallery[lib]::widgets::viewer_container::tests::the_annotations_chip_sits_left_of_the_copy_segments_and_hides_at_zero": "ok",
         "noriba-gallery[lib]::widgets::viewer_container::tests::the_page_indicator_omits_an_unknown_page_count": "ok",
-        "noriba-gui[lib]::app::tests::viewer_header::a_pdf_header_has_the_annotations_chip_and_no_mode_segments": "ok"
+        "noriba-gui[lib]::app::tests::viewer_header::a_pdf_header_has_the_copy_segments_and_no_mode_segments": "ok"
       }
     },
     "VIEW-051": {
@@ -3353,7 +3351,7 @@
     }
   },
   "test_totals": {
-    "passed": 2918,
+    "passed": 2916,
     "failed": 0,
     "ignored": 5
   }
