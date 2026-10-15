@@ -464,3 +464,229 @@ fn closing_the_viewer_releases_the_pdf() {
     f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
     f.until_eval("document.querySelectorAll('#pdf-root').length", "0");
 }
+
+/// The visible area of the viewer column (`.pdfViewer`'s rect, widened to
+/// its pages when they overflow it, clipped to the window viewport and
+/// kept left of the open annotation panel), as JS `{left, top, right,
+/// bottom}`; the same rule as pdf-view.js' `visibleArea`.
+const VISIBLE_AREA: &str = "(() => { const de = document.documentElement; const v = document.querySelector('#pdf-root .pdfViewer').getBoundingClientRect(); let right = v.right; for (const p of document.querySelectorAll('#pdf-root .page')) right = Math.max(right, p.getBoundingClientRect().right); const left = Math.max(0, v.left); right = Math.min(de.clientWidth, right); const pa = document.getElementById('pdf-annots'); if (!pa.hidden) { const pr = pa.getBoundingClientRect(); if (pr.left > left) right = Math.min(right, pr.left); } return { left, top: Math.max(0, v.top), right, bottom: Math.min(de.clientHeight, v.bottom) }; })()";
+
+/// A 1400 x 620 window: the viewer gets a realistic width (the 800 x 600
+/// test window leaves it ~120 px), still shorter than a fit-width page.
+fn widen(f: &mut Fixture) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+    };
+    unsafe {
+        SetWindowPos(
+            f.window.hwnd(),
+            None,
+            0,
+            0,
+            1400,
+            620,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .unwrap();
+    }
+    f.until("a wide viewer", |f| {
+        f.eval("document.documentElement.clientWidth > 400") == "true"
+    });
+    // Fit-width follows the new width once the ResizeObserver has run.
+    f.until("the page fit to the wider viewer", |f| {
+        f.eval("document.querySelector('#pdf-root .page').offsetWidth > 300") == "true"
+    });
+}
+
+/// `edge_annotations` open in a widened viewer, every trigger built.
+fn open_edges() -> Fixture {
+    let mut f = Fixture::open_file("e.pdf", &noriba_viewer::test_pdf::edge_annotations());
+    wait_pdf(&mut f, 1);
+    widen(&mut f);
+    wait_triggers(&mut f);
+    f
+}
+
+/// Wait until the page's three popup triggers are built and its layers
+/// stay put for 400 ms (a resize or zoom rebuilds them, debounced).
+fn wait_triggers(f: &mut Fixture) {
+    loop {
+        f.until("popup triggers", |f| {
+            f.eval(
+                "document.querySelectorAll('#pdf-root .annotationLayer .popupTriggerArea').length",
+            ) == "3"
+        });
+        f.eval("document.querySelector('#pdf-root .annotationLayer').dataset.settle = '1'; 1");
+        let until = std::time::Instant::now() + Duration::from_millis(400);
+        f.until("400 ms", |_| std::time::Instant::now() >= until);
+        if f.eval("!!document.querySelector('#pdf-root .annotationLayer[data-settle=\"1\"]')")
+            == "true"
+        {
+            return;
+        }
+    }
+}
+
+/// Zoom in with Ctrl+'+' until the page is wider than the viewer column
+/// and the window.
+fn zoom_past_the_viewer(f: &mut Fixture) {
+    for _ in 0..4 {
+        f.eval(
+            "window.dispatchEvent(new KeyboardEvent('keydown', { key: '+', ctrlKey: true, cancelable: true })); 1",
+        );
+    }
+    f.until("page wider than the viewer", |f| {
+        f.eval("(() => { const v = document.querySelector('#pdf-root .pdfViewer'); const p = document.querySelector('#pdf-root .page'); return p.offsetWidth > v.clientWidth + 100 && p.offsetWidth > document.documentElement.clientWidth; })()")
+            == "true"
+    });
+    wait_triggers(f);
+}
+
+fn trigger_js(id: &str) -> String {
+    format!(
+        "document.querySelector('#pdf-root .annotationLayer .popupTriggerArea[data-annotation-id=\"{id}\"]')"
+    )
+}
+
+fn popup_js(id: &str) -> String {
+    format!(
+        "document.querySelector('#pdf-root .popupAnnotation[aria-controls=\"pdfjs_internal_id_{id}\"]')"
+    )
+}
+
+/// Run `scroll` (JS with the trigger as `t`), then show `id`'s popup the
+/// way pdf.js does on hover (`pointerenter` on its trigger) and wait until
+/// it is visible.
+fn hover(f: &mut Fixture, id: &str, scroll: &str) {
+    f.eval(&format!(
+        "(() => {{ const t = {}; {scroll}; }})(); 1",
+        trigger_js(id)
+    ));
+    f.eval(&format!(
+        "{}.dispatchEvent(new PointerEvent('pointerenter')); 1",
+        trigger_js(id)
+    ));
+    f.until_eval(
+        &format!(
+            "(() => {{ const p = {}; return !!p && !p.hidden; }})()",
+            popup_js(id)
+        ),
+        "true",
+    );
+}
+
+/// Hide `id`'s popup the way pdf.js does when the pointer leaves.
+fn unhover(f: &mut Fixture, id: &str) {
+    f.eval(&format!(
+        "{}.dispatchEvent(new PointerEvent('pointerleave')); 1",
+        trigger_js(id)
+    ));
+    f.until_eval(&format!("{}.hidden", popup_js(id)), "true");
+}
+
+/// `id`'s shown popup lies inside the visible viewer area.
+fn assert_popup_inside(f: &mut Fixture, id: &str, case: &str) {
+    let js = format!(
+        "(() => {{ const a = {VISIBLE_AREA}; const r = {}.getBoundingClientRect(); const ok = r.width > 0 && r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5; return ok ? 'ok' : JSON.stringify({{ area: a, popup: r, scrollX, scrollY }}); }})()",
+        popup_js(id)
+    );
+    let got = f.eval(&js);
+    assert_eq!(
+        got, "\"ok\"",
+        "{case}: popup {id} outside the visible viewer area"
+    );
+}
+
+/// `id`'s shown popup went left of its annotation (no room on the right),
+/// so it does not cover it.
+fn assert_popup_left_of_its_annotation(f: &mut Fixture, id: &str, case: &str) {
+    let js = format!(
+        "(() => {{ const r = {}.getBoundingClientRect(); const t = {}.getBoundingClientRect(); return r.right <= t.left + 0.5 ? 'ok' : JSON.stringify({{ popup: r, annotation: t }}); }})()",
+        popup_js(id),
+        trigger_js(id)
+    );
+    let got = f.eval(&js);
+    assert_eq!(
+        got, "\"ok\"",
+        "{case}: popup {id} not left of its annotation"
+    );
+}
+
+/// The long-line popup is at most 360 px and the visible width - 16 wide,
+/// and its unbroken line wraps inside it.
+fn assert_long_popup_wraps(f: &mut Fixture, case: &str) {
+    let id = noriba_viewer::test_pdf::EDGE_LONG_ID;
+    let js = format!(
+        "(() => {{ const a = {VISIBLE_AREA}; const p = {}; const r = p.getBoundingClientRect(); const c = p.querySelector('.popupContent'); const rg = document.createRange(); rg.selectNodeContents(c); const lines = new Set([...rg.getClientRects()].map(x => Math.round(x.top))).size; const ok = r.width <= 360.5 && r.width <= a.right - a.left - 16 + 0.5 && lines >= 2 && c.scrollWidth <= c.clientWidth + 1; return ok ? 'ok' : JSON.stringify({{ area: a, width: r.width, lines, scrollWidth: c.scrollWidth, clientWidth: c.clientWidth }}); }})()",
+        popup_js(id)
+    );
+    let got = f.eval(&js);
+    assert_eq!(got, "\"ok\"", "{case}: the long popup's width or wrapping");
+}
+
+const AT_RIGHT: &str = "t.scrollIntoView({ block: 'center', inline: 'end' })";
+const AT_BOTTOM: &str =
+    "scrollBy(0, t.getBoundingClientRect().bottom - (document.documentElement.clientHeight - 4))";
+const AT_LEFT: &str = "t.scrollIntoView({ block: 'center', inline: 'start' })";
+
+/// VIEW-044 (owner's report): pdf.js opens a popup right of its annotation
+/// at the annotation's top, so one at the right or bottom edge of the
+/// viewer left it; noriba re-places every shown popup inside the visible
+/// viewer area (fit-width).
+#[test]
+fn edge_popups_stay_inside_the_visible_viewer_area_at_fit_width() {
+    use noriba_viewer::test_pdf::{EDGE_BOTTOM_ID, EDGE_LONG_ID, EDGE_RIGHT_ID};
+    let mut f = open_edges();
+    hover(&mut f, EDGE_RIGHT_ID, AT_RIGHT);
+    assert_popup_inside(&mut f, EDGE_RIGHT_ID, "fit, right edge");
+    assert_popup_left_of_its_annotation(&mut f, EDGE_RIGHT_ID, "fit, right edge");
+    unhover(&mut f, EDGE_RIGHT_ID);
+    hover(&mut f, EDGE_BOTTOM_ID, AT_BOTTOM);
+    assert_popup_inside(&mut f, EDGE_BOTTOM_ID, "fit, bottom edge");
+    unhover(&mut f, EDGE_BOTTOM_ID);
+    // First shown mid-viewport, then again at the viewport bottom: pdf.js
+    // keeps its first position, so the second show must be re-checked.
+    hover(&mut f, EDGE_LONG_ID, AT_LEFT);
+    assert_popup_inside(&mut f, EDGE_LONG_ID, "fit, long line, first show");
+    assert_long_popup_wraps(&mut f, "fit");
+    unhover(&mut f, EDGE_LONG_ID);
+    hover(&mut f, EDGE_LONG_ID, AT_BOTTOM);
+    assert_popup_inside(
+        &mut f,
+        EDGE_LONG_ID,
+        "fit, long line, second show at the bottom",
+    );
+}
+
+/// VIEW-044: the same with the page zoomed past the viewer's width, where
+/// pdf.js' 45%-of-the-page cap let a long line run off the viewer.
+#[test]
+fn edge_popups_stay_inside_the_visible_viewer_area_when_zoomed_in() {
+    use noriba_viewer::test_pdf::{EDGE_BOTTOM_ID, EDGE_LONG_ID, EDGE_RIGHT_ID};
+    let mut f = open_edges();
+    zoom_past_the_viewer(&mut f);
+    hover(&mut f, EDGE_RIGHT_ID, AT_RIGHT);
+    assert_popup_inside(&mut f, EDGE_RIGHT_ID, "zoomed, right edge");
+    assert_popup_left_of_its_annotation(&mut f, EDGE_RIGHT_ID, "zoomed, right edge");
+    unhover(&mut f, EDGE_RIGHT_ID);
+    hover(&mut f, EDGE_BOTTOM_ID, AT_BOTTOM);
+    assert_popup_inside(&mut f, EDGE_BOTTOM_ID, "zoomed, bottom edge");
+    unhover(&mut f, EDGE_BOTTOM_ID);
+    hover(&mut f, EDGE_LONG_ID, AT_LEFT);
+    assert_popup_inside(&mut f, EDGE_LONG_ID, "zoomed, long line");
+    assert_long_popup_wraps(&mut f, "zoomed");
+}
+
+/// VIEW-044: with the annotation panel open (it takes the right third), a
+/// popup at the page's right edge stays left of the panel.
+#[test]
+fn an_edge_popup_stays_left_of_the_open_annotation_panel() {
+    use noriba_viewer::test_pdf::EDGE_RIGHT_ID;
+    let mut f = open_edges();
+    f.app().viewer_toggle_annotations();
+    f.until_eval("document.getElementById('pdf-annots').hidden", "false");
+    wait_triggers(&mut f);
+    hover(&mut f, EDGE_RIGHT_ID, AT_RIGHT);
+    assert_popup_inside(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
+    assert_popup_left_of_its_annotation(&mut f, EDGE_RIGHT_ID, "panel open, right edge");
+}

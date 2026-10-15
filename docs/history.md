@@ -2141,6 +2141,14 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   `absolutize`, which stayed correct, so nothing covered the CLI's own path. `resolve_path` delegates to
   `absolutize` again, and `noriba-cli`'s `wsl_arguments_are_translated_once` /
   `windows_arguments_are_only_made_absolute` (VIEW-004, Windows) pin the cases observed from Ubuntu 24.04.
+- Popup fix (2026-10-15, 洋一郎さん's report): a PDF annotation's hover popup could open outside the viewer and
+  a long line made it wider than the viewer. pdf.js places a popup once, right of the annotation at its top, as
+  % of the page, never checking what is visible; our `.pdfViewer .page { overflow: hidden }` clipped it at the
+  page edge; and pdf.js' `max-width: 45%` (of the page) exceeded the viewer when zoomed in. `pdf-view.js` now
+  watches the `hidden` attribute pdf.js toggles and re-places every shown popup inside the visible viewer area
+  (left of the annotation when the right has no room, moved up at the bottom, clamped with an 8 px margin, left
+  of the open annotation panel) with `max-width: min(360px, visible width - 16px)`; the page no longer clips
+  and `.popup` wraps anywhere. VIEW-044 gained three tests per OS (`edge_annotations` fixture).
 - Windows flakes `clicks_and_the_wheel_reach_the_page` / `a_drag_in_the_page_selects_text_without_a_leave`
   (VIEW-029): not caused by v0.5.8 but there since v0.5.0 (pointer input sent before the page's first frame is
   dropped by WebView2); fixed by `6dabc5be` (the tests wait for the first frame).

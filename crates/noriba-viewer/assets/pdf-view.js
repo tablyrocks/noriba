@@ -122,6 +122,89 @@ const linkService = {
   async getAttachmentContent() { return null; },
 };
 
+// Annotation popups. pdf.js shows one by clearing its `hidden` attribute
+// (pointerenter / click on the trigger), right of the annotation at its top,
+// at a position it computes once and never checks against what is visible.
+// Every time a popup is shown it is re-placed inside the visible viewer
+// area, with its width capped independent of the zoom.
+const POPUP_MAX_W = 360, POPUP_MARGIN = 8;
+
+/// The viewer column's visible rect (widened to its pages when a zoom makes
+/// them overflow it) clipped to the window viewport and kept left of the
+/// open annotation panel, in client coordinates.
+function visibleArea(s) {
+  const de = document.documentElement;
+  const v = s.viewer.getBoundingClientRect();
+  let right = v.right;
+  for (const p of s.pages) right = Math.max(right, p.div.getBoundingClientRect().right);
+  const left = Math.max(0, v.left);
+  right = Math.min(de.clientWidth, right);
+  if (!s.panel.hidden) {
+    const pr = s.panel.getBoundingClientRect();
+    if (pr.left > left) right = Math.min(right, pr.left);
+  }
+  return { left, top: Math.max(0, v.top), right, bottom: Math.min(de.clientHeight, v.bottom) };
+}
+
+/// The union of the client rects of the annotations a popup belongs to
+/// (`aria-controls` names their ids), or null.
+function popupAnchor(el) {
+  let box = null;
+  for (const id of (el.getAttribute('aria-controls') || '').split(',')) {
+    const t = id && document.getElementById(id);
+    if (!t) continue;
+    const r = t.getBoundingClientRect();
+    box = box ? { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right) } : { left: r.left, right: r.right };
+  }
+  return box;
+}
+
+function placePopup(s, el) {
+  const d = el.dataset, style = el.style;
+  // Start from pdf.js' own position each time: it sets it once (again only
+  // after it reset it), so what is in the style is either ours or new.
+  if (style.left !== d.noribaLeft) d.pdfjsLeft = style.left;
+  if (style.top !== d.noribaTop) d.pdfjsTop = style.top;
+  style.left = d.pdfjsLeft || '';
+  style.top = d.pdfjsTop || '';
+  const a = visibleArea(s);
+  style.maxWidth = Math.max(0, Math.min(POPUP_MAX_W, a.right - a.left - 2 * POPUP_MARGIN)) + 'px';
+  const r = el.getBoundingClientRect();
+  const minX = a.left + POPUP_MARGIN, maxX = a.right - POPUP_MARGIN - r.width;
+  let x = r.left, y = r.top;
+  if (x > maxX) {
+    // No room on the right: left of the annotation, with pdf.js' gap.
+    const an = popupAnchor(el);
+    const lx = an ? an.left - Math.max(0, r.left - an.right) - r.width : -Infinity;
+    x = lx >= minX ? lx : maxX;
+  }
+  if (x < minX) x = minX;
+  if (y > a.bottom - POPUP_MARGIN - r.height) y = a.bottom - POPUP_MARGIN - r.height;
+  if (y < a.top + POPUP_MARGIN) y = a.top + POPUP_MARGIN;
+  const cs = getComputedStyle(el);
+  if (x !== r.left) style.left = (parseFloat(cs.left) + x - r.left) + 'px';
+  if (y !== r.top) style.top = (parseFloat(cs.top) + y - r.top) + 'px';
+  d.noribaLeft = style.left;
+  d.noribaTop = style.top;
+}
+
+function placeShownPopups(s) {
+  for (const el of s.viewer.querySelectorAll('.popupAnnotation:not([hidden])')) placePopup(s, el);
+}
+
+/// Re-places a popup in the same task pdf.js shows it (the observer runs as
+/// a microtask), so it is never painted at pdf.js' position first.
+function watchPopups(s) {
+  s.mo = new MutationObserver((records) => {
+    if (st !== s) return;
+    for (const m of records) {
+      const el = m.target;
+      if (el.classList.contains('popupAnnotation') && !el.hidden) placePopup(s, el);
+    }
+  });
+  s.mo.observe(s.viewer, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+}
+
 function scrollToPage(n) {
   const p = st && st.pages[Math.min(st.pages.length, Math.max(1, n)) - 1];
   if (p) scrollTo(0, p.div.offsetTop);
@@ -216,6 +299,7 @@ export function setPanel(open) {
   computeFit();
   if (st.zoom == null) rerenderAll(); else layout();
   restore(pos);
+  placeShownPopups(st);
 }
 
 export function pageOf(node) {
@@ -231,6 +315,7 @@ function dispose() {
   clearTimeout(posTimer); clearTimeout(resizeTimer);
   if (s.io) s.io.disconnect();
   if (s.ro) s.ro.disconnect();
+  if (s.mo) s.mo.disconnect();
   for (const p of s.pages) releaseCanvas(p);
   if (s.task) s.task.destroy().catch(() => {});
   if (s.root) s.root.remove();
@@ -341,12 +426,12 @@ export async function open(opts) {
   // A reload keeps the page's zoom; another document takes its own (null =
   // fit-width), never the previous document's.
   const z = reload ? prevZoom : opts.position.zoom;
-  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, panel, io: null, ro: null, annotations: [] };
+  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, panel, io: null, ro: null, mo: null, annotations: [] };
   st = s;
-  computeFit(); layout(); observe();
+  computeFit(); layout(); observe(); watchPopups(s);
   s.ro = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); const before = s.fit; computeFit(); if (s.zoom == null && s.fit !== before) rerenderAll(); else layout(); observe(); restore(pos); }, 100);
+    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); const before = s.fit; computeFit(); if (s.zoom == null && s.fit !== before) rerenderAll(); else layout(); observe(); restore(pos); placeShownPopups(s); }, 100);
   });
   s.ro.observe(viewer);
   restore(opts.position || keep);

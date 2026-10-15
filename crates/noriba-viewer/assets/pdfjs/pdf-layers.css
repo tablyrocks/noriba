@@ -1,4 +1,4 @@
-/* Extracted from pdf.js 6.4.299 web/viewer.css (Apache-2.0): the .textLayer and .annotationLayer rules, plus the page variables pdf.js layers read. Do not edit by hand; re-extract on a pdf.js update. */
+/* Extracted from pdf.js 6.4.299 web/viewer.css (Apache-2.0): the .textLayer and .annotationLayer rules. Do not edit them by hand; re-extract on a pdf.js update. The block after them (from ".pdfViewer {") is noriba's own: the page variables pdf.js layers read, the page box, and annotation popup wrapping. */
 .textLayer {
   color-scheme: only light;
 
@@ -962,4 +962,6 @@
 }
 
 .pdfViewer { --scale-factor: 1; }
-.pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; overflow: hidden; }
+.pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; overflow: visible; }
+/* An annotation popup may extend past its page (pdf-view.js keeps it inside the visible viewer area and caps its width); a long unbroken line wraps. */
+.pdfViewer .annotationLayer .popup { overflow-wrap: anywhere; }

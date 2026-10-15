@@ -93,6 +93,38 @@ pub fn annotated() -> Vec<u8> {
     assemble(&objs)
 }
 
+/// The object ids (`<n>R`) of `edge_annotations`' three Text notes.
+pub const EDGE_RIGHT_ID: &str = "6R";
+pub const EDGE_BOTTOM_ID: &str = "7R";
+pub const EDGE_LONG_ID: &str = "8R";
+
+/// One 612 x 792 pt page with three Text (sticky note) annotations by
+/// `agent-edge`, no appearance streams: `EDGE_RIGHT_ID` touches the right
+/// edge, `EDGE_BOTTOM_ID` the bottom edge (pdf.js would open their popups
+/// past the page), and `EDGE_LONG_ID` has a 400-character `/Contents` with
+/// no space in it (its popup must wrap, not grow as wide as the line).
+pub fn edge_annotations() -> Vec<u8> {
+    let long = edge_long_contents();
+    let content = "BT /F1 18 Tf 72 720 Td (Annotations at the page edges) Tj ET
+";
+    let objs = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R] >>".to_string(),
+        stream(content),
+        "<< /Type /Annot /Subtype /Text /Rect [590 600 610 620] /Contents (Right edge note: this popup must stay inside the viewer.) /T (agent-edge) /Name /Note /Open false /F 4 >>".to_string(),
+        "<< /Type /Annot /Subtype /Text /Rect [300 2 320 22] /Contents (Bottom edge note: this popup must stay inside the viewer.) /T (agent-edge) /Name /Note /Open false /F 4 >>".to_string(),
+        format!("<< /Type /Annot /Subtype /Text /Rect [72 400 92 420] /Contents ({long}) /T (agent-edge) /Name /Note /Open false /F 4 >>"),
+    ];
+    assemble(&objs)
+}
+
+/// `EDGE_LONG_ID`'s contents: 400 characters, no space or other break.
+pub fn edge_long_contents() -> String {
+    "LongUnbrokenLine".repeat(25)
+}
+
 /// One page of Japanese set in a non-embedded CID font (Adobe-Japan1,
 /// `UniJIS-UCS2-H`), the shape PyMuPDF's "japan" font produces: pdf.js
 /// needs the bundled cmaps and a fallback font to show and extract it.
@@ -139,6 +171,55 @@ mod tests {
         assert_eq!(text.matches("/Type /Page ").count(), 2);
         assert!(text.contains("/MediaBox [0 0 612 792]"));
         assert!(annotated().len() > 500 && japanese().len() > 300 && broken().len() < 100);
+    }
+
+    #[test]
+    fn edge_annotations_holds_three_text_notes_at_the_edges_with_a_valid_xref() {
+        let pdf = edge_annotations();
+        let text: String = pdf
+            .iter()
+            .map(|&b| if b < 0x80 { b as char } else { '?' })
+            .collect();
+        assert_eq!(text.matches("/Subtype /Text").count(), 3);
+        assert_eq!(text.matches("/T (agent-edge)").count(), 3);
+        assert!(text.contains("/Annots [6 0 R 7 0 R 8 0 R]"));
+        for (id, rect) in [
+            (EDGE_RIGHT_ID, "/Rect [590 600 610 620]"),
+            (EDGE_BOTTOM_ID, "/Rect [300 2 320 22]"),
+            (EDGE_LONG_ID, "/Rect [72 400 92 420]"),
+        ] {
+            let n = id.trim_end_matches('R');
+            let at = text
+                .find(&format!(
+                    "
+{n} 0 obj
+"
+                ))
+                .unwrap();
+            assert!(text[at..].contains(rect), "object {n}");
+        }
+        let long = edge_long_contents();
+        assert!(long.len() >= 300 && !long.contains(char::is_whitespace));
+        assert!(text.contains(&format!("/Contents ({long})")));
+        let start = text
+            .rfind(
+                "startxref
+",
+            )
+            .unwrap()
+            + "startxref
+"
+            .len();
+        let xref: usize = text[start..].lines().next().unwrap().parse().unwrap();
+        for (i, line) in text[xref..]
+            .lines()
+            .skip(3)
+            .take_while(|l| l.ends_with(" n "))
+            .enumerate()
+        {
+            let off: usize = line[..10].parse().unwrap();
+            assert!(text[off..].starts_with(&format!("{} 0 obj", i + 1)));
+        }
     }
 
     #[test]
