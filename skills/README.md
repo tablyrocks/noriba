@@ -8,7 +8,7 @@ Code, Codex CLI and Antigravity CLI.
 
 | Skill | What the agent learns |
 |---|---|
-| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it. |
+| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown or PDF file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it; read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`). |
 | [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
 
 The skills only work inside a noriba terminal: noriba puts `noriba-cli` on the
