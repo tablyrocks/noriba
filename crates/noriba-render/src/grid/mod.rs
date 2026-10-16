@@ -17,10 +17,15 @@
 //! - text rendering params (ClearType etc.): the backend owns them.
 
 mod composition;
+mod contrast;
 mod cursor;
 mod palette;
 
 pub use composition::CompositionView;
+pub use contrast::{
+    MIN_TEXT_CONTRAST, composition_target_colors, contrast_ratio, selection_fallback_text,
+    selection_text,
+};
 pub use cursor::hollow_cursor_inset_rect;
 pub(crate) use cursor::snap_to_pixel;
 
