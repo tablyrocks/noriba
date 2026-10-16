@@ -163,6 +163,8 @@ pub fn scene_names() -> Vec<String> {
     names.push("spinner".to_string());
     names.push("grid".to_string());
     names.push("grid-unfocused".to_string());
+    names.push("grid-ime-input".to_string());
+    names.push("grid-campbell".to_string());
     names
 }
 
@@ -358,6 +360,79 @@ fn render_all() -> Result<Vec<Shot>> {
                     },
                 )?);
             }
+
+            // ── grid-ime-input (v0.5.9): typing — dotted preedit + caret ──
+            let typing = Some(CompositionView {
+                text: "きょうは",
+                attrs: &[0, 0, 0, 0],
+                clauses: &[],
+                cursor_wchar: 2,
+                col: 6,
+                row: 3,
+            });
+            shots.push(shot(
+                &mut backend,
+                file_name("grid-ime-input", scale),
+                GRID_W_DIP,
+                GRID_H_DIP,
+                scale,
+                grid_bg,
+                |canvas| {
+                    painter.paint(
+                        canvas,
+                        (0.0, 0.0),
+                        &rows,
+                        term.cols(),
+                        term.viewport_rows(),
+                        cursor,
+                        true,
+                        &[],
+                        typing,
+                    );
+                },
+            )?);
+
+            // ── grid-campbell (v0.5.9): blue target clause, readable selection ──
+            let campbell = noriba_config::find_color_scheme("campbell")
+                .context("campbell scheme")?
+                .to_theme_config();
+            let mut campbell_painter = GridPainter::new(
+                &*backend.font_loader(),
+                &FontConfig::default(),
+                &campbell,
+                scale,
+            )
+            .context("GridPainter::new (campbell)")?;
+            let converting = Some(CompositionView {
+                text: "今日はいい天気",
+                attrs: &[0, 0, 0, 1, 1, 1, 1],
+                clauses: &[0, 3, 7],
+                cursor_wchar: 3,
+                col: 6,
+                row: 3,
+            });
+            let campbell_bg = campbell_painter.background();
+            shots.push(shot(
+                &mut backend,
+                file_name("grid-campbell", scale),
+                GRID_W_DIP,
+                GRID_H_DIP,
+                scale,
+                campbell_bg,
+                |canvas| {
+                    campbell_painter.paint(
+                        canvas,
+                        (0.0, 0.0),
+                        &rows,
+                        term.cols(),
+                        term.viewport_rows(),
+                        cursor,
+                        true,
+                        &selection_spans,
+                        converting,
+                    );
+                },
+            )?);
         }
     }
 
@@ -459,5 +534,7 @@ mod tests {
         assert!(names.contains(&"spinner".to_string()));
         assert!(names.contains(&"grid".to_string()));
         assert!(names.contains(&"grid-unfocused".to_string()));
+        assert!(names.contains(&"grid-ime-input".to_string()));
+        assert!(names.contains(&"grid-campbell".to_string()));
     }
 }
