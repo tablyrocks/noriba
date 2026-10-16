@@ -2220,4 +2220,12 @@ plan `docs/superpowers/plans/2026-10-16-noriba-v0.5.9-ime-composition-colors.md`
   (per-task reviews on Tasks 1-5, then one whole-branch review on the most capable model with Critical 0 /
   Important 1 — the plan's per-cell contrast for the selected-text recolour, fixed in `09a45074` with the minors
   2-6 —, scoped re-review all addressed; minors 7-8 and the deferred items are in roadmap §5.3).
-- Gate 1: to be recorded at release.
+- Gate 1: Windows `71f68a19` (record `dabb880d`; 2,958 passed / 0 failed / 10 ignored, 219 items) and macOS
+  `dabb880d` (record `d0f7bd92`; 2,937 passed / 0 failed / 5 ignored, 312 items), 11/11 gates on both OSes;
+  `metal_ime_clause_gap` passed under `NORIBA_REQUIRE_METAL=1`; pixel baselines re-blessed on both (only the
+  gallery's `grid` / `grid-unfocused` changed — the target clause fill, and selected prompt text below 4.5 : 1 now
+  recoloured — plus the new `grid-ime-input` / `grid-campbell`; gui 36 scenes unchanged);
+  `cargo xtask qa merge v0.5.9` / `qa status v0.5.9` reported 0 automated problems (exit 0). The first macOS record
+  failed on `messaging_loopback::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp`
+  (the same LAN mDNS flake as v0.5.8; the branch only bumps that crate's version, 3/3 passes alone), and the
+  re-record passed. Release complete under the Gate 1 + Gate 2 rule on 2026-10-16.
