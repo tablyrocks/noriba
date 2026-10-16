@@ -10,7 +10,9 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes,
+Currently at **v0.5.9** (the IME preedit is colour-coded: dotted underline and a caret while typing, the
+target clause in the scheme's blue while converting, and selected text stays readable). **v0.5.8** made
+the file viewer show PDFs with pdf.js: page-numbered `p.N` quotes,
 annotation popups, and the page and zoom restored on the next launch; `noriba-cli view open`
 from WSL resolves paths again). **v0.5.7** put a sender header line before each delivered
 message, and **v0.5.4**-**v0.5.6** added terminal messaging: terminals of one project message
@@ -357,7 +359,7 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 
 ## Roadmap
 
-- **v0.5.9+**: file viewer extensions — code files with syntax highlighting and line numbers,
+- **v0.5.10+**: file viewer extensions — code files with syntax highlighting and line numbers,
   images.
 - **Public release preparation**: CI (GitHub Actions) and GitHub Releases.
 - **v0.6.0+**: polish — accessibility, ligatures, i18n, user-configurable key map, custom

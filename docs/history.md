@@ -2183,3 +2183,49 @@ plan `docs/superpowers/plans/2026-10-14-noriba-v0.5.8-pdf-viewer.md`, spike
   (mDNS browse found nothing within about 1.7 s); bisected on the Mac, not caused by v0.5.8 (v0.5.7 and v0.5.8
   alternated 6/6 pass afterwards), a time-window Wi-Fi multicast / full-run-load flake, and the third record
   passed. Release complete under the Gate 1 + Gate 2 rule on 2026-10-15.
+
+## v0.5.9 IME composition colours (2026-10-16)
+
+Branch `feature/v0.5.9-ime-composition-colors`. Spec `docs/superpowers/specs/2026-10-16-noriba-v0.5.9-ime-composition-colors-design.md`,
+plan `docs/superpowers/plans/2026-10-16-noriba-v0.5.9-ime-composition-colors.md`.
+
+- Background (洋一郎さん, 2026-10-16): typing Japanese in noriba showed the preedit in almost one colour, so
+  unconverted text, the clause being converted and the other converted clauses could not be told apart. Campbell's
+  `selection_bg` is an opaque white (255, 255, 255) against a `default_fg` of (204, 204, 204), 1.6 : 1, so the clause
+  being converted (and any mouse selection) was nearly unreadable. ATOK sends attrs 0 / 1 / 3 only on Windows and
+  sends already-converted clauses as 0, so the attr byte alone cannot tell "unconverted" from "converted".
+- Decisions (spec section 0): (1) the look is a common IME look in noriba's colours (no ATOK colours, no colour
+  setting); (2) the clause being converted = the scheme's ANSI blue background + a readable text colour; (3) the
+  mouse selection is made readable in the same release; (4) a caret while editing the unconverted text, same
+  release; (5) colours are computed from the scheme (no per-scheme overrides or config); (6) the version is v0.5.9
+  (the viewer extensions move to v0.5.10+).
+- What changed: `grid/contrast.rs` (new, pure) has the WCAG helpers: the target fill is `palette[4]` (the bright
+  `palette[12]` when the blue is under 2 : 1 against the background), the text is the best of `default_fg` /
+  `default_bg` / white / black (at least 4.5 : 1), computed once in `GridPainter::new` / `update_appearance`.
+  `grid/composition.rs` lays the preedit out by mode (any attr-1 unit = converting): typing = one dotted underline
+  (one dash phase across glyphs, pixel-snapped ends) plus a 2-physical-pixel caret at `cursor_wchar`; converting =
+  the target clause filled in the scheme's blue with no underline, every other non-hint glyph solid-underlined with
+  gaps at clause boundaries and style changes, no caret; the ATOK hint stays dimmed and bare. The overlay painter
+  moved out of `grid/mod.rs` into `grid/composition.rs`, so `grid/mod.rs` shrank from 1,101 to under 1,000 lines.
+  Selected text is recoloured only when its colour is under 4.5 : 1 on `selection_bg` (Campbell / Campbell
+  PowerShell, Solarized Dark / Light among the built-ins); readable colours are kept. The IME inputs (attrs,
+  clauses, `cursor_wchar`) and the modal text field's single underline are unchanged.
+- Tests and QA: IME-005 (reworded for the dotted preedit), IME-008 (converting), IME-009 (caret), IME-010 (scheme
+  colours) auto, IME-011 (real ATOK on both OSes) manual, and RENDER-022 (selected text) in `docs/qa/ime.toml` /
+  `render.toml`; IME-001 / 002 / 004 reworded. Gallery pixel scenes `grid-ime-input` and `grid-campbell` were added
+  (the Windows baselines were re-blessed; the macOS ones are re-blessed on the Mac at release); a Metal test
+  `metal_ime_clause_gap` covers the gap on macOS.
+- Open: what real ATOK sends on macOS for a converted clause is checked by IME-011 (manual).
+- Gate 2: `docs/superpowers/reviews/2026-10-16-noriba-v0.5.9-ime-composition-colors-review.md`
+  (per-task reviews on Tasks 1-5, then one whole-branch review on the most capable model with Critical 0 /
+  Important 1 — the plan's per-cell contrast for the selected-text recolour, fixed in `09a45074` with the minors
+  2-6 —, scoped re-review all addressed; minors 7-8 and the deferred items are in roadmap §5.3).
+- Gate 1: Windows `71f68a19` (record `dabb880d`; 2,958 passed / 0 failed / 10 ignored, 219 items) and macOS
+  `dabb880d` (record `d0f7bd92`; 2,937 passed / 0 failed / 5 ignored, 312 items), 11/11 gates on both OSes;
+  `metal_ime_clause_gap` passed under `NORIBA_REQUIRE_METAL=1`; pixel baselines re-blessed on both (only the
+  gallery's `grid` / `grid-unfocused` changed — the target clause fill, and selected prompt text below 4.5 : 1 now
+  recoloured — plus the new `grid-ime-input` / `grid-campbell`; gui 36 scenes unchanged);
+  `cargo xtask qa merge v0.5.9` / `qa status v0.5.9` reported 0 automated problems (exit 0). The first macOS record
+  failed on `messaging_loopback::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp`
+  (the same LAN mDNS flake as v0.5.8; the branch only bumps that crate's version, 3/3 passes alone), and the
+  re-record passed. Release complete under the Gate 1 + Gate 2 rule on 2026-10-16.

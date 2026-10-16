@@ -5,8 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.8** (the file viewer shows PDFs with pdf.js: page-numbered `p.N` quotes,
-annotation popups, `pdf_page` / `pdf_zoom` restore; earlier releases are in `docs/history.md`).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.9** (the IME preedit is colour-coded by mode: dotted underline + caret while typing,
+the target clause in the scheme's blue with solid underlines elsewhere while converting, and selected text
+stays readable on the scheme's selection fill; v0.5.8 added PDFs in the file viewer; earlier releases are in `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -186,6 +187,10 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   basename > shell name" rule for every UI surface.
 - Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared
   `GridPainter` compresses their glyphs into it and restores the canvas transform after each draw.
+- IME preedit (v0.5.9): "converted" vs "not converted" is decided by the mode (any attr-1 unit =
+  converting), never by the attr byte — ATOK sends converted clauses as 0. The target clause and
+  selected-text colours are derived from the scheme in `grid/contrast.rs` (WCAG); selected text is
+  recoloured only below 4.5 : 1.
 
 ### PTY, sessions and shell launch
 - Never classify an exit from `is_alive()` alone — wait for `exit_status()`
