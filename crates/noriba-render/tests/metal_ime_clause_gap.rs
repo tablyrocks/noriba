@@ -1,12 +1,12 @@
 //! v0.5.0-mac.4 F1 (spec §6-2): on a real Metal device, a clause boundary
-//! opens a gap in the preedit underline and the target clause keeps its
-//! highlight background. Run with `NORIBA_REQUIRE_METAL=1` on a Mac so a
+//! opens a gap in the next clause's underline and the target clause is filled
+//! with the scheme's blue, not underlined. Run with `NORIBA_REQUIRE_METAL=1` on a Mac so a
 //! missing device fails instead of skipping.
 #![cfg(target_os = "macos")]
 
 use noriba_config::{FontConfig, ThemeConfig};
 use noriba_render::GridPainter;
-use noriba_render::grid::CompositionView;
+use noriba_render::grid::{CompositionView, composition_target_colors};
 use noriba_render::metal::test_support::Offscreen;
 use noriba_terminal::Row;
 
@@ -18,7 +18,7 @@ fn close(actual: (u8, u8, u8), expected: (u8, u8, u8)) -> bool {
 }
 
 #[test]
-fn clause_boundary_gaps_the_underline_and_the_target_keeps_its_highlight() {
+fn clause_boundary_gaps_the_underline_and_the_target_is_filled_blue() {
     let Some(off) = Offscreen::new("clause_boundary_gaps_the_underline", 256, 64) else {
         return;
     };
@@ -67,21 +67,23 @@ fn clause_boundary_gaps_the_underline_and_the_target_keeps_its_highlight() {
 
     let fg = theme.default_fg;
     let fg = (fg.0, fg.1, fg.2);
-    let sel = theme.selection_bg;
-    let sel = (sel.0, sel.1, sel.2);
+    let (fill, _) = composition_target_colors(&theme);
+    let to8 = |v: f32| (v * 255.0).round() as u8;
+    let fill = (to8(fill.r), to8(fill.g), to8(fill.b));
     let bg = theme.default_bg;
     let bg = (bg.0, bg.1, bg.2);
 
-    // Underline present on both sides of the boundary …
+    // The target clause is not underlined (its fill shows) …
     assert!(
-        close(off.rgb(&buf, prev_right - 2, y), fg),
-        "target clause underline"
+        close(off.rgb(&buf, prev_right - 2, y), fill),
+        "target clause has no underline"
     );
+    // … while the next clause is underlined …
     assert!(
         close(off.rgb(&buf, next_left + 1, y), fg),
         "next clause underline"
     );
-    // … and absent inside the gap (the clause backgrounds show through).
+    // … and the gap before it is not (the backgrounds show through).
     for x in prev_right..next_left {
         let px = off.rgb(&buf, x, y);
         assert!(
@@ -89,9 +91,9 @@ fn clause_boundary_gaps_the_underline_and_the_target_keeps_its_highlight() {
             "gap pixel x={x} must not be underlined, got {px:?}"
         );
     }
-    // Target clause keeps its highlight background (top-left, away from ink);
+    // Target clause keeps its fill (top-left, away from ink);
     // the converted clause does not.
-    assert!(close(off.rgb(&buf, 2, 2), sel), "target highlight");
+    assert!(close(off.rgb(&buf, 2, 2), fill), "target fill");
     let second_clause_x = (boundary * SCALE) as usize + 3;
     assert!(
         close(off.rgb(&buf, second_clause_x, 2), bg),
