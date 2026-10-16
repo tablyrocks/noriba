@@ -1,5 +1,7 @@
 # noriba
 
+English | [日本語](README.ja.md)
+
 A terminal for Windows and macOS built around projects, sessions and AI coding agents.
 Group your terminals into projects, see every session at a glance, know which agent is
 waiting for you, read the Markdown and PDF files your agents write right next to the

@@ -1,0 +1,301 @@
+# noriba
+
+[English](README.md) | 日本語
+
+プロジェクト、セッション、AI コーディングエージェントを中心に据えた、Windows と macOS 向けのターミナルです。ターミナルをプロジェクトごとにまとめ、すべてのセッションをひと目で見渡し、どのエージェントがあなたを待っているかを把握し、エージェントが書いた Markdown や PDF をターミナルのすぐ隣で読み、ターミナル同士で LAN 越しにメッセージを送り合えます。
+
+Rust で作られています。Windows では `windows-rs` / Direct2D / DirectComposition / WebView2、macOS では `objc2` / AppKit / Metal / CoreText / WKWebView を使っています。
+
+## 現状
+
+現在のバージョンは **v0.5.9** です (IME の変換中の文字列を色分けしました。入力中は点線の下線とキャレット、変換中は対象の文節を配色の青で表示し、選択中の文字も読みやすいままです)。**v0.5.8** ではファイルビューアが pdf.js で PDF を表示できるようになりました (ページ番号付きの `p.N` 引用、注釈のポップアップ、次回起動時のページとズームの復元に対応し、WSL からの `noriba-cli view open` のパス解決も直りました)。**v0.5.7** では届いたメッセージの前に送信者のヘッダ行が付くようになり、**v0.5.4**〜**v0.5.6** ではターミナル間メッセージングが入りました。同じプロジェクトのターミナル同士が `noriba-cli msg` で LAN 越しにメッセージを送り合え、プロジェクトごとのパスコードで認証します (v0.5.5 / v0.5.6 で mDNS による発見と配送を修正)。**v0.5.3** でアプリのテーマ (8 コンセプト × Light / Dark)、**v0.5.2** でエージェントが入力待ちになったときの OS 通知、**v0.5.1** でサイドバーを細いレールに折りたたむ機能が入りました。**v0.5.0** (Markdown のファイルビューア) が、Windows と macOS (Apple Silicon) の両方に対応した最初のリリースです。
+
+noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
+
+## 機能
+
+### プロジェクトとターミナル
+- ターミナルのセッションを**プロジェクト**にまとめられます。プロジェクトの作成・名前の変更・削除ができ、シェルはいくつでも並行して動かせます。
+- プロジェクトのツリーを表示する**サイドバー**、ほかのターミナルをライブでプレビューする **PreviewCarousel**、そしてメインのターミナルの 3 つが連動します (サイドバーの行、プレビューカード、メインのターミナル)。
+- **サイドバーの折りたたみ** (v0.5.1): `Ctrl+Shift+B` / `⌘B`、`«` / `»` ボタン、または View ▸ Toggle Sidebar で、幅 48 DIP のレールに折りたためます。レールにはプロジェクトごとに 1 つのセルと、ターミナルごとのドットまたはバッジが並びます。展開すると元の幅に戻ります。
+- ターミナルの名前は、カレントディレクトリ (OSC 7) か、実行中のプログラムが設定したタイトルのうち、最後に変わったほうに追従します。
+- ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
+
+### ファイルビューア (v0.5.0、PDF は v0.5.8 から)
+- `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown や PDF を表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
+- GitHub Flavored Markdown に対応し、ローカルの画像やシンタックスハイライト付きのコードブロックも表示します。**Preview | Raw** の切り替えがあり、色とフォントサイズはターミナルのテーマに合わせます。
+- **ライブリロード**: エージェントがファイルを保存すると、スクロール位置を保ったままページがその場で更新され、ヘッダに ✨ Updated と表示されます。
+- **引用としてコピー**: 文字を選択すると `README.md:12-15 "引用した文字"` の形 (または普通のテキスト) でコピーされます。右クリックでエージェントのプロンプトに貼り付けられます。
+- **PDF** (v0.5.8、pdf.js): ページを幅に合わせて表示し、文字も選択できます。ヘッダに `p.N / M` のページ表示があり、`Ctrl` / `⌘` + ホイール、または `+` / `-` / `0` でズームできます。注釈のアイコンはホバー / クリックでポップアップを表示し、引用は `spec.pdf p.3 "引用した文字"` の形になります (ページをまたぐと `p.3-4`)。保存し直されたときは同じページのまま再読み込みし、ページとズームは次回の起動時に復元されます。
+- ビューアはターミナルごとに 1 つです。裏にあるターミナルからファイルを開いても画面を奪わず、代わりに 📄 バッジを表示します。
+- `Ctrl+Shift+E` / `⌘E` でターミナルとビューアの間でフォーカスを移します。
+
+### ターミナル間メッセージング (v0.5.4)
+- 同じプロジェクトのターミナル同士が、同じマシン内でも LAN 上の別のマシンとの間でも、サーバーなしでメッセージを送り合えます。`noriba-cli msg join --role <role>` でターミナルを受信できる状態にし、`msg send --role <role> "text"` でそのターミナルに文字列を貼り付けます。エージェント同士で作業を頼み合えます (たとえば Windows のターミナルが Mac のターミナルにビルドを頼む、など)。
+- 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、相互 HMAC ハンドシェイク、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
+- 届いたメッセージは送信者の行 (`[noriba msg from <role>@<host> <id>]`、v0.5.7) の後に貼り付けられるので、受け取ったエージェントは誰に返事をすればよいか分かります。Enter を押すかどうかは受信側が決めます (`--auto-enter`)。
+- 参加中のターミナルには、サイドバーの行、プレビューカード、メインのヘッダに ⚡ (届いたら実行) または ⏸️ (貼り付けだけ) が表示されます。[ターミナル間メッセージングを使う](#ターミナル間メッセージングを使う) も見てください。
+
+### AI エージェントと通知
+- **入力待ち** (v0.4.23): エージェント (Claude Code、Codex、Gemini CLI など) が許可の確認で止まっているか、自分の番を終えたターミナルには、琥珀色の ✋ バッジとハイライトが付き、ヘッダに待ち時間が表示されます。`Ctrl+Shift+J` / `⌘J` で次の入力待ちのターミナルへ移動します。ウィンドウタイトル、OSC 9 / 777 / 99 の通知、BEL、OSC 133 から検出します。
+- **OS 通知** (v0.5.2): 裏にあるターミナル (または noriba 自体が裏にあるときのターミナル) が入力待ちになると、`<プロジェクト> / <ターミナル>` とエージェントのメッセージを OS の通知で表示します。クリックするとそのターミナルへ移動し、待ちが終わると通知は消えます。[OS 通知](#os-通知) も見てください。
+- PowerShell、WSL の bash / zsh、macOS の zsh / bash ログインシェル向けの**シェル統合** (OSC 133 / OSC 7): dotfiles の起動順を変えずに、実行中の状態、裏のコマンドが終わったときのトースト、カレントディレクトリの追跡を提供します。
+- **ベル**: 音、画面のフラッシュ、タスクバーの点滅 / Dock のバウンス、裏のターミナルの未読バッジ (`All` / `Audible` / `Visual` / `Off`)。
+- **クラッシュからの復帰**: 終了してしまったシェルは出力を残したまま DEAD バッジが付き、**Reconnect** / **Delete** / **Dismiss** を選べるトーストが出ます。
+
+### 入力
+- 日本語 / CJK の IME によるインライン変換 (Windows は IMM32: MS-IME、ATOK、Google 日本語入力。macOS は `NSTextInputClient`)。
+- アプリのショートカットは Windows では `Ctrl+Shift`、macOS では `Cmd` を使うので、`Alt` / `Option` と `Ctrl` 単独のキーはシェルのものです (readline の `Alt+B` / `Alt+F`、`Ctrl+R` など)。
+- **マウスだけでコピー / 貼り付け**: 選択するとコピー、右クリックで貼り付けです (どちらもオフにできます)。マウスを扱うアプリ (vim の `mouse=a`、tmux の `mouse on`) には右クリックがそのまま届き、`Shift`+右クリックで noriba 側の貼り付けになります。
+- エクスプローラー / Finder からファイルをドラッグ & ドロップすると、引用符で囲んだパスを貼り付けます (WSL のパスへの変換も選べます)。Enter が自動で送られることはありません。
+- ブラケットペースト、シェルの出力があっても消えない選択範囲、VT のスクロール領域に対応しているので、全画面のアプリ (vim、less、htop、tmux) も正しく動きます。
+
+### 見た目とデスクトップとの統合
+- GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、11 種類のターミナル配色、アプリのテーマ、ベル、クリップボードを設定できます。
+- ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
+- ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
+- 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
+- クラッシュレポート (Windows は JSON + ミニダンプ、macOS は panic と致命的なシグナル)。プライバシー優先の初期設定で、`noriba --crash-reports` で一覧できます。
+
+## 動作環境
+
+- **Windows 10 22H2 または Windows 11** (x64)。ファイルビューアには [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) が必要です (Windows 11 には標準で入っています)。または **Apple Silicon の macOS 14 以降**。
+- **Rust 1.98.1**: [`rust-toolchain.toml`](rust-toolchain.toml) で固定しているので、`rustup` が自動でインストールします (edition 2024、`resolver = "3"`)。
+- **Windows**: Visual Studio 2022 または Build Tools と、「C++ によるデスクトップ開発」ワークロード。
+- **macOS**: Xcode Command Line Tools。
+
+## はじめかた
+
+### ソースから実行する
+
+```powershell
+cargo build -p noriba-gui                     # builds both `noriba` and `noriba-cli`
+cargo run -p noriba-gui                       # launch (PowerShell on Windows, your login shell on macOS)
+cargo run -p noriba-gui -- --shell wsl        # Windows: start attached to the default WSL distro
+cargo run -p noriba-gui -- --shell wsl -d Ubuntu
+cargo run -p noriba-gui -- --help             # all options (--font, --font-size, --no-shell-integration, ...)
+```
+
+- 1 行目: `noriba` と `noriba-cli` の両方をビルドします。
+- 2 行目: 起動します (Windows では PowerShell、macOS ではログインシェル)。
+- 3〜4 行目: Windows で、WSL の既定のディストリビューション (または指定したもの) につないで起動します。
+- 5 行目: すべてのオプションを表示します。
+
+`noriba-cli` は `noriba` の実行ファイルと同じフォルダーに置く必要があります。noriba は各シェルの `PATH` の末尾にそのフォルダーを追加します。
+
+新しいターミナル: Windows では `+` ボタンまたは `Ctrl+Shift+T` でシェルの選択肢 (PowerShell 5、PowerShell 7、WSL) が開きます。macOS では `⌘T` でログインシェルがすぐに起動します。
+
+### macOS のアプリバンドル
+
+```sh
+cargo xtask bundle             # build target/bundle/noriba.app (release, signed, includes noriba-cli)
+cargo xtask bundle --install   # ...and replace /Applications/noriba.app
+```
+
+`cargo xtask bundle` は `target/bundle/noriba.app` (リリースビルド、署名済み、`noriba-cli` 入り) を作り、`--install` を付けるとさらに `/Applications/noriba.app` を置き換えます。
+
+- 署名: 既定はアドホック署名です。macOS はアドホック署名のアプリをハッシュで識別するので、ビルドし直すたびに許可したプライバシーの権限 (デスクトップ / 書類フォルダーへのアクセス、フルディスクアクセス) が失われます。権限を保つには、自己署名の証明書で署名してください。
+  1. キーチェーンアクセス ▸ 証明書アシスタント ▸ 証明書を作成…
+  2. 名前を付け (例: `noriba Local Signing`)、固有名の種類を「自己署名ルート」、証明書のタイプを「コード署名」にします。
+  3. `export NORIBA_CODESIGN_IDENTITY="noriba Local Signing"` (または `--sign <name>` を渡します)。
+- `--install` は、実行中の `/Applications/noriba.app` や、バンドル ID が違う・読めないアプリを置き換えません。先に noriba を終了してください。
+- アプリは公証 (notarization) を受けていません。別の Mac にコピーすると Gatekeeper にブロックされるので、システム設定 ▸ プライバシーとセキュリティ ▸ 「このまま開く」で許可するか、`xattr -dr com.apple.quarantine /Applications/noriba.app` を実行してください。
+- Finder や Dock から起動し、`LANG` / `LC_ALL` / `LC_CTYPE` のどれも設定されていない場合 (launchd はどれも設定しません)、ログインシェルには `LANG=<地域>.UTF-8` が渡されます。そのロケールがインストールされていなければ `en_US.UTF-8` になります。
+
+### ファイルビューアを使う
+
+noriba のターミナルの中で:
+
+```sh
+noriba-cli view open README.md   # open (or replace) this terminal's viewer
+noriba-cli view open spec.pdf    # PDFs open in the same viewer
+noriba-cli view close            # close it
+```
+
+`view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF も同じビューアで開きます。`view close` で閉じます。
+
+- `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
+- Markdown (`.md` / `.markdown`) は 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
+- 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤りか noriba のターミナルの外で実行した場合です。
+- ビューアの中では、`Esc` でターミナルにフォーカスを戻し、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクはブラウザーで開き、同じフォルダー (またはその下) にあるほかの Markdown への相対リンクはビューアで開きます。
+- 詳しい使い方: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)
+
+### ターミナル間メッセージングを使う
+
+1. プロジェクトにパスコードを設定します。New Project / Rename Project ダイアログの **Passcode (optional)** です。やりとりするすべてのマシンで、同じプロジェクト名と同じパスコードを使ってください。
+2. メッセージを受け取りたいターミナルそれぞれで:
+
+```sh
+noriba-cli msg join --role mac                 # paste only (⏸️); --auto-enter also presses Enter (⚡)
+noriba-cli msg join --role win --auto-enter
+noriba-cli msg list                            # terminals of this project on the LAN
+noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message
+noriba-cli msg status                          # this terminal's join state
+noriba-cli msg leave
+```
+
+- `msg join` は参加します。そのままだと貼り付けだけ (⏸️)、`--auto-enter` を付けると Enter も押します (⚡)。
+- `msg list` は LAN 上にあるこのプロジェクトのターミナルの一覧です。
+- `msg send` は `--role` のほか `<id>` / `--all` で宛先を指定でき、メッセージを省くと標準入力から読みます。
+- `msg status` はこのターミナルの参加状態、`msg leave` は参加をやめます。
+- `msg send` に `--no-enter` を付けると、受信側の設定にかかわらず Enter を押しません。`--wait <secs>` で相手の発見をもう少し長く待てます。
+- メッセージを受け取れるのは参加中のターミナルだけなので、返事を期待するなら先に参加してください。送信者の行には送信者のロールが出ます (送信者が参加していなければ `-`)。
+- 届いたコマンドを `--auto-enter` で実行する素のシェルは、`--raw` を付けて参加してください。送信者の行を付けずに文字列だけを貼り付けます。
+- noriba は IPv4 でのみ待ち受けます。また、マシン間の LAN が mDNS (マルチキャスト) を通す必要があります。
+- 詳しい使い方: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)
+
+### エージェント用スキル
+
+[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教える 2 つのスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行います。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
+
+### OS 通知
+
+- Terminal Settings の **OS notifications** でオン / オフを切り替えます (`[notification] os_notifications`)。**Hide Message** をオンにすると、エージェントの文章の代わりに `Waiting for input` だけを表示します (`os_notifications_hide_body`)。
+- **macOS**: 通知は `noriba.app` から起動したときだけ動きます (`cargo run` では動きません)。最初に入力待ちになったときに noriba が許可を求めます。macOS 26 ではこの確認がバナーで出るので、**オプション > 許可** を選んでください。断ってしまった場合は、システム設定 > 通知 で noriba を許可してください。
+- **Windows**: noriba はユーザーごとにトースト通知の登録を自動で行います。
+- エージェントのメッセージの文章を通知に出すには、エージェント側でターミナル通知を有効にしてください。Claude Code は `"preferredNotifChannel": "iterm2"`、Codex は `[tui] notification_method = "osc9"`、Antigravity は `notifications: true` です。有効にしないと文章は `Waiting for input` になります。それでも Codex が通知しない場合は、`notification_condition = "always"` も設定してください。
+- 既知の制限 (macOS): 同じバンドル ID `rocks.tably.noriba` の noriba が 2 つ同時に動いていると (たとえば `/Applications/noriba.app` と並べて `target/bundle/noriba.app` を起動した場合)、macOS が通知のクリックをもう一方のアプリに届け、そちらが前面に出ることがあります。どちらかを終了してください。
+
+### 外観
+
+- **Settings** (`Ctrl+,` / `⌘,`) を開き、**Appearance** タブで GUI のテーマを選びます。
+- **8 コンセプト × Light / Dark** (全 16 テーマ、既定は Sky Light):
+  - **Sky**、**Ocean**、**Mountain**、**Meadow**、**Cute**、**Cool**、**Pro**、**Pop**
+- Dark のテーマでは、ウィンドウの枠も自動でダークになります (Windows は DWM のイマーシブダークモード、macOS は DarkAqua の外観)。
+- テーマは **Save** で適用され、Cancel / Esc で編集を破棄します。
+- `settings.toml` の `[appearance]` に保存されます:
+  ```toml
+  [appearance]
+  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop
+  mode = "light"  # light, dark
+  ```
+
+### 設定とデータ
+
+| | Windows | macOS |
+|---|---|---|
+| 設定、ワークスペース | `%APPDATA%\noriba\` (`settings.toml`, `workspace.toml`) | `~/Library/Application Support/noriba/` |
+| クラッシュレポート | `%APPDATA%\noriba\crash-reports\` | `~/Library/Application Support/noriba/crash-reports/` |
+
+`noriba --crash-reports` で、どちらの OS でもクラッシュレポートを一覧できます。
+
+## キーボードショートカット
+
+アプリのショートカットは、Windows ではすべて `Ctrl+Shift+<キー>`、macOS では `⌘<キー>` です。矢印キーは位置で覚えられます: 左右でターミナル間、上下でプロジェクト間を移動します。
+
+### ターミナル
+| Windows | macOS | 動作 |
+|---|---|---|
+| `Ctrl+Shift+1` … `Ctrl+Shift+9` | `⌘1` … `⌘9` | 現在のプロジェクトの N 番目のターミナルに切り替える |
+| `Ctrl+Shift+←` / `Ctrl+Shift+→` | `⌘←` / `⌘→` | 前 / 次のターミナル (端まで行くと反対側に戻る) |
+| `Ctrl+Shift+T` | `⌘T` | 新しいターミナル (Windows: シェルの選択肢、macOS: ログインシェル) |
+| `Ctrl+Shift+W` | `⌘W` | アクティブなターミナルを閉じる (確認あり)。ビューアにフォーカスがあるときはビューアを閉じる |
+| `Ctrl+Shift+J` | `⌘J` | 次の入力待ちのターミナルへ移動する |
+
+### プロジェクト
+| Windows | macOS | 動作 |
+|---|---|---|
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | `⌘↑` / `⌘↓` | 前 / 次のプロジェクト (最近使った順。修飾キーを離した時点で確定) |
+| `Ctrl+Shift+N` | `⌘N` | 新しいプロジェクト |
+| `Ctrl+Shift+R` | `⌘R` | アクティブなプロジェクトの名前を変更する |
+| `Ctrl+Shift+D` | `⌘D` | アクティブなプロジェクトを削除する (確認あり) |
+
+### 表示、設定、クリップボード
+| Windows | macOS | 動作 |
+|---|---|---|
+| `Ctrl+Shift+B` | `⌘B` | サイドバーを折りたたむ / 展開する |
+| `Ctrl+Shift+E` | `⌘E` | ターミナルとファイルビューアの間でフォーカスを移す |
+| `Ctrl+,` | `⌘,` | Terminal Settings |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | `⌘C` / `⌘V` | 選択範囲をコピー / 貼り付け |
+| `Shift+PageUp` / `Shift+PageDown` | `Shift+PageUp` / `Shift+PageDown` | スクロールバックを 1 画面ずつスクロールする |
+
+補足:
+- noriba は `Alt` (Windows) を一切使わないので、`Alt+B` / `Alt+F` / `Alt+D` / `Alt+.` のような readline のキー割り当てはシェルに届きます。macOS では左の `Option` キーが同じキー割り当てのための Meta になります (Terminal Settings の Left / Both / Off、または `settings.toml` の `[keyboard] option_as_meta`。既定は Left)。
+- `Ctrl+T`、`Ctrl+W`、`Ctrl+R`、`Ctrl+←/→` 単独には意図的に何も割り当てていないので、PSReadLine / bash / zsh でそのまま使えます。
+- Windows のメニューバーはマウス専用です。`Alt` と `F10` はシェルに届きます。
+
+## アーキテクチャ
+
+9 つのプロダクトクレートからなる Cargo ワークスペースです (矢印は依存先を指します):
+
+```
+noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, taffy layout, per-OS platform layer)
+  ├── noriba-gallery  (design tokens, primitives, composed widgets; `noriba-gallery` showcase bin)
+  ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend; Direct2D on Windows, Metal + CoreText on macOS)
+  ├── noriba-viewer   (pure Rust: Markdown to HTML, quote format, path resolution, IPC protocol, viewer page, bundled pdf.js)
+  ├── noriba-messaging (pure Rust: passcode-derived key, HMAC handshake, AEAD frames, mDNS discovery)
+  ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
+  ├── noriba-input    (pure Rust: keyboard / mouse encoding)
+  ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)
+  └── noriba-terminal (pure Rust: VT parser, grid, scrollback, selection)
+```
+
+| クレート | 役割 |
+|---|---|
+| `noriba-gui` | 実行ファイル `noriba` と `noriba-cli`。アプリの状態、共通の InputRouter、taffy によるレイアウト、OS ごとのプラットフォーム層 |
+| `noriba-gallery` | デザイントークン、基本部品、組み合わせたウィジェット。ショーケース用の実行ファイル `noriba-gallery` |
+| `noriba-render` | OS に依存しない Canvas / FontLoader / RenderBackend。Windows は Direct2D、macOS は Metal + CoreText |
+| `noriba-viewer` | 純粋な Rust: Markdown から HTML への変換、引用の書式、パスの解決、IPC プロトコル、ビューアのページ、同梱の pdf.js |
+| `noriba-messaging` | 純粋な Rust: パスコードから導出する鍵、HMAC ハンドシェイク、AEAD のフレーム、mDNS による発見 |
+| `noriba-pty` | portable-pty: Windows は ConPTY、macOS は openpty。テスト用の FakePty |
+| `noriba-input` | 純粋な Rust: キーボード / マウスのエンコード |
+| `noriba-config` | 純粋な Rust: TOML の設定 / ワークスペースのスキーマ、CLI による上書き |
+| `noriba-terminal` | 純粋な Rust: VT パーサー、グリッド、スクロールバック、選択範囲 |
+
+図には `noriba-gui` の直接の依存だけを示しています (たとえば `noriba-config` と `noriba-pty` も `noriba-terminal` に依存しています)。`noriba-terminal`、`noriba-input`、`noriba-config`、`noriba-viewer`、`noriba-messaging` は OS に依存しません。開発専用の `xtask` メンバー (QA ランナーと macOS のバンドラー) はこの依存グラフの外にあります。メッセージループと描画パイプラインは [`docs/architecture.md`](docs/architecture.md) を見てください (英語)。
+
+## 開発とテスト
+
+```powershell
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Cross-target type checks (no second host needed)
+cargo check-mac   # aarch64-apple-darwin, from Windows
+cargo check-win   # x86_64-pc-windows-msvc, from macOS
+
+# Widget showcase
+cargo run -p noriba-gallery
+
+# QA runner
+cargo xtask qa lint                  # validate the docs/qa/*.toml manifests
+cargo xtask qa run                   # run every QA gate on this OS; report in target/qa/<run>/report.md
+cargo xtask qa run --record <ver>    # same, and store docs/qa/results/<ver>-<os>.json (needs a clean tree)
+cargo xtask qa merge <ver>           # verdict over the Windows + macOS records
+cargo xtask qa status <ver>          # exit 0 when both OS records pass at the same code
+cargo xtask qa bless                 # rewrite this OS's pixel baselines (stored outside the repo)
+```
+
+- `check-mac` / `check-win`: もう一方の OS のマシンがなくても、相手側のターゲットの型チェックができます (Windows から `aarch64-apple-darwin`、macOS から `x86_64-pc-windows-msvc`)。
+- `noriba-gallery`: ウィジェットを単体で確認するショーケースです。
+- QA ランナー: `qa lint` は `docs/qa/*.toml` のマニフェストを検証し、`qa run` はこの OS の QA ゲートをすべて実行して `target/qa/<run>/report.md` にレポートを書きます。`--record <ver>` を付けると結果を `docs/qa/results/<ver>-<os>.json` に保存します (作業ツリーがクリーンである必要があります)。`qa merge` は Windows と macOS の記録をまとめて判定し、`qa status` は両 OS の記録が同じコードで合格していれば終了コード 0 を返します。`qa bless` はこの OS のピクセル比較の基準画像を書き直します (リポジトリの外に保存)。
+
+QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあり、実際のテストに紐づいています。OS のイベントは本物のウィンドウプロシージャ (Windows) や本物の `NSApplication` / `NSWindow` (macOS) に対して合成し、ピクセルスナップショットは Direct2D と Metal の両方で実行します。リリースは **Gate 1** (`qa run --record` が両 OS で合格し、`qa status` が 0 で終了する) と **Gate 2** (ブランチ全体のコードレビュー) を通ったときに完了です。
+
+## ドキュメント
+
+以下はすべて英語です。
+
+- 開発者向けガイドと守るべき不変条件: [`CLAUDE.md`](CLAUDE.md)
+- リリース履歴: [`docs/history.md`](docs/history.md)
+- ロードマップ: [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)
+- 中核の設計: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
+- UI のアーキテクチャ: [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
+- macOS 対応: [`docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`](docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md)
+- ファイルビューア: [`docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`](docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md)
+- PDF ビューア: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md)
+- ターミナル間メッセージング: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md)、送信者のヘッダ: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
+- ADR: [`docs/adr/`](docs/adr/)
+
+## ロードマップ
+
+- **v0.5.10 以降**: ファイルビューアの拡張。シンタックスハイライトと行番号付きのコードファイル、画像。
+- **公開の準備**: CI (GitHub Actions) と GitHub Releases。
+- **v0.6.0 以降**: 仕上げ。アクセシビリティ、リガチャ、多言語化、ユーザーが設定できるキーマップ、独自の配色テーマ。
+- **v1.0.0**: インストーラー、Developer ID 署名、Apple の公証を備えた、クロスプラットフォームの安定版。
+
+## ライセンス
+
+MIT OR Apache-2.0
