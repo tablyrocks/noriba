@@ -61,6 +61,9 @@ pub struct GridPainter {
     /// by `contrast::composition_target_colors`.
     composition_target_bg: Color,
     composition_target_fg: Color,
+    /// What a selected glyph is drawn in when its own colour is unreadable
+    /// on `selection_bg` (`contrast::selection_fallback_text`).
+    selection_fallback_fg: Color,
     /// Colour the caller should `Clear` with before calling `paint`.
     /// Kept in sync with `theme.default_bg` so a theme change is visible
     /// even on cells the shell hasn't touched.
@@ -76,6 +79,7 @@ struct ThemeColors {
     hint: Color,
     composition_target_bg: Color,
     composition_target_fg: Color,
+    selection_fallback_fg: Color,
     bg_clear: Color,
 }
 
@@ -111,6 +115,7 @@ impl ThemeColors {
             },
             composition_target_bg,
             composition_target_fg,
+            selection_fallback_fg: selection_fallback_text(theme),
             bg_clear: Color::from_rgb8(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2),
         }
     }
@@ -153,6 +158,7 @@ impl GridPainter {
             hint: colors.hint,
             composition_target_bg: colors.composition_target_bg,
             composition_target_fg: colors.composition_target_fg,
+            selection_fallback_fg: colors.selection_fallback_fg,
             bg_clear: colors.bg_clear,
         })
     }
@@ -195,6 +201,7 @@ impl GridPainter {
         self.hint = colors.hint;
         self.composition_target_bg = colors.composition_target_bg;
         self.composition_target_fg = colors.composition_target_fg;
+        self.selection_fallback_fg = colors.selection_fallback_fg;
         self.bg_clear = colors.bg_clear;
         Ok(())
     }
@@ -267,6 +274,13 @@ impl GridPainter {
                 canvas.fill_rect(rect, color);
             });
         }
+        // Inclusive column ranges the selection pass fills, per screen
+        // row; the fg pass swaps a glyph colour that is unreadable on the
+        // fill (spec §1.4). Empty when nothing is selected.
+        let mut selected_cols: Vec<Vec<(u16, u16)>> = Vec::new();
+        if !selection_spans.is_empty() {
+            selected_cols.resize(lines as usize, Vec::new());
+        }
         // Selection highlight pass. Runs between bg and fg so text
         // stays legible on top of the fill, and only covers the
         // spans the caller marked visible.
@@ -285,6 +299,7 @@ impl GridPainter {
                 right: origin.0 + (end as f32 + 1.0) * cw,
                 bottom: origin.1 + (row as f32 + 1.0) * ch,
             };
+            selected_cols[row as usize].push((start, end));
             canvas.fill_rect(rect, self.selection_bg);
         }
         // Foreground pass.
@@ -296,7 +311,13 @@ impl GridPainter {
                     // Blank cell (either a genuine space or a continuation cell).
                     continue;
                 }
-                let color = self.color_for_fg(&cell.fg);
+                let mut color = self.color_for_fg(&cell.fg);
+                if selected_cols
+                    .get(r as usize)
+                    .is_some_and(|spans| spans.iter().any(|&(s, e)| (s..=e).contains(&c)))
+                {
+                    color = selection_text(color, self.selection_bg, self.selection_fallback_fg);
+                }
                 if let Some(text) = cell.text.as_deref() {
                     let span = cluster_cell_width(text);
                     self.draw_glyph(
@@ -844,6 +865,94 @@ mod recording_tests {
                 bounds: Bounds::new(5.0, 0.0, 7.0, 12.5),
                 color: theme_rgb(ThemeConfig::default().default_fg),
             }
+        );
+    }
+
+    fn scheme_painter(fonts: &FakeFontLoader, id: &str) -> GridPainter {
+        let font = FontConfig {
+            family: "Fake Mono".into(),
+            size: 10.0,
+        };
+        let theme = noriba_config::find_color_scheme(id)
+            .expect("scheme")
+            .to_theme_config();
+        GridPainter::new(fonts, &font, &theme, 1.0).expect("GridPainter::new")
+    }
+
+    /// `a b r z` with `r` in ANSI red, cols 0..=2 selected.
+    fn selected_row_glyph_colours(p: &mut GridPainter) -> Vec<(String, Color)> {
+        let mut row = Row::blank(4);
+        for (i, ch) in ['a', 'b', 'r', 'z'].into_iter().enumerate() {
+            row.cells[i].ch = ch;
+        }
+        row.cells[2].fg = TermColor::Indexed(1);
+        let mut c = RecordingCanvas::new(1.0);
+        p.paint(
+            &mut c,
+            (0.0, 0.0),
+            &[&row],
+            4,
+            1,
+            None,
+            true,
+            &[(0, 0, 2)],
+            None,
+        );
+        c.cmds
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCmd::Text { text, color, .. } => Some((text.clone(), *color)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unreadable_selected_text_is_swapped_on_campbells_white_selection() {
+        let fonts = FakeFontLoader::new();
+        let mut p = scheme_painter(&fonts, "campbell");
+        let black = Color::from_rgb8(0, 0, 0);
+        let grey = Color::from_rgb8(204, 204, 204);
+        assert_eq!(
+            selected_row_glyph_colours(&mut p),
+            vec![
+                ("a".into(), black),
+                ("b".into(), black),
+                // Campbell red (197, 15, 31) reads at about 6.1 : 1 on white.
+                ("r".into(), Color::from_rgb8(197, 15, 31)),
+                // Not selected.
+                ("z".into(), grey),
+            ]
+        );
+    }
+
+    #[test]
+    fn selected_text_keeps_a_readable_colour() {
+        let fonts = FakeFontLoader::new();
+        let mut p = scheme_painter(&fonts, "noriba-dark");
+        let fg = Color::from_rgb8(220, 220, 220);
+        let colours = selected_row_glyph_colours(&mut p);
+        assert_eq!(colours[0].1, fg);
+        assert_eq!(colours[1].1, fg);
+        assert_eq!(colours[3].1, fg);
+    }
+
+    #[test]
+    fn a_scheme_change_recomputes_the_selection_fallback() {
+        let fonts = FakeFontLoader::new();
+        let mut p = scheme_painter(&fonts, "noriba-dark");
+        let font = FontConfig {
+            family: "Fake Mono".into(),
+            size: 10.0,
+        };
+        let campbell = noriba_config::find_color_scheme("campbell")
+            .expect("campbell")
+            .to_theme_config();
+        p.update_appearance(&fonts, &font, &campbell)
+            .expect("update_appearance");
+        assert_eq!(
+            selected_row_glyph_colours(&mut p)[0].1,
+            Color::from_rgb8(0, 0, 0)
         );
     }
 }
