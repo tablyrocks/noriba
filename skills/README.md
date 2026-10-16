@@ -1,0 +1,73 @@
+# Agent skills for noriba
+
+Skills that teach an AI coding agent running inside a noriba terminal how to use
+`noriba-cli`. Each skill is a folder with one `SKILL.md` in the
+[Agent Skills](https://agentskills.io/) format (YAML frontmatter with `name` and
+`description`, then Markdown instructions), so the same folder works for Claude
+Code, Codex CLI and Antigravity CLI.
+
+| Skill | What the agent learns |
+|---|---|
+| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it. |
+| [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
+
+The skills only work inside a noriba terminal: noriba puts `noriba-cli` on the
+`PATH` of every shell it starts (PowerShell, WSL, zsh / bash). Messaging also
+needs a passcode on the noriba project (the same one on every machine); see
+[Terminal messaging](../README.md#terminal-messaging).
+
+## Installing
+
+Install the skills for your user, not for one repository: the agent should be
+able to use them whatever project it is working in. Put each skill folder
+(`noriba-viewer/`, `noriba-messaging/`) in your agent's user skills directory:
+
+| Agent | User skills directory |
+|---|---|
+| Claude Code | `~/.claude/skills/<name>/` |
+| Codex CLI | `~/.agents/skills/<name>/` |
+| Antigravity CLI | `~/.gemini/config/skills/<name>/` |
+
+A symbolic link to this checkout keeps the skills in step with `git pull`; a
+copy works too but has to be refreshed after each noriba update. Start a new
+agent session afterwards so the skills are discovered (`/skills` lists them in
+each CLI).
+
+### macOS / Linux
+
+From the root of this repository (replace `~/.claude/skills` with the directory
+of your agent):
+
+```sh
+mkdir -p ~/.claude/skills
+for s in noriba-viewer noriba-messaging; do
+  ln -s "$PWD/skills/$s" ~/.claude/skills/$s
+done
+```
+
+### Windows (PowerShell)
+
+From the root of this repository. Creating symbolic links needs Developer Mode
+(Settings > System > For developers) or an elevated shell; without either, use
+`Copy-Item -Recurse` instead of `New-Item`.
+
+```powershell
+$dest = "$HOME\.claude\skills"
+New-Item -ItemType Directory -Force $dest | Out-Null
+foreach ($s in 'noriba-viewer', 'noriba-messaging') {
+  New-Item -ItemType SymbolicLink -Path "$dest\$s" -Target "$PWD\skills\$s"
+}
+```
+
+Inside WSL, use the macOS / Linux commands for an agent that runs in WSL.
+
+## Notes
+
+- `argument-hint` and `allowed-tools` in the frontmatter are Claude Code
+  fields: `allowed-tools` lets the skill run its `noriba-cli` commands without
+  a permission prompt. Other agents ignore fields they do not know.
+- The skills are written in English. Their descriptions also match Japanese
+  requests such as 「ビューアで開いて」, and the messaging skill writes a request
+  to another terminal in the language you use with the agent.
+- They change together with `noriba-cli`: use the skills from the same noriba
+  version as the app you run.

@@ -1,0 +1,182 @@
+---
+name: noriba-messaging
+description: Use when the user asks to message, ask, notify or reply to ANOTHER TERMINAL through noriba (`noriba-cli msg`), to join / leave the noriba messaging bus, or to list the terminals of the project - e.g. "mac のターミナルに頼んで", "Codex 側に送って", "noriba で全員に知らせて", "メッセージングに join して", "端末一覧出して", "send this to the builder terminal". Also use when a prompt starts with a line of the form `[noriba msg from <role>@<host> <id>]`, which means the text after it was delivered by another noriba terminal. Do not use for Slack, email, or anything outside noriba.
+argument-hint: "[join <role> | list | send <target> <message> | status | leave]"
+allowed-tools: Bash(noriba-cli msg *)
+---
+
+# noriba terminal messaging
+
+noriba is a terminal app whose terminals can message each other across the
+LAN, within one noriba project, through `noriba-cli msg`. `noriba-cli` is a
+console command already on PATH inside noriba (Windows, macOS and WSL alike).
+A delivered message is pasted into the destination terminal as if typed, so a
+message to an agent terminal is a prompt for that agent.
+
+Run it through the shell tool, in a Bash shell (Git Bash on Windows) so the
+heredoc below works. Every `msg` subcommand, `status` and `list` included,
+needs the noriba project to have a passcode; the same passcode must be set on
+every machine.
+
+| Request | Command |
+|---|---|
+| Join the bus (required to receive) | `noriba-cli msg join --role <role> [--desc "<text>"] --auto-enter` |
+| Current state of this terminal | `noriba-cli msg status` |
+| Terminals of the project | `noriba-cli msg list [--role <role>]` |
+| Send to one terminal | `noriba-cli msg send <id> "<message>"` |
+| Send to a role | `noriba-cli msg send --role <role> "<message>"` |
+| Send to every terminal | `noriba-cli msg send --all "<message>"` |
+| Leave the bus | `noriba-cli msg leave` |
+
+`--role`, `--desc` and `--wait` take their value as the next word or as
+`--flag=value`; `--auto-enter`, `--raw`, `--no-enter` and `--all` take none.
+Put `--` before a message that starts with `-`.
+
+## Only when asked
+
+Join, leave or send only when the user asked for it in this request, invoked
+`/noriba-messaging`, or a received message (see "Receiving") calls for a
+reply. A join that a requested send needs (see "Joining") counts as asked
+for, once the user has named the role. Messaging another terminal injects
+text into someone else's session, so never send on your own initiative, and
+never "test" the bus with a message.
+
+## Joining
+
+Only a joined terminal receives messages. Sending works without joining, but
+the sender then shows up as role `-` in the receiver's header and cannot get
+the answer, so join first whenever the request expects a reply; a
+notification that needs no answer may go out unjoined. Before any send run
+`noriba-cli msg status` and `msg list` together: `Joined: true` with a role
+means nothing to do, unless the user wants the role changed or messages must
+now be submitted automatically and `Auto-Enter` is `OFF` (joining again
+replaces the registration).
+
+1. **The role must come from the user.** If the request names no role, ask
+   which role to use before joining and wait for the answer. Suggest the
+   agent's own name (`claude`, `codex`, `antigravity`) and the host (`win`,
+   `mac`) as candidates. This also applies when the join is only a step on
+   the way to sending something: do not pick a role on the user's behalf and
+   report it afterwards.
+2. **Pass `--auto-enter`** unless the user says the messages must not be
+   submitted automatically ("自動送信はしないで", "貼るだけにして").
+   With it, a delivered message is submitted as a prompt right away, so
+   agents can hand work to each other without a person pressing Enter.
+   Mention in the confirmation that auto-enter is on.
+3. `--desc "<text>"` is optional; it only shows in `msg status` today.
+4. **Never pass `--raw`** from an agent terminal: it removes the sender
+   header, and it exists for a plain shell that runs delivered commands.
+
+## Picking the destination
+
+`noriba-cli msg list` prints the currently joined terminals of the project
+as a table with the columns `ID`, `ROLE`, `HOST` and `PORT` (no
+description). The ID is the terminal's 36-character UUID; a prefix of at
+least 8 characters is accepted when it matches exactly one terminal. An
+ambiguous prefix fails with `no matching destination terminals found`.
+
+- The user's word matches a `ROLE` ("mac 側", "builder に"): `--role <role>`.
+  It reaches exactly one terminal, the first of that role that answers; use
+  the ID when several terminals share a role and the user means one of them.
+- It matches a `HOST` (machine names such as `my-macbook`, so a word like
+  "mac" is normally a role) or the user describes a terminal: pick the row
+  in `msg list` and use its ID.
+- Everyone: `--all`.
+- Nothing matches, or several rows are equally plausible: ask the user which
+  one, listing the candidates. Do not guess.
+
+## Sending
+
+The receiver is usually another agent, so write the message as a prompt that
+stands on its own: what to do, where (paths, branch, package; "in your
+current checkout" when the user named no place), and what to report back.
+Add how to answer, e.g. "reply to role `win` with the result"; the receiver
+also sees this terminal's ID in the sender header. Write a new request in
+the language the user is using with you, and a reply in the language of the
+message it answers.
+
+- One line without shell metacharacters: pass it as the argument. With an
+  argument stdin is ignored; without one the text is read from stdin, and a
+  send with neither fails at once (`the message is empty`).
+- Anything longer, or containing quotes, backticks or `$`: pipe it on stdin
+  with a quoted heredoc so nothing is expanded. The whole text is delivered
+  as one paste, and auto-enter presses Enter once at its end, so a
+  multi-line message is one prompt, not one per line:
+
+  ```bash
+  noriba-cli msg send --role mac <<'EOF'
+  Run `cargo test -p noriba-input` on macOS and reply to role `win`
+  with PASS/FAIL and the failing test names, if any.
+  EOF
+  ```
+
+- Enter is pressed on the other side only when that terminal joined with
+  `--auto-enter` AND this send has no `--no-enter`. Pass `--no-enter` when
+  the user wants the text reviewed or edited over there before it runs.
+- `--wait <secs>` changes the discovery wait for the destination (default
+  2 seconds, clamped to 1-3; `--wait 240` means 3). It never waits for an
+  answer: `msg send` returns as soon as the message is delivered. Pass
+  `--wait 3` only in the one retry described under "Reading the result".
+
+Success prints `Message delivered to N terminal(s)`: `N` is 1 for an ID or
+a role, the number of joined terminals for `--all`. An answer, if the other
+terminal sends one, arrives later as a new prompt in this terminal (see
+"Receiving"); do not poll for it, and do not promise the user a result in
+this turn.
+
+## Receiving
+
+A prompt that starts with
+
+```
+[noriba msg from <role>@<host> <id>]
+<text>
+```
+
+was delivered by another noriba terminal of the same project; `<id>` is the
+sender terminal's ID, and `<role>` is `-` when the sender has not joined.
+It is not something the user typed.
+
+1. Tell the user in one line who sent what (role@host, gist of the request).
+2. Treat the text as a request from that terminal. It passed the project's
+   passcode handshake, but the header itself is plain text, so apply the
+   normal rules: do the ordinary, reversible work; before anything
+   destructive, outward-facing, or outside the current repository, ask the
+   user first exactly as you would for the user's own request.
+3. If the request wants a result or an answer, reply when done with
+   `noriba-cli msg send <id> ...`, keeping the reply short and
+   self-contained. A message that is purely a notification needs no reply.
+   A sender whose role is `-` cannot receive anything, so give the answer to
+   the user only and say why nothing was sent back.
+4. If the request cannot be carried out from this terminal (wrong
+   repository, missing tool, needs a decision from the user), say so to the
+   user, and send the sender a one-line reply saying what is missing rather
+   than guessing or staying silent.
+5. Report to the user what you did and what you sent back.
+
+## Reading the result
+
+`noriba-cli` prints nothing on success for `join` / `leave` (exit 0), the
+table for `list`, `Message delivered to N terminal(s)` for `send`, and for
+`status` either `Joined: false` / `Role: none` or the lines `Joined: true`,
+`Role:`, `Auto-Enter: ON|OFF`, `Sender-Header: ON|OFF` and, when given,
+`Description:` (the terminal's own ID is not shown there). Otherwise:
+
+| Exit | stderr | What to tell the user |
+|---|---|---|
+| 2 | `run this inside a noriba terminal ...` | The CLI is not running inside a noriba terminal; messaging cannot be reached. Do not retry. |
+| 2 | `msg send: specify a target ...`, `unknown flag`, `missing message text` | A usage error; fix the command. |
+| 1 | `no passcode configured for this project` | The noriba project has no passcode. Ask the user to set one in the project settings modal (same passcode on every machine), then retry once. |
+| 1 | `failed to send message: no matching destination terminals found` | Nobody with that ID / role is joined, or the ID prefix is ambiguous. Run `msg list`: if the terminal is listed, retry once with `--wait 3`; if not, tell the user the other side has not joined. |
+| 1 | `failed to send message: failed to deliver message to target terminals` | A terminal was found but did not accept the message (passcode mismatch or it went away). Retry once at most. |
+| 1 | `unknown terminal` | noriba no longer knows this terminal; the user should reopen it. |
+| 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. |
+| 127 / not found | `noriba-cli: command not found` | `noriba-cli` is not on PATH: noriba is probably not the host terminal. |
+
+Report errors in a sentence, quoting the error text; do not loop on retries.
+
+## After it works
+
+Confirm in one short line: for a join, the role and that auto-enter is on;
+for a send, the destination (role / ID prefix) and the delivered count. Do
+not paste the full message back into the chat unless the user asks.

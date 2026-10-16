@@ -31,6 +31,8 @@ single instance, and a macOS `.app` bundle (ad-hoc signed by default).
   QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
 - Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
   public paths unchanged (files over the guideline are tracked in roadmap §5.3).
+- `skills/` ships the agent skills (one folder per skill for every agent, never a per-agent
+  copy); a `noriba-cli view` / `msg` change updates its `SKILL.md` in the same release.
 
 ## Environment constraints
 

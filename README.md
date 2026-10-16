@@ -212,6 +212,15 @@ noriba-cli msg leave
   which pastes the text without the sender line.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
 
+### Agent skills
+
+[`skills/`](skills/README.md) holds two skills that teach an AI coding agent (Claude Code,
+Codex CLI, Antigravity CLI) running in a noriba terminal to use `noriba-cli`:
+`noriba-viewer` opens and closes the viewer when you ask ("open the plan in the viewer"),
+and `noriba-messaging` joins, lists, sends to and replies to other terminals. Install them
+in your agent's user skills directory (`~/.claude/skills/`, `~/.agents/skills/` or
+`~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
+
 ### OS notifications
 
 - Turn them on or off with **OS notifications** in Terminal Settings
