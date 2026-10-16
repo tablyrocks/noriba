@@ -1,7 +1,8 @@
-//! IME preedit overlay geometry (v0.5.0-mac.4 F1). Pure: turns a
-//! `CompositionView` into per-glyph cells and underline x ranges, so the
-//! clause-gap rule is unit-testable without a canvas. The painter
-//! (`GridPainter::paint_composition_overlay`) only turns the result into
+//! IME preedit overlay (v0.5.0-mac.4 F1, colours v0.5.9). Pure layout
+//! helpers turn a `CompositionView` into per-glyph cells, underline x
+//! ranges, dotted segments and the caret column, so the clause-gap and mode
+//! rules are unit-testable without a canvas. The painter
+//! (`GridPainter::paint_composition_overlay`) turns the result into
 //! `fill_rect` / `draw_text` ops.
 
 use noriba_terminal::char_cell_width;
@@ -17,10 +18,10 @@ use crate::{Bounds, Canvas};
 /// preedit's mode (`is_converting`), not on the style alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OverlayStyle {
-    Input,           // attr 0 → underline
-    TargetConverted, // attr 1 → highlight background
+    Input,           // attr 0 → underlined by mode (dotted / solid)
+    TargetConverted, // attr 1 → filled in the scheme's blue, no underline
     Hint,            // attr 3 → dimmed foreground
-    Unknown,         // fall back to Input
+    Unknown,         // underlined like Input, by mode
 }
 
 pub(super) fn overlay_style(attr: u8) -> OverlayStyle {
@@ -59,13 +60,13 @@ mod overlay_style_tests {
 ///
 /// `attrs` has one byte per UTF-16 code unit of `text` (IMM32
 /// `GCS_COMPATTR` layout). `clauses` is either empty (no clause
-/// information → the pre-mac.4 look) or a `[0, …, len]` table of UTF-16
-/// clause offsets (IMM32 `GCS_COMPCLAUSE` layout, already validated by
-/// the GUI layer). `(col, row)` is the anchor cell — the terminal
+/// information) or a `[0, …, len]` table of UTF-16 clause offsets (IMM32
+/// `GCS_COMPCLAUSE` layout, already validated by the GUI layer); it only
+/// places the gaps between converted clauses — the mode (`is_converting`)
+/// decides the look. `(col, row)` is the anchor cell — the terminal
 /// cursor — and is independent of the blink-gated cursor so the preedit
 /// stays visible during the blink-off phase. `cursor_wchar` is the caret
-/// inside the preedit; it is carried but not drawn (a caret indicator
-/// inside the preedit is still out of scope).
+/// inside the preedit; it is drawn as a thin line while typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompositionView<'a> {
     pub text: &'a str,
@@ -349,9 +350,13 @@ impl GridPainter {
             let width = CARET_WIDTH_PX / self.dpi_scale;
             let x = origin.0 + col as f32 * cw;
             let grid_right = origin.0 + cols as f32 * cw;
-            let left = snap_to_pixel(x - width / 2.0, self.dpi_scale)
-                .min(grid_right - width)
-                .max(origin.0);
+            // Clamp first, then stay on whole physical pixels: the lowest
+            // pixel-aligned left at or right of the grid's left edge and the
+            // highest whose right end still fits inside the grid.
+            let dpi = self.dpi_scale.max(0.1);
+            let lo = (origin.0 * dpi).ceil() / dpi;
+            let hi = (((grid_right - width) * dpi).floor() / dpi).max(lo);
+            let left = snap_to_pixel(x - width / 2.0, self.dpi_scale).clamp(lo, hi);
             canvas.fill_rect(
                 Bounds {
                     left,
@@ -752,6 +757,52 @@ mod paint_tests {
             ]
         );
         assert!(texts(&c).iter().all(|(_, color)| *color == fg));
+    }
+
+    #[test]
+    fn the_caret_stays_on_the_pixel_grid_and_inside_a_fractional_grid() {
+        let fonts = FakeFontLoader::new();
+        let theme = ThemeConfig::default();
+        let mut p = painter(&fonts, &theme);
+        let dpi = 1.5_f32;
+        p.set_dpi(dpi);
+        let origin = (0.3_f32, 0.0_f32);
+        let fg = rgb(theme.default_fg);
+        let cols = 2u16;
+        let grid_right = origin.0 + cols as f32 * 6.0;
+        // Caret at column 0 (cursor before "あ") and at the grid's right
+        // edge (cursor after it, column 2 == cols).
+        for cursor in [0usize, 1] {
+            let row = Row::blank(cols);
+            let mut c = RecordingCanvas::new(dpi);
+            p.paint(
+                &mut c,
+                origin,
+                &[&row],
+                cols,
+                1,
+                None,
+                true,
+                &[],
+                Some(v("あ", &[0], &[], cursor)),
+            );
+            let (caret, color) = *fills(&c).last().expect("a caret fill");
+            assert_eq!(color, fg);
+            let left_px = caret.left * dpi;
+            assert!(
+                (left_px - left_px.round()).abs() < 1e-3,
+                "cursor {cursor}: caret left {} is {left_px} px, off the pixel grid",
+                caret.left
+            );
+            assert!(
+                caret.left >= origin.0 - 1e-4,
+                "cursor {cursor}: left of the grid"
+            );
+            assert!(
+                caret.right <= grid_right + 1e-4,
+                "cursor {cursor}: right of the grid"
+            );
+        }
     }
 
     #[test]

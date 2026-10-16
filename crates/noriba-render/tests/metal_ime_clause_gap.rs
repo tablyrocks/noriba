@@ -1,7 +1,8 @@
 //! v0.5.0-mac.4 F1 (spec §6-2): on a real Metal device, a clause boundary
-//! opens a gap in the next clause's underline and the target clause is filled
-//! with the scheme's blue, not underlined. Run with `NORIBA_REQUIRE_METAL=1` on a Mac so a
-//! missing device fails instead of skipping.
+//! opens a gap in the next clause's underline and the target clause is
+//! filled with the scheme's blue, not underlined. Run with
+//! `NORIBA_REQUIRE_METAL=1` on a Mac so a missing device fails instead of
+//! skipping.
 #![cfg(target_os = "macos")]
 
 use noriba_config::{FontConfig, ThemeConfig};

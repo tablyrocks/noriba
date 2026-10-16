@@ -76,9 +76,9 @@ fn dump_full_grid_snapshot() {
     // area of the DPI migration (a drift there grows toward the
     // bottom-right instead of failing loudly). Anchored away from (0, 0)
     // so a coordinate regression has somewhere to show up, with a mix of
-    // attr bytes 0 (Input, underlined), 1 (TargetConverted, selection
-    // background) and 3 (Hint, dimmed foreground) so all three overlay
-    // styles are pinned. `attrs` is one byte per UTF-16 code unit; all
+    // attr bytes 0 (Input; dotted while typing, solid while converting),
+    // 1 (TargetConverted, the scheme's blue fill) and 3 (Hint, dimmed
+    // foreground) so all three overlay styles are pinned. `attrs` is one byte per UTF-16 code unit; all
     // four kanji below are BMP, so it's one byte per character.
     let composition_text = "変換候補";
     let composition_attrs: [u8; 4] = [0, 1, 1, 3];

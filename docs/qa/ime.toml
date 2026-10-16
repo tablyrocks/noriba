@@ -54,12 +54,13 @@ paths = [
   "crates/noriba-gui/src/platform/macos/ime.rs",
   "crates/noriba-gui/src/platform/macos/event_loop/**",
   "crates/noriba-render/src/grid/composition.rs",
+  "crates/noriba-render/src/grid/contrast.rs",
 ]
 steps = """
 1. With Google Japanese Input for macOS, type `きょうはいいてんきです` and press Space
 2. Press right / left (or Shift+arrows); press Enter to commit; separately press Esc
 """
-expect = "Several clauses show thin underlines with visible gaps, the focused clause is highlighted with the same thin underline; arrows move and resize the focus; Enter commits once; Esc cancels with nothing sent"
+expect = "Dotted preedit with a caret while typing; blue focused clause, solid underlines with gaps on the other clauses; arrows move and resize the focus; Enter commits once; Esc cancels with nothing sent"
 
 [[item]]
 id = "IME-004"
@@ -88,6 +89,7 @@ kind = "auto"
 tests = [
   "noriba-render[lib]::grid::composition::tests::input_mode_dots_every_non_hint_glyph_and_nothing_gaps",
   "noriba-render[lib]::grid::composition::tests::missing_attrs_are_dotted_while_typing",
+  "noriba-render[lib]::grid::composition::tests::other_attrs_follow_the_mode",
   "noriba-render[lib]::grid::composition::tests::dotted_segments_follow_one_phase_across_glyphs",
   "noriba-render[lib]::grid::composition::tests::dotted_segment_ends_sit_on_physical_pixels",
   "noriba-render[lib]::grid::composition::paint_tests::typing_dots_the_preedit_and_draws_the_caret",

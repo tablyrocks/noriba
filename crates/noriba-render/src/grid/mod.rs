@@ -302,7 +302,10 @@ impl GridPainter {
             selected_cols[row as usize].push((start, end));
             canvas.fill_rect(rect, self.selection_bg);
         }
-        // Foreground pass.
+        // Foreground pass. The selected-text swap is decided once per
+        // colour (spec §2.3): a one-entry memo of `(fg, swapped)` keeps
+        // runs of one colour from re-running the contrast maths per cell.
+        let mut swap_memo: Option<(Color, Color)> = None;
         for r in 0..lines {
             let row = rows[r as usize];
             for c in 0..cols {
@@ -316,7 +319,18 @@ impl GridPainter {
                     .get(r as usize)
                     .is_some_and(|spans| spans.iter().any(|&(s, e)| (s..=e).contains(&c)))
                 {
-                    color = selection_text(color, self.selection_bg, self.selection_fallback_fg);
+                    color = match swap_memo {
+                        Some((fg, swapped)) if fg == color => swapped,
+                        _ => {
+                            let swapped = selection_text(
+                                color,
+                                self.selection_bg,
+                                self.selection_fallback_fg,
+                            );
+                            swap_memo = Some((color, swapped));
+                            swapped
+                        }
+                    };
                 }
                 if let Some(text) = cell.text.as_deref() {
                     let span = cluster_cell_width(text);

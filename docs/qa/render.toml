@@ -292,6 +292,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-render[lib]::grid::contrast::tests::selection_text_swaps_only_an_unreadable_colour",
+  "noriba-render[lib]::grid::contrast::tests::text_on_picks_the_most_contrasting_candidate_and_prefers_the_earlier_on_ties",
   "noriba-render[lib]::grid::contrast::tests::every_builtin_scheme_gets_a_readable_target_clause_and_selection",
   "noriba-render[lib]::grid::recording_tests::unreadable_selected_text_is_swapped_on_campbells_white_selection",
   "noriba-render[lib]::grid::recording_tests::selected_text_keeps_a_readable_colour",

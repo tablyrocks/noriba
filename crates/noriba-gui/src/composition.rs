@@ -6,10 +6,10 @@
 #[allow(dead_code)]
 pub enum AttrStyle {
     /// ATTR_INPUT (0): user is typing, nothing converted yet. Rendered
-    /// with an underline (default IME preview look).
+    /// with a dotted underline and a caret (noriba-render's `grid::composition`).
     Input,
     /// ATTR_TARGET_CONVERTED (1): current conversion target. Rendered
-    /// with a reverse-video / highlight background.
+    /// with a fill in the scheme's blue and readable text.
     TargetConverted,
     /// ATTR_TARGET_NOTCONVERTED (3): ATOK inline hint (e.g. `《私》`
     /// annotations that show the fallback candidate next to the actual
@@ -17,7 +17,7 @@ pub enum AttrStyle {
     Hint,
     /// Any other attr value (2 = ATTR_CONVERTED, 4 = ATTR_INPUT_ERROR,
     /// 5 = ATTR_FIXEDCONVERTED, or an IME-specific extension). Rendered
-    /// like Input: dotted while typing, solid while converting (noriba-render's `grid::composition`).
+    /// like Input: dotted while typing, solid while converting.
     Unknown,
 }
 
@@ -76,7 +76,7 @@ mod tests {
 /// `clauses` is the clause table in IMM32 `GCS_COMPCLAUSE` shape: wchar
 /// offsets of every clause start followed by the total length
 /// (`[0, …, len]`). It is always either empty (no clause information —
-/// the renderer then draws exactly the pre-mac.4 look) or a table that
+/// the renderer then places no gaps between clauses) or a table that
 /// passed `normalize_clauses`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompositionState {
