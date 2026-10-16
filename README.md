@@ -188,6 +188,8 @@ noriba-cli view close            # close it
 - In the viewer: `Esc` returns focus to the terminal, and `Ctrl+Shift+W` / `⌘W` closes the
   viewer while it has focus. `http(s)` links open in your browser, and relative links to
   other Markdown files in the same folder (or below it) open in the viewer.
+- Full guide: [`docs/guide/en/viewer.md`](docs/guide/en/viewer.md)
+  (日本語: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)).
 
 ### Terminal messaging
 
