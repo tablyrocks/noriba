@@ -2216,4 +2216,8 @@ plan `docs/superpowers/plans/2026-10-16-noriba-v0.5.9-ime-composition-colors.md`
   (the Windows baselines were re-blessed; the macOS ones are re-blessed on the Mac at release); a Metal test
   `metal_ime_clause_gap` covers the gap on macOS.
 - Open: what real ATOK sends on macOS for a converted clause is checked by IME-011 (manual).
-- Gate 1 / Gate 2: to be recorded at release.
+- Gate 2: `docs/superpowers/reviews/2026-10-16-noriba-v0.5.9-ime-composition-colors-review.md`
+  (per-task reviews on Tasks 1-5, then one whole-branch review on the most capable model with Critical 0 /
+  Important 1 — the plan's per-cell contrast for the selected-text recolour, fixed in `09a45074` with the minors
+  2-6 —, scoped re-review all addressed; minors 7-8 and the deferred items are in roadmap §5.3).
+- Gate 1: to be recorded at release.
