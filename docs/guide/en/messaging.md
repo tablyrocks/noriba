@@ -1,0 +1,300 @@
+# Terminal messaging guide
+
+How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, and v0.5.7 added a header that names the sender.
+
+## 1. What messaging does
+
+- Terminals of the same noriba project can send text to each other. No server is needed: noriba finds the machines on the same LAN through mDNS and connects to them directly.
+- A delivered message is **pasted into the receiving terminal as if it had been typed**. Depending on how the receiver joined, Enter is pressed too, so the text runs right away.
+- When an AI agent (Claude Code, Codex CLI, Antigravity CLI and so on) runs in the receiving terminal, the delivered text becomes a request (a prompt) to that agent.
+
+For example:
+
+- An agent on Windows asks an agent on a Mac: "run the tests on macOS and send me the results".
+- You ask the agent on a benchmarking machine to hand in its measurements.
+- You broadcast a notice to several terminals at once.
+
+## 2. Before you start
+
+### Requirements
+
+- The machines are on **the same LAN**.
+- The LAN passes **mDNS (multicast, UDP 5353)**. Networks that keep devices from talking to each other, such as many guest Wi-Fi networks, do not work.
+- The machines can talk over **IPv4**. noriba listens on IPv4 only.
+- Every machine's noriba uses **a project with the same name**.
+
+### Give the project a passcode
+
+Messaging works only in a project that has a passcode.
+
+1. Open the **New Project** or **Rename Project** dialog.
+2. Enter a passcode in **Passcode (optional)**.
+3. Use **the same project name and the same passcode** on every machine that should talk.
+
+The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "8. Security").
+
+In a project without a passcode, `msg join`, `msg status`, `msg list` and `msg send` all fail with `no passcode configured for this project`.
+
+## 3. Try it in five minutes
+
+This example uses a Windows machine (A) and a Mac (B). Give the same project the same passcode in noriba on both.
+
+**In a terminal on B (Mac)**, join so that it can receive:
+
+```sh
+noriba-cli msg join --role mac
+```
+
+**In a terminal on A (Windows)**, check that B can be seen:
+
+```sh
+noriba-cli msg list
+```
+
+```
+ID                                   ROLE            HOST            PORT
+----------------------------------------------------------------------------
+35b404f4-b951-425d-9ccf-9c5edd03a6d7 mac             my-macbook      55029
+```
+
+**Send from A to B:**
+
+```sh
+noriba-cli msg send --role mac "echo hello from windows"
+```
+
+```
+Message delivered to 1 terminal(s)
+```
+
+These two lines are pasted into B's terminal. B joined without `--auto-enter`, so Enter is not pressed: read the text, then press Enter yourself to run it.
+
+```
+[noriba msg from -@DANDY ae800694-f7ae-42cd-9c9d-1560e7ff05bd]
+echo hello from windows
+```
+
+`DANDY` is A's machine name and the last 36 characters are the ID of A's terminal. A has not joined, so the role in the header is `-`. To get replies from B, join on A as well (see "4.1 join").
+
+## 4. Commands
+
+`noriba-cli` works only inside a noriba terminal (PowerShell, WSL, zsh or bash alike: noriba puts it on the `PATH`). Run outside noriba, it prints `run this inside a noriba terminal (...)`.
+
+A flag takes its value as the next word (`--role mac`) or as `--role=mac`. Nothing after `--` is read as a flag, so send a message that starts with `-` like this: `noriba-cli msg send --role mac -- -v`.
+
+### 4.1 join
+
+```sh
+noriba-cli msg join --role <role> [--desc <text>] [--auto-enter] [--raw]
+```
+
+Joins this terminal to messaging. **Only a joined terminal receives messages.**
+
+| Option | Meaning |
+|---|---|
+| `--role <role>` (required) | The name of this terminal's role. Senders can address it with `--role`. For example: `mac`, `win`, `builder`, `claude` |
+| `--desc <text>` | A description. For now it only shows in `msg status` |
+| `--auto-enter` | Press Enter after pasting a delivered message (see "5.2 Auto-enter and paste only") |
+| `--raw` | Paste only the text, without the sender header (see "7. Sending commands to a plain shell") |
+
+- Running `join` again in the same terminal replaces its earlier registration. To change the role or `--auto-enter`, just `join` again.
+- Joins are lost when noriba quits. After restarting noriba, run `join` again (the passcode is kept).
+- Closing a terminal removes its join automatically. When you change the project's name or passcode to another value, the joined terminals are registered again with the new settings and stay joined. Clearing the passcode removes every join of that project.
+- There is no rule on the characters of a role, but spaces, `@` and `]` make the header hard to read, so letters, digits and `-` are the safe choice.
+
+### 4.2 leave
+
+```sh
+noriba-cli msg leave
+```
+
+Removes this terminal's join. Running it in a terminal that has not joined is not an error.
+
+### 4.3 status
+
+```sh
+noriba-cli msg status
+```
+
+When joined:
+
+```
+Joined: true
+Role: mac
+Auto-Enter: ON
+Sender-Header: ON
+Description: macOS build machine
+```
+
+- `Auto-Enter` shows whether the terminal joined with `--auto-enter`; `Sender-Header` shows whether it joined without `--raw` (whether a header is pasted).
+- `Description` appears only when `--desc` was given.
+
+When not joined, only `Joined: false` and `Role: none` are printed.
+
+### 4.4 list
+
+```sh
+noriba-cli msg list [--role <role>]
+```
+
+Looks on the LAN, for about half a second, for joined terminals of the same project and lists them in an `ID` / `ROLE` / `HOST` / `PORT` table. When nobody is found, only the header is printed.
+
+- `--role` keeps only the terminals with that role (case-insensitive).
+- It also works from a terminal that has not joined.
+
+### 4.5 send
+
+```sh
+noriba-cli msg send (<ID> | --role <role> | --all) [<message>] [--no-enter] [--wait <secs>]
+```
+
+#### Choosing the destination
+
+| Target | Who receives it |
+|---|---|
+| `<ID>` | The terminal with that ID. Use the 36-character ID from `msg list`, or a prefix of **at least 8 characters**. A prefix that matches two or more terminals sends to nobody |
+| `--role <role>` | **The first terminal of that role that answers**, and only that one. When several terminals share the role and you mean a particular one, use its ID |
+| `--all` | Every joined terminal of the project |
+
+`<ID>` and `--role` cannot be combined.
+
+#### Passing the message
+
+- A short one-line message can be given as an argument.
+- For a long message, or one with quotes, `$` or backquotes, pass it on **standard input**. Without a message argument, the text is read from stdin, and one trailing newline is dropped.
+
+```sh
+noriba-cli msg send --role mac <<'EOF'
+Run cargo test -p noriba-render on macOS and reply to role win
+with the result (PASS / FAIL and the names of failing tests).
+EOF
+```
+
+- With a message argument, stdin is not read.
+- An empty message is refused (`the message is empty`).
+
+#### Options
+
+| Option | Meaning |
+|---|---|
+| `--no-enter` | Never press Enter on the receiving side, even if it joined with `--auto-enter`. Use it when the text should be checked or edited there before it runs |
+| `--wait <secs>` | The longest time to spend looking for the destination. The default is 2 seconds, kept within 1 to 3 seconds (`--wait 10` means 3). Without `--all`, the search stops as soon as a destination is found. **It is not a wait for the reply** |
+
+On success it prints `Message delivered to N terminal(s)`. That means the other machine received the message, not that the agent there has finished the request. A reply, if any, arrives later in your own terminal as a new message.
+
+A terminal that has not joined can send too. The header then shows the role as `-`, and the receiver cannot send a reply back to it.
+
+## 5. How a delivered message looks
+
+### 5.1 The sender header
+
+A delivered message is typed in as one paste: a one-line header that names the sender, followed by the text.
+
+```
+[noriba msg from <role>@<host> <ID>]
+<text>
+```
+
+- `<role>` is the role the sender joined with, `<host>` the sender's machine name, and `<ID>` the ID (36 characters) of the sender's terminal.
+- An unknown value shows as `-`. For example, a message from a terminal that has not joined has `-` as its role.
+- Send to the ID in the header with `noriba-cli msg send <ID> ...` to reply to that terminal (when it has joined).
+
+To receive the text without the header, join with `--raw`.
+
+### 5.2 Auto-enter (⚡) and paste only (⏸️)
+
+Enter is pressed only when **the receiver joined with `--auto-enter` and the sender did not pass `--no-enter`**.
+
+| Receiver | Sender | Result |
+|---|---|---|
+| with `--auto-enter` | without `--no-enter` | Pastes and presses Enter (runs or submits right away) |
+| with `--auto-enter` | with `--no-enter` | Pastes only |
+| without `--auto-enter` | either | Pastes only |
+
+A joined terminal shows a badge on its sidebar row, its preview card and the main header:
+
+- ⚡ … joined with `--auto-enter` (delivered text runs)
+- ⏸️ … joined to paste only
+
+The main header shows the badge with the role, such as `⚡ worker`.
+
+### 5.3 How the text is handled
+
+- Control characters such as ESC are removed from the text (tabs and line breaks, CR / LF, are kept). Delivered text cannot drive the receiving terminal's display or behaviour.
+- A multi-line message is typed in as one paste (bracketed paste). With `--auto-enter`, Enter is pressed only once, at the end, so several lines arrive as one request.
+- When the receiving application has not turned on bracketed paste and Enter will not be pressed, line breaks become spaces and the text arrives on one line (so that it cannot run halfway through).
+- When the receiving terminal has already exited, nothing is pasted. The sender may still see `Message delivered`.
+
+## 6. Using it with AI agents
+
+### 6.1 Install the agent skill
+
+[`skills/noriba-messaging`](../../../skills/noriba-messaging/SKILL.md) in the noriba repository is a skill that teaches an agent how to use `noriba-cli msg`. With it installed, you can just say "ask the mac terminal to …", "send this to the Codex side" or "join messaging", and the agent joins, checks the destinations and sends. It also treats a message that arrives with a header as a request from another terminal and sends the result back.
+
+[`skills/README.md`](../../../skills/README.md) explains how to install it for Claude Code, Codex CLI and Antigravity CLI.
+
+### 6.2 Tips for agent-to-agent work
+
+- **Join both terminals with `--auto-enter`.** Otherwise a delivered request stays pasted and the agent does nothing until a person presses Enter.
+- **Join the requesting terminal too.** If it has not joined, the other side cannot reply.
+- Pick clear role names: `win` / `mac` to split by machine, or `claude` / `codex` to split by agent.
+- Write a request that stands on its own: what to do, where (repository, branch), and how and where to return the result ("reply to role win"). The agent on the other side then does not have to guess.
+- Delivered text runs automatically, so take extra care when asking for destructive operations (deletions, force pushes and so on). An agent with the skill installed asks its own user before carrying out such a request.
+
+## 7. Sending commands to a plain shell
+
+To have an ordinary shell, rather than an agent, run delivered commands as they are, join the receiver with `--raw` and `--auto-enter`:
+
+```sh
+noriba-cli msg join --role runner --raw --auto-enter
+```
+
+Without `--raw`, the header line (`[noriba msg from ...]`) is typed into the shell as well, which tries to run it as a command and fails.
+
+Delivered text runs as it is. Use this only where messages can come only from parties you trust (your own machines that share the passcode).
+
+## 8. Security
+
+### How the connection works (overview)
+
+- A key is derived from the passcode and the project name with Argon2id. The passcode itself never goes over the network.
+- When connecting, each side proves that it holds that key (mutual authentication). A peer with a different passcode cannot connect.
+- The message text is encrypted (ChaCha20-Poly1305) on the wire.
+
+### Things to know
+
+- **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash derived from the project. Do not put secrets in roles or descriptions.
+- **Use a passcode that is hard to guess.** Someone who records that hash and a connection handshake on the LAN could try to guess the passcode by brute force, offline and at leisure. A random string of 8 characters or more is recommended (the dialog does not enforce a length today).
+- **The passcode is stored in plain text.** It is written to noriba's `workspace.toml`; do not share that file with others.
+- **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
+- **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
+
+## 9. Troubleshooting
+
+### By error message
+
+| Message | Cause and what to do |
+|---|---|
+| `run this inside a noriba terminal (...)` | You ran it outside noriba. Run it in a noriba terminal |
+| `no passcode configured for this project` | The project has no passcode. Set one as described in "2. Before you start" |
+| `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
+| `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
+| `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |
+| `msg send: missing message text (...)` | No message was given. Pass it as an argument or pipe it on stdin |
+| `msg send: the message is empty` | An empty message cannot be sent |
+| `msg join: missing required flag --role <ROLE>` | `join` needs `--role` |
+| `messaging could not start: ...` | Setting up messaging (mDNS or the listener) failed. Check the network and try again |
+| `messaging is busy, try again` | Too many requests are waiting. Wait a moment and send again |
+| `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
+| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
+
+`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer.
+
+### `msg list` does not show the other terminal
+
+1. Run `noriba-cli msg status` in the other terminal and check that it says `Joined: true` (restarting noriba removes joins).
+2. Check that the project name and passcode are exactly the same on both sides (including letter case and spaces).
+3. Check that both machines are on the same LAN and that mDNS (UDP 5353) gets through. Guest Wi-Fi and settings that isolate devices from each other (AP isolation) prevent discovery.
+4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
+5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba tries 192.168.x.x and 10.x.x.x addresses first.
+6. `msg list` looks for only about half a second. If the terminal does not show, run it a few more times.

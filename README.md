@@ -211,6 +211,8 @@ noriba-cli msg leave
 - A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
   which pastes the text without the sender line.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
+- Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
+  (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
 
 ### Agent skills
 
