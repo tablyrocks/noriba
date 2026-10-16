@@ -17,7 +17,7 @@ pub enum AttrStyle {
     Hint,
     /// Any other attr value (2 = ATTR_CONVERTED, 4 = ATTR_INPUT_ERROR,
     /// 5 = ATTR_FIXEDCONVERTED, or an IME-specific extension). Rendered
-    /// as `Input` for safety.
+    /// like Input: dotted while typing, solid while converting (noriba-render's `grid::composition`).
     Unknown,
 }
 
@@ -55,7 +55,7 @@ mod tests {
         // spike observed only 0/1/3 from ATOK. 2/4/5 are IMM32-defined
         // but not seen in ATOK; MS-IME / Google 日本語入力 may emit them.
         // Reserve them as Unknown so the caller can decide (currently:
-        // renderer treats Unknown same as Input).
+        // the renderer underlines it like Input, by mode).
         assert_eq!(attr_style(2), AttrStyle::Unknown);
         assert_eq!(attr_style(4), AttrStyle::Unknown);
         assert_eq!(attr_style(5), AttrStyle::Unknown);

@@ -186,6 +186,10 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   basename > shell name" rule for every UI surface.
 - Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared
   `GridPainter` compresses their glyphs into it and restores the canvas transform after each draw.
+- IME preedit (v0.5.9): "converted" vs "not converted" is decided by the mode (any attr-1 unit =
+  converting), never by the attr byte — ATOK sends converted clauses as 0. The target clause and
+  selected-text colours are derived from the scheme in `grid/contrast.rs` (WCAG); selected text is
+  recoloured only below 4.5 : 1.
 
 ### PTY, sessions and shell launch
 - Never classify an exit from `is_alive()` alone — wait for `exit_status()`

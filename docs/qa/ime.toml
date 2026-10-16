@@ -3,7 +3,7 @@ title = "Japanese IME composition display and commit"
 
 [[item]]
 id = "IME-001"
-title = "Real Japanese IME (the daily one: Kotoeri / MS-IME): type, convert (clause underlines with gaps, focused-clause highlight, left/right and Shift+left/right), Enter commits once, Esc cancels with nothing sent, Rename modal keeps its single-underline preedit"
+title = "Real Japanese IME (the daily one: ATOK on both OSes; Kotoeri / MS-IME too): type, convert (clause underlines with gaps, focused-clause highlight, left/right and Shift+left/right), Enter commits once, Esc cancels with nothing sent, Rename modal keeps its single-underline preedit"
 introduced = "v0.5.0-mac.4"
 os = ["windows", "macos"]
 kind = "manual"
@@ -11,11 +11,12 @@ reason = "real-ime"
 recheck = "always"
 steps = """
 1. Type `きょうはいいてんきです` and press Space to convert
+1b. Before converting, press ← twice and type a kana in the middle
 2. Press right / left (or Shift+left / Shift+right) to move and resize the focused clause
 3. Press Enter to commit; separately press Esc (twice if needed) to cancel
 4. Open the Rename Project modal (on Windows it opens in its own window, v0.4.19) and compose / commit in its text field; the candidate window sits under the field's caret
 """
-expect = "Several clauses show thin underlines with visible gaps at every boundary; the focused clause has the highlight background and the same thin underline; arrows move and resize the focus; Enter commits the converted text exactly once and the overlay disappears; Esc cancels with nothing sent to the PTY; the modal text field shows a single-run preedit and commits correctly"
+expect = "While typing, the preedit has a dotted underline and a thin caret at the insertion point (moving with ← / →, the inserted kana lands there); after Space the clause being converted has the colour scheme's blue background with readable text and no underline, the other clauses have thin solid underlines with visible gaps at every boundary, and no caret; arrows move and resize the blue clause; Enter commits the converted text exactly once and the overlay disappears; Esc cancels with nothing sent to the PTY; the modal text field shows a single-run preedit and commits correctly"
 
 [[item]]
 id = "IME-002"
@@ -30,6 +31,7 @@ paths = [
   "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
   "crates/noriba-gui/src/app/input/keyboard.rs",
   "crates/noriba-render/src/grid/composition.rs",
+  "crates/noriba-render/src/grid/contrast.rs",
   "crates/noriba-gui/src/platform/windows/modal.rs",
 ]
 steps = """
@@ -37,7 +39,7 @@ steps = """
 2. Press Enter to commit; separately press Esc to cancel (twice where needed)
 3. Compose / commit in the Rename Project modal text field
 """
-expect = "Clause gaps and focused-clause highlight; Shift+left/right resize and left/right move the focus; Enter commits exactly once with no leftover overlay; Esc cancels cleanly and nothing reaches the PTY; the modal keeps its single-run look — with each IME"
+expect = "Dotted preedit with a caret while typing; blue focused clause, solid underlines with gaps on the other clauses; Shift+left/right resize and left/right move the focus; Enter commits exactly once with no leftover overlay; Esc cancels cleanly and nothing reaches the PTY; the modal keeps its single-run look — with each IME"
 
 [[item]]
 id = "IME-003"
@@ -61,7 +63,7 @@ expect = "Several clauses show thin underlines with visible gaps, the focused cl
 
 [[item]]
 id = "IME-004"
-title = "ATOK's inline hint renders dimmed without underline, target highlighted"
+title = "ATOK's inline hint renders dimmed without underline, the target clause in the scheme's blue"
 introduced = "v0.5.0-mac.4"
 os = ["windows"]
 kind = "manual"
@@ -75,17 +77,20 @@ paths = [
 steps = """
 1. With ATOK, trigger the inline hint (`I《私》`)
 """
-expect = "The hint is dimmed with no underline and the target is highlighted"
+expect = "The hint is dimmed with no underline and the target clause has the blue background"
 
 [[item]]
 id = "IME-005"
-title = "Before conversion the preedit is one continuous thin underline with no gaps and no highlight"
+title = "While typing (no target clause, attrs all 0 or unknown, with or without a clause table) the preedit is one dotted underline with no gaps and no highlight, the dashes continue one pattern across glyphs with pixel-snapped ends, and a missing attr byte is dotted too"
 introduced = "v0.5.0-mac.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-render[lib]::grid::composition::tests::without_clauses_only_input_and_unknown_are_underlined_and_nothing_gaps",
-  "noriba-render[lib]::grid::recording_tests::f_ime_overlay_without_clauses_keeps_the_legacy_fill_stream",
+  "noriba-render[lib]::grid::composition::tests::input_mode_dots_every_non_hint_glyph_and_nothing_gaps",
+  "noriba-render[lib]::grid::composition::tests::missing_attrs_are_dotted_while_typing",
+  "noriba-render[lib]::grid::composition::tests::dotted_segments_follow_one_phase_across_glyphs",
+  "noriba-render[lib]::grid::composition::tests::dotted_segment_ends_sit_on_physical_pixels",
+  "noriba-render[lib]::grid::composition::paint_tests::typing_dots_the_preedit_and_draws_the_caret",
   "noriba-gui[lib]::composition::marked_decoration_tests::typing_without_a_thick_run_falls_back_to_the_selection_estimate",
 ]
 
@@ -116,3 +121,71 @@ steps = """
 1. During Japanese composition, press Option key combinations
 """
 expect = "Option keys do not break the preedit (IME priority)"
+
+[[item]]
+id = "IME-008"
+title = "While converting (any target-clause unit), the target clause is filled with the scheme's blue and drawn in the computed text colour without an underline, every other non-hint glyph (attr 0 from ATOK, 2 / 4 / 5 from other IMEs) gets a solid underline that gaps at clause boundaries and style changes, the ATOK hint stays dimmed and bare, and no caret is drawn"
+introduced = "v0.5.9"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::composition::tests::converting_paints_the_target_bare_and_solid_underlines_the_rest_with_clause_gaps",
+  "noriba-render[lib]::grid::composition::tests::ms_ime_converted_clauses_are_solid_too",
+  "noriba-render[lib]::grid::composition::tests::converting_without_clauses_still_gaps_where_the_style_changes",
+  "noriba-render[lib]::grid::composition::tests::other_attrs_follow_the_mode",
+  "noriba-render[lib]::grid::composition::tests::the_atok_hint_is_never_underlined",
+  "noriba-render[lib]::grid::composition::tests::caret_is_not_drawn_while_converting",
+  "noriba-render[lib]::grid::composition::paint_tests::converting_fills_the_target_blue_and_solid_underlines_the_rest",
+  "noriba-render[lib]::grid::composition::paint_tests::the_atok_hint_stays_dimmed_and_nothing_is_underlined",
+]
+
+[[item]]
+id = "IME-009"
+title = "While typing, the caret is a 2-physical-pixel line in the foreground colour on the left edge of the glyph the IME cursor points at (the right edge inside a surrogate pair or at the end), kept inside the grid at the right edge and hidden when its glyph was clipped"
+introduced = "v0.5.9"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::composition::tests::caret_sits_on_the_left_edge_of_the_glyph_it_points_at",
+  "noriba-render[lib]::grid::composition::tests::a_caret_inside_a_surrogate_pair_moves_to_that_glyphs_right_edge",
+  "noriba-render[lib]::grid::composition::tests::caret_is_hidden_when_its_glyph_was_clipped",
+  "noriba-render[lib]::grid::composition::paint_tests::typing_dots_the_preedit_and_draws_the_caret",
+  "noriba-render[lib]::grid::composition::paint_tests::caret_at_the_right_edge_stays_inside_the_grid",
+]
+
+[[item]]
+id = "IME-010"
+title = "The target clause's colours come from the colour scheme: ANSI blue (the bright blue only when the blue is under 2:1 against the background), text of at least 4.5:1, for every built-in scheme, recomputed on a scheme change"
+introduced = "v0.5.9"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::contrast::tests::the_target_fill_is_ansi_blue_unless_it_vanishes_into_the_background",
+  "noriba-render[lib]::grid::contrast::tests::campbell_gets_a_dark_blue_target_with_white_text",
+  "noriba-render[lib]::grid::contrast::tests::noriba_dark_switches_to_the_bright_blue",
+  "noriba-render[lib]::grid::contrast::tests::every_builtin_scheme_gets_a_readable_target_clause_and_selection",
+  "noriba-render[lib]::grid::composition::paint_tests::a_scheme_change_recomputes_the_target_clause_colours",
+]
+
+[[item]]
+id = "IME-011"
+title = "Real ATOK (Windows and macOS): typing shows the dotted preedit and a caret that follows ← / →, converting shows the blue clause and solid underlines on the others, and what ATOK sends matches the assumptions (attrs 0 / 1 / 3 on Windows, a target clause on macOS)"
+introduced = "v0.5.9"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-render/src/grid/composition.rs",
+  "crates/noriba-render/src/grid/contrast.rs",
+  "crates/noriba-gui/src/composition.rs",
+  "crates/noriba-gui/src/platform/macos/ime.rs",
+  "crates/noriba-gui/src/platform/windows/ime_reader.rs",
+]
+steps = """
+1. With ATOK and the Campbell scheme (Windows) / your daily scheme (macOS), type `きょうはいいてんき` without converting
+2. Press ← twice, type `あ`, then → to the end
+3. Press Space to convert; press → and Shift+→ to move and resize the clause being converted
+4. Press Enter to commit
+"""
+expect = "Step 1–2: a dotted underline under the whole preedit and a thin caret at the insertion point that moves with the arrows, the kana inserted there. Step 3: the clause being converted has a blue background with readable text and no underline, every other clause has a thin solid underline with a gap at each boundary, no caret. Step 4: commits exactly once and the overlay disappears. If converted clauses show a dotted underline or the blue clause never appears (macOS), record what ATOK sent and open a §5.3 item"

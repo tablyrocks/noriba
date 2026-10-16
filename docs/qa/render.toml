@@ -283,3 +283,17 @@ steps = """
 4. In Terminal Settings, switch to each monospace font you use day to day (and, if installed, one whose own enclosed glyphs are one cell wide, e.g. Iosevka), then look at ①Ⓐ❶ again
 """
 expect = "Enclosed characters stay visible without overlapping adjacent characters; caret movement and deletion match the shell; CJK remains full width; preview text remains correctly positioned. Step 4: with the everyday fonts the glyphs stay readable; a font whose enclosed glyphs are already one cell wide draws them at half width (known limitation of the fixed 0.5 scale, roadmap §5.3) - note it, it is not NG"
+
+[[item]]
+id = "RENDER-022"
+title = "Selected text whose colour is under 4.5:1 on the scheme's selection fill (Campbell's opaque white, Solarized) is drawn in the most readable of the scheme's foreground / background, white and black; readable colours (ANSI red on white) and unselected cells keep theirs; recomputed on a scheme change"
+introduced = "v0.5.9"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::contrast::tests::selection_text_swaps_only_an_unreadable_colour",
+  "noriba-render[lib]::grid::contrast::tests::every_builtin_scheme_gets_a_readable_target_clause_and_selection",
+  "noriba-render[lib]::grid::recording_tests::unreadable_selected_text_is_swapped_on_campbells_white_selection",
+  "noriba-render[lib]::grid::recording_tests::selected_text_keeps_a_readable_colour",
+  "noriba-render[lib]::grid::recording_tests::a_scheme_change_recomputes_the_selection_fallback",
+]
