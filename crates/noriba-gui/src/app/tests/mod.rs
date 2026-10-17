@@ -5,6 +5,7 @@ mod messaging_hosts;
 mod messaging_inject;
 mod mouse_route;
 mod pixel_to_cell;
+mod preview_refresh;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]

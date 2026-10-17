@@ -456,6 +456,10 @@ impl RenderBackend for D2dBackend {
     fn font_loader(&self) -> Rc<dyn FontLoader> {
         self.fonts.clone()
     }
+
+    fn caches_layers(&self) -> bool {
+        true
+    }
 }
 
 /// One Direct2D frame. `end_frame` unwinds leftover clips, ends the draw

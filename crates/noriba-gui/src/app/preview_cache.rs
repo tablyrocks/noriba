@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use noriba_render::LayerRequest;
+use noriba_render::{LayerRequest, RenderBackend};
 
 use super::App;
 use crate::state::ids::TerminalId;
@@ -121,7 +121,9 @@ fn layer_id(tid: TerminalId) -> u64 {
 impl App {
     /// Plan every preview card of `tree` into `preview_layers` (read by the
     /// card draw) and forget the cards it no longer has. Returns the
-    /// earliest held-back refresh, for a `PreviewRefresh` deadline.
+    /// earliest held-back refresh, for a `PreviewRefresh` deadline, only
+    /// when the backend shows kept images (one that draws every layer
+    /// fresh already shows the change this frame).
     pub(super) fn plan_preview_cards(
         &mut self,
         tree: &WidgetTree,
@@ -150,7 +152,7 @@ impl App {
             }
         }
         self.preview_cache.retain_planned();
-        earliest
+        earliest.filter(|_| self.backend.caches_layers())
     }
 
     /// Something every preview image is drawn from changed (theme,
