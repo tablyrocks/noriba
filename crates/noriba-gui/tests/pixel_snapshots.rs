@@ -247,6 +247,34 @@ fn gui_pixel_snapshots() {
             };
             renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
         }
+        // v0.5.10: the same backend draws the grid scene twice; the second
+        // frame takes its glyphs from the cache and must equal the first.
+        {
+            let mut app = App::new_test_app().expect("test app");
+            scene_base(&mut app);
+            app.test_pump_all_sessions();
+            let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            let (first, _) = app
+                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .expect("render first frame");
+            let (second, median) = app
+                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .expect("render second frame");
+            assert!(
+                first == second,
+                "grid second frame differs from the first at scale {scale}"
+            );
+            let image = Image {
+                width: w,
+                height: h,
+                bgra: second,
+            };
+            renders.push((
+                format!("grid_second_frame_from_cache@{scale:.1}.bmp"),
+                image,
+                median,
+            ));
+        }
         // A modal is drawn in its own window (Windows) or sheet (macOS);
         // render that surface's client area on its own (the main-window
         // scenes above push the modal directly, so they keep drawing it
