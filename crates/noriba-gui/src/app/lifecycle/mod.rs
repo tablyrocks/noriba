@@ -266,7 +266,7 @@ impl App {
             viewer_last_active: None,
             viewer_env,
             dpi_scale,
-            blink_visible: true,
+            blink: super::blink::BlinkPhase::new(),
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,

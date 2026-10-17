@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use noriba_config::settings::{ClipboardSettings, SettingsState};
-use noriba_gui::app::App;
+use noriba_gui::app::{App, MAX_KEY_REPEAT};
 use noriba_gui::crash::PreviousCrash;
 use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
@@ -323,6 +323,63 @@ fn ctrl_shift_e_leaks_nothing_to_the_shell() {
         e.h.post_key_down(VK_A);
     }
     assert_eq!(e.outgoing(), b"a", "the next real key is not swallowed");
+}
+
+// ---- v0.5.10: Win32 repeat counts ------------------------------------------------
+
+#[test]
+fn repeat_count_sends_every_arrow() {
+    let mut e = e2e();
+    {
+        let _keys = KeyState::set(0);
+        e.h.key_down_repeat(VK_RIGHT, 3);
+    }
+    assert_eq!(e.outgoing(), b"\x1b[C\x1b[C\x1b[C", "one arrow per repeat");
+}
+
+#[test]
+fn repeat_count_sends_every_char() {
+    let mut e = e2e();
+    e.h.char_repeat(u16::from(b'a'), 4);
+    assert_eq!(e.outgoing(), b"aaaa");
+}
+
+#[test]
+fn repeat_count_is_clamped_to_64() {
+    let mut e = e2e();
+    e.h.char_repeat(u16::from(b'a'), 1000);
+    assert_eq!(e.outgoing(), b"a".repeat(usize::from(MAX_KEY_REPEAT)));
+}
+
+#[test]
+fn shortcut_with_repeat_runs_once() {
+    let mut e = e2e();
+    {
+        let _keys = KeyState::set(MOD_CTRL | MOD_SHIFT);
+        e.h.key_down_repeat(VK_T, 3);
+        // The WM_CHAR TranslateMessage derives carries the same count.
+        e.h.char_repeat(0x14, 3);
+    }
+    assert_eq!(e.top_modal_kind(), Some("ShellPicker"));
+    assert_eq!(e.app().modal_stack().len(), 1, "opened exactly once");
+    assert!(e.outgoing().is_empty(), "nothing reaches the shell");
+}
+
+#[test]
+fn swallowed_control_char_with_repeat_is_dropped_whole() {
+    // Ctrl+Shift+B toggles the sidebar (no modal), so the repeated WM_CHAR
+    // would reach the shell if only one of its units were dropped.
+    let mut e = e2e();
+    {
+        let _keys = KeyState::set(MOD_CTRL | MOD_SHIFT);
+        e.h.key_down_repeat(VK_B, 3);
+        e.h.char_repeat(0x02, 3);
+    }
+    assert!(e.app().state().sidebar_collapsed, "toggled once");
+    assert!(
+        e.outgoing().is_empty(),
+        "no control character reaches the shell"
+    );
 }
 
 // ---- KEY-xxx: Alt keys reach the shell -----------------------------------------

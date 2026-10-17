@@ -507,8 +507,8 @@ mod tests {
             }
             self.painting = false;
         }
-        fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
-        fn on_char(&mut self, _ch: u16) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+        fn on_char(&mut self, _ch: u16, _repeat: u16) {}
         fn on_resize(&mut self, _w: u32, _h: u32) {}
         fn on_close_request(&mut self) {}
         fn on_viewer_event(&mut self, ev: ViewerEvent) {

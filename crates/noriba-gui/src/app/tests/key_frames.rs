@@ -100,8 +100,8 @@ fn every_pty_key_path_waits_for_the_echo() {
     let before = invalidations(&app);
     // Enter (WM_KEYDOWN path), Alt+Backspace (syskey path), Alt+x (Meta
     // scalar) and Option+Left (word motion).
-    let _ = r.route_key(&mut app, &mut host, 0x0D, 0, false);
-    let _ = r.route_key(&mut app, &mut host, 0x08, crate::window::MOD_ALT, true);
+    let _ = r.route_key(&mut app, &mut host, 0x0D, 0, false, 1);
+    let _ = r.route_key(&mut app, &mut host, 0x08, crate::window::MOD_ALT, true, 1);
     r.on_meta_scalar(&mut app, 'x');
     let _ = r.route_word_motion(&mut app, &mut host, 0x25, crate::window::MOD_ALT);
     assert_eq!(fake.lock().unwrap().outgoing(), b"\r\x1b\x7f\x1bx\x1bb");
@@ -145,16 +145,16 @@ fn shortcuts_still_paint_immediately() {
     fill_scrollback(&mut app, &fake);
     // Shift+PgUp scrolls locally.
     assert_paints_now(&mut app, "Shift+PgUp", |app| {
-        let _ = r.route_key(app, &mut host, 0x21, MOD_SHIFT, false);
+        let _ = r.route_key(app, &mut host, 0x21, MOD_SHIFT, false, 1);
     });
     assert!(app.sessions[&tid].is_scrolled());
     // Ctrl+Shift+B toggles the sidebar.
     assert_paints_now(&mut app, "Ctrl+Shift+B", |app| {
-        let _ = r.route_key(app, &mut host, 0x42, MOD_CTRL | MOD_SHIFT, false);
+        let _ = r.route_key(app, &mut host, 0x42, MOD_CTRL | MOD_SHIFT, false, 1);
     });
     // Ctrl+Shift+N opens a modal; a character then goes to the modal.
     assert_paints_now(&mut app, "Ctrl+Shift+N", |app| {
-        let _ = r.route_key(app, &mut host, 0x4E, MOD_CTRL | MOD_SHIFT, false);
+        let _ = r.route_key(app, &mut host, 0x4E, MOD_CTRL | MOD_SHIFT, false, 1);
     });
     assert!(!app.modal_stack().is_empty());
     assert_paints_now(&mut app, "modal character", |app| r.on_scalar(app, 'p'));
@@ -162,4 +162,22 @@ fn shortcuts_still_paint_immediately() {
         !fake.lock().unwrap().outgoing().contains(&b'p'),
         "the modal took the character"
     );
+}
+
+#[test]
+fn a_blink_tick_inside_the_key_hold_paints_nothing() {
+    let (mut app, mut r, _tid, _fake) = typing_app();
+    r.on_blink_tick(&mut app);
+    assert!(
+        !app.blink_visible(),
+        "a tick before the key hides the cursor"
+    );
+    r.on_scalar(&mut app, 'a');
+    assert!(app.blink_visible(), "the key shows it");
+    let before = invalidations(&app);
+    r.on_blink_tick(&mut app);
+    assert!(app.blink_visible(), "the tick inside the hold is ignored");
+    if let (Some(b), Some(a)) = (before, invalidations(&app)) {
+        assert_eq!(a, b, "and asks for no frame");
+    }
 }

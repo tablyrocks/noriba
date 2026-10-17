@@ -31,6 +31,9 @@ pub struct KeySent {
     pub local_change: bool,
 }
 
+/// The most keys one Win32 message's repeat count sends (v0.5.10).
+pub const MAX_KEY_REPEAT: u16 = 64;
+
 impl App {
     /// Record a raw VK code into the crash-diagnostics action history
     /// ring (v0.4.8). Called once per `WM_KEYDOWN`/`WM_SYSKEYDOWN` from
@@ -129,10 +132,24 @@ impl App {
         let local_change = session.prepare_for_typing();
         let _ = session.send(&bytes);
         self.note_user_input(tid);
+        self.restart_blink(Instant::now());
         KeySent {
             sent: true,
             local_change,
         }
+    }
+
+    /// A key that goes to the shell, repeated `repeat` times (the Win32
+    /// repeat count, clamped to `1..=MAX_KEY_REPEAT`), followed by one
+    /// `schedule_frame_after_key` for all of them.
+    pub fn send_key_repeated(&mut self, ev: KeyEvent, repeat: u16) {
+        let mut all = KeySent::default();
+        for _ in 0..repeat.clamp(1, MAX_KEY_REPEAT) {
+            let one = self.handle_key(ev);
+            all.sent |= one.sent;
+            all.local_change |= one.local_change;
+        }
+        self.schedule_frame_after_key(all);
     }
 
     /// Whether `ch` was sent to the active terminal.

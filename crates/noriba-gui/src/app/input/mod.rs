@@ -3,7 +3,7 @@
 
 pub(in crate::app) mod dnd;
 mod keyboard;
-pub use keyboard::KeySent;
+pub use keyboard::{KeySent, MAX_KEY_REPEAT};
 pub(in crate::app) mod mouse;
 pub(in crate::app) mod mouse_clipboard;
 pub(in crate::app) mod router;

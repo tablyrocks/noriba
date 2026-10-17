@@ -327,7 +327,9 @@ impl InputRouter {
     ///    `on_sys_char`.
     ///
     /// `_host` is unused today; it is part of the spec §2.7 signature so
-    /// every entry point takes the same `(app, host)` pair.
+    /// every entry point takes the same `(app, host)` pair. `repeat` is the
+    /// Win32 repeat count (macOS passes 1): only a key that goes to the
+    /// shell is sent that many times; everything else acts once.
     pub fn route_key(
         &mut self,
         app: &mut App,
@@ -335,6 +337,7 @@ impl InputRouter {
         vk: u32,
         mods_bits: u32,
         is_syskey: bool,
+        repeat: u16,
     ) -> KeyRouted {
         // v0.4.8: record every keydown into the crash-diagnostics action
         // history before any modal/shortcut/PTY branching below — this is
@@ -405,8 +408,7 @@ impl InputRouter {
                 && app.modal_stack().is_empty()
                 && let Some(ev) = vk_to_key_event(vk, mods_bits)
             {
-                let sent = app.handle_key(ev);
-                app.schedule_frame_after_key(sent);
+                app.send_key_repeated(ev, repeat);
             }
             return KeyRouted::Consumed;
         }
@@ -448,8 +450,7 @@ impl InputRouter {
             return KeyRouted::NotConsumed;
         }
         if let Some(ev) = vk_to_key_event(vk, mods_bits) {
-            let sent = app.handle_key(ev);
-            app.schedule_frame_after_key(sent);
+            app.send_key_repeated(ev, repeat);
             return KeyRouted::Consumed;
         }
         KeyRouted::NotConsumed
@@ -467,7 +468,7 @@ impl InputRouter {
         mods_bits: u32,
         is_syskey: bool,
     ) {
-        let _ = self.route_key(app, host, vk, mods_bits, is_syskey);
+        let _ = self.route_key(app, host, vk, mods_bits, is_syskey, 1);
         self.swallow_char = None;
     }
 
@@ -509,8 +510,9 @@ impl InputRouter {
     /// One UTF-16 code unit from Windows `WM_CHAR`. Astral scalars (emoji,
     /// higher-plane CJK) arrive as a surrogate pair across two messages;
     /// the decoder buffers the high half until the low half lands, then
-    /// the scalar goes through `on_scalar`.
-    pub fn on_char(&mut self, app: &mut App, ch: u16) {
+    /// the scalar goes through `on_scalar`. `repeat` is the message's
+    /// repeat count: a swallowed control character is dropped whole.
+    pub fn on_char(&mut self, app: &mut App, ch: u16, repeat: u16) {
         // One-shot: a non-matching unit clears the expectation and is
         // processed normally.
         if self.swallow_char.take() == Some(ch) {
@@ -522,7 +524,7 @@ impl InputRouter {
         let Some(scalar) = self.char_decoder.feed(ch) else {
             return;
         };
-        self.on_scalar(app, scalar);
+        Self::send_scalar(app, scalar, repeat);
     }
 
     /// One UTF-16 code unit from Windows `WM_SYSCHAR`: the character of an
@@ -548,13 +550,18 @@ impl InputRouter {
     /// Win32 `TranslateMessage` generates after a handled keydown, which
     /// has no macOS counterpart.
     pub fn on_scalar(&mut self, app: &mut App, scalar: char) {
+        Self::send_scalar(app, scalar, 1);
+    }
+
+    /// A scalar typed `repeat` times: a modal takes it once, the shell
+    /// gets every repeat.
+    fn send_scalar(app: &mut App, scalar: char, repeat: u16) {
         if app.dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar)) {
             app.invalidate();
             return;
         }
         if let Some(ev) = char_to_key_event(scalar, 0) {
-            let sent = app.handle_key(ev);
-            app.schedule_frame_after_key(sent);
+            app.send_key_repeated(ev, repeat);
         }
     }
 
@@ -590,7 +597,7 @@ impl InputRouter {
     ) -> KeyRouted {
         const VK_LEFT: u32 = 0x25;
         if !app.modal_stack().is_empty() {
-            return self.route_key(app, host, vk, mods_bits, false);
+            return self.route_key(app, host, vk, mods_bits, false, 1);
         }
         app.record_key_down(vk);
         let word = if vk == VK_LEFT { 'b' } else { 'f' };
@@ -1000,7 +1007,12 @@ impl InputRouter {
     }
 
     pub fn on_blink_tick(&mut self, app: &mut App) {
+        let before = app.blink_visible();
         app.toggle_blink();
+        // A tick inside the hold after a key (v0.5.10) changes nothing.
+        if app.blink_visible() == before {
+            return;
+        }
         // v0.4.7: partial invalidate (MainTerminal body_rect) instead of
         // the old full-client-area InvalidateRect. Falls back to full
         // invalidate on Empty state / pre-first-frame.

@@ -269,12 +269,6 @@ pub(super) fn draw_scene(
 }
 
 impl App {
-    /// Flip the blink phase. Called from the blink-timer tick; the resulting
-    /// visibility is applied on the next `render`.
-    pub fn toggle_blink(&mut self) {
-        self.blink_visible = !self.blink_visible;
-    }
-
     /// Viewport rect for the widget-tree layout, in DIPs. The client
     /// area (`self.backend.size()`) is physical pixels; dividing by
     /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
@@ -307,7 +301,7 @@ impl App {
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.
         let blink_visible = if self.state.modal_stack.is_empty() {
-            self.blink_visible
+            self.blink.visible()
         } else {
             false
         };

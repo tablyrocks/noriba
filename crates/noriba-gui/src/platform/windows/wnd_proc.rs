@@ -116,8 +116,10 @@ type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 #[allow(dead_code)]
 pub(super) enum DispatchOp {
     Paint,
-    KeyDown(u32, u32),
-    Char(u16),
+    /// `(vk, mods, repeat)`: `repeat` is lParam bits 0-15.
+    KeyDown(u32, u32, u16),
+    /// `(unit, repeat)`.
+    Char(u16, u16),
     Resize(u32, u32),
     CloseRequest,
     ImeQueryPos,
@@ -189,6 +191,7 @@ pub(super) enum DispatchOp {
     SysKeyDown {
         vk: u32,
         mods: u32,
+        repeat: u16,
     },
     SysChar(u16),
     KeyUp {
@@ -244,12 +247,12 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_paint();
                 None
             }
-            DispatchOp::KeyDown(vk, mods) => {
-                h.on_key_down(vk, mods);
+            DispatchOp::KeyDown(vk, mods, repeat) => {
+                h.on_key_down(vk, mods, repeat);
                 None
             }
-            DispatchOp::Char(ch) => {
-                h.on_char(ch);
+            DispatchOp::Char(ch, repeat) => {
+                h.on_char(ch, repeat);
                 None
             }
             DispatchOp::Resize(w, ht) => {
@@ -358,8 +361,8 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_window_move(x, y);
                 None
             }
-            DispatchOp::SysKeyDown { vk, mods } => {
-                h.on_sys_key_down(vk, mods);
+            DispatchOp::SysKeyDown { vk, mods, repeat } => {
+                h.on_sys_key_down(vk, mods, repeat);
                 None
             }
             DispatchOp::SysChar(ch) => {
@@ -519,6 +522,12 @@ unsafe fn set_ime_composition_pos(hwnd: HWND) {
     }
 }
 
+/// The repeat count of `WM_KEYDOWN` / `WM_SYSKEYDOWN` / `WM_CHAR` (lParam
+/// bits 0-15): auto-repeats Windows coalesced while the queue was busy.
+fn repeat_count(lparam: LPARAM) -> u16 {
+    (lparam.0 & 0xFFFF) as u16
+}
+
 pub(super) unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -537,11 +546,15 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             WM_KEYDOWN => {
-                call_handler(DispatchOp::KeyDown(wparam.0 as u32, modifiers()));
+                call_handler(DispatchOp::KeyDown(
+                    wparam.0 as u32,
+                    modifiers(),
+                    repeat_count(lparam),
+                ));
                 LRESULT(0)
             }
             WM_CHAR => {
-                call_handler(DispatchOp::Char(wparam.0 as u16));
+                call_handler(DispatchOp::Char(wparam.0 as u16, repeat_count(lparam)));
                 LRESULT(0)
             }
             WM_SIZE => {
@@ -975,7 +988,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     return LRESULT(0);
                 }
                 let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
-                call_handler(DispatchOp::SysKeyDown { vk, mods });
+                call_handler(DispatchOp::SysKeyDown {
+                    vk,
+                    mods,
+                    repeat: repeat_count(lparam),
+                });
                 // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
                 // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
                 if vk == 0x73

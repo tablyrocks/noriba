@@ -32,8 +32,8 @@ impl WindowHandler for FrameHandler {
             self.window.request_frame_after_render();
         }
     }
-    fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
-    fn on_char(&mut self, _ch: u16) {}
+    fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+    fn on_char(&mut self, _ch: u16, _repeat: u16) {}
     fn on_resize(&mut self, _w: u32, _h: u32) {}
     fn on_close_request(&mut self) {}
 }
@@ -191,12 +191,18 @@ fn a_key_does_not_paint_until_output_arrives() {
     h.send(WM_CHAR, 'a' as usize, 0);
     h.pump();
     assert_eq!(fake.lock().unwrap().outgoing(), b"a");
-    assert_eq!(
-        presented(&h),
-        before,
-        "no frame right after the key ({:?} after it)",
-        typed.elapsed()
-    );
+    let elapsed = typed.elapsed();
+    if elapsed < ECHO_FALLBACK {
+        assert_eq!(
+            presented(&h),
+            before,
+            "no frame right after the key ({elapsed:?} after it)"
+        );
+    } else {
+        // The test thread stalled past the fallback deadline, which may
+        // have painted already: "no frame yet" cannot be checked.
+        eprintln!("skipped the no-frame check: {elapsed:?} after the key");
+    }
 
     // The shell echoes; its reader thread posts WM_NORIBA_WAKE.
     fake.lock().unwrap().push_incoming(b"a");
@@ -222,6 +228,9 @@ fn a_key_does_not_paint_until_output_arrives() {
 #[test]
 fn a_key_without_echo_paints_at_the_deadline() {
     let (mut h, fake, _tid) = typing_harness();
+    // A blink tick hid the cursor before the key.
+    h.handler_mut().app_mut().toggle_blink();
+    assert!(!h.handler().app().blink_visible());
     let before = presented(&h);
     let typed = Instant::now();
     h.send(WM_CHAR, 'a' as usize, 0);
@@ -239,6 +248,10 @@ fn a_key_without_echo_paints_at_the_deadline() {
     assert!(
         painted_at >= ECHO_FALLBACK && painted_at <= Duration::from_millis(500),
         "painted {painted_at:?} after the key"
+    );
+    assert!(
+        h.handler().app().blink_visible(),
+        "the fallback frame draws the cursor in its visible phase"
     );
     pump_for(&mut h, Duration::from_millis(100));
     assert_eq!(presented(&h), before + 1, "exactly one fallback frame");

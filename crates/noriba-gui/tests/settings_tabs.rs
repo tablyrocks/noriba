@@ -430,22 +430,22 @@ fn ctrl_tab_through_the_router(scheme: ShortcutScheme) {
     router.on_scalar(&mut app, 'c');
     assert_eq!(top_settings(&app).font_filter.text, "c");
 
-    router.route_key(&mut app, &mut host, VK_TAB, MOD_CTRL, false);
-    router.on_char(&mut app, 0x09);
+    router.route_key(&mut app, &mut host, VK_TAB, MOD_CTRL, false, 1);
+    router.on_char(&mut app, 0x09, 1);
     router.on_scalar(&mut app, '\t');
     let s = top_settings(&app);
     assert_eq!(s.tab, SettingsTab::Appearance);
     assert_eq!(s.focused_control, TerminalSettingsFocus::Tabs);
     assert_eq!(s.font_filter.text, "c", "no tab character typed");
 
-    router.route_key(&mut app, &mut host, VK_TAB, MOD_CTRL | MOD_SHIFT, false);
+    router.route_key(&mut app, &mut host, VK_TAB, MOD_CTRL | MOD_SHIFT, false, 1);
     assert_eq!(top_settings(&app).tab, SettingsTab::Terminal);
 
     // Even a tab character reaching the focused filter is not inserted.
     app.test_with_top_settings_state(|s| {
         s.handle_click(WidgetId::TerminalSettingsFontFilter);
     });
-    router.on_char(&mut app, 0x09);
+    router.on_char(&mut app, 0x09, 1);
     router.on_scalar(&mut app, '\t');
     let s = top_settings(&app);
     assert_eq!(s.font_filter.text, "c");

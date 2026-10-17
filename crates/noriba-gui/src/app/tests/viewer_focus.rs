@@ -185,7 +185,7 @@ fn a_page_copy_chord_does_not_swallow_the_next_terminal_character() {
     // The page's key never reaches TranslateMessage, so no WM_CHAR follows:
     // focus back to the terminal, then type 'a'.
     app.set_viewer_focused(false);
-    r.on_char(&mut app, 'a' as u16);
+    r.on_char(&mut app, 'a' as u16, 1);
     assert_eq!(fake.lock().unwrap().outgoing(), b"a");
 }
 
@@ -194,7 +194,7 @@ fn a_page_paste_chord_does_not_swallow_the_next_terminal_character() {
     let (mut app, mut host, mut r, _tid, fake) = focused_viewer();
     r.route_key_from_page(&mut app, &mut host, 0x56, MOD_CTRL | MOD_SHIFT, false);
     app.set_viewer_focused(false);
-    r.on_char(&mut app, 'b' as u16);
+    r.on_char(&mut app, 'b' as u16, 1);
     assert_eq!(fake.lock().unwrap().outgoing(), b"b");
 }
 

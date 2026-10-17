@@ -122,10 +122,10 @@ pub struct App {
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
     // Cursor blink phase, toggled by `toggle_blink` on the window's blink
-    // timer. `true` means "cursor visible" for the current frame; `false`
-    // means the blink is in its off phase. Steady (non-blinking) cursor
-    // styles ignore this because `render` always shows them.
-    blink_visible: bool,
+    // timer and restarted by `restart_blink` when a key goes to the shell.
+    // Steady (non-blinking) cursor styles ignore it because `render`
+    // always shows them.
+    blink: blink::BlinkPhase,
     /// Active IME composition, if any. `Some` between
     /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
     /// otherwise. `render` overlays this at the cursor cell during
@@ -326,12 +326,12 @@ mod os_notify;
 mod sync;
 
 mod input;
-pub use input::KeySent;
 /// The viewer page's key decision lives in the platform layer (Windows
 /// accelerator keys, macOS `ContainerView` key equivalents).
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
+pub use input::{KeySent, MAX_KEY_REPEAT};
 
 mod about;
 pub use about::current_about_info;
@@ -351,6 +351,8 @@ mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;
 
+mod blink;
+pub use blink::BLINK_INTERVAL;
 mod blink_rect;
 mod exit_reap;
 mod frame_deadlines;
