@@ -16,7 +16,10 @@ single instance, and a macOS `.app` bundle (ad-hoc signed by default).
 - **Release history lives in `docs/history.md`** (not auto-loaded; grep it by version or
   keyword for the background of a decision). Record a new release's notes there and add
   only rules that still apply to this file — keep this file under ~40k characters.
-- Roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (§5.3 = known issues, backlog).
+- Known bugs, features and performance work: GitHub Issues (`tablyrocks/noriba`; Issue Types
+  Bug / Feature / Task, labels `area:*`, `os:*`, `performance`, `security`). Long-term ideas:
+  `docs/vision.md`. The roadmap `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` was
+  frozen on 2026-10-18 (read-only history; its §5.3 rows link their issues as `→ #N`).
 - Read before touching architecture: `docs/superpowers/specs/2026-09-05-noriba-design.md`,
   `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`,
   `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md` (current pipeline),
@@ -26,7 +29,7 @@ single instance, and a macOS `.app` bundle (ad-hoc signed by default).
   spikes / decisions / Gate 2 reviews under `docs/superpowers/{spikes,decisions,reviews}/`; ADRs in
   `docs/adr/`; QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
 - Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
-  public paths unchanged (files over the guideline are tracked in roadmap §5.3).
+  public paths unchanged (files over the guideline are tracked in issue #77).
 - `skills/` ships the agent skills (one folder per skill for every agent, never a per-agent
   copy); a `noriba-cli view` / `msg` change updates its `SKILL.md` in the same release.
 
