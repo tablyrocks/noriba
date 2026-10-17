@@ -37,14 +37,15 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 
 /// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
 /// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
-/// cleartype-level values the system already carries. Called once, when
-/// `D2dBackend` is constructed; a DPI change does not rebuild the context
-/// or the text pipeline, so it never needs reapplying.
+/// cleartype-level values the system already carries. Called once per
+/// context: the main one when `D2dBackend` is constructed and each
+/// `BakeContext` when it is created; a DPI change does not rebuild a
+/// context or its text pipeline, so it never needs reapplying.
 ///
 /// SAFETY: `ctx` and `factory` must remain valid for the duration of this
 /// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
 /// unsafe individually.
-fn apply_text_rendering_params(
+pub(super) fn apply_text_rendering_params(
     ctx: &ID2D1DeviceContext,
     factory: &IDWriteFactory,
 ) -> Result<(), RenderError> {

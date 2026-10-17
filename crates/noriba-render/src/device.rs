@@ -21,8 +21,8 @@ pub(crate) struct GraphicsDevice {
     _d2d_factory: ID2D1Factory1,
     pub(crate) dwrite_factory: IDWriteFactory,
     pub(crate) d3d_device: ID3D11Device,
-    /// Held only to keep the device alive for the context's lifetime.
-    _d2d_device: ID2D1Device,
+    /// The device behind `d2d_context`; also creates the bake contexts.
+    pub(crate) d2d_device: ID2D1Device,
     pub(crate) d2d_context: ID2D1DeviceContext,
 }
 
@@ -73,7 +73,7 @@ impl GraphicsDevice {
                 _d2d_factory: d2d_factory,
                 dwrite_factory,
                 d3d_device,
-                _d2d_device: d2d_device,
+                d2d_device,
                 d2d_context,
             })
         }

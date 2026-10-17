@@ -3,6 +3,7 @@
 //! Windows-only.
 
 mod backend;
+mod bake;
 mod canvas;
 mod fonts;
 mod offscreen;
