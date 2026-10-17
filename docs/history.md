@@ -2324,3 +2324,15 @@ plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input
   x50 then back, 40 ms apart): the first pass (new scales) frame p50 8.3 / p95 76.1 / max 97.4 ms, because the glyphs are
   re-baked at a new preview scale (713 glyph bakes, 204 layer bakes); the repeat pass (same scales) p50 7.8 / p95 11.0 /
   max 16.9 ms (8 glyph bakes). The splitter was not measured (the sidebar splitter changes the width only).
+- Gate 2: `docs/superpowers/reviews/2026-10-17-noriba-v0.5.10-render-latency-review.md` (per-task reviews on Tasks 1-14,
+  one whole-branch review on the most capable model with 3 must-fix + 9 recommended items, all fixed in one wave of 13
+  commits `c0924ab2..1ecc601d`, scoped re-review all addressed; the rest is in roadmap §5.3).
+- Gate 1: Windows `b4a24d47` (record `06f47e87`; 3,050 passed / 0 failed / 10 ignored, 234 items) and macOS `06f47e87`
+  (record `d232c0db`; 2,999 passed / 0 failed / 5 ignored, 319 items, `NORIBA_REQUIRE_METAL=1`), 11/11 gates on both
+  OSes; `cargo xtask qa merge v0.5.10` / `qa status v0.5.10` reported 0 automated problems. The first Windows record
+  failed on an extra frame from OS-synthesized mouse moves over the (0,0) test window and a stale RENDER-028 link
+  (fixed in `408dd860` / `b4a24d47`). On macOS the new `grid_repeat_frame_stable` scene first had no baseline (blessed;
+  the existing scenes were unchanged), then `macos_events` ran ~3x slower and VIEW-044 failed: a bisect showed no
+  code regression — the Mac's `target/` had grown to 114 GB (~750k files in `target/debug/deps`), which slows AppKit
+  start-up and file-watch / WebKit reloads for an unbundled test binary; `cargo clean` fixed it (153 passed in 87.5 s).
+  Release complete under the Gate 1 + Gate 2 rule on 2026-10-17.
