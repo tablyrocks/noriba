@@ -1399,7 +1399,7 @@ Spec `docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.
 - プレビューカードのグリッドを `draw_cached_layer` + `PreviewCardCache` で使い回す (内容が変わったときだけ、最大 100 ms 遅れ)。
 - `render` の中から次のフレームを頼める (`Window::request_frame_after_render` / `request_frame_at`、期限のウェイカー `WM_NORIBA_DEADLINE`)。シェルに送っただけのキーは描かず、エコーの wake か `ECHO_FALLBACK` (32 ms) で描く。
 - `WM_KEYDOWN` / `WM_CHAR` のリピート回数を PTY に送る (最大 64)、キー入力でカーソルの点滅をやり直す、動かなかったホイールは描かない。
-- 計測 (fmv): 中身が届いてから Present まで p50 65 → 13〜15 ms、フレーム p50 45 → 11 ms。計測 #3 (電池) でカーソルを隠すだけのチャンクの後ろの待ちが p50 5.5 ms 残ったので、Task 13 (キーのエコー待ちのあいだ、カーソルの表示の切り替えだけの出力では描かない) を実施した (fmv での再計測はまだ)。
+- 計測 (fmv): 中身が届いてから Present まで p50 65 → 14.9 ms、p95 85 → 18.5 ms (最終計測 `5a02f424`)、フレーム p50 45 → 10.7〜11.1 ms。計測 #3 (電池) でカーソルを隠すだけのチャンクの後ろの待ちが p50 5.5 ms 残ったので、Task 13 (キーのエコー待ちのあいだ、カーソルの表示の切り替えだけの出力では描かない) を実施した (最終計測で、キーがカーソル非表示だけのフレームの後ろで待つ回数は 300 回中 0)。
 - QA: RENDER-023〜032 (031 は manual)、WEV-018〜021、KEY-017、CLIP-037。
 
 ---

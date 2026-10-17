@@ -2304,4 +2304,23 @@ plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input
   `CSI ? 25 h/l` with that single parameter and a plain SGR are below `Content`), carried by `PumpOutcome::change` and
   decided by `FrameDeadlines::may_skip_frame` (never when nothing was fed, a session was reaped, or any deadline is
   due). Other repaints coalesced into a skipped frame (hover, blink) are drawn by that next frame, at most ~32 ms
-  after the key. Not re-measured on fmv yet.
+  after the key.
+- Final measurement (`5a02f424`, Task 13 included, battery, same conditions; main interleaved):
+
+  | Metric | main | `5a02f424` | Target |
+  |---|---|---|---|
+  | content chunk -> Present p50 / p95 / max | 67.8/87.0/97.2, 65.3/82.1/95.6 ms | 15.3/18.5/27.7, 14.7/18.2/26.1 ms (combined n=300: 14.9/18.5/27.7) | p50 <= 16 ms (met), p95 <= 33 ms (met) |
+  | frame p50 | 45.4 / 44.9 ms | 11.1 / 10.7 ms (p95 max 40 / 70 ms) | 10 ms (not met; not a completion condition per the spec) |
+  | main_grid / preview_grid draw p50 | 15.3 / 23.0 ms | 6.7 / 0.0 ms | - |
+  | keys waiting behind a cursor-hide-only frame | - | 0 of 300 (`skipped_echo_wait` 144 / 150) | - |
+
+  Correction (fmv): the earlier input runs handed keys to `App` at the start of `render`, which always painted one frame
+  right after the key (`req=wake f1`) and ended the echo wait, so Task 13's effect could not show ("0 empty key frames at
+  `7601915e`" only reflected `req=key`). Input was re-measured through `PostMessage` (`WM_KEYDOWN` / `WM_KEYUP`, with
+  `TranslateMessage` making `WM_CHAR`). What remains after Task 13 is the content frame itself (p50 ~14.7 ms, p95 17 ms).
+  Held arrows: 100/100 moves in all 4 runs, key -> Present p50 12.5 ms, p95 21-23 ms (no regression). A repeat count >= 2
+  cannot be reproduced with `PostMessage`, so that path still needs a manual check with a physical key. Wheel: p50 7.9,
+  p95 12.2, max 20.3 ms, one frame per moving notch, one frame for 30 notches at the end. Resize (3 cards, height -6 px
+  x50 then back, 40 ms apart): the first pass (new scales) frame p50 8.3 / p95 76.1 / max 97.4 ms, because the glyphs are
+  re-baked at a new preview scale (713 glyph bakes, 204 layer bakes); the repeat pass (same scales) p50 7.8 / p95 11.0 /
+  max 16.9 ms (8 glyph bakes). The splitter was not measured (the sidebar splitter changes the width only).
