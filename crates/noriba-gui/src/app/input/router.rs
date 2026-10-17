@@ -405,8 +405,8 @@ impl InputRouter {
                 && app.modal_stack().is_empty()
                 && let Some(ev) = vk_to_key_event(vk, mods_bits)
             {
-                app.handle_key(ev);
-                app.invalidate();
+                let sent = app.handle_key(ev);
+                app.schedule_frame_after_key(sent);
             }
             return KeyRouted::Consumed;
         }
@@ -448,8 +448,8 @@ impl InputRouter {
             return KeyRouted::NotConsumed;
         }
         if let Some(ev) = vk_to_key_event(vk, mods_bits) {
-            app.handle_key(ev);
-            app.invalidate();
+            let sent = app.handle_key(ev);
+            app.schedule_frame_after_key(sent);
             return KeyRouted::Consumed;
         }
         KeyRouted::NotConsumed
@@ -553,8 +553,8 @@ impl InputRouter {
             return;
         }
         if let Some(ev) = char_to_key_event(scalar, 0) {
-            app.handle_key(ev);
-            app.invalidate();
+            let sent = app.handle_key(ev);
+            app.schedule_frame_after_key(sent);
         }
     }
 
@@ -574,8 +574,8 @@ impl InputRouter {
             alt: true,
             ..Modifiers::default()
         });
-        app.handle_key(ev);
-        app.invalidate();
+        let sent = app.handle_key(ev);
+        app.schedule_frame_after_key(sent);
     }
 
     /// macOS Option+←/→ (spec §1-4): readline word motion, `ESC b` /
@@ -598,8 +598,8 @@ impl InputRouter {
             alt: true,
             ..Modifiers::default()
         });
-        app.handle_key(ev);
-        app.invalidate();
+        let sent = app.handle_key(ev);
+        app.schedule_frame_after_key(sent);
         KeyRouted::Consumed
     }
 

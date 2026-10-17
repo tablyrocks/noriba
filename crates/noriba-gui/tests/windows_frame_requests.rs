@@ -2,17 +2,19 @@
 //! v0.5.10 (spec §5 D): a frame requested from inside `render` survives the
 //! post-paint `ValidateRect`, nothing is posted without a request (no
 //! `WM_PAINT` spin), and `Window::request_frame_at` wakes the window
-//! through `WM_NORIBA_DEADLINE` at its deadline.
+//! through `WM_NORIBA_DEADLINE` at its deadline. v0.5.10 (spec §4 C): a key
+//! that only went to the shell paints from the echo's wake, or at the
+//! `ECHO_FALLBACK` deadline when no echo comes.
 
 use std::time::{Duration, Instant};
 
 use noriba_config::settings::SettingsState;
-use noriba_gui::app::App;
+use noriba_gui::app::{App, ECHO_FALLBACK};
 use noriba_gui::window::test_synth::{
     HandlerHarness, RecordedOp, RecordingHandler, install_handler_for_test,
 };
-use noriba_gui::window::{Runner, Window, WindowHandler};
-use windows::Win32::UI::WindowsAndMessaging::WM_PAINT;
+use noriba_gui::window::{Runner, WM_NORIBA_WAKE, Window, WindowHandler};
+use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_PAINT};
 
 /// Counts paints; each paint may ask for one follow-up frame while
 /// `requests_left` lasts, the way `App::render` does for a PTY backlog.
@@ -148,4 +150,96 @@ fn backlog_keeps_draining_on_windows() {
             .contains("PROMPT$ "),
         "the requested next frame drains the backlog"
     );
+}
+
+/// App + Runner on a shown window with an active FakePty session, the
+/// first frame (which resizes the session) already presented.
+fn typing_harness() -> (
+    HandlerHarness<Runner>,
+    std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    noriba_gui::state::ids::TerminalId,
+) {
+    let window = Window::create_test_with_real_proc_shown().expect("shown test window");
+    let mut app = App::new_test_app_on(window, SettingsState::default(), Vec::new()).expect("app");
+    let (tid, fake) = app.test_seed_fake_session();
+    let mut h = install_handler_for_test(window, Runner::new(app));
+    h.send(WM_PAINT, 0, 0);
+    // Past the preview-card refresh throttle, so a later frame refreshes
+    // the card itself instead of arming a PreviewRefresh deadline.
+    pump_for(&mut h, Duration::from_millis(150));
+    (h, fake, tid)
+}
+
+fn presented(h: &HandlerHarness<Runner>) -> u64 {
+    h.handler().app().test_presented_frames()
+}
+
+/// Pump for `d`, so a pending deadline wake-up would be dispatched.
+fn pump_for(h: &mut HandlerHarness<Runner>, d: Duration) {
+    let start = Instant::now();
+    while start.elapsed() < d {
+        h.pump();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_key_does_not_paint_until_output_arrives() {
+    let (mut h, fake, tid) = typing_harness();
+    let before = presented(&h);
+    let typed = Instant::now();
+    h.send(WM_CHAR, 'a' as usize, 0);
+    h.pump();
+    assert_eq!(fake.lock().unwrap().outgoing(), b"a");
+    assert_eq!(
+        presented(&h),
+        before,
+        "no frame right after the key ({:?} after it)",
+        typed.elapsed()
+    );
+
+    // The shell echoes; its reader thread posts WM_NORIBA_WAKE.
+    fake.lock().unwrap().push_incoming(b"a");
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    h.pump();
+    assert_eq!(presented(&h), before + 1, "the echo's wake paints");
+    assert!(
+        h.handler()
+            .app()
+            .test_session_visible_text(tid)
+            .contains('a')
+    );
+
+    // The echo frame satisfied the fallback: its wake-up paints nothing.
+    pump_for(&mut h, ECHO_FALLBACK + Duration::from_millis(100));
+    assert_eq!(
+        presented(&h),
+        before + 1,
+        "no fallback frame after the echo"
+    );
+}
+
+#[test]
+fn a_key_without_echo_paints_at_the_deadline() {
+    let (mut h, fake, _tid) = typing_harness();
+    let before = presented(&h);
+    let typed = Instant::now();
+    h.send(WM_CHAR, 'a' as usize, 0);
+    assert_eq!(fake.lock().unwrap().outgoing(), b"a");
+    let mut painted_at = None;
+    while typed.elapsed() < Duration::from_secs(2) {
+        h.pump();
+        if presented(&h) > before {
+            painted_at = Some(typed.elapsed());
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let painted_at = painted_at.expect("the fallback deadline paints");
+    assert!(
+        painted_at >= ECHO_FALLBACK && painted_at <= Duration::from_millis(500),
+        "painted {painted_at:?} after the key"
+    );
+    pump_for(&mut h, Duration::from_millis(100));
+    assert_eq!(presented(&h), before + 1, "exactly one fallback frame");
 }

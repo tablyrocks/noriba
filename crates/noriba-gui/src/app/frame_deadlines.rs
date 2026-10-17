@@ -11,9 +11,14 @@
 //! that frame satisfied and re-arms what is left, so a deadline never needs
 //! a frame of its own once an earlier frame has passed it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{App, InputRouter};
+
+/// How long a key that only went to the shell waits for the echo before a
+/// frame is drawn anyway (spec §4 C: PSReadLine echoes in ~16 ms p50, ~25 ms
+/// max).
+pub const ECHO_FALLBACK: Duration = Duration::from_millis(32);
 
 /// Why a frame is wanted at a given time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,18 +38,26 @@ pub struct FrameDeadlines {
 
 impl FrameDeadlines {
     /// Arm `kind` at `at`, keeping the earlier deadline when one of that
-    /// kind is already armed. Returns the new earliest deadline when it
-    /// moved earlier (or there was none), i.e. when the window must be
-    /// asked for a wake-up.
-    pub fn arm(&mut self, kind: DeadlineKind, at: Instant) -> Option<Instant> {
+    /// kind is already armed and still ahead of `now`. A slot already past
+    /// due at `now` (its wake-up fired but no frame could be presented:
+    /// hidden window, sync pending, draw error) is replaced, or it would
+    /// swallow every later arm without a wake-up. Returns the new earliest
+    /// deadline when the window must be asked for a wake-up: it moved
+    /// earlier, there was none, or the previous one is already past.
+    pub fn arm(&mut self, kind: DeadlineKind, at: Instant, now: Instant) -> Option<Instant> {
         let before = self.earliest();
         let slot = match kind {
             DeadlineKind::EchoFallback => &mut self.echo_fallback,
             DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
         };
-        *slot = Some(slot.map_or(at, |cur| cur.min(at)));
+        *slot = Some(match *slot {
+            Some(cur) if cur > now => cur.min(at),
+            _ => at,
+        });
         let after = self.earliest()?;
-        before.is_none_or(|b| after < b).then_some(after)
+        before
+            .is_none_or(|b| b <= now || after < b)
+            .then_some(after)
     }
 
     /// A frame was presented at `now`: it shows whatever output arrived, so
@@ -74,7 +87,7 @@ impl App {
     /// Arm a deadline frame of `kind` at `at` and, when it became the
     /// earliest, ask the window to wake at it.
     pub fn arm_frame_deadline(&mut self, kind: DeadlineKind, at: Instant) {
-        if let Some(earliest) = self.frame_deadlines.arm(kind, at) {
+        if let Some(earliest) = self.frame_deadlines.arm(kind, at, Instant::now()) {
             self.window().request_frame_at(earliest);
         }
     }
@@ -118,33 +131,49 @@ mod tests {
         let t0 = Instant::now();
         let mut d = FrameDeadlines::default();
         assert_eq!(
-            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100)),
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0),
             Some(t0 + ms(100))
         );
         assert_eq!(
-            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(150)),
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(150), t0),
             None,
             "a later deadline of the same kind keeps the earlier one"
         );
         assert_eq!(d.earliest(), Some(t0 + ms(100)));
         assert_eq!(
-            d.arm(DeadlineKind::EchoFallback, t0 + ms(32)),
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0),
             Some(t0 + ms(32)),
             "an earlier deadline of another kind moves the earliest"
         );
-        assert_eq!(d.arm(DeadlineKind::PreviewRefresh, t0 + ms(80)), None);
+        assert_eq!(d.arm(DeadlineKind::PreviewRefresh, t0 + ms(80), t0), None);
         assert_eq!(d.earliest(), Some(t0 + ms(32)));
         assert_eq!(
-            d.arm(DeadlineKind::EchoFallback, t0 + ms(10)),
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(10), t0),
             Some(t0 + ms(10))
         );
+    }
+
+    #[test]
+    fn arm_replaces_a_past_due_slot() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        // No frame could be presented (hidden window, draw error), so the
+        // slot is still armed when the next key comes, past its deadline.
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(82), t0 + ms(50)),
+            Some(t0 + ms(82)),
+            "the stale slot is replaced and the window re-armed"
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(82)));
+        assert!(!d.due(t0 + ms(60)));
     }
 
     #[test]
     fn rendered_clears_the_echo_fallback() {
         let t0 = Instant::now();
         let mut d = FrameDeadlines::default();
-        d.arm(DeadlineKind::EchoFallback, t0 + ms(32));
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
         // Any presented frame shows whatever arrived, even before the deadline.
         d.rendered(t0 + ms(5));
         assert_eq!(d.earliest(), None);
@@ -155,8 +184,8 @@ mod tests {
     fn preview_refresh_survives_an_earlier_render() {
         let t0 = Instant::now();
         let mut d = FrameDeadlines::default();
-        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100));
-        d.arm(DeadlineKind::EchoFallback, t0 + ms(32));
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0);
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
         d.rendered(t0 + ms(32));
         assert_eq!(
             d.earliest(),
@@ -172,7 +201,7 @@ mod tests {
         let t0 = Instant::now();
         let mut d = FrameDeadlines::default();
         assert!(!d.due(t0));
-        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100));
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0);
         assert!(!d.due(t0 + ms(99)));
         assert!(d.due(t0 + ms(100)));
         assert!(d.due(t0 + ms(150)));

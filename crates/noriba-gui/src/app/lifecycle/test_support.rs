@@ -702,6 +702,12 @@ impl App {
         self.backend.dpi_scale()
     }
 
+    /// Test-only (v0.5.10): frames presented (full or partial) so far.
+    #[doc(hidden)]
+    pub fn test_presented_frames(&self) -> u64 {
+        self.frame_stats.presented_total()
+    }
+
     /// Test-only: seed a Session backed by a `FakePty` pre-loaded with
     /// `pending`, insert it, and mark it active. `session.pump()` (Phase A
     /// of `App::render`) will drain `pending` into the session's `Terminal`.

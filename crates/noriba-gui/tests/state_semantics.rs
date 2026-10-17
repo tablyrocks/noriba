@@ -625,7 +625,7 @@ fn dead_terminal_ignores_key_input() {
     assert!(!char_handled);
 
     let key_handled = app.handle_key(noriba_input::KeyEvent::char('y'));
-    assert!(!key_handled);
+    assert!(!key_handled.sent);
 }
 
 #[test]

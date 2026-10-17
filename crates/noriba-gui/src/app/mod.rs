@@ -326,6 +326,7 @@ mod os_notify;
 mod sync;
 
 mod input;
+pub use input::KeySent;
 /// The viewer page's key decision lives in the platform layer (Windows
 /// accelerator keys, macOS `ContainerView` key equivalents).
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -353,7 +354,7 @@ pub use viewer::ClipboardChord;
 mod blink_rect;
 mod exit_reap;
 mod frame_deadlines;
-pub use frame_deadlines::{DeadlineKind, FrameDeadlines};
+pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;

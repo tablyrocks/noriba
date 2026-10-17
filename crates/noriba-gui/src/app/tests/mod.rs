@@ -1,5 +1,6 @@
 //! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
 mod handle_mouse_drag;
+mod key_frames;
 mod messaging_hosts;
 mod messaging_inject;
 mod mouse_route;

@@ -37,6 +37,8 @@ pub(crate) struct FrameCounts {
 #[derive(Debug)]
 pub(crate) struct FrameStats {
     counts: FrameCounts,
+    /// Presented frames since start (never reset; read by a test seam).
+    presented_total: u64,
     window_start: Instant,
     enabled: bool,
 }
@@ -51,17 +53,26 @@ impl FrameStats {
     pub(crate) fn with_enabled(now: Instant, enabled: bool) -> Self {
         Self {
             counts: FrameCounts::default(),
+            presented_total: 0,
             window_start: now,
             enabled,
         }
     }
 
     pub(crate) fn record(&mut self, kind: FrameKind) {
+        if kind != FrameKind::SkippedHidden {
+            self.presented_total += 1;
+        }
         match kind {
             FrameKind::Full => self.counts.full += 1,
             FrameKind::Partial => self.counts.partial += 1,
             FrameKind::SkippedHidden => self.counts.skipped_hidden += 1,
         }
+    }
+
+    /// Frames presented (full or partial) since start.
+    pub(crate) fn presented_total(&self) -> u64 {
+        self.presented_total
     }
 
     /// The counts since the last call, once [`LOG_INTERVAL`] has elapsed
