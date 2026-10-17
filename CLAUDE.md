@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.10** (typing, wheel and held arrow keys are
-lighter on Windows: glyph cache, cached preview cards; earlier releases: `docs/history.md`).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.10** (lighter typing / wheel / key repeat on
+Windows; history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
 an attention state for AI agents, a Markdown / PDF file viewer, LAN terminal messaging
@@ -220,26 +220,27 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   visual and no sticky failure; new code that pumps a session or changes on-screen state by time alone
   must feed it. `get_update_rect` is called once per render.
 - Windows: `wnd_proc` calls `ValidateRect` after Paint, wiping any `InvalidateRect` made inside
-  `render`: a follow-up frame requested there uses `Window::request_frame_after_render` /
-  `request_frame_at` (the Running spinner stays off them). Main-window-only repaints use
+  `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at` (never the
+  Running spinner). Main-window-only repaints use
   `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
   `PushAxisAlignedClip` is always popped, even on error paths. The blink-park predicate must be
   refreshed wherever modal / spawn / close / settings state changes.
 - The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a
   pure function of them; hover- or time-driven toast state belongs in `ToastNodeView`.
 - Win32 calls never appear in `app/**`; they go through `Window` methods.
-- Grid glyphs go through `Canvas::draw_grid_glyph` (D2D bakes each into a bitmap on the device's bake context;
-  text is grayscale, not ClearType: premultiplied swap chain). A preview card's grid goes through
-  `draw_cached_layer` + `PreviewCardCache` (up to 100 ms stale).
-- A key that only went to the shell asks for no frame: the echo's wake or `ECHO_FALLBACK` paints it. Typing
-  restarts the blink; a wheel notch that moved nothing (`NoOp`) paints nothing.
+- Grid glyphs use `Canvas::draw_grid_glyph` (D2D: bitmaps; grayscale text); preview cards use
+  `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
+- `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background
+  under any `draw_text` (ClearType-mode text writes no alpha on a transparent bake).
+- A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it);
+  typing restarts the blink; a wheel `NoOp` paints nothing.
 
 ### Input and shortcuts
 - Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in
   `shortcut.rs`); the only exceptions are `Ctrl+,` (Settings) and `Shift+PgUp/PgDn` (scroll).
   Alt / Option belongs to the shell. macOS Option-as-Meta is skipped while a modal is open,
   and the JIS ¥ key is never Meta.
-- `WM_KEYDOWN` / `WM_CHAR` repeat counts are used only on the PTY send path (`send_key_repeated`, max 64).
+- `WM_KEYDOWN` / `WM_CHAR` repeat counts apply only to PTY sends (`send_key_repeated`, max 64).
 - Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
   no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
   no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
@@ -479,8 +480,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (a result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
 - **A discovery round trip is proven only from a stranger daemon** (v0.5.5): mdns-sd resolves its own
-  registrations locally, so "peer X is found" waits past the announcements (MSG-019: 4 s) and browses from
-  a daemon created after that.
+  registrations locally and a browse started right after a join catches the peer's announcements, so
+  "peer X is found" waits past them (MSG-019: 4 s) and browses from a daemon created after that.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
 - Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,
   `device_smoke.rs`) and run on Windows only. **Widget-tree tests** (`layout_tree.rs`,
