@@ -24,6 +24,7 @@ use super::bake::BakeContext;
 use super::canvas::{BrushCache, D2dCanvas};
 use super::fonts::DWriteFontLoader;
 use super::glyph_cache::D2dGlyphCache;
+use super::layer_cache::{LayerAccess, LayerStore};
 use super::offscreen::OffscreenTarget;
 use super::shadow::ShadowStore;
 use crate::device::GraphicsDevice;
@@ -109,6 +110,11 @@ pub struct D2dBackend {
     /// Rasterizes glyphs for `glyphs` (never used for anything else, so a
     /// glyph bake never nests inside another bake on this context).
     glyph_bake: BakeContext,
+    /// Layers cached by `Canvas::draw_cached_layer`.
+    layers: LayerStore,
+    /// Bakes `layers` only (Ruling R2), so the glyph bakes a layer's
+    /// content triggers run on `glyph_bake`, never nested on this context.
+    layer_bake: BakeContext,
     shadows: ShadowStore,
     target: Target,
     fonts: Rc<DWriteFontLoader>,
@@ -213,10 +219,13 @@ impl D2dBackend {
     ) -> Result<Self, RenderError> {
         apply_text_rendering_params(device.context(), device.dwrite_factory())?;
         let glyph_bake = BakeContext::new(&device)?;
+        let layer_bake = BakeContext::new(&device)?;
         Ok(Self {
             brushes: BrushCache::default(),
             glyphs: D2dGlyphCache::new(),
             glyph_bake,
+            layers: LayerStore::default(),
+            layer_bake,
             shadows: ShadowStore::default(),
             target,
             fonts,
@@ -268,6 +277,12 @@ impl D2dBackend {
         self.glyphs.bake_count()
     }
 
+    /// Number of cached layers baked so far (tests).
+    #[doc(hidden)]
+    pub fn layer_bake_count(&self) -> u64 {
+        self.layers.bake_count()
+    }
+
     /// Number of successful swap-chain `Present`s (always 0 offscreen).
     pub fn present_count(&self) -> u64 {
         self.present_count.load(Ordering::Relaxed)
@@ -302,6 +317,8 @@ impl D2dBackend {
             brushes,
             glyphs,
             glyph_bake,
+            layers,
+            layer_bake,
             shadows,
             target,
             fonts,
@@ -321,7 +338,11 @@ impl D2dBackend {
                     &mut *glyphs,
                     glyph_bake,
                     scale,
-                );
+                )
+                .with_layers(LayerAccess {
+                    store: &mut *layers,
+                    bake: layer_bake,
+                });
                 f(&mut canvas);
                 let leftover = canvas.unwind_clips();
                 if leftover > 0 {
@@ -330,6 +351,8 @@ impl D2dBackend {
                 if let Some(e) = canvas.take_error() {
                     error.get_or_insert(e);
                 }
+                // Each run is one frame for the layer store.
+                canvas.end_layer_frame();
             }));
         }
         let pixels = temp.try_read_back();
@@ -367,6 +390,8 @@ impl RenderBackend for D2dBackend {
             brushes,
             glyphs,
             glyph_bake,
+            layers,
+            layer_bake,
             shadows,
             target,
             fonts,
@@ -396,7 +421,11 @@ impl RenderBackend for D2dBackend {
         // SAFETY: paired with EndDraw by `D2dFrame::end_frame` or its Drop.
         unsafe { ctx.BeginDraw() };
         Ok(D2dFrame {
-            canvas: D2dCanvas::new(ctx, fonts, shadows, brushes, glyphs, glyph_bake, scale),
+            canvas: D2dCanvas::new(ctx, fonts, shadows, brushes, glyphs, glyph_bake, scale)
+                .with_layers(LayerAccess {
+                    store: layers,
+                    bake: layer_bake,
+                }),
             surface,
             present_count,
             ended: false,
@@ -463,6 +492,7 @@ impl RenderFrame for D2dFrame<'_> {
     fn end_frame(mut self) -> Result<(), RenderError> {
         self.ended = true;
         let end = self.end_draw();
+        self.canvas.end_layer_frame();
         end?;
         // D18: a deferred canvas error means this frame is not presented.
         if let Some(e) = self.canvas.take_error() {

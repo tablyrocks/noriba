@@ -42,7 +42,8 @@ impl BakeContext {
                 .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
                 .map_err(|e| hr("CreateDeviceContext (bake)", e))?;
             // Bitmaps are sized in physical pixels and drawn in DIPs, so
-            // the context stays at 96 DPI (SetTarget never changes it).
+            // the context stays at 96 DPI (SetTarget never changes it)
+            // outside a `bake_scaled`.
             ctx.SetDpi(96.0, 96.0);
             ctx
         };
@@ -58,6 +59,19 @@ impl BakeContext {
         size_px: (u32, u32),
         draw: impl FnOnce(&ID2D1DeviceContext),
     ) -> Result<ID2D1Bitmap1, RenderError> {
+        self.bake_scaled(size_px, 1.0, draw)
+    }
+
+    /// `bake`, with the context drawing at `dpi_scale` (one DIP is
+    /// `dpi_scale` pixels of the bitmap, as on the main context at that
+    /// scale) for the duration of `draw`; the context returns to 96 DPI.
+    pub(crate) fn bake_scaled(
+        &self,
+        size_px: (u32, u32),
+        dpi_scale: f32,
+        draw: impl FnOnce(&ID2D1DeviceContext),
+    ) -> Result<ID2D1Bitmap1, RenderError> {
+        let dpi = 96.0 * dpi_scale;
         let size = D2D_SIZE_U {
             width: size_px.0,
             height: size_px.1,
@@ -87,6 +101,7 @@ impl BakeContext {
                 .CreateBitmap(size, None, 0, &props)
                 .map_err(|e| hr("CreateBitmap (bake)", e))?;
             self.ctx.SetTarget(&bitmap);
+            self.ctx.SetDpi(dpi, dpi);
             self.ctx.BeginDraw();
             self.ctx.Clear(Some(&transparent));
             draw(&self.ctx);
@@ -94,6 +109,7 @@ impl BakeContext {
             // Do not keep the bitmap bound as this context's target while
             // the main context draws it.
             self.ctx.SetTarget(None);
+            self.ctx.SetDpi(96.0, 96.0);
             end.map_err(|e| hr("EndDraw (bake)", e))?;
             Ok(bitmap)
         }

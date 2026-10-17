@@ -18,7 +18,7 @@ mod text_api;
 pub use backend::{
     RenderBackend, RenderFrame, ShadowFactory, ShadowId, ShadowLayerSpec, ShadowSpec,
 };
-pub use canvas::Canvas;
+pub use canvas::{Canvas, LayerRequest};
 pub use recording::{DrawCmd, FakeFontLoader, RecordingCanvas};
 pub use text_api::{
     FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics, FontSource, HAlign, TextRun,
