@@ -243,7 +243,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
   no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
   no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
-- Mouse: a non-left button is handled only on `MainTerminalBody` and while no left gesture
+- Mouse: a non-left button is handled only on `MainTerminalBody` and only while no left gesture
   (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move (macOS reads live `pressedMouseButtons`, not event-time

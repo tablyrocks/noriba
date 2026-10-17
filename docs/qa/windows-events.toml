@@ -273,7 +273,7 @@ tests = [
 
 [[item]]
 id = "WEV-020"
-title = "A key that only went to the shell asks for no frame (the echo's wake or the 32 ms ECHO_FALLBACK paints it), while a shortcut, typing over a selection, typing while scrolled back and a key with no terminal paint at once"
+title = "A key that only went to the shell asks for no frame (the echo's wake or the 32 ms ECHO_FALLBACK paints it), while a shortcut, typing over a selection, typing while scrolled back and a key with no terminal paint at once, and a blink tick inside the key's hold paints nothing"
 introduced = "v0.5.10"
 os = ["windows"]
 kind = "auto"
@@ -284,6 +284,7 @@ tests = [
   "noriba-gui[lib]::app::tests::key_frames::typing_over_a_selection_paints_now",
   "noriba-gui[lib]::app::tests::key_frames::a_key_with_no_terminal_still_paints_now",
   "noriba-gui[lib]::app::tests::key_frames::shortcuts_still_paint_immediately",
+  "noriba-gui[lib]::app::tests::key_frames::a_blink_tick_inside_the_key_hold_paints_nothing",
   "noriba-gui[test:windows_frame_requests]::a_key_does_not_paint_until_output_arrives",
   "noriba-gui[test:windows_frame_requests]::a_key_without_echo_paints_at_the_deadline",
 ]

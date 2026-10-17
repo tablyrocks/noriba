@@ -231,7 +231,7 @@ tests = [
 
 [[item]]
 id = "KEY-017"
-title = "A key that went to the shell shows the cursor and restarts the blink phase, ticks inside the 400 ms hold are ignored and blinking resumes after it, a key that sent nothing keeps the phase, and a blink tick inside the hold paints nothing"
+title = "A key that went to the shell shows the cursor and restarts the blink phase, ticks inside the 400 ms hold are ignored and blinking resumes after it, and a key that sent nothing keeps the phase"
 introduced = "v0.5.10"
 os = ["windows", "macos"]
 kind = "auto"
@@ -240,5 +240,4 @@ tests = [
   "noriba-gui[lib]::app::blink::tests::a_key_that_sends_nothing_keeps_the_phase",
   "noriba-gui[lib]::app::blink::tests::toggle_is_ignored_until_the_hold_ends",
   "noriba-gui[lib]::app::blink::tests::toggle_resumes_after_the_hold",
-  "noriba-gui[lib]::app::tests::key_frames::a_blink_tick_inside_the_key_hold_paints_nothing",
 ]
