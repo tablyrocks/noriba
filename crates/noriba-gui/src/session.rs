@@ -22,6 +22,7 @@
 //! before it is handed here — `Session` itself never touches Win32.
 
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
+use crate::session_generation::ContentGeneration;
 use crate::state::session_status::{CommandRecord, SessionStatus};
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
@@ -76,6 +77,8 @@ pub struct Session {
     /// `Arc<Mutex<..>>` so a future crash-report snapshot (Task 20) can read
     /// it without borrowing `Session` mutably.
     pub output_tail: Option<Arc<Mutex<VecDeque<String>>>>,
+    /// v0.5.10: what a preview card shows may have changed.
+    generation: ContentGeneration,
 }
 
 impl Session {
@@ -108,6 +111,7 @@ impl Session {
             focus_sent: None,
             output_tail: None,
             notification_text: None,
+            generation: ContentGeneration::default(),
         }
     }
 
@@ -279,6 +283,9 @@ impl Session {
                 }
             }
         }
+        if outcome.bytes_fed > 0 {
+            self.generation.bump();
+        }
         outcome
     }
 
@@ -328,7 +335,13 @@ impl Session {
         self.cols = cols;
         self.rows = rows;
         self.terminal.scroll_to_live();
+        self.generation.bump();
         Ok(())
+    }
+
+    /// See [`ContentGeneration`].
+    pub fn content_generation(&self) -> u64 {
+        self.generation.get()
     }
 
     // ---------- viewport / scrollback UI ----------
@@ -343,22 +356,41 @@ impl Session {
     /// Shift the viewport by `delta` rows. Positive `delta` walks into
     /// history (toward older rows), negative `delta` walks back toward
     /// live.
-    pub fn scroll_by(&mut self, delta: i32) {
+    /// Returns whether the viewport moved.
+    pub fn scroll_by(&mut self, delta: i32) -> bool {
+        let before = self.terminal.viewport_top();
         self.terminal.scroll_by(delta);
+        self.note_viewport_move(before)
     }
 
     /// Snap the viewport back to the live tail. Called from `App` after
     /// any key press that will be forwarded to the PTY.
     pub fn scroll_to_live(&mut self) {
+        let before = self.terminal.viewport_top();
         self.terminal.scroll_to_live();
+        self.note_viewport_move(before);
+    }
+
+    fn note_viewport_move(&mut self, before: usize) -> bool {
+        let moved = self.terminal.viewport_top() != before;
+        if moved {
+            self.generation.bump();
+        }
+        moved
     }
 
     /// Get ready for input the user is about to send to the shell: snap
     /// to the live tail and drop the selection. Shell output no longer
     /// clears a selection (v0.4.13), so typing is what dismisses it.
-    pub fn prepare_for_typing(&mut self) {
+    /// Returns whether noriba's own view changed (viewport moved or a
+    /// selection dropped); only a viewport move bumps the generation.
+    pub fn prepare_for_typing(&mut self) -> bool {
+        let before = self.terminal.viewport_top();
         self.terminal.scroll_to_live();
+        let moved = self.note_viewport_move(before);
+        let had_selection = self.terminal.selection().is_some();
         self.terminal.clear_selection();
+        moved || had_selection
     }
 
     /// The `self.rows` rows the renderer should draw this frame,
