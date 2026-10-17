@@ -1,7 +1,7 @@
 //! Per-kind frame counters behind the `noriba_gui::render` log
 //! (v0.5.0-mac.5b spec §5-1). Pure: `App::render` records each frame and
 //! logs the counts every [`LOG_INTERVAL`]; the only steady-state cost is
-//! three integer increments.
+//! a few integer increments.
 //!
 //! The log is opt-in via the env var `NORIBA_FRAME_STATS=1` (read once in
 //! [`FrameStats::new`]). The tracing subscriber has no `env-filter`
@@ -18,6 +18,9 @@ pub(crate) enum FrameKind {
     Full,
     Partial,
     SkippedHidden,
+    /// v0.5.10: left undrawn in a key's echo wait (only a cursor show /
+    /// hide was taken in, `FrameDeadlines::may_skip_frame`).
+    SkippedEchoWait,
 }
 
 impl FrameKind {
@@ -32,6 +35,7 @@ pub(crate) struct FrameCounts {
     pub full: u64,
     pub partial: u64,
     pub skipped_hidden: u64,
+    pub skipped_echo_wait: u64,
 }
 
 #[derive(Debug)]
@@ -60,13 +64,14 @@ impl FrameStats {
     }
 
     pub(crate) fn record(&mut self, kind: FrameKind) {
-        if kind != FrameKind::SkippedHidden {
+        if matches!(kind, FrameKind::Full | FrameKind::Partial) {
             self.presented_total += 1;
         }
         match kind {
             FrameKind::Full => self.counts.full += 1,
             FrameKind::Partial => self.counts.partial += 1,
             FrameKind::SkippedHidden => self.counts.skipped_hidden += 1,
+            FrameKind::SkippedEchoWait => self.counts.skipped_echo_wait += 1,
         }
     }
 
@@ -102,13 +107,17 @@ mod tests {
         s.record(FrameKind::Partial);
         s.record(FrameKind::Partial);
         s.record(FrameKind::SkippedHidden);
+        s.record(FrameKind::SkippedEchoWait);
+        s.record(FrameKind::SkippedEchoWait);
+        assert_eq!(s.presented_total(), 3, "skipped frames present nothing");
         let c = s.take_if_due(t0 + LOG_INTERVAL).expect("due");
         assert_eq!(
             c,
             FrameCounts {
                 full: 1,
                 partial: 2,
-                skipped_hidden: 1
+                skipped_hidden: 1,
+                skipped_echo_wait: 2,
             }
         );
     }

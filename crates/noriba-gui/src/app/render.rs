@@ -376,6 +376,7 @@ impl App {
                 full = c.full,
                 partial = c.partial,
                 skipped_hidden = c.skipped_hidden,
+                skipped_echo_wait = c.skipped_echo_wait,
                 "frame stats (last 10 s)"
             );
         }
@@ -518,6 +519,7 @@ impl App {
         // draws nothing; the echo or the armed deadline paints.
         let fed_change = (fed && !reaped).then_some(change);
         if self.frame_deadlines.may_skip_frame(fed_change, now) {
+            self.note_frame(super::frame_stats::FrameKind::SkippedEchoWait, now);
             return Ok(());
         }
 
