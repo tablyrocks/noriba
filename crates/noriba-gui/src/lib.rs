@@ -35,7 +35,6 @@ pub mod modal_surface;
 pub mod os_notify; // v0.5.2
 pub mod platform;
 pub mod session;
-mod session_generation;
 pub mod shadows;
 pub mod shell_integration; // v0.4.6
 pub mod shortcut;
