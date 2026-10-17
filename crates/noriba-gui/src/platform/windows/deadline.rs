@@ -71,7 +71,9 @@ fn thread_body() {
             }
             drop(guard);
             for hwnd in due {
-                // A window destroyed meanwhile makes this fail harmlessly.
+                // SAFETY: PostMessageW only queues a message and reads no
+                // memory through the handle; a window destroyed meanwhile
+                // makes it fail harmlessly (the result is ignored).
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(hwnd as *mut _)),
@@ -105,6 +107,8 @@ impl Window {
     /// the test-window records.
     pub fn request_frame_after_render(&self) {
         super::test_invalidations::record(self.hwnd, false);
+        // SAFETY: PostMessageW only queues a message for this window's
+        // thread; it reads no memory through the handle.
         unsafe {
             let _ = PostMessageW(Some(self.hwnd), WM_NORIBA_WAKE, WPARAM(0), LPARAM(0));
         }
