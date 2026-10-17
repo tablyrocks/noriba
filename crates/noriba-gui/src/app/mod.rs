@@ -243,6 +243,14 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
+    /// v0.5.10: bumped when the theme, terminal font / colour scheme or DPI
+    /// changes; part of every preview card's image version.
+    render_epoch: u64,
+    /// v0.5.10: when each preview card last refreshed its grid image.
+    preview_cache: preview_cache::PreviewCardCache,
+    /// v0.5.10: this frame's layer request per preview card (read by the
+    /// card draw through `GridDrawContext`).
+    preview_layers: HashMap<TerminalId, noriba_render::LayerRequest>,
     /// v0.5.0-mac.5b QA: when each not-alive session with no exit status
     /// yet was first seen, so the reap waits for the child waiter instead
     /// of reporting a crash (see `exit_reap`).
@@ -348,6 +356,7 @@ mod frame_deadlines;
 pub use frame_deadlines::{DeadlineKind, FrameDeadlines};
 mod frame_policy;
 mod frame_stats;
+mod preview_cache;
 mod render;
 mod sidebar;
 

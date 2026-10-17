@@ -394,6 +394,7 @@ impl App {
             &self.messaging,
         );
         self.resize_all_project_sessions_to_layout(&tree);
+        self.plan_preview_cards(&tree, now);
 
         let clip = update_clip.map(|r| Bounds {
             left: r.x,
@@ -630,6 +631,24 @@ impl App {
     #[doc(hidden)]
     pub fn test_present_count(&self) -> u64 {
         self.backend.present_count()
+    }
+
+    /// Test-only: cached layers (preview card grids) the D2D backend has
+    /// baked so far.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn test_layer_bake_count(&self) -> u64 {
+        self.backend.layer_bake_count()
+    }
+
+    /// Test-only: the layer request the last planned frame gave `tid`'s
+    /// preview card (`None` when it had no card).
+    #[doc(hidden)]
+    pub fn test_preview_layer_request(
+        &self,
+        tid: TerminalId,
+    ) -> Option<noriba_render::LayerRequest> {
+        self.preview_layers.get(&tid).copied()
     }
 
     /// Test-only: frames the backend presented through the partial path.

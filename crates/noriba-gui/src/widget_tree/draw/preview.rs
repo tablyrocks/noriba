@@ -203,6 +203,11 @@ fn draw_preview_card(
 /// `FillRectangle`s honour the card's rounded bottom corners; without
 /// this the corner pixels would be square-painted over the card's
 /// rounded fill from `PreviewCard::draw_below_body`.
+///
+/// v0.5.10: inside that clip the grid goes through
+/// `Canvas::draw_cached_layer` with the card's request from
+/// `GridDrawContext::preview_layers` (`App::plan_preview_cards`), so a
+/// frame that does not refresh the card shows its kept image.
 fn paint_card_grid(
     canvas: &mut dyn Canvas,
     grid: &mut GridDrawContext<'_>,
@@ -226,13 +231,15 @@ fn paint_card_grid(
         bounds: Bounds::from(grid_area_rect),
         radius: radius_px,
     });
-    ScaledTerminalRenderer::new(grid_area_rect, scale).draw(
-        canvas,
-        grid.painter,
-        &rows,
-        cols,
-        lines,
-    );
+    let renderer = ScaledTerminalRenderer::new(grid_area_rect, scale);
+    let painter = &mut *grid.painter;
+    let mut draw = |c: &mut dyn Canvas| renderer.draw(c, painter, &rows, cols, lines);
+    // v0.5.10: the grid is drawn into (or shown from) the card's kept image;
+    // the canvas sits at identity here, as `draw_cached_layer` requires.
+    match grid.preview_layers.get(&tid) {
+        Some(&req) => canvas.draw_cached_layer(req, Bounds::from(grid_area_rect), &mut draw),
+        None => draw(canvas),
+    }
     canvas.pop_clip();
     true
 }

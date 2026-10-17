@@ -201,6 +201,7 @@ impl SceneInputs<'_> {
                 blink_visible: self.grid.blink_visible,
                 composition: self.grid.composition,
                 window_focused: self.grid.window_focused,
+                preview_layers: self.grid.preview_layers,
             },
             modal_active: self.modal_active,
             skip_toasts: self.skip_toasts,
@@ -322,6 +323,7 @@ impl App {
                 blink_visible,
                 composition: self.composition.as_ref(),
                 window_focused,
+                preview_layers: &self.preview_layers,
             },
             modal_active: !self.state.modal_stack.is_empty(),
             skip_toasts: self.overlay.is_some(),
@@ -595,6 +597,9 @@ impl App {
             || self.is_modal_animating()
             || tree_has_status_label(&tree)
             || viewer_flash;
+        if let Some(at) = self.plan_preview_cards(&tree, now) {
+            self.arm_frame_deadline(super::DeadlineKind::PreviewRefresh, at);
+        }
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
                 self.frame_policy.frame_presented(partial, drew_time_driven);
@@ -919,6 +924,7 @@ impl App {
         self.overlay_drawn = None;
         self.painter.set_dpi(self.dpi_scale);
         self.rebake_shadows();
+        self.bump_render_epoch();
         tracing::info!(scale, "DPI scale changed");
     }
 

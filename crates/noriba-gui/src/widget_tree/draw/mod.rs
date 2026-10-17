@@ -25,7 +25,7 @@ use noriba_gallery::widgets::{
     Splitter, StatusLabel, TerminalBadges, TerminalListItem as GalleryTerminalListItem,
     ViewerContainer,
 };
-use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, Paint};
+use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, LayerRequest, Paint};
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
@@ -91,6 +91,9 @@ pub struct GridDrawContext<'a> {
     /// v0.4.7: mirrors `AppState.window_state.focused`. Determines
     /// whether the cursor is drawn filled (focused) or hollow (unfocused).
     pub window_focused: bool,
+    /// v0.5.10: the layer request of each preview card this frame
+    /// (`App::plan_preview_cards`); a card without one is drawn directly.
+    pub preview_layers: &'a HashMap<TerminalId, LayerRequest>,
 }
 
 /// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed

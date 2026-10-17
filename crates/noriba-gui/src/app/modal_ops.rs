@@ -392,6 +392,7 @@ impl App {
         {
             tracing::error!(?err, "failed to update terminal appearance");
         }
+        self.bump_render_epoch();
         // Glyph bitmaps of the old font would only age out of the cache;
         // drop them at once (colour / DPI changes are part of the key).
         #[cfg(target_os = "windows")]

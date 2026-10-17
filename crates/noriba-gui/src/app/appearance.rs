@@ -15,6 +15,7 @@ impl App {
     pub(crate) fn apply_theme(&mut self, theme: AppTheme) {
         self.palette = Palette::for_theme(theme);
         self.rebake_shadows();
+        self.bump_render_epoch();
         self.overlay_drawn = None;
         self.window().set_dark_chrome(theme.mode == ThemeMode::Dark);
         self.invalidate();
