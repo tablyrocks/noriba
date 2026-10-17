@@ -169,6 +169,18 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_bumps_the_content_generation() {
+        let (mut s, _) = session_with_fake(20, 3);
+        let g0 = s.content_generation();
+        s.reconnect(Box::new(FakePty::new()));
+        assert_ne!(
+            s.content_generation(),
+            g0,
+            "the banner changes what the preview card shows"
+        );
+    }
+
+    #[test]
     fn the_alternate_screen_never_scrolls() {
         let (mut s, fake) = session_with_fake(4, 3);
         accumulate_scrollback(&mut s, &fake, 8);

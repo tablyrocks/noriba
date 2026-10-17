@@ -416,6 +416,7 @@ impl Session {
         self.pty = new_pty;
         let banner = b"\r\n\x1b[90m--- [Session Reconnected] ---\x1b[0m\r\n";
         self.terminal.feed(banner);
+        self.generation.bump();
         // v0.4.23: the old program's title, notifications and focus
         // request survive in `terminal`; do not let them act on the new one.
         self.attention = AttentionTracker::with_seen_title(self.terminal.title());
