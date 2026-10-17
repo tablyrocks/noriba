@@ -247,8 +247,12 @@ fn gui_pixel_snapshots() {
             };
             renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
         }
-        // v0.5.10: the same backend draws the grid scene twice; the second
-        // frame takes its glyphs from the cache and must equal the first.
+        // v0.5.10: the same backend draws the grid scene twice. Both frames
+        // are drawn from the warm glyph cache (`render_offscreen` itself
+        // draws repeatedly), so this proves repeated cached frames are
+        // byte-identical (no drift between frames). Cold-vs-cached equality
+        // is covered by `cached_glyph_matches_direct_draw_text` in
+        // noriba-render.
         {
             let mut app = App::new_test_app().expect("test app");
             scene_base(&mut app);
@@ -262,7 +266,7 @@ fn gui_pixel_snapshots() {
                 .expect("render second frame");
             assert!(
                 first == second,
-                "grid second frame differs from the first at scale {scale}"
+                "repeated grid frame differs from the previous one at scale {scale}"
             );
             let image = Image {
                 width: w,
@@ -270,7 +274,7 @@ fn gui_pixel_snapshots() {
                 bgra: second,
             };
             renders.push((
-                format!("grid_second_frame_from_cache@{scale:.1}.bmp"),
+                format!("grid_repeat_frame_stable@{scale:.1}.bmp"),
                 image,
                 median,
             ));
