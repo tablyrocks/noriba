@@ -371,13 +371,13 @@ introduced = "v0.5.10"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::session_generation::tests::bump_advances_the_number",
-  "noriba-gui[lib]::session_generation::tests::generation_advances_on_fed_bytes_and_not_on_an_empty_pump",
-  "noriba-gui[lib]::session_generation::tests::generation_advances_on_resize",
-  "noriba-gui[lib]::session_generation::tests::scroll_by_reports_movement_and_bumps_only_when_it_moved",
-  "noriba-gui[lib]::session_generation::tests::scroll_to_live_bumps_only_when_it_moved",
-  "noriba-gui[lib]::session_generation::tests::prepare_for_typing_reports_a_local_change",
-  "noriba-gui[lib]::session_generation::tests::the_alternate_screen_never_scrolls",
+  "noriba-gui[lib]::session::generation::tests::bump_advances_the_number",
+  "noriba-gui[lib]::session::generation::tests::generation_advances_on_fed_bytes_and_not_on_an_empty_pump",
+  "noriba-gui[lib]::session::generation::tests::generation_advances_on_resize",
+  "noriba-gui[lib]::session::generation::tests::scroll_by_reports_movement_and_bumps_only_when_it_moved",
+  "noriba-gui[lib]::session::generation::tests::scroll_to_live_bumps_only_when_it_moved",
+  "noriba-gui[lib]::session::generation::tests::prepare_for_typing_reports_a_local_change",
+  "noriba-gui[lib]::session::generation::tests::the_alternate_screen_never_scrolls",
 ]
 
 [[item]]
