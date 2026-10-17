@@ -302,6 +302,29 @@ mod tests {
         assert_eq!(c.dpi_scale(), 1.5);
     }
 
+    /// The default `draw_cached_layer` records the layer's ops as if they
+    /// were drawn directly, every time (no op of its own).
+    #[test]
+    fn cached_layer_records_its_ops_directly() {
+        let mut c = RecordingCanvas::new(1.0);
+        let red = Color::rgba(1.0, 0.0, 0.0, 1.0);
+        let fill = DrawCmd::FillRect {
+            bounds: Bounds::new(1.0, 2.0, 3.0, 4.0),
+            color: red,
+        };
+        let req = crate::LayerRequest {
+            id: 1,
+            version: 1,
+            allow_stale: false,
+        };
+        for _ in 0..2 {
+            c.draw_cached_layer(req, Bounds::new(0.0, 0.0, 10.0, 10.0), &mut |c| {
+                c.fill_rect(Bounds::new(1.0, 2.0, 3.0, 4.0), red)
+            });
+        }
+        assert_eq!(c.cmds, vec![fill.clone(), fill]);
+    }
+
     #[test]
     fn transform_is_tracked() {
         let mut c = RecordingCanvas::new(1.0);

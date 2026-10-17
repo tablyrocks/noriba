@@ -5,6 +5,8 @@
 //! family and their IMM32 window-positioning helpers route a live
 //! composition to whichever widget currently has focus.
 
+use std::time::Instant;
+
 use noriba_config::crash_report::ActionKind;
 use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
 use noriba_input::{KeyEvent, encode};
@@ -17,7 +19,20 @@ use crate::state::project::TerminalStatus;
 use crate::widget_id::WidgetId;
 use crate::window::dip_to_px;
 
-use super::super::App;
+use super::super::{App, DeadlineKind, ECHO_FALLBACK};
+
+/// What `App::handle_key` did with a key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KeySent {
+    /// Bytes were written to the active terminal's PTY.
+    pub sent: bool,
+    /// noriba's own view changed (viewport snapped to live, selection
+    /// dropped), so the key needs a frame now, not after the echo.
+    pub local_change: bool,
+}
+
+/// The most keys one Win32 message's repeat count sends (v0.5.10).
+pub const MAX_KEY_REPEAT: u16 = 64;
 
 impl App {
     /// Record a raw VK code into the crash-diagnostics action history
@@ -88,40 +103,69 @@ impl App {
         self.window().cancel_ime_composition();
     }
 
-    pub fn handle_key(&mut self, ev: KeyEvent) -> bool {
+    /// Encode `ev` for the active terminal and send it. `sent` is false
+    /// when nothing was written (no live terminal, or the key encodes to
+    /// nothing); `local_change` is true when typing changed noriba's own
+    /// view (the viewport snapped back to live, a selection was dropped).
+    pub fn handle_key(&mut self, ev: KeyEvent) -> KeySent {
         let Some(tid) = self.state.active_terminal else {
-            return false;
+            return KeySent::default();
         };
         let is_alive = self
             .state
             .find_terminal(tid)
             .is_some_and(|t| t.status == TerminalStatus::Alive);
         if !is_alive {
-            return false;
+            return KeySent::default();
         }
         let Some(session) = self.sessions.get_mut(&tid) else {
-            return false;
+            return KeySent::default();
         };
         let app_mode = session.terminal().cursor_key_app_mode();
         let bytes = encode(&ev, app_mode);
-        if !bytes.is_empty() {
-            // Any keypress that will be sent to the shell also snaps the
-            // viewport back to the live tail (browsing history must never
-            // eat what the user is trying to type) and drops the selection.
-            session.prepare_for_typing();
-            let _ = session.send(&bytes);
-            self.note_user_input(tid);
-            true
-        } else {
-            false
+        if bytes.is_empty() {
+            return KeySent::default();
+        }
+        // Any keypress that will be sent to the shell also snaps the
+        // viewport back to the live tail (browsing history must never
+        // eat what the user is trying to type) and drops the selection.
+        let local_change = session.prepare_for_typing();
+        let _ = session.send(&bytes);
+        self.note_user_input(tid);
+        self.restart_blink(Instant::now());
+        KeySent {
+            sent: true,
+            local_change,
         }
     }
 
+    /// A key that goes to the shell, repeated `repeat` times (the Win32
+    /// repeat count, clamped to `1..=MAX_KEY_REPEAT`), followed by one
+    /// `schedule_frame_after_key` for all of them.
+    pub fn send_key_repeated(&mut self, ev: KeyEvent, repeat: u16) {
+        let mut all = KeySent::default();
+        for _ in 0..repeat.clamp(1, MAX_KEY_REPEAT) {
+            let one = self.handle_key(ev);
+            all.sent |= one.sent;
+            all.local_change |= one.local_change;
+        }
+        self.schedule_frame_after_key(all);
+    }
+
+    /// Whether `ch` was sent to the active terminal.
     pub fn handle_char(&mut self, ch: char) -> bool {
-        if let Some(ev) = crate::input::char_to_key_event(ch, 0) {
-            self.handle_key(ev)
+        crate::input::char_to_key_event(ch, 0).is_some_and(|ev| self.handle_key(ev).sent)
+    }
+
+    /// After a key that went to the PTY (v0.5.10 spec §4 C): paint now if
+    /// noriba's own view changed or nothing was sent, otherwise wait for
+    /// the echo's wake with an `ECHO_FALLBACK` deadline, so the frame the
+    /// key would have asked for is not drawn before the shell answers.
+    pub fn schedule_frame_after_key(&mut self, sent: KeySent) {
+        if sent.sent && !sent.local_change {
+            self.arm_frame_deadline(DeadlineKind::EchoFallback, Instant::now() + ECHO_FALLBACK);
         } else {
-            false
+            self.invalidate();
         }
     }
 

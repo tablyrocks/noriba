@@ -13,6 +13,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::MainThreadOnly;
@@ -107,6 +108,8 @@ pub struct Window {
     inner: Arc<Inner>,
     /// The latest viewer-surface declaration (v0.5.0 stub).
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
+    /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
+    deadline: Arc<Mutex<Option<Instant>>>,
 }
 
 pub(super) enum Inner {
@@ -166,6 +169,7 @@ impl Window {
                 os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
             }),
             viewer: Arc::default(),
+            deadline: Arc::default(),
         }
     }
 
@@ -187,6 +191,7 @@ impl Window {
                 dark_chrome: Mutex::default(),
             }),
             viewer: Arc::default(),
+            deadline: Arc::default(),
         }
     }
 
@@ -641,6 +646,25 @@ impl Window {
     pub fn invalidate(&self) {
         match &*self.inner {
             Inner::AppKit { redraw, .. } => redraw.request(),
+            Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Full),
+        }
+    }
+
+    /// Ask for one more frame after the current render (v0.5.10). The same
+    /// as `invalidate`: `RedrawScheduler` takes a request made during render.
+    pub fn request_frame_after_render(&self) {
+        self.invalidate();
+    }
+
+    /// Ask for a full frame at `at` (v0.5.10), through a delayed main-queue
+    /// block. Coalesced: a pending earlier deadline covers it. Headless
+    /// windows record the dirt at once.
+    pub fn request_frame_at(&self, at: Instant) {
+        if !super::deadline::claim(&self.deadline, at, Instant::now()) {
+            return;
+        }
+        match &*self.inner {
+            Inner::AppKit { redraw, .. } => super::deadline::redraw_at(redraw.requester(), at),
             Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Full),
         }
     }

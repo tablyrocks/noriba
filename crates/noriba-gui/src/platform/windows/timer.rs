@@ -43,6 +43,11 @@ pub const WM_NORIBA_VIEWER: u32 = WM_APP + 4;
 /// `wnd_proc` drains `os_notify::take_clicked` and hands the ids to the handler.
 pub const WM_NORIBA_OS_NOTIFY: u32 = WM_APP + 5;
 
+/// v0.5.10: a deadline asked for by `Window::request_frame_at` was reached
+/// (posted by the thread in `deadline.rs`); `wnd_proc` hands it to
+/// `WindowHandler::on_deadline`.
+pub const WM_NORIBA_DEADLINE: u32 = WM_APP + 6;
+
 /// Wake state for the animation tick thread. The thread spawned by
 /// `run_event_loop` sleeps on the condvar until `awake` becomes true;
 /// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.

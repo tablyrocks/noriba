@@ -421,7 +421,7 @@ impl GridPainter {
             canvas.set_transform(scale_t.then(&orig_transform));
         }
 
-        canvas.draw_text(&TextRun {
+        canvas.draw_grid_glyph(&TextRun {
             text,
             font: self.font,
             bounds: Bounds {
@@ -616,6 +616,9 @@ mod tests {
         assert_eq!(count, 0);
     }
 }
+
+#[cfg(test)]
+mod glyph_route_tests;
 
 /// `RecordingCanvas` + `FakeFontLoader` tests: pin the op stream the
 /// painter emits, on every target (spec §6.2).

@@ -112,11 +112,11 @@ impl Fixture {
     }
     fn key(&mut self, vk: u32, mods: u32) -> KeyRouted {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, false)
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, 1)
     }
     fn syskey(&mut self, vk: u32, mods: u32) -> KeyRouted {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, true)
+            .route_key(&mut self.app, &mut self.host, vk, mods, true, 1)
     }
     fn top_modal_kind(&self) -> Option<&'static str> {
         self.app.modal_stack().last().map(|m| m.form.kind_name())
@@ -259,11 +259,11 @@ fn paste_shortcut_swallows_following_control_char() {
     // Whatever the real clipboard held (Windows) was pasted above; only
     // the WM_CHAR that TranslateMessage generates must be dropped.
     let before = f.outgoing().len();
-    f.router.on_char(&mut f.app, 0x16);
+    f.router.on_char(&mut f.app, 0x16, 1);
     assert_eq!(f.outgoing().len(), before, "SYN must not reach the PTY");
     assert!(!f.router.test_char_expectation_pending());
     // The flag is one-shot.
-    f.router.on_char(&mut f.app, u16::from(b'x'));
+    f.router.on_char(&mut f.app, u16::from(b'x'), 1);
     assert_eq!(f.outgoing().last(), Some(&b'x'));
 }
 
@@ -276,11 +276,11 @@ fn a_letter_shortcut_drops_only_its_own_control_char() {
     assert!(f.router.test_char_expectation_pending());
     // A layout that produced no WM_CHAR: the next real character is not
     // dropped, and the expectation is gone.
-    f.router.on_char(&mut f.app, u16::from(b'x'));
+    f.router.on_char(&mut f.app, u16::from(b'x'), 1);
     assert_eq!(f.outgoing(), b"x");
     assert!(!f.router.test_char_expectation_pending());
     // A later 0x02 (a real Ctrl+B) reaches the shell.
-    f.router.on_char(&mut f.app, 0x02);
+    f.router.on_char(&mut f.app, 0x02, 1);
     assert_eq!(f.outgoing(), b"x");
 }
 
@@ -292,7 +292,7 @@ fn an_unmet_expectation_is_cleared_by_the_next_keydown() {
     // Plain keydown that is routed (and produces its own WM_CHAR later).
     f.key(VK_A, 0);
     assert!(!f.router.test_char_expectation_pending());
-    f.router.on_char(&mut f.app, 0x02);
+    f.router.on_char(&mut f.app, 0x02, 1);
     assert_eq!(f.outgoing(), b"");
 }
 

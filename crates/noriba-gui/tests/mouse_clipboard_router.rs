@@ -96,7 +96,7 @@ impl Fixture {
     }
     fn key(&mut self, vk: u32, mods: u32) {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, false);
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, 1);
     }
     fn down(&mut self, button: MouseButton, (x, y): (i32, i32), mods: u32) {
         self.router
@@ -255,7 +255,7 @@ fn modifier_keys_repeated_copy_and_scroll_keys_keep_the_selection() {
         f.router.on_key_up(&mut f.app, vk);
     }
     f.router
-        .route_key(&mut f.app, &mut f.host, VK_MENU, 0, true);
+        .route_key(&mut f.app, &mut f.host, VK_MENU, 0, true, 1);
     f.router.on_key_up(&mut f.app, VK_MENU);
     let (vk, mods) = copy_chord(ShortcutScheme::Windows);
     f.key(vk, mods);

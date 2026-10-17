@@ -40,6 +40,16 @@ impl Terminal {
         self.primary.viewport_top = self.live_top();
     }
 
+    /// Absolute buffer row shown at the top of the user's viewport. `0`
+    /// while the alternate screen is active (it has no scrollback and
+    /// ignores `scroll_by` / `scroll_to_live`).
+    pub fn viewport_top(&self) -> usize {
+        if self.active == ActiveScreen::Alternate {
+            return 0;
+        }
+        self.primary.viewport_top
+    }
+
     /// Whether the user's viewport is currently pinned to the live tail
     /// (`true`) or parked in scrollback (`false`). The alternate screen has
     /// no scrollback, so it is always considered live.

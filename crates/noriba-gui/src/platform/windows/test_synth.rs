@@ -127,6 +127,12 @@ impl<H: WindowHandler> HandlerHarness<H> {
         self.send(WM_KEYDOWN, vk as usize, 1);
     }
 
+    /// `WM_KEYDOWN` carrying `repeat` in lParam bits 0-15, as Windows
+    /// coalesces auto-repeats the message queue could not deliver in time.
+    pub fn key_down_repeat(&mut self, vk: u32, repeat: u16) {
+        self.send(WM_KEYDOWN, vk as usize, repeat as isize);
+    }
+
     /// Post a `WM_KEYDOWN` (with its scan code) and pump, so
     /// `TranslateMessage` derives the `WM_CHAR` from the real keyboard
     /// layout as for a physical key press. Set modifiers with `KeyState`
@@ -207,6 +213,12 @@ impl<H: WindowHandler> HandlerHarness<H> {
 
     pub fn char(&mut self, unit: u16) {
         self.send(WM_CHAR, unit as usize, 1);
+    }
+
+    /// `WM_CHAR` carrying `repeat` in lParam bits 0-15 (`TranslateMessage`
+    /// copies the keydown's repeat count).
+    pub fn char_repeat(&mut self, unit: u16, repeat: u16) {
+        self.send(WM_CHAR, unit as usize, repeat as isize);
     }
 
     /// One `WM_CHAR` per UTF-16 unit, as `TranslateMessage` would deliver.
@@ -350,8 +362,10 @@ pub enum RecordedOp {
     KeyDown {
         vk: u32,
         mods: u32,
+        repeat: u16,
     },
-    Char(u16),
+    /// `(unit, repeat)`.
+    Char(u16, u16),
     Resize {
         w: u32,
         h: u32,
@@ -359,6 +373,7 @@ pub enum RecordedOp {
     CloseRequest,
     BlinkTick,
     AnimTick,
+    Deadline,
     Wheel {
         delta_raw: i32,
         x: i32,
@@ -411,6 +426,7 @@ pub enum RecordedOp {
     SysKeyDown {
         vk: u32,
         mods: u32,
+        repeat: u16,
     },
     SysChar(u16),
     KeyUp(u32),
@@ -446,11 +462,11 @@ impl WindowHandler for RecordingHandler {
     fn on_paint(&mut self) {
         self.ops.push(RecordedOp::Paint);
     }
-    fn on_key_down(&mut self, vk: u32, mods: u32) {
-        self.ops.push(RecordedOp::KeyDown { vk, mods });
+    fn on_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
+        self.ops.push(RecordedOp::KeyDown { vk, mods, repeat });
     }
-    fn on_char(&mut self, ch: u16) {
-        self.ops.push(RecordedOp::Char(ch));
+    fn on_char(&mut self, ch: u16, repeat: u16) {
+        self.ops.push(RecordedOp::Char(ch, repeat));
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.ops.push(RecordedOp::Resize { w, h });
@@ -467,6 +483,9 @@ impl WindowHandler for RecordingHandler {
     }
     fn on_anim_tick(&mut self) {
         self.ops.push(RecordedOp::AnimTick);
+    }
+    fn on_deadline(&mut self) {
+        self.ops.push(RecordedOp::Deadline);
     }
     fn on_window_move(&mut self, x: i32, y: i32) {
         self.ops.push(RecordedOp::Move { x, y });
@@ -533,8 +552,8 @@ impl WindowHandler for RecordingHandler {
         self.ops.push(RecordedOp::ImeDocumentFeed);
         self.doc_feed.clone()
     }
-    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
-        self.ops.push(RecordedOp::SysKeyDown { vk, mods });
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
+        self.ops.push(RecordedOp::SysKeyDown { vk, mods, repeat });
     }
     fn on_sys_char(&mut self, ch: u16) {
         self.ops.push(RecordedOp::SysChar(ch));

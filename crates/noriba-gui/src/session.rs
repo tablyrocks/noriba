@@ -23,8 +23,9 @@
 
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
 use crate::state::session_status::{CommandRecord, SessionStatus};
+use generation::ContentGeneration;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
-use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
+use noriba_terminal::{CursorStyle, FedChange, Row, SelectionMode, Terminal, TerminalDefaults};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -32,6 +33,11 @@ use std::time::Instant;
 /// Cap on `Session::command_history` (spec: ring buffer of the most
 /// recent completed commands).
 const COMMAND_HISTORY_CAPACITY: usize = 100;
+
+// A child module (not a sibling) so its `impl Session` reaches the private
+// `terminal` / `generation` fields.
+#[path = "session_generation.rs"]
+mod generation;
 
 /// Cap on `Session::output_tail` (v0.4.8: crash diagnostics opt-in raw
 /// output tail, `settings.crash_diagnostics.include_pty_output`).
@@ -48,6 +54,8 @@ pub struct PumpOutcome {
     pub bytes_fed: usize,
     /// Every read of the budget returned data, so more may be queued.
     pub hit_budget: bool,
+    /// v0.5.10: what the fed bytes changed (`Terminal::take_fed_change`).
+    pub change: FedChange,
 }
 
 pub struct Session {
@@ -76,6 +84,8 @@ pub struct Session {
     /// `Arc<Mutex<..>>` so a future crash-report snapshot (Task 20) can read
     /// it without borrowing `Session` mutably.
     pub output_tail: Option<Arc<Mutex<VecDeque<String>>>>,
+    /// v0.5.10: what a preview card shows may have changed.
+    generation: ContentGeneration,
 }
 
 impl Session {
@@ -108,6 +118,7 @@ impl Session {
             focus_sent: None,
             output_tail: None,
             notification_text: None,
+            generation: ContentGeneration::default(),
         }
     }
 
@@ -265,6 +276,7 @@ impl Session {
         let mut outcome = PumpOutcome {
             bytes_fed: 0,
             hit_budget: true,
+            change: FedChange::Nothing,
         };
         for _ in 0..PUMP_READS_PER_CALL {
             match self.pty.read(&mut buf) {
@@ -279,6 +291,10 @@ impl Session {
                 }
             }
         }
+        if outcome.bytes_fed > 0 {
+            self.generation.bump();
+        }
+        outcome.change = self.terminal.take_fed_change();
         outcome
     }
 
@@ -328,37 +344,19 @@ impl Session {
         self.cols = cols;
         self.rows = rows;
         self.terminal.scroll_to_live();
+        self.generation.bump();
         Ok(())
     }
 
     // ---------- viewport / scrollback UI ----------
+    // (scroll_by / scroll_to_live / prepare_for_typing live in
+    // `session_generation.rs` next to the generation they bump.)
 
     /// Whether the viewport is showing history (not the live tail).
     /// Callers use this to hide the cursor and skip a few live-only
     /// affordances while the user is browsing back.
     pub fn is_scrolled(&self) -> bool {
         !self.terminal.is_live()
-    }
-
-    /// Shift the viewport by `delta` rows. Positive `delta` walks into
-    /// history (toward older rows), negative `delta` walks back toward
-    /// live.
-    pub fn scroll_by(&mut self, delta: i32) {
-        self.terminal.scroll_by(delta);
-    }
-
-    /// Snap the viewport back to the live tail. Called from `App` after
-    /// any key press that will be forwarded to the PTY.
-    pub fn scroll_to_live(&mut self) {
-        self.terminal.scroll_to_live();
-    }
-
-    /// Get ready for input the user is about to send to the shell: snap
-    /// to the live tail and drop the selection. Shell output no longer
-    /// clears a selection (v0.4.13), so typing is what dismisses it.
-    pub fn prepare_for_typing(&mut self) {
-        self.terminal.scroll_to_live();
-        self.terminal.clear_selection();
     }
 
     /// The `self.rows` rows the renderer should draw this frame,
@@ -422,6 +420,7 @@ impl Session {
         self.pty = new_pty;
         let banner = b"\r\n\x1b[90m--- [Session Reconnected] ---\x1b[0m\r\n";
         self.terminal.feed(banner);
+        self.generation.bump();
         // v0.4.23: the old program's title, notifications and focus
         // request survive in `terminal`; do not let them act on the new one.
         self.attention = AttentionTracker::with_seen_title(self.terminal.title());
@@ -621,7 +620,8 @@ mod tests {
             s.pump(),
             PumpOutcome {
                 bytes_fed: 0,
-                hit_budget: false
+                hit_budget: false,
+                change: FedChange::Nothing,
             }
         );
         fake.lock().unwrap().push_incoming(b"hi");
@@ -629,7 +629,8 @@ mod tests {
             s.pump(),
             PumpOutcome {
                 bytes_fed: 2,
-                hit_budget: false
+                hit_budget: false,
+                change: FedChange::Content,
             }
         );
         let budget = PUMP_READS_PER_CALL * 8192;

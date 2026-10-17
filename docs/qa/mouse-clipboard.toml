@@ -428,3 +428,15 @@ tests = [
   "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_goes_to_a_mouse_app_whatever_the_setting",
   "noriba-gui[test:win_runner_e2e]::a_wm_right_click_in_a_mouse_app_is_button_2_and_shift_right_pastes",
 ]
+
+[[item]]
+id = "CLIP-037"
+title = "A wheel notch that moves the scrollback is classified LocalScrolled, while one at the live bottom going down or at the top of history going up is classified NoOp (the outcome only; the skipped repaint is not asserted)"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::wheel_noop::wheel_that_moves_is_local_scrolled",
+  "noriba-gui[lib]::app::tests::wheel_noop::wheel_at_live_going_down_is_a_noop",
+  "noriba-gui[lib]::app::tests::wheel_noop::wheel_at_the_top_of_history_is_a_noop",
+]

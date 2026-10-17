@@ -10,11 +10,11 @@ struct RecordingHandler {
 }
 impl WindowHandler for RecordingHandler {
     fn on_paint(&mut self) {}
-    fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
-    fn on_char(&mut self, _ch: u16) {}
+    fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+    fn on_char(&mut self, _ch: u16, _repeat: u16) {}
     fn on_resize(&mut self, _w: u32, _h: u32) {}
     fn on_close_request(&mut self) {}
-    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32, _repeat: u16) {
         self.sys.push((vk, mods));
     }
     fn on_key_up(&mut self, vk: u32) {
@@ -27,8 +27,8 @@ fn sys_key_down_and_key_up_default_no_op_handlers_compile() {
     struct MinimalHandler;
     impl WindowHandler for MinimalHandler {
         fn on_paint(&mut self) {}
-        fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
-        fn on_char(&mut self, _ch: u16) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+        fn on_char(&mut self, _ch: u16, _repeat: u16) {}
         fn on_resize(&mut self, _w: u32, _h: u32) {}
         fn on_close_request(&mut self) {}
     }
@@ -52,7 +52,7 @@ fn recording_handler_receives_delegated_events() {
         sys: vec![],
         up: vec![],
     };
-    h.on_sys_key_down(0x48, MOD_ALT); // Alt+H
+    h.on_sys_key_down(0x48, MOD_ALT, 1); // Alt+H
     h.on_key_up(0x11); // VK_CONTROL
     assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);
     assert_eq!(h.up, vec![0x11]);

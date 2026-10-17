@@ -37,8 +37,8 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -94,6 +94,9 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
         thread::spawn(move || {
             anim_tick_thread_body(hwnd_isize_for_anim);
         });
+        // v0.5.10: the deadline thread (`deadline.rs`), parked until a
+        // `Window::request_frame_at`.
+        super::deadline::start();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -113,13 +116,17 @@ type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 #[allow(dead_code)]
 pub(super) enum DispatchOp {
     Paint,
-    KeyDown(u32, u32),
-    Char(u16),
+    /// `(vk, mods, repeat)`: `repeat` is lParam bits 0-15.
+    KeyDown(u32, u32, u16),
+    /// `(unit, repeat)`.
+    Char(u16, u16),
     Resize(u32, u32),
     CloseRequest,
     ImeQueryPos,
     BlinkTick,
     AnimTick,
+    /// v0.5.10: `WM_NORIBA_DEADLINE`.
+    Deadline,
     Wheel {
         delta_raw: i32,
         x: i32,
@@ -184,6 +191,7 @@ pub(super) enum DispatchOp {
     SysKeyDown {
         vk: u32,
         mods: u32,
+        repeat: u16,
     },
     SysChar(u16),
     KeyUp {
@@ -239,12 +247,12 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_paint();
                 None
             }
-            DispatchOp::KeyDown(vk, mods) => {
-                h.on_key_down(vk, mods);
+            DispatchOp::KeyDown(vk, mods, repeat) => {
+                h.on_key_down(vk, mods, repeat);
                 None
             }
-            DispatchOp::Char(ch) => {
-                h.on_char(ch);
+            DispatchOp::Char(ch, repeat) => {
+                h.on_char(ch, repeat);
                 None
             }
             DispatchOp::Resize(w, ht) => {
@@ -262,6 +270,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::AnimTick => {
                 h.on_anim_tick();
+                None
+            }
+            DispatchOp::Deadline => {
+                h.on_deadline();
                 None
             }
             DispatchOp::Wheel {
@@ -349,8 +361,8 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_window_move(x, y);
                 None
             }
-            DispatchOp::SysKeyDown { vk, mods } => {
-                h.on_sys_key_down(vk, mods);
+            DispatchOp::SysKeyDown { vk, mods, repeat } => {
+                h.on_sys_key_down(vk, mods, repeat);
                 None
             }
             DispatchOp::SysChar(ch) => {
@@ -510,6 +522,12 @@ unsafe fn set_ime_composition_pos(hwnd: HWND) {
     }
 }
 
+/// The repeat count of `WM_KEYDOWN` / `WM_SYSKEYDOWN` / `WM_CHAR` (lParam
+/// bits 0-15): auto-repeats Windows coalesced while the queue was busy.
+fn repeat_count(lparam: LPARAM) -> u16 {
+    (lparam.0 & 0xFFFF) as u16
+}
+
 pub(super) unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -528,11 +546,15 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             WM_KEYDOWN => {
-                call_handler(DispatchOp::KeyDown(wparam.0 as u32, modifiers()));
+                call_handler(DispatchOp::KeyDown(
+                    wparam.0 as u32,
+                    modifiers(),
+                    repeat_count(lparam),
+                ));
                 LRESULT(0)
             }
             WM_CHAR => {
-                call_handler(DispatchOp::Char(wparam.0 as u16));
+                call_handler(DispatchOp::Char(wparam.0 as u16, repeat_count(lparam)));
                 LRESULT(0)
             }
             WM_SIZE => {
@@ -637,6 +659,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // Bounce to the handler; it will invalidate to schedule
                 // the next paint.
                 call_handler(DispatchOp::AnimTick);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_DEADLINE => {
+                call_handler(DispatchOp::Deadline);
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
@@ -962,7 +988,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     return LRESULT(0);
                 }
                 let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
-                call_handler(DispatchOp::SysKeyDown { vk, mods });
+                call_handler(DispatchOp::SysKeyDown {
+                    vk,
+                    mods,
+                    repeat: repeat_count(lparam),
+                });
                 // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
                 // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
                 if vk == 0x73

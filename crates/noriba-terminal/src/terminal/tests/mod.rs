@@ -4,6 +4,7 @@ mod charset;
 mod csi;
 mod cursor;
 mod decsc; // v0.4.14
+mod fed_change; // v0.5.10
 mod invariants; // v0.4.14
 mod line_edit; // v0.4.14
 mod notify; // v0.4.23

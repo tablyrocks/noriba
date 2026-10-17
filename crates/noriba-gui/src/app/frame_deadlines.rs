@@ -1,0 +1,266 @@
+//! v0.5.10 (spec §5 D): frames that must happen at a time, not on an event.
+//!
+//! `FrameDeadlines` is pure: one optional deadline per [`DeadlineKind`]
+//! (the 32 ms echo fallback after a key, the 100 ms preview-card refresh).
+//! `App::arm_frame_deadline` arms one and asks the window for a wake-up at
+//! the new earliest; the window coalesces (it keeps only its earliest
+//! pending wake-up). On Windows the wake-up arrives as `on_deadline`, which
+//! repaints only when a deadline is really due and otherwise re-arms the
+//! earliest one (the wake-up was for a deadline a frame already cleared).
+//! Every presented frame calls `finish_frame_deadlines`, which clears what
+//! that frame satisfied and re-arms what is left, so a deadline never needs
+//! a frame of its own once an earlier frame has passed it.
+
+use std::time::{Duration, Instant};
+
+use noriba_terminal::FedChange;
+
+use super::{App, InputRouter};
+
+/// How long a key that only went to the shell waits for the echo before a
+/// frame is drawn anyway (spec §4 C: PSReadLine echoes in ~16 ms p50, ~25 ms
+/// max).
+pub const ECHO_FALLBACK: Duration = Duration::from_millis(32);
+
+/// Why a frame is wanted at a given time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DeadlineKind {
+    /// Show the screen even if the shell has not echoed a key yet.
+    EchoFallback,
+    /// Redraw a preview card whose refresh was held back by the throttle.
+    PreviewRefresh,
+}
+
+/// The pending deadline of each kind (pure).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameDeadlines {
+    echo_fallback: Option<Instant>,
+    preview_refresh: Option<Instant>,
+}
+
+impl FrameDeadlines {
+    /// Arm `kind` at `at`, keeping the earlier deadline when one of that
+    /// kind is already armed and still ahead of `now`. A slot already past
+    /// due at `now` (its wake-up fired but no frame could be presented:
+    /// hidden window, sync pending, draw error) is replaced, or it would
+    /// swallow every later arm without a wake-up. Returns the new earliest
+    /// deadline when the window must be asked for a wake-up: it moved
+    /// earlier, there was none, or the previous one is already past.
+    pub fn arm(&mut self, kind: DeadlineKind, at: Instant, now: Instant) -> Option<Instant> {
+        let before = self.earliest();
+        let slot = match kind {
+            DeadlineKind::EchoFallback => &mut self.echo_fallback,
+            DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
+        };
+        *slot = Some(match *slot {
+            Some(cur) if cur > now => cur.min(at),
+            _ => at,
+        });
+        let after = self.earliest()?;
+        before
+            .is_none_or(|b| b <= now || after < b)
+            .then_some(after)
+    }
+
+    /// A frame was presented at `now`: it shows whatever output arrived, so
+    /// the echo fallback is satisfied; a preview refresh only once due.
+    pub fn rendered(&mut self, now: Instant) {
+        self.echo_fallback = None;
+        if self.preview_refresh.is_some_and(|at| at <= now) {
+            self.preview_refresh = None;
+        }
+    }
+
+    /// Whether a key's echo is awaited (an `EchoFallback` deadline is
+    /// armed and no frame has been presented since).
+    pub fn awaits_echo(&self) -> bool {
+        self.echo_fallback.is_some()
+    }
+
+    /// v0.5.10 (Task 13): whether a frame may stay undrawn after Phase A
+    /// took in output that changed `fed` (`None`: took in nothing). Only
+    /// while a key's echo is awaited and no deadline is due, and only for
+    /// output that changed nothing visible but the cursor visibility
+    /// (PSReadLine hides the cursor ~2 ms after a key, ~15 ms before the
+    /// echo). The echo's own chunk wakes the next frame, and the
+    /// `EchoFallback` deadline, still armed, paints if it never comes.
+    pub fn may_skip_frame(&self, fed: Option<FedChange>, now: Instant) -> bool {
+        fed.is_some_and(|change| change < FedChange::Content)
+            && self.awaits_echo()
+            && !self.due(now)
+    }
+
+    /// Whether any armed deadline has been reached.
+    pub fn due(&self, now: Instant) -> bool {
+        self.earliest().is_some_and(|at| at <= now)
+    }
+
+    /// The earliest armed deadline.
+    pub fn earliest(&self) -> Option<Instant> {
+        [self.echo_fallback, self.preview_refresh]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+}
+
+impl App {
+    /// Arm a deadline frame of `kind` at `at` and, when it became the
+    /// earliest, ask the window to wake at it.
+    pub fn arm_frame_deadline(&mut self, kind: DeadlineKind, at: Instant) {
+        if let Some(earliest) = self.frame_deadlines.arm(kind, at, Instant::now()) {
+            self.window().request_frame_at(earliest);
+        }
+    }
+
+    /// End of a presented frame (`render`'s Phase B): clear the deadlines
+    /// it satisfied and re-arm the window for the earliest one left (the
+    /// window coalesces, so repeating an already-pending wake-up is free).
+    pub(super) fn finish_frame_deadlines(&mut self, now: Instant) {
+        self.frame_deadlines.rendered(now);
+        if let Some(at) = self.frame_deadlines.earliest() {
+            self.window().request_frame_at(at);
+        }
+    }
+}
+
+impl InputRouter {
+    /// The window's deadline wake-up fired: repaint when a deadline is due,
+    /// otherwise re-arm the earliest one (a frame in between cleared the
+    /// deadline this wake-up was for). Never repaints for nothing. Both
+    /// deadline kinds concern the main window (the echo of a key the shell
+    /// got, a preview card), so native modal windows are not repainted.
+    pub fn on_deadline(&mut self, app: &mut App) {
+        if app.frame_deadlines.due(Instant::now()) {
+            app.window().invalidate();
+        } else if let Some(at) = app.frame_deadlines.earliest() {
+            app.window().request_frame_at(at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use noriba_terminal::FedChange;
+
+    use super::{DeadlineKind, FrameDeadlines};
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn arm_keeps_the_earliest_per_kind() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0),
+            Some(t0 + ms(100))
+        );
+        assert_eq!(
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(150), t0),
+            None,
+            "a later deadline of the same kind keeps the earlier one"
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(100)));
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0),
+            Some(t0 + ms(32)),
+            "an earlier deadline of another kind moves the earliest"
+        );
+        assert_eq!(d.arm(DeadlineKind::PreviewRefresh, t0 + ms(80), t0), None);
+        assert_eq!(d.earliest(), Some(t0 + ms(32)));
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(10), t0),
+            Some(t0 + ms(10))
+        );
+    }
+
+    #[test]
+    fn arm_replaces_a_past_due_slot() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        // No frame could be presented (hidden window, draw error), so the
+        // slot is still armed when the next key comes, past its deadline.
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(82), t0 + ms(50)),
+            Some(t0 + ms(82)),
+            "the stale slot is replaced and the window re-armed"
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(82)));
+        assert!(!d.due(t0 + ms(60)));
+    }
+
+    #[test]
+    fn rendered_clears_the_echo_fallback() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        // Any presented frame shows whatever arrived, even before the deadline.
+        d.rendered(t0 + ms(5));
+        assert_eq!(d.earliest(), None);
+        assert!(!d.due(t0 + ms(40)));
+    }
+
+    #[test]
+    fn preview_refresh_survives_an_earlier_render() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0);
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        d.rendered(t0 + ms(32));
+        assert_eq!(
+            d.earliest(),
+            Some(t0 + ms(100)),
+            "a frame before the refresh deadline leaves it armed"
+        );
+        d.rendered(t0 + ms(100));
+        assert_eq!(d.earliest(), None, "the frame at the deadline clears it");
+    }
+
+    #[test]
+    fn due_only_after_the_deadline() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert!(!d.due(t0));
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100), t0);
+        assert!(!d.due(t0 + ms(99)));
+        assert!(d.due(t0 + ms(100)));
+        assert!(d.due(t0 + ms(150)));
+    }
+
+    #[test]
+    fn only_a_cursor_visibility_chunk_in_the_echo_wait_is_skipped() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        let hide = Some(FedChange::CursorVisibility);
+        assert!(!d.may_skip_frame(hide, t0), "no key waits for its echo");
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(10), t0);
+        assert!(
+            !d.may_skip_frame(hide, t0),
+            "a preview refresh is no echo wait"
+        );
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        assert!(d.may_skip_frame(hide, t0));
+        assert!(
+            d.may_skip_frame(Some(FedChange::Nothing), t0),
+            "an SGR-only chunk"
+        );
+        assert!(!d.may_skip_frame(None, t0), "a frame that took in nothing");
+        assert!(!d.may_skip_frame(Some(FedChange::Content), t0));
+        assert!(
+            !d.may_skip_frame(hide, t0 + ms(10)),
+            "a due preview refresh paints"
+        );
+        d.rendered(t0 + ms(10));
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(42), t0 + ms(10));
+        assert!(d.may_skip_frame(hide, t0 + ms(41)));
+        assert!(
+            !d.may_skip_frame(hide, t0 + ms(42)),
+            "the due echo fallback paints"
+        );
+    }
+}

@@ -40,7 +40,8 @@ fn key_down_carries_the_thread_keyboard_state_modifiers() {
         h.handler_mut().take(),
         vec![RecordedOp::KeyDown {
             vk: VK_T,
-            mods: MOD_CTRL | MOD_SHIFT
+            mods: MOD_CTRL | MOD_SHIFT,
+            repeat: 1,
         }]
     );
 }
@@ -52,7 +53,37 @@ fn key_down_without_modifiers_reports_none() {
     h.key_down(VK_A);
     assert_eq!(
         h.handler_mut().take(),
-        vec![RecordedOp::KeyDown { vk: VK_A, mods: 0 }]
+        vec![RecordedOp::KeyDown {
+            vk: VK_A,
+            mods: 0,
+            repeat: 1,
+        }]
+    );
+}
+
+#[test]
+fn key_down_and_char_carry_the_lparam_repeat_count() {
+    let mut h = harness();
+    let _keys = KeyState::set(0);
+    h.key_down_repeat(VK_A, 5);
+    h.char_repeat(0x61, 5);
+    // Bits 16+ (scan code, flags) are not part of the count.
+    h.send(WM_KEYDOWN, VK_A as usize, 0x001E_0003);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::KeyDown {
+                vk: VK_A,
+                mods: 0,
+                repeat: 5,
+            },
+            RecordedOp::Char(0x61, 5),
+            RecordedOp::KeyDown {
+                vk: VK_A,
+                mods: 0,
+                repeat: 3,
+            },
+        ]
     );
 }
 
@@ -64,9 +95,9 @@ fn char_messages_arrive_one_utf16_unit_at_a_time() {
     assert_eq!(
         h.handler_mut().take(),
         vec![
-            RecordedOp::Char(0x61),
-            RecordedOp::Char(0xD83D),
-            RecordedOp::Char(0xDE00),
+            RecordedOp::Char(0x61, 1),
+            RecordedOp::Char(0xD83D, 1),
+            RecordedOp::Char(0xDE00, 1),
         ]
     );
 }
@@ -89,7 +120,8 @@ fn sys_key_down_sets_alt_from_the_context_bit() {
         h.handler_mut().take(),
         vec![RecordedOp::SysKeyDown {
             vk: VK_A,
-            mods: MOD_ALT
+            mods: MOD_ALT,
+            repeat: 1,
         }]
     );
 }
@@ -145,7 +177,8 @@ fn other_sys_keys_do_not_close() {
         h.handler_mut().take(),
         vec![RecordedOp::SysKeyDown {
             vk: VK_F5,
-            mods: MOD_ALT
+            mods: MOD_ALT,
+            repeat: 1,
         }]
     );
 }

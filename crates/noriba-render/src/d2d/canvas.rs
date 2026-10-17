@@ -31,9 +31,14 @@ use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 use windows::core::Interface;
 use windows_numerics::{Matrix3x2, Vector2};
 
+use super::bake::BakeContext;
 use super::fonts::DWriteFontLoader;
+use super::glyph_cache::D2dGlyphCache;
+use super::layer_cache::LayerAccess;
 use super::shadow::{ShadowStore, draw_layers};
-use crate::{Affine, Bounds, Canvas, ClipShape, Color, Paint, Point, ShadowId, TextRun};
+use crate::{
+    Affine, Bounds, Canvas, ClipShape, Color, LayerRequest, Paint, Point, ShadowId, TextRun,
+};
 
 /// Brush-cache cap. When full, the cache is flushed and restarted before
 /// the next insert — the same flush-and-restart policy the old D2D-typed
@@ -181,15 +186,25 @@ pub(crate) fn encode_cluster_utf16<'a>(
 }
 
 /// One frame's Direct2D canvas. Borrows the backend's context, fonts,
-/// shadow store and brush cache for the frame's lifetime.
+/// shadow store, brush cache, glyph cache, glyph bake context and layer
+/// store for the frame's lifetime.
 pub struct D2dCanvas<'a> {
-    ctx: &'a ID2D1DeviceContext,
+    pub(super) ctx: &'a ID2D1DeviceContext,
     fonts: &'a DWriteFontLoader,
     shadows: &'a ShadowStore,
     brushes: &'a mut BrushCache,
+    glyphs: &'a mut D2dGlyphCache,
+    bake: &'a BakeContext,
+    /// The layer store and its bake context; `None` on a canvas that is
+    /// itself baking a layer (a nested layer is drawn directly).
+    pub(super) layers: Option<LayerAccess<'a>>,
     clips: Vec<ClipEntry>,
-    transform: Affine,
-    dpi_scale: f32,
+    /// The transform `Canvas::transform` reports (page DIPs).
+    pub(super) transform: Affine,
+    /// Page DIP that maps to the context's (0, 0): `(0, 0)` on a frame,
+    /// a layer's top-left while baking it (a whole number of pixels).
+    origin: (f32, f32),
+    pub(super) dpi_scale: f32,
     error: Option<String>,
 }
 
@@ -199,6 +214,8 @@ impl<'a> D2dCanvas<'a> {
         fonts: &'a DWriteFontLoader,
         shadows: &'a ShadowStore,
         brushes: &'a mut BrushCache,
+        glyphs: &'a mut D2dGlyphCache,
+        bake: &'a BakeContext,
         dpi_scale: f32,
     ) -> Self {
         // SAFETY: reset context transform to identity to match initial canvas state.
@@ -208,11 +225,91 @@ impl<'a> D2dCanvas<'a> {
             fonts,
             shadows,
             brushes,
+            glyphs,
+            bake,
+            layers: None,
             clips: Vec::new(),
             transform: Affine::IDENTITY,
+            origin: (0.0, 0.0),
             dpi_scale,
             error: None,
         }
+    }
+
+    /// Lends this canvas the layer store (`draw_cached_layer` then caches).
+    pub(crate) fn with_layers(mut self, layers: LayerAccess<'a>) -> Self {
+        self.layers = Some(layers);
+        self
+    }
+
+    /// A canvas drawing on `ctx` (a layer bake context at `parent`'s DPI)
+    /// with page DIP `origin` at the context's (0, 0). It shares `parent`'s
+    /// fonts, shadows, brushes and glyph cache (glyphs still bake on the
+    /// glyph bake context), starts from `parent`'s transform and caches no
+    /// nested layer.
+    pub(crate) fn for_bake<'b>(
+        ctx: &'b ID2D1DeviceContext,
+        parent: &'b mut D2dCanvas<'_>,
+        origin: (f32, f32),
+    ) -> D2dCanvas<'b> {
+        let canvas = D2dCanvas {
+            ctx,
+            fonts: parent.fonts,
+            shadows: parent.shadows,
+            brushes: &mut *parent.brushes,
+            glyphs: &mut *parent.glyphs,
+            bake: parent.bake,
+            layers: None,
+            clips: Vec::new(),
+            transform: parent.transform,
+            origin,
+            dpi_scale: parent.dpi_scale,
+            error: None,
+        };
+        canvas.apply_transform();
+        canvas
+    }
+
+    /// The transform the context draws with: `transform`, then the shift
+    /// that puts `origin` at the context's (0, 0).
+    pub(super) fn device_transform(&self) -> Affine {
+        if self.origin == (0.0, 0.0) {
+            return self.transform;
+        }
+        self.transform.then(&Affine::scale_translate(
+            1.0,
+            -self.origin.0,
+            -self.origin.1,
+        ))
+    }
+
+    /// Sets the context's transform to `device_transform()`.
+    pub(super) fn apply_transform(&self) {
+        let t = self.device_transform();
+        // SAFETY: plain COM setter on the live context.
+        unsafe {
+            self.ctx.SetTransform(&Matrix3x2 {
+                M11: t.m11,
+                M12: t.m12,
+                M21: t.m21,
+                M22: t.m22,
+                M31: t.dx,
+                M32: t.dy,
+            });
+        }
+    }
+
+    /// Ends the frame for the layer store: drops the layers this frame did
+    /// not draw.
+    pub(crate) fn end_layer_frame(&mut self) {
+        if let Some(layers) = self.layers.as_mut() {
+            layers.store.end_frame();
+        }
+    }
+
+    /// Records `msg` as this canvas's deferred error (first one wins).
+    pub(super) fn record_error(&mut self, msg: String) {
+        record(&mut self.error, msg);
     }
 
     pub(crate) fn context(&self) -> &'a ID2D1DeviceContext {
@@ -518,6 +615,31 @@ impl Canvas for D2dCanvas<'_> {
         }
     }
 
+    /// Draws the glyph from the glyph cache (baked on first use); runs the
+    /// cache does not handle, or a failed bake, fall back to `draw_text`.
+    fn draw_grid_glyph(&mut self, run: &TextRun<'_>) {
+        let drawn = self.glyphs.draw(
+            self.ctx,
+            self.bake,
+            self.fonts,
+            run,
+            self.device_transform(),
+            self.dpi_scale,
+        );
+        if !drawn {
+            self.draw_text(run);
+        }
+    }
+
+    fn draw_cached_layer(
+        &mut self,
+        req: LayerRequest,
+        bounds: Bounds,
+        draw: &mut dyn FnMut(&mut dyn Canvas),
+    ) {
+        super::layer_cache::draw_cached_layer(self, req, bounds, draw);
+    }
+
     fn draw_shadow(&mut self, shadow: ShadowId, bounds: Bounds) {
         match self.shadows.get(shadow) {
             Some(layers) => draw_layers(self.ctx, layers, bounds),
@@ -561,18 +683,8 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn set_transform(&mut self, t: Affine) {
-        // SAFETY: plain COM setter on the live context.
-        unsafe {
-            self.ctx.SetTransform(&Matrix3x2 {
-                M11: t.m11,
-                M12: t.m12,
-                M21: t.m21,
-                M22: t.m22,
-                M31: t.dx,
-                M32: t.dy,
-            });
-        }
         self.transform = t;
+        self.apply_transform();
     }
 
     fn dpi_scale(&self) -> f32 {

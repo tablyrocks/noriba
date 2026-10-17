@@ -122,10 +122,10 @@ pub struct App {
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
     // Cursor blink phase, toggled by `toggle_blink` on the window's blink
-    // timer. `true` means "cursor visible" for the current frame; `false`
-    // means the blink is in its off phase. Steady (non-blinking) cursor
-    // styles ignore this because `render` always shows them.
-    blink_visible: bool,
+    // timer and restarted by `restart_blink` when a key goes to the shell.
+    // Steady (non-blinking) cursor styles ignore it because `render`
+    // always shows them.
+    blink: blink::BlinkPhase,
     /// Active IME composition, if any. `Some` between
     /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
     /// otherwise. `render` overlays this at the cursor cell during
@@ -241,6 +241,16 @@ pub struct App {
     /// v0.5.0-mac.5b final review: state `render` changes without a
     /// matching redraw request forces full frames (see `frame_policy`).
     frame_policy: frame_policy::FramePolicy,
+    /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
+    frame_deadlines: FrameDeadlines,
+    /// v0.5.10: bumped when the theme, terminal font / colour scheme or DPI
+    /// changes; part of every preview card's image version.
+    render_epoch: u64,
+    /// v0.5.10: when each preview card last refreshed its grid image.
+    preview_cache: preview_cache::PreviewCardCache,
+    /// v0.5.10: this frame's layer request per preview card (read by the
+    /// card draw through `GridDrawContext`).
+    preview_layers: HashMap<TerminalId, noriba_render::LayerRequest>,
     /// v0.5.0-mac.5b QA: when each not-alive session with no exit status
     /// yet was first seen, so the reap waits for the child waiter instead
     /// of reporting a crash (see `exit_reap`).
@@ -321,6 +331,7 @@ mod input;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
+pub use input::{KeySent, MAX_KEY_REPEAT};
 
 mod about;
 pub use about::current_about_info;
@@ -340,10 +351,15 @@ mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;
 
+mod blink;
+pub use blink::BLINK_INTERVAL;
 mod blink_rect;
 mod exit_reap;
+mod frame_deadlines;
+pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
 mod frame_policy;
 mod frame_stats;
+mod preview_cache;
 mod render;
 mod sidebar;
 

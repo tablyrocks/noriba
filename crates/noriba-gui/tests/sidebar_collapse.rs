@@ -132,7 +132,7 @@ impl Fixture {
     }
     fn key(&mut self, vk: u32, mods: u32) -> KeyRouted {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, false)
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, 1)
     }
     fn splitter_x(&self, y: i32) -> Option<i32> {
         (0..800).find(|&x| self.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter))

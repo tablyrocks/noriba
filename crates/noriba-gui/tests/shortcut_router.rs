@@ -107,7 +107,7 @@ fn fixture(scheme: ShortcutScheme) -> Fixture {
 impl Fixture {
     fn key(&mut self, vk: u32, mods: u32) -> KeyRouted {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, false)
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, 1)
     }
     fn outgoing(&self) -> Vec<u8> {
         self.fake.lock().unwrap().outgoing().to_vec()

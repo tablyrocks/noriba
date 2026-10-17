@@ -1,9 +1,12 @@
 //! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
+mod cursor_hide_frames;
 mod handle_mouse_drag;
+mod key_frames;
 mod messaging_hosts;
 mod messaging_inject;
 mod mouse_route;
 mod pixel_to_cell;
+mod preview_refresh;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]
@@ -18,3 +21,4 @@ mod viewer_pdf;
 mod viewer_requests;
 mod viewer_splitter;
 mod viewer_surface;
+mod wheel_noop;

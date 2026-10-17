@@ -19,7 +19,8 @@ pub(crate) struct FramePolicy {
     /// Sticky until a full frame is presented: Phase A changed state that
     /// no request covered (PTY bytes fed, a session reaped), or a frame
     /// failed after taking the recorded dirt. Survives frames that return
-    /// early (hidden, `SyncPending`) because those present nothing.
+    /// early (hidden, `SyncPending`, a frame skipped in a key's echo wait)
+    /// because those present nothing.
     force_full_next: bool,
     /// The last presented frame drew a visual that changes with time
     /// alone (bell overlay, status label, hover / gradient / modal

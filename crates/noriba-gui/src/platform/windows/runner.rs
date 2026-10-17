@@ -105,13 +105,13 @@ impl WindowHandler for Runner {
     fn on_paint(&mut self) {
         self.router.render_frame(&mut self.app, &mut self.host);
     }
-    fn on_key_down(&mut self, vk: u32, mods: u32) {
+    fn on_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, false);
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, repeat);
     }
-    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
         self.router
-            .route_key(&mut self.app, &mut self.host, vk, mods, true);
+            .route_key(&mut self.app, &mut self.host, vk, mods, true, repeat);
     }
     fn on_sys_char(&mut self, ch: u16) {
         self.router.on_sys_char(&mut self.app, ch);
@@ -129,8 +129,8 @@ impl WindowHandler for Runner {
     fn on_menu_item_enabled(&mut self, tag: isize) -> bool {
         crate::app::MenuCommand::from_tag(tag).is_some_and(|cmd| self.app.menu_item_enabled(cmd))
     }
-    fn on_char(&mut self, ch: u16) {
-        self.router.on_char(&mut self.app, ch);
+    fn on_char(&mut self, ch: u16, repeat: u16) {
+        self.router.on_char(&mut self.app, ch, repeat);
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
@@ -193,6 +193,9 @@ impl WindowHandler for Runner {
     }
     fn on_anim_tick(&mut self) {
         self.router.on_anim_tick(&mut self.app);
+    }
+    fn on_deadline(&mut self) {
+        self.router.on_deadline(&mut self.app);
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
         self.router

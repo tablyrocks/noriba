@@ -247,6 +247,38 @@ fn gui_pixel_snapshots() {
             };
             renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
         }
+        // v0.5.10: the same backend draws the grid scene twice. Both frames
+        // are drawn from the warm glyph cache (`render_offscreen` itself
+        // draws repeatedly), so this proves repeated cached frames are
+        // byte-identical (no drift between frames). Cold-vs-cached equality
+        // is covered by `cached_glyph_matches_direct_draw_text` in
+        // noriba-render.
+        {
+            let mut app = App::new_test_app().expect("test app");
+            scene_base(&mut app);
+            app.test_pump_all_sessions();
+            let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            let (first, _) = app
+                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .expect("render first frame");
+            let (second, median) = app
+                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .expect("render second frame");
+            assert!(
+                first == second,
+                "repeated grid frame differs from the previous one at scale {scale}"
+            );
+            let image = Image {
+                width: w,
+                height: h,
+                bgra: second,
+            };
+            renders.push((
+                format!("grid_repeat_frame_stable@{scale:.1}.bmp"),
+                image,
+                median,
+            ));
+        }
         // A modal is drawn in its own window (Windows) or sheet (macOS);
         // render that surface's client area on its own (the main-window
         // scenes above push the modal directly, so they keep drawing it

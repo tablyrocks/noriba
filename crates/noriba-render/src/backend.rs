@@ -30,6 +30,12 @@ pub trait RenderBackend: ShadowFactory {
     ) -> Result<Self::Frame<'_>, RenderError>;
     fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError>;
     fn font_loader(&self) -> Rc<dyn FontLoader>;
+    /// Whether this backend's `Canvas::draw_cached_layer` may show a kept
+    /// image instead of drawing (so a held-back refresh needs a frame of
+    /// its own later). The default draws every layer fresh.
+    fn caches_layers(&self) -> bool {
+        false
+    }
 }
 
 /// One frame's `Canvas` plus its RAII lifecycle. Dropping without calling

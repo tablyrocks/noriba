@@ -143,7 +143,7 @@ fn esc_after_picking_a_theme_changes_nothing() {
     );
     app.test_with_top_settings_state(|s| s.set_tab(SettingsTab::Notifications));
     let mut router = InputRouter::new();
-    router.route_key(&mut app, &mut QuietHost, VK_ESCAPE, 0, false);
+    router.route_key(&mut app, &mut QuietHost, VK_ESCAPE, 0, false, 1);
     assert!(top_modal_is_closing(&app), "Esc closes the modal");
     assert_nothing_changed(&app, before);
 }

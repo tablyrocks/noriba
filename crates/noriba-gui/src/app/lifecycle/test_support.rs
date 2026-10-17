@@ -394,6 +394,7 @@ impl App {
             &self.messaging,
         );
         self.resize_all_project_sessions_to_layout(&tree);
+        self.plan_preview_cards(&tree, now);
 
         let clip = update_clip.map(|r| Bounds {
             left: r.x,
@@ -632,6 +633,24 @@ impl App {
         self.backend.present_count()
     }
 
+    /// Test-only: cached layers (preview card grids) the D2D backend has
+    /// baked so far.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn test_layer_bake_count(&self) -> u64 {
+        self.backend.layer_bake_count()
+    }
+
+    /// Test-only: the layer request the last planned frame gave `tid`'s
+    /// preview card (`None` when it had no card).
+    #[doc(hidden)]
+    pub fn test_preview_layer_request(
+        &self,
+        tid: TerminalId,
+    ) -> Option<noriba_render::LayerRequest> {
+        self.preview_layers.get(&tid).copied()
+    }
+
     /// Test-only: frames the backend presented through the partial path.
     #[cfg(target_os = "macos")]
     #[doc(hidden)]
@@ -681,6 +700,12 @@ impl App {
     #[doc(hidden)]
     pub fn test_backend_dpi_scale(&self) -> f32 {
         self.backend.dpi_scale()
+    }
+
+    /// Test-only (v0.5.10): frames presented (full or partial) so far.
+    #[doc(hidden)]
+    pub fn test_presented_frames(&self) -> u64 {
+        self.frame_stats.presented_total()
     }
 
     /// Test-only: seed a Session backed by a `FakePty` pre-loaded with

@@ -206,9 +206,10 @@ impl MacHost {
     /// `NotConsumed` when no VK is derivable.
     fn route_translated_key(&mut self, input: KeyDownInput) -> KeyRouted {
         match input.vk {
-            Some(vk) => self
-                .router
-                .route_key(&mut self.app, &mut self.host, vk, input.mods, false),
+            Some(vk) => {
+                self.router
+                    .route_key(&mut self.app, &mut self.host, vk, input.mods, false, 1)
+            }
             None => KeyRouted::NotConsumed,
         }
     }

@@ -201,6 +201,7 @@ impl SceneInputs<'_> {
                 blink_visible: self.grid.blink_visible,
                 composition: self.grid.composition,
                 window_focused: self.grid.window_focused,
+                preview_layers: self.grid.preview_layers,
             },
             modal_active: self.modal_active,
             skip_toasts: self.skip_toasts,
@@ -268,12 +269,6 @@ pub(super) fn draw_scene(
 }
 
 impl App {
-    /// Flip the blink phase. Called from the blink-timer tick; the resulting
-    /// visibility is applied on the next `render`.
-    pub fn toggle_blink(&mut self) {
-        self.blink_visible = !self.blink_visible;
-    }
-
     /// Viewport rect for the widget-tree layout, in DIPs. The client
     /// area (`self.backend.size()`) is physical pixels; dividing by
     /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
@@ -306,7 +301,7 @@ impl App {
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.
         let blink_visible = if self.state.modal_stack.is_empty() {
-            self.blink_visible
+            self.blink.visible()
         } else {
             false
         };
@@ -322,6 +317,7 @@ impl App {
                 blink_visible,
                 composition: self.composition.as_ref(),
                 window_focused,
+                preview_layers: &self.preview_layers,
             },
             modal_active: !self.state.modal_stack.is_empty(),
             skip_toasts: self.overlay.is_some(),
@@ -380,6 +376,7 @@ impl App {
                 full = c.full,
                 partial = c.partial,
                 skipped_hidden = c.skipped_hidden,
+                skipped_echo_wait = c.skipped_echo_wait,
                 "frame stats (last 10 s)"
             );
         }
@@ -413,14 +410,16 @@ impl App {
         // taken, so feeding any forces this frame full (`FramePolicy`).
         // A session that used its whole pump budget may have more queued
         // with no wake left to announce it: re-request a frame so the
-        // backlog keeps draining (on Windows this only adds repaints
-        // while a backlog drains).
+        // backlog keeps draining (v0.5.10: through a request that survives
+        // Windows' post-paint `ValidateRect`).
         let mut fed = false;
         let mut backlog = false;
+        let mut change = noriba_terminal::FedChange::Nothing;
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
             backlog |= pumped.hit_budget;
+            change = change.max(pumped.change);
             let response = session.drain_terminal_out();
             if !response.is_empty()
                 && let Err(err) = session.send(&response)
@@ -432,11 +431,11 @@ impl App {
         // The re-requests below concern the main window only, so they do
         // not repaint a native modal window (v0.4.19).
         if backlog {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
-        self.reap_exited_sessions();
+        let reaped = self.reap_exited_sessions();
 
         // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
         // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
@@ -470,7 +469,8 @@ impl App {
 
         // Spinner tick: v0.4.6 kept the Running elapsed-second counter live
         // by invalidating at 66 ms. v0.4.7 defers to 500 ms on DC + bg per
-        // spinner_tick_interval_ms.
+        // spinner_tick_interval_ms. v0.5.10 keeps a plain invalidate (spec
+        // §5): on Windows it rides on other repaints, never a 15 fps loop.
         let any_running = self
             .sessions
             .values()
@@ -497,7 +497,7 @@ impl App {
             && waiting_minute.is_some()
             && waiting_minute != self.last_waiting_label_minute
         {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
         self.last_waiting_label_minute = waiting_minute;
 
@@ -514,6 +514,13 @@ impl App {
             // arrives. `InputRouter::render_frame` arms the actual OS
             // timer via `InputHost::arm_sync_watchdog`.
             return Err(AppError::SyncPending);
+        }
+        // v0.5.10 (Task 13): a cursor-hide-only chunk in a key's echo wait
+        // draws nothing; the echo or the armed deadline paints.
+        let fed_change = (fed && !reaped).then_some(change);
+        if self.frame_deadlines.may_skip_frame(fed_change, now) {
+            self.note_frame(super::frame_stats::FrameKind::SkippedEchoWait, now);
+            return Ok(());
         }
 
         let viewport = self.viewport_rect_dip();
@@ -537,7 +544,7 @@ impl App {
         // once more shortly after it ended so it can go back to sleep.
         let viewer_flash = tree_has_viewer_flash(&tree);
         if viewer_flash {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
         if self
             .state
@@ -551,7 +558,7 @@ impl App {
             let alpha = anim.alpha_at(now);
             if alpha.is_some() {
                 self.refresh_anim_tick_awake();
-                self.window().invalidate();
+                self.window().request_frame_after_render();
             } else {
                 self.bell_flash = None;
                 self.refresh_anim_tick_awake();
@@ -594,6 +601,9 @@ impl App {
             || self.is_modal_animating()
             || tree_has_status_label(&tree)
             || viewer_flash;
+        if let Some(at) = self.plan_preview_cards(&tree, now) {
+            self.arm_frame_deadline(super::DeadlineKind::PreviewRefresh, at);
+        }
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
                 self.frame_policy.frame_presented(partial, drew_time_driven);
@@ -603,11 +613,13 @@ impl App {
                 self.note_viewer_declared(surface.as_ref());
                 self.window().set_viewer_surface(surface);
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
+                self.finish_frame_deadlines(now);
                 Ok(())
             }
             Err(err) => {
                 // The dirt is gone and nothing reached the screen.
                 self.frame_policy.frame_failed();
+                self.preview_cache.frame_failed();
                 Err(err)
             }
         }
@@ -706,7 +718,7 @@ impl App {
             // The main pass reached the screen: keep its hits. Without the
             // overlay, the next frame draws the toasts in the main pass.
             self.set_overlay(None);
-            self.invalidate();
+            self.window().request_frame_after_render();
         }
         Ok(hits)
     }
@@ -917,6 +929,7 @@ impl App {
         self.overlay_drawn = None;
         self.painter.set_dpi(self.dpi_scale);
         self.rebake_shadows();
+        self.bump_render_epoch();
         tracing::info!(scale, "DPI scale changed");
     }
 

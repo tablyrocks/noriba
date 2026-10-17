@@ -449,8 +449,12 @@ impl App {
             .map(|s| s.terminal().mouse_tracking())
             .unwrap_or(MouseTrackingMode::Off);
         if shift || tracking == MouseTrackingMode::Off {
-            self.scroll_by(notches * self.cached_scroll_lines as i32);
-            return WheelOutcome::LocalScrolled;
+            let moved = self.scroll_by(notches * self.cached_scroll_lines as i32);
+            return if moved {
+                WheelOutcome::LocalScrolled
+            } else {
+                WheelOutcome::NoOp
+            };
         }
         let (col, row) = self.pixel_to_cell(x, y);
         // Each notch fires one wheel event, matching xterm behaviour and

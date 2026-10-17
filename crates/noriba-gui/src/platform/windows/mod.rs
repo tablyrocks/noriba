@@ -45,8 +45,11 @@ pub enum WindowError {
 
 pub trait WindowHandler {
     fn on_paint(&mut self);
-    fn on_key_down(&mut self, vk: u32, mods: u32);
-    fn on_char(&mut self, ch: u16);
+    /// `WM_KEYDOWN`. `repeat` is the message's repeat count (lParam bits
+    /// 0-15): auto-repeats Windows coalesced while the queue was busy.
+    fn on_key_down(&mut self, vk: u32, mods: u32, repeat: u16);
+    /// `WM_CHAR`: one UTF-16 unit and its repeat count.
+    fn on_char(&mut self, ch: u16, repeat: u16);
     fn on_resize(&mut self, w: u32, h: u32);
     /// `WM_CLOSE` was received. The handler decides whether to actually
     /// quit (flush + `PostQuitMessage`) or push a confirmation modal —
@@ -190,7 +193,7 @@ pub trait WindowHandler {
     /// WM_KEYDOWN when Alt is held. Runner dispatches Alt-modified
     /// shortcuts through here so bare Alt+X reaches the shortcut table.
     /// Default no-op keeps existing implementors unaffected.
-    fn on_sys_key_down(&mut self, _vk: u32, _mods: u32) {}
+    fn on_sys_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
     /// v0.4.22: WM_SYSCHAR — the character of an Alt+key (one UTF-16 unit),
     /// which `TranslateMessage` derives from WM_SYSKEYDOWN. Runner sends it
     /// to the shell with the Meta (ESC) prefix.
@@ -239,18 +242,21 @@ pub trait WindowHandler {
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
     /// v0.5.2: an OS notification was clicked.
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
+    /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
+    fn on_deadline(&mut self) {}
 }
 
 mod appearance;
+mod deadline;
 mod os_notify;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
 mod timer;
 pub use timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog,
-    set_anim_tick_awake, set_blink_tick_awake,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
+    cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by

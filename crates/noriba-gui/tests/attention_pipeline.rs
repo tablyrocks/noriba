@@ -522,7 +522,7 @@ fn jump_key_routes_to_the_waiting_terminal_without_a_modal() {
     f.feed(&b, b"\x1b]9;hi\x07");
     let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
     let mut host = QuietHost;
-    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false);
+    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false, 1);
     assert_eq!(f.app.active_terminal(), Some(b.0));
 }
 
@@ -537,7 +537,7 @@ fn jump_is_ignored_while_a_modal_is_open() {
     f.app.test_push_dummy_modal();
     let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
     let mut host = QuietHost;
-    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false);
+    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false, 1);
     assert_ne!(f.app.active_terminal(), Some(b.0));
 }
 

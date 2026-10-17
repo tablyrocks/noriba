@@ -18,7 +18,7 @@ mod text_api;
 pub use backend::{
     RenderBackend, RenderFrame, ShadowFactory, ShadowId, ShadowLayerSpec, ShadowSpec,
 };
-pub use canvas::Canvas;
+pub use canvas::{Canvas, LayerRequest};
 pub use recording::{DrawCmd, FakeFontLoader, RecordingCanvas};
 pub use text_api::{
     FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics, FontSource, HAlign, TextRun,
@@ -29,6 +29,10 @@ pub mod grid;
 pub use grid::GridPainter;
 
 pub mod snapshot;
+
+// Used by the Direct2D caches only; its tests run on every target.
+#[cfg(any(target_os = "windows", test))]
+mod two_gen_cache;
 
 #[cfg(target_os = "windows")]
 pub mod d2d;
