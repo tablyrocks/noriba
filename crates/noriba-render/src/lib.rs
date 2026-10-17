@@ -30,6 +30,9 @@ pub use grid::GridPainter;
 
 pub mod snapshot;
 
+#[doc(hidden)]
+pub mod two_gen_cache;
+
 #[cfg(target_os = "windows")]
 pub mod d2d;
 #[cfg(target_os = "windows")]
