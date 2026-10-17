@@ -1,6 +1,7 @@
 //! An OS-neutral two-generation cache: lookups hit `current`, then `previous`
-//! (promoting a hit); when `current` fills up or the weight budget would be
-//! exceeded, `previous` is dropped and `current` becomes the new `previous`.
+//! (promoting a hit); when `current` fills up or its weight would exceed the
+//! per-generation budget, `previous` is dropped and `current` becomes the new
+//! `previous`. Both generations together can hold up to twice the budget.
 
 use std::borrow::Borrow;
 use std::collections::HashMap;
@@ -40,7 +41,7 @@ impl<K: Eq + Hash + Clone, V> TwoGenCache<K, V> {
     }
 
     /// Inserts into current; rotates generations (drops previous) when current is full
-    /// or the total weight would exceed the budget.
+    /// or its weight would exceed the per-generation budget.
     pub(crate) fn insert(&mut self, key: K, value: V, weight: u64) {
         if let Some((_, old)) = self.current.remove(&key) {
             self.current_weight -= old;

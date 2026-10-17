@@ -35,7 +35,8 @@ use crate::{Affine, Color, FontHandle, HAlign, TextRun, VAlign};
 
 /// Entries per generation (the same starting point as the Metal cache).
 const GLYPH_CACHE_PER_GEN: usize = 2_048;
-/// Upper bound on the baked pixels of one generation (64 MiB of BGRA).
+/// Upper bound on the baked pixels the cache holds in total (64 MiB of
+/// BGRA). `TwoGenCache` caps each of its two generations, so each gets half.
 const GLYPH_CACHE_PIXEL_BUDGET: u64 = 16 * 1024 * 1024;
 /// Device pixels added on every side of the overhang box: antialiasing and
 /// the baseline snap can reach about one pixel past the glyph's black box.
@@ -293,7 +294,7 @@ impl AlphaExtract {
 impl D2dGlyphCache {
     pub(crate) fn new() -> Self {
         Self {
-            cache: TwoGenCache::new(GLYPH_CACHE_PER_GEN, GLYPH_CACHE_PIXEL_BUDGET),
+            cache: TwoGenCache::new(GLYPH_CACHE_PER_GEN, GLYPH_CACHE_PIXEL_BUDGET / 2),
             bakes: 0,
             failures: BakeFailures::default(),
             extract: None,
