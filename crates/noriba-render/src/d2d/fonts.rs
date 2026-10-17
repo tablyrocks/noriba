@@ -18,7 +18,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory,
     IDWriteFactory5, IDWriteFontCollection, IDWriteFontCollection1, IDWriteFontFile,
     IDWriteFontSet, IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader, IDWriteLocalizedStrings,
-    IDWriteTextFormat,
+    IDWriteTextFormat, IDWriteTextLayout,
 };
 use windows::core::{BOOL, HSTRING, Interface, w};
 
@@ -244,6 +244,27 @@ impl DWriteFontLoader {
         let out = f(&format);
         *self.last_format.borrow_mut() = Some((key, format));
         Ok(out)
+    }
+
+    /// A text layout of `text` (UTF-16) in the same format `with_format`
+    /// serves, `max_w` x `max_h` DIPs: what `DrawText` lays out for that
+    /// rect. The glyph cache bakes it and reads its overhang metrics.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn text_layout(
+        &self,
+        font: FontHandle,
+        h: HAlign,
+        v: VAlign,
+        wrap: bool,
+        text: &[u16],
+        max_w: f32,
+        max_h: f32,
+    ) -> Result<IDWriteTextLayout, FontError> {
+        self.with_format(font, h, v, wrap, |format| {
+            // SAFETY: `text` and `format` outlive this plain COM factory call.
+            unsafe { self.factory.CreateTextLayout(text, format, max_w, max_h) }
+        })?
+        .map_err(|e| backend_err("CreateTextLayout", e))
     }
 
     /// Text format for `font` with the given alignment / wrap, cached per

@@ -31,7 +31,9 @@ use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 use windows::core::Interface;
 use windows_numerics::{Matrix3x2, Vector2};
 
+use super::bake::BakeContext;
 use super::fonts::DWriteFontLoader;
+use super::glyph_cache::D2dGlyphCache;
 use super::shadow::{ShadowStore, draw_layers};
 use crate::{Affine, Bounds, Canvas, ClipShape, Color, Paint, Point, ShadowId, TextRun};
 
@@ -181,12 +183,15 @@ pub(crate) fn encode_cluster_utf16<'a>(
 }
 
 /// One frame's Direct2D canvas. Borrows the backend's context, fonts,
-/// shadow store and brush cache for the frame's lifetime.
+/// shadow store, brush cache, glyph cache and glyph bake context for the
+/// frame's lifetime.
 pub struct D2dCanvas<'a> {
     ctx: &'a ID2D1DeviceContext,
     fonts: &'a DWriteFontLoader,
     shadows: &'a ShadowStore,
     brushes: &'a mut BrushCache,
+    glyphs: &'a mut D2dGlyphCache,
+    bake: &'a BakeContext,
     clips: Vec<ClipEntry>,
     transform: Affine,
     dpi_scale: f32,
@@ -199,6 +204,8 @@ impl<'a> D2dCanvas<'a> {
         fonts: &'a DWriteFontLoader,
         shadows: &'a ShadowStore,
         brushes: &'a mut BrushCache,
+        glyphs: &'a mut D2dGlyphCache,
+        bake: &'a BakeContext,
         dpi_scale: f32,
     ) -> Self {
         // SAFETY: reset context transform to identity to match initial canvas state.
@@ -208,6 +215,8 @@ impl<'a> D2dCanvas<'a> {
             fonts,
             shadows,
             brushes,
+            glyphs,
+            bake,
             clips: Vec::new(),
             transform: Affine::IDENTITY,
             dpi_scale,
@@ -515,6 +524,22 @@ impl Canvas for D2dCanvas<'_> {
                 );
         if let Err(e) = drawn {
             record(&mut self.error, format!("draw_text format: {e}"));
+        }
+    }
+
+    /// Draws the glyph from the glyph cache (baked on first use); runs the
+    /// cache does not handle, or a failed bake, fall back to `draw_text`.
+    fn draw_grid_glyph(&mut self, run: &TextRun<'_>) {
+        let drawn = self.glyphs.draw(
+            self.ctx,
+            self.bake,
+            self.fonts,
+            run,
+            self.transform,
+            self.dpi_scale,
+        );
+        if !drawn {
+            self.draw_text(run);
         }
     }
 

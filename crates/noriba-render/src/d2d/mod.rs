@@ -6,6 +6,7 @@ mod backend;
 mod bake;
 mod canvas;
 mod fonts;
+mod glyph_cache;
 mod offscreen;
 mod shadow;
 

@@ -30,8 +30,9 @@ pub use grid::GridPainter;
 
 pub mod snapshot;
 
-#[doc(hidden)]
-pub mod two_gen_cache;
+// Used by the Direct2D caches only; its tests run on every target.
+#[cfg(any(target_os = "windows", test))]
+mod two_gen_cache;
 
 #[cfg(target_os = "windows")]
 pub mod d2d;

@@ -361,6 +361,8 @@ impl App {
                 self.os_notify_disable();
             }
         }
+        #[cfg(target_os = "windows")]
+        let font_changed = self.settings.terminal.font != new_settings.font;
         self.settings.terminal = new_settings.clone();
         self.settings.drag_drop.wsl_translate_paths = wsl_paths;
         self.cursor_style = new_settings.cursor.style.into();
@@ -389,6 +391,12 @@ impl App {
                 .update_appearance(&*self.backend.font_loader(), &font_cfg, &theme)
         {
             tracing::error!(?err, "failed to update terminal appearance");
+        }
+        // Glyph bitmaps of the old font would only age out of the cache;
+        // drop them at once (colour / DPI changes are part of the key).
+        #[cfg(target_os = "windows")]
+        if font_changed {
+            self.backend.clear_glyph_cache();
         }
         self.commit_app_theme(app_theme);
 

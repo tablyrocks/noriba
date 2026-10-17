@@ -28,20 +28,10 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 /// A second ID2D1DeviceContext on the same ID2D1Device. Bitmaps it renders
 /// are usable by the main context, and its BeginDraw/EndDraw pair can run
 /// while the main context is between its own BeginDraw/EndDraw.
-// Not constructed outside tests until the glyph cache (Task 4) and the
-// layer cache (Task 7) use it; `expect` fails the build once they do.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers land with the glyph cache")
-)]
 pub(crate) struct BakeContext {
     ctx: ID2D1DeviceContext,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers land with the glyph cache")
-)]
 impl BakeContext {
     pub(crate) fn new(device: &GraphicsDevice) -> Result<Self, RenderError> {
         // SAFETY: plain COM calls on the device's live D2D device; the new

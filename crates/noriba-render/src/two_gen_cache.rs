@@ -6,7 +6,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 
-pub struct TwoGenCache<K, V> {
+pub(crate) struct TwoGenCache<K, V> {
     current: HashMap<K, (V, u64)>,
     previous: HashMap<K, (V, u64)>,
     current_weight: u64,
@@ -15,7 +15,7 @@ pub struct TwoGenCache<K, V> {
 }
 
 impl<K: Eq + Hash + Clone, V> TwoGenCache<K, V> {
-    pub fn new(per_gen_capacity: usize, weight_budget: u64) -> Self {
+    pub(crate) fn new(per_gen_capacity: usize, weight_budget: u64) -> Self {
         Self {
             current: HashMap::new(),
             previous: HashMap::new(),
@@ -26,7 +26,7 @@ impl<K: Eq + Hash + Clone, V> TwoGenCache<K, V> {
     }
 
     /// Looks in current, then previous (promoting a previous hit into current).
-    pub fn get<Q>(&mut self, key: &Q) -> Option<&V>
+    pub(crate) fn get<Q>(&mut self, key: &Q) -> Option<&V>
     where
         K: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
@@ -41,10 +41,12 @@ impl<K: Eq + Hash + Clone, V> TwoGenCache<K, V> {
 
     /// Inserts into current; rotates generations (drops previous) when current is full
     /// or the total weight would exceed the budget.
-    pub fn insert(&mut self, key: K, value: V, weight: u64) {
+    pub(crate) fn insert(&mut self, key: K, value: V, weight: u64) {
         if let Some((_, old)) = self.current.remove(&key) {
             self.current_weight -= old;
         }
+        // A stale copy in `previous` would otherwise be counted twice by `len`.
+        self.previous.remove(&key);
         let full = self.current.len() >= self.per_gen_capacity;
         let over = self.current_weight.saturating_add(weight) > self.weight_budget;
         if !self.current.is_empty() && (full || over) {
@@ -55,17 +57,19 @@ impl<K: Eq + Hash + Clone, V> TwoGenCache<K, V> {
         self.current.insert(key, (value, weight));
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.current.clear();
         self.previous.clear();
         self.current_weight = 0;
     }
 
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.current.len() + self.previous.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
@@ -115,6 +119,18 @@ mod tests {
         assert_eq!(c.get("a"), None);
         assert_eq!(c.get("b"), Some(&2));
         assert_eq!(c.len(), 2);
+    }
+
+    #[test]
+    fn reinserting_a_previous_key_replaces_it() {
+        let mut c = TwoGenCache::new(2, 100);
+        c.insert("a", 1, 1);
+        c.insert("b", 2, 1);
+        c.insert("c", 3, 1); // rotates: previous = {a, b}, current = {c}
+        c.insert("a", 4, 1); // no rotation; the old "a" must not linger
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.get("a"), Some(&4));
+        assert!(!c.is_empty());
     }
 
     #[test]
