@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Direct2D::{D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBO
 use windows_numerics::Matrix3x2;
 
 use super::bake::BakeContext;
+use super::bake_failures::{BakeFailures, FailureNote};
 use super::canvas::D2dCanvas;
 use crate::{Bounds, Canvas, LayerRequest};
 
@@ -40,13 +41,20 @@ struct StoredLayer {
 pub(crate) struct LayerStore {
     layers: HashMap<u64, StoredLayer>,
     bakes: u64,
-    warned: bool,
+    /// Failed bakes; once it gives up every layer is drawn directly.
+    failures: BakeFailures,
 }
 
 impl LayerStore {
     /// Number of layers baked since this store was created.
     pub(crate) fn bake_count(&self) -> u64 {
         self.bakes
+    }
+
+    /// Whether layers are still kept as images (`false` once the bakes
+    /// failed for good and every layer is drawn directly).
+    pub(crate) fn caches(&self) -> bool {
+        !self.failures.gave_up()
     }
 
     /// Drops every layer the frame that just ended did not draw.
@@ -81,7 +89,7 @@ fn pixel_rect(bounds: Bounds, dpi: f32) -> Option<((f32, f32), (u32, u32))> {
 
 /// `Canvas::draw_cached_layer` for `D2dCanvas`. Draws directly when the
 /// canvas has no layer store (it is baking a layer itself), when `bounds`
-/// covers no pixel, or when the bake fails.
+/// covers no pixel, when the bake fails, or once the bakes failed for good.
 pub(super) fn draw_cached_layer(
     canvas: &mut D2dCanvas<'_>,
     req: LayerRequest,
@@ -90,7 +98,11 @@ pub(super) fn draw_cached_layer(
 ) {
     let dpi = canvas.dpi_scale;
     let (Some(layer_bake), Some((origin_px, size_px))) = (
-        canvas.layers.as_ref().map(|l| l.bake),
+        canvas
+            .layers
+            .as_ref()
+            .filter(|l| l.store.caches())
+            .map(|l| l.bake),
         pixel_rect(bounds, dpi),
     ) else {
         draw(canvas);
@@ -125,6 +137,7 @@ pub(super) fn draw_cached_layer(
         store.layers.remove(&req.id);
         match (baked, content_error) {
             (Ok(bitmap), None) => {
+                store.failures.succeeded();
                 store.bakes += 1;
                 store.layers.insert(
                     req.id,
@@ -144,9 +157,14 @@ pub(super) fn draw_cached_layer(
                 return;
             }
             (Err(e), _) => {
-                if !store.warned {
-                    store.warned = true;
-                    tracing::warn!(error = %e, "layer bake failed; drawing the layer directly");
+                match store.failures.failed() {
+                    FailureNote::First => {
+                        tracing::warn!(error = %e, "layer bake failed; drawing the layer directly");
+                    }
+                    FailureNote::GaveUp => {
+                        tracing::warn!(error = %e, "layer bakes keep failing; drawing every layer directly from now on");
+                    }
+                    FailureNote::Quiet => {}
                 }
                 draw(canvas);
                 return;

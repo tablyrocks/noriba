@@ -27,6 +27,7 @@ use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::bake::BakeContext;
+use super::bake_failures::{BakeFailures, FailureNote};
 use super::canvas::encode_cluster_utf16;
 use super::fonts::DWriteFontLoader;
 use crate::two_gen_cache::TwoGenCache;
@@ -69,9 +70,8 @@ pub(crate) struct CachedGlyph {
 pub(crate) struct D2dGlyphCache {
     cache: TwoGenCache<GlyphKey, CachedGlyph>,
     bakes: u64,
-    /// Set once the first failed bake is logged, so a persistent failure
-    /// does not warn once per glyph per frame.
-    warned: bool,
+    /// Failed bakes; once it gives up every glyph is drawn directly.
+    failures: BakeFailures,
     /// Created on the glyph bake context by the first bake.
     extract: Option<AlphaExtract>,
 }
@@ -295,7 +295,7 @@ impl D2dGlyphCache {
         Self {
             cache: TwoGenCache::new(GLYPH_CACHE_PER_GEN, GLYPH_CACHE_PIXEL_BUDGET),
             bakes: 0,
-            warned: false,
+            failures: BakeFailures::default(),
             extract: None,
         }
     }
@@ -323,6 +323,9 @@ impl D2dGlyphCache {
         transform: Affine,
         dpi_scale: f32,
     ) -> bool {
+        if self.failures.gave_up() {
+            return false;
+        }
         // `GridPainter` only sends top-left anchored, unwrapped runs under a
         // scale + translate transform; anything else is drawn directly.
         let t = transform;
@@ -362,14 +365,20 @@ impl D2dGlyphCache {
         if self.cache.get(&key).is_none() {
             match self.bake(bake, fonts, run, cell_dip, (sx, sy)) {
                 Ok(Some(glyph)) => {
+                    self.failures.succeeded();
                     let weight = u64::from(glyph.size_px.0) * u64::from(glyph.size_px.1);
                     self.cache.insert(key.clone(), glyph, weight);
                 }
                 Ok(None) => return false,
                 Err(e) => {
-                    if !self.warned {
-                        self.warned = true;
-                        tracing::warn!(error = %e, "glyph bake failed; drawing the glyph directly");
+                    match self.failures.failed() {
+                        FailureNote::First => {
+                            tracing::warn!(error = %e, "glyph bake failed; drawing the glyph directly");
+                        }
+                        FailureNote::GaveUp => {
+                            tracing::warn!(error = %e, "glyph bakes keep failing; drawing every glyph directly from now on");
+                        }
+                        FailureNote::Quiet => {}
                     }
                     return false;
                 }

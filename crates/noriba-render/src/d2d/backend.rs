@@ -458,7 +458,7 @@ impl RenderBackend for D2dBackend {
     }
 
     fn caches_layers(&self) -> bool {
-        true
+        self.layers.caches()
     }
 }
 

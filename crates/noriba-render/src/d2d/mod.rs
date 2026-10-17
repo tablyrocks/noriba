@@ -4,6 +4,7 @@
 
 mod backend;
 mod bake;
+mod bake_failures;
 mod canvas;
 mod fonts;
 mod glyph_cache;
