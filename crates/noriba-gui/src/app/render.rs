@@ -609,6 +609,7 @@ impl App {
             Err(err) => {
                 // The dirt is gone and nothing reached the screen.
                 self.frame_policy.frame_failed();
+                self.preview_cache.frame_failed();
                 Err(err)
             }
         }

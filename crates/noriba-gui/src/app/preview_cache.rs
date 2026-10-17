@@ -84,6 +84,14 @@ impl PreviewCardCache {
         }
     }
 
+    /// The frame these plans were for was not presented: a refresh it
+    /// recorded never reached the backend's kept image, so forget every
+    /// card and let each refresh on the next frame instead of reusing a
+    /// stale image as if it were current.
+    pub fn frame_failed(&mut self) {
+        self.cards.clear();
+    }
+
     /// Forget terminals that were not planned in this frame.
     pub fn retain_planned(&mut self) {
         self.cards.retain(|_, entry| entry.planned);
@@ -213,6 +221,22 @@ mod tests {
         let plan = cache.plan(tid, 9, t0 + ms(150));
         assert!(plan.request.allow_stale);
         assert_eq!(plan.refresh_due, Some(t0 + ms(200)));
+    }
+
+    #[test]
+    fn a_failed_frame_makes_the_next_frame_refresh() {
+        let mut cache = PreviewCardCache::default();
+        let (tid, t0) = (TerminalId::new(), Instant::now());
+        cache.plan(tid, 7, t0);
+        cache.retain_planned();
+        // The next version is planned as a refresh, but the frame fails
+        // before the card is drawn.
+        assert!(!cache.plan(tid, 8, t0 + ms(200)).request.allow_stale);
+        cache.frame_failed();
+        // The next frame must not reuse the image kept of version 7.
+        let plan = cache.plan(tid, 8, t0 + ms(210));
+        assert!(!plan.request.allow_stale);
+        assert_eq!(plan.refresh_due, None);
     }
 
     #[test]
