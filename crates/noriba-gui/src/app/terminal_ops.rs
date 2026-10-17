@@ -458,11 +458,10 @@ impl App {
 
     /// Shift the viewport `rows` rows in the scrollback direction (positive)
     /// or back toward live (negative). Called from the mouse-wheel path in
-    /// `Runner::on_wheel`.
-    pub fn scroll_by(&mut self, rows: i32) {
-        if let Some(session) = self.active_session_mut() {
-            session.scroll_by(rows);
-        }
+    /// `Runner::on_wheel`. Returns whether the viewport actually moved.
+    pub fn scroll_by(&mut self, rows: i32) -> bool {
+        self.active_session_mut()
+            .is_some_and(|session| session.scroll_by(rows))
     }
 
     /// Update the cached "lines per wheel notch" — called by the

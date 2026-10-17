@@ -19,3 +19,4 @@ mod viewer_pdf;
 mod viewer_requests;
 mod viewer_splitter;
 mod viewer_surface;
+mod wheel_noop;
