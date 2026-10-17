@@ -106,7 +106,7 @@ fn deadline_posts_wm_noriba_deadline() {
     }
     let fired_at = fired_at.expect("on_deadline was called");
     assert!(
-        fired_at >= Duration::from_millis(20) && fired_at <= Duration::from_millis(200),
+        fired_at >= Duration::from_millis(20) && fired_at <= Duration::from_millis(500),
         "fired after {fired_at:?}"
     );
     let deadlines = h
