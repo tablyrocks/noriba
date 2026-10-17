@@ -749,10 +749,10 @@ mod tests {
             d
         }
 
-        /// Max 8 per channel and at most 1% of the frame's pixels beyond
-        /// 8-bit rounding (spec §2: indistinguishable by eye).
+        /// Max 2 per channel (measured: 1) and at most 1% of the frame's
+        /// pixels beyond 8-bit rounding (spec §2: indistinguishable by eye).
         fn indistinguishable(&self) -> bool {
-            self.max <= 8 && self.beyond_rounding * 100 <= self.total
+            self.max <= 2 && self.beyond_rounding * 100 <= self.total
         }
     }
 
