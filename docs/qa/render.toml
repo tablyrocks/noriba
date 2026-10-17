@@ -425,3 +425,29 @@ steps = """
 2. Record the frame statistics while auto-typing 150 keys into a fresh PowerShell 7 with the screen filled, and compare with the v0.5.10 table in docs/history.md
 """
 expect = "Content chunk to Present p50 is at most 16 ms and p95 at most 33 ms, and frame p50 is about 10 ms; a regression against the recorded v0.5.10 table is NG (the numbers depend on the machine and its power settings, so this is not an automated gate)"
+
+[[item]]
+id = "RENDER-032"
+title = "While a key's echo is awaited, output that changes nothing but the cursor visibility (DECTCEM, alone or after an SGR, which restyles no cell) is taken in without presenting a frame and keeps the echo deadline armed; the echo's chunk or the due deadline presents. A chunk that also prints presents at once, as does a frame that took in nothing or a hide-only chunk with no key waiting; the terminal classifies printing, cursor moves, controls, erases, scrolls, other modes, OSC and ESC as content, and an unfinished sequence as nothing until it completes"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::fed_change::nothing_fed_is_nothing",
+  "noriba-terminal[lib]::terminal::tests::fed_change::hide_only_is_cursor_visibility",
+  "noriba-terminal[lib]::terminal::tests::fed_change::show_only_is_cursor_visibility",
+  "noriba-terminal[lib]::terminal::tests::fed_change::sgr_reset_then_hide_is_cursor_visibility_and_changes_no_cell",
+  "noriba-terminal[lib]::terminal::tests::fed_change::sgr_alone_is_nothing",
+  "noriba-terminal[lib]::terminal::tests::fed_change::hide_then_print_is_content",
+  "noriba-terminal[lib]::terminal::tests::fed_change::hide_then_cursor_move_is_content",
+  "noriba-terminal[lib]::terminal::tests::fed_change::hide_then_erase_or_scroll_is_content",
+  "noriba-terminal[lib]::terminal::tests::fed_change::other_modes_and_sequences_are_content",
+  "noriba-terminal[lib]::terminal::tests::fed_change::an_unfinished_sequence_is_nothing_until_it_completes",
+  "noriba-terminal[lib]::terminal::tests::fed_change::the_record_merges_feeds_until_taken",
+  "noriba-gui[lib]::app::frame_deadlines::tests::only_a_cursor_visibility_chunk_in_the_echo_wait_is_skipped",
+  "noriba-gui[lib]::app::tests::cursor_hide_frames::cursor_hide_only_output_does_not_paint_while_waiting_for_echo",
+  "noriba-gui[lib]::app::tests::cursor_hide_frames::the_deadline_still_paints_after_a_hide_only_chunk",
+  "noriba-gui[lib]::app::tests::cursor_hide_frames::a_hide_only_chunk_paints_when_no_echo_is_awaited",
+  "noriba-gui[lib]::app::tests::cursor_hide_frames::a_hide_chunk_that_also_prints_paints_at_once",
+  "noriba-gui[lib]::app::tests::cursor_hide_frames::a_frame_that_fed_nothing_paints_while_waiting_for_echo",
+]

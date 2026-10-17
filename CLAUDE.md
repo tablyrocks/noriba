@@ -49,9 +49,8 @@ single instance, and a macOS `.app` bundle (ad-hoc signed by default).
   ships as a binary). Edition 2024, `resolver = "3"`. Bump the pin along Rust's 6-week cadence
   (policy: `docs/superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md` §3-7).
 - **`windows` crate is pinned to `=0.62.2`** (ADR 0002). Do not casually bump it: minor versions
-  churn the API (0.58 → 0.62 moved `Result`/`HSTRING`/`PCWSTR`, handle params to `Option<HWND>`,
-  `Matrix3x2` to `windows-numerics`). Verify IME handling (ATOK / MS-IME / Google IME) after any
-  bump — IMM32 signatures are drift-prone.
+  churn the API (0.58 → 0.62 moved `Result`/`HSTRING`/`PCWSTR` and handle params).
+  Verify IME handling (ATOK / MS-IME / Google IME) after any bump — IMM32 signatures are drift-prone.
 - Requires MSVC build tools (VS 2022 or Build Tools with the "Desktop
   development with C++" workload).
 
@@ -211,8 +210,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 ### Rendering and frames
 - `App::render` Phase A (pump / reap / syncs) always runs; Phase B (widget tree + GPU) is skipped
   while the window is hidden (`WindowState::is_hidden()`: minimized or occluded). On Windows a
-  `WM_NORIBA_WAKE` for an iconic window dispatches Paint directly (an empty update region never
-  produces `WM_PAINT`).
+  `WM_NORIBA_WAKE` for an iconic window dispatches Paint directly (an empty update region: no `WM_PAINT`).
 - macOS: every redraw goes through `RedrawScheduler::request` (full) unless it is provably
   limited to a rect — never `request_partial` for content PTY output can change.
   `app/frame_policy.rs` (`FramePolicy`) is the single decision point for partial frames: partial only
@@ -221,8 +219,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   must feed it. `get_update_rect` is called once per render.
 - Windows: `wnd_proc` calls `ValidateRect` after Paint, wiping any `InvalidateRect` made inside
   `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at` (never the
-  Running spinner). Main-window-only repaints use
-  `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
+  Running spinner). Main-window-only repaints use `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
   `PushAxisAlignedClip` is always popped, even on error paths. The blink-park predicate must be
   refreshed wherever modal / spawn / close / settings state changes.
 - The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a
@@ -232,8 +229,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
 - `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background
   under any `draw_text` (ClearType-mode text writes no alpha on a transparent bake).
-- A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it);
-  typing restarts the blink; a wheel `NoOp` paints nothing.
+- A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it;
+  meanwhile a cursor show / hide alone draws nothing, `FedChange`); typing restarts the blink; a
+  wheel `NoOp` paints nothing.
 
 ### Input and shortcuts
 - Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in

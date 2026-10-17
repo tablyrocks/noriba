@@ -2260,7 +2260,7 @@ plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input
   PTY path only (`send_key_repeated`, clamped to `MAX_KEY_REPEAT` = 64; a shortcut runs once). A key that went to the
   shell restarts the blink (`restart_blink`, hold = one `BLINK_INTERVAL`). A wheel notch that moves nothing returns
   `WheelOutcome::NoOp` and asks for no repaint.
-- Tests and QA: RENDER-023..031 (RENDER-031 is manual, the fmv numbers), WEV-018..020, KEY-017, CLIP-037. Windows-only
+- Tests and QA: RENDER-023..032 (RENDER-031 is manual, the fmv numbers), WEV-018..021, KEY-017, CLIP-037. Windows-only
   rows (`windows_frame_requests`, `preview_cache_windows`, the D2D caches) are `os = ["windows"]`.
 - Measurements (fmv, AKICHI: i7-1355U, Iris Xe, battery, power mode best power efficiency, 130x35, DPI 1.25, Bizin
   Gothic 18pt, 3 preview cards, emoji in the prompt, 12 terminals, auto-typing 150 keys into a fresh PowerShell 7 with the
@@ -2278,7 +2278,30 @@ plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input
 
   The spec's "238 ms today" was the spike's CPU state; today's main measured 63-66 ms, so compare against today's main.
   At `c109aedd` the main remaining wait is the frame woken by the cursor-hide-only chunk (70-80 of 150 keys, wait p50
-  5-6 ms, p95 14-17 ms). Measurement #3 (Tasks 10-12: `7601915e`, arrow-key hold, wheel) is pending; the controller
-  appends it here.
-- Task 13 (do not paint a cursor-hide-only chunk while waiting for the echo) is provisionally skipped; it is done only
-  if measurement #3 still shows the wait p50 above 5 ms.
+  5-6 ms, p95 14-17 ms).
+- Measurement #3 (Tasks 10-12 at `7601915e`, battery, same conditions, main and `7601915e` interleaved; `c109aedd`
+  from #2):
+
+  | Metric | main | `c109aedd` | `7601915e` |
+  |---|---|---|---|
+  | content chunk -> Present p50 / p95 / max | 67.4/84.9/99.7, 64.1/83.9/91.5 ms | 14.8/26.8/34.3, 12.9/25.0/34.2 ms | 12.4/23.2/34.8, 14.2/26.4/34.4 ms (combined 13.1/25.8/34.8) |
+  | frame p50 | 45.6 / 44.6 ms | 11.0 / 11.0 ms | 11.1 / 11.1 ms (p95 max 60 / 76 ms) |
+  | main_grid draw p50 | 15.6 / 15.3 ms | 6.7 ms | 6.7 ms (4.6-4.7 ms on AC: CPU clock, estimated) |
+  | empty key frame before the echo | 125 / 120 keys | 8-9 keys | 0 / 0 keys |
+  | wait behind a cursor-hide-only chunk frame | - | n=150, p50 5.9, p95 17.0 ms | n=142 (48% of keys), p50 5.5, p95 16.2, max 24.2 ms |
+
+  Held arrow keys (100 x -> and 100 x <- twice, 30 ms apart, `WM_KEYDOWN` via `PostMessage`): 100/100 cursor moves
+  reached the shell every time, key -> Present p50 11.9-12.3 ms, p95 23 ms, max 31 ms; a repeat count >= 2 never occurred
+  (`PostMessage` cannot reproduce OS auto-repeat coalescing), so the repeat > 1 path needs a manual check with a physical
+  key. Wheel (3,000-line scrollback, 150 ms apart): wheel -> Present p50 8.2, p95 11.3, max 13.4 ms, one frame per moving
+  notch, 0 frames for 30 notches at the end. AC reference: content -> Present p50 ~11 ms, frame p50 7.6 ms, cursor-hide
+  wait p50 4.5 ms.
+- Task 13 (done, because measurement #3 on battery still showed the cursor-hide wait at p50 5.5 ms > 5 ms): while an
+  `EchoFallback` deadline is armed, a frame whose Phase A took in output that changed nothing but the cursor visibility
+  (DECTCEM `?25l` / `?25h`, also after an SGR such as PSReadLine's `ESC[m ESC[?25l` ~2 ms after the key) skips Phase B
+  and keeps the deadline; the echo's wake or the 32 ms deadline paints. The signal is exact, not byte matching:
+  `Terminal::take_fed_change` (`FedChange::{Nothing, CursorVisibility, Content}`, classified per parsed event: only
+  `CSI ? 25 h/l` with that single parameter and a plain SGR are below `Content`), carried by `PumpOutcome::change` and
+  decided by `FrameDeadlines::may_skip_frame` (never when nothing was fed, a session was reaped, or any deadline is
+  due). Other repaints coalesced into a skipped frame (hover, blink) are drawn by that next frame, at most ~32 ms
+  after the key. Not re-measured on fmv yet.

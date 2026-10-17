@@ -288,3 +288,14 @@ tests = [
   "noriba-gui[test:windows_frame_requests]::a_key_does_not_paint_until_output_arrives",
   "noriba-gui[test:windows_frame_requests]::a_key_without_echo_paints_at_the_deadline",
 ]
+
+[[item]]
+id = "WEV-021"
+title = "Windows: after a key that went to the shell, the WM_NORIBA_WAKE of a cursor-hide-only chunk paints nothing, the echo's wake then paints and no fallback frame follows; with no echo the deadline paints exactly one frame 32-500 ms after the key"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:windows_frame_requests]::a_cursor_hide_chunk_wake_does_not_paint_before_the_echo",
+  "noriba-gui[test:windows_frame_requests]::a_cursor_hide_chunk_without_echo_paints_at_the_deadline",
+]
