@@ -1400,7 +1400,7 @@ Spec `docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.
 - `render` の中から次のフレームを頼める (`Window::request_frame_after_render` / `request_frame_at`、期限のウェイカー `WM_NORIBA_DEADLINE`)。シェルに送っただけのキーは描かず、エコーの wake か `ECHO_FALLBACK` (32 ms) で描く。
 - `WM_KEYDOWN` / `WM_CHAR` のリピート回数を PTY に送る (最大 64)、キー入力でカーソルの点滅をやり直す、動かなかったホイールは描かない。
 - 計測 (fmv): 中身が届いてから Present まで p50 65 → 13〜15 ms、フレーム p50 45 → 11 ms。計測 #3 (電池) でカーソルを隠すだけのチャンクの後ろの待ちが p50 5.5 ms 残ったので、Task 13 (キーのエコー待ちのあいだ、カーソルの表示の切り替えだけの出力では描かない) を実施した (fmv での再計測はまだ)。
-- QA: RENDER-023〜031 (031 は manual)、WEV-018〜020、KEY-017、CLIP-037。
+- QA: RENDER-023〜032 (031 は manual)、WEV-018〜021、KEY-017、CLIP-037。
 
 ---
 
@@ -1564,7 +1564,7 @@ Spec `docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.
 | ~~`render` の中の `InvalidateRect` が `ValidateRect` で消える~~ 【2026-10-17 v0.5.10 の調査で判明】 | `crates/noriba-gui/src/platform/windows/wnd_proc.rs` / `app/render.rs` | Windows の `wnd_proc` は Paint の後に `ValidateRect` を呼ぶため、`render` の中で出した `invalidate` は消えていた。✅ **v0.5.10 で解決** (`Window::request_frame_after_render` / `request_frame_at` と `WM_NORIBA_DEADLINE`、`windows_frame_requests.rs`、WEV-019) |
 | **Windows の Running スピナーは他の描き直しのついでにしか回らない** 【2026-10-17 v0.5.10 で判明 (洋一郎さん決定: 今のまま)】 | `crates/noriba-gui/src/app/render.rs` | v0.5.10 の新しい要求の経路 (`request_frame_after_render` / `request_frame_at`、エコーの期限) にスピナーは乗せていない。部分フレームが入ったときに見直す |
 | **v0.5.10 (描画の軽量化) の先送り** 【2026-10-17】 | `crates/noriba-gui/src/app/{frame_deadlines,render}.rs` | (1) Task 13 (カーソルを隠すだけの出力のチャンクで描かない) は計測 #3 (待ち p50 5.5 ms) を受けて実施済み、効果は fmv で再計測して確かめる、(2) フレーム p50 が目標 10 ms に 1 ms 届いていない (計測 #2: 11.0 ms、#3: 11.1 ms)、数値を見て洋一郎さんが続けるか閉じるかを決める |
-| **1,000 行の目安を超えたファイル** 【2026-10-17 v0.5.10 で判明】 | `app/input/router.rs` (約 1,021 行)、`platform/windows/wnd_proc.rs` (約 1,054 行)、`platform/windows/mod.rs` (約 1,570 行)、`app/render.rs` (約 981 行、目安の内) | v0.5.10 で手を入れた結果、超えたか近づいた。次にそのファイルに手を入れるときに behaviour-neutral で分割する (公開パス不変)。`platform/windows/mod.rs` は以前から超過 |
+| **1,000 行の目安を超えたファイル** 【2026-10-17 v0.5.10 で判明】 | `app/input/router.rs` (約 1,021 行)、`platform/windows/wnd_proc.rs` (約 1,054 行)、`platform/windows/mod.rs` (約 1,570 行)、`app/render.rs` (約 990 行、目安の内)、`session.rs` (約 979 行、目安の内) | v0.5.10 で手を入れた結果、超えたか近づいた。次にそのファイルに手を入れるときに behaviour-neutral で分割する (公開パス不変)。`platform/windows/mod.rs` は以前から超過 |
 | **v0.5.10 の最終レビューで先送りした項目** 【2026-10-17】 | `crates/noriba-render/src/{d2d,two_gen_cache.rs}`、`crates/noriba-gui/src/{app,platform/windows}/` | (1) `glyph_route_tests` の手書きの転送、(2) `TwoGenCache` の二重の lookup と、昇格時の世代交代のテストがない、(3) 焼き込みのクロージャが panic すると bake context が描画の途中のまま残る、(4) WARP を試していない、(5) `clear_glyph_cache` のテストがない、(6) レイヤーの transform の約束・DPI だけの描き直し・落ちたフレームが掃除を飛ばす件のテストがない、(7) ビューア / ベルのフラッシュ中は Present のたびに WAKE を 1 つ出す、(8) HWND ごとの期限の表がプロセス全体で 1 つ、(9) `render_epoch` を上げる箇所の回帰テストがない、(10) 古い `PreviewRefresh` が残ったままの `EchoFallback` はすぐに 1 回描く、(11) 点滅の 400 ms が 3 か所で定義されている、(12) `WM_SYSCHAR` はリピート回数を見ない、(13) syskey / モーダルのリピートと Shift+ホイールのテストがない、(14) プレビューの倍率が変わる (ウィンドウ / スプリッターのリサイズ) とグリフキャッシュが入れ替わる。どれも実害の報告が出たとき、または次にそのファイルに手を入れるときにまとめて見る |
 
 ### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
