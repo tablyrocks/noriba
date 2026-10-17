@@ -1,6 +1,6 @@
 # noriba ロードマップの GitHub Issues への移行 — 設計
 
-**Status:** ドラフト (洋一郎さんのレビュー待ち)
+**Status:** ✅ 2026-10-18 完了 (Issue #4〜#77 の 74 件を作成、ラベルを 18 個に整理、`roadmap-v2.md` を凍結)
 **作成日:** 2026-10-18
 **Author:** 洋一郎さん (方針) + Claude Code (draft)
 **対象:** `tablyrocks/noriba` (GitHub、organization `tablyrocks`)
