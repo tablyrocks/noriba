@@ -5,30 +5,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.9** (the IME preedit is colour-coded by mode: dotted underline + caret while typing,
-the target clause in the scheme's blue with solid underlines elsewhere while converting, and selected text
-stays readable on the scheme's selection fill; v0.5.8 added PDFs in the file viewer; earlier releases are in `docs/history.md`).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.10** (typing, wheel and held arrow keys are
+lighter on Windows: glyph cache, cached preview cards; earlier releases: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
-out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
-settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
-AI agents, a Markdown / PDF file viewer, LAN terminal messaging (`noriba-cli msg`), OS
-notifications, themes, crash diagnostics, native modal windows (Windows) / sheets (macOS),
+out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
+an attention state for AI agents, a Markdown / PDF file viewer, LAN terminal messaging
+(`noriba-cli msg`), OS notifications, themes, crash diagnostics, native modal windows / sheets,
 single instance, and a macOS `.app` bundle (ad-hoc signed by default).
 
 - **Release history lives in `docs/history.md`** (not auto-loaded; grep it by version or
   keyword for the background of a decision). Record a new release's notes there and add
   only rules that still apply to this file — keep this file under ~40k characters.
-- Roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (§5.3 = known issues
-  and backlog).
+- Roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (§5.3 = known issues, backlog).
 - Read before touching architecture: `docs/superpowers/specs/2026-09-05-noriba-design.md`,
   `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`,
   `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md` (current pipeline),
   `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`,
   `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`.
 - Per-release design / plan: `docs/superpowers/{specs,plans}/<date>-noriba-<version>-*.md`;
-  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; Gate 2 branch
-  review records under `docs/superpowers/reviews/`; ADRs in `docs/adr/`;
-  QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
+  spikes / decisions / Gate 2 reviews under `docs/superpowers/{spikes,decisions,reviews}/`; ADRs in
+  `docs/adr/`; QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
 - Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
   public paths unchanged (files over the guideline are tracked in roadmap §5.3).
 - `skills/` ships the agent skills (one folder per skill for every agent, never a per-agent
@@ -73,17 +69,17 @@ cargo test -p noriba-terminal                 # one crate
 cargo test -p noriba-input encode             # one test by name substring
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
-cargo check-win                               # type-check the workspace for x86_64-pc-windows-msvc (no Windows host needed)
+cargo check-mac                               # type-check for aarch64-apple-darwin (no macOS host needed)
+cargo check-win                               # type-check for x86_64-pc-windows-msvc (no Windows host needed)
 
-cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit test + its leak self-checks (Windows)
+cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit test + leak self-checks (Windows)
 cargo xtask qa lint                           # validate docs/qa/*.toml
-cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
-cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
+cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record: clean tree)
+cargo xtask qa run --gates lint,build,test,link  # quick check while editing manifests (not with --record); report: target/qa/<UTC stamp>-<os>/report.md
 cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
-cargo xtask qa merge <ver>                    # automated verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
-cargo xtask qa status <ver>                   # exit 0 when both OS records pass; --with-manual also needs every selected manual line ticked
-cargo xtask bundle [--install] [--sign <identity>]  # macOS: build (and install) the signed noriba.app; identity falls back to NORIBA_CODESIGN_IDENTITY, then ad-hoc
+cargo xtask qa merge <ver>                    # verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
+cargo xtask qa status <ver>                   # exit 0 when both OS records pass; --with-manual: every selected manual line ticked
+cargo xtask bundle [--install] [--sign <identity>]  # macOS: build (and install) noriba.app; identity falls back to NORIBA_CODESIGN_IDENTITY, then ad-hoc
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
@@ -189,10 +185,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   basename > shell name" rule for every UI surface.
 - Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared
   `GridPainter` compresses their glyphs into it and restores the canvas transform after each draw.
-- IME preedit (v0.5.9): "converted" vs "not converted" is decided by the mode (any attr-1 unit =
-  converting), never by the attr byte — ATOK sends converted clauses as 0. The target clause and
-  selected-text colours are derived from the scheme in `grid/contrast.rs` (WCAG); selected text is
-  recoloured only below 4.5 : 1.
+- IME preedit: "converted" is decided by the mode (any attr-1 unit = converting), never the attr byte
+  (ATOK sends converted clauses as 0). Target-clause and selected-text colours come from the scheme in
+  `grid/contrast.rs` (WCAG); selected text is recoloured only below 4.5 : 1.
 
 ### PTY, sessions and shell launch
 - Never classify an exit from `is_alive()` alone — wait for `exit_status()`
@@ -220,37 +215,43 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   produces `WM_PAINT`).
 - macOS: every redraw goes through `RedrawScheduler::request` (full) unless it is provably
   limited to a rect — never `request_partial` for content PTY output can change.
-  `app/frame_policy.rs` (`FramePolicy`) is the single decision point for partial frames: a frame
-  is partial only if the blink alone requested it AND it fed no PTY bytes, reaped no session,
-  follows no time-driven visual and no sticky failure; new code that pumps a session or changes
-  on-screen state by time alone must feed it. `get_update_rect` is called exactly once per render.
-- Windows: `wnd_proc` calls `ValidateRect` after Paint, which wipes any `InvalidateRect` made
-  inside `render`. Main-window-only repaints use `window().invalidate()`; `App::invalidate`
-  also repaints the modal windows. A D2D `PushAxisAlignedClip` is always popped, even on error
-  paths. The blink-park predicate must be refreshed wherever modal / spawn / close / settings
-  state changes.
-- The toast overlay is redrawn only when its toast views change (`app/overlay.rs`), so the toast
-  layer must stay a pure function of the toast views; hover- or time-driven toast state belongs
-  in `ToastNodeView`.
+  `app/frame_policy.rs` (`FramePolicy`) is the single decision point for partial frames: partial only
+  if the blink alone requested it AND it fed no PTY bytes, reaped no session, follows no time-driven
+  visual and no sticky failure; new code that pumps a session or changes on-screen state by time alone
+  must feed it. `get_update_rect` is called once per render.
+- Windows: `wnd_proc` calls `ValidateRect` after Paint, wiping any `InvalidateRect` made inside
+  `render`: a follow-up frame requested there uses `Window::request_frame_after_render` /
+  `request_frame_at` (the Running spinner stays off them). Main-window-only repaints use
+  `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
+  `PushAxisAlignedClip` is always popped, even on error paths. The blink-park predicate must be
+  refreshed wherever modal / spawn / close / settings state changes.
+- The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a
+  pure function of them; hover- or time-driven toast state belongs in `ToastNodeView`.
 - Win32 calls never appear in `app/**`; they go through `Window` methods.
+- Grid glyphs go through `Canvas::draw_grid_glyph` (D2D bakes each into a bitmap on the device's bake context;
+  text is grayscale, not ClearType: premultiplied swap chain). A preview card's grid goes through
+  `draw_cached_layer` + `PreviewCardCache` (up to 100 ms stale).
+- A key that only went to the shell asks for no frame: the echo's wake or `ECHO_FALLBACK` paints it. Typing
+  restarts the blink; a wheel notch that moved nothing (`NoOp`) paints nothing.
 
 ### Input and shortcuts
 - Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in
   `shortcut.rs`); the only exceptions are `Ctrl+,` (Settings) and `Shift+PgUp/PgDn` (scroll).
   Alt / Option belongs to the shell. macOS Option-as-Meta is skipped while a modal is open,
   and the JIS ¥ key is never Meta.
+- `WM_KEYDOWN` / `WM_CHAR` repeat counts are used only on the PTY send path (`send_key_repeated`, max 64).
 - Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
   no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
   no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
-- Mouse: a non-left button is handled only on `MainTerminalBody` and only while no left gesture
+- Mouse: a non-left button is handled only on `MainTerminalBody` and while no left gesture
   (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move (macOS reads live `pressedMouseButtons`, not event-time
-  state). `App::new_test_app()` has the clipboard features OFF.
+  state). `App::new_test_app()` has clipboard features OFF.
 - Windows: a handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching
-  C0 `WM_CHAR` (from `TranslateMessage`); never drop an arbitrary next char.
-- Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop (the
-  optimistic Copy answer while busy is not trusted).
+  C0 `WM_CHAR`; never drop an arbitrary next char.
+- Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop (the busy
+  optimistic Copy answer is not trusted).
 
 ### Modal windows and sheets
 - Windows: modal HWNDs are created / destroyed only by `modal::flush_all` after the outermost
@@ -438,16 +439,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 
 - **A release is complete when Gate 1 and Gate 2 pass** (reasoning in `docs/history.md`): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and
   `qa merge <ver>` / `qa status <ver>` exit 0; Gate 2 = the whole-branch review. Manual QA is
-  not a gate: `manual` manifest rows list what automation does not cover and are checked only
-  when wanted (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states,
-  other monitors / IMEs) get automated tests instead. Revisit once noriba has other users.
+  not a gate: `manual` rows list what automation does not cover and are checked only when wanted
+  (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states, other monitors /
+  IMEs) get automated tests. Revisit once noriba has other users.
 - **QA items live in manifests** (`docs/qa/<area>.toml`, v0.4.16): `auto` first, linked to real
   tests; a `manual` item needs a `reason` and a recheck policy. Run `cargo xtask qa lint` before
   committing manifest changes.
-- **An `auto` row must prove every property its title claims, on every OS it
-  lists** - a predicate/flag check, a default-valued round trip or a string
-  `contains` on a script is not proof; narrow the title or split the unproven
-  half into a `manual` row.
+- **An `auto` row must prove every property its title claims, on every OS it lists** - a
+  predicate/flag check, a default-valued round trip or a string `contains` on a script is not
+  proof; narrow the title or split the unproven half into a `manual` row.
 - `tests` / `tests_macos` references must not point into a test file gated
   `#![cfg(target_os = "windows")]` as a whole (e.g. `state_semantics.rs`,
   `layout_tree.rs`, `terminal_settings_commit.rs`) - check the file's top-level cfg.
@@ -467,8 +467,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   A macOS headless window keeps modals inline; a headless native-path test calls
   `App::test_headless_native_modals()` (then `test_render_modal_surfaces()` before hit-testing),
   and a `macos_events` test reaches a real sheet via `MacHarness::sheet(i)` / `wait_for_sheets(n)` (events go to its `ModalView`).
-- Test seams are `#[doc(hidden)]` and inert unless a test turns them on. IMM32 is read
-  through the `ImeReader` trait. A synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches
+- Test seams are `#[doc(hidden)]` and inert unless a test enables them. IMM32 is read via `ImeReader`. A synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches
   `WM_CLOSE` in-process, so close tests send `WM_SYSCOMMAND(SC_CLOSE)`.
 - WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data
   folder, one WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check
@@ -478,12 +477,11 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   no-activate tool windows that must not take the foreground; call `pump()` for
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new AppKit selector gets a MEV-* row and a `macos_events` test.
-- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
-- **A discovery round trip is proven only from a stranger daemon** (v0.5.5): mdns-sd resolves its
-  own registrations locally and a browse started right after a join catches the peer's announcements,
-  so "peer X is found" waits past them (MSG-019: 4 s) and browses from a daemon created after that.
-- **`Pty` is a trait**: `NativePty` (portable-pty) and the in-memory `FakePty`; prefer `FakePty`
-  for unit tests that need PTY semantics without a shell.
+- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (a result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
+- **A discovery round trip is proven only from a stranger daemon** (v0.5.5): mdns-sd resolves its own
+  registrations locally, so "peer X is found" waits past the announcements (MSG-019: 4 s) and browses from
+  a daemon created after that.
+- **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
 - Windows-integration smoke tests live under `crates/*/tests/` (`conpty_smoke.rs`,
   `device_smoke.rs`) and run on Windows only. **Widget-tree tests** (`layout_tree.rs`,
   `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`) drive the composition pipeline without

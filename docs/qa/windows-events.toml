@@ -237,3 +237,53 @@ steps = """
 5. Press and release bare Alt, then Alt+Space, then F10; then press Alt+B and F10 in a shell (e.g. `cat -v` in WSL)
 """
 expect = "Output keeps scrolling while the menu is open; every item matches its shortcut; the terminal fits a wrapped menu bar; menus are readable in High Contrast; bare Alt, Alt+Space and F10 highlight or open nothing; F10 and Alt+B reach the shell"
+
+[[item]]
+id = "WEV-018"
+title = "WM_KEYDOWN / WM_CHAR carry the lParam repeat count; a held character is sent to the PTY that many times (at most 64) and a held arrow likewise, while a shortcut runs once and a swallowed control character with a repeat count is dropped whole"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::key_down_and_char_carry_the_lparam_repeat_count",
+  "noriba-gui[test:win_runner_e2e]::repeat_count_sends_every_char",
+  "noriba-gui[test:win_runner_e2e]::repeat_count_sends_every_arrow",
+  "noriba-gui[test:win_runner_e2e]::repeat_count_is_clamped_to_64",
+  "noriba-gui[test:win_runner_e2e]::shortcut_with_repeat_runs_once",
+  "noriba-gui[test:win_runner_e2e]::swallowed_control_char_with_repeat_is_dropped_whole",
+]
+
+[[item]]
+id = "WEV-019"
+title = "A frame requested from inside render (request_frame_after_render) paints exactly once after ValidateRect and never when nothing was requested, a deadline posts WM_NORIBA_DEADLINE, and a PTY backlog keeps draining; deadlines keep the earliest per kind and ECHO_FALLBACK clears when a frame renders while the preview refresh survives it"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:windows_frame_requests]::request_after_render_paints_once_after_validate",
+  "noriba-gui[test:windows_frame_requests]::no_request_no_extra_paint",
+  "noriba-gui[test:windows_frame_requests]::deadline_posts_wm_noriba_deadline",
+  "noriba-gui[test:windows_frame_requests]::backlog_keeps_draining_on_windows",
+  "noriba-gui[lib]::app::frame_deadlines::tests::arm_keeps_the_earliest_per_kind",
+  "noriba-gui[lib]::app::frame_deadlines::tests::arm_replaces_a_past_due_slot",
+  "noriba-gui[lib]::app::frame_deadlines::tests::rendered_clears_the_echo_fallback",
+  "noriba-gui[lib]::app::frame_deadlines::tests::preview_refresh_survives_an_earlier_render",
+  "noriba-gui[lib]::app::frame_deadlines::tests::due_only_after_the_deadline",
+]
+
+[[item]]
+id = "WEV-020"
+title = "A key that only went to the shell asks for no frame (the echo's wake or the 32 ms ECHO_FALLBACK paints it), while a shortcut, typing over a selection, typing while scrolled back and a key with no terminal paint at once"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::key_frames::a_pty_only_key_arms_the_echo_deadline_and_does_not_invalidate",
+  "noriba-gui[lib]::app::tests::key_frames::every_pty_key_path_waits_for_the_echo",
+  "noriba-gui[lib]::app::tests::key_frames::typing_while_scrolled_back_paints_now",
+  "noriba-gui[lib]::app::tests::key_frames::typing_over_a_selection_paints_now",
+  "noriba-gui[lib]::app::tests::key_frames::a_key_with_no_terminal_still_paints_now",
+  "noriba-gui[lib]::app::tests::key_frames::shortcuts_still_paint_immediately",
+  "noriba-gui[test:windows_frame_requests]::a_key_does_not_paint_until_output_arrives",
+  "noriba-gui[test:windows_frame_requests]::a_key_without_echo_paints_at_the_deadline",
+]

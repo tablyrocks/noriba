@@ -2229,3 +2229,56 @@ plan `docs/superpowers/plans/2026-10-16-noriba-v0.5.9-ime-composition-colors.md`
   failed on `messaging_loopback::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp`
   (the same LAN mDNS flake as v0.5.8; the branch only bumps that crate's version, 3/3 passes alone), and the
   re-record passed. Release complete under the Gate 1 + Gate 2 rule on 2026-10-16.
+
+## v0.5.10 render latency (2026-10-17)
+
+Branch `feature/v0.5.10-render-latency`. Spec `docs/superpowers/specs/2026-10-17-noriba-v0.5.10-render-latency-design.md`,
+plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input spike
+`docs/superpowers/spikes/2026-10-17-terminal-latency.md` (`origin/spike/terminal-latency`).
+
+- Background (洋一郎さん, 2026-10-17): on the fmv machine (AKICHI) with 2-3 preview cards, typing, mouse-wheel
+  scrolling and a held arrow key felt sluggish while Claude Code (emoji-heavy replies) ran in the main terminal.
+  The spike showed a frame is almost entirely CPU-side command issue (`draw`), proportional to the number of
+  `DrawText` calls; `EndDraw` / `Present` take 0.3-2 ms.
+- Decisions: (1) direction = fewer empty frames and cheaper frames (no child-process priority boost); (2) the
+  viewer extensions move to v0.5.11+; (3) preview cards may lag the main terminal; (4) every grid glyph (ASCII,
+  kana, kanji, emoji) is cached as a bitmap; (5) the targets are not a completion condition; (6) the Running
+  spinner is unchanged and stays off every new request path (it animates only on other repaints, roadmap §5.3).
+- What changed: `Canvas::draw_grid_glyph` is the one entry for grid glyphs (Metal keeps its own cache; the
+  Direct2D one bakes into a bitmap and pastes it, `D2dGlyphCache`, a two-generation `TwoGenCache`, 2,048
+  entries / 16 M pixels). Findings: Windows text is grayscale, not ClearType (the DComp swap chain is premultiplied
+  alpha); ClearType into a transparent bake bitmap writes no alpha, so a glyph is drawn over opaque black and white
+  and recombined (exact up to 8-bit rounding). There are two bake contexts on the same device, `glyph_bake` and
+  `layer_bake` (`BakeContext`), so a bake in the middle of an open frame does not disturb it. `Canvas::draw_cached_layer`
+  / `LayerRequest` keep a preview card's grid as an image: `PreviewCardCache` re-draws a card only when its content
+  generation (`Session` generation, bumped by fed bytes / resize / a real scroll or typing change) or size changed and
+  at most every `PREVIEW_REFRESH_MIN` = 100 ms (a size change refreshes at once). `App::render` can ask for a follow-up
+  frame with `Window::request_frame_after_render` / `request_frame_at` (Windows: the request survives `ValidateRect`;
+  a deadline waker posts `WM_NORIBA_DEADLINE`; `FrameDeadlines` / `DeadlineKind` keep the earliest per kind; macOS has
+  the equivalent `deadline.rs`), and a key that only went to the shell (`KeySent`, `schedule_frame_after_key`) paints
+  no frame: the echo's wake or `ECHO_FALLBACK` = 32 ms does. `WM_KEYDOWN` / `WM_CHAR` repeat counts are sent on the
+  PTY path only (`send_key_repeated`, clamped to `MAX_KEY_REPEAT` = 64; a shortcut runs once). A key that went to the
+  shell restarts the blink (`restart_blink`, hold = one `BLINK_INTERVAL`). A wheel notch that moves nothing returns
+  `WheelOutcome::NoOp` and asks for no repaint.
+- Tests and QA: RENDER-023..031 (RENDER-031 is manual, the fmv numbers), WEV-018..020, KEY-017, CLIP-037. Windows-only
+  rows (`windows_frame_requests`, `preview_cache_windows`, the D2D caches) are `os = ["windows"]`.
+- Measurements (fmv, AKICHI: i7-1355U, Iris Xe, battery, power mode best power efficiency, 130x35, DPI 1.25, Bizin
+  Gothic 18pt, 3 preview cards, emoji in the prompt, 12 terminals, auto-typing 150 keys into a fresh PowerShell 7 with the
+  screen filled; main -> `ca71f15a` -> `c109aedd`, two rounds interleaved, "round 1 / round 2"):
+
+  | Metric | main (`051bbfee`) | glyph cache (`ca71f15a`) | + preview cache (`c109aedd`) | Target |
+  |---|---|---|---|---|
+  | content chunk -> Present p50 | 65.5 / 63.0 ms | 19.1 / 18.9 ms | 14.8 / 12.9 ms | <= 16 ms (met) |
+  | content chunk -> Present p95 | 87.0 / 81.5 ms | 31.6 / 32.3 ms | 26.8 / 25.0 ms | <= 33 ms (met) |
+  | content chunk -> Present max | 102.1 / 91.7 ms | 42.0 / 36.6 ms | 34.3 / 34.2 ms | - |
+  | frame p50 | 44.6 / 44.7 ms | 15.9 / 15.8 ms | 11.0 / 11.0 ms | <= 10 ms (1 ms short) |
+  | frame p95 (max of 5 s windows) | 58-75 ms | 48-58 ms | 54-70 ms | - |
+  | main_grid draw p50 | 15.0 / 14.8 ms (1,275 DrawText) | 4.7 / 4.7 ms (1,275 blits) | 6.7 / 6.7 ms | - |
+  | preview_grid draw p50 | 23.0 / 22.9 ms | 7.0 / 6.9 ms | 0.0 / 0.0 ms (layer baked on ~23% of frames, 5.1 ms then) | - |
+
+  The spec's "238 ms today" was the spike's CPU state; today's main measured 63-66 ms, so compare against today's main.
+  At `c109aedd` the main remaining wait is the frame woken by the cursor-hide-only chunk (70-80 of 150 keys, wait p50
+  5-6 ms, p95 14-17 ms). Measurement #3 (Tasks 10-12: `7601915e`, arrow-key hold, wheel) is pending; the controller
+  appends it here.
+- Task 13 (do not paint a cursor-hide-only chunk while waiting for the echo) is provisionally skipped; it is done only
+  if measurement #3 still shows the wait p50 above 5 ms.

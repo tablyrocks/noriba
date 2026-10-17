@@ -298,3 +298,130 @@ tests = [
   "noriba-render[lib]::grid::recording_tests::selected_text_keeps_a_readable_colour",
   "noriba-render[lib]::grid::recording_tests::a_scheme_change_recomputes_the_selection_fallback",
 ]
+
+[[item]]
+id = "RENDER-023"
+title = "Direct2D grid glyph cache: a second draw of the same text, colour, font and scale is pasted from the cache without baking again; the same text in another colour, font or DPI bakes a new entry; clear drops every entry"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::d2d::glyph_cache::tests::second_draw_hits_the_cache",
+  "noriba-render[lib]::d2d::glyph_cache::tests::same_text_in_two_colours_is_two_entries",
+  "noriba-render[lib]::d2d::glyph_cache::tests::font_or_dpi_change_misses_the_cache",
+  "noriba-render[lib]::d2d::glyph_cache::tests::clear_drops_every_entry",
+]
+
+[[item]]
+id = "RENDER-024"
+title = "A cached grid glyph looks like a direct DrawText (pixels within tolerance), an overhanging glyph is not clipped, and baking a glyph in the middle of an open frame keeps the draws already made in that frame"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::d2d::glyph_cache::tests::cached_glyph_matches_direct_draw_text",
+  "noriba-render[lib]::d2d::glyph_cache::tests::overhanging_glyph_is_not_clipped",
+  "noriba-render[lib]::d2d::bake::tests::bake_inside_an_open_frame_keeps_earlier_draws",
+]
+
+[[item]]
+id = "RENDER-025"
+title = "The two-generation cache behind the glyph and layer caches hits after insert, promotes a previous-generation hit, drops the oldest generation on rotation, rotates when the weight budget is exceeded, replaces a re-inserted key and clears both generations"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::two_gen_cache::tests::hit_after_insert",
+  "noriba-render[lib]::two_gen_cache::tests::previous_generation_hit_is_promoted",
+  "noriba-render[lib]::two_gen_cache::tests::rotation_drops_the_oldest_generation",
+  "noriba-render[lib]::two_gen_cache::tests::weight_budget_forces_a_rotation",
+  "noriba-render[lib]::two_gen_cache::tests::reinserting_a_previous_key_replaces_it",
+  "noriba-render[lib]::two_gen_cache::tests::clear_empties_both_generations",
+]
+
+[[item]]
+id = "RENDER-026"
+title = "Every glyph the grid painter draws reaches the backend through Canvas::draw_grid_glyph, on every target"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::glyph_route_tests::grid_glyphs_go_through_draw_grid_glyph",
+]
+
+[[item]]
+id = "RENDER-027"
+title = "Direct2D cached layers: the same version reuses the image, a new version redraws unless a stale image is allowed, a size change always redraws, layers unused in a frame are dropped at end_frame, and the layer is drawn at page coordinates; the recording canvas records a cached layer's ops directly"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::d2d::layer_cache::tests::same_version_reuses_the_image",
+  "noriba-render[lib]::d2d::layer_cache::tests::new_version_redraws_unless_stale_is_allowed",
+  "noriba-render[lib]::d2d::layer_cache::tests::a_size_change_always_redraws",
+  "noriba-render[lib]::d2d::layer_cache::tests::unused_layers_are_dropped_at_end_frame",
+  "noriba-render[lib]::d2d::layer_cache::tests::layer_draws_at_page_coordinates",
+  "noriba-render[lib]::recording::tests::cached_layer_records_its_ops_directly",
+]
+
+[[item]]
+id = "RENDER-028"
+title = "A session's content generation advances on fed bytes and on resize but not on an empty pump, and scrolling or typing bumps it only when the view really changed (the alternate screen never scrolls)"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::session_generation::tests::bump_advances_the_number",
+  "noriba-gui[lib]::session_generation::tests::generation_advances_on_fed_bytes_and_not_on_an_empty_pump",
+  "noriba-gui[lib]::session_generation::tests::generation_advances_on_resize",
+  "noriba-gui[lib]::session_generation::tests::scroll_by_reports_movement_and_bumps_only_when_it_moved",
+  "noriba-gui[lib]::session_generation::tests::scroll_to_live_bumps_only_when_it_moved",
+  "noriba-gui[lib]::session_generation::tests::prepare_for_typing_reports_a_local_change",
+  "noriba-gui[lib]::session_generation::tests::the_alternate_screen_never_scrolls",
+]
+
+[[item]]
+id = "RENDER-029"
+title = "Preview card refresh plan: the first plan refreshes, an unchanged version reuses the cached card with no deadline, a change within 100 ms waits and reports the deadline, a change after 100 ms refreshes now, closed terminals are forgotten, each terminal has its own layer id, and the version follows every input"
+introduced = "v0.5.10"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::preview_cache::tests::first_plan_refreshes",
+  "noriba-gui[lib]::app::preview_cache::tests::unchanged_version_reuses_without_a_deadline",
+  "noriba-gui[lib]::app::preview_cache::tests::a_change_within_100ms_waits_and_reports_the_deadline",
+  "noriba-gui[lib]::app::preview_cache::tests::a_change_after_100ms_refreshes_now",
+  "noriba-gui[lib]::app::preview_cache::tests::retain_planned_forgets_closed_terminals",
+  "noriba-gui[lib]::app::preview_cache::tests::each_terminal_gets_its_own_layer_id",
+  "noriba-gui[lib]::app::preview_cache::tests::the_version_follows_every_input",
+]
+
+[[item]]
+id = "RENDER-030"
+title = "Windows: an unchanged preview card grid is baked once across frames, and a resized card refreshes immediately"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:preview_cache_windows]::an_unchanged_card_is_baked_once",
+  "noriba-gui[test:preview_cache_windows]::a_resized_card_refreshes_immediately",
+]
+
+[[item]]
+id = "RENDER-031"
+title = "On the real machine (fmv, battery, power mode best power efficiency) typing latency meets the v0.5.10 targets: content chunk to Present p50 at most 16 ms and p95 at most 33 ms, frame p50 at most 10 ms (table in docs/history.md, v0.5.10)"
+introduced = "v0.5.10"
+os = ["windows"]
+kind = "manual"
+reason = "power"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-render/src/d2d/**",
+  "crates/noriba-gui/src/app/render.rs",
+  "crates/noriba-gui/src/app/preview_cache.rs",
+]
+steps = """
+1. On the fmv machine on battery with the power mode set to best power efficiency, open 12 terminals with 3 preview cards, 130x35, Bizin Gothic 18pt, DPI 1.25, with an emoji in the prompt
+2. Record the frame statistics while auto-typing 150 keys into a fresh PowerShell 7 with the screen filled, and compare with the v0.5.10 table in docs/history.md
+"""
+expect = "Content chunk to Present p50 is at most 16 ms and p95 at most 33 ms, and frame p50 is about 10 ms; a regression against the recorded v0.5.10 table is NG (the numbers depend on the machine and its power settings, so this is not an automated gate)"
