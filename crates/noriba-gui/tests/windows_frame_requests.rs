@@ -14,7 +14,13 @@ use noriba_gui::window::test_synth::{
     HandlerHarness, RecordedOp, RecordingHandler, install_handler_for_test,
 };
 use noriba_gui::window::{Runner, WM_NORIBA_WAKE, Window, WindowHandler};
-use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_PAINT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WM_CHAR, WM_MOUSEFIRST,
+    WM_MOUSELAST, WM_PAINT,
+};
+
+/// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`.
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 /// Counts paints; each paint may ask for one follow-up frame while
 /// `requests_left` lasts, the way `App::render` does for a PTY backlog.
@@ -170,6 +176,27 @@ fn typing_harness() -> (
     (h, fake, tid)
 }
 
+/// Dispatch the window's messages except mouse input. The shown test
+/// window sits at (0, 0) wherever the real cursor is, and other test
+/// windows appearing or closing over it make Windows synthesize mouse
+/// moves; the hover change they cause paints a frame these tests did not
+/// (seen in the parallel `qa run --record`). These tests drive no mouse.
+fn pump_no_mouse(h: &mut HandlerHarness<Runner>) {
+    let mut msg = MSG::default();
+    // SAFETY: a plain message loop on this thread for its own window, as
+    // `HandlerHarness::pump` does.
+    unsafe {
+        while PeekMessageW(&mut msg, Some(h.hwnd()), 0, 0, PM_REMOVE).as_bool() {
+            if (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&msg.message) || msg.message == WM_MOUSELEAVE
+            {
+                continue;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
 fn presented(h: &HandlerHarness<Runner>) -> u64 {
     h.handler().app().test_presented_frames()
 }
@@ -178,7 +205,7 @@ fn presented(h: &HandlerHarness<Runner>) -> u64 {
 fn pump_for(h: &mut HandlerHarness<Runner>, d: Duration) {
     let start = Instant::now();
     while start.elapsed() < d {
-        h.pump();
+        pump_no_mouse(h);
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -189,7 +216,7 @@ fn a_key_does_not_paint_until_output_arrives() {
     let before = presented(&h);
     let typed = Instant::now();
     h.send(WM_CHAR, 'a' as usize, 0);
-    h.pump();
+    pump_no_mouse(&mut h);
     assert_eq!(fake.lock().unwrap().outgoing(), b"a");
     let elapsed = typed.elapsed();
     if elapsed < ECHO_FALLBACK {
@@ -207,7 +234,7 @@ fn a_key_does_not_paint_until_output_arrives() {
     // The shell echoes; its reader thread posts WM_NORIBA_WAKE.
     fake.lock().unwrap().push_incoming(b"a");
     h.send(WM_NORIBA_WAKE, 0, 0);
-    h.pump();
+    pump_no_mouse(&mut h);
     assert_eq!(presented(&h), before + 1, "the echo's wake paints");
     assert!(
         h.handler()
@@ -237,7 +264,7 @@ fn a_key_without_echo_paints_at_the_deadline() {
     assert_eq!(fake.lock().unwrap().outgoing(), b"a");
     let mut painted_at = None;
     while typed.elapsed() < Duration::from_secs(2) {
-        h.pump();
+        pump_no_mouse(&mut h);
         if presented(&h) > before {
             painted_at = Some(typed.elapsed());
             break;
@@ -267,22 +294,27 @@ fn a_cursor_hide_chunk_wake_does_not_paint_before_the_echo() {
     // posts WM_NORIBA_WAKE.
     fake.lock().unwrap().push_incoming(b"\x1b[m\x1b[?25l");
     h.send(WM_NORIBA_WAKE, 0, 0);
-    h.pump();
+    pump_no_mouse(&mut h);
     let elapsed = typed.elapsed();
-    if elapsed < ECHO_FALLBACK {
+    let in_time = elapsed < ECHO_FALLBACK;
+    if in_time {
         assert_eq!(
             presented(&h),
             before,
             "the hide-only wake paints nothing ({elapsed:?} after the key)"
         );
     } else {
-        eprintln!("skipped the no-frame check: {elapsed:?} after the key");
+        // The deadline was due, so that frame painted and refreshed the
+        // preview card; the echo's card refresh is then throttled and
+        // asks for a `PreviewRefresh` frame of its own (seen under the
+        // parallel `qa run --record`).
+        eprintln!("skipped the frame-count checks: {elapsed:?} after the key");
     }
 
     // The echo's wake paints once; the deadline then has nothing to do.
     fake.lock().unwrap().push_incoming(b"a\x1b[?25h");
     h.send(WM_NORIBA_WAKE, 0, 0);
-    h.pump();
+    pump_no_mouse(&mut h);
     let after_echo = presented(&h);
     assert!(after_echo > before, "the echo's wake paints");
     assert!(
@@ -292,11 +324,13 @@ fn a_cursor_hide_chunk_wake_does_not_paint_before_the_echo() {
             .contains('a')
     );
     pump_for(&mut h, ECHO_FALLBACK + Duration::from_millis(100));
-    assert_eq!(
-        presented(&h),
-        after_echo,
-        "no fallback frame after the echo"
-    );
+    if in_time {
+        assert_eq!(
+            presented(&h),
+            after_echo,
+            "no fallback frame after the echo"
+        );
+    }
 }
 
 #[test]
@@ -309,7 +343,7 @@ fn a_cursor_hide_chunk_without_echo_paints_at_the_deadline() {
     h.send(WM_NORIBA_WAKE, 0, 0);
     let mut painted_at = None;
     while typed.elapsed() < Duration::from_secs(2) {
-        h.pump();
+        pump_no_mouse(&mut h);
         if presented(&h) > before {
             painted_at = Some(typed.elapsed());
             break;
