@@ -280,7 +280,9 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 
 - 開発者向けガイドと守るべき不変条件: [`CLAUDE.md`](CLAUDE.md)
 - リリース履歴: [`docs/history.md`](docs/history.md)
-- ロードマップ: [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)
+- これから取り組む作業 (不具合・機能追加・性能改善): [GitHub Issues](https://github.com/tablyrocks/noriba/issues)
+- 長期の構想 (日本語): [`docs/vision.md`](docs/vision.md)
+- ロードマップ v2 (2026-10-18 に凍結、経緯の記録として残す): [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)
 - 中核の設計: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI のアーキテクチャ: [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - macOS 対応: [`docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`](docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md)
@@ -290,6 +292,8 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 - ADR: [`docs/adr/`](docs/adr/)
 
 ## ロードマップ
+
+これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues)、まだ予定に入れていない構想は [`docs/vision.md`](docs/vision.md) にあります。
 
 - **v0.5.11 以降**: ファイルビューアの拡張。シンタックスハイライトと行番号付きのコードファイル、画像。
 - **公開の準備**: CI (GitHub Actions) と GitHub Releases。
