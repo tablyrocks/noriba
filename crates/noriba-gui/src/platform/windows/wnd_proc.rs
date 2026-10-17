@@ -37,8 +37,8 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -94,6 +94,9 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
         thread::spawn(move || {
             anim_tick_thread_body(hwnd_isize_for_anim);
         });
+        // v0.5.10: the deadline thread (`deadline.rs`), parked until a
+        // `Window::request_frame_at`.
+        super::deadline::start();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -120,6 +123,8 @@ pub(super) enum DispatchOp {
     ImeQueryPos,
     BlinkTick,
     AnimTick,
+    /// v0.5.10: `WM_NORIBA_DEADLINE`.
+    Deadline,
     Wheel {
         delta_raw: i32,
         x: i32,
@@ -262,6 +267,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::AnimTick => {
                 h.on_anim_tick();
+                None
+            }
+            DispatchOp::Deadline => {
+                h.on_deadline();
                 None
             }
             DispatchOp::Wheel {
@@ -637,6 +646,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // Bounce to the handler; it will invalidate to schedule
                 // the next paint.
                 call_handler(DispatchOp::AnimTick);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_DEADLINE => {
+                call_handler(DispatchOp::Deadline);
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {

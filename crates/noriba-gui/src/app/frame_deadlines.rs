@@ -1,0 +1,180 @@
+//! v0.5.10 (spec §5 D): frames that must happen at a time, not on an event.
+//!
+//! `FrameDeadlines` is pure: one optional deadline per [`DeadlineKind`]
+//! (the 32 ms echo fallback after a key, the 100 ms preview-card refresh).
+//! `App::arm_frame_deadline` arms one and asks the window for a wake-up at
+//! the new earliest; the window coalesces (it keeps only its earliest
+//! pending wake-up). On Windows the wake-up arrives as `on_deadline`, which
+//! repaints only when a deadline is really due and otherwise re-arms the
+//! earliest one (the wake-up was for a deadline a frame already cleared).
+//! Every presented frame calls `finish_frame_deadlines`, which clears what
+//! that frame satisfied and re-arms what is left, so a deadline never needs
+//! a frame of its own once an earlier frame has passed it.
+
+use std::time::Instant;
+
+use super::{App, InputRouter};
+
+/// Why a frame is wanted at a given time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DeadlineKind {
+    /// Show the screen even if the shell has not echoed a key yet.
+    EchoFallback,
+    /// Redraw a preview card whose refresh was held back by the throttle.
+    PreviewRefresh,
+}
+
+/// The pending deadline of each kind (pure).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameDeadlines {
+    echo_fallback: Option<Instant>,
+    preview_refresh: Option<Instant>,
+}
+
+impl FrameDeadlines {
+    /// Arm `kind` at `at`, keeping the earlier deadline when one of that
+    /// kind is already armed. Returns the new earliest deadline when it
+    /// moved earlier (or there was none), i.e. when the window must be
+    /// asked for a wake-up.
+    pub fn arm(&mut self, kind: DeadlineKind, at: Instant) -> Option<Instant> {
+        let before = self.earliest();
+        let slot = match kind {
+            DeadlineKind::EchoFallback => &mut self.echo_fallback,
+            DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
+        };
+        *slot = Some(slot.map_or(at, |cur| cur.min(at)));
+        let after = self.earliest()?;
+        before.is_none_or(|b| after < b).then_some(after)
+    }
+
+    /// A frame was presented at `now`: it shows whatever output arrived, so
+    /// the echo fallback is satisfied; a preview refresh only once due.
+    pub fn rendered(&mut self, now: Instant) {
+        self.echo_fallback = None;
+        if self.preview_refresh.is_some_and(|at| at <= now) {
+            self.preview_refresh = None;
+        }
+    }
+
+    /// Whether any armed deadline has been reached.
+    pub fn due(&self, now: Instant) -> bool {
+        self.earliest().is_some_and(|at| at <= now)
+    }
+
+    /// The earliest armed deadline.
+    pub fn earliest(&self) -> Option<Instant> {
+        [self.echo_fallback, self.preview_refresh]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+}
+
+impl App {
+    /// Arm a deadline frame of `kind` at `at` and, when it became the
+    /// earliest, ask the window to wake at it.
+    pub fn arm_frame_deadline(&mut self, kind: DeadlineKind, at: Instant) {
+        if let Some(earliest) = self.frame_deadlines.arm(kind, at) {
+            self.window().request_frame_at(earliest);
+        }
+    }
+
+    /// End of a presented frame (`render`'s Phase B): clear the deadlines
+    /// it satisfied and re-arm the window for the earliest one left (the
+    /// window coalesces, so repeating an already-pending wake-up is free).
+    pub(super) fn finish_frame_deadlines(&mut self, now: Instant) {
+        self.frame_deadlines.rendered(now);
+        if let Some(at) = self.frame_deadlines.earliest() {
+            self.window().request_frame_at(at);
+        }
+    }
+}
+
+impl InputRouter {
+    /// The window's deadline wake-up fired: repaint when a deadline is due,
+    /// otherwise re-arm the earliest one (a frame in between cleared the
+    /// deadline this wake-up was for). Never repaints for nothing.
+    pub fn on_deadline(&mut self, app: &mut App) {
+        if app.frame_deadlines.due(Instant::now()) {
+            app.invalidate();
+        } else if let Some(at) = app.frame_deadlines.earliest() {
+            app.window().request_frame_at(at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{DeadlineKind, FrameDeadlines};
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn arm_keeps_the_earliest_per_kind() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100)),
+            Some(t0 + ms(100))
+        );
+        assert_eq!(
+            d.arm(DeadlineKind::PreviewRefresh, t0 + ms(150)),
+            None,
+            "a later deadline of the same kind keeps the earlier one"
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(100)));
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(32)),
+            Some(t0 + ms(32)),
+            "an earlier deadline of another kind moves the earliest"
+        );
+        assert_eq!(d.arm(DeadlineKind::PreviewRefresh, t0 + ms(80)), None);
+        assert_eq!(d.earliest(), Some(t0 + ms(32)));
+        assert_eq!(
+            d.arm(DeadlineKind::EchoFallback, t0 + ms(10)),
+            Some(t0 + ms(10))
+        );
+    }
+
+    #[test]
+    fn rendered_clears_the_echo_fallback() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32));
+        // Any presented frame shows whatever arrived, even before the deadline.
+        d.rendered(t0 + ms(5));
+        assert_eq!(d.earliest(), None);
+        assert!(!d.due(t0 + ms(40)));
+    }
+
+    #[test]
+    fn preview_refresh_survives_an_earlier_render() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100));
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32));
+        d.rendered(t0 + ms(32));
+        assert_eq!(
+            d.earliest(),
+            Some(t0 + ms(100)),
+            "a frame before the refresh deadline leaves it armed"
+        );
+        d.rendered(t0 + ms(100));
+        assert_eq!(d.earliest(), None, "the frame at the deadline clears it");
+    }
+
+    #[test]
+    fn due_only_after_the_deadline() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert!(!d.due(t0));
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(100));
+        assert!(!d.due(t0 + ms(99)));
+        assert!(d.due(t0 + ms(100)));
+        assert!(d.due(t0 + ms(150)));
+    }
+}

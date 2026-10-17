@@ -293,6 +293,7 @@ impl App {
             last_waiting_label_minute: None,
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
+            frame_deadlines: super::FrameDeadlines::default(),
             exit_pending_since: std::collections::HashMap::new(),
             attention_seen: None,
             os_notify: crate::os_notify::OsNotifyPlanner::new(),

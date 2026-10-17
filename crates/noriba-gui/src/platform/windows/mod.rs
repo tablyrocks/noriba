@@ -239,18 +239,21 @@ pub trait WindowHandler {
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
     /// v0.5.2: an OS notification was clicked.
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
+    /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
+    fn on_deadline(&mut self) {}
 }
 
 mod appearance;
+mod deadline;
 mod os_notify;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
 mod timer;
 pub use timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog,
-    set_anim_tick_awake, set_blink_tick_awake,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
+    cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by

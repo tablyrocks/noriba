@@ -413,8 +413,8 @@ impl App {
         // taken, so feeding any forces this frame full (`FramePolicy`).
         // A session that used its whole pump budget may have more queued
         // with no wake left to announce it: re-request a frame so the
-        // backlog keeps draining (on Windows this only adds repaints
-        // while a backlog drains).
+        // backlog keeps draining (v0.5.10: through a request that survives
+        // Windows' post-paint `ValidateRect`).
         let mut fed = false;
         let mut backlog = false;
         for (tid, session) in self.sessions.iter_mut() {
@@ -432,7 +432,7 @@ impl App {
         // The re-requests below concern the main window only, so they do
         // not repaint a native modal window (v0.4.19).
         if backlog {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -470,7 +470,8 @@ impl App {
 
         // Spinner tick: v0.4.6 kept the Running elapsed-second counter live
         // by invalidating at 66 ms. v0.4.7 defers to 500 ms on DC + bg per
-        // spinner_tick_interval_ms.
+        // spinner_tick_interval_ms. v0.5.10 keeps a plain invalidate (spec
+        // §5): on Windows it rides on other repaints, never a 15 fps loop.
         let any_running = self
             .sessions
             .values()
@@ -497,7 +498,7 @@ impl App {
             && waiting_minute.is_some()
             && waiting_minute != self.last_waiting_label_minute
         {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
         self.last_waiting_label_minute = waiting_minute;
 
@@ -537,7 +538,7 @@ impl App {
         // once more shortly after it ended so it can go back to sleep.
         let viewer_flash = tree_has_viewer_flash(&tree);
         if viewer_flash {
-            self.window().invalidate();
+            self.window().request_frame_after_render();
         }
         if self
             .state
@@ -551,7 +552,7 @@ impl App {
             let alpha = anim.alpha_at(now);
             if alpha.is_some() {
                 self.refresh_anim_tick_awake();
-                self.window().invalidate();
+                self.window().request_frame_after_render();
             } else {
                 self.bell_flash = None;
                 self.refresh_anim_tick_awake();
@@ -603,6 +604,7 @@ impl App {
                 self.note_viewer_declared(surface.as_ref());
                 self.window().set_viewer_surface(surface);
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
+                self.finish_frame_deadlines(now);
                 Ok(())
             }
             Err(err) => {
@@ -706,7 +708,7 @@ impl App {
             // The main pass reached the screen: keep its hits. Without the
             // overlay, the next frame draws the toasts in the main pass.
             self.set_overlay(None);
-            self.invalidate();
+            self.window().request_frame_after_render();
         }
         Ok(hits)
     }

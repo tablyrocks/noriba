@@ -194,6 +194,9 @@ impl WindowHandler for Runner {
     fn on_anim_tick(&mut self) {
         self.router.on_anim_tick(&mut self.app);
     }
+    fn on_deadline(&mut self) {
+        self.router.on_deadline(&mut self.app);
+    }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
         self.router
             .on_wheel(&mut self.app, &mut self.host, delta_raw, x, y, mods);

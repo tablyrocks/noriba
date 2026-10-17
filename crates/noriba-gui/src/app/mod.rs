@@ -241,6 +241,8 @@ pub struct App {
     /// v0.5.0-mac.5b final review: state `render` changes without a
     /// matching redraw request forces full frames (see `frame_policy`).
     frame_policy: frame_policy::FramePolicy,
+    /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
+    frame_deadlines: FrameDeadlines,
     /// v0.5.0-mac.5b QA: when each not-alive session with no exit status
     /// yet was first seen, so the reap waits for the child waiter instead
     /// of reporting a crash (see `exit_reap`).
@@ -342,6 +344,8 @@ pub use viewer::ClipboardChord;
 
 mod blink_rect;
 mod exit_reap;
+mod frame_deadlines;
+pub use frame_deadlines::{DeadlineKind, FrameDeadlines};
 mod frame_policy;
 mod frame_stats;
 mod render;

@@ -359,6 +359,7 @@ pub enum RecordedOp {
     CloseRequest,
     BlinkTick,
     AnimTick,
+    Deadline,
     Wheel {
         delta_raw: i32,
         x: i32,
@@ -467,6 +468,9 @@ impl WindowHandler for RecordingHandler {
     }
     fn on_anim_tick(&mut self) {
         self.ops.push(RecordedOp::AnimTick);
+    }
+    fn on_deadline(&mut self) {
+        self.ops.push(RecordedOp::Deadline);
     }
     fn on_window_move(&mut self, x: i32, y: i32) {
         self.ops.push(RecordedOp::Move { x, y });
