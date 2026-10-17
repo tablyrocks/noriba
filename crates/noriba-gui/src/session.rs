@@ -25,7 +25,7 @@ use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation
 use crate::state::session_status::{CommandRecord, SessionStatus};
 use generation::ContentGeneration;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
-use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
+use noriba_terminal::{CursorStyle, FedChange, Row, SelectionMode, Terminal, TerminalDefaults};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -54,6 +54,8 @@ pub struct PumpOutcome {
     pub bytes_fed: usize,
     /// Every read of the budget returned data, so more may be queued.
     pub hit_budget: bool,
+    /// v0.5.10: what the fed bytes changed (`Terminal::take_fed_change`).
+    pub change: FedChange,
 }
 
 pub struct Session {
@@ -274,6 +276,7 @@ impl Session {
         let mut outcome = PumpOutcome {
             bytes_fed: 0,
             hit_budget: true,
+            change: FedChange::Nothing,
         };
         for _ in 0..PUMP_READS_PER_CALL {
             match self.pty.read(&mut buf) {
@@ -291,6 +294,7 @@ impl Session {
         if outcome.bytes_fed > 0 {
             self.generation.bump();
         }
+        outcome.change = self.terminal.take_fed_change();
         outcome
     }
 
@@ -616,7 +620,8 @@ mod tests {
             s.pump(),
             PumpOutcome {
                 bytes_fed: 0,
-                hit_budget: false
+                hit_budget: false,
+                change: FedChange::Nothing,
             }
         );
         fake.lock().unwrap().push_incoming(b"hi");
@@ -624,7 +629,8 @@ mod tests {
             s.pump(),
             PumpOutcome {
                 bytes_fed: 2,
-                hit_budget: false
+                hit_budget: false,
+                change: FedChange::Content,
             }
         );
         let budget = PUMP_READS_PER_CALL * 8192;

@@ -13,6 +13,8 @@
 
 use std::time::{Duration, Instant};
 
+use noriba_terminal::FedChange;
+
 use super::{App, InputRouter};
 
 /// How long a key that only went to the shell waits for the echo before a
@@ -69,6 +71,25 @@ impl FrameDeadlines {
         }
     }
 
+    /// Whether a key's echo is awaited (an `EchoFallback` deadline is
+    /// armed and no frame has been presented since).
+    pub fn awaits_echo(&self) -> bool {
+        self.echo_fallback.is_some()
+    }
+
+    /// v0.5.10 (Task 13): whether a frame may stay undrawn after Phase A
+    /// took in output that changed `fed` (`None`: took in nothing). Only
+    /// while a key's echo is awaited and no deadline is due, and only for
+    /// output that changed nothing visible but the cursor visibility
+    /// (PSReadLine hides the cursor ~2 ms after a key, ~15 ms before the
+    /// echo). The echo's own chunk wakes the next frame, and the
+    /// `EchoFallback` deadline, still armed, paints if it never comes.
+    pub fn may_skip_frame(&self, fed: Option<FedChange>, now: Instant) -> bool {
+        fed.is_some_and(|change| change < FedChange::Content)
+            && self.awaits_echo()
+            && !self.due(now)
+    }
+
     /// Whether any armed deadline has been reached.
     pub fn due(&self, now: Instant) -> bool {
         self.earliest().is_some_and(|at| at <= now)
@@ -121,6 +142,8 @@ impl InputRouter {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    use noriba_terminal::FedChange;
 
     use super::{DeadlineKind, FrameDeadlines};
 
@@ -207,5 +230,37 @@ mod tests {
         assert!(!d.due(t0 + ms(99)));
         assert!(d.due(t0 + ms(100)));
         assert!(d.due(t0 + ms(150)));
+    }
+
+    #[test]
+    fn only_a_cursor_visibility_chunk_in_the_echo_wait_is_skipped() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        let hide = Some(FedChange::CursorVisibility);
+        assert!(!d.may_skip_frame(hide, t0), "no key waits for its echo");
+        d.arm(DeadlineKind::PreviewRefresh, t0 + ms(10), t0);
+        assert!(
+            !d.may_skip_frame(hide, t0),
+            "a preview refresh is no echo wait"
+        );
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(32), t0);
+        assert!(d.may_skip_frame(hide, t0));
+        assert!(
+            d.may_skip_frame(Some(FedChange::Nothing), t0),
+            "an SGR-only chunk"
+        );
+        assert!(!d.may_skip_frame(None, t0), "a frame that took in nothing");
+        assert!(!d.may_skip_frame(Some(FedChange::Content), t0));
+        assert!(
+            !d.may_skip_frame(hide, t0 + ms(10)),
+            "a due preview refresh paints"
+        );
+        d.rendered(t0 + ms(10));
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(42), t0 + ms(10));
+        assert!(d.may_skip_frame(hide, t0 + ms(41)));
+        assert!(
+            !d.may_skip_frame(hide, t0 + ms(42)),
+            "the due echo fallback paints"
+        );
     }
 }

@@ -295,8 +295,9 @@ impl App {
     /// A session that closed or turned Dead this call forces the next
     /// frame full (`FramePolicy`, v0.5.0-mac.5b). A Dead session stays in
     /// `sessions` (not alive) but is skipped on later calls, so it does
-    /// not force every later frame.
-    pub fn reap_exited_sessions(&mut self) {
+    /// not force every later frame. Returns whether any session closed or
+    /// turned Dead (v0.5.10: such a frame is never left undrawn).
+    pub fn reap_exited_sessions(&mut self) -> bool {
         let mut changed = false;
         let exited: Vec<(TerminalId, Option<noriba_pty::ProcessExitStatus>)> = self
             .sessions
@@ -347,6 +348,7 @@ impl App {
             }
         }
         self.frame_policy.note_changes(false, changed);
+        changed
     }
 
     /// Routed from `App::render`'s per-frame reap of exited sessions.

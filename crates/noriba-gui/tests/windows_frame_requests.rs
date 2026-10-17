@@ -256,3 +256,71 @@ fn a_key_without_echo_paints_at_the_deadline() {
     pump_for(&mut h, Duration::from_millis(100));
     assert_eq!(presented(&h), before + 1, "exactly one fallback frame");
 }
+
+#[test]
+fn a_cursor_hide_chunk_wake_does_not_paint_before_the_echo() {
+    let (mut h, fake, tid) = typing_harness();
+    let before = presented(&h);
+    let typed = Instant::now();
+    h.send(WM_CHAR, 'a' as usize, 0);
+    // PSReadLine hides the cursor ~2 ms after the key; its reader thread
+    // posts WM_NORIBA_WAKE.
+    fake.lock().unwrap().push_incoming(b"\x1b[m\x1b[?25l");
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    h.pump();
+    let elapsed = typed.elapsed();
+    if elapsed < ECHO_FALLBACK {
+        assert_eq!(
+            presented(&h),
+            before,
+            "the hide-only wake paints nothing ({elapsed:?} after the key)"
+        );
+    } else {
+        eprintln!("skipped the no-frame check: {elapsed:?} after the key");
+    }
+
+    // The echo's wake paints once; the deadline then has nothing to do.
+    fake.lock().unwrap().push_incoming(b"a\x1b[?25h");
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    h.pump();
+    let after_echo = presented(&h);
+    assert!(after_echo > before, "the echo's wake paints");
+    assert!(
+        h.handler()
+            .app()
+            .test_session_visible_text(tid)
+            .contains('a')
+    );
+    pump_for(&mut h, ECHO_FALLBACK + Duration::from_millis(100));
+    assert_eq!(
+        presented(&h),
+        after_echo,
+        "no fallback frame after the echo"
+    );
+}
+
+#[test]
+fn a_cursor_hide_chunk_without_echo_paints_at_the_deadline() {
+    let (mut h, fake, _tid) = typing_harness();
+    let before = presented(&h);
+    let typed = Instant::now();
+    h.send(WM_CHAR, 'a' as usize, 0);
+    fake.lock().unwrap().push_incoming(b"\x1b[?25l");
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    let mut painted_at = None;
+    while typed.elapsed() < Duration::from_secs(2) {
+        h.pump();
+        if presented(&h) > before {
+            painted_at = Some(typed.elapsed());
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let painted_at = painted_at.expect("the fallback deadline paints");
+    assert!(
+        painted_at >= ECHO_FALLBACK && painted_at <= Duration::from_millis(500),
+        "painted {painted_at:?} after the key"
+    );
+    pump_for(&mut h, Duration::from_millis(100));
+    assert_eq!(presented(&h), before + 1, "exactly one frame");
+}

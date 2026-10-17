@@ -413,10 +413,12 @@ impl App {
         // Windows' post-paint `ValidateRect`).
         let mut fed = false;
         let mut backlog = false;
+        let mut change = noriba_terminal::FedChange::Nothing;
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
             backlog |= pumped.hit_budget;
+            change = change.max(pumped.change);
             let response = session.drain_terminal_out();
             if !response.is_empty()
                 && let Err(err) = session.send(&response)
@@ -432,7 +434,7 @@ impl App {
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
-        self.reap_exited_sessions();
+        let reaped = self.reap_exited_sessions();
 
         // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
         // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
@@ -511,6 +513,12 @@ impl App {
             // arrives. `InputRouter::render_frame` arms the actual OS
             // timer via `InputHost::arm_sync_watchdog`.
             return Err(AppError::SyncPending);
+        }
+        // v0.5.10 (Task 13): a cursor-hide-only chunk in a key's echo wait
+        // draws nothing; the echo or the armed deadline paints.
+        let fed_change = (fed && !reaped).then_some(change);
+        if self.frame_deadlines.may_skip_frame(fed_change, now) {
+            return Ok(());
         }
 
         let viewport = self.viewport_rect_dip();

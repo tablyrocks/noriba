@@ -45,6 +45,8 @@ pub use types::{
 };
 mod decsc;
 mod edit;
+mod fed_change; // v0.5.10
+pub use fed_change::FedChange;
 mod notify; // v0.4.23
 mod ops;
 mod print;
@@ -164,6 +166,8 @@ pub struct Terminal {
     cwd: Option<String>,
     /// Count of BEL (0x07) receipts since the last `take_bell_events` call.
     bell_count: u64,
+    /// v0.5.10: what `feed` changed since the last `take_fed_change`.
+    fed_change: FedChange,
     /// v0.4.6: OSC 133 events accumulated since the last drain by
     /// `take_shell_events`. Populated by `handle_osc_133`.
     shell_events: Vec<ShellIntegrationEvent>,
@@ -263,6 +267,7 @@ impl Terminal {
             title_updated: false,
             cwd: None,
             bell_count: 0,
+            fed_change: FedChange::Nothing,
             shell_events: Vec::new(),
             notifications: Vec::new(),
             last_osc99_id: None,
@@ -432,6 +437,14 @@ impl Terminal {
         std::mem::take(&mut self.bell_count)
     }
 
+    /// v0.5.10: what the bytes `feed` took since the last call changed
+    /// (only `feed`: a resize, scroll or selection is the caller's own
+    /// change). The GUI leaves a frame undrawn while it waits for a
+    /// key's echo when this is below [`FedChange::Content`].
+    pub fn take_fed_change(&mut self) -> FedChange {
+        std::mem::take(&mut self.fed_change)
+    }
+
     /// v0.4.6: drain the accumulated shell integration events. The buffer
     /// is emptied; subsequent calls return `Vec::new()` until the shell
     /// emits more OSC 133 sequences.
@@ -593,10 +606,12 @@ impl Terminal {
             // ASCII byte is exactly `ParserEvent::Print(b)`, so hand it to
             // the print path without building (and dropping) an event.
             if (0x20..0x7f).contains(&b) && self.parser.is_ground() {
+                self.fed_change = FedChange::Content;
                 self.handle_print_byte(b);
                 continue;
             }
             if let Some(ev) = self.parser.advance(b) {
+                self.fed_change = self.fed_change.max(FedChange::of(&ev));
                 self.handle_event(ev);
             }
         }
