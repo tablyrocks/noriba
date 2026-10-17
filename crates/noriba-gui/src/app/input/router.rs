@@ -975,9 +975,9 @@ impl InputRouter {
         }
         match app.handle_wheel(delta_raw, x, y, mods) {
             WheelOutcome::NoOp => {
-                // Accumulator not yet at a full notch; nothing changed
-                // on-screen (typical Precision Touchpad path where a
-                // gesture is spread over several small deltas).
+                // Nothing changed on-screen: the accumulator is not yet at
+                // a full notch (Precision Touchpad), or the notch could not
+                // move the viewport (already at the live edge / oldest row).
             }
             WheelOutcome::LocalScrolled => {
                 // Visible viewport changed; repaint via the normal path.

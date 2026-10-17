@@ -127,7 +127,8 @@ pub enum AppError {
 /// A three-state outcome so the Runner can invalidate the client area
 /// only for `LocalScrolled` (where the visible viewport changed) and
 /// skip repaint for `NoOp` (accumulator not yet at a full notch — a
-/// common Precision Touchpad path) and `PtyForwarded` (the child will
+/// common Precision Touchpad path — or a notch that could not move the
+/// viewport) and `PtyForwarded` (the child will
 /// drive the next repaint via `WM_NORIBA_WAKE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelOutcome {
