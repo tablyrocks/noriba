@@ -32,6 +32,12 @@ pub trait Canvas {
         width: f32,
     );
     fn draw_text(&mut self, run: &TextRun<'_>);
+    /// Draws one terminal-grid glyph. Backends may cache the rasterized
+    /// glyph; the run is always one cell (or one wide / ambiguous cell pair).
+    /// The default draws it as ordinary text.
+    fn draw_grid_glyph(&mut self, run: &TextRun<'_>) {
+        self.draw_text(run);
+    }
     fn draw_shadow(&mut self, shadow: ShadowId, bounds: Bounds);
     fn push_clip(&mut self, clip: ClipShape);
     fn pop_clip(&mut self);
