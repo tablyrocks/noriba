@@ -2364,3 +2364,8 @@ Branch `fix/issue-2-macos-modal-ime` (issue #2, worked on from the Mac terminal 
   should-fix (the `unmarkText` site was untested while MODAL-030 claimed it) and two nits (MEV-020 title scope,
   MODAL-040 Cancel step) were fixed in `8bd72011`. Record:
   `docs/superpowers/reviews/2026-10-19-noriba-v0.5.11-macos-sheet-ime-repaint-review.md`.
+- Gate 1: Windows `8c039b6e` (record `ad1069ee`; 3,050 passed / 0 failed / 10 ignored, 234 items) and macOS `8c039b6e`
+  (record `fa4a1b62`; 3,000 passed / 0 failed / 5 ignored, 319 items, `NORIBA_REQUIRE_METAL=1`, `target/` 11 GB), 11/11
+  gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.11` / `qa status v0.5.11` reported 0
+  automated problems. MODAL-040 was checked by hand with real Kotoeri before the fix was committed. Release complete
+  under the Gate 1 + Gate 2 rule on 2026-10-19.
