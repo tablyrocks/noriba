@@ -426,6 +426,16 @@ pub fn ime_callbacks_repaint_the_sheet() {
     });
     assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
     assert_eq!(field_text(&h), "てす");
+    step("a sheet frame for the preedit before unmarkText", &|h| {
+        sheet_set_marked(h, "と", NSRange::new(1, 0))
+    });
+    step("a sheet frame for the unmarkText commit", &|h| {
+        let view = sheet_view(h);
+        // SAFETY: ModalView implements unmarkText.
+        let _: () = unsafe { msg_send![&*view, unmarkText] };
+    });
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    assert_eq!(field_text(&h), "てすと");
 }
 
 /// With marked text the first Escape belongs to the IME (`key_down_for`

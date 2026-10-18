@@ -223,7 +223,7 @@ tests = [
 
 [[item]]
 id = "MEV-020"
-title = "NSTextInputClient on the sheet's view: setMarkedText: shows a preedit that hasMarkedText / markedRange report, firstRectForCharacterRange: answers a rect inside the sheet, insertText: (also Japanese) commits into the field; with marked text keyDown: Escape is left to the IME; becoming first responder drops a composition the main view started before the sheet attached; insertText: on the main view between the declaration and the attach reaches the field; each setMarkedText: / insertText: / emptied setMarkedText: repaints the sheet (issue #2)"
+title = "NSTextInputClient on the sheet's view: setMarkedText: shows a preedit that hasMarkedText / markedRange report, firstRectForCharacterRange: answers a rect inside the sheet, insertText: (also Japanese) commits into the field; with marked text keyDown: Escape is left to the IME; becoming first responder drops a composition the main view started before the sheet attached; insertText: on the main view between the declaration and the attach reaches the field; a preedit update (setMarkedText:), a cancel (emptied setMarkedText:), an insertText: commit while composing and an unmarkText commit each repaint the sheet with no key event (issue #2)"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"

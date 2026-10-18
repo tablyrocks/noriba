@@ -376,7 +376,7 @@ tests = [
 
 [[item]]
 id = "MODAL-030"
-title = "macOS: simulated IME callbacks on the sheet's view: a preedit shows as marked text, the candidate anchor lies inside the sheet, a commit fills the field; with marked text the first Escape is left to the IME and the next one closes; a composition started in the main view before the sheet attached is dropped, not committed; every preedit update, commit and cancel repaints the sheet with no key event (issue #2) (real Kotoeri: MODAL-040)"
+title = "macOS: simulated IME callbacks on the sheet's view: a preedit shows as marked text, the candidate anchor lies inside the sheet, a commit fills the field; with marked text the first Escape is left to the IME and the next one closes; a composition started in the main view before the sheet attached is dropped, not committed; every preedit update, commit (insertText: or unmarkText) and cancel repaints the sheet with no key event (issue #2) (real Kotoeri: MODAL-040)"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"
@@ -524,8 +524,9 @@ steps = """
 3. Type `nihongonyuuryoku`, press Space to convert, move between clauses with the arrow keys
 4. Press Enter, check the field; type `kana`, press Esc
 5. Type `kana` again (do not convert) and press Tab
+6. Type `kana` once more (do not convert) and click the sheet's Cancel button
 """
-expect = "In New Project the preedit grows with every key (て, てs, てす, てすt, てすと) with no other input needed (issue #2). The preedit shows clause underlines with the focused clause highlighted, the candidate window opens under the field caret inside the sheet, Enter commits the converted text into the field exactly once (the sheet stays open), Esc drops the preedit, and Tab ends the composition without leaving a preedit or a candidate window behind; nothing reaches the shell"
+expect = "In New Project the preedit grows with every key (て, てs, てす, てすt, てすと) with no other input needed (issue #2). The preedit shows clause underlines with the focused clause highlighted, the candidate window opens under the field caret inside the sheet, Enter commits the converted text into the field exactly once (the sheet stays open), Esc drops the preedit, and Tab ends the composition without leaving a preedit or a candidate window behind; clicking Cancel during a composition closes the sheet and leaves no preedit or candidate window behind (`Window::cancel_ime_composition` targets the sheet); nothing reaches the shell"
 
 [[item]]
 id = "MODAL-041"
