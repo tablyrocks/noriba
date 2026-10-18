@@ -2336,3 +2336,31 @@ plan `docs/superpowers/plans/2026-10-17-noriba-v0.5.10-render-latency.md`, input
   code regression — the Mac's `target/` had grown to 114 GB (~750k files in `target/debug/deps`), which slows AppKit
   start-up and file-watch / WebKit reloads for an unbundled test binary; `cargo clean` fixed it (153 passed in 87.5 s).
   Release complete under the Gate 1 + Gate 2 rule on 2026-10-17.
+
+## v0.5.11 macOS sheet IME repaint (2026-10-19)
+
+Branch `fix/issue-2-macos-modal-ime` (issue #2, worked on from the Mac terminal and reviewed from the Windows one over
+`noriba-cli msg`). No spec / plan: a one-cause bug fix.
+
+- Symptom: on macOS, typing Japanese with Kotoeri into a sheet's text field (New Project's name) showed only the first
+  key's preedit (`te`) until another event (Tab) forced a repaint, after which the right text (`てすと`) appeared.
+- Cause: the IME reached the sheet's `TextField` correctly; only the sheet's repaint was missing. `MacHost`'s IME
+  callbacks (`set_marked_text_decorated`, `insert_text` while composing, `cancel_marked_text`, `commit_marked_text`)
+  called `window().invalidate()`, which repaints the main window only. While composing `key_down_for` skips the router,
+  so `App::invalidate` (which also calls `invalidate_modal_surfaces`) never ran, and the blink is parked under a modal,
+  so nothing else repainted the sheet. The first key still went through the router (no marked text yet). Windows is
+  not affected: every IME key arrives as a `WM_KEYDOWN` through the router.
+- Fix: the four callbacks call `App::invalidate` (now `pub(crate)`). Everything that changes a sheet's text input goes
+  through these four; the remaining main-only invalidates (`CloseRequest`, `OsNotifyStatusChanged`, blink, spinner)
+  never change a sheet. `invalidate_modal_surfaces` clones the views under a `try_borrow` and only posts a redraw, as
+  the router paths already do under the same borrow.
+- Tests and QA: `macos_events::modal::ime_callbacks_repaint_the_sheet` waits for a sheet frame after a preedit, an
+  update, an `insertText:` commit, a cancel (emptied `setMarkedText:`) and an `unmarkText` commit, with no key event;
+  reverting any one of the four sites times it out. Linked from MEV-020 and MODAL-030. MODAL-040 (manual, real
+  Kotoeri) gains the New Project `tesuto` steps and a Cancel click during a composition, and its Tab expectation now
+  says the composition ends (Kotoeri commits it): with marked text the key goes to the IME, not to
+  `Window::cancel_ime_composition`.
+- Gate 2: the whole-branch review (Windows side, read-only, plus an adversarial subagent) found no blocker; one
+  should-fix (the `unmarkText` site was untested while MODAL-030 claimed it) and two nits (MEV-020 title scope,
+  MODAL-040 Cancel step) were fixed in `8bd72011`. Record:
+  `docs/superpowers/reviews/2026-10-19-noriba-v0.5.11-macos-sheet-ime-repaint-review.md`.
