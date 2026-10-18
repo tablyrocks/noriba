@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.10** (lighter typing / wheel / key repeat on
-Windows; history: `docs/history.md`).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.11** (macOS sheet IME repaint fix, issue #2;
+history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
 an attention state for AI agents, a Markdown / PDF file viewer, LAN terminal messaging
@@ -266,7 +266,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `TerminalView`'s paths); sheets share the main `CoreTextFontLoader`; a retired sheet drops all
   input until `endSheet:`. Key moving between the main window and its sheets is not a focus
   change (`platform/macos/modal::focus_report`); sheet frames are skipped while the main window
-  is hidden (macOS only).
+  is hidden (macOS only). `MacHost`'s IME callbacks repaint through `App::invalidate` (main +
+  sheets): while composing no key reaches the router (v0.5.11, issue #2).
 - While a native modal is declared (`App::modal_is_native`), `build_widget_tree` adds no scrim /
   modal node and `App::hit_test_at` reads the modal surface's hit map. A failed surface draws
   inline until the modal stack empties.

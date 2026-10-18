@@ -382,6 +382,62 @@ pub fn mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet() {
     assert!(!has, "the commit ended the preedit");
 }
 
+/// Pump until the top sheet has painted and stopped repainting on its own
+/// (no modal animation, no frame across three quiet turns).
+fn settle_sheet(h: &MacHarness) {
+    h.pump_until("first sheet frame, no modal animation", |h| {
+        sheet_frames(h, 0) > 0 && !h.with_app(|app| app.is_modal_animating())
+    });
+    let mut quiet = 0;
+    let mut last = sheet_frames(h, 0);
+    h.pump_until("the sheet stopped repainting", |h| {
+        let now = sheet_frames(h, 0);
+        quiet = if now == last { quiet + 1 } else { 0 };
+        last = now;
+        quiet >= 3
+    });
+}
+
+/// Issue #2: while composing no key reaches the router (`key_down_for`
+/// skips it with marked text) and the blink is parked under a modal, so
+/// every IME callback must repaint the sheet itself.
+pub fn ime_callbacks_repaint_the_sheet() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    settle_sheet(&h);
+    let step = |what: &str, f: &dyn Fn(&MacHarness)| {
+        let before = sheet_frames(&h, 0);
+        f(&h);
+        h.pump_until(what, |h| sheet_frames(h, 0) > before);
+    };
+    step("a sheet frame for the first preedit", &|h| {
+        sheet_set_marked(h, "て", NSRange::new(1, 0))
+    });
+    step("a sheet frame for the updated preedit", &|h| {
+        sheet_set_marked(h, "てす", NSRange::new(2, 0))
+    });
+    step("a sheet frame for the commit", &|h| sheet_insert(h, "てす"));
+    assert_eq!(field_text(&h), "てす");
+    step("a sheet frame for the next preedit", &|h| {
+        sheet_set_marked(h, "と", NSRange::new(1, 0))
+    });
+    step("a sheet frame for the cancel", &|h| {
+        sheet_set_marked(h, "", NSRange::new(0, 0))
+    });
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    assert_eq!(field_text(&h), "てす");
+    step("a sheet frame for the preedit before unmarkText", &|h| {
+        sheet_set_marked(h, "と", NSRange::new(1, 0))
+    });
+    step("a sheet frame for the unmarkText commit", &|h| {
+        let view = sheet_view(h);
+        // SAFETY: ModalView implements unmarkText.
+        let _: () = unsafe { msg_send![&*view, unmarkText] };
+    });
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    assert_eq!(field_text(&h), "てすと");
+}
+
 /// With marked text the first Escape belongs to the IME (`key_down_for`
 /// skips the router), the second closes the modal.
 pub fn escape_with_marked_text_ends_composition_then_closes() {

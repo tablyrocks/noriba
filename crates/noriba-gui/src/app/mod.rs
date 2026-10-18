@@ -599,8 +599,10 @@ impl App {
     /// Mirrors `Runner::invalidate` in `platform/windows/runner.rs`; kept as a private
     /// helper here too so modal lifecycle methods (`push_modal`,
     /// `drive_modal_animation`) can request one without routing back
-    /// through the Runner.
-    fn invalidate(&self) {
+    /// through the Runner. The macOS IME callbacks (`MacHost`) use it as
+    /// well: while composing no key reaches the router, so they are the
+    /// only thing that repaints a sheet's text field (issue #2).
+    pub(crate) fn invalidate(&self) {
         self.window().invalidate();
         // v0.4.19: input and animation that call this while a native
         // modal is up change what the modal window shows.

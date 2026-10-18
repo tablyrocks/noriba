@@ -253,7 +253,7 @@ impl MacHost {
         let attrs = decoration.attrs.unwrap_or(estimated);
         self.app
             .on_widget_ime_composition_with_clauses(text, attrs, decoration.clauses, cursor);
-        self.app.window().invalidate();
+        self.app.invalidate();
     }
 
     /// `insertText:` → a commit while composing, otherwise typed text
@@ -261,7 +261,7 @@ impl MacHost {
     fn insert_text(&mut self, text: String) {
         if self.app.ime_marked_utf16_len().is_some() {
             self.app.on_widget_ime_result(text);
-            self.app.window().invalidate();
+            self.app.invalidate();
             return;
         }
         for ch in text.chars() {
@@ -280,7 +280,7 @@ impl MacHost {
             return;
         }
         self.app.on_widget_ime_end();
-        self.app.window().invalidate();
+        self.app.invalidate();
     }
 
     /// `unmarkText` → commit the current preedit via
@@ -296,7 +296,7 @@ impl MacHost {
             return;
         };
         self.app.on_widget_ime_result(text);
-        self.app.window().invalidate();
+        self.app.invalidate();
     }
 
     /// The preedit of whichever widget the IME is composing into

@@ -337,6 +337,10 @@ const TESTS: &[MainThreadTest] = &[
         modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet,
     ),
     test_runner::test(
+        "modal::ime_callbacks_repaint_the_sheet",
+        modal::ime_callbacks_repaint_the_sheet,
+    ),
+    test_runner::test(
         "modal::escape_with_marked_text_ends_composition_then_closes",
         modal::escape_with_marked_text_ends_composition_then_closes,
     ),
