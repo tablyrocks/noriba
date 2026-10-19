@@ -9,7 +9,6 @@
 //! the selection (absolute rows) consistent — see `rotate_selection`.
 
 use super::Terminal;
-use crate::grid::Row;
 use std::ops::RangeInclusive;
 
 impl Terminal {
@@ -108,12 +107,12 @@ impl Terminal {
             self.active_screen_mut().cursor_row = live_top + rel;
             return;
         }
-        let cols = self.cols;
+        let blank = self.erase_row();
         {
             let screen = self.active_screen_mut();
             for _ in 0..n {
                 screen.buffer.remove(top);
-                screen.buffer.insert(bottom, Row::blank(cols));
+                screen.buffer.insert(bottom, blank.clone());
             }
             // The row now at the top margin no longer follows the row
             // above it, and the row below the bottom margin no longer
@@ -135,12 +134,12 @@ impl Terminal {
         if n == 0 {
             return;
         }
-        let cols = self.cols;
+        let blank = self.erase_row();
         {
             let screen = self.active_screen_mut();
             for _ in 0..n {
                 screen.buffer.remove(bottom);
-                screen.buffer.insert(top, Row::blank(cols));
+                screen.buffer.insert(top, blank.clone());
             }
             if top + n <= bottom {
                 screen.buffer[top + n].wrapped = false;
@@ -204,12 +203,12 @@ impl Terminal {
     /// we're in follow-live mode, `viewport_top` is finally pinned to the
     /// new live top so it always shows the fresh row.
     pub(in crate::terminal) fn extend_buffer_by_one(&mut self) {
-        let cols = self.cols;
+        let blank = self.erase_row();
         let viewport_rows = self.viewport_rows as usize;
         let mut evicted = 0usize;
         {
             let screen = self.active_screen_mut();
-            screen.buffer.push_back(Row::blank(cols));
+            screen.buffer.push_back(blank);
             let max_total = screen.scrollback_capacity + viewport_rows;
             while screen.buffer.len() > max_total {
                 screen.buffer.pop_front();

@@ -140,3 +140,131 @@ fn erase_with_a_256_colour_bg() {
         assert_eq!(t.cell(c, 0), bce(Color::Indexed(200)));
     }
 }
+
+#[test]
+fn ich_fills_the_inserted_cells_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"abcdefghij\x1b[1;3H\x1b[45m\x1b[2@");
+    assert_eq!(t.cell(2, 0), bce(Color::Indexed(5)));
+    assert_eq!(t.cell(3, 0), bce(Color::Indexed(5)));
+    assert_eq!(t.cell(4, 0).ch, 'c');
+    assert_eq!(t.cell(4, 0).bg, Color::Default);
+}
+
+#[test]
+fn dch_fills_the_right_edge_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"abcdefghij\x1b[1;3H\x1b[45m\x1b[2P");
+    assert_eq!(t.cell(8, 0), bce(Color::Indexed(5)));
+    assert_eq!(t.cell(9, 0), bce(Color::Indexed(5)));
+    assert_eq!(t.cell(2, 0).ch, 'e');
+}
+
+#[test]
+fn il_and_dl_fill_the_new_lines_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[2;1H\x1b[44m\x1b[L");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 1), bce(Color::Indexed(4)));
+    }
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[2;1H\x1b[44m\x1b[M");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 2), bce(Color::Indexed(4)));
+    }
+}
+
+#[test]
+fn su_and_sd_fill_the_new_lines_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\x1b[S");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 2), bce(Color::Indexed(4)));
+    }
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\x1b[T");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 0), bce(Color::Indexed(4)));
+    }
+}
+
+#[test]
+fn lf_at_the_bottom_fills_the_new_line_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\n\n\n");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 2), bce(Color::Indexed(4)));
+    }
+    let mut t = Terminal::new(10, 4);
+    t.feed(b"\x1b[1;2r\x1b[2;1H\x1b[44m\n");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 1), bce(Color::Indexed(4)));
+        assert_eq!(t.cell(c, 2), Cell::default());
+        assert_eq!(t.cell(c, 3), Cell::default());
+    }
+}
+
+#[test]
+fn ri_at_the_top_fills_the_new_line_with_the_current_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\x1b[H\x1bM");
+    for c in 0..10 {
+        assert_eq!(t.cell(c, 0), bce(Color::Indexed(4)));
+    }
+}
+
+#[test]
+fn alternate_screen_entry_stays_default() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\x1b[?1049h");
+    for r in 0..3 {
+        for c in 0..10 {
+            assert_eq!(t.cell(c, r), Cell::default());
+        }
+    }
+}
+
+#[test]
+fn wide_glyph_repair_stays_default() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("abcdefghあ".as_bytes());
+    t.feed(b"\x1b[1;1H\x1b[44m\x1b[@");
+    assert_eq!(t.cell(0, 0), bce(Color::Indexed(4)));
+    assert_eq!(t.cell(9, 0), Cell::default());
+}
+
+#[test]
+fn reflow_keeps_coloured_blanks() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m\x1b[2K\x1b[0m");
+    t.resize(20, 3);
+    let bgs = row_bgs(&t, 0);
+    assert!(bgs[0..10].iter().all(|bg| *bg == Color::Indexed(4)));
+    assert!(bgs[10..20].iter().all(|bg| *bg == Color::Default));
+}
+
+#[test]
+fn coloured_lines_scrolled_into_scrollback_keep_their_bg() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[44m");
+    for _ in 0..8 {
+        t.feed(b"x\r\n");
+    }
+    let screen = t.active_screen();
+    for r in 3..9 {
+        assert!(
+            screen.buffer[r].cells[1..10]
+                .iter()
+                .all(|c| c.bg == Color::Indexed(4)),
+            "buffer row {r}"
+        );
+    }
+    for r in 0..3 {
+        assert!(
+            screen.buffer[r].cells[1..10]
+                .iter()
+                .all(|c| c.bg == Color::Default),
+            "buffer row {r}"
+        );
+    }
+}

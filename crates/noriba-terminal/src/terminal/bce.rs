@@ -16,8 +16,6 @@ impl Terminal {
         }
     }
 
-    // Task 2 (scroll / insert / delete) is the first caller; drop this expect then.
-    #[expect(dead_code)]
     /// A full-width row of `erase_cell()` that is not a wrap continuation.
     pub(in crate::terminal) fn erase_row(&self) -> Row {
         Row {

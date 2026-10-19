@@ -3,7 +3,6 @@
 
 use super::{Terminal, char_cell_width, cluster_cell_width};
 use crate::Cell;
-use crate::grid::Row;
 
 impl Terminal {
     /// Cursor's absolute row when it sits inside the scroll region.
@@ -23,14 +22,14 @@ impl Terminal {
         };
         let (_, bottom) = self.region_abs();
         let n = n.min(bottom - row + 1);
-        let cols = self.cols;
+        let blank = self.erase_row();
         {
             let screen = self.active_screen_mut();
             screen.pending_wrap = false;
             screen.cursor_col = 0;
             for _ in 0..n {
                 screen.buffer.remove(bottom);
-                screen.buffer.insert(row, Row::blank(cols));
+                screen.buffer.insert(row, blank.clone());
             }
             if row + n <= bottom {
                 screen.buffer[row + n].wrapped = false;
@@ -50,14 +49,14 @@ impl Terminal {
         };
         let (_, bottom) = self.region_abs();
         let n = n.min(bottom - row + 1);
-        let cols = self.cols;
+        let blank = self.erase_row();
         {
             let screen = self.active_screen_mut();
             screen.pending_wrap = false;
             screen.cursor_col = 0;
             for _ in 0..n {
                 screen.buffer.remove(row);
-                screen.buffer.insert(bottom, Row::blank(cols));
+                screen.buffer.insert(bottom, blank.clone());
             }
             screen.buffer[row].wrapped = false;
             screen.unlink_row_below(bottom);
@@ -71,6 +70,7 @@ impl Terminal {
     /// does not move.
     pub(in crate::terminal) fn insert_chars(&mut self, n: usize) {
         let cols = self.cols as usize;
+        let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         screen.pending_wrap = false;
         let col = screen.cursor_col as usize;
@@ -79,7 +79,7 @@ impl Terminal {
         let cells = &mut screen.buffer[row_idx].cells;
         cells.truncate(cols - n);
         let tail = cells.split_off(col);
-        cells.extend(std::iter::repeat_with(Cell::default).take(n));
+        cells.extend(std::iter::repeat_n(blank, n));
         cells.extend(tail);
         repair_split_before(cells, col);
         // A wide leader shifted into the last column lost its continuation.
@@ -94,6 +94,7 @@ impl Terminal {
     /// move.
     pub(in crate::terminal) fn delete_chars(&mut self, n: usize) {
         let cols = self.cols as usize;
+        let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         screen.pending_wrap = false;
         let col = screen.cursor_col as usize;
@@ -101,7 +102,7 @@ impl Terminal {
         let row_idx = screen.cursor_row;
         let cells = &mut screen.buffer[row_idx].cells;
         cells.drain(col..col + n);
-        cells.extend(std::iter::repeat_with(Cell::default).take(n));
+        cells.extend(std::iter::repeat_n(blank, n));
         repair_split_before(cells, col);
         self.last_leader = None;
     }
