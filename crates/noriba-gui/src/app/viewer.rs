@@ -79,6 +79,22 @@ impl App {
             })?
     }
 
+    /// Test-only: the viewer header view of the last built widget tree.
+    #[doc(hidden)]
+    pub fn test_viewer_header_view(
+        &self,
+        tid: TerminalId,
+    ) -> Option<crate::widget_tree::node::ViewerHeaderView> {
+        self.last_tree.as_ref()?.nodes.iter().find_map(|n| match n {
+            crate::widget_tree::node::WidgetNode::ViewerContainer { tid: t, view, .. }
+                if *t == tid =>
+            {
+                Some(view.clone())
+            }
+            _ => None,
+        })
+    }
+
     /// Test-only: the platform's "cannot show" text.
     #[doc(hidden)]
     pub fn test_viewer_platform_error(&self) -> Option<String> {

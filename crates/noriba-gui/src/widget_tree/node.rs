@@ -89,7 +89,9 @@ pub struct ViewerHeaderView {
     pub copy_format: noriba_viewer::quote::CopyFormat,
     pub updated_alpha: f32,
     pub status_text: Option<String>,
-    pub is_pdf: bool,
+    pub kind: Option<noriba_viewer::resolve::DocumentKind>,
+    /// Language name of a code document (from its path, so it shows while loading).
+    pub language: Option<String>,
     pub pdf_page: Option<(u32, u32)>,
 }
 

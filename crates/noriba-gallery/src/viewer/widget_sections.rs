@@ -64,6 +64,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (code)
         + CAPTION_HEIGHT + RAIL_SAMPLE_H + SECTION_GAP; // SidebarRail (last: keeps earlier tiles stable)
     header + buttons + sidebar + right + 80.0
 }
@@ -600,6 +601,22 @@ pub fn draw_widgets_page(
         "report.pdf",
     )
     .with_pdf(true, Some((3, 12)))
+    .draw(canvas, fonts, palette, glow);
+    y += VIEWER_SAMPLE_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "ViewerContainer — code: language label (v0.5.13)",
+    );
+    y += CAPTION_HEIGHT;
+    ViewerContainer::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, VIEWER_SAMPLE_H),
+        "main.rs",
+    )
+    .with_language(Some("Rust".into()))
     .draw(canvas, fonts, palette, glow);
     y += VIEWER_SAMPLE_H + SECTION_GAP;
 
