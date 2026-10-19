@@ -181,7 +181,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   move inside the live screen goes through `scroll_up` / `scroll_down` / `insert_lines` /
   `delete_lines`, which keep `rotate_selection`, the `wrapped` chain and `last_leader`
   consistent. A whole-screen scroll region goes through `extend_buffer_by_one` / scrollback; a
-  partial region never touches scrollback. Cells blanked by erase / insert / delete / scroll come from `Terminal::erase_cell()` / `erase_row()` (BCE: current background only); fresh grids, resize padding, `?1049h` and wide-glyph repair stay `Cell::default()`.
+  partial region never touches scrollback. Cells blanked by erase / insert / delete / scroll come from
+  `Terminal::erase_cell()` / `erase_row()` (BCE: current background only); fresh grids, resize padding,
+  `?1049h` and wide-glyph repair stay `Cell::default()`.
 - Title readers (attention etc.) use `Terminal::title()` live, never `take_title_update`
   (the naming code consumes that one). `TerminalSpec::display_name` is the single "name > cwd
   basename > shell name" rule for every UI surface.

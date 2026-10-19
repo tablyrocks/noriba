@@ -75,11 +75,46 @@ fn capture() -> Vec<u8> {
     bytes
 }
 
+/// True when an `ESC[K` follows a truecolor background SGR (`ESC[48;2;`) with no reset
+/// (`ESC[0m`, `ESC[m` or `ESC[49m`) in between, i.e. an EL that relies on the current background.
+fn has_el_after_coloured_bg(bytes: &[u8]) -> bool {
+    const BG: &[u8] = b"\x1b[48;2;";
+    const EL: &[u8] = b"\x1b[K";
+    const RESETS: [&[u8]; 3] = [b"\x1b[0m", b"\x1b[m", b"\x1b[49m"];
+    let find = |needle: &[u8], from: usize| {
+        bytes[from..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|p| p + from)
+    };
+    let mut from = 0;
+    while let Some(bg) = find(BG, from) {
+        let start = bg + BG.len();
+        let Some(el) = find(EL, start) else {
+            return false;
+        };
+        let reset = RESETS
+            .iter()
+            .any(|r| bytes[start..el].windows(r.len()).any(|w| w == *r));
+        if !reset {
+            return true;
+        }
+        from = start;
+    }
+    false
+}
+
 #[test]
 fn conpty_rewrites_coloured_spaces_and_bce_keeps_their_background() {
     let bytes = capture();
     assert!(
-        bytes.windows(3).any(|w| w == b"\x1b[K"),
+        !bytes.is_empty(),
+        "nothing was captured from ConPTY (spawn failure or timeout)"
+    );
+    // The rewrite was measured on Windows 11 (2026-10-19); an older inbox conhost (Windows 10 22H2)
+    // may not rewrite, in which case this guard fails rather than the BCE assertion.
+    assert!(
+        has_el_after_coloured_bg(&bytes),
         "ConPTY no longer rewrites trailing spaces to EL; the test lost its point"
     );
     let mut t = Terminal::new(COLS, ROWS);

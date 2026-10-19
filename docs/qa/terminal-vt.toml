@@ -211,7 +211,7 @@ tests = [
 
 [[item]]
 id = "VT-017"
-title = "Erased, inserted, deleted and scrolled-in cells take the current SGR background only (BCE): EL / ED / ECH / ICH / DCH / IL / DL / SU / SD, LF at the bottom margin and RI at the top margin; the default background still erases to default cells, the alternate-screen entry and wide-glyph repair stay default, reflow keeps coloured blanks"
+title = "Erased, inserted, deleted and scrolled-in cells take the current SGR background only (BCE): EL / ED / ECH / ICH / DCH / IL / DL / SU / SD, LF at the bottom margin and RI at the top margin; the default background still erases to default cells, the alternate-screen entry and wide-glyph repair stay default, a widening reflow keeps coloured blanks"
 introduced = "v0.5.12"
 os = ["windows", "macos"]
 kind = "auto"
