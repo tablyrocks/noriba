@@ -36,6 +36,8 @@ pub struct ViewerContainer {
     pub is_pdf: bool,
     /// `(current page, page count)` of the PDF, once known.
     pub pdf_page: Option<(u32, u32)>,
+    /// v0.5.13: a code card swaps `Preview | Raw` for its language name.
+    pub language: Option<String>,
 }
 
 impl ViewerContainer {
@@ -72,6 +74,7 @@ impl ViewerContainer {
             close_state: InteractionState::Idle,
             is_pdf: false,
             pdf_page: None,
+            language: None,
         }
     }
 
@@ -81,17 +84,32 @@ impl ViewerContainer {
         self
     }
 
-    pub fn page_indicator_text(&self) -> String {
-        match self.pdf_page {
-            // A restored view knows its page before the page count arrives.
-            Some((p, 0)) => format!("p.{p}"),
-            Some((p, n)) => format!("p.{p} / {n}"),
-            None => String::new(),
-        }
+    pub fn with_language(mut self, language: Option<String>) -> Self {
+        self.language = language;
+        self
     }
 
-    /// `p.3 / 12` text rect (PDF only; `None` for Markdown or when hidden).
-    pub fn page_indicator_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+    /// Whether the card shows an indicator instead of `Preview | Raw`.
+    fn has_indicator(&self) -> bool {
+        self.is_pdf || self.language.is_some()
+    }
+
+    /// The header indicator: the PDF page (`p.3 / 12`), else the language
+    /// name of a code card, else empty.
+    pub fn indicator_text(&self) -> String {
+        if self.is_pdf {
+            return match self.pdf_page {
+                // A restored view knows its page before the page count arrives.
+                Some((p, 0)) => format!("p.{p}"),
+                Some((p, n)) => format!("p.{p} / {n}"),
+                None => String::new(),
+            };
+        }
+        self.language.clone().unwrap_or_default()
+    }
+
+    /// The indicator's text rect (`None` for Markdown or when hidden).
+    pub fn indicator_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
         let r = self.plan(m).page;
         (r.width > 0.0).then_some(r)
     }
@@ -193,7 +211,7 @@ impl ViewerContainer {
         let x0 = header.x + Self::PAD_X;
         let close_x = self.close_button().rect.x;
         let cw = Self::segment_widths(m, Self::COPY_LABELS);
-        let mw = if self.is_pdf {
+        let mw = if self.has_indicator() {
             [0.0, 0.0]
         } else {
             Self::segment_widths(m, Self::MODE_LABELS)
@@ -213,9 +231,9 @@ impl ViewerContainer {
         let copy_edge = if copy_visible { copy_left } else { close_x };
         let seg_y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
         let right_limit = copy_edge;
-        // A PDF reserves room for the page indicator right of the pill.
-        let pw = if self.is_pdf && self.pdf_page.is_some() {
-            m.measure(Self::SEGMENT_STYLE, &self.page_indicator_text())
+        // A PDF or code card reserves room for the indicator right of the pill.
+        let pw = if self.has_indicator() {
+            m.measure(Self::SEGMENT_STYLE, &self.indicator_text())
         } else {
             0.0
         };
@@ -238,7 +256,7 @@ impl ViewerContainer {
         } else {
             (hidden_pill, none_at(x0))
         };
-        let (mode, page) = if self.is_pdf {
+        let (mode, page) = if self.has_indicator() {
             let px = if pill.width > 0.0 {
                 pill.right() + Self::GAP_PX
             } else {
@@ -296,9 +314,9 @@ impl ViewerContainer {
         // The gap is kept to the chip drawn around the text, not the text.
         let x = copy[0].x - Self::GAP_PX - Self::UPDATED_CHIP_PAD_X - width;
         let mode = self.mode_segments(m);
-        let left = if let Some(p) = self.page_indicator_rect(m) {
+        let left = if let Some(p) = self.indicator_rect(m) {
             p.right()
-        } else if self.is_pdf && self.name_pill_rect(m).width > 0.0 {
+        } else if self.has_indicator() && self.name_pill_rect(m).width > 0.0 {
             self.name_pill_rect(m).right()
         } else if mode[1].width > 0.0 {
             mode[1].right()
@@ -450,11 +468,11 @@ impl ViewerContainer {
             usize::from(self.copy_plain),
         );
 
-        if let Some(r) = self.page_indicator_rect(fonts) {
+        if let Some(r) = self.indicator_rect(fonts) {
             let lh = Self::SEGMENT_STYLE.line_height_px();
             Text::new(
                 Rect::new(r.x, r.y + (r.height - lh) / 2.0, r.width, lh),
-                self.page_indicator_text(),
+                self.indicator_text(),
                 Self::SEGMENT_STYLE,
                 palette.outline,
             )
@@ -603,13 +621,10 @@ mod tests {
             "{:?}",
             c.mode_segments(&m)
         );
-        let page = c.page_indicator_rect(&m).expect("indicator");
+        let page = c.indicator_rect(&m).expect("indicator");
         assert!(page.x > c.name_pill_rect(&m).right(), "right of the pill");
-        assert_eq!(c.page_indicator_text(), "p.3 / 12");
-        assert!(
-            card().page_indicator_rect(&m).is_none(),
-            "Markdown has none"
-        );
+        assert_eq!(c.indicator_text(), "p.3 / 12");
+        assert!(card().indicator_rect(&m).is_none(), "Markdown has none");
     }
 
     /// M2 (final review): a restored view has `pages: 0` until the page
@@ -618,9 +633,9 @@ mod tests {
     fn the_page_indicator_omits_an_unknown_page_count() {
         let m = FixedAdvance::new(7.0);
         let c = pdf_card(600.0).with_pdf(true, Some((4, 0)));
-        assert_eq!(c.page_indicator_text(), "p.4");
-        let full = pdf_card(600.0).page_indicator_rect(&m).expect("indicator");
-        let short = c.page_indicator_rect(&m).expect("indicator");
+        assert_eq!(c.indicator_text(), "p.4");
+        let full = pdf_card(600.0).indicator_rect(&m).expect("indicator");
+        let short = c.indicator_rect(&m).expect("indicator");
         assert!(short.width < full.width, "{short:?} {full:?}");
     }
 
@@ -630,7 +645,7 @@ mod tests {
         let c = pdf_card(600.0).with_updated_alpha(1.0);
         let u = c.updated_chip_rect(&m).expect("updated fits at 600");
         let copy = c.copy_segments(&m);
-        let page = c.page_indicator_rect(&m).expect("indicator");
+        let page = c.indicator_rect(&m).expect("indicator");
         assert!(
             u.right() + ViewerContainer::GAP_PX <= copy[0].x + 0.01,
             "{u:?} {copy:?}"
@@ -648,7 +663,55 @@ mod tests {
             let c = pdf_card(w as f32).with_updated_alpha(1.0);
             let mut rects = vec![c.name_pill_rect(&m), c.close_button().rect];
             rects.extend(c.copy_segments(&m));
-            rects.extend(c.page_indicator_rect(&m));
+            rects.extend(c.indicator_rect(&m));
+            rects.extend(c.updated_chip_rect(&m));
+            let rects: Vec<Rect> = rects.into_iter().filter(|r| r.width > 0.0).collect();
+            for (i, a) in rects.iter().enumerate() {
+                for b in &rects[i + 1..] {
+                    assert!(
+                        a.right() <= b.x + 0.01 || b.right() <= a.x + 0.01,
+                        "overlap at {w}: {a:?} {b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn code_card(w: f32) -> ViewerContainer {
+        ViewerContainer::new(Rect::new(0.0, 0.0, w, 400.0), "main.rs")
+            .with_language(Some("Rust".into()))
+    }
+
+    #[test]
+    fn a_code_card_hides_the_mode_segments_and_shows_the_language() {
+        let m = FixedAdvance::new(7.0);
+        let c = code_card(600.0);
+        assert!(c.mode_segments(&m).iter().all(|r| r.width == 0.0));
+        assert_eq!(c.indicator_text(), "Rust");
+        let r = c.indicator_rect(&m).expect("language label");
+        assert!(r.x > c.name_pill_rect(&m).right());
+        assert!(card().indicator_rect(&m).is_none());
+    }
+
+    #[test]
+    fn a_code_cards_updated_chip_sits_right_of_the_language() {
+        let m = FixedAdvance::new(7.0);
+        let c = code_card(600.0).with_updated_alpha(1.0);
+        let u = c.updated_chip_rect(&m).expect("updated fits at 600");
+        let copy = c.copy_segments(&m);
+        let lang = c.indicator_rect(&m).expect("language label");
+        assert!(u.right() + ViewerContainer::GAP_PX <= copy[0].x + 0.01);
+        assert!(lang.right() + ViewerContainer::GAP_PX <= u.x + 0.01);
+    }
+
+    #[test]
+    fn code_controls_never_overlap_at_any_width() {
+        let m = FixedAdvance::new(7.0);
+        for w in (120..900).step_by(7) {
+            let c = code_card(w as f32).with_updated_alpha(1.0);
+            let mut rects = vec![c.name_pill_rect(&m), c.close_button().rect];
+            rects.extend(c.copy_segments(&m));
+            rects.extend(c.indicator_rect(&m));
             rects.extend(c.updated_chip_rect(&m));
             let rects: Vec<Rect> = rects.into_iter().filter(|r| r.width > 0.0).collect();
             for (i, a) in rects.iter().enumerate() {

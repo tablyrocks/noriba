@@ -9,14 +9,14 @@ use noriba_gui::viewer::watch::{LoadEvent, Loader, WatchKey};
 fn raw_of(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { raw, .. } => raw,
-        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
     }
 }
 
 fn html_of(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { html, .. } => html,
-        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
     }
 }
 

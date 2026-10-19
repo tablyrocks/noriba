@@ -13,10 +13,11 @@
   let pdfImport = null;   // the import in flight
   let pdfReq = 0;         // bumped by every setDocument: a PDF push superseded while importing gives up
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
+  const inCode = () => !!document.getElementById('code');
   const lineOf = (node, edge) => {
     if (isPdf()) return pdf.pageOf(node);
     for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
-      if (mode === 'raw' && n.dataset && n.dataset.line) return +n.dataset.line;
+      if ((mode === 'raw' || inCode()) && n.dataset && n.dataset.line) return +n.dataset.line;
       if (n.dataset && n.dataset.sourcepos) {
         const [a, b] = n.dataset.sourcepos.split('-');
         return +(edge === 'start' ? a : b).split(':')[0];
@@ -31,7 +32,7 @@
     const page = isPdf();
     let a = lineOf(r.startContainer, 'start'), b = lineOf(r.endContainer, 'end');
     if (page) { if (!a) a = b; if (!b) b = a; }
-    return { text: s.toString(), start_line: a, end_line: b, mode, unit: page ? 'page' : 'line' };
+    return { text: s.toString(), start_line: a, end_line: b, mode: inCode() ? 'code' : mode, unit: page ? 'page' : 'line' };
   };
   // A PDF copy names the version it came from: the host drops one that
   // reaches it after a switch to another terminal (v0.5.8).
@@ -45,6 +46,7 @@
       pdfReq++;
       if (args.kind === 'pdf') { this.setPdfDocument(args, pdfReq); return; }
       if (pdf) pdf.close();
+      if (args.kind === 'code') { this.setCodeDocument(args); return; }
       const { html, raw, mode: m, scroll, version } = args;
       const keep = scroll ?? scrollRatio();
       docVersion = version ?? null;
@@ -56,6 +58,18 @@
       $('status').hidden = true;
       // Restore now (reading scrollHeight lays the new content out): a
       // restore deferred to the next frame would undo a scroll made before it.
+      setScrollRatio(keep);
+    },
+    setCodeDocument({ text, language, highlight, scroll, version }) {
+      const keep = scroll ?? scrollRatio();
+      docVersion = version ?? null;
+      const pre = document.createElement('pre');
+      pre.id = 'code';
+      noribaCode.render(pre, text, language, highlight);
+      $('doc').replaceChildren(pre);
+      $('raw').innerHTML = '';
+      $('doc').hidden = false; $('raw').hidden = true;
+      $('status').hidden = true;
       setScrollRatio(keep);
     },
     async setPdfDocument({ version, position }, req) {
@@ -88,7 +102,7 @@
     /// Test seam (inert until called): hidden test windows get no animation
     /// frames, which stalls pdf.js's rendering; a timer stands in for them.
     testPolyfillRaf() { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); },
-    setMode(m) { mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
+    setMode(m) { if (inCode()) return; mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
     setTheme(vars) { for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v); },
     setStatus(text) { $('status').textContent = text; $('status').hidden = !text; },
     requestCopy() { sendCopy(); },

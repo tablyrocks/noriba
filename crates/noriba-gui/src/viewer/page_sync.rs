@@ -60,6 +60,17 @@ impl PageSync {
                             restore.then_some(spec.scroll),
                             Some(spec.doc_version),
                         )),
+                        DocContent::Code {
+                            text,
+                            language,
+                            highlight,
+                        } => out.push(page_script::set_code_document(
+                            text,
+                            language,
+                            *highlight,
+                            restore.then_some(spec.scroll),
+                            Some(spec.doc_version),
+                        )),
                         DocContent::Pdf { .. } => {
                             // Switch / restore: always a position (spec
                             // §3.2); a reload in this terminal: null.
@@ -208,6 +219,62 @@ mod tests {
             }),
             ..spec(t, version, None)
         }
+    }
+
+    fn code_spec(t: TerminalId, version: u64, text: &str) -> ViewerSurfaceSpec {
+        ViewerSurfaceSpec {
+            content: Some(Arc::new(DocContent::Code {
+                text: text.into(),
+                language: "rust",
+                highlight: true,
+            })),
+            ..spec(t, version, None)
+        }
+    }
+
+    #[test]
+    fn a_code_document_is_pushed_with_its_language_and_the_scroll_rules_of_markdown() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let mut s = PageSync::default();
+        let first = s.plan(&code_spec(a, 1, "fn a() {}"));
+        let doc = doc_call(&first);
+        assert!(
+            doc.contains("\"kind\":\"code\"")
+                && doc.contains("\"language\":\"rust\"")
+                && doc.contains("\"scroll\":0.5"),
+            "{doc}"
+        );
+        let reload = s.plan(&code_spec(a, 2, "fn b() {}"));
+        assert!(
+            doc_call(&reload).contains("\"scroll\":null"),
+            "a reload keeps the page's own scroll"
+        );
+        s.plan(&spec(b, 3, Some("<p>x</p>")));
+        let back = s.plan(&code_spec(a, 2, "fn b() {}"));
+        assert!(
+            doc_call(&back).contains("\"scroll\":0.5"),
+            "back on A: its saved scroll"
+        );
+    }
+
+    #[test]
+    fn switching_markdown_code_and_pdf_never_leaves_the_previous_document() {
+        let a = TerminalId::new();
+        let mut s = PageSync::default();
+        let count = |calls: &[String]| {
+            calls
+                .iter()
+                .filter(|c| c.starts_with("window.noriba.setDocument("))
+                .count()
+        };
+        assert_eq!(count(&s.plan(&spec(a, 1, Some("<p>m</p>")))), 1);
+        assert!(!s.pdf_shown);
+        assert_eq!(count(&s.plan(&code_spec(a, 2, "fn a() {}"))), 1);
+        assert!(!s.pdf_shown);
+        assert_eq!(count(&s.plan(&pdf_spec(a, 3))), 1);
+        assert!(s.pdf_shown);
+        assert_eq!(count(&s.plan(&code_spec(a, 4, "fn b() {}"))), 1);
+        assert!(!s.pdf_shown, "the code push replaced the PDF");
     }
 
     #[test]

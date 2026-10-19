@@ -14,27 +14,31 @@ pub const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
 pub enum DocumentKind {
     Markdown,
     Pdf,
+    /// v0.5.13: any other text file (shown with line numbers).
+    Code,
 }
 
 impl DocumentKind {
     pub fn max_bytes(self) -> u64 {
         match self {
-            DocumentKind::Markdown => MAX_FILE_BYTES,
+            DocumentKind::Markdown | DocumentKind::Code => MAX_FILE_BYTES,
             DocumentKind::Pdf => MAX_PDF_BYTES,
         }
     }
 }
 
-/// The kind from the extension (case-insensitive): `md` / `markdown` /
-/// `pdf`; `None` for anything else.
+/// The kind from the extension (case-insensitive): `md` / `markdown` ->
+/// Markdown, `pdf` -> PDF, an image extension -> `None`, anything else
+/// (including no extension) -> Code.
 pub fn document_kind(path: &Path) -> Option<DocumentKind> {
-    let ext = path.extension()?.to_str()?;
-    if ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") {
-        Some(DocumentKind::Markdown)
-    } else if ext.eq_ignore_ascii_case("pdf") {
-        Some(DocumentKind::Pdf)
-    } else {
-        None
+    let ext = path.extension().and_then(|e| e.to_str());
+    match ext {
+        Some(e) if e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown") => {
+            Some(DocumentKind::Markdown)
+        }
+        Some(e) if e.eq_ignore_ascii_case("pdf") => Some(DocumentKind::Pdf),
+        Some(e) if IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) => None,
+        _ => Some(DocumentKind::Code),
     }
 }
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -151,6 +155,30 @@ mod tests {
     }
 
     #[test]
+    fn source_and_unknown_files_are_code_and_images_are_not() {
+        for p in [
+            "a.rs",
+            "A.RS",
+            "Cargo.toml",
+            "Makefile",
+            ".gitignore",
+            "x.xyz",
+            "notes.txt",
+        ] {
+            assert_eq!(document_kind(Path::new(p)), Some(DocumentKind::Code), "{p}");
+        }
+        for p in ["a.png", "b.JPG", "c.svg", "d.webp"] {
+            assert_eq!(document_kind(Path::new(p)), None, "{p}");
+        }
+        assert_eq!(
+            document_kind(Path::new("a.md")),
+            Some(DocumentKind::Markdown)
+        );
+        assert_eq!(document_kind(Path::new("a.pdf")), Some(DocumentKind::Pdf));
+        assert_eq!(DocumentKind::Code.max_bytes(), MAX_FILE_BYTES);
+    }
+
+    #[test]
     fn document_kind_comes_from_the_extension() {
         assert_eq!(
             document_kind(Path::new("a.md")),
@@ -164,8 +192,7 @@ mod tests {
             document_kind(Path::new("report.PDF")),
             Some(DocumentKind::Pdf)
         );
-        assert_eq!(document_kind(Path::new("a.txt")), None);
-        assert_eq!(document_kind(Path::new("pdf")), None);
+        assert_eq!(document_kind(Path::new("pdf")), Some(DocumentKind::Code));
         assert_eq!(MAX_PDF_BYTES, 50 * 1024 * 1024);
         assert_eq!(MAX_FILE_BYTES, 10 * 1024 * 1024);
     }

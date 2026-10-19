@@ -444,7 +444,7 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_badge::activating_the_terminal_clears_the_badge_and_shows_the_viewer",
   "noriba-gui[lib]::app::tests::viewer_badge::a_viewer_opened_through_open_viewer_is_not_watched_again_on_activation",
   "noriba-gui[lib]::app::tests::viewer_requests::open_from_a_background_terminal_marks_it_unseen_and_does_not_switch",
-  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_non_markdown",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
   "noriba-gui[lib]::app::tests::viewer_requests::close_removes_the_viewer_and_answers_ok_even_when_none_is_open",
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::viewer_badge_is_last_and_coexists_with_attention",
 ]
@@ -1114,3 +1114,102 @@ steps = """
 5. (macOS 14.x machine without Safari 18, if available) open any PDF
 """
 expect = "1: the clipboard holds `x.pdf p.3-4 \"...\"` with text from both pages; 2: the popup shows on hover and stays after the click; 3: the zoom changes and the page under the cursor stays in view, `0` returns to fit-width; 4: the pages refit the column; 5: the body shows the WebKit update message"
+
+[[item]]
+id = "VIEW-052"
+title = "A file's kind comes from its extension: Markdown and PDF as before, an image extension is refused (None), and every other file or file name (source, Cargo.toml, .gitignore, no extension) is Code; the language table maps extensions and file names to highlight.js ids and display names (Rust, TOML through the ini grammar, Text for an unknown one), every table id is in the bundled highlight.js, and the highlight (512 KiB) and binary (NUL in the first 8 KiB) thresholds hold"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::resolve::tests::source_and_unknown_files_are_code_and_images_are_not",
+  "noriba-viewer[lib]::resolve::tests::document_kind_comes_from_the_extension",
+  "noriba-viewer[lib]::code::tests::languages_come_from_the_extension_or_the_file_name",
+  "noriba-viewer[lib]::code::tests::every_table_id_is_in_the_bundled_highlight_js",
+  "noriba-viewer[lib]::code::tests::every_table_language_id_is_listed_in_all_ids",
+  "noriba-viewer[lib]::code::tests::highlight_and_binary_thresholds",
+]
+
+[[item]]
+id = "VIEW-053"
+title = "Loading a source file: it becomes normalized text (BOM dropped, CRLF to LF) with its language and a highlight flag, an unchanged re-read is not republished, a file over the highlight limit loads without highlighting, a file with NUL bytes sets the Binary status (テキストファイルではありません) and keeps the last content and is loaded again once text is written over it, the 10 MB size limit applies to source files, an image is refused over IPC with `not a viewable file (images are not supported yet): <path>`, and a Markdown link to a source file inside the folder opens it as code"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::watch::tests::a_source_file_is_loaded_as_normalized_text_with_its_language",
+  "noriba-gui[lib]::viewer::watch::tests::a_big_source_file_is_loaded_without_highlighting",
+  "noriba-gui[lib]::viewer::watch::tests::a_binary_file_is_reported_and_text_written_over_it_is_loaded_again",
+  "noriba-gui[lib]::viewer::watch::tests::the_size_limit_depends_on_the_kind",
+  "noriba-gui[lib]::viewer::surface::status_tests::too_large_names_the_limit_of_the_kind",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_binary_load_event_sets_the_binary_status_and_keeps_the_content",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
+  "noriba-gui[lib]::app::tests::viewer_requests::a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code",
+]
+
+[[item]]
+id = "VIEW-054"
+title = "The code push: set_code_document builds a JSON-safe setDocument({kind:\"code\"}) call (a closing script tag in the text cannot break out), PageSync pushes a code document with its language and highlight flag under the scroll rules of Markdown (restore on a switch, keep on a reload), and switching between Markdown, code and PDF never leaves the previous document in the page"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::page_script::tests::code_document_call_is_json",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_code_document_is_pushed_with_its_language_and_the_scroll_rules_of_markdown",
+  "noriba-gui[lib]::viewer::page_sync::tests::switching_markdown_code_and_pdf_never_leaves_the_previous_document",
+]
+
+[[item]]
+id = "VIEW-055"
+title = "The code header: the language name replaces Preview | Raw where the PDF page indicator sits and the App's code header has the copy segments but no mode segments, Updated sits right of the language, and nothing overlaps at any width"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::viewer_container::tests::a_code_card_hides_the_mode_segments_and_shows_the_language",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::a_code_cards_updated_chip_sits_right_of_the_language",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::code_controls_never_overlap_at_any_width",
+  "noriba-gui[lib]::app::tests::viewer_header::a_code_header_has_the_copy_segments_and_no_mode_segments",
+]
+
+[[item]]
+id = "VIEW-056"
+title = "A source file in the real WebView: numbered lines with highlighting for a known language (a block comment keeps its colour on every line), TOML highlighted and an unknown extension plain with numbers only, an empty file has one line and a trailing newline adds none, a selection copies as <path>:<line> \"...\" (also from a CRLF file), a saved change updates the lines and keeps the scroll, a binary file shows its status text and text written over it shows lines again, switching a terminal between code and Markdown restores each view (Raw toggle included), and a file over the highlight limit has numbers but no colours (Windows; the macOS rows cover the first, block-comment, quote, reload, binary and switch cases)"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:viewer_webview_windows]::a_source_file_renders_numbered_highlighted_lines",
+  "noriba-gui[test:viewer_webview_windows]::toml_is_highlighted_and_an_unknown_extension_is_plain",
+  "noriba-gui[test:viewer_webview_windows]::an_empty_file_has_one_line_and_a_trailing_newline_adds_none",
+  "noriba-gui[test:viewer_webview_windows]::a_block_comment_keeps_its_colour_on_every_line",
+  "noriba-gui[test:viewer_code_windows]::a_code_selection_copies_a_line_quote_even_from_a_crlf_file",
+  "noriba-gui[test:viewer_code_windows]::saving_a_source_file_updates_the_lines_and_keeps_the_scroll",
+  "noriba-gui[test:viewer_code_windows]::a_binary_file_shows_the_status_text_and_text_written_over_it_shows_lines",
+  "noriba-gui[test:viewer_code_windows]::switching_a_terminal_from_code_to_markdown_and_back_restores_each_view",
+  "noriba-gui[test:viewer_code_windows]::a_file_over_the_highlight_limit_has_line_numbers_but_no_colours",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::viewer_code::view052_a_source_file_renders_numbered_highlighted_lines",
+  "noriba-gui[test:macos_events]::viewer_code::view052_a_block_comment_keeps_its_colour_on_every_line",
+  "noriba-gui[test:macos_events]::viewer_code::view052_a_code_selection_copies_a_line_quote",
+  "noriba-gui[test:macos_events]::viewer_code::view052_saving_a_source_file_keeps_the_scroll",
+  "noriba-gui[test:macos_events]::viewer_code::view052_a_binary_file_shows_the_status_text",
+  "noriba-gui[test:macos_events]::viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle",
+]
+
+[[item]]
+id = "VIEW-057"
+title = "Real pointer operation of the code view: a drag selection never includes the gutter line numbers, and a wrapped long line is indented under its number"
+introduced = "v0.5.13"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/code-view.js", "crates/noriba-viewer/assets/viewer.css"]
+steps = """
+1. Open a source file with a line longer than the pane (`noriba-cli view open src/main.rs`), narrow the viewer if needed
+2. Drag from the middle of line 3 to the middle of line 6 and release; paste in the terminal
+3. Look at the long line: its wrapped continuation rows
+"""
+expect = "2: the clipboard holds `src/main.rs:3-6 \"...\"` whose text has no line numbers; 3: the continuation rows start under the code, not under the number"

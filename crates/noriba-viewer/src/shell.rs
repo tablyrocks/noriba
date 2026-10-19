@@ -8,6 +8,7 @@ pub const MACOS_ORIGIN: &str = "noriba-viewer://app/";
 const INDEX: &str = include_str!("../assets/index.html");
 const CSS: &[u8] = include_bytes!("../assets/viewer.css");
 const JS: &[u8] = include_bytes!("../assets/viewer.js");
+const CODE_VIEW_JS: &[u8] = include_bytes!("../assets/code-view.js");
 const HLJS: &[u8] = include_bytes!("../assets/highlight.min.js");
 
 const PDF_VIEW_JS: &[u8] = include_bytes!("../assets/pdf-view.js");
@@ -52,6 +53,7 @@ pub fn shell_asset(path: &str, origin: &str) -> Option<(Vec<u8>, &'static str)> 
         "viewer.css" => Some((CSS.to_vec(), "text/css; charset=utf-8")),
         "viewer.js" => Some((JS.to_vec(), "text/javascript; charset=utf-8")),
         "highlight.min.js" => Some((HLJS.to_vec(), "text/javascript; charset=utf-8")),
+        "code-view.js" => Some((CODE_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         "pdf-view.js" => Some((PDF_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         _ => None,
     }
@@ -140,6 +142,10 @@ mod tests {
         assert_eq!(
             shell_asset("viewer.css", WINDOWS_ORIGIN).unwrap().1,
             "text/css; charset=utf-8"
+        );
+        assert_eq!(
+            shell_asset("code-view.js", WINDOWS_ORIGIN).unwrap().1,
+            "text/javascript; charset=utf-8"
         );
         assert!(shell_asset("highlight.min.js", WINDOWS_ORIGIN).is_some());
         assert!(shell_asset("../Cargo.toml", WINDOWS_ORIGIN).is_none());

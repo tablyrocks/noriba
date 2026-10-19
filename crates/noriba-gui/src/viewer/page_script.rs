@@ -43,6 +43,28 @@ pub fn set_pdf_document(version: u64, position: Option<crate::viewer::state::Pdf
     format!("window.noriba.setDocument({arg});")
 }
 
+/// v0.5.13: a source file; `highlight` is false for files too large to
+/// colour. `scroll` follows the Markdown rule (`None` keeps the page's own).
+pub fn set_code_document(
+    text: &str,
+    language: &str,
+    highlight: bool,
+    scroll: Option<f32>,
+    version: Option<u64>,
+) -> String {
+    // serde_json's `json!` map sorts keys, so the object is written out by
+    // hand to keep the documented key order; every value is still JSON.
+    // Pinned by the test `code_document_call_is_json`.
+    format!(
+        "window.noriba.setDocument({{\"kind\":\"code\",\"text\":{},\"language\":{},\"highlight\":{},\"scroll\":{},\"version\":{}}});",
+        json!(text),
+        json!(language),
+        json!(highlight),
+        json!(scroll),
+        json!(version),
+    )
+}
+
 pub fn set_theme(theme: &PageTheme) -> String {
     let map: serde_json::Map<String, serde_json::Value> = theme
         .vars
@@ -91,6 +113,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn code_document_call_is_json() {
+        let js = set_code_document("fn a() {}\n</script>", "rust", true, Some(0.5), Some(7));
+        assert_eq!(
+            js,
+            "window.noriba.setDocument({\"kind\":\"code\",\"text\":\"fn a() {}\\n</script>\",\"language\":\"rust\",\"highlight\":true,\"scroll\":0.5,\"version\":7});"
+        );
+        assert!(
+            set_code_document("", "plaintext", false, None, None)
+                .contains("\"scroll\":null,\"version\":null")
+        );
+    }
 
     #[test]
     fn document_arguments_are_json_so_any_text_is_safe() {

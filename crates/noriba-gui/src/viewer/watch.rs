@@ -40,6 +40,10 @@ pub enum LoadEvent {
     TooLarge {
         key: WatchKey,
     },
+    /// A source file whose bytes look binary.
+    Binary {
+        key: WatchKey,
+    },
     Failed {
         key: WatchKey,
         error: String,
@@ -394,6 +398,26 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
         Err(err) => return retry(key, e, err.to_string()),
     };
     let content = match e.kind {
+        DocumentKind::Code => {
+            if noriba_viewer::code::looks_binary(&bytes) {
+                // As for a missing file: text written over it later must be
+                // reported even when it equals the last text shown.
+                e.last = None;
+                return Some(LoadEvent::Binary { key });
+            }
+            let highlight = noriba_viewer::code::highlight_allowed(bytes.len());
+            let text = noriba_viewer::markdown::normalize_source(&bytes);
+            if let Some(DocContent::Code { text: last, .. }) = e.last.as_deref()
+                && *last == text
+            {
+                return None;
+            }
+            DocContent::Code {
+                text,
+                language: noriba_viewer::code::language_for(&e.path).id,
+                highlight,
+            }
+        }
         DocumentKind::Pdf => {
             let digest = fnv1a64(&bytes);
             if let Some(DocContent::Pdf {
@@ -499,6 +523,97 @@ mod tests {
         ));
     }
 
+    fn code_key() -> WatchKey {
+        WatchKey {
+            tid: crate::state::ids::TerminalId::new(),
+            generation: 1,
+        }
+    }
+
+    #[test]
+    fn a_source_file_is_loaded_as_normalized_text_with_its_language() {
+        let key = code_key();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.rs");
+        std::fs::write(&path, "\u{FEFF}fn main() {}\r\n// end\r\n").unwrap();
+        let mut e = entry(&path);
+        let base = "https://noriba.viewer/";
+        let Some(LoadEvent::Loaded { content, .. }) = load(key, &mut e, base) else {
+            panic!("loaded")
+        };
+        let DocContent::Code {
+            text,
+            language,
+            highlight,
+        } = &*content
+        else {
+            panic!("code content")
+        };
+        assert_eq!(text, "fn main() {}\n// end\n");
+        assert_eq!(*language, "rust");
+        assert!(*highlight);
+        assert!(
+            load(key, &mut e, base).is_none(),
+            "same text: nothing pushed"
+        );
+        std::fs::write(&path, "fn main() {}\n// end\n// more\n").unwrap();
+        assert!(matches!(
+            load(key, &mut e, base),
+            Some(LoadEvent::Loaded { .. })
+        ));
+    }
+
+    #[test]
+    fn a_big_source_file_is_loaded_without_highlighting() {
+        let key = code_key();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.js");
+        let n = noriba_viewer::code::MAX_HIGHLIGHT_BYTES + 1;
+        std::fs::write(&path, "x\n".repeat(n / 2 + 1)).unwrap();
+        let mut e = entry(&path);
+        let Some(LoadEvent::Loaded { content, .. }) = load(key, &mut e, "x/") else {
+            panic!("loaded")
+        };
+        let DocContent::Code {
+            highlight,
+            language,
+            ..
+        } = &*content
+        else {
+            panic!("code content")
+        };
+        assert!(!highlight);
+        assert_eq!(*language, "javascript");
+    }
+
+    #[test]
+    fn a_binary_file_is_reported_and_text_written_over_it_is_loaded_again() {
+        let key = code_key();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        std::fs::write(&path, b"MZ\0\0garbage").unwrap();
+        let mut e = entry(&path);
+        assert!(matches!(
+            load(key, &mut e, "x/"),
+            Some(LoadEvent::Binary { .. })
+        ));
+        std::fs::write(&path, "plain\n").unwrap();
+        assert!(matches!(
+            load(key, &mut e, "x/"),
+            Some(LoadEvent::Loaded { .. })
+        ));
+        std::fs::write(&path, b"\0\0").unwrap();
+        assert!(matches!(
+            load(key, &mut e, "x/"),
+            Some(LoadEvent::Binary { .. })
+        ));
+        std::fs::write(&path, "plain\n").unwrap();
+        assert!(
+            matches!(load(key, &mut e, "x/"), Some(LoadEvent::Loaded { .. })),
+            "the text shown before the binary one is shown again"
+        );
+    }
+
     #[test]
     fn the_size_limit_depends_on_the_kind() {
         let key = WatchKey {
@@ -506,7 +621,11 @@ mod tests {
             generation: 1,
         };
         let dir = tempfile::tempdir().unwrap();
-        for (name, limit) in [("a.md", MAX_FILE_BYTES), ("a.pdf", MAX_PDF_BYTES)] {
+        for (name, limit) in [
+            ("a.md", MAX_FILE_BYTES),
+            ("a.pdf", MAX_PDF_BYTES),
+            ("a.rs", MAX_FILE_BYTES),
+        ] {
             let path = dir.path().join(name);
             let f = std::fs::File::create(&path).unwrap();
             f.set_len(limit + 1).unwrap();
@@ -520,6 +639,12 @@ mod tests {
             let f = std::fs::File::create(&path).unwrap();
             f.set_len(limit).unwrap();
             drop(f);
+            // Overwrite the head with text so a source file is not mistaken for binary.
+            {
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+                f.write_all(&[b'x'; 8192]).unwrap();
+            }
             assert!(
                 matches!(load(key, &mut e, "x/"), Some(LoadEvent::Loaded { .. })),
                 "{name}"

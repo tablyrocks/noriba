@@ -5,11 +5,15 @@ use crate::widget_id::WidgetId;
 use noriba_viewer::quote::CopyFormat;
 
 fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
+    app_with_viewer_on("/w/a.md")
+}
+
+fn app_with_viewer_on(path: &str) -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
-        .open(tid, std::path::PathBuf::from("/w/a.md"), true);
+        .open(tid, std::path::PathBuf::from(path), true);
     // Wide enough that every header control fits.
     app.resize(1600, 900);
     app.render().expect("render");
@@ -99,4 +103,20 @@ fn a_pdf_header_has_the_copy_segments_and_no_mode_segments() {
             .is_none(),
         "no Preview | Raw for a PDF"
     );
+}
+
+#[test]
+fn a_code_header_has_the_copy_segments_and_no_mode_segments() {
+    let (app, tid) = app_with_viewer_on("/w/main.rs");
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerModeSegment(tid, 1))
+            .is_none()
+    );
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerCopySegment(tid, 1))
+            .is_some()
+    );
+    let view = app.test_viewer_header_view(tid).expect("header");
+    assert_eq!(view.language.as_deref(), Some("Rust"));
+    assert_eq!(view.kind, Some(noriba_viewer::resolve::DocumentKind::Code));
 }

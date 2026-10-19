@@ -79,6 +79,22 @@ impl App {
             })?
     }
 
+    /// Test-only: the viewer header view of the last built widget tree.
+    #[doc(hidden)]
+    pub fn test_viewer_header_view(
+        &self,
+        tid: TerminalId,
+    ) -> Option<crate::widget_tree::node::ViewerHeaderView> {
+        self.last_tree.as_ref()?.nodes.iter().find_map(|n| match n {
+            crate::widget_tree::node::WidgetNode::ViewerContainer { tid: t, view, .. }
+                if *t == tid =>
+            {
+                Some(view.clone())
+            }
+            _ => None,
+        })
+    }
+
     /// Test-only: the platform's "cannot show" text.
     #[doc(hidden)]
     pub fn test_viewer_platform_error(&self) -> Option<String> {
@@ -151,7 +167,7 @@ impl App {
                 }
                 if noriba_viewer::resolve::document_kind(&path).is_none() {
                     return IpcResponse::err(format!(
-                        "not a viewable file (.md / .markdown / .pdf): {}",
+                        "not a viewable file (images are not supported yet): {}",
                         path.display()
                     ));
                 }
@@ -289,6 +305,7 @@ impl App {
             LoadEvent::Loaded { key, .. }
             | LoadEvent::Missing { key }
             | LoadEvent::TooLarge { key }
+            | LoadEvent::Binary { key }
             | LoadEvent::Failed { key, .. } => *key,
         };
         let active = self.state.active_terminal == Some(key.tid);
@@ -325,6 +342,7 @@ impl App {
                         .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
                 )
             }
+            LoadEvent::Binary { .. } => s.status = DocStatus::Binary,
             LoadEvent::Failed { error, .. } => {
                 if s.content.is_none() {
                     s.status = DocStatus::Error(error);

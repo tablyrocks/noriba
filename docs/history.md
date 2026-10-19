@@ -2404,3 +2404,55 @@ Branch `feature/v0.5.12-bce` (issue #6), spec `docs/superpowers/specs/2026-10-19
   (record `a79fb674`; 3,020 passed / 0 failed / 5 ignored, 320 items, `NORIBA_REQUIRE_METAL=1`, no pixel baseline
   changed), 11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.12` / `qa status v0.5.12`
   reported 0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-19.
+
+## v0.5.13 source code view (2026-10-19)
+
+Branch `feature/v0.5.13-code-viewer` (issue #46), spec `docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md`,
+plan `docs/superpowers/plans/2026-10-19-noriba-v0.5.13-code-viewer.md`.
+
+- Background: the viewer showed only Markdown and PDF, but the point of keeping it beside the conversation is to read the
+  file an agent just changed (`src/foo.rs`, `Cargo.toml`, `.gitignore`, a workflow YAML). Source code is the third
+  document kind, shown with line numbers and highlight.js colours (the copy bundled since v0.5.0).
+- Kinds: `DocumentKind::Code` in `crates/noriba-viewer/src/resolve.rs`. Markdown and PDF are decided as before, an image
+  extension gives `None` (refused; Issue #47 will add images), and every other file or file name is `Code`.
+  `crates/noriba-viewer/src/code.rs` holds the language table (`Language`, `language_for`: extension or file name to a
+  highlight.js id and a display name; TOML uses the `ini` grammar, an unknown file is `plaintext` shown as "Text"),
+  `MAX_HIGHLIGHT_BYTES` (512 KiB, `highlight_allowed`) and `looks_binary` (a NUL in the first 8 KiB).
+- Host: `DocContent::Code { text, language, highlight }` and `DocStatus::Binary` (status text
+  `テキストファイルではありません`) in `crates/noriba-gui/src/viewer/{state,surface}.rs`. The loader in
+  `viewer/watch.rs` reads a source file as normalized text (BOM dropped, CRLF to LF, same 10 MB limit as Markdown), sniffs
+  binary data (`LoadEvent::Binary`, the last content is kept) and skips an unchanged re-read. An image over IPC answers
+  `not a viewable file (images are not supported yet): <path>` (`app/viewer.rs`); a Markdown link to a source file inside the
+  document folder now opens it as code. `page_script::set_code_document` and the Code arm of `PageSync::plan` push it with
+  the scroll rules of Markdown.
+- Page: `crates/noriba-viewer/assets/code-view.js` (new) builds numbered lines, highlights the whole text once, splits the result into lines and
+  re-opens the enclosing `span`s on each line (block comments keep their colour) and wraps long lines under a hanging indent; `viewer.js`
+  routes `setDocument({kind:"code"})`, ignores `setMode` while `#code` exists and maps a selection to source lines for the
+  `<path>:<line> "<text>"` quote; `viewer.css` / `index.html` / `shell.rs` serve it.
+- Header: `ViewerContainer::with_language` (`crates/noriba-gallery`) shows the language name where the PDF page indicator
+  sits (`indicator_text` / `indicator_rect` replace the page-specific helpers), with the copy segments and no
+  `Preview | Raw`; `ViewerHeaderView.kind` / `language` carry it from the widget tree. A gallery scene shows it.
+- Boundaries and known limits: UTF-16 / Shift_JIS files are refused by the NUL sniff or show garbled text (no encoding
+  detection); PowerShell (`.ps1`) is not in the common highlight.js bundle, so it is plain text; the `ini` grammar
+  colours TOML only partly (array tables, multi-line strings); highlight.js auto-detection is never used, so an unknown
+  extension has no colours; `setMode` is ignored in code (as for PDF), so the host's `ViewMode::Raw` can differ from the
+  page while a code document is shown. Jumping to a line is Issue #82; reflow (#79 / #81) moved to v0.5.14.
+- Tests and QA: unit tests in `noriba-viewer` (`code.rs`, `resolve.rs`), `viewer/{watch,surface,page_script,page_sync}.rs`,
+  `app/tests/{viewer_documents,viewer_requests,viewer_header}.rs` and the gallery widget; real WebView tests in
+  `crates/noriba-gui/tests/viewer_webview_windows.rs` and the new `viewer_code_windows.rs` (Windows) and
+  `tests/macos_events/viewer_code.rs` (macOS, `view052_*`). QA rows VIEW-052 to VIEW-056 (auto) and VIEW-057 (manual:
+  drag selection skips the gutter, wrapped lines are indented) in `docs/qa/viewer.toml`.
+- Skill: `skills/noriba-viewer/SKILL.md` now covers source files (bare names such as `main.rs`, the images error, the
+  `<path>:<line>` quote row) and was copied to `~/.dotfiles/claude/skills/`.
+- Gate 2: `docs/superpowers/reviews/2026-10-19-noriba-v0.5.13-code-viewer-review.md` (subagent-driven: per-task reviews on
+  Tasks 1-8, one fix round each on Task 4 (a DOM wait the old render satisfied) and Task 7 (macOS test timeouts); one
+  whole-branch review on the most capable model with 0 Critical / 0 Important / 10 Minor, 8 of them fixed in `ad2fe7b7`;
+  M8 (CLAUDE.md over the ~40k guideline, pre-existing) and M9 (its premise was wrong: `ViewerHub::open` resets the mode to
+  Preview on every open) recorded only). The first Windows QA run found VIEW-053 pointing at `surface::tests` instead of
+  `surface::status_tests` (fixed in `31b7fb09`).
+- Gate 1: Windows `31b7fb09` (record `db8fb189`; 3,097 passed / 0 failed / 10 ignored, 241 items) and macOS `31b7fb09`
+  (record `a4eddad3`; 3,043 passed / 0 failed / 5 ignored, 325 items, `NORIBA_REQUIRE_METAL=1`, the six `view052_*` tests
+  passed on their first real run, gallery baseline re-blessed for the new code-header scene, gui 38 scenes unchanged),
+  11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.13` / `qa status v0.5.13` reported
+  0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-20 (implemented and reviewed on Windows,
+  macOS QA run from the Mac terminal through `noriba-cli msg`).

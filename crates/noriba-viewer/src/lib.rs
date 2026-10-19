@@ -2,6 +2,7 @@
 //! formatting, path resolution, IPC / page messages and the page shell.
 //! No windows-rs, no objc2, no other noriba crate.
 
+pub mod code;
 pub mod markdown;
 pub mod protocol;
 pub mod quote;

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.12** (BCE: erased cells take the current background, issue #6;
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.13** (file viewer: source code view with highlight.js and line numbers, issue #46;
 history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
@@ -323,6 +323,10 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
+- Source code (v0.5.13): `document_kind` is Markdown / PDF, an image extension -> `None`, everything else `Code`. The
+  binary sniff (NUL in the first 8 KiB) lives in the loader (`LoadEvent::Binary`); the page gets language ids only from
+  `noriba_viewer::code::language_for`, and ignores `setMode` while `#code` exists. The header shows the language where
+  the PDF page indicator sits.
 
 ### PDF (v0.5.8)
 - A document's kind comes from `document_kind` (extension, case-insensitive); never branch on `is_markdown` elsewhere.

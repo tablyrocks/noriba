@@ -832,3 +832,83 @@ fn a_declaration_or_minimize_made_while_the_host_is_out_is_applied() {
         "the declaration was lost"
     );
 }
+
+#[test]
+fn a_source_file_renders_numbered_highlighted_lines() {
+    let mut f = Fixture::open_file("m.rs", b"fn main() {\n    let x = 1;\n}\n");
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#code span.l').length", "3");
+    assert_eq!(
+        f.eval("document.querySelector('#code span.l').dataset.line"),
+        "\"1\""
+    );
+    assert_eq!(
+        f.eval("document.querySelectorAll('#code span.l')[2].dataset.line"),
+        "\"3\""
+    );
+    assert_eq!(
+        f.eval("document.querySelector('#code .hljs-keyword')?.textContent"),
+        "\"fn\""
+    );
+    assert_eq!(f.eval("document.getElementById('raw').hidden"), "true");
+    assert_eq!(
+        f.eval("document.getElementById('code').style.getPropertyValue('--gutter')"),
+        "\"1ch\""
+    );
+}
+
+#[test]
+fn toml_is_highlighted_and_an_unknown_extension_is_plain() {
+    {
+        let mut f = Fixture::open_file("Cargo.toml", b"[package]\nname = \"x\"\n");
+        f.ready_page();
+        f.until_eval("document.querySelectorAll('#code span.l').length", "2");
+        assert_ne!(
+            f.eval("document.querySelectorAll('#code [class^=hljs-]').length"),
+            "0"
+        );
+    }
+    // One WebView at a time: the first fixture is dropped above.
+    let mut f2 = Fixture::open_file("notes.xyz", b"a\nb\n");
+    f2.ready_page();
+    f2.until_eval("document.querySelectorAll('#code span.l').length", "2");
+    assert_eq!(
+        f2.eval("document.querySelectorAll('#code [class^=hljs-]').length"),
+        "0"
+    );
+}
+
+#[test]
+fn an_empty_file_has_one_line_and_a_trailing_newline_adds_none() {
+    let mut f = Fixture::open_file("e.txt", b"");
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#code span.l').length", "1");
+    let path = f.dir.path().join("doc").join("e.txt");
+    std::fs::write(&path, b"a\nb").unwrap();
+    f.until_eval("document.querySelectorAll('#code span.l').length", "2");
+    std::fs::write(&path, b"a\nc\n").unwrap();
+    // "ac" differs from the old render ("ab"), so the wait sees the new one.
+    f.until_eval("document.getElementById('code').textContent", "\"ac\"");
+    f.until_eval("document.querySelectorAll('#code span.l').length", "2");
+}
+
+#[test]
+fn a_block_comment_keeps_its_colour_on_every_line() {
+    let mut f = Fixture::open_file("c.rs", b"/* one\ntwo\nthree */\nfn x() {}\n");
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#code span.l').length", "4");
+    for i in 0..3 {
+        assert_eq!(
+            f.eval(&format!(
+                "document.querySelectorAll('#code span.l')[{i}].querySelector('.hljs-comment') !== null"
+            )),
+            "true",
+            "line {}",
+            i + 1
+        );
+    }
+    assert_eq!(
+        f.eval("document.querySelectorAll('#code span.l')[3].querySelector('.hljs-comment')"),
+        "null"
+    );
+}
