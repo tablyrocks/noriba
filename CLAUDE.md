@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.11** (macOS sheet IME repaint fix, issue #2;
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.12** (BCE: erased cells take the current background, issue #6;
 history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
@@ -181,7 +181,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   move inside the live screen goes through `scroll_up` / `scroll_down` / `insert_lines` /
   `delete_lines`, which keep `rotate_selection`, the `wrapped` chain and `last_leader`
   consistent. A whole-screen scroll region goes through `extend_buffer_by_one` / scrollback; a
-  partial region never touches scrollback. New blank cells are `Cell::default()` (no BCE yet).
+  partial region never touches scrollback. Cells blanked by erase / insert / delete / scroll come from
+  `Terminal::erase_cell()` / `erase_row()` (BCE: current background only); fresh grids, resize padding,
+  `?1049h` and wide-glyph repair stay `Cell::default()`.
 - Title readers (attention etc.) use `Terminal::title()` live, never `take_title_update`
   (the naming code consumes that one). `TerminalSpec::display_name` is the single "name > cwd
   basename > shell name" rule for every UI surface.

@@ -1,4 +1,5 @@
 //! Terminal emulator unit tests.
+mod bce; // v0.5.12
 mod char_edit; // v0.4.14
 mod charset;
 mod csi;

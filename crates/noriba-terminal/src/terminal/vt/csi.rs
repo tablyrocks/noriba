@@ -1,6 +1,6 @@
 use super::super::{OUT_BUFFER_CAP, Terminal, parse_extended_color};
 use crate::screen::{ActiveScreen, SavedCursor};
-use crate::{Attributes, Cell, Color, CursorStyle, MouseEncoding, MouseTrackingMode};
+use crate::{Attributes, Color, CursorStyle, MouseEncoding, MouseTrackingMode};
 use std::time::Instant;
 
 impl Terminal {
@@ -465,10 +465,11 @@ impl Terminal {
             2 => (0, cols),
             _ => return,
         };
+        let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
         for c in start..end {
-            row.cells[c as usize] = Cell::default();
+            row.cells[c as usize] = blank.clone();
         }
     }
 
@@ -476,18 +477,17 @@ impl Terminal {
     /// rightward. Cursor position is unchanged. `n` is clamped to
     /// end-of-line so a caller like `\E[999X` at col 10 in an 80-col grid
     /// erases exactly cols 10..80 rather than panicking or wrapping.
-    /// Cells are reset to `Cell::default()` to match the convention used
-    /// by `erase_in_line` / `erase_in_display` (default fg/bg/attrs);
-    /// callers that want a coloured erase are expected to write into the
-    /// blanks with the desired SGR afterwards, which is what Ink does.
+    /// Cells are filled with `erase_cell()` (BCE): default fg / attrs and
+    /// the current SGR background, like EL / ED.
     fn erase_characters(&mut self, n: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
         let end = cursor_col.saturating_add(n).min(cols);
+        let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
         for c in cursor_col..end {
-            row.cells[c as usize] = Cell::default();
+            row.cells[c as usize] = blank.clone();
         }
     }
 
@@ -499,28 +499,30 @@ impl Terminal {
             0 => {
                 self.erase_in_line(0);
                 let cursor_row = self.active_screen().cursor_row;
+                let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in (cursor_row + 1)..=live_bottom {
                     if r >= screen.buffer.len() {
                         break;
                     }
                     for c in 0..cols {
-                        screen.buffer[r].cells[c as usize] = Cell::default();
+                        screen.buffer[r].cells[c as usize] = blank.clone();
                     }
                 }
             }
             1 => {
                 let cursor_row = self.active_screen().cursor_row;
                 let cursor_col = self.active_screen().cursor_col;
+                let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..cursor_row {
                     for c in 0..cols {
-                        screen.buffer[r].cells[c as usize] = Cell::default();
+                        screen.buffer[r].cells[c as usize] = blank.clone();
                     }
                 }
                 let row = &mut screen.buffer[cursor_row];
                 for c in 0..=cursor_col {
-                    row.cells[c as usize] = Cell::default();
+                    row.cells[c as usize] = blank.clone();
                 }
             }
             2 | 3 => {
@@ -534,13 +536,14 @@ impl Terminal {
                         self.selection = None;
                     }
                 }
+                let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..=live_bottom {
                     if r >= screen.buffer.len() {
                         break;
                     }
                     for c in 0..cols {
-                        screen.buffer[r].cells[c as usize] = Cell::default();
+                        screen.buffer[r].cells[c as usize] = blank.clone();
                     }
                 }
             }

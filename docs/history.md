@@ -2369,3 +2369,38 @@ Branch `fix/issue-2-macos-modal-ime` (issue #2, worked on from the Mac terminal 
   gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.11` / `qa status v0.5.11` reported 0
   automated problems. MODAL-040 was checked by hand with real Kotoeri before the fix was committed. Release complete
   under the Gate 1 + Gate 2 rule on 2026-10-19.
+
+## v0.5.12 BCE (2026-10-19)
+
+Branch `feature/v0.5.12-bce` (issue #6), spec `docs/superpowers/specs/2026-10-19-noriba-v0.5.12-bce-design.md`, plan
+`docs/superpowers/plans/2026-10-19-noriba-v0.5.12-bce.md`.
+
+- Background: on Windows, Claude Code's diff rows (red / green background) showed black bands. noriba-terminal filled
+  every erased or shifted cell with `Cell::default()` (the default background), i.e. it had no BCE (Back Color Erase).
+- Cause (measured on Windows, real ConPTY at 130x35): for output that contains no erase sequence at all (coloured
+  spaces only), ConPTY rewrote trailing coloured spaces of a row into `ESC[K` with the background SGR still active, on
+  the assumption that the receiver does BCE. 10 rows got such an `ESC[K`; fed to `Terminal`, they left 1,133 cells with
+  the default background (0 expected). macOS (openpty) does not rewrite bytes; there only apps that erase with a
+  colour (e.g. vim colorschemes) show the gap, and Claude Code's diff showed no band.
+- Fix: an erased cell is now a BCE cell: a space with the current background, default foreground, no attributes, no
+  text (`Terminal::erase_cell()` / `erase_row()` in `crates/noriba-terminal/src/terminal/bce.rs`). It applies to EL /
+  ED / ECH (57a69d55) and ICH / DCH / IL / DL / SU / SD, lines scrolled in by LF at the bottom margin and RI at the
+  top (c4316c97). With the default background it equals `Cell::default()`, so nothing changes without a colour.
+- Boundaries: a BCE cell carries only the current background (no foreground or attributes); with SGR 7 active the
+  un-swapped `current_bg` is used. Cells that stay `Cell::default()`: fresh grids, resize padding and the reflow
+  remainder, the `?1049h` alternate screen, and wide-glyph repair (`repair_split_before`, the `insert_chars` right
+  edge). Reflow treats coloured blanks as content and keeps them. Narrowing the terminal re-wraps a full-width coloured row (e.g. a Claude Code diff row that ConPTY ended with
+  `ESC[K`) into its text plus a solid-colour wrapped row, because reflow keeps coloured blanks; widening joins them
+  again; a "line fill" reflow (trim a trailing run of uniform-background blanks and re-pad the last chunk at the new
+  width) is left for a follow-up.
+- Tests and QA: `crates/noriba-terminal/src/terminal/tests/bce.rs` covers each sequence; the Windows real-ConPTY test
+  `crates/noriba-pty/tests/conpty_bce.rs` proves BCE keeps ConPTY's rewritten coloured rows (754c68a8). QA rows
+  VT-017 (BCE per sequence) and VT-018 (ConPTY-rewritten rows) in `docs/qa/terminal-vt.toml`; CLAUDE.md's Terminal / VT
+  invariant now says erased cells are BCE cells.
+- Gate 2: `docs/superpowers/reviews/2026-10-19-noriba-v0.5.12-bce-review.md` (subagent-driven: per-task reviews on Tasks 1-4,
+  one fix round on Task 4; one whole-branch review on the most capable model with 1 Important + 4 Minor items, the
+  Minor ones fixed in `812b1db1`; the Important one, narrowing reflow, recorded above and tracked as issue #79).
+- Gate 1: Windows `ff27af31` (record `4efe7f76`; 3,071 passed / 0 failed / 10 ignored, 236 items) and macOS `ff27af31`
+  (record `a79fb674`; 3,020 passed / 0 failed / 5 ignored, 320 items, `NORIBA_REQUIRE_METAL=1`, no pixel baseline
+  changed), 11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.12` / `qa status v0.5.12`
+  reported 0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-19.
