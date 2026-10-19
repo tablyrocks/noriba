@@ -208,3 +208,40 @@ tests = [
   "noriba-pty[lib]::native::tests::conpty_input::ascii_and_lone_escape_are_unchanged_before_any_unicode",
   "noriba-pty[lib]::native::tests::conpty_input::escape_sequences_and_alt_ascii_keep_their_vt_form_after_unicode",
 ]
+
+[[item]]
+id = "VT-017"
+title = "Erased, inserted, deleted and scrolled-in cells take the current SGR background only (BCE): EL / ED / ECH / ICH / DCH / IL / DL / SU / SD, LF at the bottom margin and RI at the top margin; the default background still erases to default cells, the alternate-screen entry and wide-glyph repair stay default, reflow keeps coloured blanks"
+introduced = "v0.5.12"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::bce::el_0_fills_the_rest_of_the_line_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::el_1_and_el_2_fill_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::ed_modes_fill_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::ech_fills_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::erase_with_the_default_bg_is_cell_default",
+  "noriba-terminal[lib]::terminal::tests::bce::erase_copies_only_the_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::conpty_rewritten_diff_line_keeps_its_background",
+  "noriba-terminal[lib]::terminal::tests::bce::erase_on_the_alternate_screen_uses_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::erase_after_decrc_uses_the_restored_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::erase_with_a_256_colour_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::ich_fills_the_inserted_cells_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::dch_fills_the_right_edge_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::il_and_dl_fill_the_new_lines_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::su_and_sd_fill_the_new_lines_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::lf_at_the_bottom_fills_the_new_line_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::ri_at_the_top_fills_the_new_line_with_the_current_bg",
+  "noriba-terminal[lib]::terminal::tests::bce::alternate_screen_entry_stays_default",
+  "noriba-terminal[lib]::terminal::tests::bce::wide_glyph_repair_stays_default",
+  "noriba-terminal[lib]::terminal::tests::bce::reflow_keeps_coloured_blanks",
+  "noriba-terminal[lib]::terminal::tests::bce::coloured_lines_scrolled_into_scrollback_keep_their_bg",
+]
+
+[[item]]
+id = "VT-018"
+title = "Windows ConPTY's rewrite of trailing coloured spaces into EL keeps the background (Claude Code diff rows)"
+introduced = "v0.5.12"
+os = ["windows"]
+kind = "auto"
+tests = ["noriba-pty[test:conpty_bce]::conpty_rewrites_coloured_spaces_and_bce_keeps_their_background"]
