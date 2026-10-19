@@ -114,14 +114,6 @@ impl ViewerContainer {
         (r.width > 0.0).then_some(r)
     }
 
-    pub fn page_indicator_text(&self) -> String {
-        self.indicator_text()
-    }
-
-    pub fn page_indicator_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
-        self.indicator_rect(m)
-    }
-
     pub fn with_mode_raw(mut self, raw: bool) -> Self {
         self.mode_raw = raw;
         self
@@ -629,13 +621,10 @@ mod tests {
             "{:?}",
             c.mode_segments(&m)
         );
-        let page = c.page_indicator_rect(&m).expect("indicator");
+        let page = c.indicator_rect(&m).expect("indicator");
         assert!(page.x > c.name_pill_rect(&m).right(), "right of the pill");
-        assert_eq!(c.page_indicator_text(), "p.3 / 12");
-        assert!(
-            card().page_indicator_rect(&m).is_none(),
-            "Markdown has none"
-        );
+        assert_eq!(c.indicator_text(), "p.3 / 12");
+        assert!(card().indicator_rect(&m).is_none(), "Markdown has none");
     }
 
     /// M2 (final review): a restored view has `pages: 0` until the page
@@ -644,9 +633,9 @@ mod tests {
     fn the_page_indicator_omits_an_unknown_page_count() {
         let m = FixedAdvance::new(7.0);
         let c = pdf_card(600.0).with_pdf(true, Some((4, 0)));
-        assert_eq!(c.page_indicator_text(), "p.4");
-        let full = pdf_card(600.0).page_indicator_rect(&m).expect("indicator");
-        let short = c.page_indicator_rect(&m).expect("indicator");
+        assert_eq!(c.indicator_text(), "p.4");
+        let full = pdf_card(600.0).indicator_rect(&m).expect("indicator");
+        let short = c.indicator_rect(&m).expect("indicator");
         assert!(short.width < full.width, "{short:?} {full:?}");
     }
 
@@ -656,7 +645,7 @@ mod tests {
         let c = pdf_card(600.0).with_updated_alpha(1.0);
         let u = c.updated_chip_rect(&m).expect("updated fits at 600");
         let copy = c.copy_segments(&m);
-        let page = c.page_indicator_rect(&m).expect("indicator");
+        let page = c.indicator_rect(&m).expect("indicator");
         assert!(
             u.right() + ViewerContainer::GAP_PX <= copy[0].x + 0.01,
             "{u:?} {copy:?}"
@@ -674,7 +663,7 @@ mod tests {
             let c = pdf_card(w as f32).with_updated_alpha(1.0);
             let mut rects = vec![c.name_pill_rect(&m), c.close_button().rect];
             rects.extend(c.copy_segments(&m));
-            rects.extend(c.page_indicator_rect(&m));
+            rects.extend(c.indicator_rect(&m));
             rects.extend(c.updated_chip_rect(&m));
             let rects: Vec<Rect> = rects.into_iter().filter(|r| r.width > 0.0).collect();
             for (i, a) in rects.iter().enumerate() {

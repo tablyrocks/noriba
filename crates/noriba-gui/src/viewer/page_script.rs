@@ -54,6 +54,7 @@ pub fn set_code_document(
 ) -> String {
     // serde_json's `json!` map sorts keys, so the object is written out by
     // hand to keep the documented key order; every value is still JSON.
+    // Pinned by the test `code_document_call_is_json`.
     format!(
         "window.noriba.setDocument({{\"kind\":\"code\",\"text\":{},\"language\":{},\"highlight\":{},\"scroll\":{},\"version\":{}}});",
         json!(text),

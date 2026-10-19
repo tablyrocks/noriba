@@ -95,7 +95,7 @@ pub(crate) const ALL_IDS: &[&str] = &[
     "vbnet",
 ];
 
-/// Whole file names that decide the language (matched exactly).
+/// Whole file names that decide the language (matched case-insensitively).
 const BY_NAME: &[(&str, Language)] = &[
     ("Makefile", MAKEFILE),
     ("GNUmakefile", MAKEFILE),
@@ -171,7 +171,7 @@ pub fn language_for(path: &Path) -> Language {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return PLAIN;
     };
-    if let Some((_, l)) = BY_NAME.iter().find(|(n, _)| *n == name) {
+    if let Some((_, l)) = BY_NAME.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
         return *l;
     }
     // A dot-file such as `.gitignore` has no extension, so this falls
@@ -217,6 +217,9 @@ mod tests {
             ("a.ini", "ini", "INI"),
             ("a.html", "xml", "HTML, XML"),
             ("Makefile", "makefile", "Makefile"),
+            ("MAKEFILE", "makefile", "Makefile"),
+            ("makefile", "makefile", "Makefile"),
+            ("gnumakefile", "makefile", "Makefile"),
             ("a.mk", "makefile", "Makefile"),
             ("a.diff", "diff", "Diff"),
         ];
@@ -241,7 +244,7 @@ mod tests {
     fn every_table_id_is_in_the_bundled_highlight_js() {
         let bundle = include_str!("../assets/highlight.min.js");
         for id in ALL_IDS {
-            let key = format!("grmr_{}", id.replace('-', "_"));
+            let key = format!("grmr_{}:", id.replace('-', "_"));
             assert!(bundle.contains(&key), "{id} is not in the common bundle");
         }
     }

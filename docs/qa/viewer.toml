@@ -444,7 +444,7 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_badge::activating_the_terminal_clears_the_badge_and_shows_the_viewer",
   "noriba-gui[lib]::app::tests::viewer_badge::a_viewer_opened_through_open_viewer_is_not_watched_again_on_activation",
   "noriba-gui[lib]::app::tests::viewer_requests::open_from_a_background_terminal_marks_it_unseen_and_does_not_switch",
-  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_non_markdown",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
   "noriba-gui[lib]::app::tests::viewer_requests::close_removes_the_viewer_and_answers_ok_even_when_none_is_open",
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::viewer_badge_is_last_and_coexists_with_attention",
 ]
@@ -1143,7 +1143,7 @@ tests = [
   "noriba-gui[lib]::viewer::watch::tests::the_size_limit_depends_on_the_kind",
   "noriba-gui[lib]::viewer::surface::tests::too_large_names_the_limit_of_the_kind",
   "noriba-gui[lib]::app::tests::viewer_documents::a_binary_load_event_sets_the_binary_status_and_keeps_the_content",
-  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_non_markdown",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
   "noriba-gui[lib]::app::tests::viewer_requests::a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code",
 ]
 

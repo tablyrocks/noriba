@@ -639,12 +639,14 @@ mod tests {
             let f = std::fs::File::create(&path).unwrap();
             f.set_len(limit).unwrap();
             drop(f);
-            // (A source file of zeros is read too, and reported as binary.)
+            // Overwrite the head with text so a source file is not mistaken for binary.
+            {
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+                f.write_all(&[b'x'; 8192]).unwrap();
+            }
             assert!(
-                matches!(
-                    load(key, &mut e, "x/"),
-                    Some(LoadEvent::Loaded { .. } | LoadEvent::Binary { .. })
-                ),
+                matches!(load(key, &mut e, "x/"), Some(LoadEvent::Loaded { .. })),
                 "{name}"
             );
         }

@@ -2425,8 +2425,8 @@ plan `docs/superpowers/plans/2026-10-19-noriba-v0.5.13-code-viewer.md`.
   `not a viewable file (images are not supported yet): <path>` (`app/viewer.rs`); a Markdown link to a source file inside the
   document folder now opens it as code. `page_script::set_code_document` and the Code arm of `PageSync::plan` push it with
   the scroll rules of Markdown.
-- Page: `crates/noriba-viewer/assets/code-view.js` (new) builds numbered lines, highlights line by line carrying the open
-  `span` stack across lines (block comments keep their colour) and wraps long lines under a hanging indent; `viewer.js`
+- Page: `crates/noriba-viewer/assets/code-view.js` (new) builds numbered lines, highlights the whole text once, splits the result into lines and
+  re-opens the enclosing `span`s on each line (block comments keep their colour) and wraps long lines under a hanging indent; `viewer.js`
   routes `setDocument({kind:"code"})`, ignores `setMode` while `#code` exists and maps a selection to source lines for the
   `<path>:<line> "<text>"` quote; `viewer.css` / `index.html` / `shell.rs` serve it.
 - Header: `ViewerContainer::with_language` (`crates/noriba-gallery`) shows the language name where the PDF page indicator

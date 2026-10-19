@@ -30,7 +30,7 @@ fn open_from_a_background_terminal_marks_it_unseen_and_does_not_switch() {
 }
 
 #[test]
-fn open_rejects_unknown_terminals_missing_files_and_non_markdown() {
+fn open_rejects_unknown_terminals_missing_files_and_images() {
     let mut app = App::new_test_app().unwrap();
     let t = app.test_seed_active_terminal().into_uuid().to_string();
     let dir = tempfile::tempdir().unwrap();
