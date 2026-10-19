@@ -12,8 +12,9 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.11** (on macOS, Japanese input in a dialog's text field, such as a new project's
-name, now follows every keystroke). **v0.5.10** made typing, wheel scrolling and held arrow keys lighter on
+Currently at **v0.5.12** (erased cells now take the current background colour, as in xterm, so Claude Code's diff
+rows no longer show black bands on Windows). **v0.5.11** fixed Japanese input in a dialog's text field on macOS, such as a new project's
+name, so it follows every keystroke. **v0.5.10** made typing, wheel scrolling and held arrow keys lighter on
 Windows (a glyph cache, cached preview cards, no frame before the shell's echo, and key repeat counts). **v0.5.9** colour-coded the IME
 preedit (dotted underline and a caret while typing, the target clause in the scheme's blue while converting,
 selected text stays readable). **v0.5.8** made
@@ -382,7 +383,7 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 Open work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues); ideas
 that are not scheduled yet are in [`docs/vision.md`](docs/vision.md) (Japanese).
 
-- **v0.5.12+**: file viewer extensions — code files with syntax highlighting and line numbers,
+- **v0.5.13+**: file viewer extensions — code files with syntax highlighting and line numbers,
   images.
 - **Public release preparation**: CI (GitHub Actions) and GitHub Releases.
 - **v0.6.0+**: polish — accessibility, ligatures, i18n, user-configurable key map, custom

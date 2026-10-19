@@ -2369,3 +2369,24 @@ Branch `fix/issue-2-macos-modal-ime` (issue #2, worked on from the Mac terminal 
   gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.11` / `qa status v0.5.11` reported 0
   automated problems. MODAL-040 was checked by hand with real Kotoeri before the fix was committed. Release complete
   under the Gate 1 + Gate 2 rule on 2026-10-19.
+
+## v0.5.12 BCE (2026-10-19)
+
+Branch `feature/v0.5.12-bce` (issue #6), spec `docs/superpowers/specs/2026-10-19-noriba-v0.5.12-bce-design.md`, plan
+`docs/superpowers/plans/2026-10-19-noriba-v0.5.12-bce.md`.
+
+- Background: on Windows, Claude Code's diff rows (red / green background) showed black bands. noriba-terminal filled
+  every erased or shifted cell with `Cell::default()` (the default background), i.e. it had no BCE (Back Color Erase).
+- Cause (measured on Windows, real ConPTY at 130x35): for output that contains no erase sequence at all (coloured
+  spaces only), ConPTY rewrote trailing coloured spaces of a row into `ESC[K` with the background SGR still active, on
+  the assumption that the receiver does BCE. 10 rows got such an `ESC[K`; fed to `Terminal`, they left 1,133 cells with
+  the default background (0 expected). macOS (openpty) does not rewrite bytes; there only apps that erase with a
+  colour (e.g. vim colorschemes) show the gap, and Claude Code's diff showed no band.
+- Fix: an erased cell is now a BCE cell: a space with the current background, default foreground, no attributes, no
+  text (`Terminal::erase_cell()` / `erase_row()` in `crates/noriba-terminal/src/terminal/bce.rs`). It applies to EL /
+  ED / ECH (57a69d55) and ICH / DCH / IL / DL / SU / SD, lines scrolled in by LF at the bottom margin and RI at the
+  top (c4316c97). With the default background it equals `Cell::default()`, so nothing changes without a colour.
+- Tests and QA: `crates/noriba-terminal/src/terminal/tests/bce.rs` covers each sequence; the Windows real-ConPTY test
+  `crates/noriba-pty/tests/conpty_bce.rs` proves BCE keeps ConPTY's rewritten coloured rows (754c68a8). QA rows
+  VT-017 (BCE per sequence) and VT-018 (ConPTY-rewritten rows) in `docs/qa/terminal-vt.toml`; CLAUDE.md's Terminal / VT
+  invariant now says erased cells are BCE cells.

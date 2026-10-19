@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.11** (macOS sheet IME repaint fix, issue #2;
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.12** (BCE: erased cells take the current background, issue #6;
 history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
