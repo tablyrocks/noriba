@@ -2386,6 +2386,10 @@ Branch `feature/v0.5.12-bce` (issue #6), spec `docs/superpowers/specs/2026-10-19
   text (`Terminal::erase_cell()` / `erase_row()` in `crates/noriba-terminal/src/terminal/bce.rs`). It applies to EL /
   ED / ECH (57a69d55) and ICH / DCH / IL / DL / SU / SD, lines scrolled in by LF at the bottom margin and RI at the
   top (c4316c97). With the default background it equals `Cell::default()`, so nothing changes without a colour.
+- Boundaries: a BCE cell carries only the current background (no foreground or attributes); with SGR 7 active the
+  un-swapped `current_bg` is used. Cells that stay `Cell::default()`: fresh grids, resize padding and the reflow
+  remainder, the `?1049h` alternate screen, and wide-glyph repair (`repair_split_before`, the `insert_chars` right
+  edge). Reflow treats coloured blanks as content and keeps them.
 - Tests and QA: `crates/noriba-terminal/src/terminal/tests/bce.rs` covers each sequence; the Windows real-ConPTY test
   `crates/noriba-pty/tests/conpty_bce.rs` proves BCE keeps ConPTY's rewritten coloured rows (754c68a8). QA rows
   VT-017 (BCE per sequence) and VT-018 (ConPTY-rewritten rows) in `docs/qa/terminal-vt.toml`; CLAUDE.md's Terminal / VT
