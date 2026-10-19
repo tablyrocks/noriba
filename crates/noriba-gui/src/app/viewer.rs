@@ -151,7 +151,7 @@ impl App {
                 }
                 if noriba_viewer::resolve::document_kind(&path).is_none() {
                     return IpcResponse::err(format!(
-                        "not a viewable file (.md / .markdown / .pdf): {}",
+                        "not a viewable file (images are not supported yet): {}",
                         path.display()
                     ));
                 }
@@ -289,6 +289,7 @@ impl App {
             LoadEvent::Loaded { key, .. }
             | LoadEvent::Missing { key }
             | LoadEvent::TooLarge { key }
+            | LoadEvent::Binary { key }
             | LoadEvent::Failed { key, .. } => *key,
         };
         let active = self.state.active_terminal == Some(key.tid);
@@ -325,6 +326,7 @@ impl App {
                         .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
                 )
             }
+            LoadEvent::Binary { .. } => s.status = DocStatus::Binary,
             LoadEvent::Failed { error, .. } => {
                 if s.content.is_none() {
                     s.status = DocStatus::Error(error);

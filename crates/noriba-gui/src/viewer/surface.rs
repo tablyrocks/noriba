@@ -33,7 +33,7 @@ impl PdfBytes {
     pub fn bytes(&self) -> &[u8] {
         match &*self.content {
             DocContent::Pdf { bytes, .. } => bytes,
-            DocContent::Markdown { .. } => &[],
+            DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
         }
     }
 }
@@ -118,6 +118,7 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
             DocumentKind::Markdown | DocumentKind::Code => "大きすぎます (10 MB まで)".to_string(),
             DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
         }),
+        DocStatus::Binary => Some("テキストファイルではありません".to_string()),
         DocStatus::Error(e) if e.starts_with("PDF の表示には") => Some(e.clone()),
         DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
     }
@@ -462,6 +463,14 @@ mod status_tests {
         assert_eq!(
             status_text(&DocStatus::TooLarge(DocumentKind::Pdf)).as_deref(),
             Some("大きすぎます (PDF は 50 MB まで)")
+        );
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Code)).as_deref(),
+            Some("大きすぎます (10 MB まで)")
+        );
+        assert_eq!(
+            status_text(&DocStatus::Binary).as_deref(),
+            Some("テキストファイルではありません")
         );
         assert_eq!(status_text(&DocStatus::Loading), None);
         assert_eq!(

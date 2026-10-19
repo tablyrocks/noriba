@@ -26,6 +26,8 @@ pub enum DocStatus {
     Deleted,
     /// Over the kind's limit (spec v0.5.8 D8: Markdown 10 MB, PDF 50 MB).
     TooLarge(DocumentKind),
+    /// A source file that looks like binary data (NUL bytes).
+    Binary,
     Error(String),
 }
 
@@ -33,8 +35,21 @@ pub enum DocStatus {
 /// the page fetches them through the resource handler.
 #[derive(Debug, Eq)]
 pub enum DocContent {
-    Markdown { html: String, raw: String },
-    Pdf { bytes: Vec<u8>, digest: u64 },
+    Markdown {
+        html: String,
+        raw: String,
+    },
+    Pdf {
+        bytes: Vec<u8>,
+        digest: u64,
+    },
+    /// A source file: normalized text and its highlight.js language id.
+    /// `highlight` is false above `code::MAX_HIGHLIGHT_BYTES`.
+    Code {
+        text: String,
+        language: &'static str,
+        highlight: bool,
+    },
 }
 
 impl DocContent {
@@ -63,6 +78,18 @@ impl PartialEq for DocContent {
                     digest: y,
                 },
             ) => x == y && a.len() == b.len(),
+            (
+                DocContent::Code {
+                    text: a,
+                    language: b,
+                    highlight: c,
+                },
+                DocContent::Code {
+                    text: d,
+                    language: e,
+                    highlight: f,
+                },
+            ) => a == d && b == e && c == f,
             _ => false,
         }
     }

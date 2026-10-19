@@ -7,14 +7,14 @@ use crate::viewer::watch::{LoadEvent, WatchKey};
 fn markdown_raw(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { raw, .. } => raw,
-        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
     }
 }
 
 fn markdown_html(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { html, .. } => html,
-        DocContent::Pdf { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
     }
 }
 
@@ -210,4 +210,27 @@ fn reopening_after_a_close_never_reuses_a_document_version() {
     load(&mut app, tid, g2, "b");
     let v_b = app.state().viewer.get(tid).unwrap().version;
     assert_ne!(v_a, v_b);
+}
+
+#[test]
+fn a_binary_load_event_sets_the_binary_status_and_keeps_the_content() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let g = app
+        .test_state_mut()
+        .viewer
+        .open(tid, "/w/a.bin".into(), true);
+    let key = WatchKey { tid, generation: g };
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key,
+        content: Arc::new(DocContent::Code {
+            text: "old".into(),
+            language: "plaintext",
+            highlight: true,
+        }),
+    });
+    app.test_apply_load_event(LoadEvent::Binary { key });
+    let s = app.state().viewer.get(tid).unwrap();
+    assert_eq!(s.status, DocStatus::Binary);
+    assert!(s.content.is_some());
 }

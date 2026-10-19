@@ -60,6 +60,8 @@ impl PageSync {
                             restore.then_some(spec.scroll),
                             Some(spec.doc_version),
                         )),
+                        // The page cannot show source files yet: nothing to push.
+                        DocContent::Code { .. } => {}
                         DocContent::Pdf { .. } => {
                             // Switch / restore: always a position (spec
                             // §3.2); a reload in this terminal: null.

@@ -44,17 +44,67 @@ fn open_rejects_unknown_terminals_missing_files_and_non_markdown() {
         path: dir.path().join("none.md"),
     });
     assert!(missing.error.unwrap().starts_with("no such file: "));
-    let txt = dir.path().join("a.png");
+    let txt = dir.path().join("a.txt");
     std::fs::write(&txt, "x").unwrap();
-    let not_md = app.handle_ipc_request(IpcRequest::Open {
+    let text = app.handle_ipc_request(IpcRequest::Open {
+        terminal: t.clone(),
+        path: txt.clone(),
+    });
+    assert!(text.ok, "a text file opens as source: {:?}", text.error);
+    let tid = app.state().active_terminal.unwrap();
+    assert_eq!(app.state().viewer.get(tid).unwrap().path, txt);
+    let png = dir.path().join("a.png");
+    std::fs::write(&png, "x").unwrap();
+    let image = app.handle_ipc_request(IpcRequest::Open {
         terminal: t,
-        path: txt,
+        path: png,
     });
     assert!(
-        not_md
+        image
             .error
             .unwrap()
-            .starts_with("not a viewable file (.md / .markdown / .pdf): ")
+            .starts_with("not a viewable file (images are not supported yet): ")
+    );
+}
+
+#[test]
+fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let t = tid.into_uuid().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let doc = temp_md(&dir, "doc.md");
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(dir.path().join("x.png"), "x").unwrap();
+    let open_doc = |app: &mut App| {
+        assert!(
+            app.handle_ipc_request(IpcRequest::Open {
+                terminal: t.clone(),
+                path: doc.clone(),
+            })
+            .ok
+        );
+    };
+    open_doc(&mut app);
+    app.on_viewer_message(r#"{"kind":"link","href":"src/main.rs"}"#);
+    assert!(
+        app.state()
+            .viewer
+            .get(tid)
+            .unwrap()
+            .path
+            .ends_with("main.rs")
+    );
+    open_doc(&mut app);
+    app.on_viewer_message(r#"{"kind":"link","href":"x.png"}"#);
+    assert!(
+        app.state()
+            .viewer
+            .get(tid)
+            .unwrap()
+            .path
+            .ends_with("doc.md")
     );
 }
 
