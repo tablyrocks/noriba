@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use noriba_viewer::find::{FindError, find_in_text, fold};
+use noriba_viewer::find::{FindError, MAX_MATCHES, find_in_text, fold};
 use noriba_viewer::location::{Location, format_location};
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, JumpTarget, OutlineItem, PdfMatch};
 use noriba_viewer::resolve::{DocumentKind, document_kind};
@@ -29,6 +29,27 @@ const NO_PREVIOUS_FIND: &str = "no previous find";
 const BACKGROUND: &str = " (shown when this terminal is active)";
 /// How many characters of a line a `goto` reply quotes.
 const LINE_TEXT_CHARS: usize = 80;
+/// How many characters of an excerpt or outline title a reply quotes.
+const MAX_TEXT_CHARS: usize = 200;
+
+/// Document or page text made safe for the CLI's stdout (spec §7): every
+/// control character (C0, DEL, C1) is dropped, as `txt_value` does, so a
+/// file or a PDF bookmark cannot write escape sequences into the agent's
+/// terminal, and the result is capped at `MAX_TEXT_CHARS`.
+fn clean(s: &str) -> String {
+    s.chars()
+        .filter(|&c| !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
+        .take(MAX_TEXT_CHARS)
+        .collect()
+}
+
+/// The page's matches with at most `MAX_MATCHES` kept (spec §7); a longer
+/// list counts as truncated.
+fn cap_matches(mut matches: Vec<PdfMatch>, truncated: bool) -> (Vec<PdfMatch>, bool) {
+    let over = matches.len() > MAX_MATCHES;
+    matches.truncate(MAX_MATCHES);
+    (matches, truncated || over)
+}
 
 /// The number of lines in `text` as the page numbers them: a final newline
 /// does not start another line, and an empty text still has line 1.
@@ -42,7 +63,10 @@ fn line_text(text: &str, line: u32) -> String {
         .lines()
         .nth(line.saturating_sub(1) as usize)
         .unwrap_or("");
-    fold(raw).trim().chars().take(LINE_TEXT_CHARS).collect()
+    clean(fold(raw).trim())
+        .chars()
+        .take(LINE_TEXT_CHARS)
+        .collect()
 }
 
 /// The kind name `view status` shows: `Markdown`, `PDF` or the language.
@@ -110,7 +134,7 @@ fn text_matches(text: &str, query: &str) -> Result<(Vec<FoundMatch>, bool), Stri
                 first: m.first_line,
                 last: m.last_line,
             },
-            excerpt: m.excerpt,
+            excerpt: clean(&m.excerpt),
             target: JumpTarget::Lines {
                 first: m.first_line,
                 last: m.last_line,
@@ -129,7 +153,7 @@ fn pdf_matches(matches: Vec<PdfMatch>) -> Vec<FoundMatch> {
                 first: m.page,
                 last: m.page,
             },
-            excerpt: m.excerpt,
+            excerpt: clean(&m.excerpt),
             target: JumpTarget::PdfMatch {
                 page: m.page,
                 start: m.start,
@@ -151,7 +175,11 @@ fn outline_text_rows(items: &[OutlineItem]) -> String {
         .iter()
         .map(|i| {
             let line = i.line.map_or_else(|| "?".to_string(), |l| l.to_string());
-            format!("{line}  {} {}", "#".repeat(usize::from(i.level)), i.title)
+            format!(
+                "{line}  {} {}",
+                "#".repeat(usize::from(i.level)),
+                clean(&i.title)
+            )
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -163,17 +191,21 @@ fn outline_pdf_rows(items: &[OutlineItem]) -> String {
         .map(|i| {
             let page = i.page.map_or_else(|| "?".to_string(), |p| p.to_string());
             let indent = "  ".repeat(usize::from(i.level.saturating_sub(1)));
-            format!("p.{page}  {indent}{}", i.title)
+            format!("p.{page}  {indent}{}", clean(&i.title))
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 impl App {
-    /// Whether `tid`'s page is on screen: it is the active terminal and the
-    /// last frame declared its viewer surface.
+    /// Whether `tid`'s page is on screen: it is the active terminal, the
+    /// last frame declared its viewer surface and the window is not hidden
+    /// (a hidden window skips Phase B, so `viewer_declared` is stale and
+    /// `PageSync` never pushes a request to the page).
     pub(super) fn page_shows(&self, tid: TerminalId) -> bool {
-        self.state.active_terminal == Some(tid) && self.viewer_declared == Some(tid)
+        self.state.active_terminal == Some(tid)
+            && self.viewer_declared == Some(tid)
+            && !self.state.window_state.is_hidden()
     }
 
     /// `doc` as the terminal's quotes name it (relative to its cwd).
@@ -575,6 +607,7 @@ impl App {
         let Some(pending) = self.take_parked(tid, req, version) else {
             return;
         };
+        let (matches, truncated) = cap_matches(matches, truncated);
         let session = self.state.viewer.get(tid).and_then(|s| s.find.clone());
         let (query, how, previous) = match &pending.request {
             IpcRequest::Find {
@@ -750,5 +783,55 @@ mod tests {
             page: None,
         };
         assert_eq!(outline_text_rows(&[heading]), "12  ## Overview");
+    }
+
+    #[test]
+    fn page_text_loses_control_characters_and_is_capped() {
+        assert_eq!(clean("\x1b[31mred\x07 ti\u{85}tle\x7f"), "[31mred title");
+        assert_eq!(clean("\x1b]0;owned\x07章"), "]0;owned章");
+        let long = "あ".repeat(MAX_TEXT_CHARS + 10);
+        assert_eq!(clean(&long).chars().count(), MAX_TEXT_CHARS);
+        let found = text_matches("a \x1b[2Jfox\n", "fox").unwrap().0;
+        assert!(!found[0].excerpt.contains('\x1b'), "{:?}", found[0].excerpt);
+        assert_eq!(line_text("\x1b[2J# T\x07\n", 1), "[2j# t");
+        let m = |excerpt: &str| PdfMatch {
+            page: 1,
+            excerpt: excerpt.into(),
+            start: noriba_viewer::protocol::TextPos { item: 0, offset: 0 },
+            end: noriba_viewer::protocol::TextPos { item: 0, offset: 1 },
+        };
+        assert_eq!(pdf_matches(vec![m("\u{9b}x\x1b")])[0].excerpt, "x");
+        let item = OutlineItem {
+            level: 1,
+            title: "\x1b]0;pwn\x07Intro".into(),
+            line: None,
+            page: Some(1),
+        };
+        assert_eq!(
+            outline_pdf_rows(std::slice::from_ref(&item)),
+            "p.1  ]0;pwnIntro"
+        );
+        let heading = OutlineItem {
+            line: Some(3),
+            page: None,
+            ..item
+        };
+        assert_eq!(outline_text_rows(&[heading]), "3  # ]0;pwnIntro");
+    }
+
+    #[test]
+    fn a_find_result_longer_than_max_matches_is_cut_and_marked_truncated() {
+        let m = PdfMatch {
+            page: 1,
+            excerpt: "x".into(),
+            start: noriba_viewer::protocol::TextPos { item: 0, offset: 0 },
+            end: noriba_viewer::protocol::TextPos { item: 0, offset: 1 },
+        };
+        let (kept, truncated) = cap_matches(vec![m.clone(); MAX_MATCHES + 1], false);
+        assert_eq!((kept.len(), truncated), (MAX_MATCHES, true));
+        let (kept, truncated) = cap_matches(vec![m.clone(); MAX_MATCHES], false);
+        assert_eq!((kept.len(), truncated), (MAX_MATCHES, false));
+        let (kept, truncated) = cap_matches(vec![m; 3], true);
+        assert_eq!((kept.len(), truncated), (3, true));
     }
 }

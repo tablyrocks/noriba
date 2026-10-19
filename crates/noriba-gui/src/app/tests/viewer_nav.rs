@@ -523,6 +523,32 @@ fn a_pdf_find_is_refused_off_screen_parked_on_screen_and_answered_by_the_page() 
 }
 
 #[test]
+fn a_pdf_find_or_outline_is_refused_at_once_while_the_window_is_hidden() {
+    let (mut app, tid, t, _, dir) = md_app();
+    reopen(&mut app, tid, &dir, "x.pdf", pdf());
+    // The last frame declared the page, then the window was hidden: Phase B
+    // no longer runs, so the page could never be asked.
+    app.test_set_viewer_declared(Some(tid));
+    const HIDDEN: &str = "the PDF is not on screen (switch to this terminal and show the window), so it cannot be searched";
+    for occluded in [false, true] {
+        app.state_mut().window_state.minimized = !occluded;
+        app.state_mut().window_state.occluded = occluded;
+        let rx = app.test_park_request(IpcRequest::Find {
+            terminal: t.clone(),
+            query: "fox".into(),
+            list: false,
+            nth: None,
+        });
+        assert_eq!(rx.try_recv().unwrap().error.as_deref(), Some(HIDDEN));
+        let rx = app.test_park_request(IpcRequest::Outline {
+            terminal: t.clone(),
+        });
+        assert_eq!(rx.try_recv().unwrap().error.as_deref(), Some(HIDDEN));
+        assert!(app.state().viewer.get(tid).unwrap().page_request.is_none());
+    }
+}
+
+#[test]
 fn outline_comes_from_the_markdown_text_or_says_why_not() {
     let (mut app, tid, t, _, dir) = md_app();
     let outline = |app: &mut App| {
