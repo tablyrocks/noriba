@@ -255,6 +255,7 @@ impl App {
             wake_fn,
             viewer_loader: None,
             viewer_ipc,
+            viewer_page_requests: Vec::new(),
             messaging: std::collections::HashMap::new(),
             messaging_mdns: true,
             messaging_test_failure: None,

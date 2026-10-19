@@ -7,7 +7,6 @@ use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage, PdfErrorKind};
 
 use super::App;
-use super::messaging::IpcStep;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
@@ -142,23 +141,18 @@ impl App {
                 pending.push(p);
             }
         }
+        // v0.5.14: page requests past their deadline are answered first.
+        self.expire_page_requests_at(std::time::Instant::now());
         for p in pending {
-            match self.dispatch_ipc_request(p.request.clone()) {
-                IpcStep::Reply(resp) => p.reply(resp),
-                IpcStep::Network(pid, job) => match self.messaging.get(&pid) {
-                    // The worker answers the CLI from its own thread; the UI
-                    // thread never waits on discovery or a TCP connect.
-                    Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
-                    None => p.reply(IpcResponse::err(super::messaging::NO_PASSCODE)),
-                },
-            }
+            let step = self.dispatch_ipc_request(p.request.clone());
+            self.settle_ipc_step(step, p);
         }
     }
 
     /// The requests that are answered on the UI thread.
     pub(super) fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match req {
-            IpcRequest::Open { terminal, path, .. } => {
+            IpcRequest::Open { terminal, path, at } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
@@ -171,8 +165,13 @@ impl App {
                         path.display()
                     ));
                 }
-                self.open_viewer(tid, path);
-                IpcResponse::ok()
+                match at {
+                    Some(at) => self.open_at(tid, path, at),
+                    None => {
+                        self.open_viewer(tid, path);
+                        IpcResponse::ok()
+                    }
+                }
             }
             IpcRequest::Close { terminal } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
@@ -185,7 +184,9 @@ impl App {
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }
             | IpcRequest::Outline { .. }
-            | IpcRequest::ViewStatus { .. } => IpcResponse::err("not implemented yet"),
+            | IpcRequest::ViewStatus { .. } => {
+                unreachable!("view navigation is classified by dispatch_ipc_request")
+            }
             other => self.answer_messaging_request(other),
         }
     }
@@ -328,6 +329,8 @@ impl App {
                 let had = s.content.is_some();
                 s.content = Some(content);
                 s.version = next_version;
+                // Reported for the previous version (spec v0.5.14 §2.3).
+                s.lines_on_screen = None;
                 s.status = DocStatus::Ready;
                 if had && active {
                     s.updated_at = Some(std::time::Instant::now());
@@ -499,7 +502,12 @@ impl App {
                 }
             }
             PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
-            PageMessage::Scroll { ratio, version, .. } => {
+            PageMessage::Scroll {
+                ratio,
+                version,
+                first_line,
+                last_line,
+            } => {
                 let ratio = crate::viewer::state::sanitize_ratio(ratio, 0.0);
                 // Only for the document the page showed: a scroll posted
                 // before a terminal switch or a new document (or from the
@@ -508,10 +516,22 @@ impl App {
                     && version == Some(s.version)
                 {
                     s.scroll = ratio;
+                    s.lines_on_screen =
+                        first_line.zip(last_line).map(|(a, b)| (a.min(b), a.max(b)));
                     self.mark_dirty();
                 }
             }
-            PageMessage::FindResult { .. } | PageMessage::OutlineResult { .. } => {}
+            PageMessage::FindResult {
+                req,
+                version,
+                matches,
+                truncated,
+            } => self.on_find_result(tid, req, version, matches, truncated),
+            PageMessage::OutlineResult {
+                req,
+                version,
+                items,
+            } => self.on_outline_result(tid, req, version, items),
             PageMessage::FocusTerminal => self.set_viewer_focused(false),
             PageMessage::PdfPosition {
                 version,
