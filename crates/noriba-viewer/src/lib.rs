@@ -3,6 +3,8 @@
 //! No windows-rs, no objc2, no other noriba crate.
 
 pub mod code;
+pub mod find;
+pub mod location;
 pub mod markdown;
 pub mod protocol;
 pub mod quote;

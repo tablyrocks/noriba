@@ -198,6 +198,18 @@ pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
+/// One heading of a document's outline: Markdown headings carry a source
+/// `line`, PDF outline entries a `page`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutlineItem {
+    pub level: u8,
+    pub title: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
