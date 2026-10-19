@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.13** (file viewer: source code view with highlight.js and line numbers, issue #46;
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.14** (file viewer: goto / find / outline / status from noriba-cli and Markdown heading links, issues #82 / #29;
 history: `docs/history.md`).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N parallel PTY sessions, workspace / settings persistence, OSC 7 / 133,
@@ -327,6 +327,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   binary sniff (NUL in the first 8 KiB) lives in the loader (`LoadEvent::Binary`); the page gets language ids only from
   `noriba_viewer::code::language_for`, and ignores `setMode` while `#code` exists. The header shows the language where
   the PDF page indicator sits.
+
+### Viewer navigation (v0.5.14)
+- A jump lives in `ViewerState.jump` and `PageSync` pushes it once per `seq` after the document: never again on a reload
+  or a switch back, again after `reset`. A PDF `find` / `outline` rides `ViewerState.page_request` the same way; its IPC
+  request is parked until `find-result` / `outline-result` with the same `req` + `version`, or the 30 s deadline.
+- `goto` answers from host-side text and never waits for the page; Markdown / code `find` and `outline` run in
+  Rust over the source text, only a PDF's find / outline run in the page; `status` reads the last scroll report.
+- The page never takes focus and never sets `location.hash`; heading ids carry the `h-` prefix and `#` links are resolved
+  by the page. `pdf_view.page` / `status` stay the page at the viewport's top edge (v0.5.8).
 
 ### PDF (v0.5.8)
 - A document's kind comes from `document_kind` (extension, case-insensitive); never branch on `is_markdown` elsewhere.
