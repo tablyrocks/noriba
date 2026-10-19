@@ -2444,4 +2444,15 @@ plan `docs/superpowers/plans/2026-10-19-noriba-v0.5.13-code-viewer.md`.
   drag selection skips the gutter, wrapped lines are indented) in `docs/qa/viewer.toml`.
 - Skill: `skills/noriba-viewer/SKILL.md` now covers source files (bare names such as `main.rs`, the images error, the
   `<path>:<line>` quote row) and was copied to `~/.dotfiles/claude/skills/`.
-- Gate 1 / Gate 2: pending (recorded when the release completes).
+- Gate 2: `docs/superpowers/reviews/2026-10-19-noriba-v0.5.13-code-viewer-review.md` (subagent-driven: per-task reviews on
+  Tasks 1-8, one fix round each on Task 4 (a DOM wait the old render satisfied) and Task 7 (macOS test timeouts); one
+  whole-branch review on the most capable model with 0 Critical / 0 Important / 10 Minor, 8 of them fixed in `ad2fe7b7`;
+  M8 (CLAUDE.md over the ~40k guideline, pre-existing) and M9 (its premise was wrong: `ViewerHub::open` resets the mode to
+  Preview on every open) recorded only). The first Windows QA run found VIEW-053 pointing at `surface::tests` instead of
+  `surface::status_tests` (fixed in `31b7fb09`).
+- Gate 1: Windows `31b7fb09` (record `db8fb189`; 3,097 passed / 0 failed / 10 ignored, 241 items) and macOS `31b7fb09`
+  (record `a4eddad3`; 3,043 passed / 0 failed / 5 ignored, 325 items, `NORIBA_REQUIRE_METAL=1`, the six `view052_*` tests
+  passed on their first real run, gallery baseline re-blessed for the new code-header scene, gui 38 scenes unchanged),
+  11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.13` / `qa status v0.5.13` reported
+  0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-20 (implemented and reviewed on Windows,
+  macOS QA run from the Mac terminal through `noriba-cli msg`).
