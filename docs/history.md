@@ -2397,3 +2397,10 @@ Branch `feature/v0.5.12-bce` (issue #6), spec `docs/superpowers/specs/2026-10-19
   `crates/noriba-pty/tests/conpty_bce.rs` proves BCE keeps ConPTY's rewritten coloured rows (754c68a8). QA rows
   VT-017 (BCE per sequence) and VT-018 (ConPTY-rewritten rows) in `docs/qa/terminal-vt.toml`; CLAUDE.md's Terminal / VT
   invariant now says erased cells are BCE cells.
+- Gate 2: `docs/superpowers/reviews/2026-10-19-noriba-v0.5.12-bce-review.md` (subagent-driven: per-task reviews on Tasks 1-4,
+  one fix round on Task 4; one whole-branch review on the most capable model with 1 Important + 4 Minor items, the
+  Minor ones fixed in `812b1db1`; the Important one, narrowing reflow, recorded above and tracked as issue #79).
+- Gate 1: Windows `ff27af31` (record `4efe7f76`; 3,071 passed / 0 failed / 10 ignored, 236 items) and macOS `ff27af31`
+  (record `a79fb674`; 3,020 passed / 0 failed / 5 ignored, 320 items, `NORIBA_REQUIRE_METAL=1`, no pixel baseline
+  changed), 11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.12` / `qa status v0.5.12`
+  reported 0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-19.
