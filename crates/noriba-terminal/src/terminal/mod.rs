@@ -43,6 +43,7 @@ pub(crate) use types::Charset;
 pub use types::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
 };
+mod bce; // v0.5.12
 mod decsc;
 mod edit;
 mod fed_change; // v0.5.10
