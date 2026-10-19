@@ -1141,7 +1141,7 @@ tests = [
   "noriba-gui[lib]::viewer::watch::tests::a_big_source_file_is_loaded_without_highlighting",
   "noriba-gui[lib]::viewer::watch::tests::a_binary_file_is_reported_and_text_written_over_it_is_loaded_again",
   "noriba-gui[lib]::viewer::watch::tests::the_size_limit_depends_on_the_kind",
-  "noriba-gui[lib]::viewer::surface::tests::too_large_names_the_limit_of_the_kind",
+  "noriba-gui[lib]::viewer::surface::status_tests::too_large_names_the_limit_of_the_kind",
   "noriba-gui[lib]::app::tests::viewer_documents::a_binary_load_event_sets_the_binary_status_and_keeps_the_content",
   "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
   "noriba-gui[lib]::app::tests::viewer_requests::a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code",
