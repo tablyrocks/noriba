@@ -31,4 +31,8 @@ blockquote { margin:0; padding-left:12px; border-left:3px solid var(--border); c
 #pdf-root .pdfViewer { flex:1 1 auto; min-width:0; }
 #pdf-root .pdfViewer .page { margin:0 auto 8px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); }
 #pdf-root .pdfViewer .page canvas { display:block; }
+/* v0.5.14: heading anchors stay hidden (the page resolves #slug -> h-slug);
+   jump selections in a PDF text layer take the theme colour over pdf.js's. */
+a.anchor { display: none; }
+#pdf-root .textLayer ::selection { background: var(--selection); }
 #pdf-root .pdfViewer .textLayer { z-index:1; } #pdf-root .pdfViewer .annotationLayer { z-index:2; }
