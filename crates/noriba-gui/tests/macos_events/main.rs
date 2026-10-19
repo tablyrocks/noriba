@@ -26,6 +26,8 @@ mod viewer;
 #[cfg(target_os = "macos")]
 mod viewer_code;
 #[cfg(target_os = "macos")]
+mod viewer_nav;
+#[cfg(target_os = "macos")]
 mod viewer_pdf;
 #[cfg(target_os = "macos")]
 mod window;
@@ -714,6 +716,77 @@ const TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle",
             viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle,
+        )
+    },
+    // v0.5.14: jumps, finds and the outline in the real WKWebView.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_goto_a_markdown_line_centres_and_selects_it_without_focus",
+            viewer_nav::view062_goto_a_markdown_line_centres_and_selects_it_without_focus,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_goto_a_range_stops_before_the_next_block",
+            viewer_nav::view062_goto_a_range_stops_before_the_next_block,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_goto_a_soft_broken_line_selects_only_that_line",
+            viewer_nav::view062_goto_a_soft_broken_line_selects_only_that_line,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_find_selects_only_the_matched_text",
+            viewer_nav::view062_find_selects_only_the_matched_text,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter",
+            viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_a_heading_link_scrolls_to_the_heading",
+            viewer_nav::view062_a_heading_link_scrolls_to_the_heading,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view062_the_first_scroll_report_carries_the_lines_on_screen",
+            viewer_nav::view062_the_first_scroll_report_carries_the_lines_on_screen,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view063_goto_a_pdf_page_reports_that_page",
+            viewer_nav::view063_goto_a_pdf_page_reports_that_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_nav::view063_find_in_a_pdf_selects_the_match_on_a_far_page",
+            viewer_nav::view063_find_in_a_pdf_selects_the_match_on_a_far_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..test_runner::test(
+            "viewer_nav::view063_outline_lists_the_bookmarks",
+            viewer_nav::view063_outline_lists_the_bookmarks,
         )
     },
     // v0.5.8: the PDF path in the real WKWebView.
