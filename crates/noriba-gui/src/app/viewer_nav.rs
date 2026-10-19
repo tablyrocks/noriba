@@ -9,14 +9,12 @@ use std::time::{Duration, Instant};
 
 use noriba_viewer::find::{FindError, find_in_text, fold};
 use noriba_viewer::location::{Location, format_location};
-use noriba_viewer::protocol::{
-    IpcRequest, IpcResponse, JumpTarget, OutlineItem, PAGE_REPLY_SECS, PdfMatch,
-};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, JumpTarget, OutlineItem, PdfMatch};
 use noriba_viewer::resolve::{DocumentKind, document_kind};
 
-use super::App;
 use super::messaging::{IpcStep, ParkedTicket};
 use super::viewer::tid_of;
+use super::{App, DeadlineKind};
 use crate::state::ids::TerminalId;
 use crate::viewer::ipc::PendingRequest;
 use crate::viewer::state::{DocContent, FindSession, FoundMatch, PageRequestKind};
@@ -537,11 +535,15 @@ impl App {
             return IpcStep::Reply(IpcResponse::err(NO_FILE));
         };
         self.invalidate();
+        let deadline = Instant::now() + self.page_reply_wait;
+        // Phase A answers "did not answer" at the deadline, so a frame must
+        // run then even if nothing else wakes one.
+        self.arm_frame_deadline(DeadlineKind::PageRequest, deadline);
         IpcStep::Parked(ParkedTicket {
             req,
             tid,
             version,
-            deadline: Instant::now() + Duration::from_secs(PAGE_REPLY_SECS),
+            deadline,
         })
     }
 
@@ -648,6 +650,29 @@ impl App {
             }
             pending.reply(IpcResponse::err(NO_ANSWER));
         }
+        // The frame deadline holds one time per kind: wake for the next one.
+        if let Some(next) = self
+            .viewer_page_requests
+            .iter()
+            .map(|(t, _)| t.deadline)
+            .min()
+        {
+            self.arm_frame_deadline(DeadlineKind::PageRequest, next);
+        }
+    }
+
+    /// Test-only: how long a request parked for the page waits (normally
+    /// `PAGE_REPLY_SECS`).
+    #[doc(hidden)]
+    pub fn test_set_page_reply_wait(&mut self, wait: Duration) {
+        self.page_reply_wait = wait;
+    }
+
+    /// Test-only: serve `noriba-cli` requests from `server` (a test
+    /// endpoint), drained by `sync_viewer_requests` as in the real app.
+    #[doc(hidden)]
+    pub fn test_set_viewer_ipc(&mut self, server: crate::viewer::ipc::IpcServer) {
+        self.viewer_ipc = Some(server);
     }
 
     /// Test-only: dispatch `req` as the Phase A pump does; the receiver

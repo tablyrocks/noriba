@@ -103,6 +103,8 @@ pub struct App {
     /// v0.5.14: `noriba-cli` requests waiting for the viewer page (a PDF
     /// find / outline), answered by its message or at their deadline.
     viewer_page_requests: Vec<(messaging::ParkedTicket, crate::viewer::ipc::PendingRequest)>,
+    /// How long such a request waits (`PAGE_REPLY_SECS`; tests shorten it).
+    page_reply_wait: std::time::Duration,
     /// v0.5.4: one LAN messaging host per project that has a passcode, created
     /// on the first `noriba-cli msg` request from one of its terminals and
     /// reconciled with the project list in Phase A (`sync_messaging_hosts`).

@@ -9,8 +9,8 @@
 //! read / write timeouts of `IO_TIMEOUT`, and on Windows a watchdog cancels
 //! the connection's blocking pipe I/O once `CONNECTION_DEADLINE` has passed.
 //! Once a request is decoded both limits are moved to cover its reply
-//! deadline (plus `REPLY_GRACE` to write the answer); reading the request
-//! keeps the short limit.
+//! deadline plus `ANSWER_GRACE` (plus `WRITE_GRACE` to write the answer);
+//! reading the request keeps the short limit.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,8 +29,15 @@ use noriba_viewer::protocol::{
 /// How long a client waits for the GUI's answer to an ordinary request.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(REPLY_SECS);
 
-/// Added to a request's reply deadline for writing the answer.
-const REPLY_GRACE: Duration = Duration::from_secs(1);
+/// How much longer than its reply deadline a connection waits for the
+/// answer: a request parked for the viewer page gets its deadline from the
+/// UI thread, which starts it later than the decode, and its "did not
+/// answer" must still reach the client (v0.5.14). The CLI waits
+/// `reply_secs() + 5`, so this plus `WRITE_GRACE` stays below 5 s.
+const ANSWER_GRACE: Duration = Duration::from_secs(2);
+
+/// Added to the answer wait for writing the answer.
+const WRITE_GRACE: Duration = Duration::from_secs(1);
 
 /// Unix: the read / write timeout of each connection.
 #[cfg(unix)]
@@ -67,6 +74,11 @@ pub struct IpcServer {
     stop: Arc<AtomicBool>,
 }
 
+/// How long a connection waits for the answer to `request`.
+fn answer_wait(request: &IpcRequest) -> Duration {
+    Duration::from_secs(request.reply_secs()) + ANSWER_GRACE
+}
+
 /// Read one request line (at most `MAX_REQUEST_BYTES`) and answer it.
 /// `extend` is called once the request is decoded with the time its answer
 /// may take, so the caller can move the connection's I/O limit past it.
@@ -89,7 +101,7 @@ fn serve<S: Read + Write>(
             .and_then(|s| decode_request(s.trim_end()))
         {
             Ok(request) => {
-                let wait = Duration::from_secs(request.reply_secs());
+                let wait = answer_wait(&request);
                 extend(wait);
                 let (pending, rx) = PendingRequest::pair(request);
                 if queue.send(pending).is_err() {
@@ -241,7 +253,7 @@ mod imp {
                                         let control = s.try_clone().ok();
                                         let mut extend = |wait: Duration| {
                                             if let Some(c) = &control {
-                                                let limit = Some(wait + REPLY_GRACE);
+                                                let limit = Some(wait + WRITE_GRACE);
                                                 let _ = c.set_read_timeout(limit);
                                                 let _ = c.set_write_timeout(limit);
                                             }
@@ -640,7 +652,7 @@ mod imp {
                     let file = unsafe { std::fs::File::from_raw_handle(h.0 as *mut _) };
                     let mut extend = |wait: Duration| {
                         if let Some(w) = &watchdog {
-                            w.extend(Instant::now() + wait + REPLY_GRACE);
+                            w.extend(Instant::now() + wait + WRITE_GRACE);
                         }
                     };
                     let file = serve(file, &tx, &wake, &mut extend);
@@ -664,6 +676,36 @@ mod imp {
                 .read(true)
                 .write(true)
                 .open(&self.endpoint);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noriba_viewer::protocol::PAGE_REPLY_SECS;
+
+    /// A parked request's deadline starts on the UI thread after the
+    /// decode, so the connection must wait past it for the "did not
+    /// answer" (review fix, Task 4) and still answer before the CLI, which
+    /// waits `reply_secs() + 5`, gives up.
+    #[test]
+    fn the_answer_wait_outlasts_the_park_deadline_and_ends_before_the_cli() {
+        let find = IpcRequest::Find {
+            terminal: "t".into(),
+            query: "q".into(),
+            list: false,
+            nth: None,
+        };
+        assert!(answer_wait(&find) >= Duration::from_secs(PAGE_REPLY_SECS + 1));
+        for req in [
+            find,
+            IpcRequest::Close {
+                terminal: "t".into(),
+            },
+        ] {
+            let cli = Duration::from_secs(req.reply_secs() + 5);
+            assert!(answer_wait(&req) + WRITE_GRACE < cli, "{req:?}");
         }
     }
 }

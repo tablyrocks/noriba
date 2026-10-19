@@ -662,3 +662,79 @@ fn status_reports_the_lines_or_page_on_screen() {
         Some("the document is still loading, retry")
     );
 }
+
+/// Review fix (Task 4): through the real IPC server and the Phase A pump, a
+/// parked request that the page never answers reaches the client as "the
+/// viewer page did not answer", not as the server's own "not responding";
+/// parking arms a frame deadline so the expiry runs on time.
+#[test]
+fn an_unanswered_pdf_find_reaches_the_cli_as_did_not_answer() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let (mut app, tid, t, _, dir) = md_app();
+    reopen(&mut app, tid, &dir, "x.pdf", pdf());
+    app.test_set_viewer_declared(Some(tid));
+    app.test_set_page_reply_wait(Duration::from_millis(300));
+    let key = format!("nav{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let endpoint = if cfg!(windows) {
+        noriba_viewer::protocol::ipc_endpoint_name(&key, std::process::id())
+    } else {
+        std::env::temp_dir()
+            .join(noriba_viewer::protocol::ipc_endpoint_name(
+                &key,
+                std::process::id(),
+            ))
+            .display()
+            .to_string()
+    };
+    let server = crate::viewer::ipc::IpcServer::start(endpoint).unwrap();
+    let ep = server.endpoint().to_string();
+    app.test_set_viewer_ipc(server);
+    let line = noriba_viewer::protocol::encode_request(&IpcRequest::Find {
+        terminal: t,
+        query: "fox".into(),
+        list: false,
+        nth: None,
+    })
+    .unwrap();
+    let client = std::thread::spawn(move || {
+        #[cfg(windows)]
+        let mut s = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&ep)
+            .unwrap();
+        #[cfg(unix)]
+        let mut s = std::os::unix::net::UnixStream::connect(&ep).unwrap();
+        s.write_all(line.as_bytes()).unwrap();
+        let mut out = String::new();
+        BufReader::new(s).read_line(&mut out).unwrap();
+        out
+    });
+    let started = Instant::now();
+    let mut parked_at = None;
+    while !client.is_finished() {
+        assert!(started.elapsed() < Duration::from_secs(3), "no answer");
+        app.sync_viewer_requests();
+        if parked_at.is_none()
+            && let Some(p) = app.state().viewer.get(tid).unwrap().page_request.clone()
+        {
+            parked_at = Some(p.req);
+            let deadline = app.viewer_page_requests[0].0.deadline;
+            assert_eq!(
+                app.frame_deadlines.earliest(),
+                Some(deadline),
+                "parking asks for a frame at the deadline"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(parked_at.is_some(), "the find was parked for the page");
+    let resp = noriba_viewer::protocol::decode_response(client.join().unwrap().trim_end()).unwrap();
+    assert_eq!(
+        resp.error.as_deref(),
+        Some("the viewer page did not answer")
+    );
+    assert!(app.state().viewer.get(tid).unwrap().page_request.is_none());
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
