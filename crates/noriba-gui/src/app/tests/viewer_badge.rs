@@ -25,6 +25,7 @@ fn open_in(app: &mut App, tid: crate::state::ids::TerminalId, dir: &tempfile::Te
     let resp = app.handle_ipc_request(IpcRequest::Open {
         terminal: tid.into_uuid().to_string(),
         path: md,
+        at: None,
     });
     assert!(resp.ok, "{resp:?}");
 }

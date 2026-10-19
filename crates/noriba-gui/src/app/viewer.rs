@@ -158,7 +158,7 @@ impl App {
     /// The requests that are answered on the UI thread.
     pub(super) fn answer_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
         match req {
-            IpcRequest::Open { terminal, path } => {
+            IpcRequest::Open { terminal, path, .. } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
@@ -181,6 +181,11 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
+            IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. } => IpcResponse::err("not implemented yet"),
             other => self.answer_messaging_request(other),
         }
     }
@@ -494,7 +499,7 @@ impl App {
                 }
             }
             PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
-            PageMessage::Scroll { ratio, version } => {
+            PageMessage::Scroll { ratio, version, .. } => {
                 let ratio = crate::viewer::state::sanitize_ratio(ratio, 0.0);
                 // Only for the document the page showed: a scroll posted
                 // before a terminal switch or a new document (or from the
@@ -506,6 +511,7 @@ impl App {
                     self.mark_dirty();
                 }
             }
+            PageMessage::FindResult { .. } | PageMessage::OutlineResult { .. } => {}
             PageMessage::FocusTerminal => self.set_viewer_focused(false),
             PageMessage::PdfPosition {
                 version,

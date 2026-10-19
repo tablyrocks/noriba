@@ -192,7 +192,13 @@ impl App {
             IpcRequest::MsgList { .. } | IpcRequest::MsgSend { .. } => {
                 unreachable!("network requests are classified by dispatch_ipc_request")
             }
-            IpcRequest::Open { .. } | IpcRequest::Close { .. } => {
+            IpcRequest::Open { .. }
+            | IpcRequest::Close { .. }
+            | IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. } => {
                 unreachable!("viewer requests are answered by answer_ipc_request")
             }
         }

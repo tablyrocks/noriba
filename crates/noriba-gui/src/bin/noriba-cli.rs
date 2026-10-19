@@ -345,6 +345,7 @@ fn main() -> ExitCode {
             IpcRequest::Open {
                 terminal,
                 path: resolve_path(&path, &cwd, distro.as_deref()),
+                at: None,
             }
         }
         Cli::Close => IpcRequest::Close { terminal },

@@ -62,7 +62,8 @@ fn open_sends_an_absolute_path_and_exits_zero() {
         req,
         IpcRequest::Open {
             terminal: "tid-1".into(),
-            path: base.join("docs").join("a b.md")
+            path: base.join("docs").join("a b.md"),
+            at: None,
         }
     );
     assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
