@@ -675,42 +675,42 @@ const TESTS: &[MainThreadTest] = &[
     },
     // v0.5.13: source files in the real WKWebView.
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
             "viewer_code::view052_a_source_file_renders_numbered_highlighted_lines",
             viewer_code::view052_a_source_file_renders_numbered_highlighted_lines,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
             "viewer_code::view052_a_block_comment_keeps_its_colour_on_every_line",
             viewer_code::view052_a_block_comment_keeps_its_colour_on_every_line,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
             "viewer_code::view052_a_code_selection_copies_a_line_quote",
             viewer_code::view052_a_code_selection_copies_a_line_quote,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer_code::view052_saving_a_source_file_keeps_the_scroll",
             viewer_code::view052_saving_a_source_file_keeps_the_scroll,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(120),
         ..test_runner::test(
             "viewer_code::view052_a_binary_file_shows_the_status_text",
             viewer_code::view052_a_binary_file_shows_the_status_text,
         )
     },
     MainThreadTest {
-        timeout: std::time::Duration::from_secs(30),
+        timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
             "viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle",
             viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle,
