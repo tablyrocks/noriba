@@ -44,7 +44,7 @@ fn open_rejects_unknown_terminals_missing_files_and_non_markdown() {
         path: dir.path().join("none.md"),
     });
     assert!(missing.error.unwrap().starts_with("no such file: "));
-    let txt = dir.path().join("a.txt");
+    let txt = dir.path().join("a.png");
     std::fs::write(&txt, "x").unwrap();
     let not_md = app.handle_ipc_request(IpcRequest::Open {
         terminal: t,

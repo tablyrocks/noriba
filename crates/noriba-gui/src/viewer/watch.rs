@@ -394,6 +394,13 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
         Err(err) => return retry(key, e, err.to_string()),
     };
     let content = match e.kind {
+        DocumentKind::Code => {
+            e.last = None;
+            return Some(LoadEvent::Failed {
+                key,
+                error: "source files are not shown yet".into(),
+            });
+        }
         DocumentKind::Pdf => {
             let digest = fnv1a64(&bytes);
             if let Some(DocContent::Pdf {

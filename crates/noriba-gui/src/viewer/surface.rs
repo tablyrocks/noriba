@@ -115,7 +115,7 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
         DocStatus::NotFound => Some("見つかりません".to_string()),
         DocStatus::Deleted => Some("削除されました".to_string()),
         DocStatus::TooLarge(kind) => Some(match kind {
-            DocumentKind::Markdown => "大きすぎます (10 MB まで)".to_string(),
+            DocumentKind::Markdown | DocumentKind::Code => "大きすぎます (10 MB まで)".to_string(),
             DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
         }),
         DocStatus::Error(e) if e.starts_with("PDF の表示には") => Some(e.clone()),
