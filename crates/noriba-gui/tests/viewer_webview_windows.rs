@@ -886,12 +886,9 @@ fn an_empty_file_has_one_line_and_a_trailing_newline_adds_none() {
     let path = f.dir.path().join("doc").join("e.txt");
     std::fs::write(&path, b"a\nb").unwrap();
     f.until_eval("document.querySelectorAll('#code span.l').length", "2");
-    std::fs::write(&path, b"a\nb\n").unwrap();
-    // The rewrite is observed through the text, then the count must stay 2.
-    f.until_eval(
-        "document.getElementById('code').textContent.endsWith('b')",
-        "true",
-    );
+    std::fs::write(&path, b"a\nc\n").unwrap();
+    // "ac" differs from the old render ("ab"), so the wait sees the new one.
+    f.until_eval("document.getElementById('code').textContent", "\"ac\"");
     f.until_eval("document.querySelectorAll('#code span.l').length", "2");
 }
 
