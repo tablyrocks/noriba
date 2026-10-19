@@ -4,8 +4,28 @@
 
 use serde_json::json;
 
+use noriba_viewer::protocol::JumpTarget;
+
 use crate::viewer::state::ViewMode;
 use crate::viewer::surface::PageTheme;
+
+/// v0.5.14: scroll the page to a line range / page / PDF match.
+pub fn jump_to(seq: u64, version: u64, target: &JumpTarget) -> String {
+    let arg = json!({ "seq": seq, "version": version, "target": target });
+    format!("window.noriba.jumpTo({arg});")
+}
+
+/// v0.5.14: search the shown PDF; the page answers with `req`.
+pub fn find_in_pdf(req: u64, version: u64, query: &str) -> String {
+    let arg = json!({ "req": req, "version": version, "query": query });
+    format!("window.noriba.findInPdf({arg});")
+}
+
+/// v0.5.14: ask the page for the shown PDF's outline.
+pub fn request_outline(req: u64, version: u64) -> String {
+    let arg = json!({ "req": req, "version": version });
+    format!("window.noriba.requestOutline({arg});")
+}
 
 fn mode_str(m: ViewMode) -> &'static str {
     match m {
@@ -179,6 +199,40 @@ mod tests {
         assert_eq!(
             set_theme(&t),
             "window.noriba.setTheme({\"--bg\":\"#000000\"});"
+        );
+    }
+
+    #[test]
+    fn navigation_calls_are_json() {
+        let js = jump_to(
+            5,
+            9,
+            &JumpTarget::Lines {
+                first: 1,
+                last: 2,
+                text: Some("a\"b</script>".into()),
+            },
+        );
+        let arg: serde_json::Value = serde_json::from_str(
+            js.trim_start_matches("window.noriba.jumpTo(")
+                .trim_end_matches(");"),
+        )
+        .unwrap();
+        assert_eq!(arg["seq"], 5);
+        assert_eq!(arg["version"], 9);
+        assert_eq!(arg["target"]["kind"], "lines");
+        assert_eq!(arg["target"]["text"], "a\"b</script>");
+        let js = find_in_pdf(7, 9, "fox\u{2028}");
+        let arg: serde_json::Value = serde_json::from_str(
+            js.trim_start_matches("window.noriba.findInPdf(")
+                .trim_end_matches(");"),
+        )
+        .unwrap();
+        assert_eq!(arg["query"], "fox\u{2028}");
+        assert_eq!(arg["req"], 7);
+        assert_eq!(
+            request_outline(8, 9),
+            "window.noriba.requestOutline({\"req\":8,\"version\":9});"
         );
     }
 }

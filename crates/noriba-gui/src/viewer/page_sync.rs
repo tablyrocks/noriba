@@ -1,9 +1,11 @@
 //! What to send to the page for a declaration (spec §3.4, §5.3): pure,
 //! shared by both platforms. `reset` after a (re)load of the shell page.
 
+use std::collections::HashMap;
+
 use crate::state::ids::TerminalId;
 use crate::viewer::page_script;
-use crate::viewer::state::{DocContent, PdfView, ViewMode};
+use crate::viewer::state::{DocContent, PageRequestKind, PdfView, ViewMode};
 use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
 
 #[derive(Debug, Default)]
@@ -18,6 +20,9 @@ pub struct PageSync {
     scroll_pending: bool,
     /// The last document pushed was a PDF (`release` empties the page).
     pdf_shown: bool,
+    /// v0.5.14: the last jump seq / page-request req pushed per terminal.
+    jumps: HashMap<TerminalId, u64>,
+    page_requests: HashMap<TerminalId, u64>,
 }
 
 /// Where a PDF opens on a switch or a restore when its terminal has no
@@ -33,6 +38,8 @@ const PDF_START: PdfView = PdfView {
 
 impl PageSync {
     pub fn reset(&mut self) {
+        // `jumps` / `page_requests` are cleared with the rest: a reloaded
+        // shell page gets the declared jump again.
         let copy = self.copy_request;
         *self = Self {
             copy_request: copy,
@@ -104,6 +111,30 @@ impl PageSync {
             // `setDocument` hides the status line: whatever status the
             // page showed is gone, so a status still declared is resent.
             self.status = Some(None);
+        }
+        // A jump / request is pushed only once the content is there (it
+        // needs the document), once per seq / req: a reload or a terminal
+        // switch never replays it.
+        if spec.content.is_some() {
+            if let Some(j) = &spec.jump
+                && self.jumps.get(&spec.terminal) != Some(&j.seq)
+            {
+                out.push(page_script::jump_to(j.seq, spec.doc_version, &j.target));
+                self.jumps.insert(spec.terminal, j.seq);
+            }
+            if let Some(r) = &spec.page_request
+                && self.page_requests.get(&spec.terminal) != Some(&r.req)
+            {
+                out.push(match &r.kind {
+                    PageRequestKind::FindInPdf { query } => {
+                        page_script::find_in_pdf(r.req, spec.doc_version, query)
+                    }
+                    PageRequestKind::Outline => {
+                        page_script::request_outline(r.req, spec.doc_version)
+                    }
+                });
+                self.page_requests.insert(spec.terminal, r.req);
+            }
         }
         if self.mode != Some(spec.mode) {
             out.push(page_script::set_mode(spec.mode));
@@ -199,6 +230,8 @@ mod tests {
             doc_dir: None,
             pdf: None,
             pdf_view: None,
+            jump: None,
+            page_request: None,
             scale: 1.0,
         }
     }
@@ -546,5 +579,111 @@ mod tests {
                 "削除されました"
             ))]
         );
+    }
+
+    fn with_jump(mut s: ViewerSurfaceSpec, seq: u64) -> ViewerSurfaceSpec {
+        s.jump = Some(crate::viewer::state::Jump {
+            seq,
+            target: noriba_viewer::protocol::JumpTarget::Lines {
+                first: 12,
+                last: 12,
+                text: None,
+            },
+        });
+        s
+    }
+
+    #[test]
+    fn a_jump_is_pushed_once_after_the_document_and_not_again_on_a_reload() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let a = with_jump(spec(t, 1, Some("<p>x</p>")), 1);
+        let calls = s.plan(&a);
+        let doc = calls
+            .iter()
+            .position(|c| c.starts_with("window.noriba.setDocument("))
+            .unwrap();
+        let jump = calls
+            .iter()
+            .position(|c| c.starts_with("window.noriba.jumpTo("))
+            .unwrap();
+        assert!(jump > doc, "{calls:?}");
+        assert!(calls[jump].contains("\"seq\":1") && calls[jump].contains("\"first\":12"));
+        assert!(
+            !s.plan(&a).iter().any(|c| c.contains("jumpTo")),
+            "same seq twice"
+        );
+        let mut reload = a.clone();
+        reload.doc_version += 1;
+        let calls = s.plan(&reload);
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("window.noriba.setDocument("))
+        );
+        assert!(
+            !calls.iter().any(|c| c.contains("jumpTo")),
+            "a reload keeps the old jump off"
+        );
+        let again = with_jump(reload, 2);
+        assert!(s.plan(&again).iter().any(|c| c.contains("\"seq\":2")));
+    }
+
+    #[test]
+    fn a_jump_waits_for_content_and_survives_a_terminal_switch() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let mut loading = with_jump(spec(t, 1, Some("<p>x</p>")), 1);
+        loading.content = None;
+        assert!(!s.plan(&loading).iter().any(|c| c.contains("jumpTo")));
+        let a = with_jump(spec(t, 1, Some("<p>x</p>")), 1);
+        assert!(
+            s.plan(&a).iter().any(|c| c.contains("jumpTo")),
+            "pushed once the content is there"
+        );
+        let b = spec(TerminalId::new(), 50, Some("<p>y</p>"));
+        assert!(!s.plan(&b).iter().any(|c| c.contains("jumpTo")));
+        assert!(
+            !s.plan(&a).iter().any(|c| c.contains("jumpTo")),
+            "back to A: not again"
+        );
+        s.reset();
+        assert!(
+            s.plan(&a).iter().any(|c| c.contains("jumpTo")),
+            "a reloaded shell gets it again"
+        );
+    }
+
+    #[test]
+    fn a_page_request_is_pushed_like_a_jump() {
+        use crate::viewer::state::{PageRequest, PageRequestKind};
+        let mut s = PageSync::default();
+        let mut p = pdf_spec(TerminalId::new(), 1);
+        p.page_request = Some(PageRequest {
+            req: 3,
+            kind: PageRequestKind::FindInPdf {
+                query: "fox".into(),
+            },
+        });
+        let calls = s.plan(&p);
+        let i = calls
+            .iter()
+            .position(|c| c.starts_with("window.noriba.findInPdf("))
+            .unwrap();
+        assert!(calls[i].contains("\"req\":3") && calls[i].contains("\"query\":\"fox\""));
+        assert!(
+            i > calls
+                .iter()
+                .position(|c| c.starts_with("window.noriba.setDocument("))
+                .unwrap()
+        );
+        assert!(!s.plan(&p).iter().any(|c| c.contains("findInPdf")));
+        p.page_request = Some(PageRequest {
+            req: 4,
+            kind: PageRequestKind::Outline,
+        });
+        assert!(s.plan(&p).iter().any(|c| {
+            c.starts_with("window.noriba.requestOutline(") && c.contains("\"req\":4")
+        }));
     }
 }

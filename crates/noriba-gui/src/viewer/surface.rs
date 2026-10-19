@@ -58,6 +58,10 @@ pub struct ViewerSurfaceSpec {
     pub pdf: Option<PdfBytes>,
     /// v0.5.8: where the terminal was reading its PDF (sent on a switch / restore).
     pub pdf_view: Option<crate::viewer::state::PdfView>,
+    /// v0.5.14: a jump the page is asked to show (pushed once per seq).
+    pub jump: Option<crate::viewer::state::Jump>,
+    /// v0.5.14: a question for the page (pushed once per req).
+    pub page_request: Option<crate::viewer::state::PageRequest>,
     /// The window's DIP to physical pixel scale for `body_rect_dip`.
     pub scale: f32,
 }

@@ -742,6 +742,8 @@ impl App {
                 }
             }),
             pdf_view: s.pdf_view,
+            jump: s.jump.clone(),
+            page_request: s.page_request.clone(),
             scale: self.present_scale(),
         })
     }

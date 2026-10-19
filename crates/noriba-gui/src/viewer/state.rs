@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
+use noriba_viewer::location::Location;
+use noriba_viewer::protocol::JumpTarget;
 use noriba_viewer::quote::CopyFormat;
 use noriba_viewer::resolve::DocumentKind;
 
@@ -113,6 +115,53 @@ pub struct ViewerState {
     pub unseen_open: bool,
     /// v0.5.8: where this terminal is reading its PDF (`None` for Markdown).
     pub pdf_view: Option<PdfView>,
+    /// v0.5.14: the last `view goto` / `find` jump the page is asked to show.
+    pub jump: Option<Jump>,
+    /// v0.5.14: the line range the page reports on screen (code / Markdown).
+    pub lines_on_screen: Option<(u32, u32)>,
+    /// v0.5.14: the current `view find` session.
+    pub find: Option<FindSession>,
+    /// v0.5.14: a question the page answers (PDF search, outline).
+    pub page_request: Option<PageRequest>,
+}
+
+/// A jump request; `seq` is unique across the hub, so the page push is
+/// edge-triggered on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Jump {
+    pub seq: u64,
+    pub target: JumpTarget,
+}
+
+/// One hit of a `view find` session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoundMatch {
+    pub location: Location,
+    pub excerpt: String,
+    pub target: JumpTarget,
+}
+
+/// The matches of one search over the document `version`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindSession {
+    pub query: String,
+    pub version: u64,
+    pub matches: Vec<FoundMatch>,
+    pub current: Option<usize>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageRequestKind {
+    FindInPdf { query: String },
+    Outline,
+}
+
+/// A question for the page; `req` is unique across the hub like `Jump::seq`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageRequest {
+    pub req: u64,
+    pub kind: PageRequestKind,
 }
 
 /// Where a PDF is being read (spec v0.5.8 §3.4): the page the viewport's
@@ -155,6 +204,8 @@ pub struct ViewerHub {
     /// the page is told "already pushed" by (terminal, version), so a new
     /// open restarting at 0 would hide the new file behind the old one.
     next_version: u64,
+    /// Sequence numbers of jumps and page requests (never reused).
+    next_seq: u64,
     /// The page has keyboard focus (spec §4.4). Set by the platform.
     pub focused: bool,
     /// Mirrors `settings.viewer.width_ratio` for the layout.
@@ -175,6 +226,7 @@ impl Default for ViewerHub {
             per_terminal: HashMap::new(),
             next_generation: 1,
             next_version: 1,
+            next_seq: 1,
             focused: false,
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
@@ -224,6 +276,33 @@ impl ViewerHub {
         v
     }
 
+    /// A jump / page-request number never handed out before.
+    pub fn next_seq(&mut self) -> u64 {
+        let v = self.next_seq;
+        self.next_seq += 1;
+        v
+    }
+
+    /// Ask `tid`'s page to jump; the seq, or `None` without a viewer.
+    pub fn set_jump(&mut self, tid: TerminalId, target: JumpTarget) -> Option<u64> {
+        if !self.per_terminal.contains_key(&tid) {
+            return None;
+        }
+        let seq = self.next_seq();
+        self.per_terminal.get_mut(&tid)?.jump = Some(Jump { seq, target });
+        Some(seq)
+    }
+
+    /// Ask `tid`'s page a question; the req, or `None` without a viewer.
+    pub fn set_page_request(&mut self, tid: TerminalId, kind: PageRequestKind) -> Option<u64> {
+        if !self.per_terminal.contains_key(&tid) {
+            return None;
+        }
+        let req = self.next_seq();
+        self.per_terminal.get_mut(&tid)?.page_request = Some(PageRequest { req, kind });
+        Some(req)
+    }
+
     pub fn open(&mut self, tid: TerminalId, path: PathBuf, active: bool) -> u64 {
         let generation = self.next_generation;
         self.next_generation += 1;
@@ -241,6 +320,10 @@ impl ViewerHub {
                 updated_at: None,
                 unseen_open: !active,
                 pdf_view: None,
+                jump: None,
+                lines_on_screen: None,
+                find: None,
+                page_request: None,
             },
         );
         generation
@@ -358,5 +441,31 @@ mod flash_tests {
         let after = t0 + VIEWER_UPDATED_FLASH + Duration::from_millis(100);
         assert!(!hub.flash_active(after, Duration::ZERO));
         assert!(hub.flash_active(after, Duration::from_millis(500)));
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn jumps_and_page_requests_take_increasing_seqs_and_open_clears_them() {
+        let mut hub = ViewerHub::default();
+        let tid = TerminalId::new();
+        assert_eq!(hub.set_jump(tid, JumpTarget::Page { page: 1 }), None);
+        assert_eq!(hub.set_page_request(tid, PageRequestKind::Outline), None);
+        hub.open(tid, PathBuf::from("/w/a.pdf"), true);
+        let a = hub.set_jump(tid, JumpTarget::Page { page: 1 }).unwrap();
+        let b = hub.set_page_request(tid, PageRequestKind::Outline).unwrap();
+        assert!(b > a);
+        assert_eq!(hub.get(tid).unwrap().jump.as_ref().unwrap().seq, a);
+        hub.open(tid, PathBuf::from("/w/b.pdf"), true);
+        let s = hub.get(tid).unwrap();
+        assert!(
+            s.jump.is_none()
+                && s.page_request.is_none()
+                && s.find.is_none()
+                && s.lines_on_screen.is_none()
+        );
     }
 }
