@@ -560,6 +560,17 @@ impl Terminal {
     // Viewport / scrollback UI
     // -------------------------------------------------------------------
 
+    /// The rows of the live screen (what the shell believes is on screen),
+    /// top to bottom, regardless of the user's scroll position. Reads the
+    /// active screen, so the alternate screen is returned while it is on.
+    pub fn live_rows(&self) -> impl Iterator<Item = &Row> + '_ {
+        self.active_screen()
+            .buffer
+            .iter()
+            .skip(self.live_top())
+            .take(self.viewport_rows as usize)
+    }
+
     /// Row the renderer should draw at screen position `screen_row`, or
     /// `None` if that position is past the end of the buffer (would only
     /// happen for degenerate states, since we keep buffer >= viewport
