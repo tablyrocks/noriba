@@ -2481,7 +2481,8 @@ plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
 - Page: `crates/noriba-viewer/assets/nav.js` (new) resolves lines to DOM ranges (Preview by `data-sourcepos`, Raw / code by
   `span.l[data-line]`), selects the target, centres it and reports the lines on screen; `viewer.js` adds `jumpTo`,
   `findInPdf`, `requestOutline` and the heading-link click handling; `pdf-view.js` jumps to a page or a `pdf-match`, builds
-  a per-version text index over `getTextContent` for `find` and reads the bookmarks for `outline`. The page never focuses
+  a per-version text index for `find` from `streamTextContent` read with a reader (`getTextContent` needs
+  `ReadableStream` async iteration, which WebKit lacks) and reads the bookmarks for `outline`. The page never focuses
   and never sets `location.hash`. `markdown.rs` gives headings `h-` prefixed ids (so a slug cannot collide with a shell id) with an
   empty `a.anchor` hidden by `viewer.css`, and `markdown::outline` lists headings with their lines.
 - CLI: `crates/noriba-gui/src/bin/noriba-cli.rs` parses `view goto / find / outline / status` and `view open <file>[:<line>]` /

@@ -505,15 +505,29 @@ async function selectMatch(s, t) {
   reportPosition();
 }
 
-/// Page `i`'s folded text (spec §2.5), built once per version from
-/// `getTextContent()` (not from the DOM, so a page without a text layer is
-/// searched too): `chars` are folded code points (lowercase, whitespace runs
-/// to one space, a space after an item with `hasEOL`), `map[k]` is the
-/// origin of `chars[k]` as [item, offset, length], `spanOf[item]` the item's
-/// DOM span index (-1 for an empty `str`, which gets no span).
+/// Page `i`'s folded text (spec §2.5), built once per version from the
+/// page's text content stream (not from the DOM, so a page without a text
+/// layer is searched too): `chars` are folded code points (lowercase,
+/// whitespace runs to one space, a space after an item with `hasEOL`),
+/// `map[k]` is the origin of `chars[k]` as [item, offset, length],
+/// `spanOf[item]` the item's DOM span index (-1 for an empty `str`, which
+/// gets no span).
 function pageText(s, i) {
   if (!s.textIndex[i]) {
-    s.textIndex[i] = s.pages[i].page.getTextContent().then((content) => {
+    // Read `streamTextContent()` with a reader, as pdf.js's TextLayer does:
+    // `getTextContent()` iterates the stream with `for await`, and WebKit
+    // (macOS 26) has no `ReadableStream.prototype[Symbol.asyncIterator]`.
+    // Started inside a promise so a throw still ends in the `null` handler.
+    s.textIndex[i] = Promise.resolve().then(() => {
+      const reader = s.pages[i].page.streamTextContent().getReader();
+      const items = [];
+      const readAll = () => reader.read().then(({ value, done }) => {
+        if (done) return { items };
+        items.push(...value.items);
+        return readAll();
+      });
+      return readAll();
+    }).then((content) => {
       const chars = [], map = [], spanOf = [];
       let space = false, spans = 0;
       const push = (ch, item, offset, len) => {

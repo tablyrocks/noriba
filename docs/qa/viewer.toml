@@ -1322,7 +1322,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-063"
-title = "Jumps and search in a PDF in the real WebView: a page jump reports that page, find lists every matching page and selects the match even on a far page, outline lists the bookmarks and a plain PDF has none (Windows also: find --next steps through the pages and stops at the last match)"
+title = "Jumps and search in a PDF in the real WebView: a page jump reports that page, find lists every matching page and selects the match even on a far page, outline lists the bookmarks and a plain PDF has none (Windows also: find --next steps through the pages and stops at the last match, and find still works with ReadableStream async iteration removed, proving the reader path WebKit needs)"
 introduced = "v0.5.14"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1331,6 +1331,7 @@ tests_windows = [
   "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_lists_every_page_and_selects_the_match_even_on_a_far_page",
   "noriba-gui[test:viewer_nav_pdf_windows]::outline_lists_the_bookmarks_and_a_plain_pdf_has_none",
   "noriba-gui[test:viewer_nav_pdf_windows]::find_next_steps_through_the_pages_and_stops_at_the_last_match",
+  "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_works_without_readable_stream_async_iteration",
 ]
 tests_macos = [
   "noriba-gui[test:macos_events]::viewer_nav::view063_goto_a_pdf_page_reports_that_page",

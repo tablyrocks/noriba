@@ -277,3 +277,25 @@ fn find_next_steps_through_the_pages_and_stops_at_the_last_match() {
     assert!(!r.ok, "{r:?}");
     assert_eq!(r.error.as_deref(), Some("no matches for \"zzz\""), "{r:?}");
 }
+
+/// WebKit (macOS 26) has no `ReadableStream.prototype[Symbol.asyncIterator]`,
+/// which pdf.js's `getTextContent()` needs (`for await` over the stream).
+/// Removing it here simulates that page: the search index must still read
+/// every page's text through the stream's reader.
+#[test]
+fn find_in_a_pdf_works_without_readable_stream_async_iteration() {
+    let mut f = open_pdf(&noriba_viewer::test_pdf::simple_text(3), 3);
+    assert_eq!(
+        f.eval(
+            "delete ReadableStream.prototype[Symbol.asyncIterator]; typeof ReadableStream.prototype[Symbol.asyncIterator]"
+        ),
+        "\"undefined\""
+    );
+    let r = find(&mut f, "line 7", None);
+    let data = r.data.clone().unwrap_or_default();
+    assert!(
+        data.starts_with("3 matches for \"line 7\" in r.pdf"),
+        "{r:?}"
+    );
+    f.until_eval(SEL, "\"line 7\"");
+}
