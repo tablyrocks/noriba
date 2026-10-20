@@ -5,9 +5,11 @@
 //! These tests start a real daemon on this machine's interfaces; they talk
 //! to nobody else.
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use noriba_messaging::discovery::{DiscoveryService, SERVICE_TYPE};
+use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService, SERVICE_TYPE};
+use noriba_messaging::peers::PeerTable;
 
 const PROJECT_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -56,11 +58,31 @@ fn a_disabled_service_has_no_op_unregister_and_shutdown() {
     let mut svc = DiscoveryService::disabled();
     assert!(svc.unregister("anything").is_ok());
     svc.shutdown().expect("nothing to shut down");
-    assert!(
-        svc.browse_peers(PROJECT_HASH, Duration::from_millis(10))
-            .expect("browse")
-            .is_empty()
-    );
+    let table = PeerTable::new();
+    let mut handle = svc
+        .browse_peers_continuous(PROJECT_HASH, Arc::clone(&table))
+        .expect("a disabled service browses nothing");
+    handle.stop();
+    assert!(table.snapshot().is_empty());
+}
+
+/// Waits (up to `limit`) until `pred` holds for the table's snapshot.
+fn wait_until(
+    table: &PeerTable,
+    limit: Duration,
+    pred: impl Fn(&[DiscoveredPeer]) -> bool,
+) -> bool {
+    let deadline = Instant::now() + limit;
+    loop {
+        if pred(&table.snapshot()) {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        table.wait_for_change(left.min(Duration::from_millis(200)));
+    }
 }
 
 #[test]
@@ -77,15 +99,22 @@ fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
         )
         .expect("register");
 
-    let found = svc
-        .browse_peers_until(PROJECT_HASH, Duration::from_secs(3), |peers| {
-            !peers.is_empty()
-        })
+    let table = PeerTable::new();
+    let mut handle = svc
+        .browse_peers_continuous(PROJECT_HASH, Arc::clone(&table))
         .expect("browse");
+    assert!(
+        wait_until(&table, Duration::from_secs(5), |peers| peers
+            .iter()
+            .any(|p| p.terminal_id == "term-rt")),
+        "own registration is browsable, found {:?}",
+        table.snapshot()
+    );
+    let found = table.snapshot();
     let me = found
         .iter()
         .find(|p| p.terminal_id == "term-rt")
-        .unwrap_or_else(|| panic!("own registration is browsable, found {found:?}"));
+        .expect("found above");
     assert_eq!(me.instance_name, format!("{instance}.{SERVICE_TYPE}"));
     assert_eq!(me.role, "reviewer");
     assert_eq!(me.host, "rt-host");
@@ -98,14 +127,15 @@ fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
     // second (mdns-sd reads its TTL 0 as 1) and only then evicted, which is
     // what hands the browse its `ServiceRemoved`. A Wi-Fi access point can
     // also reflect the last announcement back tens of ms after the Goodbye
-    // and restart that second, so the browse outlasts it.
-    let after = svc
-        .browse_peers(PROJECT_HASH, Duration::from_millis(1500))
-        .expect("browse");
+    // and restart that second, so the browse (which never stops) outlasts it.
     assert!(
-        after.iter().all(|p| p.terminal_id != "term-rt"),
-        "the Goodbye (TTL = 0) removes the terminal: {after:?}"
+        wait_until(&table, Duration::from_secs(5), |peers| peers
+            .iter()
+            .all(|p| p.terminal_id != "term-rt")),
+        "the Goodbye (TTL = 0) removes the terminal: {:?}",
+        table.snapshot()
     );
+    handle.stop();
 }
 
 #[test]
@@ -118,15 +148,17 @@ fn a_terminal_of_another_project_is_not_browsed() {
     let instance = svc
         .register_terminal(REGISTERED, "term-other", "dev", "other-host", None, 4323)
         .expect("register");
-    let found = svc
-        .browse_peers_until(BROWSED, Duration::from_millis(800), |peers| {
-            !peers.is_empty()
-        })
+    let table = PeerTable::new();
+    let mut handle = svc
+        .browse_peers_continuous(BROWSED, Arc::clone(&table))
         .expect("browse");
+    let appeared = wait_until(&table, Duration::from_secs(2), |peers| !peers.is_empty());
     assert!(
-        found.is_empty(),
-        "another project's terminal is not resolved: {found:?}"
+        !appeared,
+        "another project's terminal is not resolved: {:?}",
+        table.snapshot()
     );
+    handle.stop();
     svc.unregister(&instance).expect("goodbye");
 }
 
@@ -152,13 +184,22 @@ fn a_terminal_registered_by_another_daemon_is_browsed() {
     std::thread::sleep(Duration::from_secs(4));
 
     let browser = service();
-    let found = browser
-        .browse_peers_until(HASH, Duration::from_secs(5), |peers| !peers.is_empty())
+    let table = PeerTable::new();
+    let mut handle = browser
+        .browse_peers_continuous(HASH, Arc::clone(&table))
         .expect("browse");
+    assert!(
+        wait_until(&table, Duration::from_secs(5), |peers| peers
+            .iter()
+            .any(|p| p.terminal_id == "term-remote")),
+        "another daemon's registration is browsable, found {:?}",
+        table.snapshot()
+    );
+    let found = table.snapshot();
     let peer = found
         .iter()
         .find(|p| p.terminal_id == "term-remote")
-        .unwrap_or_else(|| panic!("another daemon's registration is browsable, found {found:?}"));
+        .expect("found above");
     assert_eq!(peer.role, "worker");
     assert_eq!(peer.port, 4324);
     assert!(
@@ -166,5 +207,6 @@ fn a_terminal_registered_by_another_daemon_is_browsed() {
         "addresses are resolved: {peer:?}"
     );
 
+    handle.stop();
     registrar.unregister(&instance).expect("goodbye");
 }

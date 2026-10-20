@@ -3,9 +3,11 @@
 pub mod crypto;
 pub mod discovery;
 pub mod net;
+pub mod peers;
 pub mod protocol;
 
 pub use crypto::*;
 pub use discovery::*;
 pub use net::*;
+pub use peers::*;
 pub use protocol::*;

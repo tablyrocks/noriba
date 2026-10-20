@@ -1,7 +1,13 @@
 //! mDNS discovery and ZeroConf service registration for noriba-messaging.
 
-use mdns_sd::{DaemonStatus, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus};
+use crate::peers::{PeerEvent, PeerTable};
+use mdns_sd::{
+    DaemonStatus, ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus,
+};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
@@ -90,6 +96,57 @@ fn terminal_service_info(
     )?
     .enable_addr_auto();
     Ok(info)
+}
+
+/// Converts a resolved record into a peer. A record of another project (TXT
+/// `project` missing or different) is `None`; every TXT value goes through
+/// [`txt_value`].
+pub(crate) fn peer_from_resolved(
+    info: &ResolvedService,
+    project_hash: &str,
+) -> Option<DiscoveredPeer> {
+    let hash = info.get_property_val_str("project")?;
+    if hash != project_hash {
+        return None;
+    }
+    Some(DiscoveredPeer {
+        instance_name: info.get_fullname().to_string(),
+        project_hash: hash.to_string(),
+        terminal_id: txt_value(info.get_property_val_str("id").unwrap_or("?")),
+        role: txt_value(info.get_property_val_str("role").unwrap_or("?")),
+        host: txt_value(info.get_property_val_str("host").unwrap_or("?")),
+        desc: info.get_property_val_str("desc").map(txt_value),
+        port: info.get_port(),
+        addresses: info
+            .get_addresses()
+            .iter()
+            .map(|a| a.to_ip_addr())
+            .collect(),
+    })
+}
+
+/// A running continuous browse. Dropping it stops the thread too.
+pub struct BrowseHandle {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl BrowseHandle {
+    /// Ends the browse thread and waits for it (at most one 150 ms receive
+    /// turn). The daemon's browse is left running: see
+    /// [`DiscoveryService::browse_peers_continuous`].
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for BrowseHandle {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 pub struct DiscoveryService {
@@ -241,46 +298,17 @@ impl DiscoveryService {
                 }
             };
 
-            let Some(hash) = event.get_property_val_str("project") else {
+            let Some(peer) = peer_from_resolved(&event, project_hash) else {
                 continue;
             };
-
-            if hash != project_hash {
-                continue;
-            }
-
-            let terminal_id = txt_value(event.get_property_val_str("id").unwrap_or("?"));
-            let role = txt_value(event.get_property_val_str("role").unwrap_or("?"));
-            let host = txt_value(event.get_property_val_str("host").unwrap_or("?"));
-            let desc = event.get_property_val_str("desc").map(txt_value);
-            let port = event.get_port();
-            let addresses: Vec<std::net::IpAddr> = event
-                .get_addresses()
-                .iter()
-                .map(|a| a.to_ip_addr())
-                .collect();
-
-            let instance_name = event.get_fullname().to_string();
-            if let Some(existing) = peers.get_mut(&instance_name) {
-                for addr in addresses {
+            if let Some(existing) = peers.get_mut(&peer.instance_name) {
+                for addr in peer.addresses {
                     if !existing.addresses.contains(&addr) {
                         existing.addresses.push(addr);
                     }
                 }
             } else {
-                peers.insert(
-                    instance_name.clone(),
-                    DiscoveredPeer {
-                        instance_name,
-                        project_hash: hash.to_string(),
-                        terminal_id,
-                        role,
-                        host,
-                        desc,
-                        port,
-                        addresses,
-                    },
-                );
+                peers.insert(peer.instance_name.clone(), peer);
             }
 
             let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
@@ -293,6 +321,53 @@ impl DiscoveryService {
         // rather than leaving it to time out on its own.
         let _ = daemon.stop_browse(domain);
         Ok(peers.into_values().collect())
+    }
+
+    /// Browses this project's peers for as long as the handle lives, feeding
+    /// `table`: a resolved record is applied (addresses merge per fullname)
+    /// and an evicted one removed. Same query rules as
+    /// [`browse_peers_until`](Self::browse_peers_until): base `SERVICE_TYPE`,
+    /// filtered on the TXT `project`.
+    ///
+    /// Unlike that one-off browse this never calls `stop_browse`: ending it
+    /// empties the daemon's cache, and the point here is to keep what was
+    /// learned. The browse ends with the daemon (shutdown or drop of this
+    /// service) or when the handle is stopped. A disabled service returns a
+    /// handle that does nothing.
+    pub fn browse_peers_continuous(
+        &self,
+        project_hash: &str,
+        table: Arc<PeerTable>,
+    ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let Some(daemon) = &self.daemon else {
+            return Ok(BrowseHandle { stop, thread: None });
+        };
+        let receiver = daemon.browse(SERVICE_TYPE)?;
+        let project_hash = project_hash.to_string();
+        let flag = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("noriba-mdns-browse".into())
+            .spawn(move || {
+                while !flag.load(Ordering::Relaxed) {
+                    match receiver.recv_timeout(Duration::from_millis(150)) {
+                        Ok(ServiceEvent::ServiceResolved(info)) => {
+                            if let Some(peer) = peer_from_resolved(&info, &project_hash) {
+                                table.apply(PeerEvent::Resolved(peer));
+                            }
+                        }
+                        Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
+                            table.apply(PeerEvent::Removed { fullname });
+                        }
+                        Ok(_) | Err(mdns_sd::RecvTimeoutError::Timeout) => {}
+                        Err(mdns_sd::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })?;
+        Ok(BrowseHandle {
+            stop,
+            thread: Some(thread),
+        })
     }
 }
 
