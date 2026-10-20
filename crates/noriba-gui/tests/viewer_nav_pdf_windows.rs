@@ -10,6 +10,7 @@
 mod fixture;
 
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use fixture::Fixture;
 use noriba_viewer::location::Location;
@@ -298,4 +299,37 @@ fn find_in_a_pdf_works_without_readable_stream_async_iteration() {
         "{r:?}"
     );
     f.until_eval(SEL, "\"line 7\"");
+}
+
+/// A match on page 1 sits in the top half of the viewport, so centring it
+/// clamps the scroll at 0 (inside the top margin above page 1). A resize
+/// notification that keeps the fit (only the viewer's height changes) must
+/// leave that scroll alone: `currentPosition` cannot represent the top
+/// margin, so restoring it would snap the scroll to page 1's top.
+#[test]
+fn a_resize_that_keeps_the_fit_leaves_a_centred_match_where_it_is() {
+    let mut f = open_pdf(&noriba_viewer::test_pdf::simple_text(3), 3);
+    let r = find(&mut f, "line 7", None);
+    assert!(r.ok, "{r:?}");
+    f.until_eval(SEL, "\"line 7\"");
+    f.until_eval("scrollY", "0");
+    assert_eq!(
+        f.eval("scrollY"),
+        "0",
+        "centring page 1's match clamps at 0"
+    );
+    // Grow only the viewer column's height: the width, hence the fit, stays.
+    assert_eq!(
+        f.eval(
+            "window.__t0 = Date.now(); const d = document.createElement('div'); d.style.height = '1px'; document.querySelector('#pdf-root .pdfViewer').appendChild(d); 1"
+        ),
+        "1"
+    );
+    // Past the observer callback's 100 ms debounce.
+    f.until("resize settled", |f| {
+        std::thread::sleep(Duration::from_millis(50));
+        f.eval("Date.now() - window.__t0 > 300") == "true"
+    });
+    assert_eq!(f.eval("scrollY"), "0", "the resize kept the scroll");
+    assert_eq!(f.eval(SEL), "\"line 7\"");
 }

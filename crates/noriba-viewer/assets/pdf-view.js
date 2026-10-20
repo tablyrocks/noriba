@@ -452,7 +452,18 @@ export async function open(opts) {
   computeFit(); layout(); observe(); watchPopups(s);
   s.ro = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); const before = s.fit; computeFit(); if (s.zoom == null && s.fit !== before) rerenderAll(); else layout(); observe(); restore(pos); placeShownPopups(s); }, 100);
+    resizeTimer = setTimeout(() => {
+      if (st !== s) return;
+      const pos = currentPosition(); const before = s.fit; computeFit();
+      if (s.zoom == null && s.fit !== before) { rerenderAll(); observe(); restore(pos); } else {
+        // Page sizes are unchanged, so the current scroll is still valid.
+        // Restoring would hurt: `currentPosition` cannot represent a scroll
+        // inside the top margin above page 1, so a centred match there would
+        // snap to the page top.
+        layout(); observe();
+      }
+      placeShownPopups(s);
+    }, 100);
   });
   s.ro.observe(viewer);
   restore(opts.position || keep);
