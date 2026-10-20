@@ -913,7 +913,10 @@ impl App {
             last_frame: now,
             link: LinkState::Live,
         });
-        self.set_active_terminal(tid);
+        // Activate through `AppState` only: `App::set_active_terminal` starts a
+        // wall-clock gradient transition, which would make the pixel scene
+        // depend on when it was rendered.
+        self.state.set_active_terminal(tid);
         tid
     }
 }
