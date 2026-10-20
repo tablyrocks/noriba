@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::MessagingHost;
 use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
 use noriba_gui::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
+use noriba_gui::messaging::{MessagingHost, gethostname};
 use noriba_gui::state::ids::TerminalId;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
@@ -227,8 +227,11 @@ fn two_records_of_one_peer_make_one_connection() {
         });
     }
     let b = host();
-    add(&b.peers(), record("rec-1", "peer-a", port, [127, 0, 0, 1]));
-    add(&b.peers(), record("rec-2", "peer-a", port, [10, 0, 0, 9]));
+    // Both records name the local host, so both can reach the listener over loopback
+    // on their own: without merging they would make two connections.
+    let local = gethostname();
+    add(&b.peers(), record("rec-1", &local, port, [127, 0, 0, 1]));
+    add(&b.peers(), record("rec-2", &local, port, [10, 0, 0, 9]));
     wait_until("one connection", Duration::from_secs(3), || {
         accepted.load(Ordering::SeqCst) >= 1
     });
@@ -242,11 +245,11 @@ fn two_records_of_one_peer_make_one_connection() {
     let c = host();
     add(
         &c.peers(),
-        record("a-1", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+        record("a-1", &local, a.listener_port(), [127, 0, 0, 1]),
     );
     add(
         &c.peers(),
-        record("a-2", "peer-a", a.listener_port(), [10, 0, 0, 9]),
+        record("a-2", &local, a.listener_port(), [10, 0, 0, 9]),
     );
     wait_until("a viewer", Duration::from_secs(3), || a.viewers() == 1);
     std::thread::sleep(Duration::from_millis(1000));

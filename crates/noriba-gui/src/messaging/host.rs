@@ -544,15 +544,8 @@ impl MessagingHost {
             count: Arc::new(AtomicUsize::new(0)),
         });
 
-        let watcher = MirrorWatcher::start(
-            peers.clone(),
-            master_key.clone(),
-            instance,
-            gethostname(),
-            wake.clone(),
-            shutdown.clone(),
-        );
-
+        let watch_wake = wake.clone();
+        let watch_key = master_key.clone();
         let listener_thread = {
             let shutdown = shutdown.clone();
             let queue = incoming_queue.clone();
@@ -611,6 +604,16 @@ impl MessagingHost {
                     }
                 })?
         };
+
+        // Last, so a failed spawn above never leaves a watcher without a host.
+        let watcher = MirrorWatcher::start(
+            peers.clone(),
+            watch_key,
+            instance,
+            gethostname(),
+            watch_wake,
+            shutdown.clone(),
+        );
 
         Ok(Self {
             project_name: project_name.to_string(),
@@ -889,7 +892,8 @@ pub fn info_for(
     hosts.values().find_map(|h| h.get_info(tid))
 }
 
-pub(crate) fn gethostname() -> String {
+#[doc(hidden)]
+pub fn gethostname() -> String {
     #[cfg(windows)]
     {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "unknown-host".to_string())

@@ -483,6 +483,7 @@ struct WatchCtx {
     shared: Arc<Shared>,
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    exited: Arc<AtomicBool>,
 }
 
 impl WatchCtx {
@@ -570,6 +571,7 @@ impl WatchCtx {
             }
             self.peers.wait_past(seen, WATCH_TURN);
         }
+        self.exited.store(true, Ordering::Release);
     }
 }
 
@@ -577,6 +579,9 @@ impl WatchCtx {
 pub struct MirrorWatcher {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
+    /// Set by the watch thread as it ends (a test seam).
+    #[cfg(test)]
+    exited: Arc<AtomicBool>,
 }
 
 impl MirrorWatcher {
@@ -594,6 +599,7 @@ impl MirrorWatcher {
             wake,
         });
         let stop = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(AtomicBool::new(false));
         let ctx = WatchCtx {
             peers,
             key,
@@ -602,6 +608,7 @@ impl MirrorWatcher {
             shared: shared.clone(),
             shutdown,
             stop: stop.clone(),
+            exited: exited.clone(),
         };
         if let Err(e) = thread::Builder::new()
             .name("noriba-mirror-watch".into())
@@ -609,7 +616,12 @@ impl MirrorWatcher {
         {
             tracing::warn!("mirror: cannot start the watcher: {e}");
         }
-        Self { shared, stop }
+        Self {
+            shared,
+            stop,
+            #[cfg(test)]
+            exited,
+        }
     }
 
     pub fn inbox(&self) -> Arc<Mutex<RemoteInbox>> {
@@ -629,6 +641,12 @@ impl MirrorWatcher {
     /// Raises the stop flag; the threads end on their own (nothing is joined).
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Drop for MirrorWatcher {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -673,6 +691,29 @@ mod tests {
             retry_delay(ClientEnd::Ended { hello: true }, 0),
             RECONNECT_DELAY
         );
+    }
+
+    #[test]
+    fn dropping_the_watcher_stops_its_thread() {
+        let watcher = MirrorWatcher::start(
+            PeerTable::new(),
+            MasterKey::derive("p", "c"),
+            [1; 16],
+            "h".into(),
+            Arc::new(|| {}),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let exited = watcher.exited.clone();
+        assert!(!exited.load(Ordering::Acquire));
+        drop(watcher);
+        let end = Instant::now() + Duration::from_secs(2);
+        while !exited.load(Ordering::Acquire) {
+            assert!(
+                Instant::now() < end,
+                "the watch thread outlived its watcher"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
