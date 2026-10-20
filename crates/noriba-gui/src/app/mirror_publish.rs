@@ -65,7 +65,8 @@ impl App {
     /// reorder across threads otherwise.
     ///
     /// A host with no viewers publishes nothing and forgets what it sent, so
-    /// the next viewer starts from a full publish. A screen is published only
+    /// the next viewer starts from a full publish; wait epochs and texts stay
+    /// with the wait. A screen is published only
     /// when the generation moved (at most every `MIRROR_MIN_INTERVAL`); the
     /// publisher replays its cached screen to a subscriber that newly wants one.
     pub(crate) fn sync_mirror_publish(&mut self, now: Instant) {
@@ -76,8 +77,11 @@ impl App {
             .filter(|(_, a)| a.is_waiting())
             .map(|(t, _)| *t)
             .collect();
-        // A text belongs to the wait it arrived with.
+        // A text and an epoch belong to the wait they arrived with, whether
+        // or not anyone watches: a viewer that reconnects mid-wait sees the
+        // same epoch (no second toast) and the same text.
         self.last_wait_text.retain(|t, _| waiting.contains(t));
+        self.mirror_wait_epochs.retain(|t, _| waiting.contains(t));
 
         let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
         for pid in pids {
@@ -90,8 +94,10 @@ impl App {
                 .map(|(t, info)| (t, info.share_screen))
                 .collect();
             if viewers == 0 {
+                // The next viewer starts from a full publish.
                 for (tid, _) in &joined {
-                    self.mirror_forget(*tid);
+                    self.mirror_last_state.remove(tid);
+                    self.mirror_last_screen.remove(tid);
                 }
                 continue;
             }
@@ -99,17 +105,13 @@ impl App {
 
             // Wait epochs: one per entry into the waiting state.
             for (tid, share) in &joined {
-                if waiting.contains(tid) {
-                    if !self.mirror_wait_epochs.contains_key(tid) {
-                        self.mirror_epoch_seq += 1;
-                        let text = share
-                            .then(|| self.last_wait_text.get(tid).cloned())
-                            .flatten();
-                        self.mirror_wait_epochs
-                            .insert(*tid, (self.mirror_epoch_seq, text));
-                    }
-                } else {
-                    self.mirror_wait_epochs.remove(tid);
+                if waiting.contains(tid) && !self.mirror_wait_epochs.contains_key(tid) {
+                    self.mirror_epoch_seq += 1;
+                    let text = share
+                        .then(|| self.last_wait_text.get(tid).cloned())
+                        .flatten();
+                    self.mirror_wait_epochs
+                        .insert(*tid, (self.mirror_epoch_seq, text));
                 }
             }
 

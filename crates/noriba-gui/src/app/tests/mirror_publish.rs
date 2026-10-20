@@ -123,6 +123,14 @@ fn a_screen_follows_the_session_output_at_most_every_100ms() {
         );
         app.test_pump_all_sessions();
         app.sync_mirror_publish(base + Duration::from_millis(10 * u64::from(i)));
+        if i == 0 {
+            // Taken off the queue before the next one, so the writer's
+            // latest-wins coalescing cannot merge it with the held-back screen.
+            assert!(
+                c.wait_for(Duration::from_secs(3), is_screen).is_some(),
+                "the first push goes out at once"
+            );
+        }
     }
     let armed = app
         .frame_deadlines
@@ -147,8 +155,8 @@ fn a_screen_follows_the_session_output_at_most_every_100ms() {
     }
     assert_eq!(
         screens.len(),
-        2,
-        "the first push goes out at once, the other four as one screen 100 ms later"
+        1,
+        "the other four go out as one screen 100 ms later"
     );
     let Some(MirrorFrame::Screen { rows, .. }) = screens.last() else {
         unreachable!()
@@ -258,4 +266,39 @@ fn a_terminal_that_does_not_share_its_screen_publishes_a_wait_without_text() {
     assert!(!state.shares_screen);
     let wait = state.waiting.expect("waiting");
     assert_eq!(wait.text, None);
+}
+
+#[test]
+fn a_viewer_that_reconnects_mid_wait_sees_the_same_epoch_and_text() {
+    let (mut app, tid, _fake) = fixture();
+    let mut first = connect(&app);
+    wait_for_viewer(&app);
+    app.test_set_waiting(tid, Some("Allow this command?"));
+    app.sync_mirror_publish(Instant::now());
+    let before = next_terminals(&mut first)[0]
+        .waiting
+        .clone()
+        .expect("waiting");
+    assert_eq!(before.text.as_deref(), Some("Allow this command?"));
+
+    // The only viewer leaves; Phase A runs with 0 viewers during the wait.
+    drop(first);
+    let host = app.messaging_hosts().values().next().unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while host.viewers() != 0 {
+        assert!(Instant::now() < end, "the viewer never went away");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.sync_mirror_publish(Instant::now());
+    app.sync_mirror_publish(Instant::now());
+
+    let mut second = connect(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    let after = next_terminals(&mut second)[0]
+        .waiting
+        .clone()
+        .expect("still waiting");
+    assert_eq!(after.epoch, before.epoch, "no new epoch: no second toast");
+    assert_eq!(after.text, before.text, "the agent's text is kept");
 }
