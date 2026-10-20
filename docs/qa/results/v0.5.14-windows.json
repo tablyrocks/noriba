@@ -3,9 +3,9 @@
   "release": "v0.5.14",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "901cfed3c703735317f5536807ed1b76d84ab970",
+  "commit": "d7425ee22017b91f4292c31640e45b5694f86612",
   "dirty": false,
-  "started_at": "2026-10-19T23:56:02Z",
+  "started_at": "2026-10-20T01:10:18Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2808,6 +2808,7 @@
         "noriba-gui[test:viewer_exit_windows]::exit_after_a_failed_attach_leaves_no_crash_report": "ok",
         "noriba-gui[test:viewer_exit_windows]::exit_while_the_webview_is_being_created_leaves_no_crash_report": "ok",
         "noriba-gui[test:viewer_exit_windows]::exit_with_the_controller_queued_leaves_no_crash_report": "ok",
+        "noriba-gui[test:viewer_hold_windows]::a_held_controller_stays_queued_and_its_release_makes_the_webview_ready": "ok",
         "noriba-gui[test:viewer_webview_windows]::a_declaration_or_minimize_made_while_the_host_is_out_is_applied": "ok",
         "noriba-gui[test:viewer_webview_windows]::an_attach_that_fails_after_adding_its_visual_is_reported": "ok"
       }
@@ -3035,6 +3036,7 @@
         "noriba-gui[test:viewer_nav_windows]::goto_a_range_selects_across_blocks_and_stops_before_the_next_block": "ok",
         "noriba-gui[test:viewer_nav_windows]::goto_a_soft_broken_line_and_a_fenced_line_select_only_that_line": "ok",
         "noriba-gui[test:viewer_nav_windows]::goto_a_table_row_and_a_blank_quote_line_select_the_nearest_text": "ok",
+        "noriba-gui[test:viewer_nav_windows]::goto_after_a_code_span_crossing_lines_selects_the_right_line": "ok",
         "noriba-gui[test:viewer_nav_windows]::goto_in_a_code_file_selects_the_lines_without_the_gutter": "ok",
         "noriba-gui[test:viewer_nav_windows]::goto_in_raw_mode_selects_the_source_lines_and_keeps_the_mode": "ok"
       }
@@ -3042,7 +3044,9 @@
     "VIEW-063": {
       "status": "pass",
       "tests": {
+        "noriba-gui[test:viewer_nav_pdf_windows]::a_resize_that_keeps_the_fit_leaves_a_centred_match_where_it_is": "ok",
         "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_lists_every_page_and_selects_the_match_even_on_a_far_page": "ok",
+        "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_works_without_readable_stream_async_iteration": "ok",
         "noriba-gui[test:viewer_nav_pdf_windows]::find_next_steps_through_the_pages_and_stops_at_the_last_match": "ok",
         "noriba-gui[test:viewer_nav_pdf_windows]::goto_a_pdf_page_reports_that_page": "ok",
         "noriba-gui[test:viewer_nav_pdf_windows]::outline_lists_the_bookmarks_and_a_plain_pdf_has_none": "ok"
@@ -3464,7 +3468,7 @@
     }
   },
   "test_totals": {
-    "passed": 3153,
+    "passed": 3158,
     "failed": 0,
     "ignored": 10
   }
