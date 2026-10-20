@@ -440,6 +440,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - Remote attention is injected by `sync_remote_terminals` (one `since` per wait epoch); the local tracker is
   never touched. Each host's continuous browse never calls `stop_browse`; `msg list` / `send` answer from
   the `PeerTable`. `publish_*` are called only from the UI thread (Phase A `sync_mirror_publish`).
+- Publisher `sharing` gate: join / leave / rebuild keep it; `Wants` are intersected with it, `publish_screen` and the replay filter on it.
+- Forget rules: `PeerLost` -> Stale, forgotten after 150 s; `PeerGone` (record left the table) / `Gone` / an empty list -> removed at once; a new instance on the same host replaces a Stale peer; every forget calls `MessagingHost::forget_peer`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

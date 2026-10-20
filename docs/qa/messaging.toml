@@ -304,7 +304,7 @@ tests = [
 
 [[item]]
 id = "MSG-020"
-title = "First-event delivery (v0.5.6 hotfix): a send without --all stops browsing only once a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon the continuous browse of a peer registered under another host name fills a PeerTable whose record satisfies the send predicate with an IPv4 candidate"
+title = "First-event delivery (v0.5.6 hotfix): a send without --all waits on the PeerTable (fed by the continuous browse, never stopped) until send_can_stop holds, i.e. a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon the continuous browse of a peer registered under another host name fills a PeerTable whose record satisfies the send predicate with an IPv4 candidate"
 introduced = "v0.5.6"
 os = ["windows", "macos"]
 kind = "auto"
@@ -368,7 +368,7 @@ tests = [
 
 [[item]]
 id = "MSG-024"
-title = "Mirror stream (#87): a MIRROR-CLIENT handshake is told apart from a message client by a server that accepts either kind and an old server rejects it; per-direction keys differ and are deterministic, counter nonces make a replayed, swapped or reflected (c2s read as s2c) frame fail to decrypt, a failed write never reuses its nonce and a failed stream refuses further frames, a length over the frame cap is refused before allocating; every MirrorFrame variant round-trips through postcard and an unknown variant is an error, not a panic; rows round-trip with clusters, wide glyphs, colours and attrs, a diff lists only changed rows, a size change replaces every row, apply_screen refuses absurd dimensions, normalises ragged rows and ignores rows past the screen, cluster text loses control characters and is capped; the publisher reads the live screen whatever the user scrolled to, the alternate screen while it is active"
+title = "Mirror stream (#87): a MIRROR-CLIENT handshake is told apart from a message client by a server that accepts either kind, which refuses a wrong key (both sides fail) and a proof under an unknown label (no server proof written), and an old server rejects it; per-direction keys differ and are deterministic, counter nonces make a replayed, swapped or reflected (c2s read as s2c) frame fail to decrypt, a failed write never reuses its nonce and a failed stream refuses further frames, a length over the frame cap is refused before allocating; every MirrorFrame variant round-trips through postcard and an unknown variant is an error, not a panic; rows round-trip with clusters, wide glyphs, colours and attrs, a diff lists only changed rows, a size change replaces every row, apply_screen refuses absurd dimensions and a grid over MAX_MIRROR_CELLS (250 000 cells), normalises ragged rows and ignores rows past the screen, cluster text loses control characters and is capped; the publisher reads the live screen whatever the user scrolled to, the alternate screen while it is active"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -376,6 +376,7 @@ tests = [
   "noriba-messaging[lib]::net::tests::a_mirror_client_is_recognised_by_a_server_that_accepts_any_kind",
   "noriba-messaging[lib]::net::tests::a_message_client_still_yields_the_message_kind",
   "noriba-messaging[lib]::net::tests::an_old_server_rejects_a_mirror_client",
+  "noriba-messaging[lib]::net::tests::server_handshake_any_rejects_a_wrong_key_and_an_unknown_label",
   "noriba-messaging[lib]::mirror::frame::tests::direction_keys_differ_and_are_deterministic",
   "noriba-messaging[lib]::mirror::frame::tests::a_hundred_frames_round_trip_in_order",
   "noriba-messaging[lib]::mirror::frame::tests::a_replayed_frame_fails_to_decrypt",
@@ -391,6 +392,7 @@ tests = [
   "noriba-messaging[lib]::mirror::rows::tests::diff_rows_lists_only_changed_rows_and_is_empty_when_equal",
   "noriba-messaging[lib]::mirror::rows::tests::apply_diff_replaces_everything_when_the_size_changes",
   "noriba-messaging[lib]::mirror::rows::tests::apply_screen_refuses_absurd_dimensions",
+  "noriba-messaging[lib]::mirror::rows::tests::apply_screen_refuses_a_grid_over_the_cell_cap",
   "noriba-messaging[lib]::mirror::rows::tests::apply_screen_normalises_ragged_rows_to_cols",
   "noriba-messaging[lib]::mirror::rows::tests::apply_ignores_rows_beyond_lines",
   "noriba-messaging[lib]::mirror::rows::tests::cluster_text_loses_control_chars_and_is_capped",
@@ -402,7 +404,7 @@ tests = [
 
 [[item]]
 id = "MSG-025"
-title = "Mirror publisher (#87): a subscriber gets Hello then the terminal list and counts as a viewer; a screen goes only to terminals it wants, first as a full screen, and a later subscriber's wants get the cached screen; a --no-screen terminal's screen never reaches a subscriber; the ninth mirror peer is refused (also under concurrent accepts) while message peers are unaffected; a second connection of the same instance replaces the first; a silent subscriber is dropped after MIRROR_STALE. On the UI side nothing is published without viewers, a screen follows the session output at most every 100 ms, a wait is published once per epoch with its text (age changes do not republish, a --no-screen terminal's wait has no text, the next wait gets a larger epoch) and leave publishes Gone"
+title = "Mirror publisher (#87): a subscriber gets Hello then the terminal list and counts as a viewer; a screen goes only to terminals it wants, first as a full screen, and a later subscriber's wants get the cached screen; a --no-screen terminal's screen never reaches a subscriber; the ninth mirror peer is refused (also under concurrent accepts) while message peers are unaffected; a second connection of the same instance replaces the first; a silent subscriber is dropped after MIRROR_STALE; a backed-up subscriber gets only the newest screens once it resumes (the last generation arrives, stale ones do not pile up; the writer keeps the newest screen per terminal and the order of the rest), and a dropped host sends its subscribers an empty terminal list before the connection ends. On the UI side nothing is published without viewers, a screen follows the session output at most every 100 ms, a wait is published once per epoch with its text (age changes do not republish, a --no-screen terminal's wait has no text, the next wait gets a larger epoch, a viewer that reconnects mid-wait sees the same epoch and text) and leave publishes Gone"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -415,17 +417,21 @@ tests = [
   "noriba-gui[test:messaging_mirror]::the_mirror_cap_holds_under_concurrent_accepts",
   "noriba-gui[test:messaging_mirror]::a_second_connection_from_the_same_instance_replaces_the_first",
   "noriba-gui[test:messaging_mirror]::a_silent_subscriber_is_dropped_after_mirror_stale",
+  "noriba-gui[test:messaging_mirror]::a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes",
+  "noriba-gui[test:messaging_mirror]::dropping_the_host_sends_an_empty_terminal_list_before_closing",
+  "noriba-gui[lib]::messaging::mirror_publish::tests::coalescing_keeps_the_newest_screen_per_terminal_and_the_order_of_the_rest",
   "noriba-gui[lib]::app::tests::mirror_publish::nothing_is_published_without_viewers",
   "noriba-gui[lib]::app::tests::mirror_publish::a_screen_follows_the_session_output_at_most_every_100ms",
   "noriba-gui[lib]::app::tests::mirror_publish::a_wait_publishes_one_epoch_with_its_text_and_age_changes_do_not_republish",
   "noriba-gui[lib]::app::tests::mirror_publish::a_terminal_that_does_not_share_its_screen_publishes_a_wait_without_text",
   "noriba-gui[lib]::app::tests::mirror_publish::a_wait_that_ends_publishes_none_and_the_next_wait_has_a_larger_epoch",
   "noriba-gui[lib]::app::tests::mirror_publish::leave_publishes_gone",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_viewer_that_reconnects_mid_wait_sees_the_same_epoch_and_text",
 ]
 
 [[item]]
 id = "MSG-026"
-title = "Mirror watcher and continuous discovery (#87): the PeerTable merges two records of one fullname, drops a removed one and wakes waiters on change; a continuous browse survives a stop_browse on the same daemon; a watcher connects to a table peer and fills its inbox (Hello, Terminals), never connects to its own instance, makes one connection for two records of one process, gets the screen once it wants it with diffs as whole rows, reports PeerLost and reconnects when the publisher goes, retries an old (rejecting) peer only after the old-peer backoff with failures climbing the backoff steps, keeps only the newest undrained terminal list of a peer, clamps a cursor into the screen and stops its thread when dropped"
+title = "Mirror watcher and continuous discovery (#87): the PeerTable merges two records of one fullname, drops a removed one and wakes waiters on change; a continuous browse survives a stop_browse on the same daemon; a watcher connects to a table peer and fills its inbox (Hello, Terminals), never connects to its own instance, makes one connection for two records of one process, gets the screen once it wants it with diffs as whole rows, reports PeerLost and reconnects when the publisher goes, reports PeerGone within 2 s when the peer's record leaves the table, ignores a Screen for a terminal the peer never listed, frees a forgotten peer's Wants entry (300 short-lived peers each get one), retries an old (rejecting) peer only after the old-peer backoff with failures climbing the backoff steps, keeps only the newest undrained terminal list of a peer, clamps a cursor into the screen and stops its thread when dropped"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -441,6 +447,9 @@ tests = [
   "noriba-gui[test:messaging_watch]::wants_bring_the_screen_and_diffs_arrive_as_full_rows",
   "noriba-gui[test:messaging_watch]::losing_the_publisher_reports_peer_lost_then_reconnects",
   "noriba-gui[test:messaging_watch]::an_old_peer_is_retried_only_after_the_old_peer_backoff",
+  "noriba-gui[test:messaging_watch]::a_record_leaving_the_table_reports_peer_gone_within_two_seconds",
+  "noriba-gui[test:messaging_watch]::a_screen_for_a_terminal_the_peer_never_listed_is_ignored",
+  "noriba-gui[lib]::messaging::mirror_watch::tests::forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one",
   "noriba-gui[lib]::messaging::mirror_watch::tests::records_of_one_process_merge_into_one_endpoint",
   "noriba-gui[lib]::messaging::mirror_watch::tests::a_rejected_peer_waits_the_old_peer_backoff_and_failures_climb_the_steps",
   "noriba-gui[lib]::messaging::mirror_watch::tests::a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer",
@@ -450,7 +459,7 @@ tests = [
 
 [[item]]
 id = "MSG-027"
-title = "Remote terminals in AppState (#87): terminals from the inbox enter RemoteHub under locally minted ids (stable per peer and UUID, never the remote UUID), sorted by host then name; a restarted peer replaces its rows without duplicates, a full screen with new dimensions replaces the rows, a screen for an unknown terminal is ignored, Gone removes a terminal and the active one falls back to a local terminal, a lost peer is forgotten after the record TTL, rebuilding or dropping a host forgets its remote terminals and one project's events never touch another's peers; a remote wait enters attention once per epoch (one notification) and its end leaves attention; wants follow the visible cards and the active terminal; a remote update forces a full frame and an active remote arms the header age refresh; a remote terminal can be selected, counts in the carousel's visibility and is reached by jump-to-next-waiting; a remote active terminal is never persisted and a workspace saved with one restores the project's first local terminal"
+title = "Remote terminals in AppState (#87): terminals from the inbox enter RemoteHub under locally minted ids (stable per peer and UUID, never the remote UUID), sorted by host then name; a restarted peer replaces its rows without duplicates, a full screen with new dimensions replaces the rows, a screen for an unknown terminal is ignored, Gone removes a terminal and the active one falls back to a local terminal, a lost peer is forgotten after the record TTL, a gone peer (its record left the table) is forgotten at once with its attention and pending wait text, rebuilding or dropping a host forgets its remote terminals and one project's events never touch another's peers; a remote wait enters attention once per epoch (one notification) and its end leaves attention; wants follow the visible cards and the active terminal and each of 300 short-lived peers gets its Wants; a remote update forces a full frame and an active remote arms the header age refresh; a remote terminal can be selected, counts in the carousel's visibility, is reached by the › button and is reached by jump-to-next-waiting; a remote active terminal is never persisted and a workspace saved with one restores the project's first local terminal"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -464,6 +473,8 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_sync::a_screen_for_an_unknown_terminal_is_ignored",
   "noriba-gui[lib]::app::tests::remote_sync::a_gone_terminal_leaves_and_the_active_terminal_falls_back",
   "noriba-gui[lib]::app::tests::remote_sync::a_lost_peer_is_forgotten_after_the_record_ttl",
+  "noriba-gui[lib]::app::tests::remote_sync::a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text",
+  "noriba-gui[lib]::app::tests::remote_sync::every_one_of_300_short_lived_peers_gets_its_wants",
   "noriba-gui[lib]::app::tests::remote_sync::rebuilding_or_dropping_the_host_forgets_its_remote_terminals",
   "noriba-gui[lib]::app::tests::remote_sync::events_from_one_project_never_touch_another_projects_peers",
   "noriba-gui[lib]::app::tests::remote_sync::a_wait_enters_attention_once_per_epoch_and_posts_one_notification",
@@ -474,6 +485,7 @@ tests = [
   "noriba-gui[lib]::app::frame_policy::tests::an_external_change_forces_full_until_a_full_present",
   "noriba-gui[lib]::app::tests::remote_select::a_remote_terminal_can_become_active",
   "noriba-gui[lib]::app::tests::remote_select::preview_visibility_counts_remote_rows",
+  "noriba-gui[lib]::app::tests::remote_select::the_next_button_scrolls_onto_the_remote_cards",
   "noriba-gui[lib]::app::tests::remote_select::jump_to_next_waiting_reaches_a_remote_terminal",
   "noriba-gui[lib]::app::tests::remote_select::losing_the_active_remote_terminal_falls_back_to_a_local_one",
   "noriba-gui[lib]::app::tests::remote_select::a_remote_active_terminal_is_never_persisted",
@@ -518,13 +530,15 @@ tests_macos = [
 
 [[item]]
 id = "MSG-030"
-title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention"
+title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at 最終更新 0-1 秒前"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:remote_view_e2e]::a_joined_terminal_on_another_host_appears_is_shown_and_follows_output",
   "noriba-gui[test:remote_view_e2e]::a_remote_wait_raises_a_local_notification_and_leave_removes_the_row",
+  "noriba-gui[test:remote_view_e2e]::a_clean_quit_of_the_publisher_removes_the_row_within_seconds",
+  "noriba-gui[test:remote_view_e2e]::a_heartbeat_only_publisher_keeps_the_header_age_near_zero",
 ]
 
 [[item]]
@@ -555,7 +569,7 @@ expect = "The remote terminal appears, follows within a second, and the wait toa
 
 [[item]]
 id = "MSG-032"
-title = "Wi-Fi off (#87): a remote terminal whose machine drops off the network keeps its last screen, gets 🔌 after about 15 s and its row is gone within about 2 minutes"
+title = "Wi-Fi off (#87): a remote terminal whose machine drops off the network keeps its last screen, gets 🔌 after about 15 s (MIRROR_STALE) and its row is gone about 150 s after that (REMOTE_FORGET_AFTER, about 2 min 45 s in all); a clean quit of that noriba removes the row at once"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "manual"
@@ -568,6 +582,7 @@ paths = [
 ]
 steps = """
 1. With a remote terminal shown as in MSG-031, turn Wi-Fi off on the publishing machine
-2. On the viewer, watch the row, card and header for 15 s, then wait about 2 minutes
+2. On the viewer, watch the row, card and header for 15 s, then wait about 150 s more
+3. Turn Wi-Fi back on, wait for the row to come back, then quit noriba on the publishing machine (Cmd+Q / ✕)
 """
-expect = "The last screen stays and the header counts 最終更新 N 秒前; 🔌 appears after about 15 s; the row is gone within about 2 minutes"
+expect = "The last screen stays and the header counts 最終更新 N 秒前; 🔌 appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no 🔌 phase"
