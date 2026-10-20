@@ -1487,6 +1487,22 @@ impl Window {
         viewer::test_seams::awaiting_controller(self.hwnd)
     }
 
+    /// Test-only: keep the viewer controller's creation result queued and
+    /// unapplied until `test_viewer_release_controller` (a fast browser
+    /// process can complete inside the COM call that asked for it, so the
+    /// same flush would apply it).
+    #[doc(hidden)]
+    pub fn test_viewer_hold_controller(&self) {
+        viewer::test_seams::hold_controller(self.hwnd)
+    }
+
+    /// Test-only: stop holding the viewer controller and apply what is
+    /// queued.
+    #[doc(hidden)]
+    pub fn test_viewer_release_controller(&self) {
+        viewer::test_seams::release_controller(self.hwnd)
+    }
+
     /// Test-only: the process ids of the ready viewer WebView's renderers.
     #[doc(hidden)]
     pub fn test_viewer_renderer_pids(&self) -> Vec<u32> {

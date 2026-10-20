@@ -943,13 +943,14 @@ expect = "While the page is clicked the terminal cursor is hollow and Cmd+C copi
 
 [[item]]
 id = "VIEW-043"
-title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_viewers lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close"
+title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_viewers lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close. The controller-queued role holds the controller's result with a test seam so the race with a synchronous completion cannot hide the state; the hold releases into a ready WebView"
 introduced = "v0.5.0"
 os = ["windows"]
 kind = "auto"
 tests_windows = [
   "noriba-gui[test:viewer_exit_windows]::exit_while_the_webview_is_being_created_leaves_no_crash_report",
   "noriba-gui[test:viewer_exit_windows]::exit_with_the_controller_queued_leaves_no_crash_report",
+  "noriba-gui[test:viewer_hold_windows]::a_held_controller_stays_queued_and_its_release_makes_the_webview_ready",
   "noriba-gui[test:viewer_exit_windows]::exit_after_a_failed_attach_leaves_no_crash_report",
   "noriba-gui[test:viewer_webview_windows]::an_attach_that_fails_after_adding_its_visual_is_reported",
   "noriba-gui[lib]::platform::windows::viewer::tests::a_viewer_message_inside_a_handler_waits_for_the_outermost_one",

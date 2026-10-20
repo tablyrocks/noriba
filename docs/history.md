@@ -2500,5 +2500,10 @@ plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
   `tests/viewer_nav_pdf_windows.rs` (Windows) and `tests/macos_events/viewer_nav.rs` (macOS, `view062_*` / `view063_*`, plus
   the rewritten `view024_an_anchor_link_keeps_the_page_fed`). QA rows VIEW-058 to VIEW-063 (auto) and VIEW-064 (manual:
   the selection is visible without focus) / VIEW-065 (manual: a real book PDF) in `docs/qa/viewer.toml`.
+- VIEW-043's controller-queued exit role is deterministic: a fast browser process completes `CreateCoreWebView2Controller`
+  inside the call, so the same `flush` applied the result and the role spun to its 60 s deadline. The role now arms the
+  `#[doc(hidden)]` `Window::test_viewer_hold_controller` seam (`flush` stops before a held `ControllerCreated`;
+  `shutdown_viewers` clears every hold first, so the held controller is settled and closed as before), and
+  `tests/viewer_hold_windows.rs` proves the hold holds and that its release reaches a ready WebView.
 - Skill: `skills/noriba-viewer/SKILL.md` covers `goto` / `find` / `outline` / `status`, the `## Jumping to a place`
   procedure, the new errors and passing a quote to `view open`, and was copied to `~/.dotfiles/claude/skills/`.
