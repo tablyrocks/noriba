@@ -15,6 +15,8 @@ use std::io::{self, Read, Write};
 /// Largest ciphertext (plaintext plus the 16-byte tag) one frame may carry.
 pub const MAX_MIRROR_FRAME: usize = 4 * 1024 * 1024;
 
+const TAG_LEN: usize = 16;
+
 const INFO_C2S: &[u8] = b"noriba-mirror-c2s";
 const INFO_S2C: &[u8] = b"noriba-mirror-s2c";
 
@@ -47,10 +49,15 @@ fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
 
+fn poisoned() -> io::Error {
+    invalid("mirror stream is poisoned")
+}
+
 /// Writes encrypted frames with an incrementing counter nonce.
 pub struct FrameWriter {
     cipher: ChaCha20Poly1305,
     counter: u64,
+    poisoned: bool,
 }
 
 impl FrameWriter {
@@ -58,26 +65,52 @@ impl FrameWriter {
         Self {
             cipher: ChaCha20Poly1305::new(key.into()),
             counter: 0,
+            poisoned: false,
         }
     }
 
+    #[cfg(test)]
+    fn counter(&self) -> u64 {
+        self.counter
+    }
+
     /// Encrypts `plaintext` and writes one frame, then flushes.
+    ///
+    /// The nonce counter is spent right after encryption, before any I/O, so a nonce is
+    /// never reused. Any `Err` other than an oversized plaintext leaves the stream unusable
+    /// (bytes may be half-written): the writer is poisoned, later calls fail without
+    /// touching `w`, and the connection must be dropped.
     pub fn write<W: Write>(&mut self, w: &mut W, plaintext: &[u8]) -> io::Result<()> {
-        let nonce_bytes = nonce_for(self.counter);
-        let ciphertext = self
-            .cipher
-            .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
-            .map_err(|_| io::Error::other("mirror frame encryption failed"))?;
-        if ciphertext.len() > MAX_MIRROR_FRAME {
+        if self.poisoned {
+            return Err(poisoned());
+        }
+        // Checked before encrypting so a refused frame spends no nonce and writes nothing.
+        if plaintext.len().saturating_add(TAG_LEN) > MAX_MIRROR_FRAME {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "mirror frame exceeds the maximum size",
             ));
         }
+        let result = self.write_inner(w, plaintext);
+        if result.is_err() {
+            self.poisoned = true;
+        }
+        result
+    }
+
+    fn write_inner<W: Write>(&mut self, w: &mut W, plaintext: &[u8]) -> io::Result<()> {
+        let n = self.counter;
+        let nonce_bytes = nonce_for(n);
+        let ciphertext = self
+            .cipher
+            .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
+            .map_err(|_| io::Error::other("mirror frame encryption failed"))?;
+        self.counter = n
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("mirror frame counter exhausted"))?;
         w.write_all(&(ciphertext.len() as u32).to_be_bytes())?;
         w.write_all(&ciphertext)?;
         w.flush()?;
-        self.counter += 1;
         Ok(())
     }
 }
@@ -86,6 +119,7 @@ impl FrameWriter {
 pub struct FrameReader {
     cipher: ChaCha20Poly1305,
     counter: u64,
+    poisoned: bool,
 }
 
 impl FrameReader {
@@ -93,11 +127,26 @@ impl FrameReader {
         Self {
             cipher: ChaCha20Poly1305::new(key.into()),
             counter: 0,
+            poisoned: false,
         }
     }
 
-    /// Reads and decrypts one frame. The counter advances only on success.
+    /// Reads and decrypts one frame.
+    ///
+    /// Any `Err` leaves the stream unusable (bytes may be half-consumed): the reader is
+    /// poisoned, later calls fail without touching `r`, and the connection must be dropped.
     pub fn read<R: Read>(&mut self, r: &mut R) -> io::Result<Vec<u8>> {
+        if self.poisoned {
+            return Err(poisoned());
+        }
+        let result = self.read_inner(r);
+        if result.is_err() {
+            self.poisoned = true;
+        }
+        result
+    }
+
+    fn read_inner<R: Read>(&mut self, r: &mut R) -> io::Result<Vec<u8>> {
         let mut len_bytes = [0u8; 4];
         r.read_exact(&mut len_bytes)?;
         let len = u32::from_be_bytes(len_bytes) as usize;
@@ -111,7 +160,10 @@ impl FrameReader {
             .cipher
             .decrypt(Nonce::from_slice(&nonce_bytes), ciphertext.as_ref())
             .map_err(|_| invalid("mirror frame failed to decrypt"))?;
-        self.counter += 1;
+        self.counter = self
+            .counter
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("mirror frame counter exhausted"))?;
         Ok(plaintext)
     }
 }
@@ -205,5 +257,69 @@ mod tests {
         let err = r.read(&mut cur).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         assert_eq!(cur.position(), 4);
+    }
+
+    /// Accepts `fail_after` bytes in total, then fails every write.
+    struct FailingSink {
+        fail_after: usize,
+        written: Vec<u8>,
+    }
+
+    impl Write for FailingSink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let room = self.fail_after - self.written.len();
+            if room == 0 {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "sink full"));
+            }
+            let n = room.min(buf.len());
+            self.written.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_failed_write_never_reuses_its_nonce() {
+        let mut w = FrameWriter::new(&key(6));
+        let mut sink = FailingSink {
+            fail_after: 6,
+            written: Vec::new(),
+        };
+        assert_eq!(w.counter(), 0);
+        let err = w.write(&mut sink, b"first plaintext").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(sink.written.len(), 6);
+        // The nonce for the failed frame was spent before any byte left.
+        assert_eq!(w.counter(), 1);
+        // A retry is refused, so nothing is ever encrypted under that nonce again.
+        assert!(w.write(&mut Vec::new(), b"second plaintext").is_err());
+        assert_eq!(w.counter(), 1);
+    }
+
+    #[test]
+    fn a_poisoned_stream_refuses_further_frames() {
+        let mut w = FrameWriter::new(&key(9));
+        let mut sink = FailingSink {
+            fail_after: 2,
+            written: Vec::new(),
+        };
+        assert!(w.write(&mut sink, b"x").is_err());
+        let mut out = Vec::new();
+        let err = w.write(&mut out, b"y").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("poisoned"));
+        assert!(out.is_empty());
+
+        let good = encode(&key(9), &[b"one", b"two"]);
+        let mut r = FrameReader::new(&key(10));
+        let mut cur = Cursor::new(good);
+        assert!(r.read(&mut cur).is_err());
+        let pos = cur.position();
+        let err = r.read(&mut cur).unwrap_err();
+        assert!(err.to_string().contains("poisoned"));
+        assert_eq!(cur.position(), pos);
     }
 }
