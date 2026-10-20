@@ -2508,3 +2508,22 @@ plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
   `tests/viewer_hold_windows.rs` proves the hold holds and that its release reaches a ready WebView.
 - Skill: `skills/noriba-viewer/SKILL.md` covers `goto` / `find` / `outline` / `status`, the `## Jumping to a place`
   procedure, the new errors and passing a quote to `view open`, and was copied to `~/.dotfiles/claude/skills/`.
+- Dogfooding on the Windows debug build and the first Mac run found four problems after the whole-branch review, each
+  fixed with a failing test first and a scoped re-review: (1) `a475a337` an inline code span that crosses a source line
+  renders its line ending as a space (CommonMark), so `nav.js` counted one `\n` too few per crossing and a Markdown
+  `goto` / `find --next` landed lines late in long blocks (`docs/history.md`'s first list item has 19 crossings) — the
+  census now adds the line endings a crossing `<code data-sourcepos>` swallowed (spec R14); (2) `b58c37f6` pdf.js
+  `getTextContent()` is `for await` over a ReadableStream, which this WebKit cannot iterate, so every PDF `find` on
+  macOS answered `no matches` — the index reads `streamTextContent().getReader()` like the text layer (R15; the Windows
+  test deletes the async iterator to mimic WebKit); (3) `d7425ee2` the PDF `ResizeObserver` callback restored
+  `currentPosition()` even when the fit was unchanged and snapped a match centred in the top margin to the page top
+  (R16); (4) `6e50011f` the VIEW-043 hold seam above.
+- Gate 2: `docs/superpowers/reviews/2026-10-20-noriba-v0.5.14-viewer-goto-find-review.md` (whole-branch review on
+  Fable, 3 Important fixed in `999ded25` — a hidden window parked PDF requests, page text reached stdout unsanitised,
+  the skill lacked the no-bookmarks fallback — then the four dogfooding fixes above, each re-reviewed).
+- Gate 1: Windows `d7425ee2` (record `7f127eee`; 3,158 passed / 0 failed / 10 ignored, 247 items) and macOS `d7425ee2`
+  (record `55da3040`; 3,097 passed / 0 failed / 5 ignored, 331 items, `NORIBA_REQUIRE_METAL=1`, the 11 new
+  `macos_events` tests on their first green run, no pixel re-bless needed); 11/11 gates on both OSes, both records on
+  the same code; `cargo xtask qa merge v0.5.14` / `qa status v0.5.14`: 0 automated problems. Release complete under the
+  Gate 1 + Gate 2 rule on 2026-10-20 (implemented on Windows, the macOS tests and QA run from the Mac terminal through
+  `noriba-cli msg`; the manual rows VIEW-064 / VIEW-065 are the R1 on-device check, performed by 洋一郎さん).
