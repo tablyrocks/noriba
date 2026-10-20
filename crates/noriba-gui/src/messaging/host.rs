@@ -27,6 +27,7 @@ use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
 use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
+use super::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
@@ -498,6 +499,8 @@ pub struct MessagingHost {
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
+    /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
+    watcher: Option<MirrorWatcher>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -540,6 +543,15 @@ impl MessagingHost {
             shutdown: shutdown.clone(),
             count: Arc::new(AtomicUsize::new(0)),
         });
+
+        let watcher = MirrorWatcher::start(
+            peers.clone(),
+            master_key.clone(),
+            instance,
+            gethostname(),
+            wake.clone(),
+            shutdown.clone(),
+        );
 
         let listener_thread = {
             let shutdown = shutdown.clone();
@@ -615,6 +627,7 @@ impl MessagingHost {
             incoming_queue,
             instance,
             publishers,
+            watcher: Some(watcher),
             terminals: HashMap::new(),
         })
     }
@@ -742,6 +755,20 @@ impl MessagingHost {
         self.publishers.publish_screen(snapshot);
     }
 
+    /// What the mirror watcher collected from other hosts; the UI thread drains it.
+    pub fn remote_inbox(&self) -> Arc<Mutex<RemoteInbox>> {
+        self.watcher
+            .as_ref()
+            .map(MirrorWatcher::inbox)
+            .unwrap_or_default()
+    }
+
+    pub fn set_wants(&self, peer: &PeerKey, terminals: Vec<TerminalUuid>) {
+        if let Some(w) = &self.watcher {
+            w.set_wants(peer, terminals);
+        }
+    }
+
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
         if let Ok(mut q) = self.incoming_queue.lock() {
             std::mem::take(&mut *q)
@@ -764,6 +791,9 @@ impl Drop for MessagingHost {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Relaxed);
         self.publishers.close_all();
+        if let Some(w) = self.watcher.as_mut() {
+            w.stop();
+        }
         for (_, info) in self.terminals.drain() {
             if let Some(inst) = &info.mdns_instance {
                 let _ = self.discovery.unregister(inst);
@@ -859,7 +889,7 @@ pub fn info_for(
     hosts.values().find_map(|h| h.get_info(tid))
 }
 
-fn gethostname() -> String {
+pub(crate) fn gethostname() -> String {
     #[cfg(windows)]
     {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "unknown-host".to_string())

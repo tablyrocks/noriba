@@ -74,17 +74,31 @@ pub fn wire_row(row: &Row) -> WireRow {
     }
 }
 
+/// Widest / tallest screen a peer may describe; a frame beyond it is refused.
+pub const MAX_MIRROR_COLS: u16 = 1000;
+pub const MAX_MIRROR_LINES: u16 = 1000;
+/// Longest grapheme cluster text kept for one cell.
+pub const MAX_CLUSTER_CHARS: usize = 32;
+
+/// Cell text comes from the network: control characters are dropped (no escape
+/// sequence can ride a cell), the cluster is capped and an empty result is a space.
 pub fn row_from_wire(w: &WireRow) -> Row {
     Row {
         cells: w
             .cells
             .iter()
             .map(|c| {
-                let ch = c.text.chars().next().unwrap_or(' ');
-                let multi = c.text.chars().nth(1).is_some();
+                let text: String = c
+                    .text
+                    .chars()
+                    .filter(|ch| !ch.is_control())
+                    .take(MAX_CLUSTER_CHARS)
+                    .collect();
+                let ch = text.chars().next().unwrap_or(' ');
+                let multi = text.chars().nth(1).is_some();
                 Cell {
                     ch,
-                    text: multi.then(|| Arc::from(c.text.as_str())),
+                    text: multi.then(|| Arc::from(text.as_str())),
                     fg: color_from_wire(c.fg),
                     bg: color_from_wire(c.bg),
                     attrs: attrs_from_wire(c.attrs),
@@ -106,23 +120,31 @@ pub fn diff_rows(prev: &[Row], next: &[Row]) -> Vec<(u16, WireRow)> {
 }
 
 /// Apply a `Screen` frame's rows to `target`, rebuilding it first when `full` or the
-/// dimensions changed. Row indexes at or beyond `lines` are ignored.
+/// dimensions changed. Row indexes at or beyond `lines` are ignored and every applied
+/// row is normalised to exactly `cols` cells. Answers `false`, leaving `target`
+/// untouched, when the dimensions are zero or beyond `MAX_MIRROR_COLS` / `MAX_MIRROR_LINES`.
 pub fn apply_screen(
     target: &mut Vec<Row>,
     cols: u16,
     lines: u16,
     full: bool,
     rows: &[(u16, WireRow)],
-) {
+) -> bool {
+    if cols == 0 || lines == 0 || cols > MAX_MIRROR_COLS || lines > MAX_MIRROR_LINES {
+        return false;
+    }
     let lines = lines as usize;
     if full || target.len() != lines || target.iter().any(|r| r.cells.len() != cols as usize) {
         *target = (0..lines).map(|_| Row::blank(cols)).collect();
     }
     for (i, w) in rows {
         if let Some(slot) = target.get_mut(*i as usize) {
-            *slot = row_from_wire(w);
+            let mut row = row_from_wire(w);
+            row.cells.resize(cols as usize, Cell::default());
+            *slot = row;
         }
     }
+    true
 }
 
 #[cfg(test)]
@@ -202,6 +224,63 @@ mod tests {
         // `full` also rebuilds even with matching dimensions.
         apply_screen(&mut target, 6, 3, true, &[]);
         assert_eq!(target[1], Row::blank(6));
+    }
+
+    fn wire_of(n: usize) -> WireRow {
+        WireRow {
+            cells: (0..n)
+                .map(|_| WireCell {
+                    text: "x".into(),
+                    fg: WireColor::Default,
+                    bg: WireColor::Default,
+                    attrs: 0,
+                })
+                .collect(),
+            wrapped: false,
+        }
+    }
+
+    #[test]
+    fn apply_screen_refuses_absurd_dimensions() {
+        let before = vec![row_of("keep", 4); 2];
+        for (cols, lines) in [
+            (MAX_MIRROR_COLS + 1, 2),
+            (4, MAX_MIRROR_LINES + 1),
+            (0, 2),
+            (4, 0),
+        ] {
+            let mut target = before.clone();
+            assert!(!apply_screen(&mut target, cols, lines, true, &[]));
+            assert_eq!(target, before);
+        }
+        let mut target = Vec::new();
+        assert!(apply_screen(&mut target, MAX_MIRROR_COLS, 1, true, &[]));
+    }
+
+    #[test]
+    fn apply_screen_normalises_ragged_rows_to_cols() {
+        let mut target = Vec::new();
+        let rows = [(0, wire_of(3)), (1, wire_of(200))];
+        assert!(apply_screen(&mut target, 10, 2, true, &rows));
+        assert!(target.iter().all(|r| r.cells.len() == 10));
+        assert_eq!(target[0].cells[2].ch, 'x');
+        assert_eq!(target[0].cells[3], Cell::default());
+    }
+
+    #[test]
+    fn cluster_text_loses_control_chars_and_is_capped() {
+        let mut w = wire_of(3);
+        w.cells[0].text = "a\u{1b}[31m\u{7}".into();
+        w.cells[1].text = "\u{1b}\u{0}".into();
+        w.cells[2].text = "e".repeat(100);
+        let row = row_from_wire(&w);
+        assert_eq!(row.cells[0].text.as_deref(), Some("a[31m"));
+        assert_eq!(row.cells[1].ch, ' ');
+        assert!(row.cells[1].text.is_none());
+        assert_eq!(
+            row.cells[2].text.as_deref().map(|t| t.chars().count()),
+            Some(MAX_CLUSTER_CHARS)
+        );
     }
 
     #[test]
