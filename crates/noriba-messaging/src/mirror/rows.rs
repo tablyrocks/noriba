@@ -77,6 +77,9 @@ pub fn wire_row(row: &Row) -> WireRow {
 /// Widest / tallest screen a peer may describe; a frame beyond it is refused.
 pub const MAX_MIRROR_COLS: u16 = 1000;
 pub const MAX_MIRROR_LINES: u16 = 1000;
+/// Most cells a peer's screen may hold (cols x lines), so one frame cannot make
+/// the viewer allocate a 1000 x 1000 grid.
+pub const MAX_MIRROR_CELLS: usize = 250_000;
 /// Longest grapheme cluster text kept for one cell.
 pub const MAX_CLUSTER_CHARS: usize = 32;
 
@@ -122,7 +125,8 @@ pub fn diff_rows(prev: &[Row], next: &[Row]) -> Vec<(u16, WireRow)> {
 /// Apply a `Screen` frame's rows to `target`, rebuilding it first when `full` or the
 /// dimensions changed. Row indexes at or beyond `lines` are ignored and every applied
 /// row is normalised to exactly `cols` cells. Answers `false`, leaving `target`
-/// untouched, when the dimensions are zero or beyond `MAX_MIRROR_COLS` / `MAX_MIRROR_LINES`.
+/// untouched, when the dimensions are zero or beyond `MAX_MIRROR_COLS` / `MAX_MIRROR_LINES`
+/// / `MAX_MIRROR_CELLS`.
 pub fn apply_screen(
     target: &mut Vec<Row>,
     cols: u16,
@@ -130,7 +134,12 @@ pub fn apply_screen(
     full: bool,
     rows: &[(u16, WireRow)],
 ) -> bool {
-    if cols == 0 || lines == 0 || cols > MAX_MIRROR_COLS || lines > MAX_MIRROR_LINES {
+    if cols == 0
+        || lines == 0
+        || cols > MAX_MIRROR_COLS
+        || lines > MAX_MIRROR_LINES
+        || cols as usize * lines as usize > MAX_MIRROR_CELLS
+    {
         return false;
     }
     let lines = lines as usize;
@@ -255,6 +264,25 @@ mod tests {
         }
         let mut target = Vec::new();
         assert!(apply_screen(&mut target, MAX_MIRROR_COLS, 1, true, &[]));
+    }
+
+    #[test]
+    fn apply_screen_refuses_a_grid_over_the_cell_cap() {
+        let before = vec![row_of("keep", 4); 2];
+        let mut target = before.clone();
+        assert!(!apply_screen(
+            &mut target,
+            MAX_MIRROR_COLS,
+            MAX_MIRROR_LINES,
+            true,
+            &[]
+        ));
+        assert_eq!(target, before, "a refused frame leaves the screen alone");
+        // 500 x 500 = 250_000 is the cap itself; one more line is over it.
+        assert!(apply_screen(&mut target, 500, 500, true, &[]));
+        assert_eq!(target.len(), 500);
+        assert!(!apply_screen(&mut target, 500, 501, true, &[]));
+        assert_eq!(target.len(), 500);
     }
 
     #[test]

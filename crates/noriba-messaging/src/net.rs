@@ -439,4 +439,53 @@ mod tests {
             "mirror client must fail against an old server"
         );
     }
+
+    #[test]
+    fn server_handshake_any_rejects_a_wrong_key_and_an_unknown_label() {
+        // A mirror client holding another key: both sides fail.
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let server_key = MasterKey::from_bytes([45u8; 32]);
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            server_handshake_any(&mut stream, &server_key).is_err()
+        });
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let mut raw = TcpStream::connect(target_addr).expect("connect");
+        let wrong = MasterKey::from_bytes([46u8; 32]);
+        let client_failed = client_handshake_kind(&mut raw, &wrong, HandshakeKind::Mirror).is_err();
+        assert!(
+            handle.join().expect("join"),
+            "the server must reject a wrong key"
+        );
+        assert!(client_failed, "the client must fail against a wrong key");
+
+        // The right key under a third label: refused, and no server proof is written.
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let master_key = MasterKey::from_bytes([47u8; 32]);
+        let server_key = master_key.clone();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let rejected = server_handshake_any(&mut stream, &server_key).is_err();
+            drop(stream);
+            rejected
+        });
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let mut raw = TcpStream::connect(target_addr).expect("connect");
+        raw.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        let mut server_nonce = [0u8; 32];
+        raw.read_exact(&mut server_nonce).expect("server nonce");
+        let proof = crypto::compute_proof(&master_key, &server_nonce, "THIRD-LABEL");
+        let mut response = [0u8; 64];
+        response[0..32].copy_from_slice(&generate_nonce());
+        response[32..64].copy_from_slice(&proof);
+        raw.write_all(&response).expect("client response");
+        assert!(
+            handle.join().expect("join"),
+            "the server must reject the label"
+        );
+        let mut rest = Vec::new();
+        let _ = raw.read_to_end(&mut rest);
+        assert!(rest.is_empty(), "no server proof was written: {rest:?}");
+    }
 }
