@@ -2,6 +2,9 @@
 
 pub mod header;
 pub mod host;
+pub mod mirror_publish;
+#[doc(hidden)]
+pub mod mirror_test_client;
 pub mod sanitize;
 pub mod sender_header;
 pub(crate) mod startup;

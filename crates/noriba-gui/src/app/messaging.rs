@@ -194,7 +194,7 @@ impl App {
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
                     return IpcResponse::err(NO_PASSCODE);
                 };
-                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw) {
+                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw, true) {
                     Ok(()) => {
                         self.mark_dirty();
                         self.invalidate();
@@ -349,6 +349,7 @@ impl App {
                     info.desc.as_deref(),
                     info.auto_enter,
                     info.raw,
+                    info.share_screen,
                 ) {
                     tracing::warn!("failed to re-join a terminal after a project change: {e}");
                 }

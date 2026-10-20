@@ -7,7 +7,7 @@
 //! job always answers inside `REPLY_TIMEOUT` (the IPC connection gives up at
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -17,14 +17,16 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
+use noriba_messaging::mirror::{TerminalState, TerminalUuid};
 use noriba_messaging::net::{
-    DeadlineStream, bind_dynamic_listener, send_message, server_handshake,
+    DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
 use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
+use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
@@ -65,6 +67,8 @@ pub struct TerminalMessagingInfo {
     /// header (a plain shell that runs them would execute the header line).
     pub raw: bool,
     pub mdns_instance: Option<String>,
+    /// #87: mirror subscribers may see this terminal's screen.
+    pub share_screen: bool,
 }
 
 /// Incoming message destined for a terminal.
@@ -491,6 +495,9 @@ pub struct MessagingHost {
     jobs: Option<SyncSender<(NetJob, NetReply)>>,
     worker_thread: Option<JoinHandle<()>>,
     incoming_queue: Arc<Mutex<Vec<IncomingMessage>>>,
+    /// Random per host; a mirror peer announcing it is ourselves.
+    instance: [u8; 16],
+    publishers: Arc<MirrorPublishers>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -524,11 +531,21 @@ impl MessagingHost {
 
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
+        let instance = *uuid::Uuid::new_v4().as_bytes();
+        let publishers = Arc::new(MirrorPublishers::default());
+        let gate = Arc::new(MirrorGate {
+            publishers: publishers.clone(),
+            instance,
+            hello: hello_frame(instance, gethostname()),
+            shutdown: shutdown.clone(),
+            count: Arc::new(AtomicUsize::new(0)),
+        });
 
         let listener_thread = {
             let shutdown = shutdown.clone();
             let queue = incoming_queue.clone();
             let master_key = master_key.clone();
+            let gate = gate.clone();
             let inflight = Arc::new(AtomicUsize::new(0));
             thread::Builder::new()
                 .name("noriba-messaging-listener".into())
@@ -547,11 +564,11 @@ impl MessagingHost {
                                 let queue = queue.clone();
                                 let master_key = master_key.clone();
                                 let wake = wake.clone();
+                                let gate = gate.clone();
                                 let spawned = thread::Builder::new()
                                     .name("noriba-messaging-peer".into())
                                     .spawn(move || {
-                                        let _slot = slot;
-                                        serve_peer(stream, &master_key, &queue, &wake);
+                                        serve_peer(stream, &master_key, &queue, &wake, &gate, slot);
                                     });
                                 if let Err(e) = spawned {
                                     tracing::warn!("messaging: cannot serve a peer: {e}");
@@ -596,6 +613,8 @@ impl MessagingHost {
             jobs: Some(jobs),
             worker_thread: Some(worker_thread),
             incoming_queue,
+            instance,
+            publishers,
             terminals: HashMap::new(),
         })
     }
@@ -633,6 +652,7 @@ impl MessagingHost {
         desc: Option<&str>,
         auto_enter: bool,
         raw: bool,
+        share_screen: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // If already registered, unregister first
         if let Some(existing) = self.terminals.get(&tid)
@@ -660,6 +680,7 @@ impl MessagingHost {
                 auto_enter,
                 raw,
                 mdns_instance: Some(instance),
+                share_screen,
             },
         );
 
@@ -694,6 +715,33 @@ impl MessagingHost {
         }
     }
 
+    /// This host's mirror instance id.
+    pub fn instance(&self) -> [u8; 16] {
+        self.instance
+    }
+
+    /// Mirror subscribers connected right now.
+    pub fn viewers(&self) -> usize {
+        self.publishers.viewers()
+    }
+
+    /// The terminals any subscriber asked screens for.
+    pub fn mirror_wants(&self) -> HashSet<TerminalUuid> {
+        self.publishers.wants()
+    }
+
+    pub fn publish_terminals(&self, all: Vec<TerminalState>) {
+        self.publishers.publish_terminals(all);
+    }
+
+    pub fn publish_gone(&self, id: TerminalUuid) {
+        self.publishers.publish_gone(id);
+    }
+
+    pub fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
+        self.publishers.publish_screen(snapshot);
+    }
+
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
         if let Ok(mut q) = self.incoming_queue.lock() {
             std::mem::take(&mut *q)
@@ -715,6 +763,7 @@ impl Drop for MessagingHost {
     /// reference, which is moved off this one.
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Relaxed);
+        self.publishers.close_all();
         for (_, info) in self.terminals.drain() {
             if let Some(inst) = &info.mdns_instance {
                 let _ = self.discovery.unregister(inst);
@@ -765,16 +814,25 @@ fn serve_peer(
     master_key: &MasterKey,
     queue: &Mutex<Vec<IncomingMessage>>,
     wake: &WakeFn,
+    gate: &MirrorGate,
+    slot: InflightSlot,
 ) {
     let _ = stream.set_nonblocking(false);
     let mut stream = DeadlineStream::new(stream, Instant::now() + PEER_DEADLINE);
-    let session_key = match server_handshake(&mut stream, master_key) {
+    let (session_key, kind) = match server_handshake_any(&mut stream, master_key) {
         Ok(k) => k,
         Err(e) => {
             tracing::debug!("messaging handshake rejected: {e}");
             return;
         }
     };
+    if kind == HandshakeKind::Mirror {
+        // A subscriber lives on its own threads: free the in-flight slot now.
+        drop(slot);
+        gate.accept(stream.into_inner(), session_key);
+        return;
+    }
+    let _slot = slot;
     let Ok(payload) = read_encrypted_frame(&mut stream, &session_key) else {
         return;
     };

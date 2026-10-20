@@ -104,7 +104,7 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     let (sender, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
     receiver
-        .join(tid, "worker", Some("loopback"), true, false)
+        .join(tid, "worker", Some("loopback"), true, false, true)
         .expect("join");
     let id = tid.into_uuid().to_string();
 
@@ -185,7 +185,7 @@ fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later
     let (mut receiver, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
     receiver
-        .join(tid, "worker", None, true, false)
+        .join(tid, "worker", None, true, false, true)
         .expect("join");
     let id = tid.into_uuid().to_string();
     // mdns-sd probes for ~750 ms, announces, and announces once more ~1.1 s
@@ -216,7 +216,9 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
     let (mut other, other_wakes) = real_host(PROJECT, "a different passcode");
     let (sender, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();
-    other.join(tid, "worker", None, true, false).expect("join");
+    other
+        .join(tid, "worker", None, true, false, true)
+        .expect("join");
 
     // Even a direct, mis-keyed connection to its port is refused at the
     // handshake; through discovery the terminal is simply not there.

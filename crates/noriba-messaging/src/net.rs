@@ -23,6 +23,11 @@ impl DeadlineStream {
         Self { inner, deadline }
     }
 
+    /// Gives the socket back (its timeouts are whatever the last read or write armed).
+    pub fn into_inner(self) -> TcpStream {
+        self.inner
+    }
+
     fn arm(&self) -> std::io::Result<()> {
         let remaining = self
             .deadline
