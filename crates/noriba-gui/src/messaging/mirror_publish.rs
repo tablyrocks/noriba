@@ -59,9 +59,15 @@ pub(crate) enum PublishCmd {
 pub(crate) struct MirrorSlot(Arc<AtomicUsize>);
 
 impl MirrorSlot {
-    pub(crate) fn take(counter: &Arc<AtomicUsize>) -> Self {
-        counter.fetch_add(1, Ordering::AcqRel);
-        Self(counter.clone())
+    /// Takes a slot unless `max` are held; the check and the increment are one
+    /// atomic step, so concurrent accepts cannot pass the cap.
+    pub(crate) fn try_take(counter: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        counter
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < max).then_some(n + 1)
+            })
+            .ok()?;
+        Some(Self(counter.clone()))
     }
 }
 
@@ -92,6 +98,8 @@ impl Shared {
     }
 }
 
+type Wants = Arc<Mutex<HashSet<TerminalUuid>>>;
+
 struct Subscriber {
     id: u64,
     instance: [u8; 16],
@@ -104,6 +112,8 @@ struct Registry {
     subs: Vec<Subscriber>,
     /// The latest terminal list, so a new subscriber starts from it.
     terminals: Option<Vec<TerminalState>>,
+    /// Bumped whenever `terminals` changes.
+    version: u64,
 }
 
 /// The subscribers of one `MessagingHost`.
@@ -131,42 +141,60 @@ impl MirrorPublishers {
         all
     }
 
+    /// The queues of every subscriber, cloned so no send happens under the
+    /// registry lock.
+    fn targets(reg: &Registry) -> Vec<(SyncSender<PublishCmd>, Wants)> {
+        reg.subs
+            .iter()
+            .map(|s| (s.shared.tx.clone(), s.wants.clone()))
+            .collect()
+    }
+
     pub(crate) fn publish_terminals(&self, all: Vec<TerminalState>) {
-        let mut reg = lock(&self.inner);
-        reg.terminals = Some(all.clone());
-        for s in &reg.subs {
-            send_or_warn(s, PublishCmd::Terminals(all.clone()));
+        let targets = {
+            let mut reg = lock(&self.inner);
+            reg.terminals = Some(all.clone());
+            reg.version += 1;
+            Self::targets(&reg)
+        };
+        for (tx, _) in targets {
+            send_or_warn(&tx, PublishCmd::Terminals(all.clone()));
         }
     }
 
     pub(crate) fn publish_gone(&self, id: TerminalUuid) {
-        let mut reg = lock(&self.inner);
-        if let Some(t) = reg.terminals.as_mut() {
-            t.retain(|s| s.id != id);
-        }
-        for s in &reg.subs {
-            send_or_warn(s, PublishCmd::Gone(id));
+        let targets = {
+            let mut reg = lock(&self.inner);
+            if let Some(t) = reg.terminals.as_mut() {
+                t.retain(|s| s.id != id);
+            }
+            reg.version += 1;
+            Self::targets(&reg)
+        };
+        for (tx, _) in targets {
+            send_or_warn(&tx, PublishCmd::Gone(id));
         }
     }
 
     /// Only subscribers that want the terminal get it; a full queue drops the
     /// frame (the next snapshot supersedes it).
     pub(crate) fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
-        let reg = lock(&self.inner);
-        for s in &reg.subs {
-            if !lock(&s.wants).contains(&snapshot.id) {
+        let targets = Self::targets(&lock(&self.inner));
+        for (tx, wants) in targets {
+            let wanted = lock(&wants).contains(&snapshot.id);
+            if !wanted {
                 continue;
             }
-            if let Err(TrySendError::Full(_)) =
-                s.shared.tx.try_send(PublishCmd::Screen(snapshot.clone()))
-            {
+            if let Err(TrySendError::Full(_)) = tx.try_send(PublishCmd::Screen(snapshot.clone())) {
                 tracing::trace!("mirror: screen frame dropped, subscriber queue full");
             }
         }
     }
 
     /// Registers a subscriber, replacing and closing an older one of the same
-    /// instance, and queues the current terminal list for it.
+    /// instance. Its queue (still private) gets the current terminal list
+    /// first; if the list changed before the subscriber became visible, the
+    /// newer one is queued too, so the last frame is always the latest.
     fn register(
         &self,
         instance: [u8; 16],
@@ -174,25 +202,35 @@ impl MirrorPublishers {
         wants: Arc<Mutex<HashSet<TerminalUuid>>>,
     ) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let mut reg = lock(&self.inner);
-        let replaced: Vec<Subscriber> = {
+        let mut seen = None;
+        let replaced = loop {
+            let (version, terminals) = {
+                let reg = lock(&self.inner);
+                (reg.version, reg.terminals.clone())
+            };
+            if seen != Some(version)
+                && let Some(t) = terminals
+                && let Err(TrySendError::Full(_)) = shared.tx.try_send(PublishCmd::Terminals(t))
+            {
+                tracing::warn!("mirror: the terminal list was dropped, subscriber queue full");
+            }
+            seen = Some(version);
+            let mut reg = lock(&self.inner);
+            if reg.version != version {
+                continue;
+            }
             let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut reg.subs)
                 .into_iter()
                 .partition(|s| s.instance == instance);
             reg.subs = keep;
-            old
+            reg.subs.push(Subscriber {
+                id,
+                instance,
+                shared: shared.clone(),
+                wants: wants.clone(),
+            });
+            break old;
         };
-        let sub = Subscriber {
-            id,
-            instance,
-            shared,
-            wants,
-        };
-        if let Some(t) = &reg.terminals {
-            send_or_warn(&sub, PublishCmd::Terminals(t.clone()));
-        }
-        reg.subs.push(sub);
-        drop(reg);
         for old in replaced {
             old.shared.signal_close();
         }
@@ -212,8 +250,8 @@ impl MirrorPublishers {
     }
 }
 
-fn send_or_warn(s: &Subscriber, cmd: PublishCmd) {
-    if let Err(TrySendError::Full(_)) = s.shared.tx.try_send(cmd) {
+fn send_or_warn(tx: &SyncSender<PublishCmd>, cmd: PublishCmd) {
+    if let Err(TrySendError::Full(_)) = tx.try_send(cmd) {
         tracing::warn!("mirror: a terminal update was dropped, subscriber queue full");
     }
 }
@@ -250,11 +288,13 @@ pub(crate) struct MirrorGate {
 impl MirrorGate {
     /// Serves `stream` as a subscriber unless `MAX_MIRROR_PEERS` already are.
     pub(crate) fn accept(&self, stream: TcpStream, session_key: [u8; 32]) {
-        if self.count.load(Ordering::Acquire) >= MAX_MIRROR_PEERS {
-            tracing::debug!("mirror: peer refused, {MAX_MIRROR_PEERS} subscribers already");
+        if self.shutdown.load(Ordering::Relaxed) {
             return;
         }
-        let slot = MirrorSlot::take(&self.count);
+        let Some(slot) = MirrorSlot::try_take(&self.count, MAX_MIRROR_PEERS) else {
+            tracing::debug!("mirror: peer refused, {MAX_MIRROR_PEERS} subscribers already");
+            return;
+        };
         serve_subscriber(
             stream,
             session_key,
