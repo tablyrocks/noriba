@@ -16,17 +16,21 @@ pub(super) fn draw_main_terminal_container(
     session_name: Option<&str>,
     bell_flash_alpha: Option<f32>,
     status_label: Option<StatusLabel>,
+    closable: bool,
 ) {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
-        .with_status_label(status_label);
+        .with_status_label(status_label)
+        .with_closable(closable);
 
     hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
     let close = container.close_button().rect;
-    hits.push(
-        close,
-        Radius::Full.px(close.height),
-        WidgetId::MainTerminalClose,
-    );
+    if container.is_closable() {
+        hits.push(
+            close,
+            Radius::Full.px(close.height),
+            WidgetId::MainTerminalClose,
+        );
+    }
 
     container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
     let painted = match (grid, active_terminal) {
@@ -53,13 +57,15 @@ pub(super) fn draw_main_terminal_container(
 
     container.draw_above_body(canvas, fonts, palette);
 
-    draw_hover_overlay(
-        canvas,
-        palette,
-        close,
-        Radius::Full,
-        animations.hover_value(WidgetId::MainTerminalClose, now),
-    )
+    if container.is_closable() {
+        draw_hover_overlay(
+            canvas,
+            palette,
+            close,
+            Radius::Full,
+            animations.hover_value(WidgetId::MainTerminalClose, now),
+        )
+    }
 }
 
 /// The real terminal grid, painted into `body_rect`. Mirrors the

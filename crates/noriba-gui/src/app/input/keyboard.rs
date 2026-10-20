@@ -111,6 +111,9 @@ impl App {
         let Some(tid) = self.state.active_terminal else {
             return KeySent::default();
         };
+        if self.state.is_remote(tid) {
+            return KeySent::default();
+        }
         let is_alive = self
             .state
             .find_terminal(tid)
@@ -143,6 +146,10 @@ impl App {
     /// repeat count, clamped to `1..=MAX_KEY_REPEAT`), followed by one
     /// `schedule_frame_after_key` for all of them.
     pub fn send_key_repeated(&mut self, ev: KeyEvent, repeat: u16) {
+        // A remote screen takes no input and a dropped key asks for no frame.
+        if self.active_is_remote() {
+            return;
+        }
         let mut all = KeySent::default();
         for _ in 0..repeat.clamp(1, MAX_KEY_REPEAT) {
             let one = self.handle_key(ev);
@@ -152,8 +159,19 @@ impl App {
         self.schedule_frame_after_key(all);
     }
 
+    /// Whether the active terminal is another machine's (#87): nothing typed,
+    /// pasted or clicked may reach anywhere while it is.
+    pub(in crate::app) fn active_is_remote(&self) -> bool {
+        self.state
+            .active_terminal
+            .is_some_and(|tid| self.state.is_remote(tid))
+    }
+
     /// Whether `ch` was sent to the active terminal.
     pub fn handle_char(&mut self, ch: char) -> bool {
+        if self.active_is_remote() {
+            return false;
+        }
         crate::input::char_to_key_event(ch, 0).is_some_and(|ev| self.handle_key(ev).sent)
     }
 
@@ -275,6 +293,9 @@ impl App {
     /// adapter's first `setMarkedText:`. Resets state so the first
     /// `update_composition` starts from a clean slate.
     pub fn begin_composition(&mut self) {
+        if self.active_is_remote() {
+            return;
+        }
         // No active terminal to preedit into — leave composition unset so
         // the overlay never anchors at the (0, 0) fallback `cursor_pixel_pos`
         // would otherwise hand it.
@@ -310,7 +331,7 @@ impl App {
         clauses: &[u32],
         cursor_wchar: usize,
     ) {
-        if self.state.active_terminal.is_none() {
+        if self.state.active_terminal.is_none() || self.active_is_remote() {
             return;
         }
         self.composition =
@@ -323,7 +344,7 @@ impl App {
     /// stops drawing the overlay.
     pub fn commit_composition(&mut self, text: String) {
         self.composition = None;
-        if text.is_empty() {
+        if text.is_empty() || self.active_is_remote() {
             return;
         }
         let Some(session) = self.active_session_mut() else {

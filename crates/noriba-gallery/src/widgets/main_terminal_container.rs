@@ -39,6 +39,9 @@ pub struct MainTerminalContainer {
     pub close_state: InteractionState,
     /// v0.4.6: header status label. `None` hides it entirely.
     pub status_label: Option<StatusLabel>,
+    /// #87: `false` hides the close button (a remote terminal is not ours to
+    /// close). The header geometry is unchanged so the pill and label stay put.
+    closable: bool,
 }
 
 impl MainTerminalContainer {
@@ -71,7 +74,18 @@ impl MainTerminalContainer {
             session_name: session_name.into(),
             close_state: InteractionState::Idle,
             status_label: None,
+            closable: true,
         }
+    }
+
+    /// #87: `false` hides the close button and its hit area.
+    pub fn with_closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+
+    pub fn is_closable(&self) -> bool {
+        self.closable
     }
 
     pub fn with_close_state(mut self, state: InteractionState) -> Self {
@@ -186,7 +200,7 @@ impl MainTerminalContainer {
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<MainTerminalContainerHit> {
         let close = self.close_button().rect;
-        if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
+        if self.closable && hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
             return Some(MainTerminalContainerHit::Close);
         }
         let body = self.body_rect();
@@ -280,9 +294,11 @@ impl MainTerminalContainer {
             .draw(canvas, fonts);
         }
 
-        self.close_button()
-            .with_tint(palette.terminal_fg)
-            .draw(canvas, fonts, palette);
+        if self.closable {
+            self.close_button()
+                .with_tint(palette.terminal_fg)
+                .draw(canvas, fonts, palette);
+        }
 
         // Border last so it sits over both the band and the grid.
         RoundedRect {

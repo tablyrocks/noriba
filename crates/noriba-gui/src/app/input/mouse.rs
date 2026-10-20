@@ -214,6 +214,9 @@ impl App {
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
     /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
     pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
+        if self.active_is_remote() {
+            return;
+        }
         let (col, row) = self.pixel_to_cell(x, y);
         if let Some(session) = self.active_session_mut() {
             session.begin_selection(row, col, mode);
@@ -273,6 +276,11 @@ impl App {
     /// Shift always forces `Selection`, even when the child app has
     /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
     pub fn route_mouse(&self, mods: u32) -> ClickRoute {
+        // A remote screen has nothing to forward to: the local-selection
+        // route, whose handlers find no session and start nothing.
+        if self.active_is_remote() {
+            return ClickRoute::Selection;
+        }
         let tracking = self
             .active_session()
             .map(|s| s.terminal().mouse_tracking())
@@ -409,6 +417,9 @@ impl App {
     /// Runner can invalidate the client area only when the visible
     /// viewport actually moved.
     pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
+        if self.active_is_remote() && self.state.modal_stack.is_empty() {
+            return WheelOutcome::NoOp;
+        }
         let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
         if notches == 0 {
             return WheelOutcome::NoOp;

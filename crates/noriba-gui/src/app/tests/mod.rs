@@ -8,6 +8,7 @@ mod mirror_publish;
 mod mouse_route;
 mod pixel_to_cell;
 mod preview_refresh;
+mod remote_input;
 mod remote_select;
 mod remote_sync;
 mod remote_tree;

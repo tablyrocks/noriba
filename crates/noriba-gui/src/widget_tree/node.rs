@@ -157,6 +157,8 @@ pub enum WidgetNode {
         /// and `App::render` fills it in from `self.sessions` right
         /// after the tree is built (see `apply_session_badges`).
         status_label: Option<StatusLabel>,
+        /// #87: `false` for a remote active terminal (no close button, no hit).
+        closable: bool,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).

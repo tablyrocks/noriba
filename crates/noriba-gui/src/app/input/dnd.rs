@@ -67,6 +67,9 @@ impl App {
         let Some(tid) = self.state.active_terminal else {
             return;
         };
+        if self.state.is_remote(tid) {
+            return;
+        }
         self.paste_into(tid, text, b"", true);
     }
 
@@ -85,6 +88,10 @@ impl App {
         trailing: &[u8],
         allow_newlines: bool,
     ) -> bool {
+        // A remote terminal has no PTY: a messaging delivery to it is refused too.
+        if self.state.is_remote(tid) {
+            return false;
+        }
         let is_alive = self
             .state
             .find_terminal(tid)

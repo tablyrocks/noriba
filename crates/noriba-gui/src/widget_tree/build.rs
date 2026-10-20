@@ -127,6 +127,9 @@ pub fn build_widget_tree(
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
             status_label: None,
+            closable: !state
+                .active_terminal
+                .is_some_and(|tid| state.is_remote(tid)),
         });
         if let (Some(&splitter), Some(&viewer), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),

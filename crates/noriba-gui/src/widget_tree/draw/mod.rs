@@ -253,6 +253,7 @@ pub fn walk_and_draw(
                 active_terminal,
                 session_name,
                 status_label,
+                closable,
             } => {
                 let target = if modal_active {
                     &mut background_hits
@@ -273,6 +274,7 @@ pub fn walk_and_draw(
                     session_name.as_deref(),
                     bell_flash_alpha,
                     status_label.clone(),
+                    *closable,
                 )
             }
             WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),

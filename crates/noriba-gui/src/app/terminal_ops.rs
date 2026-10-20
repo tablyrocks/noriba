@@ -232,6 +232,10 @@ impl App {
     /// tearing it down directly — `commit_destructive_action` calls
     /// `close_terminal` once the user confirms.
     pub(super) fn request_close_terminal(&mut self, tid: TerminalId) {
+        if self.state.is_remote(tid) {
+            tracing::debug!("close requested for a remote terminal: ignored");
+            return;
+        }
         let name = self.close_terminal_display_name(tid);
         self.push_modal(Modal::close_terminal(tid, name));
     }
@@ -269,6 +273,11 @@ impl App {
     /// `AppState::close_terminal` already updates `active_terminal`
     /// itself, so there is nothing else to reconcile here.
     pub fn close_terminal(&mut self, tid: TerminalId) {
+        // A remote terminal belongs to its host; the peer's own list drops it.
+        if self.state.is_remote(tid) {
+            tracing::debug!("close_terminal called for a remote terminal: ignored");
+            return;
+        }
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
         self.mirror_terminal_left(tid);
