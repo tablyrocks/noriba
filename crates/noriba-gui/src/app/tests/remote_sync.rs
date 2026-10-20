@@ -495,3 +495,67 @@ fn an_active_remote_terminal_arms_the_header_age_refresh() {
         .expect("a deadline while a remote terminal is active");
     assert_eq!(at, now + Duration::from_secs(1));
 }
+
+#[test]
+fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
+    let (mut app, pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: Some("Allow edit?".into()),
+    };
+    terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+    // The record leaves the table in the same drain: nothing is left to post.
+    push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
+    app.sync_remote_terminals(Instant::now());
+    app.test_run_notification_syncs();
+
+    assert_eq!(app.state().remote.of_project(pid).count(), 0);
+    assert!(app.state().remote.peer(&p).is_none());
+    assert!(app.state().attention.is_empty());
+    assert!(
+        app.remote_texts.is_empty(),
+        "the pending wait text went too"
+    );
+    assert!(posts(&app).is_empty(), "{:?}", posts(&app));
+    assert!(!app.remote_last_wants.contains_key(&p));
+
+    // A peer that was already shown goes at once too (no 150 s Stale phase).
+    hello(&inbox, &p, "penkichi");
+    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(app.state().remote.of_project(pid).count(), 1);
+    push(&inbox, InboxEvent::PeerLost { peer: p.clone() });
+    push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(app.state().remote.of_project(pid).count(), 0);
+}
+
+#[test]
+fn every_one_of_300_short_lived_peers_gets_its_wants() {
+    let (mut app, pid, inbox) = fixture();
+    for n in 0..300u16 {
+        let mut instance = [0u8; 16];
+        instance[..2].copy_from_slice(&n.to_be_bytes());
+        let p = PeerKey { instance };
+        hello(&inbox, &p, &format!("host{n}"));
+        terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+        app.sync_remote_terminals(Instant::now());
+        assert_eq!(
+            app.remote_last_wants.get(&p).map(|(_, w)| w.clone()),
+            Some(vec![[1; 16]]),
+            "peer {n} got no Wants"
+        );
+        let host = &app.messaging_hosts()[&pid];
+        assert_eq!(host.test_mirror_desired_len(), 1, "peer {n}");
+
+        push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
+        app.sync_remote_terminals(Instant::now());
+        assert_eq!(app.messaging_hosts()[&pid].test_mirror_desired_len(), 0);
+        assert!(app.remote_last_wants.is_empty());
+    }
+}

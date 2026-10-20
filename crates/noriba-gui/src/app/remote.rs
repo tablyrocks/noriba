@@ -61,6 +61,7 @@ impl App {
             for ((peer, remote), update) in screens {
                 changed |= self.apply_screen_update(pid, &peer, remote, update, now);
             }
+            self.refresh_last_heard(pid);
         }
         changed |= self.forget_lost_peers(now);
         if changed {
@@ -121,6 +122,31 @@ impl App {
         }
     }
 
+    /// A heartbeat is a receipt too (spec §2.4): the header's "last update"
+    /// of a live peer's terminals follows the watcher's last receipt time.
+    /// No frame is asked: the header age deadline already redraws it.
+    fn refresh_last_heard(&mut self, pid: ProjectId) {
+        let Some(host) = self.messaging.get(&pid) else {
+            return;
+        };
+        let heard: Vec<(PeerKey, Instant)> = self
+            .state
+            .remote
+            .peers()
+            .filter(|(_, p)| p.project == pid && p.link == LinkState::Live)
+            .filter_map(|(k, _)| host.peer_last_heard(k).map(|at| (k.clone(), at)))
+            .collect();
+        for (peer, at) in heard {
+            for tid in self.state.remote.terminals_of_peer(&peer) {
+                if let Some(t) = self.state.remote.get_mut(tid)
+                    && at > t.last_frame
+                {
+                    t.last_frame = at;
+                }
+            }
+        }
+    }
+
     /// Whether `peer` may be touched by an event from `pid`'s inbox: unknown
     /// to the hub, or already owned by `pid`. A peer found by another project's
     /// host (another passcode) is never reachable from this one.
@@ -145,6 +171,7 @@ impl App {
             | InboxEvent::Terminals { peer, .. }
             | InboxEvent::Gone { peer, .. }
             | InboxEvent::PeerLost { peer }
+            | InboxEvent::PeerGone { peer }
             | InboxEvent::PeerStale { peer, .. } => peer.clone(),
         };
         let allowed = match &event {
@@ -203,6 +230,8 @@ impl App {
                     p.lost_at = Some(now);
                 }
             }
+            // Its records left the table (Goodbye or TTL): gone, not unreachable.
+            InboxEvent::PeerGone { peer } => self.forget_remote_peer(pid, &peer),
             InboxEvent::PeerStale { peer, stale } => {
                 let link = if stale {
                     LinkState::Stale
@@ -381,8 +410,15 @@ impl App {
         any
     }
 
+    /// Every way a peer is forgotten (`PeerGone`, the 150 s expiry, a new
+    /// instance of the same host) ends here, so the host drops its `Wants`
+    /// entry and receipt time too.
     fn forget_remote_peer(&mut self, pid: ProjectId, peer: &PeerKey) {
         let gone = self.state.remote.forget_peer(peer);
+        self.remote_last_wants.remove(peer);
+        if let Some(host) = self.messaging.get(&pid) {
+            host.forget_peer(peer);
+        }
         self.forget_remote_terminals(pid, &gone);
     }
 

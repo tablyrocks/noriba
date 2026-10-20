@@ -776,6 +776,25 @@ impl MessagingHost {
         }
     }
 
+    /// See `MirrorWatcher::forget_peer`.
+    pub fn forget_peer(&self, peer: &PeerKey) {
+        if let Some(w) = &self.watcher {
+            w.forget_peer(peer);
+        }
+    }
+
+    /// See `MirrorWatcher::peer_last_heard`.
+    pub fn peer_last_heard(&self, peer: &PeerKey) -> Option<Instant> {
+        self.watcher.as_ref()?.peer_last_heard(peer)
+    }
+
+    #[doc(hidden)]
+    pub fn test_mirror_desired_len(&self) -> usize {
+        self.watcher
+            .as_ref()
+            .map_or(0, MirrorWatcher::test_desired_len)
+    }
+
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
         if let Ok(mut q) = self.incoming_queue.lock() {
             std::mem::take(&mut *q)
@@ -796,8 +815,10 @@ impl Drop for MessagingHost {
     /// happens on whichever thread drops the last `DiscoveryService`
     /// reference, which is moved off this one.
     fn drop(&mut self) {
+        // Subscribers hear an empty terminal list before their connection
+        // ends, so a clean quit removes this host's rows at once (spec D11).
+        self.publishers.farewell_all();
         self.shutdown.store(true, Ordering::Relaxed);
-        self.publishers.close_all();
         if let Some(w) = self.watcher.as_mut() {
             w.stop();
         }

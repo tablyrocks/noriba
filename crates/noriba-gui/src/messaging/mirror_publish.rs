@@ -7,6 +7,14 @@
 //! frames (screens as diffs against what that subscriber already got) and
 //! sends a `Heartbeat` when idle. Nothing here blocks the UI thread: the
 //! `MirrorPublishers` API only checks and `try_send`s.
+//!
+//! Backpressure (spec D15, latest wins): at most `SCREEN_QUEUE_DEPTH` screens
+//! wait in a subscriber's queue and the writer keeps only the newest of each
+//! terminal from what it drains in one go. The queue holds `CONTROL_RESERVE`
+//! more slots, so a `Terminals` / `Gone` / `Close` always finds room behind
+//! the screens; should even that fill (a subscriber stuck for its whole write
+//! timeout), the subscriber is closed rather than left with a wrong list, and
+//! it starts over from the current list when it reconnects.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Shutdown, TcpStream};
@@ -32,8 +40,11 @@ pub const MIRROR_STALE: Duration = Duration::from_secs(15);
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// A write that cannot finish in this time drops the subscriber.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Queued commands per subscriber; beyond it a frame is dropped.
-const QUEUE_DEPTH: usize = 64;
+/// Screens queued per subscriber; beyond it a screen is dropped (a newer one follows).
+const SCREEN_QUEUE_DEPTH: usize = 64;
+/// Queue slots only `Terminals` / `Gone` / `Close` can take.
+const CONTROL_RESERVE: usize = 64;
+const QUEUE_DEPTH: usize = SCREEN_QUEUE_DEPTH + CONTROL_RESERVE;
 /// Upper bound of one writer turn, so `shutdown` and `closed` are noticed.
 const WRITER_TURN: Duration = Duration::from_millis(200);
 
@@ -82,6 +93,8 @@ struct Shared {
     closed: AtomicBool,
     ctl: TcpStream,
     tx: SyncSender<PublishCmd>,
+    /// `Screen` commands in `tx` not yet taken by the writer.
+    screens_queued: AtomicUsize,
     _slot: MirrorSlot,
 }
 
@@ -95,6 +108,33 @@ impl Shared {
 
     fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    /// Queues a screen unless `SCREEN_QUEUE_DEPTH` already wait; answers whether it did.
+    fn queue_screen(&self, snap: Arc<ScreenSnapshot>) -> bool {
+        let took = self
+            .screens_queued
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < SCREEN_QUEUE_DEPTH).then_some(n + 1)
+            })
+            .is_ok();
+        if !took {
+            return false;
+        }
+        if self.tx.try_send(PublishCmd::Screen(snap)).is_err() {
+            self.screens_queued.fetch_sub(1, Ordering::AcqRel);
+            return false;
+        }
+        true
+    }
+
+    /// Queues a list change. These are never dropped: with no room even in
+    /// the reserve the subscriber is closed, and it resyncs on reconnect.
+    fn queue_control(&self, cmd: PublishCmd) {
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(cmd) {
+            tracing::warn!("mirror: subscriber queue full, closing it to resync");
+            self.signal_close();
+        }
     }
 }
 
@@ -168,12 +208,11 @@ impl MirrorPublishers {
         all
     }
 
-    /// The queues of every subscriber, cloned so no send happens under the
-    /// registry lock.
-    fn targets(reg: &Registry) -> Vec<(SyncSender<PublishCmd>, Wants)> {
+    /// Every subscriber, cloned so no send happens under the registry lock.
+    fn targets(reg: &Registry) -> Vec<(Arc<Shared>, Wants)> {
         reg.subs
             .iter()
-            .map(|s| (s.shared.tx.clone(), s.wants.clone()))
+            .map(|s| (s.shared.clone(), s.wants.clone()))
             .collect()
     }
 
@@ -184,8 +223,8 @@ impl MirrorPublishers {
             reg.version += 1;
             Self::targets(&reg)
         };
-        for (tx, _) in targets {
-            send_or_warn(&tx, PublishCmd::Terminals(all.clone()));
+        for (sub, _) in targets {
+            sub.queue_control(PublishCmd::Terminals(all.clone()));
         }
     }
 
@@ -199,13 +238,13 @@ impl MirrorPublishers {
             reg.version += 1;
             Self::targets(&reg)
         };
-        for (tx, _) in targets {
-            send_or_warn(&tx, PublishCmd::Gone(id));
+        for (sub, _) in targets {
+            sub.queue_control(PublishCmd::Gone(id));
         }
     }
 
-    /// Only subscribers that want the terminal get it; a full queue drops the
-    /// frame (the next snapshot supersedes it).
+    /// Only subscribers that want the terminal get it; a full screen queue
+    /// drops the frame (the next snapshot supersedes it).
     pub(crate) fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
         if !self.is_sharing(&snapshot.id) {
             tracing::trace!("mirror: screen dropped, the terminal does not share it");
@@ -213,12 +252,9 @@ impl MirrorPublishers {
         }
         lock(&self.latest).insert(snapshot.id, snapshot.clone());
         let targets = Self::targets(&lock(&self.inner));
-        for (tx, wants) in targets {
+        for (sub, wants) in targets {
             let wanted = lock(&wants).contains(&snapshot.id);
-            if !wanted {
-                continue;
-            }
-            if let Err(TrySendError::Full(_)) = tx.try_send(PublishCmd::Screen(snapshot.clone())) {
+            if wanted && !sub.queue_screen(snapshot.clone()) {
                 tracing::trace!("mirror: screen frame dropped, subscriber queue full");
             }
         }
@@ -274,19 +310,24 @@ impl MirrorPublishers {
         lock(&self.inner).subs.retain(|s| s.id != id);
     }
 
-    /// Host shutdown: every connection ends, so its threads follow.
-    pub(crate) fn close_all(&self) {
+    /// Host shutdown (UI thread, nothing joined): every subscriber is sent an
+    /// empty terminal list and then `Close`, so its viewer drops this host's
+    /// rows at once instead of keeping them Stale. The writer flushes what is
+    /// queued and ends the connection; a subscriber whose queue is full is
+    /// closed at once (best effort).
+    pub(crate) fn farewell_all(&self) {
         lock(&self.latest).clear();
         let subs = std::mem::take(&mut lock(&self.inner).subs);
         for s in subs {
-            s.shared.signal_close();
+            let queued = s
+                .shared
+                .tx
+                .try_send(PublishCmd::Terminals(Vec::new()))
+                .and_then(|()| s.shared.tx.try_send(PublishCmd::Close));
+            if queued.is_err() {
+                s.shared.signal_close();
+            }
         }
-    }
-}
-
-fn send_or_warn(tx: &SyncSender<PublishCmd>, cmd: PublishCmd) {
-    if let Err(TrySendError::Full(_)) = tx.try_send(cmd) {
-        tracing::warn!("mirror: a terminal update was dropped, subscriber queue full");
     }
 }
 
@@ -371,6 +412,7 @@ pub(crate) fn serve_subscriber(
         closed: AtomicBool::new(false),
         ctl,
         tx,
+        screens_queued: AtomicUsize::new(0),
         _slot: slot,
     });
     let wants = Arc::new(Mutex::new(HashSet::new()));
@@ -421,7 +463,11 @@ pub(crate) fn serve_subscriber(
                 if let Some(id) = id {
                     publishers.unregister(id);
                 }
-                shared.signal_close();
+                // On host shutdown the writer ends the connection once it has
+                // flushed the farewell; closing here could cut that short.
+                if !shutdown.load(Ordering::Relaxed) {
+                    shared.signal_close();
+                }
             })
     };
     if let Err(e) = reader {
@@ -483,7 +529,7 @@ fn read_loop(
                 for id in added {
                     let snap = lock(&publishers.latest).get(&id).cloned();
                     if let Some(snap) = snap.filter(|s| publishers.is_sharing(&s.id)) {
-                        let _ = shared.tx.try_send(PublishCmd::Screen(snap));
+                        shared.queue_screen(snap);
                     }
                 }
             }
@@ -498,8 +544,47 @@ fn read_loop(
     Some(id)
 }
 
+/// Takes `first` plus everything already queued behind it, keeping only the
+/// newest `Screen` of each terminal; the other commands keep their order.
+fn take_batch(first: PublishCmd, rx: &Receiver<PublishCmd>, shared: &Shared) -> Vec<PublishCmd> {
+    let mut batch = vec![first];
+    while batch.len() < QUEUE_DEPTH {
+        match rx.try_recv() {
+            Ok(cmd) => batch.push(cmd),
+            Err(_) => break,
+        }
+    }
+    let screens = batch
+        .iter()
+        .filter(|c| matches!(c, PublishCmd::Screen(_)))
+        .count();
+    shared.screens_queued.fetch_sub(screens, Ordering::AcqRel);
+    coalesce_screens(batch)
+}
+
+/// Drops every `Screen` that a later `Screen` of the same terminal in `batch`
+/// supersedes (snapshots are whole screens, so the newest one is enough).
+fn coalesce_screens(batch: Vec<PublishCmd>) -> Vec<PublishCmd> {
+    let mut newest: HashMap<TerminalUuid, usize> = HashMap::new();
+    for (i, cmd) in batch.iter().enumerate() {
+        if let PublishCmd::Screen(snap) = cmd {
+            newest.insert(snap.id, i);
+        }
+    }
+    batch
+        .into_iter()
+        .enumerate()
+        .filter(|(i, cmd)| match cmd {
+            PublishCmd::Screen(snap) => newest.get(&snap.id) == Some(i),
+            _ => true,
+        })
+        .map(|(_, cmd)| cmd)
+        .collect()
+}
+
 /// Sends our `Hello`, then everything queued; a `Heartbeat` after
-/// `MIRROR_HEARTBEAT` without any write.
+/// `MIRROR_HEARTBEAT` without any write. On host shutdown it flushes what is
+/// already queued (the farewell list) and ends.
 fn write_loop(
     stream: &mut TcpStream,
     frames: &mut FrameWriter,
@@ -516,25 +601,44 @@ fn write_loop(
     }
     let mut last_write = Instant::now();
     let mut last_sent: HashMap<TerminalUuid, Sent> = HashMap::new();
-    while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
-        let idle = MIRROR_HEARTBEAT.saturating_sub(last_write.elapsed());
-        let frame = match rx.recv_timeout(idle.min(WRITER_TURN)) {
-            Ok(PublishCmd::Close) | Err(RecvTimeoutError::Disconnected) => return,
-            Ok(PublishCmd::Terminals(all)) => Some(MirrorFrame::Terminals { all }),
-            Ok(PublishCmd::Gone(terminal)) => {
-                last_sent.remove(&terminal);
-                Some(MirrorFrame::Gone { terminal })
+    while !shared.is_closed() {
+        let first = if shutdown.load(Ordering::Relaxed) {
+            match rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(_) => return,
             }
-            Ok(PublishCmd::Screen(snap)) => screen_frame(&snap, wants, &mut last_sent),
-            Err(RecvTimeoutError::Timeout) => {
-                (last_write.elapsed() >= MIRROR_HEARTBEAT).then_some(MirrorFrame::Heartbeat)
+        } else {
+            let idle = MIRROR_HEARTBEAT.saturating_sub(last_write.elapsed());
+            match rx.recv_timeout(idle.min(WRITER_TURN)) {
+                Ok(cmd) => cmd,
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    if last_write.elapsed() >= MIRROR_HEARTBEAT {
+                        if !send(stream, &MirrorFrame::Heartbeat) {
+                            return;
+                        }
+                        last_write = Instant::now();
+                    }
+                    continue;
+                }
             }
         };
-        if let Some(f) = frame {
-            if !send(stream, &f) {
-                return;
+        for cmd in take_batch(first, rx, shared) {
+            let frame = match cmd {
+                PublishCmd::Close => return,
+                PublishCmd::Terminals(all) => Some(MirrorFrame::Terminals { all }),
+                PublishCmd::Gone(terminal) => {
+                    last_sent.remove(&terminal);
+                    Some(MirrorFrame::Gone { terminal })
+                }
+                PublishCmd::Screen(snap) => screen_frame(&snap, wants, &mut last_sent),
+            };
+            if let Some(f) = frame {
+                if !send(stream, &f) {
+                    return;
+                }
+                last_write = Instant::now();
             }
-            last_write = Instant::now();
         }
     }
 }
@@ -589,4 +693,54 @@ struct Sent {
     cols: u16,
     rows: Vec<Row>,
     cursor: WireCursor,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(id: u8, generation: u64) -> PublishCmd {
+        PublishCmd::Screen(Arc::new(ScreenSnapshot {
+            id: [id; 16],
+            generation,
+            cols: 1,
+            lines: 1,
+            rows: vec![Row::blank(1)],
+            cursor: WireCursor {
+                col: 0,
+                row: 0,
+                visible: true,
+                style: 0,
+            },
+        }))
+    }
+
+    fn shape(batch: &[PublishCmd]) -> Vec<String> {
+        batch
+            .iter()
+            .map(|c| match c {
+                PublishCmd::Terminals(_) => "T".to_string(),
+                PublishCmd::Gone(id) => format!("G{}", id[0]),
+                PublishCmd::Screen(s) => format!("S{}/{}", s.id[0], s.generation),
+                PublishCmd::Close => "C".to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn coalescing_keeps_the_newest_screen_per_terminal_and_the_order_of_the_rest() {
+        let batch = vec![
+            snap(1, 1),
+            PublishCmd::Terminals(Vec::new()),
+            snap(2, 1),
+            snap(1, 2),
+            PublishCmd::Gone([3; 16]),
+            snap(1, 3),
+            PublishCmd::Close,
+        ];
+        assert_eq!(
+            shape(&coalesce_screens(batch)),
+            ["T", "S2/1", "G3", "S1/3", "C"]
+        );
+    }
 }

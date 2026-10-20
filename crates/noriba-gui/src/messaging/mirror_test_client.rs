@@ -3,6 +3,8 @@
 //! never sends a `Heartbeat` on its own.
 
 use std::net::{Shutdown, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,7 @@ pub struct TestMirrorClient {
     stream: TcpStream,
     writer: FrameWriter,
     frames: Receiver<MirrorFrame>,
+    paused: Arc<AtomicBool>,
 }
 
 impl TestMirrorClient {
@@ -33,8 +36,16 @@ impl TestMirrorClient {
         // A timed-out read poisons a `FrameReader`, so a thread blocks on it
         // and `recv_timeout` waits on the channel instead.
         let (tx, frames) = mpsc::channel();
+        let paused = Arc::new(AtomicBool::new(false));
+        let gate = paused.clone();
         std::thread::spawn(move || {
-            while let Ok(bytes) = reader.read(&mut read_stream) {
+            loop {
+                while gate.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let Ok(bytes) = reader.read(&mut read_stream) else {
+                    break;
+                };
                 let Ok(frame) = MirrorFrame::decode(&bytes) else {
                     break;
                 };
@@ -47,6 +58,7 @@ impl TestMirrorClient {
             stream,
             writer: FrameWriter::new(&keys.c2s),
             frames,
+            paused,
         };
         client.send(&MirrorFrame::Hello {
             v: MIRROR_VERSION,
@@ -61,6 +73,12 @@ impl TestMirrorClient {
     /// Sends one frame; a connection the host already closed is ignored.
     pub fn send(&mut self, f: &MirrorFrame) {
         let _ = self.writer.write(&mut self.stream, &f.encode());
+    }
+
+    /// Stops (or resumes) reading the socket, so the host's writes back up.
+    /// A frame already being read is still delivered.
+    pub fn pause_reading(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
     }
 
     /// The next frame, or `None` after `d` or once the connection ended.

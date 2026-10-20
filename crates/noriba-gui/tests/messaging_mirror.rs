@@ -345,3 +345,98 @@ fn a_silent_subscriber_is_dropped_after_mirror_stale() {
         host.viewers() == 0
     });
 }
+
+/// A screen whose every row differs from the previous generation's, so each
+/// frame is a full-size diff (about 100 KB).
+fn big_snapshot(id: [u8; 16], generation: u64) -> Arc<ScreenSnapshot> {
+    const COLS: u16 = 200;
+    const LINES: u16 = 50;
+    let ch = char::from(b'a' + (generation % 26) as u8);
+    let rows = (0..LINES)
+        .map(|_| {
+            let mut r = Row::blank(COLS);
+            for c in r.cells.iter_mut() {
+                *c = Cell::new(ch);
+            }
+            r
+        })
+        .collect();
+    Arc::new(ScreenSnapshot {
+        id,
+        generation,
+        cols: COLS,
+        lines: LINES,
+        rows,
+        cursor: WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+    })
+}
+
+/// #87 D15: under backpressure screens are latest-wins, not a FIFO backlog.
+#[test]
+fn a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("wants applied", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
+    host.publish_screen(big_snapshot(id, 0));
+    assert!(c.wait_for(Duration::from_secs(3), is_screen).is_some());
+
+    c.pause_reading(true);
+    std::thread::sleep(Duration::from_millis(50));
+    for generation in 1..=50 {
+        host.publish_screen(big_snapshot(id, generation));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    c.pause_reading(false);
+
+    let mut generations = Vec::new();
+    while let Some(f) = c.wait_for(Duration::from_secs(1), is_screen) {
+        if let MirrorFrame::Screen { generation, .. } = f {
+            generations.push(generation);
+        }
+    }
+    assert_eq!(
+        generations.last(),
+        Some(&50),
+        "the newest screen arrives: {generations:?}"
+    );
+    assert!(
+        generations.len() <= 6,
+        "stale screens piled up: {generations:?}"
+    );
+}
+
+/// #87 I1: a host that shuts down tells its subscribers its list is empty
+/// before the connection ends.
+#[test]
+fn dropping_the_host_sends_an_empty_terminal_list_before_closing() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    host.publish_terminals(vec![state(id)]);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    let is_terminals = |f: &MirrorFrame| matches!(f, MirrorFrame::Terminals { .. });
+    assert!(c.wait_for(Duration::from_secs(3), is_terminals).is_some());
+
+    drop(host);
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => assert!(all.is_empty(), "{all:?}"),
+        other => panic!("expected an empty Terminals, got {other:?}"),
+    }
+    assert!(
+        c.recv_timeout(Duration::from_secs(3)).is_none(),
+        "the connection ends after the farewell"
+    );
+}

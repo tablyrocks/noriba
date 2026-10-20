@@ -293,3 +293,60 @@ fn a_remote_wait_raises_a_local_notification_and_leave_removes_the_row() {
     assert!(b.state().remote.get(rid).is_none());
     assert!(!b.state().attention.contains_key(&rid));
 }
+
+/// Spec D11 / criterion 5: a clean quit of A (its host dropped) removes the
+/// row on B at once, not after the 150 s Stale expiry.
+#[test]
+fn a_clean_quit_of_the_publisher_removes_the_row_within_seconds() {
+    let a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    b.set_active_terminal(rid);
+    frame(&mut b);
+
+    drop(a);
+    frames_until(&mut b, "the row to go", Duration::from_secs(5), |b| {
+        remote_ids(b, pid).is_empty()
+    });
+    assert!(b.state().remote.get(rid).is_none());
+    assert_ne!(b.state().active_terminal, Some(rid));
+}
+
+/// Spec §2.4: `last_frame` counts heartbeats, so an idle but live terminal's
+/// header does not age while its publisher only sends heartbeats.
+#[test]
+fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
+    use noriba_gui::messaging::remote_status_label;
+
+    let a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    let listed_at = Instant::now();
+    let peer = b.state().remote.get(rid).expect("remote").peer.clone();
+
+    // Nothing but heartbeats (every 5 s of silence) comes from A from here on.
+    frames_until(
+        &mut b,
+        "a heartbeat after the list",
+        Duration::from_secs(10),
+        |b| {
+            b.messaging_hosts()[&pid]
+                .peer_last_heard(&peer)
+                .is_some_and(|at| at > listed_at + Duration::from_secs(3))
+        },
+    );
+    frame(&mut b);
+    let label = remote_status_label(b.state().remote.get(rid).expect("remote"), Instant::now());
+    assert!(
+        label.text.contains("最終更新 0 秒前") || label.text.contains("最終更新 1 秒前"),
+        "a heartbeat counts as an update: {}",
+        label.text
+    );
+    drop(a);
+}

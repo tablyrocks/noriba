@@ -335,3 +335,81 @@ fn losing_the_publisher_reports_peer_lost_then_reconnects() {
         })
     });
 }
+
+#[test]
+fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
+    let (a, _) = publisher();
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    inbox.lock().unwrap().events.clear();
+
+    // A Goodbye (or the TTL) removes the record; A itself is still up.
+    b.peers().apply(PeerEvent::Removed {
+        fullname: "a".into(),
+    });
+    wait_until("PeerGone", Duration::from_secs(2), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(
+                |e| matches!(e, InboxEvent::PeerGone { peer } if peer.instance == a.instance()),
+            )
+        })
+    });
+    wait_until("the connection to end", Duration::from_secs(2), || {
+        a.viewers() == 0
+    });
+}
+
+#[test]
+fn a_screen_for_a_terminal_the_peer_never_listed_is_ignored() {
+    let mut a = host();
+    let tid = TerminalId::new();
+    a.join(tid, "dev", None, true, false, true).unwrap();
+    let id = *tid.into_uuid().as_bytes();
+    // The list A publishes does not name the terminal it sends a screen for.
+    a.publish_terminals(vec![]);
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    let peer = PeerKey {
+        instance: a.instance(),
+    };
+    b.set_wants(&peer, vec![id]);
+    wait_until("wants reach the publisher", Duration::from_secs(3), || {
+        a.mirror_wants().contains(&id)
+    });
+    a.publish_screen(snapshot(id, 1, ["ab", ""]));
+    std::thread::sleep(Duration::from_millis(800));
+    with_inbox(&inbox, |i| {
+        assert!(
+            i.screens.is_empty(),
+            "an unlisted terminal's screen was kept"
+        );
+    });
+
+    // Once listed, the same terminal's screens are taken.
+    a.publish_terminals(vec![state(id)]);
+    wait_until("the list", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::Terminals { all, .. } if all.len() == 1))
+        })
+    });
+    a.publish_screen(snapshot(id, 2, ["cd", ""]));
+    wait_until("the listed screen", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| i.screens.contains_key(&(peer.clone(), id)))
+    });
+}
