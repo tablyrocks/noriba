@@ -185,10 +185,10 @@ fn scene_remote_terminal(app: &mut App) {
         pid,
         80,
         24,
-        b"[32m$ claude[0m
-[38;2;120;200;255mReading src/main.rs[0m
-[1;33mEdit[0m done
-$ ",
+        b"\x1b[32m$ claude\x1b[0m\r\n\
+          \x1b[38;2;120;200;255mReading src/main.rs\x1b[0m\r\n\
+          \x1b[1;33mEdit\x1b[0m done\r\n\
+          $ ",
     );
 }
 

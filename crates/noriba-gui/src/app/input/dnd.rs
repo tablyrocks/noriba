@@ -146,6 +146,10 @@ impl App {
     /// `drop_would_accept` so the drag feedback and the drop can never
     /// disagree.
     fn drop_decision_at(&self, x: i32, y: i32) -> DropDecision {
+        // #87: a remote screen takes no drop, so no Copy cursor over it.
+        if self.active_is_remote() {
+            return DropDecision::Ignore("remote_terminal");
+        }
         let scale = self.present_scale();
         let drop_dip = (x as f32 / scale, y as f32 / scale);
         decide_drop_action(

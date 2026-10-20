@@ -127,6 +127,15 @@ impl AppState {
             viewer: Default::default(),
             remote: Default::default(), // #87: runtime-only, never persisted
         };
+        // #87: a remote active terminal is saved as `None`; select the
+        // active project's first local terminal instead of nothing.
+        if state.active_terminal.is_none() {
+            state.active_terminal = state
+                .active_project
+                .and_then(|pid| state.projects.iter().find(|p| p.id == pid))
+                .and_then(|p| p.terminals.first())
+                .map(|t| t.id);
+        }
         for t in ws.projects.iter().flat_map(|p| &p.terminals) {
             if let Some(v) = &t.viewer {
                 state.viewer.restore(TerminalId::from_uuid(t.id), v.clone());

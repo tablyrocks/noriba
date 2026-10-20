@@ -215,3 +215,26 @@ fn losing_the_active_remote_terminal_falls_back_to_a_local_one() {
     assert!(app.state().remote.get(rid).is_none());
     assert_eq!(app.state().active_terminal, Some(first_local));
 }
+
+#[test]
+fn a_workspace_saved_with_a_remote_terminal_active_restores_the_first_local_terminal() {
+    let (mut app, pid, inbox) = fixture();
+    push_local(&mut app, pid, "local");
+    let first_local = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .terminals[0]
+        .id;
+    feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
+    let rid = remote_ids(&app, pid)[0];
+    app.set_active_terminal(rid);
+
+    let restored =
+        crate::state::app_state::AppState::from_workspace(&persist::snapshot(app.state()));
+
+    assert_eq!(restored.active_project, Some(pid));
+    assert_eq!(restored.active_terminal, Some(first_local));
+}

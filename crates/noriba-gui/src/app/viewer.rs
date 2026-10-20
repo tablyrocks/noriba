@@ -657,7 +657,8 @@ impl App {
                 self.copy_selection_to_clipboard();
                 true
             }
-            (ClipboardChord::Paste, false) => self.paste_clipboard(),
+            // A remote screen takes no paste (#87): nothing to repaint.
+            (ClipboardChord::Paste, false) => !self.active_is_remote() && self.paste_clipboard(),
         }
     }
 

@@ -201,3 +201,47 @@ fn the_main_header_close_button_is_gone_for_a_remote_terminal_only() {
         Some(WidgetId::MainTerminalClose)
     );
 }
+
+#[test]
+fn a_file_dragged_over_a_remote_body_is_refused_and_its_drop_sends_nothing() {
+    let mut app = App::new_test_app().unwrap();
+    let (local, fake) = app.test_seed_fake_session();
+    let pid = app.state().active_project.expect("seeded project");
+    let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    assert_eq!(app.state().active_terminal, Some(rid));
+    app.render().unwrap();
+    let body = app.main_terminal_body_rect().expect("a body rect");
+    let scale = app.present_scale();
+    let x = ((body.x + body.width / 2.0) * scale) as i32;
+    let y = ((body.y + body.height / 2.0) * scale) as i32;
+    let before = invalidations(&app);
+
+    assert!(!app.drop_would_accept(x, y), "no Copy cursor over a remote");
+    app.on_drop_files(vec![std::path::PathBuf::from("a.txt")], x, y);
+
+    assert!(fake.lock().unwrap().outgoing().is_empty());
+    assert_eq!(invalidations(&app), before);
+
+    // The same point accepts a drop once a local terminal is active again.
+    app.set_active_terminal(local);
+    app.render().unwrap();
+    assert!(app.drop_would_accept(x, y));
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn the_paste_chord_to_a_remote_terminal_asks_no_frame() {
+    let (mut app, _rid) = remote_app();
+    assert!(app.window().write_clipboard_text("echo hi"));
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mut host = QuietHost;
+    let before = invalidations(&app);
+
+    let _ = r.route_key(&mut app, &mut host, 0x56, MOD_CTRL | MOD_SHIFT, false, 1);
+
+    assert_eq!(
+        invalidations(&app),
+        before,
+        "a dropped paste paints nothing"
+    );
+}
