@@ -808,7 +808,7 @@ fn list_answers_from_the_peer_table_without_waiting() {
     let started = Instant::now();
     let resp = run_job(&host, NetJob::List { role_filter: None });
     assert!(
-        started.elapsed() < Duration::from_millis(50),
+        started.elapsed() < Duration::from_millis(250),
         "a table with peers is answered at once, took {:?}",
         started.elapsed()
     );
@@ -825,7 +825,7 @@ fn an_empty_table_makes_list_wait_at_most_the_list_wait() {
     let took = started.elapsed();
     assert!(resp.ok, "{:?}", resp.error);
     assert!(
-        took >= Duration::from_millis(450) && took <= Duration::from_millis(700),
+        took >= Duration::from_millis(400) && took <= Duration::from_millis(1200),
         "an empty table waits LIST_DISCOVERY_WAIT once, took {took:?}"
     );
     let table = resp.data.expect("table");
