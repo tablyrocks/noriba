@@ -191,3 +191,20 @@ steps = """
 3. Repeat on a 150% monitor
 """
 expect = "Hover tints follow the cell shape; separators are crisp single lines; ✋ cells have the amber circle"
+
+[[item]]
+id = "SIDEBAR-013"
+title = "Remote terminals (#87) follow the local ones in the expanded rows, the collapsed rail and the carousel; a remote row / card shows its host OS icon, ✋ when waiting, running / dead from the peer's status, 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack)"
+introduced = "v0.5.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::build::rail_tests::remote_terminals_follow_local_ones_in_rows_rail_and_cards",
+  "noriba-gui[lib]::app::tests::remote_tree::a_waiting_remote_terminal_shows_attention_and_its_os_icon",
+  "noriba-gui[lib]::app::tests::remote_tree::a_running_remote_terminal_shows_running_and_a_dead_one_dead",
+  "noriba-gui[lib]::app::tests::remote_tree::a_stale_remote_terminal_shows_the_unplugged_badge",
+  "noriba-gui[lib]::app::tests::remote_tree::a_remote_card_has_no_close_button",
+  "noriba-gui[lib]::state::remote::tests::each_host_os_has_its_own_icon",
+  "noriba-gallery[lib]::widgets::terminal_list_item::tests::remote_and_stale_badges_come_first_in_the_stack",
+  "noriba-gallery[lib]::widgets::preview_card::tests::a_card_that_is_not_closable_has_no_close_hit_and_badges_use_its_slot",
+]

@@ -1,0 +1,415 @@
+//! Mirror watcher (#87): a host connects to the noriba peers in its table and fills
+//! a remote inbox. Own binary: these timing-bound tests flaked beside the
+//! publisher tests.
+
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
+use noriba_gui::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
+use noriba_gui::messaging::{MessagingHost, gethostname};
+use noriba_gui::state::ids::TerminalId;
+use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
+use noriba_messaging::mirror::{TerminalState, WireCursor, WireStatus};
+use noriba_messaging::net::{server_handshake, server_handshake_any};
+use noriba_messaging::peers::PeerEvent;
+use noriba_pty::WakeFn;
+use noriba_terminal::{Cell, Row};
+
+const PROJECT: &str = "watch-test";
+const PASSCODE: &str = "correct horse battery staple";
+
+fn host() -> MessagingHost {
+    let wake: WakeFn = Arc::new(|| {});
+    MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
+        .expect("messaging host")
+}
+
+fn key() -> MasterKey {
+    MasterKey::derive(PROJECT, PASSCODE)
+}
+
+fn record(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
+    DiscoveredPeer {
+        instance_name: name.into(),
+        project_hash: key().project_hash(),
+        terminal_id: "t".into(),
+        role: "dev".into(),
+        host: host.into(),
+        desc: None,
+        port,
+        addresses: vec![IpAddr::V4(Ipv4Addr::from(ip))],
+    }
+}
+
+fn add(table: &noriba_messaging::peers::PeerTable, p: DiscoveredPeer) {
+    table.apply(PeerEvent::Resolved(p));
+}
+
+fn wait_until(what: &str, d: Duration, f: impl Fn() -> bool) {
+    let end = Instant::now() + d;
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn with_inbox<T>(inbox: &Arc<Mutex<RemoteInbox>>, f: impl FnOnce(&RemoteInbox) -> T) -> T {
+    f(&inbox.lock().unwrap())
+}
+
+fn state(id: [u8; 16]) -> TerminalState {
+    TerminalState {
+        id,
+        name: "t".into(),
+        role: "dev".into(),
+        cols: 4,
+        lines: 2,
+        status: WireStatus::Idle,
+        waiting: None,
+        shares_screen: true,
+    }
+}
+
+fn snapshot(id: [u8; 16], generation: u64, text: [&str; 2]) -> Arc<ScreenSnapshot> {
+    let rows = text
+        .iter()
+        .map(|s| {
+            let mut r = Row::blank(4);
+            for (i, ch) in s.chars().enumerate() {
+                r.cells[i] = Cell::new(ch);
+            }
+            r
+        })
+        .collect();
+    Arc::new(ScreenSnapshot {
+        id,
+        generation,
+        cols: 4,
+        lines: 2,
+        rows,
+        cursor: WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+    })
+}
+
+/// A publisher host `A` with one joined, screen-sharing terminal and a published list.
+fn publisher() -> (MessagingHost, [u8; 16]) {
+    let mut a = host();
+    let tid = TerminalId::new();
+    a.join(tid, "dev", None, true, false, true).unwrap();
+    let id = *tid.into_uuid().as_bytes();
+    a.publish_terminals(vec![state(id)]);
+    (a, id)
+}
+
+fn has_hello(inbox: &RemoteInbox) -> bool {
+    inbox
+        .events
+        .iter()
+        .any(|e| matches!(e, InboxEvent::Hello { .. }))
+}
+
+#[test]
+fn a_watcher_connects_to_a_table_peer_and_fills_its_inbox() {
+    let (a, _) = publisher();
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello then Terminals", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            has_hello(i)
+                && i.events
+                    .iter()
+                    .any(|e| matches!(e, InboxEvent::Terminals { .. }))
+        })
+    });
+    with_inbox(&inbox, |i| {
+        let hello = i
+            .events
+            .iter()
+            .position(|e| matches!(e, InboxEvent::Hello { .. }))
+            .unwrap();
+        let terms = i
+            .events
+            .iter()
+            .position(|e| matches!(e, InboxEvent::Terminals { .. }))
+            .unwrap();
+        assert!(hello < terms, "Hello comes first");
+        match &i.events[hello] {
+            InboxEvent::Hello { peer, .. } => assert_eq!(peer.instance, a.instance()),
+            _ => unreachable!(),
+        }
+        match &i.events[terms] {
+            InboxEvent::Terminals { all, .. } => {
+                assert_eq!(all.len(), 1);
+                assert_eq!(all[0].role, "dev");
+            }
+            _ => unreachable!(),
+        }
+    });
+}
+
+#[test]
+fn wants_bring_the_screen_and_diffs_arrive_as_full_rows() {
+    let (a, id) = publisher();
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    let peer = PeerKey {
+        instance: a.instance(),
+    };
+    b.set_wants(&peer, vec![id]);
+    wait_until("wants reach the publisher", Duration::from_secs(3), || {
+        a.mirror_wants().contains(&id)
+    });
+    a.publish_screen(snapshot(id, 1, ["ab", ""]));
+    wait_until("the full screen", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.screens
+                .get(&(peer.clone(), id))
+                .is_some_and(|s| s.rows.len() == 2 && s.rows[0].cells[0].ch == 'a')
+        })
+    });
+    a.publish_screen(snapshot(id, 2, ["ab", "x"]));
+    wait_until("the diff applied", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.screens.get(&(peer.clone(), id)).is_some_and(|s| {
+                s.generation == 2
+                    && s.rows.len() == s.lines as usize
+                    && s.rows[1].cells[0].ch == 'x'
+                    && s.rows[0].cells[1].ch == 'b'
+            })
+        })
+    });
+}
+
+#[test]
+fn two_records_of_one_peer_make_one_connection() {
+    // A listener that counts the mirror connections it authenticates.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let accepted = accepted.clone();
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while let Ok((mut s, _)) = listener.accept() {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if server_handshake_any(&mut s, &key()).is_ok() {
+                    accepted.fetch_add(1, Ordering::SeqCst);
+                }
+                // Hold the stream open without sending: the watcher stays connected.
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(5));
+                    drop(s);
+                });
+            }
+        });
+    }
+    let b = host();
+    // Both records name the local host, so both can reach the listener over loopback
+    // on their own: without merging they would make two connections.
+    let local = gethostname();
+    add(&b.peers(), record("rec-1", &local, port, [127, 0, 0, 1]));
+    add(&b.peers(), record("rec-2", &local, port, [10, 0, 0, 9]));
+    wait_until("one connection", Duration::from_secs(3), || {
+        accepted.load(Ordering::SeqCst) >= 1
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    stop.store(true, Ordering::Relaxed);
+    let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+
+    // The same shape against a real publisher: one viewer.
+    let (a, _) = publisher();
+    let c = host();
+    add(
+        &c.peers(),
+        record("a-1", &local, a.listener_port(), [127, 0, 0, 1]),
+    );
+    add(
+        &c.peers(),
+        record("a-2", &local, a.listener_port(), [10, 0, 0, 9]),
+    );
+    wait_until("a viewer", Duration::from_secs(3), || a.viewers() == 1);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(a.viewers(), 1);
+}
+
+#[test]
+fn a_watcher_never_connects_to_its_own_instance() {
+    let b = host();
+    add(
+        &b.peers(),
+        record("me", "peer-b", b.listener_port(), [127, 0, 0, 1]),
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(b.viewers(), 0);
+    with_inbox(&b.remote_inbox(), |i| {
+        assert!(i.events.is_empty(), "{:?}", i.events);
+    });
+}
+
+#[test]
+fn an_old_peer_is_retried_only_after_the_old_peer_backoff() {
+    // Plays a peer that predates mirror connections: message handshake only.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    {
+        let attempts = attempts.clone();
+        std::thread::spawn(move || {
+            while let Ok((mut s, _)) = listener.accept() {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                let _ = server_handshake(&mut s, &key());
+            }
+        });
+    }
+    let b = host();
+    add(&b.peers(), record("old", "peer-old", port, [127, 0, 0, 1]));
+    wait_until("a first attempt", Duration::from_secs(2), || {
+        attempts.load(Ordering::SeqCst) >= 1
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    with_inbox(&b.remote_inbox(), |i| assert!(i.events.is_empty()));
+}
+
+#[test]
+fn losing_the_publisher_reports_peer_lost_then_reconnects() {
+    let (a, _) = publisher();
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    drop(a);
+    wait_until("PeerLost", Duration::from_secs(5), || {
+        with_inbox(&inbox, |i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::PeerLost { .. }))
+        })
+    });
+    inbox.lock().unwrap().events.clear();
+
+    // Rebinding the old port is unreliable, so the new host appears under the
+    // same record name on its own port (the old record goes first).
+    let (a2, _) = publisher();
+    b.peers().apply(PeerEvent::Removed {
+        fullname: "a".into(),
+    });
+    add(
+        &b.peers(),
+        record("a", "peer-a", a2.listener_port(), [127, 0, 0, 1]),
+    );
+    wait_until("a fresh Hello", Duration::from_secs(8), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(
+                |e| matches!(e, InboxEvent::Hello { peer, .. } if peer.instance == a2.instance()),
+            )
+        })
+    });
+}
+
+#[test]
+fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
+    let (a, _) = publisher();
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    inbox.lock().unwrap().events.clear();
+
+    // A Goodbye (or the TTL) removes the record; A itself is still up.
+    b.peers().apply(PeerEvent::Removed {
+        fullname: "a".into(),
+    });
+    wait_until("PeerGone", Duration::from_secs(2), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(
+                |e| matches!(e, InboxEvent::PeerGone { peer } if peer.instance == a.instance()),
+            )
+        })
+    });
+    wait_until("the connection to end", Duration::from_secs(2), || {
+        a.viewers() == 0
+    });
+}
+
+#[test]
+fn a_screen_for_a_terminal_the_peer_never_listed_is_ignored() {
+    let mut a = host();
+    let tid = TerminalId::new();
+    a.join(tid, "dev", None, true, false, true).unwrap();
+    let id = *tid.into_uuid().as_bytes();
+    // The list A publishes does not name the terminal it sends a screen for.
+    a.publish_terminals(vec![]);
+    let b = host();
+    add(
+        &b.peers(),
+        record("a", "peer-a", a.listener_port(), [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    let peer = PeerKey {
+        instance: a.instance(),
+    };
+    b.set_wants(&peer, vec![id]);
+    wait_until("wants reach the publisher", Duration::from_secs(3), || {
+        a.mirror_wants().contains(&id)
+    });
+    a.publish_screen(snapshot(id, 1, ["ab", ""]));
+    std::thread::sleep(Duration::from_millis(800));
+    with_inbox(&inbox, |i| {
+        assert!(
+            i.screens.is_empty(),
+            "an unlisted terminal's screen was kept"
+        );
+    });
+
+    // Once listed, the same terminal's screens are taken.
+    a.publish_terminals(vec![state(id)]);
+    wait_until("the list", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::Terminals { all, .. } if all.len() == 1))
+        })
+    });
+    a.publish_screen(snapshot(id, 2, ["cd", ""]));
+    wait_until("the listed screen", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| i.screens.contains_key(&(peer.clone(), id)))
+    });
+}

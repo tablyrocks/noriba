@@ -33,6 +33,7 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::remote::RemoteHub;
 use crate::widget_id::{ToastActionKind, WidgetId};
 
 use super::node::{
@@ -52,6 +53,9 @@ use preview::draw_preview_carousel;
 
 mod main_terminal;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
+
+mod remote;
+pub use remote::remote_scale;
 
 mod viewer;
 use viewer::draw_viewer_container;
@@ -94,6 +98,8 @@ pub struct GridDrawContext<'a> {
     /// v0.5.10: the layer request of each preview card this frame
     /// (`App::plan_preview_cards`); a card without one is drawn directly.
     pub preview_layers: &'a HashMap<TerminalId, LayerRequest>,
+    /// #87: remote terminals; one without a local session is painted from here.
+    pub remote: &'a RemoteHub,
 }
 
 /// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed
@@ -247,6 +253,7 @@ pub fn walk_and_draw(
                 active_terminal,
                 session_name,
                 status_label,
+                closable,
             } => {
                 let target = if modal_active {
                     &mut background_hits
@@ -267,6 +274,7 @@ pub fn walk_and_draw(
                     session_name.as_deref(),
                     bell_flash_alpha,
                     status_label.clone(),
+                    *closable,
                 )
             }
             WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),

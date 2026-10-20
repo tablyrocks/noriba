@@ -1,8 +1,14 @@
 //! mDNS discovery and ZeroConf service registration for noriba-messaging.
 
-use mdns_sd::{DaemonStatus, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus};
+use crate::peers::{PeerEvent, PeerTable};
+use mdns_sd::{
+    DaemonStatus, ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo, UnregisterStatus,
+};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 
@@ -15,7 +21,7 @@ pub const SUBTYPE_HASH_LEN: usize = 32;
 /// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
 /// registers under (spec §3.1), so a generic DNS-SD browser can narrow to
 /// one project. noriba's own browse does NOT query it (see
-/// [`DiscoveryService::browse_peers_until`]) and relies on the TXT `project`.
+/// [`DiscoveryService::browse_peers_continuous`]) and relies on the TXT `project`.
 pub fn subtype_domain(project_hash: &str) -> String {
     let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
     format!("_{short}._sub.{SERVICE_TYPE}")
@@ -90,6 +96,62 @@ fn terminal_service_info(
     )?
     .enable_addr_auto();
     Ok(info)
+}
+
+/// Converts a resolved record into a peer. A record of another project (TXT
+/// `project` missing or different) is `None`; every TXT value goes through
+/// [`txt_value`].
+pub(crate) fn peer_from_resolved(
+    info: &ResolvedService,
+    project_hash: &str,
+) -> Option<DiscoveredPeer> {
+    let hash = info.get_property_val_str("project")?;
+    if hash != project_hash {
+        return None;
+    }
+    Some(DiscoveredPeer {
+        instance_name: info.get_fullname().to_string(),
+        project_hash: hash.to_string(),
+        terminal_id: txt_value(info.get_property_val_str("id").unwrap_or("?")),
+        role: txt_value(info.get_property_val_str("role").unwrap_or("?")),
+        host: txt_value(info.get_property_val_str("host").unwrap_or("?")),
+        desc: info.get_property_val_str("desc").map(txt_value),
+        port: info.get_port(),
+        addresses: info
+            .get_addresses()
+            .iter()
+            .map(|a| a.to_ip_addr())
+            .collect(),
+    })
+}
+
+/// A running continuous browse.
+pub struct BrowseHandle {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl BrowseHandle {
+    /// Ends the browse thread and waits for it (at most one 150 ms receive
+    /// turn). Meant for tests and non-UI threads: `Drop` never joins. The
+    /// daemon's browse is left running, see
+    /// [`DiscoveryService::browse_peers_continuous`].
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for BrowseHandle {
+    /// Only raises the stop flag and detaches the thread, which exits within
+    /// one receive turn: a host owning the handle is dropped on the UI
+    /// thread, which must never join.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        drop(self.thread.take());
+    }
 }
 
 pub struct DiscoveryService {
@@ -172,21 +234,9 @@ impl DiscoveryService {
         }
     }
 
-    /// Browses this project's peers (the base type, filtered by the TXT
-    /// `project`) for the whole `timeout`.
-    pub fn browse_peers(
-        &self,
-        project_hash: &str,
-        timeout: Duration,
-    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
-        self.browse_peers_until(project_hash, timeout, |_| false)
-    }
-
-    /// Like [`browse_peers`](Self::browse_peers), but returns as soon as `stop`
-    /// answers `true` for the peers found so far (e.g. the destination of a
-    /// `send` showed up), so a caller does not sit out the whole wait. `stop`
-    /// is also asked every 150 ms while nothing arrives, so a predicate that
-    /// turns true on its own (the host is shutting down) ends the browse.
+    /// Browses this project's peers for as long as the handle lives, feeding
+    /// `table`: a resolved record is applied (addresses merge per fullname)
+    /// and an evicted one removed.
     ///
     /// The query goes to the base `SERVICE_TYPE`, never to the project's
     /// subtype: mdns-sd (0.21.5) answers a subtype PTR question with the
@@ -194,105 +244,67 @@ impl DiscoveryService {
     /// the additionals, and a browsing daemon ignores a reply whose answers
     /// name none of its queries, so a subtype browse found a peer only when
     /// it happened to catch that peer's unsolicited announcement (v0.5.4:
-    /// `msg list` was empty on both OSes). The TXT `project` match below is
-    /// what keeps other projects out.
-    pub fn browse_peers_until(
+    /// `msg list` was empty on both OSes). The TXT `project` match is what
+    /// keeps other projects out.
+    ///
+    /// The browse never calls `stop_browse`: ending it empties the daemon's
+    /// cache, and the point here is to keep what was learned. It ends with
+    /// the daemon (shutdown or drop of this service) or when the handle is
+    /// stopped. A disabled service returns a handle that does nothing.
+    ///
+    /// A daemon supports one browse per service type: mdns-sd keeps a single
+    /// listener for it, so a second browse of `SERVICE_TYPE` on the same
+    /// daemon replaces that listener and would starve this one. Call this
+    /// once per daemon and never browse the type another way.
+    pub fn browse_peers_continuous(
         &self,
         project_hash: &str,
-        timeout: Duration,
-        stop: impl Fn(&[DiscoveredPeer]) -> bool,
-    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
+        table: Arc<PeerTable>,
+    ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
+        let stop = Arc::new(AtomicBool::new(false));
         let Some(daemon) = &self.daemon else {
-            return Ok(Vec::new());
+            return Ok(BrowseHandle { stop, thread: None });
         };
-        let domain = SERVICE_TYPE;
-        let receiver = daemon.browse(domain)?;
-        let start = Instant::now();
-        let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
-            std::collections::BTreeMap::new();
-
-        while start.elapsed() < timeout {
-            let event = match receiver.recv_timeout(Duration::from_millis(150)) {
-                Ok(ServiceEvent::ServiceResolved(info)) => info,
-                Err(mdns_sd::RecvTimeoutError::Disconnected) => {
-                    // The daemon thread is gone: nothing more will arrive, so
-                    // do not spin on an instant error until the timeout.
-                    return Err("mDNS daemon stopped while browsing".into());
-                }
-                Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
-                    // The daemon evicted the peer: its Goodbye (TTL = 0)
-                    // arrived and the one-second grace of RFC 6762 §10.1
-                    // passed. A Wi-Fi access point can reflect a peer's last
-                    // announcement back tens of ms after its Goodbye, so a
-                    // resolve and this removal may both arrive inside one
-                    // browse; the peer is gone, whatever was resolved before.
-                    peers.remove(&fullname);
-                    continue;
-                }
-                _ => {
-                    // Nothing new: ask `stop` anyway, so a caller whose
-                    // predicate turns true on its own (a host shutting down)
-                    // is not kept waiting for the next event or the timeout.
-                    let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
-                    if stop(&found) {
-                        break;
-                    }
-                    continue;
-                }
-            };
-
-            let Some(hash) = event.get_property_val_str("project") else {
-                continue;
-            };
-
-            if hash != project_hash {
-                continue;
-            }
-
-            let terminal_id = txt_value(event.get_property_val_str("id").unwrap_or("?"));
-            let role = txt_value(event.get_property_val_str("role").unwrap_or("?"));
-            let host = txt_value(event.get_property_val_str("host").unwrap_or("?"));
-            let desc = event.get_property_val_str("desc").map(txt_value);
-            let port = event.get_port();
-            let addresses: Vec<std::net::IpAddr> = event
-                .get_addresses()
-                .iter()
-                .map(|a| a.to_ip_addr())
-                .collect();
-
-            let instance_name = event.get_fullname().to_string();
-            if let Some(existing) = peers.get_mut(&instance_name) {
-                for addr in addresses {
-                    if !existing.addresses.contains(&addr) {
-                        existing.addresses.push(addr);
+        let mut receiver = daemon.browse(SERVICE_TYPE)?;
+        let daemon = daemon.clone();
+        let project_hash = project_hash.to_string();
+        let flag = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("noriba-mdns-browse".into())
+            .spawn(move || {
+                while !flag.load(Ordering::Relaxed) {
+                    match receiver.recv_timeout(Duration::from_millis(150)) {
+                        Ok(ServiceEvent::ServiceResolved(info)) => {
+                            if let Some(peer) = peer_from_resolved(&info, &project_hash) {
+                                table.apply(PeerEvent::Resolved(peer));
+                            }
+                        }
+                        Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
+                            table.apply(PeerEvent::Removed { fullname });
+                        }
+                        Ok(ServiceEvent::SearchStopped(_)) => {
+                            // Someone called `stop_browse` for this type on
+                            // the same daemon (a one-off browse ends that
+                            // way): the query is dead while the receiver is
+                            // still connected, so ask again.
+                            tracing::debug!("mDNS browse stopped by the daemon; re-issuing it");
+                            match daemon.browse(SERVICE_TYPE) {
+                                Ok(next) => receiver = next,
+                                Err(e) => {
+                                    tracing::warn!("mDNS browse could not be re-issued: {e}");
+                                    break;
+                                }
+                            }
+                        }
+                        Ok(_) | Err(mdns_sd::RecvTimeoutError::Timeout) => {}
+                        Err(mdns_sd::RecvTimeoutError::Disconnected) => break,
                     }
                 }
-            } else {
-                peers.insert(
-                    instance_name.clone(),
-                    DiscoveredPeer {
-                        instance_name,
-                        project_hash: hash.to_string(),
-                        terminal_id,
-                        role,
-                        host,
-                        desc,
-                        port,
-                        addresses,
-                    },
-                );
-            }
-
-            let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
-            if stop(&found) {
-                break;
-            }
-        }
-
-        // Each `browse` schedules a repeating query in the daemon; end it now
-        // rather than leaving it to time out on its own.
-        let _ = daemon.stop_browse(domain);
-        Ok(peers.into_values().collect())
+            })?;
+        Ok(BrowseHandle {
+            stop,
+            thread: Some(thread),
+        })
     }
 }
 
@@ -308,6 +320,7 @@ impl Drop for DiscoveryService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -352,5 +365,50 @@ mod tests {
         assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
         assert_eq!(info.get_hostname(), "my-host.local.");
         assert_eq!(info.get_property_val_str("project"), Some(HASH));
+    }
+
+    /// `stop_browse` for the type ends the daemon's query and sends the
+    /// listener `SearchStopped`; the continuous browse asks again and keeps
+    /// receiving.
+    #[test]
+    fn a_continuous_browse_survives_a_stop_browse_on_the_same_daemon() {
+        const PROJECT: &str = "3333333333333333333333333333333333333333333333333333333333333333";
+        let browser = DiscoveryService::new().expect("daemon");
+        let table = PeerTable::new();
+        let mut handle = browser
+            .browse_peers_continuous(PROJECT, Arc::clone(&table))
+            .expect("browse");
+        browser
+            .daemon
+            .as_ref()
+            .expect("enabled")
+            .stop_browse(SERVICE_TYPE)
+            .expect("stop_browse");
+        // Let the thread see SearchStopped and re-issue before the peer joins.
+        std::thread::sleep(Duration::from_millis(500));
+
+        let registrar = DiscoveryService::new().expect("daemon");
+        let instance = registrar
+            .register_terminal(PROJECT, "term-after-stop", "dev", "h", None, 4325)
+            .expect("register");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-stop")
+        {
+            table.wait_for_change(Duration::from_millis(200));
+        }
+        handle.stop();
+        registrar.unregister(&instance).expect("goodbye");
+        assert!(
+            table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-stop"),
+            "the continuous browse still receives: {:?}",
+            table.snapshot()
+        );
     }
 }

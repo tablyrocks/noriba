@@ -29,6 +29,7 @@ fn fixture_tree() -> WidgetTree {
                         is_waiting: false,
                         has_unseen_viewer: false,
                         messaging_badge: None,
+                        remote: None,
                     }],
                 }],
             },
@@ -55,6 +56,7 @@ fn fixture_tree() -> WidgetTree {
                 active_terminal: Some(TerminalId::new()),
                 session_name: Some("PowerShell".into()),
                 status_label: None,
+                closable: true,
             },
             WidgetNode::Empty {
                 rect: Rect::new(294.0, 0.0, 906.0, 800.0),

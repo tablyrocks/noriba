@@ -33,6 +33,8 @@ pub enum DeadlineKind {
     /// v0.5.14: run Phase A when a request parked for the viewer page
     /// reaches its deadline, so it is answered "did not answer" on time.
     PageRequest,
+    /// #87: publish a screen held back by the mirror throttle.
+    Mirror,
 }
 
 /// The pending deadline of each kind (pure).
@@ -41,6 +43,7 @@ pub struct FrameDeadlines {
     echo_fallback: Option<Instant>,
     preview_refresh: Option<Instant>,
     page_request: Option<Instant>,
+    mirror: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -57,6 +60,7 @@ impl FrameDeadlines {
             DeadlineKind::EchoFallback => &mut self.echo_fallback,
             DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
             DeadlineKind::PageRequest => &mut self.page_request,
+            DeadlineKind::Mirror => &mut self.mirror,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -73,7 +77,11 @@ impl FrameDeadlines {
     /// deadline only once due.
     pub fn rendered(&mut self, now: Instant) {
         self.echo_fallback = None;
-        for slot in [&mut self.preview_refresh, &mut self.page_request] {
+        for slot in [
+            &mut self.preview_refresh,
+            &mut self.page_request,
+            &mut self.mirror,
+        ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
             }
@@ -104,12 +112,28 @@ impl FrameDeadlines {
         self.earliest().is_some_and(|at| at <= now)
     }
 
+    /// Test-only: the deadline armed for `kind`.
+    #[doc(hidden)]
+    pub fn deadline_of(&self, kind: DeadlineKind) -> Option<Instant> {
+        match kind {
+            DeadlineKind::EchoFallback => self.echo_fallback,
+            DeadlineKind::PreviewRefresh => self.preview_refresh,
+            DeadlineKind::PageRequest => self.page_request,
+            DeadlineKind::Mirror => self.mirror,
+        }
+    }
+
     /// The earliest armed deadline.
     pub fn earliest(&self) -> Option<Instant> {
-        [self.echo_fallback, self.preview_refresh, self.page_request]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.echo_fallback,
+            self.preview_refresh,
+            self.page_request,
+            self.mirror,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }
 

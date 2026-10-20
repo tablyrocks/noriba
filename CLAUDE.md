@@ -395,8 +395,10 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project` is the one-way `project_hash()`.
   Nothing derived from the passcode both ways goes on the wire unauthenticated.
 - One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project,
-  never the active one; lazily created, reconciled in Phase A by `sync_messaging_hosts` (dropped
-  without passcode / project, rebuilt with its joins after a rename). Test apps keep `messaging_mdns` off.
+  never the active one; built at boot off the UI thread for every project with a passcode (#87 / #74:
+  a request meanwhile is answered "starting" and the CLI retries), reconciled in Phase A by
+  `sync_messaging_hosts` (dropped without passcode / project, rebuilt with its joins after a rename).
+  Test apps keep `messaging_mdns` off and build hosts synchronously.
 - Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`),
   `--wait` is clamped by `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking
   `handle_ipc_request` is for tests. `MessagingHost::drop` (UI thread) never joins the worker: the
@@ -424,12 +426,22 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
 - Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
   private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
-  `deliver_first_reachable`, bounded by the job budget. A send
-  without `--all` stops browsing only on `send_can_stop` (a selected peer with a non-empty
-  `candidate_addrs`), never on an id match alone: mdns-sd answers per interface and IP family and
-  `stop_browse` empties the cache, so the first `ServiceResolved` may carry one unusable address
-  (v0.5.6). `ensure_messaging_host` answers why a host is missing ("no passcode configured" vs
-  "messaging could not start: …") and the CLI shows that reason.
+  `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops waiting for the
+  `PeerTable` only on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an
+  id match alone: mdns-sd answers per interface and IP family (v0.5.6). `ensure_messaging_host` answers
+  why a host is missing ("no passcode configured" vs "messaging could not start: …") and the CLI shows it.
+
+### Remote terminal view (#87)
+- Mirror connections are their own kind on the messaging port: `MIRROR-CLIENT` / `MIRROR-SERVER` labels,
+  their own cap `MAX_MIRROR_PEERS` (the `msg send` path is untouched), per-direction keys + counter nonces
+  (a failed stream is poisoned), `MAX_MIRROR_FRAME`; `apply_screen` refuses grids over `MAX_MIRROR_COLS` / `LINES`.
+- `RemoteHub` (`AppState.remote`) holds no `Session`; ids are minted locally per (peer instance, remote UUID)
+  and never persisted. Input to an active remote terminal goes nowhere and asks no frame (`active_is_remote`).
+- Remote attention is injected by `sync_remote_terminals` (one `since` per wait epoch); the local tracker is
+  never touched. Each host's continuous browse never calls `stop_browse`; `msg list` / `send` answer from
+  the `PeerTable`. `publish_*` are called only from the UI thread (Phase A `sync_mirror_publish`).
+- Publisher `sharing` gate: join / leave / rebuild keep it; `Wants` are intersected with it, `publish_screen` and the replay filter on it.
+- Forget rules: `PeerLost` -> Stale, forgotten after 150 s; `PeerGone` (record left the table) / `Gone` / an empty list -> removed at once; a new instance on the same host replaces a Stale peer; every forget calls `MessagingHost::forget_peer`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

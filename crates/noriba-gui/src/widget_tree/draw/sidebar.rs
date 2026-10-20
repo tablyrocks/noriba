@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::remote::badge_for_os;
 
 /// Rebuilds a `noriba_gallery::widgets::Sidebar` from the tree's
 /// `ProjectRow`s and draws it. `Sidebar::draw` re-derives every child's
@@ -145,6 +146,8 @@ fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
         dead: row.is_dead,
         viewer_unseen: row.has_unseen_viewer,
         messaging_badge: row.messaging_badge,
+        remote: row.remote.map(|m| badge_for_os(m.os)),
+        stale: row.remote.is_some_and(|m| m.stale),
     }
 }
 

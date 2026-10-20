@@ -4,6 +4,7 @@ use super::App;
 use crate::os_notify::{FrameInput, Label, NotificationText, OsNotifyAvailability, hint_for};
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalForm;
+use crate::state::remote::os_icon;
 
 impl App {
     /// Phase A, last step of `run_notification_syncs`: feed the planner and
@@ -13,12 +14,17 @@ impl App {
         let availability = self.window().os_notify_availability();
         let state = &self.state;
         let label = |tid: TerminalId| {
-            let pid = state.find_project_of(tid)?;
+            // #87: a remote terminal is labelled by its OS, host and name.
+            let pid = state.project_of_any(tid)?;
+            let name = state.display_name_of_any(tid)?;
+            let terminal = match state.remote.get(tid) {
+                Some(r) => format!("{} {} · {name}", os_icon(r.os), r.host),
+                None => name,
+            };
             let project = state.projects.iter().find(|p| p.id == pid)?;
-            let spec = state.find_terminal(tid)?;
             Some(Label {
                 project: project.name.clone(),
-                terminal: spec.display_name(),
+                terminal,
                 group: pid.into_uuid().to_string(),
             })
         };
@@ -60,18 +66,16 @@ impl App {
 
     /// A click on one of our OS notifications (spec §6).
     pub fn on_os_notification_clicked(&mut self, tid: TerminalId) {
-        if self.state.find_terminal(tid).is_none() {
+        let Some(pid) = self.state.project_of_any(tid) else {
             return;
-        }
+        };
         self.window().bring_to_front();
         // `jump_to_next_waiting` itself does not look at modals (its callers
         // do); a click does not pass them, so check here.
         if !self.state.modal_stack.is_empty() {
             return;
         }
-        if let Some(pid) = self.state.find_project_of(tid) {
-            self.state.expanded_projects.insert(pid);
-        }
+        self.state.expanded_projects.insert(pid);
         self.set_active_terminal(tid);
         self.invalidate();
     }

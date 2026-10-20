@@ -38,6 +38,12 @@ impl FramePolicy {
         }
     }
 
+    /// State changed outside any request for a reason other than PTY bytes
+    /// or a reap (#87: a remote terminal's state or screen arrived).
+    pub(crate) fn note_external_change(&mut self) {
+        self.force_full_next = true;
+    }
+
     /// Whether the frame about to open must be full regardless of the
     /// recorded dirt.
     pub(crate) fn must_be_full(&self) -> bool {
@@ -79,6 +85,17 @@ mod tests {
             p.frame_presented(false, false);
             assert!(!p.must_be_full());
         }
+    }
+
+    #[test]
+    fn an_external_change_forces_full_until_a_full_present() {
+        let mut p = FramePolicy::default();
+        p.note_external_change();
+        assert!(p.must_be_full());
+        p.frame_presented(true, false);
+        assert!(p.must_be_full());
+        p.frame_presented(false, false);
+        assert!(!p.must_be_full());
     }
 
     #[test]

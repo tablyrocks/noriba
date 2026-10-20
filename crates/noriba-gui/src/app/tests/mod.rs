@@ -4,9 +4,14 @@ mod handle_mouse_drag;
 mod key_frames;
 mod messaging_hosts;
 mod messaging_inject;
+mod mirror_publish;
 mod mouse_route;
 mod pixel_to_cell;
 mod preview_refresh;
+mod remote_input;
+mod remote_select;
+mod remote_sync;
+mod remote_tree;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]

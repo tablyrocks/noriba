@@ -15,7 +15,9 @@ impl App {
         let session_bells = self.take_session_bells();
         // Before this frame's cues: a cue arriving as the user looks stays.
         self.acknowledge_newly_seen_wait();
-        let texts = self.sync_attention_events(&session_bells, &finished);
+        let mut texts = self.sync_attention_events(&session_bells, &finished);
+        // #87: wait texts of remote terminals, queued by `sync_remote_terminals`.
+        texts.append(&mut self.remote_texts);
         self.dispatch_bells(&session_bells);
         self.sync_focus_reports();
         // v0.5.2: last, once `AppState::attention` is final for the frame.
@@ -93,6 +95,11 @@ impl App {
                 None => {}
             }
         }
+        for (tid, text) in &texts {
+            if let Some(t) = text.body.clone().or_else(|| text.title.clone()) {
+                self.last_wait_text.insert(*tid, t);
+            }
+        }
         if entered && !window_active {
             self.flash_taskbar_for_notify();
         }
@@ -135,7 +142,7 @@ impl App {
         else {
             return false;
         };
-        if let Some(pid) = self.state.find_project_of(target) {
+        if let Some(pid) = self.state.project_of_any(target) {
             // Like a sidebar click into another project (v0.4.1 auto-expand).
             self.state.expanded_projects.insert(pid);
         }

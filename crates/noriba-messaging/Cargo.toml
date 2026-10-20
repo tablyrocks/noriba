@@ -1,6 +1,6 @@
 [package]
 name = "noriba-messaging"
-version = "0.5.12"
+version = "0.5.15"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
@@ -18,3 +18,5 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 zeroize = "1"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+noriba-terminal = { path = "../noriba-terminal" }

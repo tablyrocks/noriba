@@ -30,7 +30,7 @@ pub struct Cursor {
 /// The distinction between LF-created rows (`wrapped = false`) and
 /// wrap-created rows (`wrapped = true`) is what lets `Terminal::resize`
 /// reflow logical lines on window resize instead of chopping content off.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub cells: Vec<Cell>,
     pub wrapped: bool,

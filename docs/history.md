@@ -2527,3 +2527,63 @@ plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
   the same code; `cargo xtask qa merge v0.5.14` / `qa status v0.5.14`: 0 automated problems. Release complete under the
   Gate 1 + Gate 2 rule on 2026-10-20 (implemented on Windows, the macOS tests and QA run from the Mac terminal through
   `noriba-cli msg`; the manual rows VIEW-064 / VIEW-065 are the R1 on-device check, performed by 洋一郎さん).
+
+## v0.5.15 remote terminal view (issue #87) (2026-10-20)
+
+Branch `feature/remote-terminal-view` (issue #87; #74 is solved on the same branch), spec
+`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`, plan
+`docs/superpowers/plans/2026-10-20-noriba-remote-terminal-view.md`, ADR `docs/adr/0003-gui-shows-remote-terminals.md`.
+
+- Background: Windows could hand work to the Mac's Claude Code with `msg send`, but whether it had stopped or was waiting for
+  input could only be learned by walking to the Mac and reading its screen. Terminals another machine's noriba joined to
+  the same project (same passcode) now show read-only in the local sidebar, PreviewCarousel and main area, in the same list
+  as local ones, and their waits raise badges and a local OS notification carrying the peer's notification text. This widens
+  the messaging discussion's §6.1 "the GUI only shows a small read-only status" to "the GUI shows remote terminals" (D19,
+  ADR 0003); the controls (join / leave / role / `--no-screen`) stay CLI-only.
+- Discovery (D17): each host keeps one continuous browse feeding a `PeerTable` (`noriba-messaging/src/peers.rs`, new).
+  `msg list` answers from the table at once; `msg send` waits for the table to fill only within `--wait`. mdns-sd keeps one
+  listener per service type and `stop_browse` drops it and the cache, so the continuous browse never calls `stop_browse`.
+  Hosts of projects with a passcode are built at boot off the UI thread (`messaging/startup.rs`; a request meanwhile is
+  answered "starting" and the CLI retries; closes #74).
+- Mirror connection (D13 / D14 / D15): a long-lived connection of its own kind on the same TCP port. Handshake labels
+  `MIRROR-CLIENT` / `MIRROR-SERVER` (an old noriba rejects them at the proof check), per-direction keys from the session
+  key (HKDF `noriba-mirror-c2s` / `-s2c`) with counter nonces (a replayed, swapped or reflected frame fails to decrypt, a
+  failed stream refuses further frames), a 4 MB frame cap, its own cap `MAX_MIRROR_PEERS` (8), heartbeat 5 s / stale 15 s /
+  backoff 5 -> 10 -> 20 -> 60 s. Frames are postcard `MirrorFrame`s (`noriba-messaging/src/mirror/{frame,wire,rows}.rs`, new);
+  a screen goes first as all rows, then as changed rows only, at most every 100 ms per terminal (latest wins);
+  `apply_screen` refuses grids over 1000 x 1000. The one-shot `msg send` path (`PEER_DEADLINE`, `MAX_INFLIGHT_PEERS`),
+  `WIRE_VERSION` and `PROTOCOL_VERSION` are unchanged.
+- Publisher: `messaging/mirror_publish.rs` (a thread per subscriber, a `latest` cache, no screens for a `--no-screen`
+  terminal) and `app/mirror_publish.rs` (`sync_mirror_publish`: `publish_*` only from the UI thread in Phase A, one wait
+  epoch per entry into waiting, `Wait.text` fixed at the wait's start, D22). Joining publishes the screen (D7); the opt-out is
+  `msg join --no-screen`. `msg status` gains `Screen: shared | off` and `Viewers: N` (D23).
+- Viewer: `messaging/mirror_watch.rs` (connects to table peers and fills an inbox; two records of one process make one
+  connection; never its own instance) -> `app/remote.rs` (`sync_remote_terminals`, before `run_notification_syncs`) ->
+  `AppState.remote` (`RemoteHub` in `state/remote.rs`, no `Session`). Ids are minted locally per (peer instance, remote
+  UUID) (D21). A remote wait is injected into `AppState::attention`; the local attention tracker is never touched (D10).
+  `Wants` names only the carousel's terminals and the active one (D16). A lost peer keeps its last screen with 🔌 (D11) and
+  is forgotten after 150 s. Nothing remote is written to `workspace.toml` (a remote active terminal saves as `None`, and the
+  restore then picks the project's first local terminal).
+- Display and input: remote rows / cards follow the local ones (expanded rows, rail, carousel) with the host OS icon
+  🍎 / 🪟 / 🐧, ✋ / ⏳ / 👻 and 🔌, and no close button. The main area paints the remote screen read-only
+  (`widget_tree/draw/remote.rs`: hollow cursor, scaled down to fit a larger grid, never up) under the header
+  `{icon} {host} · {name} · 読み取り専用 · 最終更新 {N} 秒前` (`messaging/header.rs::remote_status_label`). While a remote
+  terminal is active, keys, IME, paste, right-click paste, drops and mouse go nowhere and ask no frame (`active_is_remote`,
+  including the drag-over Copy cursor and the paste chord). A remote wait's OS notification title reads `🍎 host · name` and
+  its click selects the remote terminal.
+- Boundaries and known limits: no scrollback, no direct key input, no join persistence (#65), no IPv6 (#64), no channel
+  binding (#62). Sitting at both machines, a wait notifies on both (D9). `messaging/host.rs` is 927 lines and
+  `app/render.rs` 920 (new paths went to new files). `CLAUDE.md` is over the ~40k character guideline (it was ~42k before
+  this branch).
+- Tests and QA: unit tests in `noriba-messaging` (`peers`, `net`, `mirror::{frame,wire,rows}`, `discovery`),
+  `noriba-terminal` (`live_rows`), `noriba-gui` `app/tests/{mirror_publish,remote_sync,remote_select,remote_tree,remote_input}.rs`;
+  `tests/{messaging_mirror,messaging_watch}.rs`; the one-process end to end `tests/remote_view_e2e.rs` (a publisher host with
+  a `FakePty` session -> a test App: row and card within 5 s, the screen shown and following, one OS notification, leave
+  removes the row); the pixel scene `remote-terminal`. QA rows MSG-024 to MSG-030 (auto), MSG-031 / MSG-032 (manual: the
+  toast click on two real machines, Wi-Fi off -> 🔌 -> gone in about 2 minutes), SIDEBAR-013, RENDER-033, OSNOTIFY-012.
+  `cargo test --workspace` on Windows at Task 17: 3,270 passed / 0 failed / 10 ignored (171 test binaries).
+- Gate 1: Windows `c4e4707f` (record `30e25d79`; 11/11 gates, 259 items, 3,284 passed / 0 failed / 10 ignored) and macOS
+  (record `7f4cfa7f`, run from the Mac terminal asked through `noriba-cli msg`; 11/11 gates, 343 items, 3,222 passed / 0 failed /
+  5 ignored); the `remote-terminal` pixel scene blessed on both OSes after a 0-diff compare against a copy of the baseline;
+  `qa merge v0.5.15` / `qa status v0.5.15`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important,
+  fixed in one wave and re-reviewed clean) after 17 task-scoped reviews. Completed 2026-10-20.

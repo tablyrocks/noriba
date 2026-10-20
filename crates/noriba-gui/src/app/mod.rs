@@ -117,6 +117,16 @@ pub struct App {
     /// with this reason, as a daemon or listener that cannot start would.
     /// Inert unless a test sets it.
     messaging_test_failure: Option<String>,
+    /// #74: hosts being built off the UI thread, taken in Phase A.
+    messaging_starting:
+        std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
+    /// Why the last build for a project failed (name, passcode, reason),
+    /// kept until its name or passcode changes: no retry every frame.
+    messaging_failed:
+        std::collections::HashMap<crate::state::ids::ProjectId, (String, String, String)>,
+    /// Test seam: build hosts synchronously (existing tests expect it).
+    #[doc(hidden)]
+    messaging_sync_start: bool,
     /// Bumped when the page should copy its selection (Task 18 mirrors it
     /// into `ViewerSurfaceSpec`).
     viewer_copy_request: u64,
@@ -248,6 +258,20 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
+    /// #87: what the mirror publisher last sent (see `mirror_publish`).
+    mirror_last_state: std::collections::HashMap<
+        crate::state::ids::TerminalId,
+        noriba_messaging::mirror::TerminalState,
+    >,
+    mirror_last_screen:
+        std::collections::HashMap<crate::state::ids::TerminalId, (u64, std::time::Instant)>,
+    /// The wait a terminal is in: (epoch, text captured when it began).
+    mirror_wait_epochs:
+        std::collections::HashMap<crate::state::ids::TerminalId, (u64, Option<String>)>,
+    /// Source of the wait epochs; only grows.
+    mirror_epoch_seq: u64,
+    /// The last notification text of each terminal, for a wait's text.
+    last_wait_text: std::collections::HashMap<crate::state::ids::TerminalId, String>,
     /// v0.5.10: bumped when the theme, terminal font / colour scheme or DPI
     /// changes; part of every preview card's image version.
     render_epoch: u64,
@@ -266,6 +290,16 @@ pub struct App {
     attention_seen: Option<TerminalId>,
     /// v0.5.2: decides which OS notifications to post / replace / remove.
     os_notify: crate::os_notify::OsNotifyPlanner,
+    /// #87: wait texts of remote terminals for the next notification sync.
+    remote_texts: Vec<(TerminalId, crate::os_notify::NotificationText)>,
+    /// #87: the `Wants` last handed to each peer's host (non-empty lists only).
+    remote_last_wants: HashMap<
+        crate::messaging::mirror_watch::PeerKey,
+        (
+            crate::state::ids::ProjectId,
+            Vec<noriba_messaging::mirror::TerminalUuid>,
+        ),
+    >,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -362,10 +396,14 @@ pub use blink::BLINK_INTERVAL;
 mod blink_rect;
 mod exit_reap;
 mod frame_deadlines;
+mod mirror_publish;
 pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
+pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
+mod badges;
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;
+mod remote;
 mod render;
 mod sidebar;
 

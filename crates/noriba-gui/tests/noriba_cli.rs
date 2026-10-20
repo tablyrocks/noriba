@@ -423,3 +423,27 @@ fn an_old_noriba_is_named_when_it_rejects_a_new_op() {
         "{out:?}"
     );
 }
+
+/// #74: a request answered "messaging is starting, retry" is resent until the
+/// project's host is ready, within one CLI invocation.
+#[test]
+fn a_starting_host_is_retried_until_it_answers() {
+    let server = unique_server();
+    let child = cli()
+        .env("NORIBA_TERMINAL_ID", "t")
+        .env("NORIBA_IPC", server.endpoint())
+        .args(["msg", "status"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..3 {
+        answer(
+            &server,
+            IpcResponse::err(noriba_viewer::protocol::MSG_STARTING),
+        );
+    }
+    let req = answer(&server, IpcResponse::ok());
+    assert!(matches!(req, IpcRequest::MsgStatus { .. }), "{req:?}");
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+}

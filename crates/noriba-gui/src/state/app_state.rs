@@ -81,6 +81,8 @@ pub struct AppState {
     pub window_state: WindowState,
     /// v0.5.0: per-terminal file viewer state.
     pub viewer: crate::viewer::state::ViewerHub,
+    /// #87: terminals of other noriba processes in the same projects.
+    pub remote: crate::state::remote::RemoteHub,
 }
 
 impl Default for AppState {
@@ -147,6 +149,7 @@ impl AppState {
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            remote: Default::default(),
         }
     }
 
@@ -183,6 +186,7 @@ impl AppState {
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            remote: Default::default(),
         };
         (state, pid)
     }
@@ -222,7 +226,7 @@ impl AppState {
     /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
         self.mark_terminal_seen(tid);
-        let Some(pid) = self.find_project_of(tid) else {
+        let Some(pid) = self.project_of_any(tid) else {
             return;
         };
         self.active_project = Some(pid);
@@ -247,14 +251,9 @@ impl AppState {
         }
         let terminal_still_owned = self
             .active_terminal
-            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+            .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self
-                .projects
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.terminals.first())
-                .map(|t| t.id);
+            let next_tid = self.terminal_rows(pid).first().copied();
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.ensure_preview_visible(tid);
@@ -282,13 +281,10 @@ impl AppState {
     /// fit in the viewport, since every index is then trivially `<
     /// preview_visible_count`.
     pub fn ensure_preview_visible(&mut self, tid: TerminalId) {
-        let Some(pid) = self.find_project_of(tid) else {
+        let Some(pid) = self.project_of_any(tid) else {
             return;
         };
-        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
-            return;
-        };
-        let Some(index) = project.terminals.iter().position(|t| t.id == tid) else {
+        let Some(index) = self.terminal_rows(pid).iter().position(|t| *t == tid) else {
             return;
         };
         let visible = self.preview_visible_count.max(1);
@@ -329,7 +325,7 @@ impl AppState {
     /// Its toasts would point at nothing (v0.5.0-mac.5b QA: Reconnect /
     /// Delete / click-to-activate did nothing); startup-crash toasts belong
     /// to no terminal and stay.
-    fn forget_terminal_notifications(&mut self, tid: TerminalId) {
+    pub(crate) fn forget_terminal_notifications(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
         self.unread_failures.remove(&tid);
         self.attention.remove(&tid);
@@ -485,14 +481,9 @@ impl AppState {
         self.expanded_projects.insert(pid);
         let terminal_still_owned = self
             .active_terminal
-            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+            .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self
-                .projects
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.terminals.first())
-                .map(|t| t.id);
+            let next_tid = self.terminal_rows(pid).first().copied();
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.mark_terminal_seen(tid);

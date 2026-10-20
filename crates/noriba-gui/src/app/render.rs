@@ -5,7 +5,6 @@
 //! `cursor_pixel_pos`, `pixel_to_cell`) since they all read
 //! `self.last_tree`.
 
-use std::collections::HashMap;
 use std::time::Instant;
 
 use noriba_gallery::primitives::Rect;
@@ -14,16 +13,14 @@ use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::MainTerminalContainer;
 
 use super::PlatformBackend;
+use super::badges::{apply_session_badges, tree_has_status_label};
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
 use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
-use crate::messaging::{TerminalMessagingInfo, header_status_label};
-use crate::session::Session;
 use crate::shadows::PhaseShadows;
-use crate::state::ids::TerminalId;
-use crate::state::session_status::{SessionStatus, main_terminal_status_label};
+use crate::state::session_status::SessionStatus;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
@@ -62,80 +59,6 @@ pub(super) fn pixel_to_cell_math(
         r.clamp(0, rows as i32 - 1) as u16
     };
     (col, row)
-}
-
-/// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
-/// and `MainTerminalContainer::status_label` from live `Session::status()`.
-/// `build_widget_tree` only sees `AppState` (see its module docs), and
-/// `SessionStatus` lives on `Session` instead — owned separately by `App` —
-/// so this runs as a short post-pass right after the tree is built,
-/// mirroring how `resize_all_project_sessions_to_layout` also mutates live
-/// state from the freshly built tree.
-pub(super) fn apply_session_badges(
-    tree: &mut WidgetTree,
-    sessions: &HashMap<TerminalId, Session>,
-    attention: &HashMap<TerminalId, Attention>,
-    messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
-) {
-    let now = Instant::now();
-    for node in &mut tree.nodes {
-        match node {
-            WidgetNode::Sidebar { project_rows, .. } => {
-                for row in project_rows {
-                    for terminal in &mut row.terminals {
-                        terminal.is_running = !attention.contains_key(&terminal.tid)
-                            && sessions.get(&terminal.tid).is_some_and(|s| {
-                                matches!(s.status(), SessionStatus::Running { .. })
-                            });
-                        terminal.messaging_badge =
-                            crate::messaging::info_for(messaging, terminal.tid)
-                                .map(TerminalMessagingInfo::badge_kind);
-                    }
-                }
-            }
-            WidgetNode::PreviewCarousel { cards, .. } => {
-                for card in cards {
-                    card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
-                        .map(TerminalMessagingInfo::badge_kind);
-                    let Some(session) = sessions.get(&card.tid) else {
-                        continue;
-                    };
-                    card.is_running = !attention.contains_key(&card.tid)
-                        && matches!(session.status(), SessionStatus::Running { .. });
-                }
-            }
-            WidgetNode::MainTerminalContainer {
-                active_terminal,
-                status_label,
-                ..
-            } => {
-                *status_label = active_terminal.and_then(|tid| {
-                    let session_label = sessions.get(&tid).and_then(|session| {
-                        let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
-                        main_terminal_status_label(session.status(), waiting_since, now)
-                    });
-                    header_status_label(session_label, crate::messaging::info_for(messaging, tid))
-                });
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Whether `tree` shows a MainTerminal header status label. The residual
-/// "exit N in Ns" label disappears by time alone (`RESIDUAL_FADE_AFTER`
-/// in `main_terminal_status_label`), so a frame that drew one forces the
-/// next frame full (v0.5.0-mac.5b final review I1).
-fn tree_has_status_label(tree: &WidgetTree) -> bool {
-    tree.nodes.iter().any(|node| {
-        matches!(
-            node,
-            WidgetNode::MainTerminalContainer {
-                status_label: Some(_),
-                ..
-            }
-        )
-    })
 }
 
 /// Whether `tree` lays out a viewer card (the active terminal's).
@@ -202,6 +125,7 @@ impl SceneInputs<'_> {
                 composition: self.grid.composition,
                 window_focused: self.grid.window_focused,
                 preview_layers: self.grid.preview_layers,
+                remote: self.grid.remote,
             },
             modal_active: self.modal_active,
             skip_toasts: self.skip_toasts,
@@ -318,6 +242,7 @@ impl App {
                 composition: self.composition.as_ref(),
                 window_focused,
                 preview_layers: &self.preview_layers,
+                remote: &self.state.remote,
             },
             modal_active: !self.state.modal_stack.is_empty(),
             skip_toasts: self.overlay.is_some(),
@@ -447,10 +372,12 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
+        self.sync_remote_terminals(Instant::now());
         self.run_notification_syncs();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
+        self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();
         self.sync_viewer_documents();
 
@@ -532,6 +459,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         self.resize_all_project_sessions_to_layout(&tree);
 

@@ -14,11 +14,14 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalPresentation;
 use crate::state::project::{Project, TerminalSpec, TerminalStatus};
+use crate::state::remote::{LinkState, RemoteTerminal};
 use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
-    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, ViewerHeaderView, WidgetNode,
+    PreviewCardLayout, ProjectRow, RemoteMark, TerminalRow, ToastNodeView, ViewerHeaderView,
+    WidgetNode,
 };
+use noriba_messaging::mirror::WireStatus;
 
 /// The viewer card's header data for `tid`, or `None` without a viewer.
 fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderView> {
@@ -79,8 +82,9 @@ pub fn build_widget_tree(
     }
 
     let active_project = active_project(state);
+    // #87: a project that holds only remote terminals still shows its carousel.
     let is_empty = active_project
-        .map(|p| p.terminals.is_empty())
+        .map(|p| state.terminal_rows(p.id).is_empty())
         .unwrap_or(true);
     let project_header_bar_rect = slots[&LayoutSlot::ProjectHeaderBar];
 
@@ -123,6 +127,9 @@ pub fn build_widget_tree(
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
             status_label: None,
+            closable: !state
+                .active_terminal
+                .is_some_and(|tid| state.is_remote(tid)),
         });
         if let (Some(&splitter), Some(&viewer), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),
@@ -248,13 +255,7 @@ fn active_project(state: &AppState) -> Option<&Project> {
 }
 
 fn active_terminal_name(state: &AppState) -> Option<String> {
-    let tid = state.active_terminal?;
-    state
-        .projects
-        .iter()
-        .flat_map(|p| &p.terminals)
-        .find(|t| t.id == tid)
-        .map(|t| t.display_name())
+    state.display_name_of_any(state.active_terminal?)
 }
 
 /// Positions every project's row (and, when expanded, its terminal rows)
@@ -273,12 +274,15 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
         .projects
         .iter()
         .map(|project| {
-            let items: Vec<GalleryTerminalListItem> = project
-                .terminals
-                .iter()
-                .map(|t| {
-                    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name())
-                        .with_unread_bell(state.unread_bells.contains(&t.id))
+            let items: Vec<GalleryTerminalListItem> = state
+                .terminal_rows(project.id)
+                .into_iter()
+                .map(|tid| {
+                    GalleryTerminalListItem::new(
+                        Rect::new(0.0, 0.0, 0.0, 0.0),
+                        state.display_name_of_any(tid).unwrap_or_default(),
+                    )
+                    .with_unread_bell(state.unread_bells.contains(&tid))
                 })
                 .collect();
             GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), project.name.clone())
@@ -299,15 +303,14 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 .positioned_node(index)
                 .expect("positioned_node built from the same projects slice");
             let expanded = state.expanded_projects.contains(&project.id);
+            let tids = state.terminal_rows(project.id);
             let terminals = if expanded {
-                project
-                    .terminals
-                    .iter()
+                tids.iter()
                     .enumerate()
-                    .filter_map(|(item_index, terminal)| {
+                    .filter_map(|(item_index, tid)| {
                         positioned
                             .item_rect(item_index)
-                            .map(|rect| terminal_row(state, terminal, rect))
+                            .and_then(|rect| any_terminal_row(state, *tid, rect))
                     })
                     .collect()
             } else {
@@ -318,7 +321,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 pid: project.id,
                 rect: positioned.rect,
                 name: project.name.clone(),
-                terminal_count: project.terminals.len(),
+                terminal_count: tids.len(),
                 expanded,
                 active: state.active_project == Some(project.id),
                 terminals,
@@ -340,6 +343,63 @@ fn terminal_row(state: &AppState, terminal: &TerminalSpec, rect: Rect) -> Termin
         is_waiting: state.attention.contains_key(&terminal.id),
         has_unseen_viewer: state.viewer.has_unseen(terminal.id),
         messaging_badge: None,
+        remote: None,
+    }
+}
+
+/// The row for `tid`, local or remote (`None` when it vanished).
+fn any_terminal_row(state: &AppState, tid: TerminalId, rect: Rect) -> Option<TerminalRow> {
+    match state.find_terminal(tid) {
+        Some(spec) => Some(terminal_row(state, spec, rect)),
+        None => state
+            .remote
+            .get(tid)
+            .map(|remote| remote_row(state, remote, rect)),
+    }
+}
+
+/// #87: what marks a remote terminal (its host's OS, and a stale link).
+fn remote_mark(remote: &RemoteTerminal) -> RemoteMark {
+    RemoteMark {
+        os: remote.os,
+        stale: remote.link == LinkState::Stale,
+    }
+}
+
+/// #87: a remote terminal's row. Running is filled in by
+/// `apply_session_badges`; bells, failures, viewers and messaging never apply.
+fn remote_row(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> TerminalRow {
+    TerminalRow {
+        tid: remote.id,
+        rect,
+        name: remote.name.clone(),
+        active: state.active_terminal == Some(remote.id),
+        has_unread_bell: false,
+        has_unread_failure: false,
+        is_dead: matches!(remote.status, WireStatus::Dead),
+        is_running: false,
+        is_waiting: state.attention.contains_key(&remote.id),
+        has_unseen_viewer: false,
+        messaging_badge: None,
+        remote: Some(remote_mark(remote)),
+    }
+}
+
+/// #87: a remote terminal's carousel card (see `remote_row`).
+fn remote_card(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> PreviewCardLayout {
+    PreviewCardLayout {
+        tid: remote.id,
+        rect,
+        name: remote.name.clone(),
+        active: state.active_terminal == Some(remote.id),
+        is_dead: matches!(remote.status, WireStatus::Dead),
+        has_unread_bell: false,
+        has_unread_failure: false,
+        is_running: false,
+        is_waiting: state.attention.contains_key(&remote.id),
+        has_unseen_viewer: false,
+        messaging_badge: None,
+        remote: Some(remote_mark(remote)),
     }
 }
 
@@ -355,7 +415,7 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
                 name: project.name.clone(),
                 active: state.active_project == Some(project.id),
                 expanded: state.expanded_projects.contains(&project.id),
-                terminals: vec![RailTerminal::default(); project.terminals.len()],
+                terminals: vec![RailTerminal::default(); state.terminal_rows(project.id).len()],
             })
             .collect(),
     );
@@ -365,14 +425,13 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
         .enumerate()
         .map(|(pi, project)| {
             let expanded = state.expanded_projects.contains(&project.id);
+            let tids = state.terminal_rows(project.id);
             let terminals = if expanded {
-                project
-                    .terminals
-                    .iter()
+                tids.iter()
                     .enumerate()
-                    .filter_map(|(ti, terminal)| {
+                    .filter_map(|(ti, tid)| {
                         rail.cell_rect(RailCell::Terminal(pi, ti))
-                            .map(|rect| terminal_row(state, terminal, rect))
+                            .and_then(|rect| any_terminal_row(state, *tid, rect))
                     })
                     .collect()
             } else {
@@ -384,7 +443,7 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
                     .cell_rect(RailCell::Project(pi))
                     .expect("rail cells built from the same projects slice"),
                 name: project.name.clone(),
-                terminal_count: project.terminals.len(),
+                terminal_count: tids.len(),
                 expanded,
                 active: state.active_project == Some(project.id),
                 terminals,
@@ -402,20 +461,24 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
 /// `visible_count` so the caller can cache it onto `AppState` for
 /// `ensure_preview_visible` / `carousel_next` to consult next frame.
 fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (WidgetNode, usize) {
-    let terminals = active_project(state)
-        .map(|p| p.terminals.as_slice())
-        .unwrap_or(&[]);
-    let gallery_cards: Vec<GalleryPreviewCard> = terminals
+    let tids = state
+        .active_project
+        .map(|pid| state.terminal_rows(pid))
+        .unwrap_or_default();
+    let gallery_cards: Vec<GalleryPreviewCard> = tids
         .iter()
-        .map(|t| {
-            let s = if state.active_terminal == Some(t.id) {
+        .map(|&tid| {
+            let s = if state.active_terminal == Some(tid) {
                 InteractionState::Active
             } else {
                 InteractionState::Idle
             };
-            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name())
-                .with_state(s)
-                .with_unread_bell(state.unread_bells.contains(&t.id))
+            GalleryPreviewCard::new(
+                Rect::new(0.0, 0.0, 0.0, 0.0),
+                state.display_name_of_any(tid).unwrap_or_default(),
+            )
+            .with_state(s)
+            .with_unread_bell(state.unread_bells.contains(&tid))
         })
         .collect();
 
@@ -428,7 +491,13 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         ..carousel.leftmost_index + visible_count)
         .filter_map(|index| {
             let positioned = carousel.positioned_card(index)?;
-            let term = terminals.get(index)?;
+            let tid = *tids.get(index)?;
+            let Some(term) = state.find_terminal(tid) else {
+                return state
+                    .remote
+                    .get(tid)
+                    .map(|remote| remote_card(state, remote, positioned.rect));
+            };
             Some(PreviewCardLayout {
                 tid: term.id,
                 rect: positioned.rect,
@@ -441,6 +510,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 is_waiting: state.attention.contains_key(&term.id),
                 has_unseen_viewer: state.viewer.has_unseen(term.id),
                 messaging_badge: None,
+                remote: None,
             })
         })
         .collect();
@@ -563,5 +633,106 @@ mod rail_tests {
             rows[1].terminals.is_empty(),
             "a collapsed project has no cells"
         );
+    }
+
+    fn add_remote(
+        state: &mut AppState,
+        os: noriba_messaging::mirror::HostOs,
+        name: &str,
+    ) -> TerminalId {
+        use crate::messaging::mirror_watch::PeerKey;
+        use crate::state::remote::{LinkState, RemoteTerminal};
+        use noriba_messaging::mirror::WireCursor;
+        let peer = PeerKey { instance: [1; 16] };
+        let tid = state.remote.id_for(&peer, [9; 16]);
+        state.remote.insert(RemoteTerminal {
+            id: tid,
+            remote_id: [9; 16],
+            project: state.projects[0].id,
+            peer,
+            host: "penkichi".into(),
+            os,
+            role: "mac".into(),
+            name: name.into(),
+            cols: 80,
+            lines: 24,
+            status: noriba_messaging::mirror::WireStatus::Idle,
+            waiting_since: None,
+            wait_epoch: None,
+            shares_screen: true,
+            rows: Vec::new(),
+            cursor: WireCursor {
+                col: 0,
+                row: 0,
+                visible: false,
+                style: 0,
+            },
+            generation: 0,
+            last_frame: std::time::Instant::now(),
+            link: LinkState::Live,
+        });
+        tid
+    }
+
+    fn cards(tree: &WidgetTree) -> &Vec<PreviewCardLayout> {
+        tree.nodes
+            .iter()
+            .find_map(|n| match n {
+                WidgetNode::PreviewCarousel { cards, .. } => Some(cards),
+                _ => None,
+            })
+            .expect("a carousel node")
+    }
+
+    #[test]
+    fn remote_terminals_follow_local_ones_in_rows_rail_and_cards() {
+        use noriba_messaging::mirror::HostOs;
+        let (mut state, ids) = state();
+        let rid = add_remote(&mut state, HostOs::MacOs, "claude");
+        // Local 2 in General + remote 1 (ids[2] lives in "b").
+        let tree = build_widget_tree(&mut state, VIEWPORT, (8.0, 16.0));
+        let (_, rows, _) = sidebar_node(&tree);
+        assert_eq!(rows[0].terminals.len(), 3);
+        assert_eq!(rows[0].terminal_count, 3);
+        assert_eq!(rows[0].terminals[0].tid, ids[0]);
+        assert!(rows[0].terminals[0].remote.is_none());
+        assert_eq!(rows[0].terminals[2].tid, rid);
+        assert_eq!(rows[0].terminals[2].name, "claude");
+        assert_eq!(
+            rows[0].terminals[2].remote,
+            Some(RemoteMark {
+                os: HostOs::MacOs,
+                stale: false
+            })
+        );
+        let cs = cards(&tree);
+        assert_eq!(cs.len(), 3);
+        assert!(cs[0].remote.is_none());
+        assert_eq!(cs[2].tid, rid);
+        assert_eq!(cs[2].remote.map(|m| m.os), Some(HostOs::MacOs));
+
+        state.sidebar_collapsed = true;
+        let tree = build_widget_tree(&mut state, VIEWPORT, (8.0, 16.0));
+        let (rect, rows, _) = sidebar_node(&tree);
+        assert_eq!(rows[0].terminals.len(), 3);
+        let rail = SidebarRail::new(*rect).with_projects(vec![
+            RailProject {
+                name: "General".into(),
+                active: true,
+                expanded: true,
+                terminals: vec![RailTerminal::default(); 3],
+            },
+            RailProject {
+                name: "b".into(),
+                active: false,
+                expanded: false,
+                terminals: vec![RailTerminal::default(); 1],
+            },
+        ]);
+        assert_eq!(
+            Some(rows[0].terminals[2].rect),
+            rail.cell_rect(RailCell::Terminal(0, 2))
+        );
+        assert_eq!(rows[0].terminals[2].tid, rid);
     }
 }

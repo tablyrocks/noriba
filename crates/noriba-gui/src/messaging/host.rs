@@ -7,7 +7,7 @@
 //! job always answers inside `REPLY_TIMEOUT` (the IPC connection gives up at
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -16,20 +16,24 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService, txt_value};
+use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
+use noriba_messaging::mirror::{TerminalState, TerminalUuid};
 use noriba_messaging::net::{
-    DeadlineStream, bind_dynamic_listener, send_message, server_handshake,
+    DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
+use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
+use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
+use super::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
-/// How long `msg list` browses.
+/// How long `msg list` waits when the peer table is still empty.
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
-/// How long `msg send` browses without `--wait`.
+/// How long `msg send` waits for a destination without `--wait`.
 pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
 /// Upper bound of `--wait`: discovery plus one delivery must fit in `REPLY_TIMEOUT`.
 pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
@@ -64,6 +68,8 @@ pub struct TerminalMessagingInfo {
     /// header (a plain shell that runs them would execute the header line).
     pub raw: bool,
     pub mdns_instance: Option<String>,
+    /// #87: mirror subscribers may see this terminal's screen.
+    pub share_screen: bool,
 }
 
 /// Incoming message destined for a terminal.
@@ -103,12 +109,11 @@ pub type NetReply = Box<dyn FnOnce(IpcResponse) + Send + 'static>;
 
 /// Everything the worker needs; owned by the worker thread, never by `App`.
 struct NetContext {
-    discovery: Arc<DiscoveryService>,
+    peers: Arc<PeerTable>,
     master_key: MasterKey,
-    project_hash: String,
     hostname: String,
-    /// Set by the host's `Drop`: a browse in flight ends at its next poll
-    /// instead of sitting out its wait, and the worker answers at once.
+    /// Set by the host's `Drop`: a send waiting for the table ends at its
+    /// next poll and the worker answers at once.
     shutdown: Arc<AtomicBool>,
 }
 
@@ -116,23 +121,23 @@ impl NetContext {
     fn run(&self, job: NetJob) -> IpcResponse {
         match job {
             NetJob::List { role_filter } => {
-                match self
-                    .discovery
-                    .browse_peers(&self.project_hash, LIST_DISCOVERY_WAIT)
-                {
-                    Ok(peers) => {
-                        let filtered: Vec<DiscoveredPeer> = peers
-                            .into_iter()
-                            .filter(|p| {
-                                role_filter
-                                    .as_deref()
-                                    .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
-                            })
-                            .collect();
-                        IpcResponse::ok_with_data(format_peer_table(&filtered))
-                    }
-                    Err(e) => IpcResponse::err(format!("discovery error: {e}")),
+                // The table is fed by a browse that never stops, so a list
+                // answers from it at once; only an empty table (a host just
+                // created, nothing resolved yet) is given a short grace.
+                let seen = self.peers.generation();
+                let mut peers = self.peers.snapshot();
+                if peers.is_empty() && self.peers.wait_past(seen, LIST_DISCOVERY_WAIT) {
+                    peers = self.peers.snapshot();
                 }
+                let filtered: Vec<DiscoveredPeer> = peers
+                    .into_iter()
+                    .filter(|p| {
+                        role_filter
+                            .as_deref()
+                            .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
+                    })
+                    .collect();
+                IpcResponse::ok_with_data(format_peer_table(&filtered))
             }
             NetJob::Send {
                 sender_term,
@@ -164,6 +169,36 @@ impl NetContext {
         }
     }
 
+    /// The peers to pick destinations from, under two rules. A targeted
+    /// send stops at the first deliverable match (`send_can_stop`). A send
+    /// with `--all` waits the whole `wait` window, so peers that resolve a
+    /// little later are not left out (the table may still be filling on a
+    /// fresh host). Either way it answers with what the table holds at the
+    /// end (possibly nothing), or at once when the host is shutting down.
+    fn wait_for_destinations(
+        &self,
+        target_id: Option<&str>,
+        target_role: Option<&str>,
+        all: bool,
+        wait: Duration,
+    ) -> Vec<DiscoveredPeer> {
+        let deadline = Instant::now() + wait;
+        loop {
+            // Generation before snapshot: a change in between is seen by
+            // `wait_past`, never lost.
+            let seen = self.peers.generation();
+            let peers = self.peers.snapshot();
+            let ready = !all && send_can_stop(&peers, target_id, target_role, &self.hostname);
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
+                return peers;
+            }
+            // Capped so a host being dropped is noticed within one turn.
+            self.peers
+                .wait_past(seen, remaining.min(Duration::from_millis(150)));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn send(
         &self,
@@ -176,18 +211,8 @@ impl NetContext {
         wait_secs: Option<u64>,
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let started = Instant::now();
-
-        // Without `--all` the first deliverable match is the destination, so
-        // stop browsing as soon as one shows up instead of sitting out the
-        // whole wait; a host being dropped ends the browse at its next poll.
-        let peers = self.discovery.browse_peers_until(
-            &self.project_hash,
-            discovery_wait(wait_secs),
-            |found| {
-                self.shutdown.load(Ordering::Relaxed)
-                    || (!all && send_can_stop(found, target_id, target_role, sender.host))
-            },
-        )?;
+        let peers =
+            self.wait_for_destinations(target_id, target_role, all, discovery_wait(wait_secs));
         if self.shutdown.load(Ordering::Relaxed) {
             return Err("messaging host is shutting down".into());
         }
@@ -460,6 +485,10 @@ pub struct MessagingHost {
     passcode: String,
     project_hash: String,
     discovery: Arc<DiscoveryService>,
+    /// Every peer of the project, fed by a browse that runs as long as the host.
+    peers: Arc<PeerTable>,
+    /// `Drop` lets it go without joining.
+    browse: Option<BrowseHandle>,
     listener_port: u16,
     shutdown: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
@@ -467,6 +496,11 @@ pub struct MessagingHost {
     jobs: Option<SyncSender<(NetJob, NetReply)>>,
     worker_thread: Option<JoinHandle<()>>,
     incoming_queue: Arc<Mutex<Vec<IncomingMessage>>>,
+    /// Random per host; a mirror peer announcing it is ourselves.
+    instance: [u8; 16],
+    publishers: Arc<MirrorPublishers>,
+    /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
+    watcher: Option<MirrorWatcher>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -493,16 +527,30 @@ impl MessagingHost {
         let master_key = MasterKey::derive(project_name, passcode);
         let project_hash = master_key.project_hash();
         let discovery = Arc::new(discovery);
+        let peers = PeerTable::new();
+        let browse = discovery.browse_peers_continuous(&project_hash, peers.clone())?;
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
+        let instance = *uuid::Uuid::new_v4().as_bytes();
+        let publishers = Arc::new(MirrorPublishers::default());
+        let gate = Arc::new(MirrorGate {
+            publishers: publishers.clone(),
+            instance,
+            hello: hello_frame(instance, gethostname()),
+            shutdown: shutdown.clone(),
+            count: Arc::new(AtomicUsize::new(0)),
+        });
 
+        let watch_wake = wake.clone();
+        let watch_key = master_key.clone();
         let listener_thread = {
             let shutdown = shutdown.clone();
             let queue = incoming_queue.clone();
             let master_key = master_key.clone();
+            let gate = gate.clone();
             let inflight = Arc::new(AtomicUsize::new(0));
             thread::Builder::new()
                 .name("noriba-messaging-listener".into())
@@ -521,11 +569,11 @@ impl MessagingHost {
                                 let queue = queue.clone();
                                 let master_key = master_key.clone();
                                 let wake = wake.clone();
+                                let gate = gate.clone();
                                 let spawned = thread::Builder::new()
                                     .name("noriba-messaging-peer".into())
                                     .spawn(move || {
-                                        let _slot = slot;
-                                        serve_peer(stream, &master_key, &queue, &wake);
+                                        serve_peer(stream, &master_key, &queue, &wake, &gate, slot);
                                     });
                                 if let Err(e) = spawned {
                                     tracing::warn!("messaging: cannot serve a peer: {e}");
@@ -543,9 +591,8 @@ impl MessagingHost {
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
-                discovery: discovery.clone(),
+                peers: peers.clone(),
                 master_key,
-                project_hash: project_hash.clone(),
                 hostname: gethostname(),
                 shutdown: shutdown.clone(),
             };
@@ -558,17 +605,32 @@ impl MessagingHost {
                 })?
         };
 
+        // Last, so a failed spawn above never leaves a watcher without a host.
+        let watcher = MirrorWatcher::start(
+            peers.clone(),
+            watch_key,
+            instance,
+            gethostname(),
+            watch_wake,
+            shutdown.clone(),
+        );
+
         Ok(Self {
             project_name: project_name.to_string(),
             passcode: passcode.to_string(),
             project_hash,
             discovery,
+            peers,
+            browse: Some(browse),
             listener_port,
             shutdown,
             listener_thread: Some(listener_thread),
             jobs: Some(jobs),
             worker_thread: Some(worker_thread),
             incoming_queue,
+            instance,
+            publishers,
+            watcher: Some(watcher),
             terminals: HashMap::new(),
         })
     }
@@ -579,6 +641,11 @@ impl MessagingHost {
 
     pub fn passcode(&self) -> &str {
         &self.passcode
+    }
+
+    /// The project's peers as the continuous browse last saw them.
+    pub fn peers(&self) -> Arc<PeerTable> {
+        self.peers.clone()
     }
 
     pub fn listener_port(&self) -> u16 {
@@ -601,6 +668,7 @@ impl MessagingHost {
         desc: Option<&str>,
         auto_enter: bool,
         raw: bool,
+        share_screen: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // If already registered, unregister first
         if let Some(existing) = self.terminals.get(&tid)
@@ -620,6 +688,8 @@ impl MessagingHost {
             self.listener_port,
         )?;
 
+        self.publishers
+            .set_sharing(*tid.into_uuid().as_bytes(), share_screen);
         self.terminals.insert(
             tid,
             TerminalMessagingInfo {
@@ -628,6 +698,7 @@ impl MessagingHost {
                 auto_enter,
                 raw,
                 mdns_instance: Some(instance),
+                share_screen,
             },
         );
 
@@ -635,6 +706,8 @@ impl MessagingHost {
     }
 
     pub fn leave(&mut self, tid: TerminalId) -> Result<(), Box<dyn std::error::Error>> {
+        self.publishers
+            .set_sharing(*tid.into_uuid().as_bytes(), false);
         if let Some(info) = self.terminals.remove(&tid)
             && let Some(inst) = &info.mdns_instance
         {
@@ -662,6 +735,66 @@ impl MessagingHost {
         }
     }
 
+    /// This host's mirror instance id.
+    pub fn instance(&self) -> [u8; 16] {
+        self.instance
+    }
+
+    /// Mirror subscribers connected right now.
+    pub fn viewers(&self) -> usize {
+        self.publishers.viewers()
+    }
+
+    /// The terminals any subscriber asked screens for.
+    pub fn mirror_wants(&self) -> HashSet<TerminalUuid> {
+        self.publishers.wants()
+    }
+
+    pub fn publish_terminals(&self, all: Vec<TerminalState>) {
+        self.publishers.publish_terminals(all);
+    }
+
+    pub fn publish_gone(&self, id: TerminalUuid) {
+        self.publishers.publish_gone(id);
+    }
+
+    pub fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
+        self.publishers.publish_screen(snapshot);
+    }
+
+    /// What the mirror watcher collected from other hosts; the UI thread drains it.
+    pub fn remote_inbox(&self) -> Arc<Mutex<RemoteInbox>> {
+        self.watcher
+            .as_ref()
+            .map(MirrorWatcher::inbox)
+            .unwrap_or_default()
+    }
+
+    pub fn set_wants(&self, peer: &PeerKey, terminals: Vec<TerminalUuid>) {
+        if let Some(w) = &self.watcher {
+            w.set_wants(peer, terminals);
+        }
+    }
+
+    /// See `MirrorWatcher::forget_peer`.
+    pub fn forget_peer(&self, peer: &PeerKey) {
+        if let Some(w) = &self.watcher {
+            w.forget_peer(peer);
+        }
+    }
+
+    /// See `MirrorWatcher::peer_last_heard`.
+    pub fn peer_last_heard(&self, peer: &PeerKey) -> Option<Instant> {
+        self.watcher.as_ref()?.peer_last_heard(peer)
+    }
+
+    #[doc(hidden)]
+    pub fn test_mirror_desired_len(&self) -> usize {
+        self.watcher
+            .as_ref()
+            .map_or(0, MirrorWatcher::test_desired_len)
+    }
+
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
         if let Ok(mut q) = self.incoming_queue.lock() {
             std::mem::take(&mut *q)
@@ -676,13 +809,19 @@ impl Drop for MessagingHost {
     /// Phase A, or exit), so it waits only for what is bounded and short: the
     /// Goodbye acknowledgement of each join (`DAEMON_REPLY_WAIT` apiece) and
     /// the listener's next 50 ms poll. The worker is never joined: the
-    /// shutdown flag cuts a browse in flight at its next poll, the closed
+    /// shutdown flag cuts a send's wait for the table at its next poll, the closed
     /// queue ends the thread after that job, and the job's reply closure
     /// still answers its caller from there. The daemon's own shutdown wait
     /// happens on whichever thread drops the last `DiscoveryService`
     /// reference, which is moved off this one.
     fn drop(&mut self) {
+        // Subscribers hear an empty terminal list before their connection
+        // ends, so a clean quit removes this host's rows at once (spec D11).
+        self.publishers.farewell_all();
         self.shutdown.store(true, Ordering::Relaxed);
+        if let Some(w) = self.watcher.as_mut() {
+            w.stop();
+        }
         for (_, info) in self.terminals.drain() {
             if let Some(inst) = &info.mdns_instance {
                 let _ = self.discovery.unregister(inst);
@@ -693,8 +832,10 @@ impl Drop for MessagingHost {
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
-        // Detach the worker; its `NetContext` keeps a daemon reference.
+        // Detach the worker; it only holds the peer table now.
         self.worker_thread.take();
+        // Raises the browse's stop flag and detaches it (never joins).
+        self.browse.take();
         // Shut the daemon down (Goodbye for anything left, `DaemonStatus::
         // Shutdown` wait) away from this thread.
         let discovery =
@@ -731,16 +872,25 @@ fn serve_peer(
     master_key: &MasterKey,
     queue: &Mutex<Vec<IncomingMessage>>,
     wake: &WakeFn,
+    gate: &MirrorGate,
+    slot: InflightSlot,
 ) {
     let _ = stream.set_nonblocking(false);
     let mut stream = DeadlineStream::new(stream, Instant::now() + PEER_DEADLINE);
-    let session_key = match server_handshake(&mut stream, master_key) {
+    let (session_key, kind) = match server_handshake_any(&mut stream, master_key) {
         Ok(k) => k,
         Err(e) => {
             tracing::debug!("messaging handshake rejected: {e}");
             return;
         }
     };
+    if kind == HandshakeKind::Mirror {
+        // A subscriber lives on its own threads: free the in-flight slot now.
+        drop(slot);
+        gate.accept(stream.into_inner(), session_key);
+        return;
+    }
+    let _slot = slot;
     let Ok(payload) = read_encrypted_frame(&mut stream, &session_key) else {
         return;
     };
@@ -767,7 +917,8 @@ pub fn info_for(
     hosts.values().find_map(|h| h.get_info(tid))
 }
 
-fn gethostname() -> String {
+#[doc(hidden)]
+pub fn gethostname() -> String {
     #[cfg(windows)]
     {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "unknown-host".to_string())

@@ -1,0 +1,442 @@
+//! Mirror publisher (#87): subscribers on the messaging port. Kept in its own
+//! test binary so these CPU-heavy, multi-host tests never run beside the
+//! timing-sensitive `messaging_host` tests (cargo runs binaries one at a time).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use noriba_gui::messaging::MessagingHost;
+use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::discovery::DiscoveryService;
+use noriba_messaging::net::send_message;
+use noriba_messaging::protocol::MessagePayload;
+use noriba_pty::WakeFn;
+
+const PROJECT: &str = "wake-test";
+const PASSCODE: &str = "correct horse battery staple";
+
+fn host() -> (MessagingHost, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let c = count.clone();
+    let wake: WakeFn = Arc::new(move || {
+        c.fetch_add(1, Ordering::SeqCst);
+    });
+    let host =
+        MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
+            .expect("messaging host");
+    (host, count)
+}
+
+use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
+use noriba_gui::messaging::mirror_test_client::TestMirrorClient;
+use noriba_gui::state::ids::TerminalId;
+use noriba_messaging::mirror::{
+    MIRROR_VERSION, MirrorFrame, TerminalState, WireCursor, WireStatus,
+};
+use noriba_terminal::{Cell, Row};
+
+fn key() -> MasterKey {
+    MasterKey::derive(PROJECT, PASSCODE)
+}
+
+fn state(id: [u8; 16]) -> TerminalState {
+    TerminalState {
+        id,
+        name: "t".into(),
+        role: "dev".into(),
+        cols: 4,
+        lines: 2,
+        status: WireStatus::Idle,
+        waiting: None,
+        shares_screen: true,
+    }
+}
+
+fn snapshot(id: [u8; 16], generation: u64, text: [&str; 2]) -> Arc<ScreenSnapshot> {
+    let rows = text
+        .iter()
+        .map(|s| {
+            let mut r = Row::blank(4);
+            for (i, ch) in s.chars().enumerate() {
+                r.cells[i] = Cell::new(ch);
+            }
+            r
+        })
+        .collect();
+    Arc::new(ScreenSnapshot {
+        id,
+        generation,
+        cols: 4,
+        lines: 2,
+        rows,
+        cursor: WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+    })
+}
+
+fn wait_until(what: &str, d: Duration, f: impl Fn() -> bool) {
+    let end = Instant::now() + d;
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_mirror_client_gets_hello_then_terminals_and_counts_as_a_viewer() {
+    let (mut host, _) = host();
+    let tid = TerminalId::new();
+    host.join(tid, "dev", None, true, false, true).unwrap();
+    let id = *tid.into_uuid().as_bytes();
+    host.publish_terminals(vec![state(id)]);
+
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    match c.recv_timeout(Duration::from_secs(3)) {
+        Some(MirrorFrame::Hello { v, instance, .. }) => {
+            assert_eq!(v, MIRROR_VERSION);
+            assert_eq!(instance, host.instance());
+        }
+        other => panic!("expected Hello first, got {other:?}"),
+    }
+    match c.wait_for(Duration::from_secs(3), |f| {
+        matches!(f, MirrorFrame::Terminals { .. })
+    }) {
+        Some(MirrorFrame::Terminals { all }) => assert_eq!(all.len(), 1),
+        other => panic!("expected Terminals, got {other:?}"),
+    }
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+}
+
+/// Joins a fresh terminal and answers its wire id.
+fn join_terminal(host: &mut MessagingHost, share_screen: bool) -> [u8; 16] {
+    let tid = TerminalId::new();
+    host.join(tid, "dev", None, true, false, share_screen)
+        .unwrap();
+    *tid.into_uuid().as_bytes()
+}
+
+#[test]
+fn a_screen_is_sent_only_for_wanted_terminals_and_first_as_full() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
+
+    c.send(&MirrorFrame::Wants { terminals: vec![] });
+    host.publish_screen(snapshot(id, 1, ["ab", ""]));
+    assert!(
+        c.wait_for(Duration::from_secs(1), is_screen).is_none(),
+        "an unwanted terminal sends nothing"
+    );
+
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("wants applied", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    host.publish_screen(snapshot(id, 2, ["ab", ""]));
+    match c.wait_for(Duration::from_secs(3), is_screen) {
+        Some(MirrorFrame::Screen { full, rows, .. }) => {
+            assert!(full);
+            assert_eq!(rows.len(), 2);
+        }
+        other => panic!("expected a full Screen, got {other:?}"),
+    }
+
+    host.publish_screen(snapshot(id, 3, ["ab", "x"]));
+    match c.wait_for(Duration::from_secs(3), is_screen) {
+        Some(MirrorFrame::Screen { full, rows, .. }) => {
+            assert!(!full);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0, 1);
+        }
+        other => panic!("expected a diff Screen, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_late_wants_from_a_second_subscriber_gets_the_cached_screen() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
+    let mut a = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("viewer A", Duration::from_secs(3), || host.viewers() == 1);
+    a.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("A's wants", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    host.publish_screen(snapshot(id, 1, ["ab", "cd"]));
+    assert!(a.wait_for(Duration::from_secs(3), is_screen).is_some());
+
+    // B joins later and wants the same terminal; nothing is published again.
+    let mut b = TestMirrorClient::connect(host.listener_port(), &key(), [8; 16]);
+    wait_until("viewer B", Duration::from_secs(3), || host.viewers() == 2);
+    b.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    match b.wait_for(Duration::from_secs(2), is_screen) {
+        Some(MirrorFrame::Screen {
+            terminal,
+            full,
+            rows,
+            ..
+        }) => {
+            assert_eq!(terminal, id);
+            assert!(full);
+            assert_eq!(rows.len(), 2);
+        }
+        other => panic!("expected the cached full Screen, got {other:?}"),
+    }
+}
+
+/// #87 defence in depth: a terminal joined with `--no-screen` is never sent,
+/// whoever asks and whatever the caller publishes.
+#[test]
+fn a_no_screen_terminal_never_reaches_a_subscriber_even_if_published() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, false);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    let mut private = state(id);
+    private.shares_screen = false;
+    host.publish_terminals(vec![private]);
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    host.publish_screen(snapshot(id, 1, ["ab", "cd"]));
+    host.publish_screen(snapshot(id, 2, ["ab", "xx"]));
+    let end = Instant::now() + Duration::from_secs(1);
+    let mut saw_terminals = false;
+    while let Some(f) = c.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        match f {
+            MirrorFrame::Screen { .. } => panic!("a no-screen terminal was sent: {f:?}"),
+            MirrorFrame::Terminals { all } => {
+                assert!(all.iter().all(|t| !t.shares_screen));
+                saw_terminals = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        saw_terminals,
+        "the Terminals frame shows shares_screen false"
+    );
+    assert!(!host.mirror_wants().contains(&id));
+
+    // The late-Wants replay of the cached screen is filtered as well.
+    let mut late = TestMirrorClient::connect(host.listener_port(), &key(), [8; 16]);
+    wait_until("two viewers", Duration::from_secs(3), || {
+        host.viewers() == 2
+    });
+    late.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    assert!(
+        late.wait_for(Duration::from_secs(1), |f| matches!(
+            f,
+            MirrorFrame::Screen { .. }
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn a_second_connection_from_the_same_instance_replaces_the_first() {
+    let (host, _) = host();
+    let mut first = TestMirrorClient::connect(host.listener_port(), &key(), [5; 16]);
+    wait_until("first viewer", Duration::from_secs(3), || {
+        host.viewers() == 1
+    });
+    let mut second = TestMirrorClient::connect(host.listener_port(), &key(), [5; 16]);
+    assert!(matches!(
+        second.recv_timeout(Duration::from_secs(3)),
+        Some(MirrorFrame::Hello { .. })
+    ));
+    // Drain what the first got before it was closed; then it must end.
+    let end = Instant::now() + Duration::from_secs(3);
+    while first.recv_timeout(Duration::from_millis(200)).is_some() {
+        assert!(Instant::now() < end, "the first connection stays open");
+    }
+    assert!(first.recv_timeout(Duration::from_millis(500)).is_none());
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(host.viewers(), 1);
+}
+
+#[test]
+fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
+    let (host, _) = host();
+    let mut clients: Vec<TestMirrorClient> = (0..8u8)
+        .map(|i| TestMirrorClient::connect(host.listener_port(), &key(), [i + 1; 16]))
+        .collect();
+    wait_until("eight viewers", Duration::from_secs(5), || {
+        host.viewers() == 8
+    });
+    let mut ninth = TestMirrorClient::connect(host.listener_port(), &key(), [99; 16]);
+    assert!(
+        ninth.recv_timeout(Duration::from_secs(2)).is_none(),
+        "the ninth peer is closed before any frame"
+    );
+    assert_eq!(host.viewers(), 8);
+
+    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
+        .parse()
+        .unwrap();
+    let payload = MessagePayload::new("PEER", Some("term-x".into()), None, "still works");
+    send_message(addr, &key(), &payload, Duration::from_secs(3)).expect("deliver");
+    wait_until("the message", Duration::from_secs(3), || {
+        !host.drain_incoming().is_empty()
+    });
+    for c in &mut clients {
+        assert!(matches!(
+            c.recv_timeout(Duration::from_secs(1)),
+            Some(MirrorFrame::Hello { .. })
+        ));
+    }
+}
+
+#[test]
+fn the_mirror_cap_holds_under_concurrent_accepts() {
+    let (host, _) = host();
+    let port = host.listener_port();
+    let barrier = Arc::new(std::sync::Barrier::new(16));
+    let threads: Vec<_> = (0..16u8)
+        .map(|i| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                TestMirrorClient::connect(port, &key(), [i + 1; 16])
+            })
+        })
+        .collect();
+    let mut clients: Vec<TestMirrorClient> =
+        threads.into_iter().map(|t| t.join().unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(host.viewers() <= 8, "viewers = {}", host.viewers());
+    let mut hellos = 0;
+    for c in &mut clients {
+        if matches!(
+            c.recv_timeout(Duration::from_secs(2)),
+            Some(MirrorFrame::Hello { .. })
+        ) {
+            hellos += 1;
+        }
+    }
+    assert_eq!(hellos, 8, "exactly the cap gets served");
+    assert_eq!(host.viewers(), 8);
+}
+
+#[test]
+fn a_silent_subscriber_is_dropped_after_mirror_stale() {
+    let (host, _) = host();
+    // The test client never sends a Heartbeat on its own.
+    let _c = TestMirrorClient::connect(host.listener_port(), &key(), [3; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    wait_until("the stale drop", Duration::from_secs(20), || {
+        host.viewers() == 0
+    });
+}
+
+/// A screen whose every row differs from the previous generation's, so each
+/// frame is a full-size diff (about 100 KB).
+fn big_snapshot(id: [u8; 16], generation: u64) -> Arc<ScreenSnapshot> {
+    const COLS: u16 = 200;
+    const LINES: u16 = 50;
+    let ch = char::from(b'a' + (generation % 26) as u8);
+    let rows = (0..LINES)
+        .map(|_| {
+            let mut r = Row::blank(COLS);
+            for c in r.cells.iter_mut() {
+                *c = Cell::new(ch);
+            }
+            r
+        })
+        .collect();
+    Arc::new(ScreenSnapshot {
+        id,
+        generation,
+        cols: COLS,
+        lines: LINES,
+        rows,
+        cursor: WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+    })
+}
+
+/// #87 D15: under backpressure screens are latest-wins, not a FIFO backlog.
+#[test]
+fn a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("wants applied", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
+    host.publish_screen(big_snapshot(id, 0));
+    assert!(c.wait_for(Duration::from_secs(3), is_screen).is_some());
+
+    c.pause_reading(true);
+    std::thread::sleep(Duration::from_millis(50));
+    for generation in 1..=50 {
+        host.publish_screen(big_snapshot(id, generation));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    c.pause_reading(false);
+
+    let mut generations = Vec::new();
+    while let Some(f) = c.wait_for(Duration::from_secs(1), is_screen) {
+        if let MirrorFrame::Screen { generation, .. } = f {
+            generations.push(generation);
+        }
+    }
+    assert_eq!(
+        generations.last(),
+        Some(&50),
+        "the newest screen arrives: {generations:?}"
+    );
+    assert!(
+        generations.len() <= 6,
+        "stale screens piled up: {generations:?}"
+    );
+}
+
+/// #87 I1: a host that shuts down tells its subscribers its list is empty
+/// before the connection ends.
+#[test]
+fn dropping_the_host_sends_an_empty_terminal_list_before_closing() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    host.publish_terminals(vec![state(id)]);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    let is_terminals = |f: &MirrorFrame| matches!(f, MirrorFrame::Terminals { .. });
+    assert!(c.wait_for(Duration::from_secs(3), is_terminals).is_some());
+
+    drop(host);
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => assert!(all.is_empty(), "{all:?}"),
+        other => panic!("expected an empty Terminals, got {other:?}"),
+    }
+    assert!(
+        c.recv_timeout(Duration::from_secs(3)).is_none(),
+        "the connection ends after the farewell"
+    );
+}

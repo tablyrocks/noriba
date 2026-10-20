@@ -19,7 +19,8 @@ use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_tree::build::build_widget_tree;
 
-use super::super::render::{apply_session_badges, draw_scene, viewport_rect_for};
+use super::super::badges::apply_session_badges;
+use super::super::render::{draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
@@ -98,6 +99,7 @@ impl App {
             viewer_webview: boot.viewer_webview,
         })?;
         app.messaging_mdns = false;
+        app.messaging_sync_start = true;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
         app.set_power_source(crate::platform::macos::os_state::power_source());
@@ -141,7 +143,14 @@ impl App {
     /// nothing on the LAN.
     fn test_without_mdns(mut self) -> Self {
         self.messaging_mdns = false;
+        self.messaging_sync_start = true;
         self
+    }
+
+    /// Test seam: build hosts on a worker thread, as production does.
+    #[doc(hidden)]
+    pub fn test_set_messaging_async_start(&mut self) {
+        self.messaging_sync_start = false;
     }
 
     /// Test seam: every host creation from now on fails with `reason`, the
@@ -361,6 +370,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         tree
     }
@@ -392,6 +402,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         self.resize_all_project_sessions_to_layout(&tree);
         self.plan_preview_cards(&tree, now);
@@ -838,5 +849,74 @@ impl App {
             out.push('\n');
         }
         out
+    }
+
+    /// Test-only (#87): a remote terminal of project `pid` (peer "penkichi-2860",
+    /// macOS, named "claude (mac)") showing `bytes` fed to a `cols` x `lines`
+    /// screen, with a visible cursor; made the active terminal. Enters the hub
+    /// directly, so no messaging host or passcode is needed.
+    #[doc(hidden)]
+    pub fn test_seed_remote_terminal(
+        &mut self,
+        pid: crate::state::ids::ProjectId,
+        cols: u16,
+        lines: u16,
+        bytes: &[u8],
+    ) -> TerminalId {
+        use crate::messaging::mirror_watch::PeerKey;
+        use crate::state::remote::{LinkState, RemotePeer, RemoteTerminal};
+        use noriba_messaging::mirror::{HostOs, WireCursor, WireStatus};
+
+        let mut terminal = noriba_terminal::Terminal::new(cols, lines);
+        terminal.feed(bytes);
+        let rows = (0..lines)
+            .filter_map(|r| terminal.visible_row(r).cloned())
+            .collect();
+        let (col, row) = terminal.viewport_cursor().unwrap_or((0, 0));
+        let peer = PeerKey { instance: [7; 16] };
+        let now = Instant::now();
+        let remote = &mut self.state.remote;
+        remote.upsert_peer(
+            &peer,
+            RemotePeer {
+                project: pid,
+                host: "penkichi-2860".into(),
+                os: HostOs::MacOs,
+                link: LinkState::Live,
+                lost_at: None,
+            },
+        );
+        let tid = remote.id_for(&peer, [9; 16]);
+        remote.insert(RemoteTerminal {
+            id: tid,
+            remote_id: [9; 16],
+            project: pid,
+            peer,
+            host: "penkichi-2860".into(),
+            os: HostOs::MacOs,
+            role: String::new(),
+            name: "claude (mac)".into(),
+            cols,
+            lines,
+            status: WireStatus::Idle,
+            waiting_since: None,
+            wait_epoch: None,
+            shares_screen: true,
+            rows,
+            cursor: WireCursor {
+                col,
+                row,
+                visible: true,
+                style: 0,
+            },
+            generation: 1,
+            last_frame: now,
+            link: LinkState::Live,
+        });
+        // Activate through `AppState` only: `App::set_active_terminal` starts a
+        // wall-clock gradient transition, which would make the pixel scene
+        // depend on when it was rendered.
+        self.state.set_active_terminal(tid);
+        tid
     }
 }

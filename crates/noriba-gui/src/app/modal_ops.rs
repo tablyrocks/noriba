@@ -790,13 +790,14 @@ impl App {
                 None
             }
             WidgetAction::CarouselNext => {
-                let session_count = self
+                // The cards are `terminal_rows` (local, then remote), not the
+                // local terminals alone.
+                let card_count = self
                     .state
                     .active_project
-                    .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
-                    .map(|p| p.terminals.len())
+                    .map(|pid| self.state.terminal_rows(pid).len())
                     .unwrap_or(0);
-                self.state.carousel_next(session_count);
+                self.state.carousel_next(card_count);
                 None
             }
             WidgetAction::StartSplitterDrag { at_x } => {

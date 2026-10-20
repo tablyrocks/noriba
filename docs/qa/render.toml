@@ -451,3 +451,18 @@ tests = [
   "noriba-gui[lib]::app::tests::cursor_hide_frames::a_hide_chunk_that_also_prints_paints_at_once",
   "noriba-gui[lib]::app::tests::cursor_hide_frames::a_frame_that_fed_nothing_paints_while_waiting_for_echo",
 ]
+
+[[item]]
+id = "RENDER-033"
+title = "Remote screen (#87): the main header of an active remote terminal names the host and terminal, says read-only and the age of the last update (a waiting one leads with the wait, a stale one uses the failed tone); a remote grid is scaled to fit and never above 1; the remote-terminal pixel scene (sidebar row, carousel card and main area with the header) matches the blessed baseline"
+introduced = "v0.5.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_tree::an_active_remote_terminal_names_the_header_and_marks_it_read_only",
+  "noriba-gui[lib]::messaging::header::remote_tests::the_remote_header_names_host_terminal_read_only_and_age",
+  "noriba-gui[lib]::messaging::header::remote_tests::a_waiting_remote_header_leads_with_the_wait",
+  "noriba-gui[lib]::messaging::header::remote_tests::a_stale_remote_header_uses_the_failed_tone",
+  "noriba-gui[lib]::widget_tree::draw::remote::tests::remote_scale_never_exceeds_one_and_fits_the_larger_grid",
+  "gate:pixel-gui",
+]

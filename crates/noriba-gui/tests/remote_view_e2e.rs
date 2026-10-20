@@ -1,0 +1,352 @@
+//! #87 end to end in one process (spec §0 criteria 1-3, 5, §4): host `A` is a
+//! bare `MessagingHost` driven by hand like `sync_mirror_publish` drives it,
+//! with a `FakePty` session for its joined terminal; `B` is a test `App` whose
+//! peer table is handed `A`'s record (mDNS off). `B` runs whole Phase A
+//! passes through `render`, so the watcher, `sync_remote_terminals`, the
+//! notification planner and the widget tree are the production ones.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use noriba_gui::app::App;
+use noriba_gui::app::snapshot_of;
+use noriba_gui::messaging::{MessagingHost, gethostname};
+use noriba_gui::os_notify::OsNotifyCommand;
+use noriba_gui::session::{Session, session_with_fake};
+use noriba_gui::state::ids::{ProjectId, TerminalId};
+use noriba_gui::widget_tree::WidgetNode;
+use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
+use noriba_messaging::mirror::{TerminalState, TerminalUuid, Wait, WireStatus};
+use noriba_messaging::peers::PeerEvent;
+use noriba_pty::{FakePty, WakeFn};
+use noriba_terminal::Row;
+
+const PASSCODE: &str = "e2e passcode";
+/// Success criterion 1: a joined terminal shows up within 5 s.
+const APPEAR_WITHIN: Duration = Duration::from_secs(5);
+
+/// The machine whose terminal is joined and shared.
+struct Publisher {
+    host: MessagingHost,
+    tid: TerminalId,
+    id: TerminalUuid,
+    session: Session,
+    fake: Arc<Mutex<FakePty>>,
+}
+
+impl Publisher {
+    fn new(project: &str) -> Self {
+        let wake: WakeFn = Arc::new(|| {});
+        let mut host = MessagingHost::new_with_discovery(
+            project,
+            PASSCODE,
+            wake,
+            DiscoveryService::disabled(),
+        )
+        .expect("publisher host");
+        let tid = TerminalId::new();
+        host.join(tid, "mac", None, true, false, true)
+            .expect("join");
+        let (session, fake) = session_with_fake(80, 24);
+        let id = tid.into_uuid().into_bytes();
+        let p = Self {
+            host,
+            tid,
+            id,
+            session,
+            fake,
+        };
+        p.publish_state(None);
+        p
+    }
+
+    fn state(&self, waiting: Option<Wait>) -> TerminalState {
+        TerminalState {
+            id: self.id,
+            name: "claude".into(),
+            role: "mac".into(),
+            cols: 80,
+            lines: 24,
+            status: WireStatus::Idle,
+            waiting,
+            shares_screen: true,
+        }
+    }
+
+    fn publish_state(&self, waiting: Option<Wait>) {
+        self.host.publish_terminals(vec![self.state(waiting)]);
+    }
+
+    /// The shell writes `bytes`; the screen goes out as `sync_mirror_publish` sends it.
+    fn output(&mut self, bytes: &[u8]) {
+        self.fake.lock().unwrap().push_incoming(bytes);
+        self.session.pump();
+        self.host
+            .publish_screen(Arc::new(snapshot_of(&self.session, self.id)));
+    }
+
+    /// `msg leave`, in the order `App::mirror_terminal_left` uses.
+    fn leave(&mut self) {
+        self.host.publish_gone(self.id);
+        self.host.leave(self.tid).expect("leave");
+        self.host.publish_terminals(vec![]);
+    }
+}
+
+/// The watching machine: a test app whose seeded project has the passcode,
+/// with `A`'s mDNS record handed to its host's peer table.
+fn viewer(a: &Publisher) -> (App, ProjectId) {
+    let mut app = App::new_test_app().expect("test app");
+    let pid = app.state().active_project.expect("seeded project");
+    let project = app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("project");
+    project.passcode = Some(PASSCODE.into());
+    let name = project.name.clone();
+    assert_eq!(name, a.host.project_name(), "A and B share the project");
+    frame(&mut app);
+    let host = app
+        .messaging_hosts()
+        .get(&pid)
+        .expect("B builds a host for a project with a passcode");
+    host.peers().apply(PeerEvent::Resolved(DiscoveredPeer {
+        instance_name: "a-claude".into(),
+        project_hash: MasterKey::derive(&name, PASSCODE).project_hash(),
+        terminal_id: uuid::Uuid::from_bytes(a.id).to_string(),
+        role: "mac".into(),
+        // Same host: loopback is tried first.
+        host: gethostname(),
+        desc: None,
+        port: a.host.listener_port(),
+        addresses: vec![std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)],
+    }));
+    (app, pid)
+}
+
+/// One `B` frame: Phase A (hosts, remote sync, notifications) and the GPU pass.
+fn frame(app: &mut App) {
+    app.render().expect("render");
+}
+
+/// Run `B`'s frames until `f` holds, for at most `within`.
+fn frames_until(app: &mut App, what: &str, within: Duration, f: impl Fn(&App) -> bool) {
+    let end = Instant::now() + within;
+    loop {
+        frame(app);
+        if f(app) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn remote_ids(app: &App, pid: ProjectId) -> Vec<TerminalId> {
+    app.state().remote.of_project(pid).map(|t| t.id).collect()
+}
+
+fn text(row: &Row) -> String {
+    row.cells
+        .iter()
+        .map(|c| c.ch)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+fn remote_lines(app: &App, rid: TerminalId) -> Vec<String> {
+    app.state()
+        .remote
+        .get(rid)
+        .map(|t| t.rows.iter().map(text).collect())
+        .unwrap_or_default()
+}
+
+fn posts(app: &App) -> Vec<(String, String)> {
+    app.window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            OsNotifyCommand::Post { title, body, .. } => Some((title, body)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_joined_terminal_on_another_host_appears_is_shown_and_follows_output() {
+    let mut a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+
+    // Criterion 1: a row and a card, with nothing done on B.
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    let tree = b.test_build_widget_tree();
+    let row = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::Sidebar { project_rows, .. } => project_rows
+                .iter()
+                .flat_map(|p| &p.terminals)
+                .find(|r| r.tid == rid),
+            _ => None,
+        })
+        .expect("a sidebar row for the remote terminal");
+    assert_eq!(row.name, "claude");
+    assert!(
+        tree.nodes.iter().any(|n| matches!(
+            n,
+            WidgetNode::PreviewCarousel { cards, .. } if cards.iter().any(|c| c.tid == rid)
+        )),
+        "a carousel card for the remote terminal"
+    );
+
+    // Criterion 2: selecting it asks A for its screen, which B shows.
+    b.set_active_terminal(rid);
+    frames_until(
+        &mut b,
+        "A to be asked for the screen",
+        APPEAR_WITHIN,
+        |_| a.host.mirror_wants().contains(&a.id),
+    );
+    a.output(b"hello");
+    frames_until(&mut b, "the screen", APPEAR_WITHIN, |b| {
+        remote_lines(b, rid).first().is_some_and(|l| l == "hello")
+    });
+    let first = b.state().remote.get(rid).expect("remote").generation;
+
+    // A adds a line: B follows (a row diff on the same connection).
+    a.output(b"\r\nworld");
+    frames_until(&mut b, "the new line", Duration::from_secs(1), |b| {
+        remote_lines(b, rid).get(1).is_some_and(|l| l == "world")
+    });
+    let lines = remote_lines(&b, rid);
+    assert_eq!(lines[0], "hello", "the unchanged row stays");
+    assert_eq!(lines.len(), 24);
+    assert!(b.state().remote.get(rid).unwrap().generation > first);
+    assert_eq!(b.state().active_terminal, Some(rid));
+}
+
+#[test]
+fn a_remote_wait_raises_a_local_notification_and_leave_removes_the_row() {
+    let mut a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    b.set_window_active_for_test(false);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    let _ = posts(&b); // drain anything from boot
+
+    // Criterion 3: A's terminal waits; B badges it and posts one notification.
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: Some("Allow edit of main.rs?".into()),
+    };
+    a.publish_state(Some(wait.clone()));
+    let mut seen = Vec::new();
+    let end = Instant::now() + APPEAR_WITHIN;
+    while seen.is_empty() {
+        assert!(Instant::now() < end, "timed out waiting for the post");
+        frame(&mut b);
+        seen.extend(posts(&b));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        b.state()
+            .attention
+            .get(&rid)
+            .is_some_and(|at| at.is_waiting())
+    );
+    // The same wait again (a later state push, an older age) posts nothing more.
+    for age in [500, 1_000, 1_500] {
+        a.publish_state(Some(Wait {
+            age_ms: age,
+            ..wait.clone()
+        }));
+        for _ in 0..5 {
+            frame(&mut b);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        seen.extend(posts(&b));
+    }
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let (title, body) = &seen[0];
+    // The label names A's host (from its Hello) and the terminal.
+    let label = format!("{} · claude", gethostname());
+    assert!(title.contains(&label), "title was {title:?}");
+    assert!(body.contains("Allow edit of main.rs?"), "body was {body:?}");
+
+    // `msg leave` on A removes the row from B.
+    a.leave();
+    frames_until(&mut b, "the row to go", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).is_empty()
+    });
+    assert!(b.state().remote.get(rid).is_none());
+    assert!(!b.state().attention.contains_key(&rid));
+}
+
+/// Spec D11 / criterion 5: a clean quit of A (its host dropped) removes the
+/// row on B at once, not after the 150 s Stale expiry.
+#[test]
+fn a_clean_quit_of_the_publisher_removes_the_row_within_seconds() {
+    let a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    b.set_active_terminal(rid);
+    frame(&mut b);
+
+    drop(a);
+    frames_until(&mut b, "the row to go", Duration::from_secs(5), |b| {
+        remote_ids(b, pid).is_empty()
+    });
+    assert!(b.state().remote.get(rid).is_none());
+    assert_ne!(b.state().active_terminal, Some(rid));
+}
+
+/// Spec §2.4: `last_frame` counts heartbeats, so an idle but live terminal's
+/// header does not age while its publisher only sends heartbeats.
+#[test]
+fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
+    use noriba_gui::messaging::remote_status_label;
+
+    let a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    let listed_at = Instant::now();
+    let peer = b.state().remote.get(rid).expect("remote").peer.clone();
+
+    // Nothing but heartbeats (every 5 s of silence) comes from A from here on.
+    frames_until(
+        &mut b,
+        "a heartbeat after the list",
+        Duration::from_secs(10),
+        |b| {
+            b.messaging_hosts()[&pid]
+                .peer_last_heard(&peer)
+                .is_some_and(|at| at > listed_at + Duration::from_secs(3))
+        },
+    );
+    frame(&mut b);
+    let label = remote_status_label(b.state().remote.get(rid).expect("remote"), Instant::now());
+    assert!(
+        label.text.contains("最終更新 0 秒前") || label.text.contains("最終更新 1 秒前"),
+        "a heartbeat counts as an update: {}",
+        label.text
+    );
+    drop(a);
+}

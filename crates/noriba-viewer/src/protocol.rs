@@ -14,6 +14,13 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const REPLY_SECS: u64 = 5;
 /// Reply deadline of a request that waits for the page (find / outline).
 pub const PAGE_REPLY_SECS: u64 = 30;
+/// What a `msg` request is answered while its project's messaging host is
+/// still starting; `noriba-cli` resends on exactly this error.
+pub const MSG_STARTING: &str = "messaging is starting, retry";
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -60,6 +67,10 @@ pub enum IpcRequest {
         /// `default` so a join from an older `noriba-cli` keeps the header.
         #[serde(default)]
         raw: bool,
+        /// #87: publish this terminal's screen to the other machines' noriba.
+        /// Defaults to true so a join from an older `noriba-cli` shares.
+        #[serde(default = "default_true")]
+        share_screen: bool,
     },
     MsgLeave {
         terminal: String,
@@ -371,6 +382,7 @@ mod tests {
             desc: Some("DirectX tests".into()),
             auto_enter: true,
             raw: true,
+            share_screen: false,
         };
         assert_eq!(
             decode_request(encode_request(&join).unwrap().trim_end()).unwrap(),
@@ -425,6 +437,7 @@ mod tests {
             desc: None,
             auto_enter: false,
             raw: false,
+            share_screen: true,
         };
         assert_eq!(
             decode_request(encode_request(&join_without_desc).unwrap().trim_end()).unwrap(),
@@ -448,8 +461,37 @@ mod tests {
                 desc: None,
                 auto_enter: true,
                 raw: false,
+                share_screen: true,
             }
         );
+    }
+
+    /// #87: `share_screen` is optional on the wire; a join from a v0.5.14
+    /// `noriba-cli` shares, one that says `false` does not.
+    #[test]
+    fn a_join_without_share_screen_reads_as_sharing() {
+        let req = decode_request(
+            r#"{"v":1,"op":"msgjoin","terminal":"t1","role":"dev","desc":null,"auto_enter":true,"raw":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            req,
+            IpcRequest::MsgJoin {
+                share_screen: true,
+                ..
+            }
+        ));
+        let off = decode_request(
+            r#"{"v":1,"op":"msgjoin","terminal":"t1","role":"dev","desc":null,"auto_enter":true,"share_screen":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            off,
+            IpcRequest::MsgJoin {
+                share_screen: false,
+                ..
+            }
+        ));
     }
 
     #[test]

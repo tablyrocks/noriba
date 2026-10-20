@@ -8,6 +8,7 @@ mod decsc; // v0.4.14
 mod fed_change; // v0.5.10
 mod invariants; // v0.4.14
 mod line_edit; // v0.4.14
+mod live_rows; // v0.5.15
 mod notify; // v0.4.23
 mod osc;
 mod reflow;
