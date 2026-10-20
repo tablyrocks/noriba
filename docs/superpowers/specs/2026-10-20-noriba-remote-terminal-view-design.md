@@ -1,7 +1,7 @@
 # noriba 設計: リモート端末の表示 (別マシンの noriba の端末を、手元の noriba に読み取り専用で映す)
 
 **作成日:** 2026-10-20
-**状態:** 2026-10-20 の brainstorming (洋一郎さん) の決定を反映。fact check (subagent、20 項目: 誤り 3 件 + 設計の穴 3 件を修正) と builder check (subagent、4 問: 2 問は私が決定 D17 / D21、2 問は洋一郎さんが決定 D22 / D23) を反映済み。洋一郎さんのレビュー済み (lgtm、2026-10-20)。リリースは v0.5.15 (§1 D20、2026-10-20 決定)。実装完了 (Task 1〜17、ブランチ feature/remote-terminal-view)、Gate 1 / Gate 2 はこれから。
+**状態:** 2026-10-20 の brainstorming (洋一郎さん) の決定を反映。fact check (subagent、20 項目: 誤り 3 件 + 設計の穴 3 件を修正) と builder check (subagent、4 問: 2 問は私が決定 D17 / D21、2 問は洋一郎さんが決定 D22 / D23) を反映済み。洋一郎さんのレビュー済み (lgtm、2026-10-20)。リリースは v0.5.15 (§1 D20、2026-10-20 決定)。実装完了 (Task 1〜17、ブランチ feature/remote-terminal-view)、Gate 1 (両 OS、Windows 30e25d79 / macOS 7f4cfa7f、qa merge 0 問題) + Gate 2 (ブランチ全体レビュー) 通過、2026-10-20 完了。
 **Issue:** [#87 Remote terminal view: show another machine's joined terminals (screen, attention, notifications) read-only in the sidebar / carousel / main area](https://github.com/tablyrocks/noriba/issues/87) (Feature, `area:messaging`, `area:ui`。2026-10-20 に全 Issue / `docs/vision.md` / ロードマップ v2 を調べ、先行する記述がないことを確認してから起票)。
 **前提となる文書:**
 - 端末間メッセージングの設計 (v0.5.4): [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](2026-10-11-noriba-v0.5.4-terminal-messaging-design.md)、その議論メモ [`2026-10-11-noriba-terminal-messaging-discussion.md`](2026-10-11-noriba-terminal-messaging-discussion.md)。本書は messaging の**上に足す**もので、`msg send` の経路・passcode・mDNS の登録形式は変えない。

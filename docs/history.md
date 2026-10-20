@@ -2582,4 +2582,8 @@ Branch `feature/remote-terminal-view` (issue #87; #74 is solved on the same bran
   removes the row); the pixel scene `remote-terminal`. QA rows MSG-024 to MSG-030 (auto), MSG-031 / MSG-032 (manual: the
   toast click on two real machines, Wi-Fi off -> 🔌 -> gone in about 2 minutes), SIDEBAR-013, RENDER-033, OSNOTIFY-012.
   `cargo test --workspace` on Windows at Task 17: 3,270 passed / 0 failed / 10 ignored (171 test binaries).
-- Gate 1 / Gate 2: not yet (after the release number is decided: `qa run --record` on both OSes, and the pixel bless then).
+- Gate 1: Windows `c4e4707f` (record `30e25d79`; 11/11 gates, 259 items, 3,284 passed / 0 failed / 10 ignored) and macOS
+  (record `7f4cfa7f`, run from the Mac terminal asked through `noriba-cli msg`; 11/11 gates, 343 items, 3,222 passed / 0 failed /
+  5 ignored); the `remote-terminal` pixel scene blessed on both OSes after a 0-diff compare against a copy of the baseline;
+  `qa merge v0.5.15` / `qa status v0.5.15`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important,
+  fixed in one wave and re-reviewed clean) after 17 task-scoped reviews. Completed 2026-10-20.
