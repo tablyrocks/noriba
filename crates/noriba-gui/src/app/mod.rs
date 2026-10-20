@@ -290,6 +290,16 @@ pub struct App {
     attention_seen: Option<TerminalId>,
     /// v0.5.2: decides which OS notifications to post / replace / remove.
     os_notify: crate::os_notify::OsNotifyPlanner,
+    /// #87: wait texts of remote terminals for the next notification sync.
+    remote_texts: Vec<(TerminalId, crate::os_notify::NotificationText)>,
+    /// #87: the `Wants` last handed to each peer's host (non-empty lists only).
+    remote_last_wants: HashMap<
+        crate::messaging::mirror_watch::PeerKey,
+        (
+            crate::state::ids::ProjectId,
+            Vec<noriba_messaging::mirror::TerminalUuid>,
+        ),
+    >,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -392,6 +402,7 @@ pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;
+mod remote;
 mod render;
 mod sidebar;
 

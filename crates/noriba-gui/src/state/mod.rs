@@ -4,6 +4,7 @@ pub mod login_shell;
 pub mod modal;
 pub mod persist;
 pub mod project;
+pub mod remote;
 pub mod session_status;
 pub mod shell_choice;
 pub mod window_state;

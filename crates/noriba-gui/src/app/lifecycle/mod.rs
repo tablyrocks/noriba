@@ -312,6 +312,8 @@ impl App {
             exit_pending_since: std::collections::HashMap::new(),
             attention_seen: None,
             os_notify: crate::os_notify::OsNotifyPlanner::new(),
+            remote_texts: Vec::new(),
+            remote_last_wants: Default::default(),
             cli,
             hook_dir,
             lang,

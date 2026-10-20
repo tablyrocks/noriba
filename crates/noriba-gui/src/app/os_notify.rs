@@ -13,12 +13,18 @@ impl App {
         let availability = self.window().os_notify_availability();
         let state = &self.state;
         let label = |tid: TerminalId| {
-            let pid = state.find_project_of(tid)?;
+            // #87: a remote terminal is labelled by its name and host.
+            let (pid, terminal) = match state.find_terminal(tid) {
+                Some(spec) => (state.find_project_of(tid)?, spec.display_name()),
+                None => state
+                    .remote
+                    .get(tid)
+                    .map(|r| (r.project, format!("{} ({})", r.name, r.host)))?,
+            };
             let project = state.projects.iter().find(|p| p.id == pid)?;
-            let spec = state.find_terminal(tid)?;
             Some(Label {
                 project: project.name.clone(),
-                terminal: spec.display_name(),
+                terminal,
                 group: pid.into_uuid().to_string(),
             })
         };

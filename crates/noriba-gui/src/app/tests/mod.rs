@@ -8,6 +8,7 @@ mod mirror_publish;
 mod mouse_route;
 mod pixel_to_cell;
 mod preview_refresh;
+mod remote_sync;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]

@@ -282,7 +282,7 @@ impl App {
             .and_then(|(_, p)| p.clone())
             .filter(|p| !p.trim().is_empty());
         let (Some((project_name, _)), Some(passcode)) = (project, passcode) else {
-            self.messaging.remove(&pid);
+            self.drop_messaging_host(pid);
             self.messaging_starting.remove(&pid);
             self.messaging_failed.remove(&pid);
             return Err(NO_PASSCODE.into());
@@ -315,7 +315,7 @@ impl App {
         if let Some(reason) = &self.messaging_test_failure {
             let reason = format!("messaging could not start: {reason}");
             tracing::warn!("{reason}");
-            self.messaging.remove(&pid);
+            self.drop_messaging_host(pid);
             return Err(reason);
         }
         if !self.messaging_sync_start {
@@ -330,9 +330,17 @@ impl App {
             }
             Err(e) => {
                 tracing::warn!("failed to initialize messaging host: {e}");
-                self.messaging.remove(&pid);
+                self.drop_messaging_host(pid);
                 Err(format!("messaging could not start: {e}"))
             }
+        }
+    }
+
+    /// Take `pid`'s host out of service; the remote terminals its watcher
+    /// found go with it (#87).
+    fn drop_messaging_host(&mut self, pid: ProjectId) {
+        if self.messaging.remove(&pid).is_some() {
+            self.forget_remote_project(pid);
         }
     }
 
@@ -343,6 +351,7 @@ impl App {
         if let Some(old) = self.messaging.remove(&pid) {
             let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
             drop(old);
+            self.forget_remote_project(pid);
             for (tid, info) in joins {
                 if let Err(e) = host.join(
                     tid,
@@ -392,7 +401,7 @@ impl App {
                 Ok(host) => self.install_messaging_host(pid, host),
                 Err(e) => {
                     tracing::warn!("failed to initialize messaging host: {e}");
-                    self.messaging.remove(&pid);
+                    self.drop_messaging_host(pid);
                     self.messaging_failed.insert(
                         pid,
                         (name, passcode, format!("messaging could not start: {e}")),

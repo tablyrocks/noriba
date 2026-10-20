@@ -1,0 +1,426 @@
+//! #87 Task 11: Phase A turns the mirror inbox into `RemoteHub` rows,
+//! attention entries and `Wants` (spec §2.4).
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use noriba_messaging::mirror::{HostOs, TerminalState, TerminalUuid, Wait, WireCursor, WireStatus};
+use noriba_terminal::Row;
+
+use crate::app::App;
+use crate::app::remote::REMOTE_FORGET_AFTER;
+use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
+use crate::os_notify::OsNotifyCommand;
+use crate::state::ids::ProjectId;
+use crate::state::remote::LinkState;
+
+fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
+    app.state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .passcode = pass.map(Into::into);
+}
+
+/// A test app whose active project has a messaging host, and that host's inbox.
+fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
+    let mut app = App::new_test_app().unwrap();
+    let pid = app.state().active_project.expect("seeded project");
+    set_passcode(&mut app, pid, Some("pw"));
+    app.sync_messaging_hosts();
+    assert!(app.messaging_hosts().contains_key(&pid), "host not built");
+    let inbox = app.test_remote_inbox(pid);
+    (app, pid, inbox)
+}
+
+fn peer(n: u8) -> PeerKey {
+    PeerKey { instance: [n; 16] }
+}
+
+fn state(id: TerminalUuid, name: &str, waiting: Option<Wait>) -> TerminalState {
+    TerminalState {
+        id,
+        name: name.into(),
+        role: "mac".into(),
+        cols: 80,
+        lines: 24,
+        status: WireStatus::Idle,
+        waiting,
+        shares_screen: true,
+    }
+}
+
+fn push(inbox: &Arc<Mutex<RemoteInbox>>, event: InboxEvent) {
+    inbox.lock().unwrap().events.push(event);
+}
+
+fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
+    push(
+        inbox,
+        InboxEvent::Hello {
+            peer: p.clone(),
+            host: host.into(),
+            os: HostOs::MacOs,
+        },
+    );
+}
+
+fn terminals(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, all: Vec<TerminalState>) {
+    push(
+        inbox,
+        InboxEvent::Terminals {
+            peer: p.clone(),
+            all,
+        },
+    );
+}
+
+fn screen(cols: u16, lines: u16, generation: u64) -> ScreenUpdate {
+    ScreenUpdate {
+        rows: (0..lines).map(|_| Row::blank(cols)).collect(),
+        cols,
+        lines,
+        cursor: WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+        generation,
+    }
+}
+
+fn posts(app: &App) -> Vec<String> {
+    app.window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            OsNotifyCommand::Post { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn terminals_from_the_inbox_appear_in_the_hub_with_local_ids() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi\u{1b}");
+    terminals(
+        &inbox,
+        &p,
+        vec![
+            state([1; 16], "claude\u{1b}[31m", None),
+            state([2; 16], "build", None),
+        ],
+    );
+    app.sync_remote_terminals(Instant::now());
+
+    let rows: Vec<_> = app.state().remote.of_project(pid).collect();
+    assert_eq!(rows.len(), 2);
+    for rt in &rows {
+        assert_ne!(rt.id.into_uuid().as_bytes(), &rt.remote_id);
+        assert_eq!(rt.host, "penkichi");
+        assert_eq!(rt.os, HostOs::MacOs);
+        assert_eq!(rt.role, "mac");
+        assert_eq!(rt.peer, p);
+        assert_eq!(rt.project, pid);
+        assert_eq!(rt.link, LinkState::Live);
+    }
+    // Sorted by host, then name; control characters never reach the UI.
+    assert_eq!(rows[0].name, "build");
+    assert_eq!(rows[1].name, "claude[31m");
+    assert!(inbox.lock().unwrap().events.is_empty(), "inbox drained");
+}
+
+#[test]
+fn a_wait_enters_attention_once_per_epoch_and_posts_one_notification() {
+    let (mut app, _pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let t0 = Instant::now();
+    let mut since = None;
+    let mut posted = Vec::new();
+    for i in 0..10u64 {
+        // `age_ms` stays put while time moves: recomputing `since` on every
+        // update would make it drift (R16).
+        let wait = Wait {
+            epoch: 7,
+            age_ms: 1_000,
+            text: Some("Allow edit?\u{1b}[2J".into()),
+        };
+        terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+        app.sync_remote_terminals(t0 + Duration::from_millis(100 * i));
+        app.test_run_notification_syncs();
+        posted.extend(posts(&app));
+
+        assert_eq!(app.state().attention.len(), 1);
+        let s = app
+            .state()
+            .attention
+            .values()
+            .next()
+            .unwrap()
+            .waiting_since();
+        assert!(s.is_some());
+        if let Some(prev) = since {
+            assert_eq!(s, Some(prev), "since must not move within an epoch");
+        }
+        since = s;
+    }
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert!(posted[0].contains("Allow edit?"), "{posted:?}");
+    assert!(!posted[0].contains('\u{1b}'), "{posted:?}");
+}
+
+#[test]
+fn a_wait_ending_leaves_attention() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+    app.sync_remote_terminals(Instant::now());
+    let tid = app.state().remote.of_project(pid).next().unwrap().id;
+    assert!(app.state().attention.contains_key(&tid));
+
+    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    assert!(app.state().attention.is_empty());
+    let rt = app.state().remote.get(tid).unwrap();
+    assert_eq!(rt.waiting_since, None);
+    assert_eq!(rt.wait_epoch, None);
+}
+
+#[test]
+fn a_screen_for_an_unknown_terminal_is_ignored() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+    {
+        let mut i = inbox.lock().unwrap();
+        i.screens.insert((p.clone(), [9; 16]), screen(80, 24, 1));
+        i.screens.insert((peer(2), [1; 16]), screen(80, 24, 1));
+    }
+    app.sync_remote_terminals(Instant::now());
+    let rows: Vec<_> = app.state().remote.of_project(pid).collect();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].rows.is_empty());
+    assert_eq!(rows[0].generation, 0);
+}
+
+#[test]
+fn a_full_screen_with_new_dimensions_replaces_the_rows() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+    inbox
+        .lock()
+        .unwrap()
+        .screens
+        .insert((p.clone(), [1; 16]), screen(80, 24, 1));
+    app.sync_remote_terminals(Instant::now());
+    let tid = app.state().remote.of_project(pid).next().unwrap().id;
+    assert_eq!(app.state().remote.get(tid).unwrap().rows.len(), 24);
+
+    inbox
+        .lock()
+        .unwrap()
+        .screens
+        .insert((p.clone(), [1; 16]), screen(60, 20, 2));
+    app.sync_remote_terminals(Instant::now());
+    let rt = app.state().remote.get(tid).unwrap();
+    assert_eq!((rt.cols, rt.lines, rt.generation), (60, 20, 2));
+    assert_eq!(rt.rows.len(), 20);
+    assert!(rt.rows.iter().all(|r| r.cells.len() == 60));
+}
+
+#[test]
+fn a_restarted_peer_replaces_its_rows_without_duplicates() {
+    let (mut app, pid, inbox) = fixture();
+    let old = peer(1);
+    hello(&inbox, &old, "penkichi");
+    terminals(&inbox, &old, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    push(&inbox, InboxEvent::PeerLost { peer: old.clone() });
+    app.sync_remote_terminals(Instant::now());
+    let rows: Vec<_> = app.state().remote.of_project(pid).collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].link, LinkState::Stale, "a lost peer stays as Stale");
+
+    let new = peer(2);
+    hello(&inbox, &new, "PENKICHI");
+    terminals(&inbox, &new, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    let rows: Vec<_> = app.state().remote.of_project(pid).collect();
+    assert_eq!(rows.len(), 1, "the restarted noriba replaces its rows");
+    assert_eq!(rows[0].peer, new);
+    assert_eq!(rows[0].link, LinkState::Live);
+}
+
+#[test]
+fn a_lost_peer_is_forgotten_after_the_record_ttl() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+    let t0 = Instant::now();
+    app.sync_remote_terminals(t0);
+    push(&inbox, InboxEvent::PeerLost { peer: p.clone() });
+    app.sync_remote_terminals(t0);
+    app.sync_remote_terminals(t0 + REMOTE_FORGET_AFTER - Duration::from_secs(1));
+    assert_eq!(app.state().remote.of_project(pid).count(), 1);
+    app.sync_remote_terminals(t0 + REMOTE_FORGET_AFTER + Duration::from_secs(1));
+    assert_eq!(app.state().remote.of_project(pid).count(), 0);
+    assert!(app.state().attention.is_empty());
+}
+
+#[test]
+fn a_gone_terminal_leaves_and_the_active_terminal_falls_back() {
+    let (mut app, pid, inbox) = fixture();
+    let local = app.test_seed_active_terminal();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+    app.sync_remote_terminals(Instant::now());
+    let tid = app.state().remote.of_project(pid).next().unwrap().id;
+    app.state_mut().active_terminal = Some(tid);
+
+    push(
+        &inbox,
+        InboxEvent::Gone {
+            peer: p.clone(),
+            terminal: [1; 16],
+        },
+    );
+    app.sync_remote_terminals(Instant::now());
+    assert!(app.state().remote.get(tid).is_none());
+    assert!(app.state().attention.is_empty());
+    assert_eq!(app.state().active_terminal, Some(local));
+}
+
+#[test]
+fn rebuilding_or_dropping_the_host_forgets_its_remote_terminals() {
+    let (mut app, pid, inbox) = fixture();
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(
+        &inbox,
+        &p,
+        vec![state([1; 16], "claude", Some(wait.clone()))],
+    );
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(app.state().remote.of_project(pid).count(), 1);
+    assert_eq!(app.state().attention.len(), 1);
+
+    // A new passcode rebuilds the host: its rows came through the old one.
+    set_passcode(&mut app, pid, Some("pw2"));
+    app.sync_messaging_hosts();
+    assert_eq!(app.state().remote.of_project(pid).count(), 0);
+    assert!(app.state().attention.is_empty());
+
+    let inbox = app.test_remote_inbox(pid);
+    hello(&inbox, &p, "penkichi");
+    terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(app.state().remote.of_project(pid).count(), 1);
+
+    // No passcode: the host is dropped, and its rows with it.
+    set_passcode(&mut app, pid, None);
+    app.sync_messaging_hosts();
+    assert!(app.messaging_hosts().is_empty());
+    assert_eq!(app.state().remote.of_project(pid).count(), 0);
+    assert!(app.state().remote.terminals.is_empty());
+    assert!(app.state().attention.is_empty());
+}
+
+#[test]
+fn wants_follow_the_visible_cards_and_the_active_terminal() {
+    let (mut app, alpha, inbox_a) = fixture();
+    let beta = app.state_mut().add_project("Beta".into());
+    set_passcode(&mut app, beta, Some("pw-beta"));
+    app.sync_messaging_hosts();
+    let inbox_b = app.test_remote_inbox(beta);
+    assert_eq!(app.state().active_project, Some(alpha));
+
+    let (pa, pb) = (peer(1), peer(2));
+    hello(&inbox_a, &pa, "penkichi");
+    terminals(
+        &inbox_a,
+        &pa,
+        vec![state([2; 16], "b", None), state([1; 16], "a", None)],
+    );
+    hello(&inbox_b, &pb, "other");
+    terminals(&inbox_b, &pb, vec![state([3; 16], "c", None)]);
+    app.sync_remote_terminals(Instant::now());
+
+    let wants = app.remote_wants();
+    assert_eq!(wants.len(), 1, "{wants:?}");
+    assert_eq!(wants[&pa], vec![[1; 16], [2; 16]]);
+    assert!(app.remote_last_wants.contains_key(&pa));
+
+    // The active terminal is watched even outside the active project's cards.
+    let c = app.state().remote.of_project(beta).next().unwrap().id;
+    app.state_mut().active_terminal = Some(c);
+    let wants = app.remote_wants();
+    assert_eq!(wants[&pb], vec![[3; 16]]);
+    assert_eq!(wants[&pa], vec![[1; 16], [2; 16]]);
+
+    // Switching projects stops watching the cards that left the carousel.
+    app.state_mut().set_active_project(beta);
+    let wants = app.remote_wants();
+    assert_eq!(wants.get(&pb), Some(&vec![[3; 16]]));
+    assert!(wants.get(&pa).is_none_or(|w| w.is_empty()), "{wants:?}");
+    app.sync_remote_terminals(Instant::now());
+    assert!(
+        !app.remote_last_wants.contains_key(&pa),
+        "an empty Wants went out and the peer is no longer tracked"
+    );
+}
+
+#[test]
+fn a_remote_update_forces_a_full_frame() {
+    let (mut app, _pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    app.frame_policy.frame_presented(false, false);
+    assert!(!app.frame_policy.must_be_full());
+
+    // Nothing arrived: no forced frame.
+    app.sync_remote_terminals(Instant::now());
+    assert!(!app.frame_policy.must_be_full());
+
+    inbox
+        .lock()
+        .unwrap()
+        .screens
+        .insert((p.clone(), [1; 16]), screen(80, 24, 1));
+    app.sync_remote_terminals(Instant::now());
+    assert!(app.frame_policy.must_be_full());
+}

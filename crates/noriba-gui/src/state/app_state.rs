@@ -81,6 +81,8 @@ pub struct AppState {
     pub window_state: WindowState,
     /// v0.5.0: per-terminal file viewer state.
     pub viewer: crate::viewer::state::ViewerHub,
+    /// #87: terminals of other noriba processes in the same projects.
+    pub remote: crate::state::remote::RemoteHub,
 }
 
 impl Default for AppState {
@@ -147,6 +149,7 @@ impl AppState {
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            remote: Default::default(),
         }
     }
 
@@ -183,6 +186,7 @@ impl AppState {
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            remote: Default::default(),
         };
         (state, pid)
     }
@@ -329,7 +333,7 @@ impl AppState {
     /// Its toasts would point at nothing (v0.5.0-mac.5b QA: Reconnect /
     /// Delete / click-to-activate did nothing); startup-crash toasts belong
     /// to no terminal and stay.
-    fn forget_terminal_notifications(&mut self, tid: TerminalId) {
+    pub(crate) fn forget_terminal_notifications(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
         self.unread_failures.remove(&tid);
         self.attention.remove(&tid);

@@ -447,6 +447,7 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
+        self.sync_remote_terminals(Instant::now());
         self.run_notification_syncs();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();

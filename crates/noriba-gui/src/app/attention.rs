@@ -15,7 +15,9 @@ impl App {
         let session_bells = self.take_session_bells();
         // Before this frame's cues: a cue arriving as the user looks stays.
         self.acknowledge_newly_seen_wait();
-        let texts = self.sync_attention_events(&session_bells, &finished);
+        let mut texts = self.sync_attention_events(&session_bells, &finished);
+        // #87: wait texts of remote terminals, queued by `sync_remote_terminals`.
+        texts.append(&mut self.remote_texts);
         self.dispatch_bells(&session_bells);
         self.sync_focus_reports();
         // v0.5.2: last, once `AppState::attention` is final for the frame.

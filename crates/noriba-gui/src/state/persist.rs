@@ -121,6 +121,7 @@ impl AppState {
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            remote: Default::default(), // #87: runtime-only, never persisted
         };
         for t in ws.projects.iter().flat_map(|p| &p.terminals) {
             if let Some(v) = &t.viewer {
