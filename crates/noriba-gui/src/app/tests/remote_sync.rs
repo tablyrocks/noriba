@@ -477,3 +477,21 @@ fn events_from_one_project_never_touch_another_projects_peers() {
     assert_eq!(info.link, LinkState::Live);
     assert_eq!(info.lost_at, None);
 }
+
+#[test]
+fn an_active_remote_terminal_arms_the_header_age_refresh() {
+    use crate::app::frame_deadlines::DeadlineKind;
+
+    let (mut app, pid, _inbox) = fixture();
+    let now = Instant::now();
+    app.sync_remote_terminals(now);
+    assert_eq!(app.frame_deadlines.deadline_of(DeadlineKind::Mirror), None);
+
+    app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    app.sync_remote_terminals(now);
+    let at = app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Mirror)
+        .expect("a deadline while a remote terminal is active");
+    assert_eq!(at, now + Duration::from_secs(1));
+}

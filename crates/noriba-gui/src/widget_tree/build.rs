@@ -252,13 +252,7 @@ fn active_project(state: &AppState) -> Option<&Project> {
 }
 
 fn active_terminal_name(state: &AppState) -> Option<String> {
-    let tid = state.active_terminal?;
-    state
-        .projects
-        .iter()
-        .flat_map(|p| &p.terminals)
-        .find(|t| t.id == tid)
-        .map(|t| t.display_name())
+    state.display_name_of_any(state.active_terminal?)
 }
 
 /// Positions every project's row (and, when expanded, its terminal rows)

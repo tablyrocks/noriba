@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::attention::Attention;
-use crate::messaging::{TerminalMessagingInfo, header_status_label};
+use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
 use crate::state::ids::TerminalId;
 use crate::state::remote::RemoteHub;
@@ -67,6 +67,11 @@ pub(super) fn apply_session_badges(
                 ..
             } => {
                 *status_label = active_terminal.and_then(|tid| {
+                    if !sessions.contains_key(&tid)
+                        && let Some(r) = remote.get(tid)
+                    {
+                        return Some(remote_status_label(r, now));
+                    }
                     let session_label = sessions.get(&tid).and_then(|session| {
                         let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
                         main_terminal_status_label(session.status(), waiting_since, now)

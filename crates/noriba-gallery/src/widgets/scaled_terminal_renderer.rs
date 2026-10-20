@@ -15,7 +15,7 @@
 
 use crate::primitives::Rect;
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, GridPainter};
-use noriba_terminal::Row;
+use noriba_terminal::{CursorStyle, Row};
 
 #[derive(Debug, Clone, Copy)]
 pub struct ScaledTerminalRenderer {
@@ -50,7 +50,8 @@ impl ScaledTerminalRenderer {
 
 impl ScaledTerminalRenderer {
     /// Paint `rows` through the real `GridPainter`, shrunk by
-    /// `self.scale` and placed at `self.rect`'s top-left.
+    /// `self.scale` and placed at `self.rect`'s top-left. Preview cards
+    /// never draw a cursor.
     pub fn draw(
         &self,
         canvas: &mut dyn Canvas,
@@ -58,6 +59,22 @@ impl ScaledTerminalRenderer {
         rows: &[&Row],
         cols: u16,
         lines: u16,
+    ) {
+        self.draw_with_cursor(canvas, painter, rows, cols, lines, None, false);
+    }
+
+    /// `draw` with an optional cursor (col, row, style); `focused == false`
+    /// makes a block cursor hollow (the read-only mark of a remote screen).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with_cursor(
+        &self,
+        canvas: &mut dyn Canvas,
+        painter: &mut GridPainter,
+        rows: &[&Row],
+        cols: u16,
+        lines: u16,
+        cursor: Option<(u16, u16, CursorStyle)>,
+        focused: bool,
     ) {
         // Clip first so an oversized grid cannot bleed into the
         // neighbouring showcase section. The clip rect is evaluated
@@ -79,10 +96,17 @@ impl ScaledTerminalRenderer {
         // placement. Passing `self.rect`'s corner here as well would
         // put the offset inside the scaled space and land every card
         // in the wrong place.
-        // `cursor` is always `None` here — preview cards never draw a
-        // cursor — so `focused` is inert; `true` keeps the call site
-        // reading as the "normal" default.
-        painter.paint(canvas, (0.0, 0.0), rows, cols, lines, None, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            rows,
+            cols,
+            lines,
+            cursor,
+            focused,
+            &[],
+            None,
+        );
         // Resets to this exact matrix (not a saved one), as before.
         canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
         canvas.pop_clip();

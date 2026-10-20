@@ -11,6 +11,7 @@ use noriba_messaging::mirror::{TerminalState, TerminalUuid, WireCursor};
 use noriba_messaging::txt_value;
 
 use super::App;
+use super::frame_deadlines::DeadlineKind;
 use crate::attention::{Attention, AttentionSource};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
 use crate::os_notify::NotificationText;
@@ -23,6 +24,8 @@ use crate::state::remote::{LinkState, RemotePeer, RemoteTerminal};
 pub const REMOTE_FORGET_AFTER: Duration = Duration::from_secs(150);
 /// Longest wait text taken from a peer.
 const MAX_WAIT_TEXT_CHARS: usize = 512;
+/// How often the active remote terminal's header age is redrawn.
+const REMOTE_AGE_REFRESH: Duration = Duration::from_secs(1);
 
 /// A peer's wait text, cleaned like a TXT value but with a longer cap: it
 /// reaches OS notifications and the header.
@@ -64,6 +67,14 @@ impl App {
             self.frame_policy.note_external_change();
         }
         self.push_wants();
+        // The header's "last update N s ago" changes by time alone.
+        if self
+            .state
+            .active_terminal
+            .is_some_and(|tid| self.state.remote.get(tid).is_some())
+        {
+            self.arm_frame_deadline(DeadlineKind::Mirror, now + REMOTE_AGE_REFRESH);
+        }
     }
 
     /// The terminals each peer should stream screens for: the active

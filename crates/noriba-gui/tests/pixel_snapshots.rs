@@ -175,6 +175,23 @@ fn scene_unfocused(app: &mut App) {
     app.test_state_mut().window_state.focused = false;
 }
 
+/// #87: a remote terminal (macOS peer, 80x24) is the active one: its screen
+/// read-only with a hollow cursor, the host / freshness header, the OS icon
+/// on its row and card.
+fn scene_remote_terminal(app: &mut App) {
+    scene_base(app);
+    let pid = app.test_state_mut().active_project.expect("project");
+    app.test_seed_remote_terminal(
+        pid,
+        80,
+        24,
+        b"[32m$ claude[0m
+[38;2;120;200;255mReading src/main.rs[0m
+[1;33mEdit[0m done
+$ ",
+    );
+}
+
 const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
     ("base-sky-dark", scene_base_sky_dark, None),
@@ -186,6 +203,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
+    ("remote-terminal", scene_remote_terminal, None),
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),
     ("viewer-pdf", scene_viewer_pdf, None),

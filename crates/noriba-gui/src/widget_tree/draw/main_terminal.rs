@@ -79,7 +79,7 @@ fn paint_active_grid(
     body_rect: Rect,
 ) -> bool {
     let Some(session) = grid.sessions.get(&tid) else {
-        return false;
+        return paint_remote_active(canvas, grid, tid, body_rect);
     };
     let rows = session.visible_rows();
     let cols = session.cols();
@@ -143,6 +143,34 @@ fn paint_active_grid(
     );
     canvas.pop_clip();
     true
+}
+
+/// #87: the active terminal is a remote one. Same padded area and rounded
+/// bottom clip as the local grid, but top-left aligned (no centring: a
+/// remote screen keeps the peer's own size when it fits).
+fn paint_remote_active(
+    canvas: &mut dyn Canvas,
+    grid: &mut GridDrawContext<'_>,
+    tid: TerminalId,
+    body_rect: Rect,
+) -> bool {
+    let Some(remote) = grid.remote.get(tid) else {
+        return false;
+    };
+    let pad = MainTerminalContainer::BODY_PADDING_PX;
+    let area = Rect::new(
+        body_rect.x + pad,
+        body_rect.y + pad,
+        (body_rect.width - pad * 2.0).max(0.0),
+        (body_rect.height - pad * 2.0).max(0.0),
+    );
+    canvas.push_clip(ClipShape::BottomRounded {
+        bounds: Bounds::from(body_rect),
+        radius: MainTerminalContainer::RADIUS.px(body_rect.height),
+    });
+    let painted = super::remote::paint_remote_grid(canvas, grid, remote, area);
+    canvas.pop_clip();
+    painted
 }
 
 pub(super) fn draw_empty_state(canvas: &mut dyn Canvas, palette: &Palette, rect: Rect) {

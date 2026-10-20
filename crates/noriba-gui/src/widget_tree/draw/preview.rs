@@ -223,7 +223,17 @@ fn paint_card_grid(
     grid_area_rect: Rect,
 ) -> bool {
     let Some(session) = grid.sessions.get(&tid) else {
-        return false;
+        // #87: a remote card is drawn directly (no cached layer).
+        let Some(remote) = grid.remote.get(tid) else {
+            return false;
+        };
+        canvas.push_clip(ClipShape::BottomRounded {
+            bounds: Bounds::from(grid_area_rect),
+            radius: GalleryPreviewCard::RADIUS.px(grid_area_rect.height),
+        });
+        let painted = super::remote::paint_remote_grid(canvas, grid, remote, grid_area_rect);
+        canvas.pop_clip();
+        return painted;
     };
     let (_, cell_h) = grid.painter.cell_size();
     let lines = session.rows();

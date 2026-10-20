@@ -850,4 +850,70 @@ impl App {
         }
         out
     }
+
+    /// Test-only (#87): a remote terminal of project `pid` (peer "penkichi-2860",
+    /// macOS, named "claude (mac)") showing `bytes` fed to a `cols` x `lines`
+    /// screen, with a visible cursor; made the active terminal. Enters the hub
+    /// directly, so no messaging host or passcode is needed.
+    #[doc(hidden)]
+    pub fn test_seed_remote_terminal(
+        &mut self,
+        pid: crate::state::ids::ProjectId,
+        cols: u16,
+        lines: u16,
+        bytes: &[u8],
+    ) -> TerminalId {
+        use crate::messaging::mirror_watch::PeerKey;
+        use crate::state::remote::{LinkState, RemotePeer, RemoteTerminal};
+        use noriba_messaging::mirror::{HostOs, WireCursor, WireStatus};
+
+        let mut terminal = noriba_terminal::Terminal::new(cols, lines);
+        terminal.feed(bytes);
+        let rows = (0..lines)
+            .filter_map(|r| terminal.visible_row(r).cloned())
+            .collect();
+        let (col, row) = terminal.viewport_cursor().unwrap_or((0, 0));
+        let peer = PeerKey { instance: [7; 16] };
+        let now = Instant::now();
+        let remote = &mut self.state.remote;
+        remote.upsert_peer(
+            &peer,
+            RemotePeer {
+                project: pid,
+                host: "penkichi-2860".into(),
+                os: HostOs::MacOs,
+                link: LinkState::Live,
+                lost_at: None,
+            },
+        );
+        let tid = remote.id_for(&peer, [9; 16]);
+        remote.insert(RemoteTerminal {
+            id: tid,
+            remote_id: [9; 16],
+            project: pid,
+            peer,
+            host: "penkichi-2860".into(),
+            os: HostOs::MacOs,
+            role: String::new(),
+            name: "claude (mac)".into(),
+            cols,
+            lines,
+            status: WireStatus::Idle,
+            waiting_since: None,
+            wait_epoch: None,
+            shares_screen: true,
+            rows,
+            cursor: WireCursor {
+                col,
+                row,
+                visible: true,
+                style: 0,
+            },
+            generation: 1,
+            last_frame: now,
+            link: LinkState::Live,
+        });
+        self.set_active_terminal(tid);
+        tid
+    }
 }

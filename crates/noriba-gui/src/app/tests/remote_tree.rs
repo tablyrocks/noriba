@@ -190,3 +190,28 @@ fn a_remote_card_has_no_close_button() {
         Some(WidgetId::CloseTerminalButton(local))
     );
 }
+
+#[test]
+fn an_active_remote_terminal_names_the_header_and_marks_it_read_only() {
+    let (mut app, pid, _inbox) = fixture();
+    let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    assert_eq!(app.state().active_terminal, Some(rid));
+
+    let tree = app.test_build_widget_tree();
+    let (name, label) = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::MainTerminalContainer {
+                session_name,
+                status_label,
+                ..
+            } => Some((session_name.clone(), status_label.clone())),
+            _ => None,
+        })
+        .expect("a main terminal container");
+    assert_eq!(name.as_deref(), Some("claude (mac)"));
+    let label = label.expect("a header label");
+    assert!(label.text.contains("読み取り専用"), "{}", label.text);
+    assert!(label.text.contains("penkichi-2860"), "{}", label.text);
+}
