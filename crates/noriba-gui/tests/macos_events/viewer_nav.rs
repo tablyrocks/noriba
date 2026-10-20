@@ -119,6 +119,38 @@ pub fn view062_goto_a_soft_broken_line_selects_only_that_line() {
     until_eval(&h, SEL, "\"let a = 1;\"");
 }
 
+/// CommonMark renders a line ending inside an inline code span as a space,
+/// so a span crossing a source line leaves no "\n" in the block's text.
+const CODE_SPAN_DOC: &[u8] =
+    b"intro\n\n- item one `code that\n  spans lines` and more\n  line three here\n  line four here\n\nafter\n";
+
+pub fn view062_goto_after_a_code_span_crossing_lines_selects_the_right_line() {
+    let (h, tid) = open("a.md", CODE_SPAN_DOC);
+    until_eval(&h, "document.querySelectorAll('#doc li').length", "1");
+    goto(&h, tid, 6, 6);
+    until_eval(&h, SEL, "\"line four here\"");
+    goto(&h, tid, 5, 5);
+    until_eval(&h, SEL, "\"line three here\"");
+    // A line inside the span selects the whole span.
+    goto(&h, tid, 4, 4);
+    until_eval(
+        &h,
+        &format!(
+            "(() => {{ const s = {SEL}; return s.length > 0 && s.includes('spans lines'); }})()"
+        ),
+        "true",
+    );
+    goto(&h, tid, 8, 8);
+    until_eval(&h, SEL, "\"after\"");
+    // A find's jump carries the text, matched inside the right line.
+    let r = find(&h, tid, "line four", None);
+    assert!(r.ok, "{r:?}");
+    until_eval(&h, SEL, "\"line four\"");
+    let r = find(&h, tid, "line three", None);
+    assert!(r.ok, "{r:?}");
+    until_eval(&h, SEL, "\"line three\"");
+}
+
 pub fn view062_find_selects_only_the_matched_text() {
     let (h, tid) = open("a.md", b"the quick brown fox\n");
     until_eval(&h, "document.querySelectorAll('#doc p').length", "1");

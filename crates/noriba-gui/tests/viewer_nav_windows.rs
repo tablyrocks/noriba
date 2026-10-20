@@ -223,3 +223,45 @@ fn a_jump_for_another_version_is_ignored_and_the_first_report_carries_lines() {
     assert_eq!(f.eval(SEL), "\"\"");
     assert_eq!(f.eval("scrollY"), "0");
 }
+
+/// CommonMark renders a line ending inside an inline code span as a space,
+/// so a span crossing a source line leaves no "\n" in the block's text.
+const CODE_SPAN_DOC: &[u8] =
+    b"intro\n\n- item one `code that\n  spans lines` and more\n  line three here\n  line four here\n\nafter\n";
+
+fn find(f: &mut Fixture, query: &str) -> noriba_viewer::protocol::IpcResponse {
+    let t = f.tid.into_uuid().to_string();
+    f.app().handle_ipc_request(IpcRequest::Find {
+        terminal: t,
+        query: query.into(),
+        list: false,
+        nth: None,
+    })
+}
+
+#[test]
+fn goto_after_a_code_span_crossing_lines_selects_the_right_line() {
+    let mut f = open("a.md", CODE_SPAN_DOC);
+    f.until_eval("document.querySelectorAll('#doc li').length", "1");
+    goto(&mut f, 6, 6);
+    f.until_eval(SEL, "\"line four here\"");
+    goto(&mut f, 5, 5);
+    f.until_eval(SEL, "\"line three here\"");
+    // A line inside the span selects the whole span.
+    goto(&mut f, 4, 4);
+    f.until_eval(
+        &format!(
+            "(() => {{ const s = {SEL}; return s.length > 0 && s.includes('spans lines'); }})()"
+        ),
+        "true",
+    );
+    goto(&mut f, 8, 8);
+    f.until_eval(SEL, "\"after\"");
+    // A find's jump carries the text, matched inside the right line.
+    let r = find(&mut f, "line four");
+    assert!(r.ok, "{r:?}");
+    f.until_eval(SEL, "\"line four\"");
+    let r = find(&mut f, "line three");
+    assert!(r.ok, "{r:?}");
+    f.until_eval(SEL, "\"line three\"");
+}

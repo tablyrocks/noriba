@@ -17,15 +17,32 @@
   // The `[node, offset]` bounds of line `k` (0-based) of `el`'s own text: a
   // "\n" in a text node ends a line; text inside nested sourcepos blocks is
   // another element's. `null` when a container has only whitespace there.
+  // CommonMark renders a line ending inside an inline code span as a space,
+  // so an own `<code>` whose sourcepos crosses lines adds one virtual break per
+  // swallowed line ending at its end, and every line from its second to its
+  // last starts at the code (a line inside the span selects the whole span).
   const lineBounds = (el, k, blocks) => {
     const own = (t) => { for (let n = t.parentElement; n && n !== el; n = n.parentElement) if (blocks.has(n)) return false; return true; };
     const texts = [];
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let t = w.nextNode(); t; t = w.nextNode()) if (own(t)) texts.push(t);
     const all = texts.map((t) => t.data).join('');
-    const nls = [];
-    for (let i = all.indexOf('\n'); i >= 0; i = all.indexOf('\n', i + 1)) nls.push(i);
-    k = Math.max(0, Math.min(k, nls.length));
+    // Breaks in `all`: a line ends at `at`, the next starts at `next`.
+    const breaks = [];
+    for (let i = all.indexOf('\n'); i >= 0; i = all.indexOf('\n', i + 1)) breaks.push({ at: i, next: i + 1 });
+    for (const code of el.querySelectorAll('code[data-sourcepos]')) {
+      if (isBlock(code) || !own(code)) continue;
+      const [a, b] = code.dataset.sourcepos.split('-');
+      const n = +b.split(':')[0] - +a.split(':')[0];
+      if (!(n > 0)) continue;
+      let base = 0, end = -1;
+      for (const t of texts) { base += t.data.length; if (code.contains(t)) end = base; }
+      if (end < 0) continue;
+      for (let j = 0; j < n; j++) breaks.push({ at: end, next: end, code });
+    }
+    // A real "\n" at the code's end comes after the code's virtual breaks.
+    breaks.sort((x, y) => x.at - y.at || (x.code ? 0 : 1) - (y.code ? 0 : 1));
+    k = Math.max(0, Math.min(k, breaks.length));
     // The text node holding char `x` of `all`, and the offset in it.
     const at = (x) => {
       for (let i = 0, base = 0; i < texts.length; base += texts[i].data.length, i++) {
@@ -33,11 +50,15 @@
       }
       return [el, el.childNodes.length];
     };
-    const from = k === 0 ? 0 : nls[k - 1] + 1, to = k < nls.length ? nls[k] : all.length;
+    // The crossing code span line `k` continues, if any.
+    const prev = k > 0 ? breaks[k - 1] : null;
+    const inside = prev && prev.code;
+    const from = k === 0 ? 0 : prev.next, to = k < breaks.length ? breaks[k].at : all.length;
     const container = [...blocks].some((b) => b !== el && el.contains(b));
-    if (container && !all.slice(from, to).trim()) return null;
-    const start = k === 0 ? [el, 0] : ((p) => [p[0], p[1] + 1])(at(nls[k - 1]));
-    const end = k < nls.length ? at(nls[k]) : [el, el.childNodes.length];
+    if (!inside && container && !all.slice(from, to).trim()) return null;
+    const start = inside ? [inside, 0] : k === 0 ? [el, 0] : ((p) => [p[0], p[1] + 1])(at(prev.at));
+    const next = k < breaks.length ? breaks[k] : null;
+    const end = !next ? [el, el.childNodes.length] : next.code ? [next.code, next.code.childNodes.length] : at(next.at);
     return [start, end];
   };
 

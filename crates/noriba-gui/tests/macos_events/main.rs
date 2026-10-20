@@ -750,6 +750,13 @@ const TESTS: &[MainThreadTest] = &[
     MainThreadTest {
         timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
+            "viewer_nav::view062_goto_after_a_code_span_crossing_lines_selects_the_right_line",
+            viewer_nav::view062_goto_after_a_code_span_crossing_lines_selects_the_right_line,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
             "viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter",
             viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter,
         )

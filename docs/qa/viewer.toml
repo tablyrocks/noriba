@@ -1292,7 +1292,7 @@ tests = [
 
 [[item]]
 id = "VIEW-062"
-title = "Jumps in the real WebView for Markdown and source files: a line is centred and selected without moving focus, a range selects across blocks and stops before the next block, a soft-broken or fenced line selects only that line, find selects only the matched text, a code file selects its lines without the gutter, Raw mode keeps its mode, a table row or blank quote line selects the nearest text, a heading link scrolls to its heading and a missing one does nothing, and a jump for another version is ignored while the first scroll report carries the lines on screen (Windows; the macOS rows cover the Markdown, range, soft-break, find, code, heading-link and lines-on-screen cases, plus an anchor link keeping the page fed)"
+title = "Jumps in the real WebView for Markdown and source files: a line is centred and selected without moving focus, a range selects across blocks and stops before the next block, a soft-broken or fenced line selects only that line, a line after an inline code span crossing source lines selects that line (and a line inside the span the whole span), find selects only the matched text, a code file selects its lines without the gutter, Raw mode keeps its mode, a table row or blank quote line selects the nearest text, a heading link scrolls to its heading and a missing one does nothing, and a jump for another version is ignored while the first scroll report carries the lines on screen (Windows; the macOS rows cover the Markdown, range, soft-break, code-span, find, code, heading-link and lines-on-screen cases, plus an anchor link keeping the page fed)"
 introduced = "v0.5.14"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1301,6 +1301,7 @@ tests_windows = [
   "noriba-gui[test:viewer_nav_windows]::goto_a_range_selects_across_blocks_and_stops_before_the_next_block",
   "noriba-gui[test:viewer_nav_windows]::goto_a_soft_broken_line_and_a_fenced_line_select_only_that_line",
   "noriba-gui[test:viewer_nav_windows]::find_selects_only_the_matched_text",
+  "noriba-gui[test:viewer_nav_windows]::goto_after_a_code_span_crossing_lines_selects_the_right_line",
   "noriba-gui[test:viewer_nav_windows]::goto_in_a_code_file_selects_the_lines_without_the_gutter",
   "noriba-gui[test:viewer_nav_windows]::goto_in_raw_mode_selects_the_source_lines_and_keeps_the_mode",
   "noriba-gui[test:viewer_nav_windows]::goto_a_table_row_and_a_blank_quote_line_select_the_nearest_text",
@@ -1312,6 +1313,7 @@ tests_macos = [
   "noriba-gui[test:macos_events]::viewer_nav::view062_goto_a_range_stops_before_the_next_block",
   "noriba-gui[test:macos_events]::viewer_nav::view062_goto_a_soft_broken_line_selects_only_that_line",
   "noriba-gui[test:macos_events]::viewer_nav::view062_find_selects_only_the_matched_text",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_after_a_code_span_crossing_lines_selects_the_right_line",
   "noriba-gui[test:macos_events]::viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter",
   "noriba-gui[test:macos_events]::viewer_nav::view062_a_heading_link_scrolls_to_the_heading",
   "noriba-gui[test:macos_events]::viewer_nav::view062_the_first_scroll_report_carries_the_lines_on_screen",
