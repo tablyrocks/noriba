@@ -36,14 +36,15 @@ USAGE:
     noriba-cli close                  (shortcut for view close)
 
   Cross-machine terminal messaging:
-    noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter] [--raw]
+    noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter] [--raw] [--no-screen]
                                       join terminal messaging bus; a delivered
                                       message is pasted after a line naming its
                                       sender ("[noriba msg from <role>@<host> <id>]"),
                                       --raw pastes the message text as is (for a
                                       plain shell that runs delivered commands);
                                       only a joined terminal receives messages, so
-                                      join before expecting a reply
+                                      join before expecting a reply;
+                                      --no-screen   keep this terminal's screen private (state only)
     noriba-cli msg leave              leave terminal messaging bus
     noriba-cli msg status             display current terminal bus status
     noriba-cli msg list [--role <ROLE>]
@@ -51,7 +52,8 @@ USAGE:
     noriba-cli msg send (<ID> | --role <ROLE> | --all) [<MSG>] [--wait <SECS>] [--no-enter]
                                       send <MSG> to the target terminal(s); without
                                       <MSG> the message is read from stdin (one
-                                      trailing newline is dropped)
+                                      trailing newline is dropped); --all waits the
+                                      whole discovery window (1-3 s) before delivering
 
   A flag takes its value as the next word or as --flag=value; `--` ends the
   flags so a message may start with `-`.
@@ -103,6 +105,7 @@ enum Cli {
         desc: Option<String>,
         auto_enter: bool,
         raw: bool,
+        share_screen: bool,
     },
     MsgLeave,
     MsgStatus,
@@ -229,7 +232,7 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
                 sub,
                 rest,
                 &["--role", "--desc"],
-                &["--auto-enter", "--raw"],
+                &["--auto-enter", "--raw", "--no-screen"],
             )?;
             no_positionals("msg", sub, &t)?;
             let Some(role) = t.value("--role") else {
@@ -240,6 +243,7 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
                 desc: t.value("--desc").map(str::to_string),
                 auto_enter: t.switch("--auto-enter"),
                 raw: t.switch("--raw"),
+                share_screen: !t.switch("--no-screen"),
             })
         }
         "leave" => {
@@ -531,12 +535,14 @@ fn main() -> ExitCode {
             desc,
             auto_enter,
             raw,
+            share_screen,
         } => IpcRequest::MsgJoin {
             terminal,
             role,
             desc,
             auto_enter,
             raw,
+            share_screen,
         },
         Cli::MsgLeave => IpcRequest::MsgLeave { terminal },
         Cli::MsgStatus => IpcRequest::MsgStatus { terminal },
@@ -982,6 +988,7 @@ mod tests {
                 desc: Some("Windows UI".into()),
                 auto_enter: true,
                 raw: false,
+                share_screen: true,
             }
         );
         assert_eq!(
@@ -991,6 +998,7 @@ mod tests {
                 desc: None,
                 auto_enter: false,
                 raw: false,
+                share_screen: true,
             }
         );
         assert!(parse(&["msg", "join"]).is_err());
@@ -1006,6 +1014,7 @@ mod tests {
                 desc: None,
                 auto_enter: true,
                 raw: true,
+                share_screen: true,
             }
         );
         assert_eq!(
@@ -1015,10 +1024,34 @@ mod tests {
                 desc: None,
                 auto_enter: false,
                 raw: true,
+                share_screen: true,
             }
         );
         assert!(parse(&["msg", "join", "--role", "shell", "--raw=1"]).is_err());
         assert!(parse(&["msg", "join", "--role", "shell", "--raw", "extra"]).is_err());
+    }
+
+    /// #87: `--no-screen` is a switch; without it the screen is shared.
+    #[test]
+    fn join_takes_no_screen_as_a_switch() {
+        assert_eq!(
+            ok(&["msg", "join", "--role", "mac", "--no-screen"]),
+            Cli::MsgJoin {
+                role: "mac".into(),
+                desc: None,
+                auto_enter: false,
+                raw: false,
+                share_screen: false,
+            }
+        );
+        assert!(matches!(
+            ok(&["msg", "join", "--role", "mac"]),
+            Cli::MsgJoin {
+                share_screen: true,
+                ..
+            }
+        ));
+        assert!(parse(&["msg", "join", "--role", "mac", "--no-screen=1"]).is_err());
     }
 
     #[test]

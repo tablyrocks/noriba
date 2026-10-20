@@ -72,6 +72,7 @@ impl Fixture {
             desc: None,
             auto_enter,
             raw,
+            share_screen: true,
         });
         assert!(resp.ok, "{resp:?}");
     }

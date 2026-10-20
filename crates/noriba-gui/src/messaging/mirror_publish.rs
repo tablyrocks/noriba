@@ -124,6 +124,10 @@ pub(crate) struct MirrorPublishers {
     /// The newest screen published per terminal, replayed to a subscriber
     /// whose `Wants` adds that terminal.
     latest: Mutex<HashMap<TerminalUuid, Arc<ScreenSnapshot>>>,
+    /// The joined terminals that opted to share their screen (`msg join`
+    /// without `--no-screen`). Enforced here, not only by the caller: a screen
+    /// of any other terminal is never wanted, cached or sent.
+    sharing: Mutex<HashSet<TerminalUuid>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -135,12 +139,32 @@ impl MirrorPublishers {
         lock(&self.inner).subs.len()
     }
 
-    pub(crate) fn wants(&self) -> HashSet<TerminalUuid> {
-        let reg = lock(&self.inner);
-        let mut all = HashSet::new();
-        for s in &reg.subs {
-            all.extend(lock(&s.wants).iter().copied());
+    /// Marks `id` as sharing its screen or not (join / leave / host rebuild).
+    /// A terminal that stops sharing loses its cached screen at once.
+    pub(crate) fn set_sharing(&self, id: TerminalUuid, share: bool) {
+        if share {
+            lock(&self.sharing).insert(id);
+        } else {
+            lock(&self.sharing).remove(&id);
+            lock(&self.latest).remove(&id);
         }
+    }
+
+    fn is_sharing(&self, id: &TerminalUuid) -> bool {
+        lock(&self.sharing).contains(id)
+    }
+
+    /// The sharing terminals any subscriber asked screens for.
+    pub(crate) fn wants(&self) -> HashSet<TerminalUuid> {
+        let mut all = HashSet::new();
+        {
+            let reg = lock(&self.inner);
+            for s in &reg.subs {
+                all.extend(lock(&s.wants).iter().copied());
+            }
+        }
+        let sharing = lock(&self.sharing);
+        all.retain(|id| sharing.contains(id));
         all
     }
 
@@ -183,6 +207,10 @@ impl MirrorPublishers {
     /// Only subscribers that want the terminal get it; a full queue drops the
     /// frame (the next snapshot supersedes it).
     pub(crate) fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
+        if !self.is_sharing(&snapshot.id) {
+            tracing::trace!("mirror: screen dropped, the terminal does not share it");
+            return;
+        }
         lock(&self.latest).insert(snapshot.id, snapshot.clone());
         let targets = Self::targets(&lock(&self.inner));
         for (tx, wants) in targets {
@@ -435,7 +463,15 @@ fn read_loop(
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
             Some(MirrorFrame::Wants { terminals }) => {
-                let new: HashSet<TerminalUuid> = terminals.into_iter().collect();
+                // Only terminals that share their screen can be wanted; the
+                // lock is released before anything is sent.
+                let new: HashSet<TerminalUuid> = {
+                    let sharing = lock(&publishers.sharing);
+                    terminals
+                        .into_iter()
+                        .filter(|t| sharing.contains(t))
+                        .collect()
+                };
                 let added: Vec<TerminalUuid> = {
                     let mut w = lock(wants);
                     let added = new.iter().filter(|t| !w.contains(*t)).copied().collect();
@@ -446,7 +482,7 @@ fn read_loop(
                 // this subscriber just asked for; the writer sends it in full.
                 for id in added {
                     let snap = lock(&publishers.latest).get(&id).cloned();
-                    if let Some(snap) = snap {
+                    if let Some(snap) = snap.filter(|s| publishers.is_sharing(&s.id)) {
                         let _ = shared.tx.try_send(PublishCmd::Screen(snap));
                     }
                 }

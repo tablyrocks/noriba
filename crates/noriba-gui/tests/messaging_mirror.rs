@@ -113,10 +113,18 @@ fn a_mirror_client_gets_hello_then_terminals_and_counts_as_a_viewer() {
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
 }
 
+/// Joins a fresh terminal and answers its wire id.
+fn join_terminal(host: &mut MessagingHost, share_screen: bool) -> [u8; 16] {
+    let tid = TerminalId::new();
+    host.join(tid, "dev", None, true, false, share_screen)
+        .unwrap();
+    *tid.into_uuid().as_bytes()
+}
+
 #[test]
 fn a_screen_is_sent_only_for_wanted_terminals_and_first_as_full() {
-    let (host, _) = host();
-    let id = [9u8; 16];
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
     let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
@@ -156,8 +164,8 @@ fn a_screen_is_sent_only_for_wanted_terminals_and_first_as_full() {
 
 #[test]
 fn a_late_wants_from_a_second_subscriber_gets_the_cached_screen() {
-    let (host, _) = host();
-    let id = [9u8; 16];
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
     let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
     let mut a = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     wait_until("viewer A", Duration::from_secs(3), || host.viewers() == 1);
@@ -189,6 +197,57 @@ fn a_late_wants_from_a_second_subscriber_gets_the_cached_screen() {
         }
         other => panic!("expected the cached full Screen, got {other:?}"),
     }
+}
+
+/// #87 defence in depth: a terminal joined with `--no-screen` is never sent,
+/// whoever asks and whatever the caller publishes.
+#[test]
+fn a_no_screen_terminal_never_reaches_a_subscriber_even_if_published() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, false);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    let mut private = state(id);
+    private.shares_screen = false;
+    host.publish_terminals(vec![private]);
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    host.publish_screen(snapshot(id, 1, ["ab", "cd"]));
+    host.publish_screen(snapshot(id, 2, ["ab", "xx"]));
+    let end = Instant::now() + Duration::from_secs(1);
+    let mut saw_terminals = false;
+    while let Some(f) = c.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        match f {
+            MirrorFrame::Screen { .. } => panic!("a no-screen terminal was sent: {f:?}"),
+            MirrorFrame::Terminals { all } => {
+                assert!(all.iter().all(|t| !t.shares_screen));
+                saw_terminals = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        saw_terminals,
+        "the Terminals frame shows shares_screen false"
+    );
+    assert!(!host.mirror_wants().contains(&id));
+
+    // The late-Wants replay of the cached screen is filtered as well.
+    let mut late = TestMirrorClient::connect(host.listener_port(), &key(), [8; 16]);
+    wait_until("two viewers", Duration::from_secs(3), || {
+        host.viewers() == 2
+    });
+    late.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    assert!(
+        late.wait_for(Duration::from_secs(1), |f| matches!(
+            f,
+            MirrorFrame::Screen { .. }
+        ))
+        .is_none()
+    );
 }
 
 #[test]

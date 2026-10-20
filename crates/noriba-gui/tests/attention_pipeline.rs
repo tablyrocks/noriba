@@ -570,6 +570,7 @@ fn join_active(f: &mut Fx, auto_enter: bool) {
         desc: None,
         auto_enter,
         raw: false,
+        share_screen: true,
     });
     assert!(resp.ok, "{resp:?}");
 }

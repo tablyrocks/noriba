@@ -184,6 +184,7 @@ impl App {
                 desc,
                 auto_enter,
                 raw,
+                share_screen,
             } => {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
@@ -194,7 +195,7 @@ impl App {
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
                     return IpcResponse::err(NO_PASSCODE);
                 };
-                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw, true) {
+                match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw, share_screen) {
                     Ok(()) => {
                         self.mark_dirty();
                         self.invalidate();
@@ -232,6 +233,13 @@ impl App {
                         if info.auto_enter { "ON" } else { "OFF" },
                         if info.raw { "OFF" } else { "ON" }
                     );
+                    data.push_str(&format!(
+                        "
+Screen: {}
+Viewers: {}",
+                        if info.share_screen { "shared" } else { "off" },
+                        messaging.viewers()
+                    ));
                     if let Some(d) = &info.desc {
                         data.push_str(&format!("\nDescription: {}", d));
                     }

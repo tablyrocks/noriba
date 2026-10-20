@@ -688,6 +688,8 @@ impl MessagingHost {
             self.listener_port,
         )?;
 
+        self.publishers
+            .set_sharing(*tid.into_uuid().as_bytes(), share_screen);
         self.terminals.insert(
             tid,
             TerminalMessagingInfo {
@@ -704,6 +706,8 @@ impl MessagingHost {
     }
 
     pub fn leave(&mut self, tid: TerminalId) -> Result<(), Box<dyn std::error::Error>> {
+        self.publishers
+            .set_sharing(*tid.into_uuid().as_bytes(), false);
         if let Some(info) = self.terminals.remove(&tid)
             && let Some(inst) = &info.mdns_instance
         {

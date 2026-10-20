@@ -53,12 +53,17 @@ fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
 }
 
 fn join_with(app: &mut App, tid: TerminalId, raw: bool) -> IpcResponse {
+    join_full(app, tid, raw, true)
+}
+
+fn join_full(app: &mut App, tid: TerminalId, raw: bool, share_screen: bool) -> IpcResponse {
     app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: tid.into_uuid().to_string(),
         role: "dev".into(),
         desc: None,
         auto_enter: true,
         raw,
+        share_screen,
     })
 }
 
@@ -193,17 +198,39 @@ fn status_reports_whether_the_sender_header_is_on() {
     assert!(join_with(&mut f.app, f.alpha_term, false).ok);
     assert_eq!(
         status(&mut f.app, f.alpha_term),
-        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: ON"
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: ON\nScreen: shared\nViewers: 0"
     );
     assert!(join_with(&mut f.app, f.beta_term, true).ok);
     assert_eq!(
         status(&mut f.app, f.beta_term),
-        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: OFF"
+        "Joined: true\nRole: dev\nAuto-Enter: ON\nSender-Header: OFF\nScreen: shared\nViewers: 0"
     );
     let info = f.app.messaging_hosts()[&f.beta]
         .get_info(f.beta_term)
         .expect("joined");
     assert!(info.raw);
+}
+
+#[test]
+fn status_reports_screen_sharing_and_the_viewer_count() {
+    let mut f = fixture();
+    let status = |app: &mut App, tid: TerminalId| {
+        app.handle_ipc_request(IpcRequest::MsgStatus {
+            terminal: tid.into_uuid().to_string(),
+        })
+        .data
+        .unwrap_or_default()
+    };
+    assert!(join_full(&mut f.app, f.alpha_term, false, true).ok);
+    let shared = status(&mut f.app, f.alpha_term);
+    assert!(shared.ends_with("\nScreen: shared\nViewers: 0"), "{shared}");
+    assert!(join_full(&mut f.app, f.beta_term, false, false).ok);
+    let off = status(&mut f.app, f.beta_term);
+    assert!(off.ends_with("\nScreen: off\nViewers: 0"), "{off}");
+    let info = f.app.messaging_hosts()[&f.beta]
+        .get_info(f.beta_term)
+        .expect("joined");
+    assert!(!info.share_screen);
 }
 
 #[test]

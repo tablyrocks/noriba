@@ -33,6 +33,7 @@ fn fixture() -> (
         desc: None,
         auto_enter: true,
         raw: false,
+        share_screen: true,
     });
     assert!(resp.ok, "{resp:?}");
     (app, tid, fake)
