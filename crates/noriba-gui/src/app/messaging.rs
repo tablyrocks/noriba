@@ -207,6 +207,7 @@ impl App {
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
+                self.mirror_terminal_left(tid);
                 if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
                     self.mark_dirty();

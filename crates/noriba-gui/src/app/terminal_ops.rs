@@ -271,6 +271,7 @@ impl App {
     pub fn close_terminal(&mut self, tid: TerminalId) {
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        self.mirror_terminal_left(tid);
         for host in self.messaging.values_mut() {
             let _ = host.leave(tid);
         }

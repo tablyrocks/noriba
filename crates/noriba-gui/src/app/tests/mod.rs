@@ -4,6 +4,7 @@ mod handle_mouse_drag;
 mod key_frames;
 mod messaging_hosts;
 mod messaging_inject;
+mod mirror_publish;
 mod mouse_route;
 mod pixel_to_cell;
 mod preview_refresh;

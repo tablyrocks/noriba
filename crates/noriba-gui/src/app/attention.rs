@@ -93,6 +93,11 @@ impl App {
                 None => {}
             }
         }
+        for (tid, text) in &texts {
+            if let Some(t) = text.body.clone().or_else(|| text.title.clone()) {
+                self.last_wait_text.insert(*tid, t);
+            }
+        }
         if entered && !window_active {
             self.flash_taskbar_for_notify();
         }

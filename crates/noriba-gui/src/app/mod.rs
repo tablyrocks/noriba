@@ -258,6 +258,28 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
+    /// #87: what the mirror publisher last sent (see `mirror_publish`).
+    mirror_last_state: std::collections::HashMap<
+        crate::state::ids::TerminalId,
+        noriba_messaging::mirror::TerminalState,
+    >,
+    mirror_last_screen:
+        std::collections::HashMap<crate::state::ids::TerminalId, (u64, std::time::Instant)>,
+    /// The wait a terminal is in: (epoch, text captured when it began).
+    mirror_wait_epochs:
+        std::collections::HashMap<crate::state::ids::TerminalId, (u64, Option<String>)>,
+    /// Source of the wait epochs; only grows.
+    mirror_epoch_seq: u64,
+    /// Per host: viewers and wanted screens at the last publish.
+    mirror_seen: std::collections::HashMap<
+        crate::state::ids::ProjectId,
+        (
+            usize,
+            std::collections::HashSet<noriba_messaging::mirror::TerminalUuid>,
+        ),
+    >,
+    /// The last notification text of each terminal, for a wait's text.
+    last_wait_text: std::collections::HashMap<crate::state::ids::TerminalId, String>,
     /// v0.5.10: bumped when the theme, terminal font / colour scheme or DPI
     /// changes; part of every preview card's image version.
     render_epoch: u64,
@@ -372,7 +394,9 @@ pub use blink::BLINK_INTERVAL;
 mod blink_rect;
 mod exit_reap;
 mod frame_deadlines;
+mod mirror_publish;
 pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
+pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;

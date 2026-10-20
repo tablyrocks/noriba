@@ -451,6 +451,7 @@ impl App {
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
+        self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();
         self.sync_viewer_documents();
 
