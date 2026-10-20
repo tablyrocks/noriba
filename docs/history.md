@@ -2528,7 +2528,7 @@ plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
   Gate 1 + Gate 2 rule on 2026-10-20 (implemented on Windows, the macOS tests and QA run from the Mac terminal through
   `noriba-cli msg`; the manual rows VIEW-064 / VIEW-065 are the R1 on-device check, performed by 洋一郎さん).
 
-## Remote terminal view (issue #87, release number undecided — rename to the version once D20 is decided) (2026-10-20)
+## v0.5.15 remote terminal view (issue #87) (2026-10-20)
 
 Branch `feature/remote-terminal-view` (issue #87; #74 is solved on the same branch), spec
 `docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`, plan

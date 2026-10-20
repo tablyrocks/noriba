@@ -1,7 +1,7 @@
 # noriba 設計: リモート端末の表示 (別マシンの noriba の端末を、手元の noriba に読み取り専用で映す)
 
 **作成日:** 2026-10-20
-**状態:** 2026-10-20 の brainstorming (洋一郎さん) の決定を反映。fact check (subagent、20 項目: 誤り 3 件 + 設計の穴 3 件を修正) と builder check (subagent、4 問: 2 問は私が決定 D17 / D21、2 問は洋一郎さんが決定 D22 / D23) を反映済み。洋一郎さんのレビュー済み (lgtm、2026-10-20)。リリース番号は未定 (§1 D20)。実装完了 (Task 1〜17、ブランチ feature/remote-terminal-view)、Gate 1 / Gate 2 はこれから。
+**状態:** 2026-10-20 の brainstorming (洋一郎さん) の決定を反映。fact check (subagent、20 項目: 誤り 3 件 + 設計の穴 3 件を修正) と builder check (subagent、4 問: 2 問は私が決定 D17 / D21、2 問は洋一郎さんが決定 D22 / D23) を反映済み。洋一郎さんのレビュー済み (lgtm、2026-10-20)。リリースは v0.5.15 (§1 D20、2026-10-20 決定)。実装完了 (Task 1〜17、ブランチ feature/remote-terminal-view)、Gate 1 / Gate 2 はこれから。
 **Issue:** [#87 Remote terminal view: show another machine's joined terminals (screen, attention, notifications) read-only in the sidebar / carousel / main area](https://github.com/tablyrocks/noriba/issues/87) (Feature, `area:messaging`, `area:ui`。2026-10-20 に全 Issue / `docs/vision.md` / ロードマップ v2 を調べ、先行する記述がないことを確認してから起票)。
 **前提となる文書:**
 - 端末間メッセージングの設計 (v0.5.4): [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](2026-10-11-noriba-v0.5.4-terminal-messaging-design.md)、その議論メモ [`2026-10-11-noriba-terminal-messaging-discussion.md`](2026-10-11-noriba-terminal-messaging-discussion.md)。本書は messaging の**上に足す**もので、`msg send` の経路・passcode・mDNS の登録形式は変えない。
@@ -56,7 +56,7 @@
 | D17 | 発見 | passcode のあるプロジェクトは noriba 起動時から `MessagingHost` を立て、**止めない browse** を 1 本持ち、その結果を host の **peer 表** (`PeerTable`) に溜める。**`msg list` / `msg send` もこの表から答える** (今の 0.5〜3 秒の使い捨て browse はやめる): mdns-sd はサービス種類ごとに listener を 1 本しか持たず、`stop_browse` がそれとキャッシュを消すので、常時 browse と短い browse は同じ daemon で両立しない (builder check 1)。`msg list` は即答、`msg send` は表に相手がいなければ `--wait` (1〜3 秒) の間だけ表が埋まるのを待つ。`send_can_stop` / `stop_browse` の v0.5.6 の細工は不要になる。TXT レコードは静的のまま (議論メモ §5.2 の「TXT に動的な状態を載せない」は守る)。`MasterKey::derive` (Argon2、約 100 ms) と `ServiceDaemon::new` は UI スレッドから外す (#74 をこの版で解決) | 私の判断 |
 | D18 | 状態モデル | `TerminalSpec` には Session がある、という前提 (約 25 か所) は崩さない。リモート端末は **`AppState.remote` (`RemoteHub`) という別の入れ物**に置き、widget tree を組むときに同じ `TerminalListItem` / `PreviewCard` / `MainTerminalContainer` に合流させる。`workspace.toml` には何も書かない (リモートが `active_terminal` のときも保存しない) | 私の判断 (調査のリスク 4) |
 | D19 | 方向転換の明記 | 議論メモ §6 の「GUI は読み取り専用ステータス表示のみ、CLI first」を、この版で**「GUI がリモート端末を表示する」まで広げる**。操作系 (join / leave / role) は引き続き CLI だけ | 洋一郎さん (構想) / 私 (明記) |
-| D20 | リリース | 未定。候補: リフロー (#79 / #81) の後。規模は v0.5.4 (messaging) に近い | 洋一郎さん |
+| D20 | リリース | **v0.5.15** (2026-10-20 決定)。リフロー (#79 / #81) はその後 | 洋一郎さん |
 | D21 | リモート端末の id | 相手の UUID を手元の `TerminalId` にそのまま使わず、**手元で新しい `TerminalId` を振る** (`(peer instance, 相手の UUID) → TerminalId` の表)。`workspace.toml` を 2 台でコピーすると両方の noriba が同じプロジェクト / 端末 UUID を持ち、`attention` / `WidgetId` / hit test / 通知 planner でローカルと衝突する (builder check 3)。`msg send <id>` に使う相手の UUID は `RemoteTerminal.remote_id` に別途持つ | 私の判断 |
 | D22 | 通知の本文 | リモートの入力待ちの OS 通知にも、**相手の Claude Code の通知テキスト** (ローカルと同じ OSC 9 / 777 の本文) を載せる。`Wait.text` で wire に乗せ、待ちに入ったときの値を epoch の間は変えない。`--no-screen` の端末は本文を送らず、通知は「Waiting for input」だけ | 洋一郎さん |
 | D23 | 見られている側の表示 | `msg status` に `Viewers: N` (今この noriba に繋いでいる購読者の数。端末ごとではなくプロセス単位) を 1 行足す。GUI のバッジは足さない | 洋一郎さん (出す) / 私 (形) |
