@@ -125,7 +125,7 @@ pub(crate) fn peer_from_resolved(
     })
 }
 
-/// A running continuous browse. Dropping it stops the thread too.
+/// A running continuous browse.
 pub struct BrowseHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -133,7 +133,8 @@ pub struct BrowseHandle {
 
 impl BrowseHandle {
     /// Ends the browse thread and waits for it (at most one 150 ms receive
-    /// turn). The daemon's browse is left running: see
+    /// turn). Meant for tests and non-UI threads: `Drop` never joins. The
+    /// daemon's browse is left running, see
     /// [`DiscoveryService::browse_peers_continuous`].
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -144,8 +145,12 @@ impl BrowseHandle {
 }
 
 impl Drop for BrowseHandle {
+    /// Only raises the stop flag and detaches the thread, which exits within
+    /// one receive turn: a host owning the handle is dropped on the UI
+    /// thread, which must never join.
     fn drop(&mut self) {
-        self.stop();
+        self.stop.store(true, Ordering::Relaxed);
+        drop(self.thread.take());
     }
 }
 
@@ -333,7 +338,8 @@ impl DiscoveryService {
     /// empties the daemon's cache, and the point here is to keep what was
     /// learned. The browse ends with the daemon (shutdown or drop of this
     /// service) or when the handle is stopped. A disabled service returns a
-    /// handle that does nothing.
+    /// handle that does nothing. If another browse of the same type on this
+    /// daemon ends with `stop_browse`, the query is issued again.
     pub fn browse_peers_continuous(
         &self,
         project_hash: &str,
@@ -343,7 +349,8 @@ impl DiscoveryService {
         let Some(daemon) = &self.daemon else {
             return Ok(BrowseHandle { stop, thread: None });
         };
-        let receiver = daemon.browse(SERVICE_TYPE)?;
+        let mut receiver = daemon.browse(SERVICE_TYPE)?;
+        let daemon = daemon.clone();
         let project_hash = project_hash.to_string();
         let flag = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
@@ -358,6 +365,20 @@ impl DiscoveryService {
                         }
                         Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
                             table.apply(PeerEvent::Removed { fullname });
+                        }
+                        Ok(ServiceEvent::SearchStopped(_)) => {
+                            // Someone called `stop_browse` for this type on
+                            // the same daemon (a one-off browse ends that
+                            // way): the query is dead while the receiver is
+                            // still connected, so ask again.
+                            tracing::debug!("mDNS browse stopped by the daemon; re-issuing it");
+                            match daemon.browse(SERVICE_TYPE) {
+                                Ok(next) => receiver = next,
+                                Err(e) => {
+                                    tracing::warn!("mDNS browse could not be re-issued: {e}");
+                                    break;
+                                }
+                            }
                         }
                         Ok(_) | Err(mdns_sd::RecvTimeoutError::Timeout) => {}
                         Err(mdns_sd::RecvTimeoutError::Disconnected) => break,
@@ -427,5 +448,50 @@ mod tests {
         assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
         assert_eq!(info.get_hostname(), "my-host.local.");
         assert_eq!(info.get_property_val_str("project"), Some(HASH));
+    }
+
+    /// `stop_browse` for the type ends the daemon's query and sends the
+    /// listener `SearchStopped`; the continuous browse asks again and keeps
+    /// receiving.
+    #[test]
+    fn a_continuous_browse_survives_a_stop_browse_on_the_same_daemon() {
+        const PROJECT: &str = "3333333333333333333333333333333333333333333333333333333333333333";
+        let browser = DiscoveryService::new().expect("daemon");
+        let table = PeerTable::new();
+        let mut handle = browser
+            .browse_peers_continuous(PROJECT, Arc::clone(&table))
+            .expect("browse");
+        browser
+            .daemon
+            .as_ref()
+            .expect("enabled")
+            .stop_browse(SERVICE_TYPE)
+            .expect("stop_browse");
+        // Let the thread see SearchStopped and re-issue before the peer joins.
+        std::thread::sleep(Duration::from_millis(500));
+
+        let registrar = DiscoveryService::new().expect("daemon");
+        let instance = registrar
+            .register_terminal(PROJECT, "term-after-stop", "dev", "h", None, 4325)
+            .expect("register");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-stop")
+        {
+            table.wait_for_change(Duration::from_millis(200));
+        }
+        handle.stop();
+        registrar.unregister(&instance).expect("goodbye");
+        assert!(
+            table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-stop"),
+            "the continuous browse still receives: {:?}",
+            table.snapshot()
+        );
     }
 }

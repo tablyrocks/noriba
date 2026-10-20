@@ -76,14 +76,22 @@ impl PeerTable {
     }
 
     /// Waits for the next `apply`: `true` when one arrived, `false` on timeout.
+    /// A change landing between a reader's `snapshot()` and this call is
+    /// missed; a consumer loop should use [`wait_past`](Self::wait_past).
     pub fn wait_for_change(&self, timeout: Duration) -> bool {
+        self.wait_past(self.generation(), timeout)
+    }
+
+    /// Waits until the generation is above `seen`: `true` at once when it
+    /// already is, `false` on timeout. Read `generation()` before
+    /// `snapshot()` and pass it here, so no change is lost in between.
+    pub fn wait_past(&self, seen: u64, timeout: Duration) -> bool {
         let inner = self.lock();
-        let start = inner.generation;
         let (inner, _) = self
             .changed
-            .wait_timeout_while(inner, timeout, |i| i.generation == start)
+            .wait_timeout_while(inner, timeout, |i| i.generation <= seen)
             .unwrap_or_else(|e| e.into_inner());
-        inner.generation != start
+        inner.generation > seen
     }
 }
 
@@ -145,5 +153,15 @@ mod tests {
         assert!(table.wait_for_change(Duration::from_secs(5)));
         t.join().unwrap();
         assert!(!table.wait_for_change(Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn wait_past_returns_at_once_when_the_generation_already_moved() {
+        let table = PeerTable::new();
+        let seen = table.generation();
+        table.apply(PeerEvent::Resolved(peer("10.0.0.5")));
+        let t = std::time::Instant::now();
+        assert!(table.wait_past(seen, Duration::from_secs(5)));
+        assert!(t.elapsed() < Duration::from_millis(50));
     }
 }

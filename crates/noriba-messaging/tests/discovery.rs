@@ -74,6 +74,7 @@ fn wait_until(
 ) -> bool {
     let deadline = Instant::now() + limit;
     loop {
+        let seen = table.generation();
         if pred(&table.snapshot()) {
             return true;
         }
@@ -81,13 +82,14 @@ fn wait_until(
         if left.is_zero() {
             return false;
         }
-        table.wait_for_change(left.min(Duration::from_millis(200)));
+        table.wait_past(seen, left.min(Duration::from_millis(200)));
     }
 }
 
 #[test]
 fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
     let svc = service();
+    let browser = service();
     let instance = svc
         .register_terminal(
             PROJECT_HASH,
@@ -100,14 +102,14 @@ fn register_then_browse_finds_the_terminal_and_goodbye_removes_it() {
         .expect("register");
 
     let table = PeerTable::new();
-    let mut handle = svc
+    let mut handle = browser
         .browse_peers_continuous(PROJECT_HASH, Arc::clone(&table))
         .expect("browse");
     assert!(
         wait_until(&table, Duration::from_secs(5), |peers| peers
             .iter()
             .any(|p| p.terminal_id == "term-rt")),
-        "own registration is browsable, found {:?}",
+        "another daemon's registration is browsable, found {:?}",
         table.snapshot()
     );
     let found = table.snapshot();
