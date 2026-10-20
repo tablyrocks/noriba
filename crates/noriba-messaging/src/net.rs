@@ -67,11 +67,50 @@ impl Write for DeadlineStream {
     }
 }
 
-/// Performs the server-side mutual authentication handshake.
+/// Proof label of a message connection, client side.
+pub const LABEL_CLIENT: &str = "CLIENT";
+/// Proof label of a message connection, server side.
+pub const LABEL_SERVER: &str = "SERVER";
+/// Proof label of a mirror connection, client side.
+pub const LABEL_MIRROR_CLIENT: &str = "MIRROR-CLIENT";
+/// Proof label of a mirror connection, server side.
+pub const LABEL_MIRROR_SERVER: &str = "MIRROR-SERVER";
+
+/// The kind of connection a handshake established. The kind is carried by the
+/// proof labels, so a peer that only knows `LABEL_CLIENT` rejects a mirror
+/// client at the proof step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandshakeKind {
+    Message,
+    Mirror,
+}
+
+/// Performs the server-side mutual authentication handshake for message
+/// connections only. A mirror client is rejected before any server proof is
+/// sent, exactly as a server that predates mirror connections does.
 pub fn server_handshake<S: Read + Write>(
     stream: &mut S,
     master_key: &MasterKey,
 ) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    server_handshake_inner(stream, master_key, false).map(|(session_key, _)| session_key)
+}
+
+/// Performs the server-side mutual authentication handshake and accepts a
+/// message or a mirror client on the same listener. The client proof is
+/// verified against `LABEL_CLIENT` first, then `LABEL_MIRROR_CLIENT`, and the
+/// server proof uses the matching server label.
+pub fn server_handshake_any<S: Read + Write>(
+    stream: &mut S,
+    master_key: &MasterKey,
+) -> Result<([u8; 32], HandshakeKind), Box<dyn std::error::Error>> {
+    server_handshake_inner(stream, master_key, true)
+}
+
+fn server_handshake_inner<S: Read + Write>(
+    stream: &mut S,
+    master_key: &MasterKey,
+    accept_mirror: bool,
+) -> Result<([u8; 32], HandshakeKind), Box<dyn std::error::Error>> {
     let server_nonce = generate_nonce();
 
     // 1. Send ServerNonce (32B)
@@ -85,32 +124,64 @@ pub fn server_handshake<S: Read + Write>(
     client_nonce.copy_from_slice(&client_response[0..32]);
     client_proof.copy_from_slice(&client_response[32..64]);
 
-    // 3. Verify ClientProof: HMAC(MasterKey, ServerNonce || "CLIENT")
-    if !crypto::verify_proof(master_key, &server_nonce, "CLIENT", &client_proof) {
+    // 3. Verify ClientProof: HMAC(MasterKey, ServerNonce || label). The kind
+    //    is decided here, before any server proof is written.
+    let kind = if crypto::verify_proof(master_key, &server_nonce, LABEL_CLIENT, &client_proof) {
+        HandshakeKind::Message
+    } else if accept_mirror
+        && crypto::verify_proof(
+            master_key,
+            &server_nonce,
+            LABEL_MIRROR_CLIENT,
+            &client_proof,
+        )
+    {
+        HandshakeKind::Mirror
+    } else {
         return Err("Client authentication failed: proof mismatch".into());
-    }
+    };
 
-    // 4. Send ServerProof: HMAC(MasterKey, ClientNonce || "SERVER")
-    let server_proof = crypto::compute_proof(master_key, &client_nonce, "SERVER");
+    // 4. Send ServerProof: HMAC(MasterKey, ClientNonce || server label)
+    let server_label = match kind {
+        HandshakeKind::Message => LABEL_SERVER,
+        HandshakeKind::Mirror => LABEL_MIRROR_SERVER,
+    };
+    let server_proof = crypto::compute_proof(master_key, &client_nonce, server_label);
     stream.write_all(&server_proof)?;
 
     // 5. Derive temporary session key
     let session_key = derive_session_key(master_key, &server_nonce, &client_nonce);
-    Ok(session_key)
+    Ok((session_key, kind))
 }
 
-/// Performs the client-side mutual authentication handshake.
+/// Performs the client-side mutual authentication handshake for a message
+/// connection.
 pub fn client_handshake<S: Read + Write>(
     stream: &mut S,
     master_key: &MasterKey,
 ) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    client_handshake_kind(stream, master_key, HandshakeKind::Message)
+}
+
+/// Performs the client-side mutual authentication handshake for the given kind
+/// of connection; the proof labels are the ones `kind` selects.
+pub fn client_handshake_kind<S: Read + Write>(
+    stream: &mut S,
+    master_key: &MasterKey,
+    kind: HandshakeKind,
+) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    let (client_label, server_label) = match kind {
+        HandshakeKind::Message => (LABEL_CLIENT, LABEL_SERVER),
+        HandshakeKind::Mirror => (LABEL_MIRROR_CLIENT, LABEL_MIRROR_SERVER),
+    };
+
     // 1. Read ServerNonce (32B)
     let mut server_nonce = [0u8; 32];
     stream.read_exact(&mut server_nonce)?;
 
     // 2. Compute ClientProof and generate ClientNonce
     let client_nonce = generate_nonce();
-    let client_proof = crypto::compute_proof(master_key, &server_nonce, "CLIENT");
+    let client_proof = crypto::compute_proof(master_key, &server_nonce, client_label);
 
     let mut response = [0u8; 64];
     response[0..32].copy_from_slice(&client_nonce);
@@ -120,7 +191,7 @@ pub fn client_handshake<S: Read + Write>(
     // 3. Read and verify ServerProof (32B)
     let mut server_proof = [0u8; 32];
     stream.read_exact(&mut server_proof)?;
-    if !crypto::verify_proof(master_key, &client_nonce, "SERVER", &server_proof) {
+    if !crypto::verify_proof(master_key, &client_nonce, server_label, &server_proof) {
         return Err("Server authentication failed: proof mismatch".into());
     }
 
@@ -301,5 +372,66 @@ mod tests {
             .unwrap_or_else(|| panic!("an io error, got {err}"));
         assert_eq!(io.kind(), std::io::ErrorKind::TimedOut, "{io:?}");
         trickler.join().unwrap();
+    }
+
+    #[test]
+    fn a_mirror_client_is_recognised_by_a_server_that_accepts_any_kind() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let master_key = MasterKey::from_bytes([42u8; 32]);
+        let server_key = master_key.clone();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            server_handshake_any(&mut stream, &server_key).expect("server handshake")
+        });
+
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let mut raw = TcpStream::connect(target_addr).expect("connect");
+        let client_session = client_handshake_kind(&mut raw, &master_key, HandshakeKind::Mirror)
+            .expect("client handshake");
+
+        let (server_session, kind) = handle.join().expect("join");
+        assert_eq!(kind, HandshakeKind::Mirror);
+        assert_eq!(client_session, server_session);
+    }
+
+    #[test]
+    fn a_message_client_still_yields_the_message_kind() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let master_key = MasterKey::from_bytes([43u8; 32]);
+        let server_key = master_key.clone();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            server_handshake_any(&mut stream, &server_key).expect("server handshake")
+        });
+
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let mut raw = TcpStream::connect(target_addr).expect("connect");
+        let client_session = client_handshake(&mut raw, &master_key).expect("client handshake");
+
+        let (server_session, kind) = handle.join().expect("join");
+        assert_eq!(kind, HandshakeKind::Message);
+        assert_eq!(client_session, server_session);
+    }
+
+    #[test]
+    fn an_old_server_rejects_a_mirror_client() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let master_key = MasterKey::from_bytes([44u8; 32]);
+        let server_key = master_key.clone();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            server_handshake(&mut stream, &server_key).is_err()
+        });
+
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let mut raw = TcpStream::connect(target_addr).expect("connect");
+        let client_rejected =
+            client_handshake_kind(&mut raw, &master_key, HandshakeKind::Mirror).is_err();
+
+        assert!(handle.join().expect("join"), "old server must reject");
+        assert!(
+            client_rejected,
+            "mirror client must fail against an old server"
+        );
     }
 }
