@@ -90,7 +90,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 
 | Link target | What happens |
 |---|---|
-| An anchor in the same document (`#...`), such as a footnote | Scrolls there. Links to headings (such as `[Overview](#overview)`) do not work for now (headings do not get the id they need) |
+| An anchor in the same document (`#...`), such as a footnote or a heading | Scrolls there. A link to a heading (such as `[Overview](#overview)`) scrolls the heading to the top of the pane (v0.5.14) |
 | `http://` / `https://` | Opens in your usual browser |
 | A `.md` / `.markdown` / `.pdf` file in the same folder or below it | Opens in this viewer |
 | Anything else (other kinds of files, outside the folder, `file:` and so on) | Nothing happens |
