@@ -60,6 +60,8 @@ pub struct PreviewCard {
     /// badges. `with_badges` / `with_dead` / `with_unread_bell` keep the
     /// legacy `is_dead` / `has_unread_bell` fields above in sync.
     pub badges: TerminalBadges,
+    /// #87: a remote card has no ✕ (the terminal is not ours to close).
+    closable: bool,
     /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
     /// hands this in mid-transition). `None` falls back to the old
     /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
@@ -87,6 +89,7 @@ impl PreviewCard {
             is_dead: false,
             has_unread_bell: false,
             badges: TerminalBadges::default(),
+            closable: true,
             gradient_alpha: None,
         }
     }
@@ -94,6 +97,16 @@ impl PreviewCard {
     pub fn with_state(mut self, state: InteractionState) -> Self {
         self.state = state;
         self
+    }
+
+    /// #87: `false` hides the ✕ and its hit area; the badges then use its slot.
+    pub fn with_closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+
+    pub fn is_closable(&self) -> bool {
+        self.closable
     }
 
     pub fn with_dead(mut self, is_dead: bool) -> Self {
@@ -176,7 +189,12 @@ impl PreviewCard {
     pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
         let header = self.header_rect();
         let top = header.y + (header.height - BADGE_SIZE_PX) / 2.0;
-        let mut right = self.close_button().rect.x - 6.0;
+        let close = self.close_button().rect;
+        let mut right = if self.closable {
+            close.x - 6.0
+        } else {
+            close.right()
+        };
         self.badges
             .stack()
             .into_iter()
@@ -243,7 +261,7 @@ impl PreviewCard {
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<PreviewCardHit> {
         let close = self.close_button().rect;
-        if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
+        if self.closable && hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
             return Some(PreviewCardHit::Close);
         }
         if hit_test_rounded_rect(&self.rect, Self::RADIUS.px(self.rect.height), point) {
@@ -363,8 +381,14 @@ impl PreviewCard {
         let name_color = resolve_name_color(self.state, palette);
         let lh = Self::NAME_STYLE.line_height_px();
         let close = self.close_button();
-        let text_right =
-            self.badge_rects().last().map_or(close.rect.x, |(_, r)| r.x) - Self::HEADER_PAD_X;
+        let text_right = self.badge_rects().last().map_or(
+            if self.closable {
+                close.rect.x
+            } else {
+                close.rect.right()
+            },
+            |(_, r)| r.x,
+        ) - Self::HEADER_PAD_X;
         Text::new(
             Rect::new(
                 header.x + Self::HEADER_PAD_X,
@@ -377,9 +401,11 @@ impl PreviewCard {
             name_color,
         )
         .draw(canvas, fonts);
-        close
-            .with_tint(palette.terminal_fg)
-            .draw(canvas, fonts, palette);
+        if self.closable {
+            close
+                .with_tint(palette.terminal_fg)
+                .draw(canvas, fonts, palette);
+        }
 
         for (kind, rect) in self.badge_rects() {
             draw_emoji_badge(canvas, fonts, palette, rect, kind);
@@ -487,6 +513,23 @@ mod tests {
             Rect::new(0.0, 0.0, 180.0, PreviewCard::HEIGHT_PX),
             "Next.js :3000",
         )
+    }
+
+    #[test]
+    fn a_card_that_is_not_closable_has_no_close_hit_and_badges_use_its_slot() {
+        let c = card().with_closable(false).with_badges(TerminalBadges {
+            remote: Some(BadgeKind::RemoteMac),
+            ..TerminalBadges::default()
+        });
+        let close = c.close_button().rect;
+        let centre = (close.x + close.width / 2.0, close.y + close.height / 2.0);
+        assert_eq!(c.hit_test(centre), Some(PreviewCardHit::Card));
+        assert_eq!(
+            c.badge_rect(BadgeKind::RemoteMac).unwrap().right(),
+            close.right()
+        );
+        let closable = card();
+        assert_eq!(closable.hit_test(centre), Some(PreviewCardHit::Close));
     }
 
     #[test]
@@ -739,6 +782,8 @@ mod v0_4_6_tests {
             failed: false,
             dead: true,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         });
         assert!(c.is_dead);
         assert!(c.has_unread_bell);
@@ -756,6 +801,8 @@ mod v0_4_6_tests {
             failed: true,
             dead: true,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         });
         let failed = c.failed_badge_rect().expect("failed badge present");
         let dead = c.dead_badge_rect().expect("dead badge present");
@@ -772,6 +819,8 @@ mod v0_4_6_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         });
         let running = c.running_badge_rect().expect("running badge present");
         let bell = c.unread_bell_rect().expect("bell badge present");

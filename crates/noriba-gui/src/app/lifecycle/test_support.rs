@@ -370,6 +370,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         tree
     }
@@ -401,6 +402,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         self.resize_all_project_sessions_to_layout(&tree);
         self.plan_preview_cards(&tree, now);

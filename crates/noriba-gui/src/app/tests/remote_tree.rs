@@ -1,0 +1,192 @@
+//! #87 Task 13: remote terminals show in the sidebar and the carousel with
+//! their OS icon, a stale badge and no close button (spec §2.4).
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use noriba_gallery::widgets::PreviewCard;
+use noriba_messaging::mirror::{HostOs, TerminalState, TerminalUuid, Wait, WireStatus};
+
+use crate::app::App;
+use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::{TerminalSpec, TerminalStatus};
+use crate::state::remote::LinkState;
+use crate::state::shell_choice::ShellChoice;
+use crate::widget_id::WidgetId;
+use crate::widget_tree::node::{PreviewCardLayout, TerminalRow};
+use crate::widget_tree::{WidgetNode, WidgetTree};
+
+fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
+    let mut app = App::new_test_app().unwrap();
+    let pid = app.state().active_project.expect("seeded project");
+    app.state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .passcode = Some("pw".into());
+    app.sync_messaging_hosts();
+    let inbox = app.test_remote_inbox(pid);
+    (app, pid, inbox)
+}
+
+fn state(id: TerminalUuid, name: &str, waiting: Option<Wait>) -> TerminalState {
+    TerminalState {
+        id,
+        name: name.into(),
+        role: "mac".into(),
+        cols: 80,
+        lines: 24,
+        status: WireStatus::Idle,
+        waiting,
+        shares_screen: true,
+    }
+}
+
+/// Feed `peer(1)` ("penkichi", macOS) with `all` and run Phase A's remote sync.
+fn feed(app: &mut App, inbox: &Arc<Mutex<RemoteInbox>>, all: Vec<TerminalState>) {
+    let peer = PeerKey { instance: [1; 16] };
+    let mut inbox = inbox.lock().unwrap();
+    inbox.events.push(InboxEvent::Hello {
+        peer: peer.clone(),
+        host: "penkichi".into(),
+        os: HostOs::MacOs,
+    });
+    inbox.events.push(InboxEvent::Terminals { peer, all });
+    drop(inbox);
+    app.sync_remote_terminals(Instant::now());
+}
+
+fn remote_id(app: &App, pid: ProjectId) -> TerminalId {
+    app.state().remote.of_project(pid).next().unwrap().id
+}
+
+fn rows(tree: &WidgetTree) -> &[TerminalRow] {
+    tree.nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::Sidebar { project_rows, .. } => Some(&project_rows[0].terminals[..]),
+            _ => None,
+        })
+        .expect("a sidebar")
+}
+
+fn cards(tree: &WidgetTree) -> &[PreviewCardLayout] {
+    tree.nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::PreviewCarousel { cards, .. } => Some(&cards[..]),
+            _ => None,
+        })
+        .expect("a carousel")
+}
+
+#[test]
+fn a_waiting_remote_terminal_shows_attention_and_its_os_icon() {
+    let (mut app, pid, inbox) = fixture();
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    feed(&mut app, &inbox, vec![state([1; 16], "claude", Some(wait))]);
+    let rid = remote_id(&app, pid);
+
+    let tree = app.test_build_widget_tree();
+    let row = rows(&tree).iter().find(|r| r.tid == rid).expect("row");
+    assert!(row.is_waiting);
+    assert!(!row.is_running, "a waiting terminal is not running");
+    assert_eq!(row.remote.map(|m| m.os), Some(HostOs::MacOs));
+    assert_eq!(row.messaging_badge, None);
+    let card = cards(&tree).iter().find(|c| c.tid == rid).expect("card");
+    assert!(card.is_waiting);
+    assert_eq!(card.remote.map(|m| m.os), Some(HostOs::MacOs));
+    assert_eq!(card.messaging_badge, None);
+}
+
+#[test]
+fn a_running_remote_terminal_shows_running_and_a_dead_one_dead() {
+    let (mut app, pid, inbox) = fixture();
+    let mut running = state([1; 16], "build", None);
+    running.status = WireStatus::Running;
+    let mut dead = state([2; 16], "old", None);
+    dead.status = WireStatus::Dead;
+    feed(&mut app, &inbox, vec![running, dead]);
+    let ids: Vec<_> = app.state().remote.of_project(pid).map(|t| t.id).collect();
+    let (build, old) = (ids[0], ids[1]); // sorted by name
+
+    let tree = app.test_build_widget_tree();
+    let r = |tid| rows(&tree).iter().find(|r| r.tid == tid).unwrap();
+    assert!(r(build).is_running && !r(build).is_dead);
+    assert!(r(old).is_dead && !r(old).is_running);
+    let c = |tid| cards(&tree).iter().find(|c| c.tid == tid).unwrap();
+    assert!(c(build).is_running && !c(build).is_dead);
+    assert!(c(old).is_dead && !c(old).is_running);
+}
+
+#[test]
+fn a_stale_remote_terminal_shows_the_unplugged_badge() {
+    let (mut app, pid, inbox) = fixture();
+    feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
+    let rid = remote_id(&app, pid);
+    let tree = app.test_build_widget_tree();
+    assert_eq!(
+        rows(&tree).iter().find(|r| r.tid == rid).unwrap().remote,
+        Some(crate::widget_tree::node::RemoteMark {
+            os: HostOs::MacOs,
+            stale: false
+        })
+    );
+
+    app.state_mut().remote.get_mut(rid).unwrap().link = LinkState::Stale;
+    let tree = app.test_build_widget_tree();
+    let row = rows(&tree).iter().find(|r| r.tid == rid).unwrap();
+    assert_eq!(row.remote.map(|m| m.stale), Some(true));
+    let card = cards(&tree).iter().find(|c| c.tid == rid).unwrap();
+    assert_eq!(card.remote.map(|m| m.stale), Some(true));
+}
+
+#[test]
+fn a_remote_card_has_no_close_button() {
+    let (mut app, pid, inbox) = fixture();
+    let local = TerminalId::new();
+    app.state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .terminals
+        .push(TerminalSpec {
+            id: local,
+            shell: ShellChoice::Wsl { distribution: None },
+            name: "local".into(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+    feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
+    let rid = remote_id(&app, pid);
+    app.render().unwrap();
+
+    let tree = app.last_tree.as_ref().expect("a rendered frame");
+    let close_centre = |card: &PreviewCardLayout| {
+        let r = PreviewCard::new(card.rect, card.name.clone())
+            .close_button()
+            .rect;
+        (r.x + r.width / 2.0, r.y + r.height / 2.0)
+    };
+    let remote = cards(tree).iter().find(|c| c.tid == rid).expect("card");
+    let (x, y) = close_centre(remote);
+    assert_eq!(app.hit_test_at(x, y), Some(WidgetId::PreviewCard(rid)));
+
+    // A local card keeps its ✕ (the control that makes the check above mean something).
+    let card = cards(tree)
+        .iter()
+        .find(|c| c.tid == local)
+        .expect("local card");
+    let (x, y) = close_centre(card);
+    assert_eq!(
+        app.hit_test_at(x, y),
+        Some(WidgetId::CloseTerminalButton(local))
+    );
+}

@@ -26,6 +26,14 @@ pub struct ProjectRow {
     pub terminals: Vec<TerminalRow>,
 }
 
+/// #87: what marks a row or card as a remote terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteMark {
+    pub os: noriba_messaging::mirror::HostOs,
+    /// The connection it came through has gone quiet (🔌).
+    pub stale: bool,
+}
+
 /// One terminal row nested under an expanded `ProjectRow` (spec §4.1's
 /// `TerminalListItem`).
 pub struct TerminalRow {
@@ -50,6 +58,8 @@ pub struct TerminalRow {
     pub has_unseen_viewer: bool,
     /// v0.5.4: LAN messaging status badge.
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
+    /// #87: `Some` for a terminal of another noriba process.
+    pub remote: Option<RemoteMark>,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -78,6 +88,8 @@ pub struct PreviewCardLayout {
     pub has_unseen_viewer: bool,
     /// v0.5.4: LAN messaging status badge.
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
+    /// #87: `Some` for a terminal of another noriba process.
+    pub remote: Option<RemoteMark>,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by

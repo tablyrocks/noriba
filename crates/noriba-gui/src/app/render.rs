@@ -457,6 +457,7 @@ impl App {
             &self.sessions,
             &self.state.attention,
             &self.messaging,
+            &self.state.remote,
         );
         self.resize_all_project_sessions_to_layout(&tree);
 

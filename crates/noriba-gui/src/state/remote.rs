@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use noriba_gallery::widgets::BadgeKind;
 use noriba_messaging::mirror::{HostOs, TerminalUuid, WireCursor, WireStatus};
 use noriba_terminal::Row;
 
@@ -20,14 +21,19 @@ pub enum LinkState {
     Stale,
 }
 
+/// The badge that tells a host's OS apart; the one table behind `os_icon`.
+pub fn badge_for_os(os: HostOs) -> BadgeKind {
+    match os {
+        HostOs::MacOs => BadgeKind::RemoteMac,
+        HostOs::Windows => BadgeKind::RemoteWindows,
+        HostOs::Linux => BadgeKind::RemoteLinux,
+        HostOs::Other => BadgeKind::RemoteOther,
+    }
+}
+
 /// The glyph that tells a host's OS apart in labels and cards.
 pub fn os_icon(os: HostOs) -> &'static str {
-    match os {
-        HostOs::MacOs => "🍎",
-        HostOs::Windows => "🪟",
-        HostOs::Linux => "🐧",
-        HostOs::Other => "🖥️",
-    }
+    badge_for_os(os).glyph()
 }
 
 /// One terminal of another noriba process.

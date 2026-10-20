@@ -10,6 +10,7 @@ mod pixel_to_cell;
 mod preview_refresh;
 mod remote_select;
 mod remote_sync;
+mod remote_tree;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]

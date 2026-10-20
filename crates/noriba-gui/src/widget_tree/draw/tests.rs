@@ -29,6 +29,7 @@ fn fixture_tree() -> WidgetTree {
                         is_waiting: false,
                         has_unseen_viewer: false,
                         messaging_badge: None,
+                        remote: None,
                     }],
                 }],
             },

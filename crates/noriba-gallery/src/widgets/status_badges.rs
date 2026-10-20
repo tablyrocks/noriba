@@ -17,6 +17,13 @@ pub enum BadgeKind {
     ViewerOpened,
     MsgAutoEnter,
     MsgManual,
+    /// #87: the OS of the host a remote terminal runs on.
+    RemoteMac,
+    RemoteWindows,
+    RemoteLinux,
+    RemoteOther,
+    /// #87: a remote terminal whose connection went quiet.
+    RemoteStale,
 }
 
 impl BadgeKind {
@@ -30,6 +37,11 @@ impl BadgeKind {
             BadgeKind::ViewerOpened => "📄",
             BadgeKind::MsgAutoEnter => "⚡",
             BadgeKind::MsgManual => "⏸️",
+            BadgeKind::RemoteMac => "🍎",
+            BadgeKind::RemoteWindows => "🪟",
+            BadgeKind::RemoteLinux => "🐧",
+            BadgeKind::RemoteOther => "🖥️",
+            BadgeKind::RemoteStale => "🔌",
         }
     }
 }

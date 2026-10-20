@@ -29,6 +29,10 @@ pub struct TerminalBadges {
     pub viewer_unseen: bool,
     /// v0.5.4: LAN messaging status badge (⚡ auto-enter or ⏸️ manual).
     pub messaging_badge: Option<BadgeKind>,
+    /// #87: the OS icon of a remote terminal (`BadgeKind::Remote*`).
+    pub remote: Option<BadgeKind>,
+    /// #87: the remote terminal's connection is stale (🔌).
+    pub stale: bool,
 }
 
 impl TerminalBadges {
@@ -36,7 +40,13 @@ impl TerminalBadges {
     /// a waiting terminal gets no bell badge, even for a bell that rang
     /// before the wait began).
     pub fn stack(&self) -> Vec<BadgeKind> {
-        let mut out = Vec::with_capacity(7);
+        let mut out = Vec::with_capacity(9);
+        if let Some(remote) = self.remote {
+            out.push(remote);
+        }
+        if self.stale {
+            out.push(BadgeKind::RemoteStale);
+        }
         if let Some(msg_badge) = self.messaging_badge {
             out.push(msg_badge);
         }
@@ -313,6 +323,32 @@ mod tests {
     }
 
     #[test]
+    fn remote_and_stale_badges_come_first_in_the_stack() {
+        let b = TerminalBadges {
+            remote: Some(BadgeKind::RemoteMac),
+            stale: true,
+            attention: true,
+            messaging_badge: Some(BadgeKind::MsgManual),
+            ..TerminalBadges::default()
+        };
+        let stack = b.stack();
+        assert_eq!(stack[0], BadgeKind::RemoteMac);
+        assert_eq!(stack[1], BadgeKind::RemoteStale);
+        assert_eq!(BadgeKind::RemoteStale.glyph(), "🔌");
+        assert_eq!(BadgeKind::RemoteLinux.glyph(), "🐧");
+        assert_eq!(BadgeKind::RemoteWindows.glyph(), "🪟");
+        assert_eq!(BadgeKind::RemoteOther.glyph(), "🖥️");
+        assert_eq!(BadgeKind::RemoteMac.glyph(), "🍎");
+        assert_eq!(elision_margin_for(b), 20 + stack.len() as u32 * 20);
+        // `stale` without a remote icon still shows the unplugged badge.
+        let only_stale = TerminalBadges {
+            stale: true,
+            ..TerminalBadges::default()
+        };
+        assert_eq!(only_stale.stack(), vec![BadgeKind::RemoteStale]);
+    }
+
+    #[test]
     fn new_defaults_to_idle_and_keeps_the_name() {
         let i = item();
         assert_eq!(i.state, InteractionState::Idle);
@@ -441,6 +477,8 @@ mod v0_4_6_badge_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         let one = TerminalBadges {
             viewer_unseen: false,
@@ -450,6 +488,8 @@ mod v0_4_6_badge_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         let three = TerminalBadges {
             viewer_unseen: false,
@@ -459,6 +499,8 @@ mod v0_4_6_badge_tests {
             failed: true,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         assert!(elision_margin_for(one) > elision_margin_for(none));
         assert!(elision_margin_for(three) > elision_margin_for(one));
@@ -474,6 +516,8 @@ mod v0_4_6_badge_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         // base margin = 20px per v0.4.4
         assert_eq!(elision_margin_for(none), 20);
@@ -490,6 +534,8 @@ mod v0_4_6_badge_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         assert_eq!(elision_margin_for(one), 40);
         let two = TerminalBadges {
@@ -500,6 +546,8 @@ mod v0_4_6_badge_tests {
             failed: false,
             dead: false,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         assert_eq!(elision_margin_for(two), 60);
     }
@@ -515,6 +563,8 @@ mod v0_4_6_badge_tests {
                 failed: false,
                 dead: false,
                 messaging_badge: None,
+                remote: None,
+                stale: false,
             });
         assert!(i.has_unread_bell);
         assert!(i.badges.bell);
@@ -530,6 +580,8 @@ mod v0_4_6_badge_tests {
             failed: true,
             dead: true,
             messaging_badge: None,
+            remote: None,
+            stale: false,
         };
         assert_eq!(
             all.stack(),

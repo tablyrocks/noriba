@@ -648,6 +648,8 @@ fn draw_sidebar_rail_section(
         dead,
         viewer_unseen,
         messaging_badge: None,
+        remote: None,
+        stale: false,
     };
     let none = TerminalBadges::default();
     // (name, active, expanded, [(terminal, active, badges)])

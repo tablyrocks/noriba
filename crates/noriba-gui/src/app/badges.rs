@@ -9,8 +9,10 @@ use crate::attention::Attention;
 use crate::messaging::{TerminalMessagingInfo, header_status_label};
 use crate::session::Session;
 use crate::state::ids::TerminalId;
+use crate::state::remote::RemoteHub;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
+use noriba_messaging::mirror::WireStatus;
 
 /// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
 /// and `MainTerminalContainer::status_label` from live `Session::status()`.
@@ -19,11 +21,23 @@ use crate::widget_tree::{WidgetNode, WidgetTree};
 /// so this runs as a short post-pass right after the tree is built,
 /// mirroring how `resize_all_project_sessions_to_layout` also mutates live
 /// state from the freshly built tree.
+/// Whether `tid` runs a command: a live session's status, or a remote
+/// terminal's last reported one (#87). Neither: not running.
+fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: TerminalId) -> bool {
+    match sessions.get(&tid) {
+        Some(session) => matches!(session.status(), SessionStatus::Running { .. }),
+        None => remote
+            .get(tid)
+            .is_some_and(|r| matches!(r.status, WireStatus::Running)),
+    }
+}
+
 pub(super) fn apply_session_badges(
     tree: &mut WidgetTree,
     sessions: &HashMap<TerminalId, Session>,
     attention: &HashMap<TerminalId, Attention>,
     messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
+    remote: &RemoteHub,
 ) {
     let now = Instant::now();
     for node in &mut tree.nodes {
@@ -32,9 +46,7 @@ pub(super) fn apply_session_badges(
                 for row in project_rows {
                     for terminal in &mut row.terminals {
                         terminal.is_running = !attention.contains_key(&terminal.tid)
-                            && sessions.get(&terminal.tid).is_some_and(|s| {
-                                matches!(s.status(), SessionStatus::Running { .. })
-                            });
+                            && running(sessions, remote, terminal.tid);
                         terminal.messaging_badge =
                             crate::messaging::info_for(messaging, terminal.tid)
                                 .map(TerminalMessagingInfo::badge_kind);
@@ -45,11 +57,8 @@ pub(super) fn apply_session_badges(
                 for card in cards {
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
-                    let Some(session) = sessions.get(&card.tid) else {
-                        continue;
-                    };
-                    card.is_running = !attention.contains_key(&card.tid)
-                        && matches!(session.status(), SessionStatus::Running { .. });
+                    card.is_running =
+                        !attention.contains_key(&card.tid) && running(sessions, remote, card.tid);
                 }
             }
             WidgetNode::MainTerminalContainer {

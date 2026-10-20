@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::remote::badge_for_os;
 
 /// Draws the nav buttons directly from `prev_rect` / `next_rect` /
 /// `prev_enabled` / `next_enabled` (already resolved by
@@ -46,14 +47,16 @@ pub(super) fn draw_preview_carousel(
             Radius::Default.px(card.rect.height),
             WidgetId::PreviewCard(card.tid),
         );
-        let close = GalleryPreviewCard::new(card.rect, card.name.clone())
-            .close_button()
-            .rect;
-        hits.push(
-            close,
-            Radius::Full.px(close.height),
-            WidgetId::CloseTerminalButton(card.tid),
-        );
+        if card.remote.is_none() {
+            let close = GalleryPreviewCard::new(card.rect, card.name.clone())
+                .close_button()
+                .rect;
+            hits.push(
+                close,
+                Radius::Full.px(close.height),
+                WidgetId::CloseTerminalButton(card.tid),
+            );
+        }
     }
 
     let nav_state = |enabled: bool| {
@@ -148,11 +151,14 @@ fn draw_preview_card(
         dead: card.is_dead,
         viewer_unseen: card.has_unseen_viewer,
         messaging_badge: card.messaging_badge,
+        remote: card.remote.map(|m| badge_for_os(m.os)),
+        stale: card.remote.is_some_and(|m| m.stale),
     };
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
-        .with_badges(badges);
+        .with_badges(badges)
+        .with_closable(card.remote.is_none());
 
     widget.draw_below_body(canvas, fonts, palette, &shadows.level1);
     let painted = match grid {
@@ -171,14 +177,16 @@ fn draw_preview_card(
         GalleryPreviewCard::RADIUS,
         animations.hover_value(WidgetId::PreviewCard(card.tid), now),
     );
-    let close = widget.close_button().rect;
-    draw_hover_overlay(
-        canvas,
-        palette,
-        close,
-        Radius::Full,
-        animations.hover_value(WidgetId::CloseTerminalButton(card.tid), now),
-    )
+    if widget.is_closable() {
+        let close = widget.close_button().rect;
+        draw_hover_overlay(
+            canvas,
+            palette,
+            close,
+            Radius::Full,
+            animations.hover_value(WidgetId::CloseTerminalButton(card.tid), now),
+        )
+    }
 }
 
 /// A miniature of the session's live grid, shrunk to fit `grid_area_rect`
