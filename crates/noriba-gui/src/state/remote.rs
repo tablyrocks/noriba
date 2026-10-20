@@ -20,6 +20,16 @@ pub enum LinkState {
     Stale,
 }
 
+/// The glyph that tells a host's OS apart in labels and cards.
+pub fn os_icon(os: HostOs) -> &'static str {
+    match os {
+        HostOs::MacOs => "🍎",
+        HostOs::Windows => "🪟",
+        HostOs::Linux => "🐧",
+        HostOs::Other => "🖥️",
+    }
+}
+
 /// One terminal of another noriba process.
 #[derive(Clone, Debug)]
 pub struct RemoteTerminal {
@@ -213,6 +223,14 @@ mod tests {
             last_frame: Instant::now(),
             link: LinkState::Live,
         });
+    }
+
+    #[test]
+    fn each_host_os_has_its_own_icon() {
+        assert_eq!(os_icon(HostOs::MacOs), "🍎");
+        assert_eq!(os_icon(HostOs::Windows), "🪟");
+        assert_eq!(os_icon(HostOs::Linux), "🐧");
+        assert_eq!(os_icon(HostOs::Other), "🖥️");
     }
 
     #[test]

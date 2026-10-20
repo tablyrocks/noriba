@@ -226,7 +226,7 @@ impl AppState {
     /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
         self.mark_terminal_seen(tid);
-        let Some(pid) = self.find_project_of(tid) else {
+        let Some(pid) = self.project_of_any(tid) else {
             return;
         };
         self.active_project = Some(pid);
@@ -251,14 +251,9 @@ impl AppState {
         }
         let terminal_still_owned = self
             .active_terminal
-            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+            .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self
-                .projects
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.terminals.first())
-                .map(|t| t.id);
+            let next_tid = self.terminal_rows(pid).first().copied();
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.ensure_preview_visible(tid);
@@ -286,13 +281,10 @@ impl AppState {
     /// fit in the viewport, since every index is then trivially `<
     /// preview_visible_count`.
     pub fn ensure_preview_visible(&mut self, tid: TerminalId) {
-        let Some(pid) = self.find_project_of(tid) else {
+        let Some(pid) = self.project_of_any(tid) else {
             return;
         };
-        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
-            return;
-        };
-        let Some(index) = project.terminals.iter().position(|t| t.id == tid) else {
+        let Some(index) = self.terminal_rows(pid).iter().position(|t| *t == tid) else {
             return;
         };
         let visible = self.preview_visible_count.max(1);
@@ -489,14 +481,9 @@ impl AppState {
         self.expanded_projects.insert(pid);
         let terminal_still_owned = self
             .active_terminal
-            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+            .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self
-                .projects
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.terminals.first())
-                .map(|t| t.id);
+            let next_tid = self.terminal_rows(pid).first().copied();
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.mark_terminal_seen(tid);

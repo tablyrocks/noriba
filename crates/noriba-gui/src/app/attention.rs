@@ -142,7 +142,7 @@ impl App {
         else {
             return false;
         };
-        if let Some(pid) = self.state.find_project_of(target) {
+        if let Some(pid) = self.state.project_of_any(target) {
             // Like a sidebar click into another project (v0.4.1 auto-expand).
             self.state.expanded_projects.insert(pid);
         }

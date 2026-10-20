@@ -42,7 +42,11 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
         sidebar_width: state.sidebar_width,
         sidebar_collapsed: state.sidebar_collapsed,
         active_project: state.active_project.map(|p| p.into_uuid()),
-        active_terminal: state.active_terminal.map(|t| t.into_uuid()),
+        // A remote id is made up per run and means nothing after a restart.
+        active_terminal: state
+            .active_terminal
+            .filter(|t| !state.is_remote(*t))
+            .map(|t| t.into_uuid()),
         expanded_projects: expanded,
         projects: state
             .projects

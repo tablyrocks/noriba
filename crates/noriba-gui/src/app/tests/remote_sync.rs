@@ -424,3 +424,56 @@ fn a_remote_update_forces_a_full_frame() {
     app.sync_remote_terminals(Instant::now());
     assert!(app.frame_policy.must_be_full());
 }
+
+#[test]
+fn events_from_one_project_never_touch_another_projects_peers() {
+    let (mut app, alpha, inbox_a) = fixture();
+    let beta = app.state_mut().add_project("Beta".into());
+    set_passcode(&mut app, beta, Some("pw-beta"));
+    app.sync_messaging_hosts();
+    let inbox_b = app.test_remote_inbox(beta);
+
+    let k = peer(1);
+    hello(&inbox_a, &k, "penkichi");
+    terminals(&inbox_a, &k, vec![state([1; 16], "claude", None)]);
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(app.state().remote.of_project(alpha).count(), 1);
+
+    // Project B's host reports the same peer key: every kind of event.
+    hello(&inbox_b, &k, "evil");
+    terminals(&inbox_b, &k, vec![state([9; 16], "intruder", None)]);
+    push(
+        &inbox_b,
+        InboxEvent::Gone {
+            peer: k.clone(),
+            terminal: [1; 16],
+        },
+    );
+    push(&inbox_b, InboxEvent::PeerLost { peer: k.clone() });
+    push(
+        &inbox_b,
+        InboxEvent::PeerStale {
+            peer: k.clone(),
+            stale: true,
+        },
+    );
+    inbox_b
+        .lock()
+        .unwrap()
+        .screens
+        .insert((k.clone(), [1; 16]), screen(80, 24, 5));
+    app.sync_remote_terminals(Instant::now());
+
+    assert_eq!(app.state().remote.of_project(beta).count(), 0);
+    let rows: Vec<_> = app.state().remote.of_project(alpha).collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "claude");
+    assert_eq!(rows[0].host, "penkichi");
+    assert_eq!(rows[0].link, LinkState::Live);
+    assert_eq!(rows[0].generation, 0, "B's screen must not reach A's row");
+    let info = app.state().remote.peer(&k).unwrap();
+    assert_eq!(info.project, alpha);
+    assert_eq!(info.host, "penkichi");
+    assert_eq!(info.link, LinkState::Live);
+    assert_eq!(info.lost_at, None);
+}

@@ -56,7 +56,7 @@ impl App {
                 changed = true;
             }
             for ((peer, remote), update) in screens {
-                changed |= self.apply_screen_update(&peer, remote, update, now);
+                changed |= self.apply_screen_update(pid, &peer, remote, update, now);
             }
         }
         changed |= self.forget_lost_peers(now);
@@ -110,7 +110,42 @@ impl App {
         }
     }
 
+    /// Whether `peer` may be touched by an event from `pid`'s inbox: unknown
+    /// to the hub, or already owned by `pid`. A peer found by another project's
+    /// host (another passcode) is never reachable from this one.
+    fn peer_open_to(&self, pid: ProjectId, peer: &PeerKey) -> bool {
+        self.state
+            .remote
+            .peer(peer)
+            .is_none_or(|p| p.project == pid)
+    }
+
+    /// Whether `pid` owns `peer` (it must have said `Hello` or listed terminals).
+    fn peer_owned_by(&self, pid: ProjectId, peer: &PeerKey) -> bool {
+        self.state
+            .remote
+            .peer(peer)
+            .is_some_and(|p| p.project == pid)
+    }
+
     fn apply_event(&mut self, pid: ProjectId, event: InboxEvent, now: Instant) {
+        let peer_of_event = match &event {
+            InboxEvent::Hello { peer, .. }
+            | InboxEvent::Terminals { peer, .. }
+            | InboxEvent::Gone { peer, .. }
+            | InboxEvent::PeerLost { peer }
+            | InboxEvent::PeerStale { peer, .. } => peer.clone(),
+        };
+        let allowed = match &event {
+            InboxEvent::Hello { .. } | InboxEvent::Terminals { .. } => {
+                self.peer_open_to(pid, &peer_of_event)
+            }
+            _ => self.peer_owned_by(pid, &peer_of_event),
+        };
+        if !allowed {
+            tracing::debug!(?pid, "ignored a mirror event for a peer of another project");
+            return;
+        }
         match event {
             InboxEvent::Hello { peer, host, os } => {
                 let host = txt_value(&host);
@@ -294,6 +329,7 @@ impl App {
     /// The newest screen of a known terminal; one nobody listed is ignored.
     fn apply_screen_update(
         &mut self,
+        pid: ProjectId,
         peer: &PeerKey,
         remote: TerminalUuid,
         update: ScreenUpdate,
@@ -302,7 +338,7 @@ impl App {
         let Some(tid) = self.state.remote.known(peer, remote) else {
             return false;
         };
-        let Some(t) = self.state.remote.get_mut(tid) else {
+        let Some(t) = self.state.remote.get_mut(tid).filter(|t| t.project == pid) else {
             return false;
         };
         t.rows = update.rows;
@@ -354,14 +390,29 @@ impl App {
             .active_terminal
             .is_some_and(|tid| gone.contains(&tid))
         {
-            // Back to a local terminal of the same project (spec §2.4).
-            self.state.active_terminal = self
-                .state
-                .projects
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.terminals.first())
-                .map(|t| t.id);
+            self.activate_fallback_after_remote_removal(pid);
+        }
+    }
+
+    /// The active remote terminal left: back to the first local terminal of
+    /// its project (spec §2.4), or to none when the project has no local one.
+    /// Goes through `set_active_terminal` so history, the gradient, the
+    /// preview carousel and the repaint stay consistent.
+    fn activate_fallback_after_remote_removal(&mut self, pid: ProjectId) {
+        let first_local = self
+            .state
+            .projects
+            .iter()
+            .find(|p| p.id == pid)
+            .and_then(|p| p.terminals.first())
+            .map(|t| t.id);
+        match first_local {
+            Some(tid) => self.set_active_terminal(tid),
+            None => {
+                let prev = self.state.active_terminal.take();
+                self.start_gradient_transition(prev, None);
+                self.mark_dirty();
+            }
         }
     }
 
