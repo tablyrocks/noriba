@@ -164,11 +164,12 @@ impl NetContext {
         }
     }
 
-    /// The peers to pick destinations from. Without `--all` the first
-    /// deliverable match is the destination (`send_can_stop`), so the wait
-    /// ends as soon as the table holds one; with `--all` it ends once
-    /// anything matches. Otherwise it waits for the table to change until
-    /// `wait` is over and answers with what is there (possibly nothing).
+    /// The peers to pick destinations from, under two rules. A targeted
+    /// send stops at the first deliverable match (`send_can_stop`). A send
+    /// with `--all` waits the whole `wait` window, so peers that resolve a
+    /// little later are not left out (the table may still be filling on a
+    /// fresh host). Either way it answers with what the table holds at the
+    /// end (possibly nothing), or at once when the host is shutting down.
     fn wait_for_destinations(
         &self,
         target_id: Option<&str>,
@@ -182,11 +183,7 @@ impl NetContext {
             // `wait_past`, never lost.
             let seen = self.peers.generation();
             let peers = self.peers.snapshot();
-            let ready = if all {
-                !select_targets(peers.clone(), target_id, target_role, true).is_empty()
-            } else {
-                send_can_stop(&peers, target_id, target_role, &self.hostname)
-            };
+            let ready = !all && send_can_stop(&peers, target_id, target_role, &self.hostname);
             let remaining = deadline.saturating_duration_since(Instant::now());
             if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
                 return peers;

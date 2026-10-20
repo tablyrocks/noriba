@@ -342,7 +342,7 @@ tests = [
 
 [[item]]
 id = "MSG-022"
-title = "msg list / send answer from the host's continuous PeerTable: list without a wait when the table has peers, at most LIST_DISCOVERY_WAIT when empty; send waits for the table to fill within discovery_wait"
+title = "msg list / send answer from the host's continuous PeerTable: list without a wait when the table has peers, at most LIST_DISCOVERY_WAIT when empty; send waits for the table to fill within discovery_wait (a targeted send stops at the first deliverable match, --all waits the whole window)"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -350,4 +350,5 @@ tests = [
   "noriba-gui[test:messaging_host]::list_answers_from_the_peer_table_without_waiting",
   "noriba-gui[test:messaging_host]::an_empty_table_makes_list_wait_at_most_the_list_wait",
   "noriba-gui[test:messaging_host]::send_waits_for_the_table_to_fill_then_delivers",
+  "noriba-gui[test:messaging_host]::send_all_waits_the_whole_window_and_reaches_a_late_peer",
 ]

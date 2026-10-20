@@ -864,3 +864,55 @@ fn send_waits_for_the_table_to_fill_then_delivers() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].content, "echo hi");
 }
+
+#[test]
+fn send_all_waits_the_whole_window_and_reaches_a_late_peer() {
+    let (sender, _) = host();
+    let (first, _) = host();
+    let (second, _) = host();
+    let table = sender.peers();
+    let a = loopback_peer(A, "worker", &first);
+    let b = loopback_peer(B, "worker", &second);
+    let filler = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        table.apply(PeerEvent::Resolved(a));
+        std::thread::sleep(Duration::from_millis(300));
+        table.apply(PeerEvent::Resolved(b));
+    });
+
+    let started = Instant::now();
+    let resp = run_job(
+        &sender,
+        NetJob::Send {
+            sender_term: None,
+            sender_role: None,
+            target_id: None,
+            target_role: None,
+            message: "echo all".into(),
+            no_enter: false,
+            all: true,
+            wait_secs: Some(1),
+        },
+    );
+    filler.join().unwrap();
+    assert!(resp.ok, "{:?}", resp.error);
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 2 terminal(s)")
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(950),
+        "--all sits out the whole window, took {:?}",
+        started.elapsed()
+    );
+    for receiver in [&first, &second] {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut got = Vec::new();
+        while got.is_empty() && Instant::now() < deadline {
+            got = receiver.drain_incoming();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].content, "echo all");
+    }
+}
