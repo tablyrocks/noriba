@@ -1,0 +1,87 @@
+//! Post-pass over a freshly built widget tree: fills the badge / status flags
+//! that live on `Session`, the attention map, the messaging hosts and the
+//! remote hub rather than on `AppState` (split out of `render.rs`).
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use crate::attention::Attention;
+use crate::messaging::{TerminalMessagingInfo, header_status_label};
+use crate::session::Session;
+use crate::state::ids::TerminalId;
+use crate::state::session_status::{SessionStatus, main_terminal_status_label};
+use crate::widget_tree::{WidgetNode, WidgetTree};
+
+/// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
+/// and `MainTerminalContainer::status_label` from live `Session::status()`.
+/// `build_widget_tree` only sees `AppState` (see its module docs), and
+/// `SessionStatus` lives on `Session` instead — owned separately by `App` —
+/// so this runs as a short post-pass right after the tree is built,
+/// mirroring how `resize_all_project_sessions_to_layout` also mutates live
+/// state from the freshly built tree.
+pub(super) fn apply_session_badges(
+    tree: &mut WidgetTree,
+    sessions: &HashMap<TerminalId, Session>,
+    attention: &HashMap<TerminalId, Attention>,
+    messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
+) {
+    let now = Instant::now();
+    for node in &mut tree.nodes {
+        match node {
+            WidgetNode::Sidebar { project_rows, .. } => {
+                for row in project_rows {
+                    for terminal in &mut row.terminals {
+                        terminal.is_running = !attention.contains_key(&terminal.tid)
+                            && sessions.get(&terminal.tid).is_some_and(|s| {
+                                matches!(s.status(), SessionStatus::Running { .. })
+                            });
+                        terminal.messaging_badge =
+                            crate::messaging::info_for(messaging, terminal.tid)
+                                .map(TerminalMessagingInfo::badge_kind);
+                    }
+                }
+            }
+            WidgetNode::PreviewCarousel { cards, .. } => {
+                for card in cards {
+                    card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
+                        .map(TerminalMessagingInfo::badge_kind);
+                    let Some(session) = sessions.get(&card.tid) else {
+                        continue;
+                    };
+                    card.is_running = !attention.contains_key(&card.tid)
+                        && matches!(session.status(), SessionStatus::Running { .. });
+                }
+            }
+            WidgetNode::MainTerminalContainer {
+                active_terminal,
+                status_label,
+                ..
+            } => {
+                *status_label = active_terminal.and_then(|tid| {
+                    let session_label = sessions.get(&tid).and_then(|session| {
+                        let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
+                        main_terminal_status_label(session.status(), waiting_since, now)
+                    });
+                    header_status_label(session_label, crate::messaging::info_for(messaging, tid))
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `tree` shows a MainTerminal header status label. The residual
+/// "exit N in Ns" label disappears by time alone (`RESIDUAL_FADE_AFTER`
+/// in `main_terminal_status_label`), so a frame that drew one forces the
+/// next frame full (v0.5.0-mac.5b final review I1).
+pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
+    tree.nodes.iter().any(|node| {
+        matches!(
+            node,
+            WidgetNode::MainTerminalContainer {
+                status_label: Some(_),
+                ..
+            }
+        )
+    })
+}

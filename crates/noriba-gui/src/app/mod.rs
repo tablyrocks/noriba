@@ -399,6 +399,7 @@ mod frame_deadlines;
 mod mirror_publish;
 pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
 pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
+mod badges;
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;

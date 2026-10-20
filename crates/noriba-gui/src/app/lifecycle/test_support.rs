@@ -19,7 +19,8 @@ use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_tree::build::build_widget_tree;
 
-use super::super::render::{apply_session_badges, draw_scene, viewport_rect_for};
+use super::super::badges::apply_session_badges;
+use super::super::render::{draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
