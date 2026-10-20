@@ -238,3 +238,42 @@ fn a_workspace_saved_with_a_remote_terminal_active_restores_the_first_local_term
     assert_eq!(restored.active_project, Some(pid));
     assert_eq!(restored.active_terminal, Some(first_local));
 }
+
+#[test]
+fn the_next_button_scrolls_onto_the_remote_cards() {
+    use crate::dispatch::WidgetAction;
+
+    let (mut app, pid, inbox) = fixture();
+    let have = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .terminals
+        .len();
+    for i in have..3 {
+        push_local(&mut app, pid, &format!("local{i}"));
+    }
+    feed(
+        &mut app,
+        &inbox,
+        vec![state([1; 16], "a", None), state([2; 16], "b", None)],
+    );
+    let rows = app.state().terminal_rows(pid);
+    assert_eq!(rows.len(), 5, "3 local + 2 remote cards");
+    app.state_mut().preview_visible_count = 4;
+    app.state_mut().preview_scroll_offset = 0;
+
+    app.dispatch(WidgetAction::CarouselNext);
+
+    let state = app.state();
+    assert_eq!(state.preview_scroll_offset, 1, "› moved one card");
+    let visible = state.preview_scroll_offset..state.preview_scroll_offset + 4;
+    assert!(visible.contains(&4), "the 5th (remote) card is visible");
+    assert_eq!(rows[4], remote_ids(&app, pid)[1]);
+
+    // The last full page is the bound: another › stays put.
+    app.dispatch(WidgetAction::CarouselNext);
+    assert_eq!(app.state().preview_scroll_offset, 1);
+}
