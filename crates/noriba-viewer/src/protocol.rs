@@ -5,10 +5,15 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::location::Location;
 use crate::quote::CopyUnit;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+/// Reply deadline of a request the host answers by itself.
+pub const REPLY_SECS: u64 = 5;
+/// Reply deadline of a request that waits for the page (find / outline).
+pub const PAGE_REPLY_SECS: u64 = 30;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -16,8 +21,33 @@ pub enum IpcRequest {
     Open {
         terminal: String,
         path: PathBuf,
+        /// v0.5.14: scroll to this location once opened; absent from older
+        /// `noriba-cli`.
+        #[serde(default)]
+        at: Option<Location>,
     },
     Close {
+        terminal: String,
+    },
+    // v0.5.14 viewer navigation
+    Goto {
+        terminal: String,
+        at: Location,
+    },
+    Find {
+        terminal: String,
+        query: String,
+        list: bool,
+        nth: Option<u32>,
+    },
+    FindStep {
+        terminal: String,
+        forward: bool,
+    },
+    Outline {
+        terminal: String,
+    },
+    ViewStatus {
         terminal: String,
     },
     // v0.5.4 messaging operations
@@ -50,6 +80,19 @@ pub enum IpcRequest {
         all: bool,
         wait_secs: Option<u64>,
     },
+}
+
+impl IpcRequest {
+    /// How long the CLI waits for this request's answer: longer for the
+    /// requests that round-trip through the page.
+    pub fn reply_secs(&self) -> u64 {
+        match self {
+            IpcRequest::Find { .. } | IpcRequest::FindStep { .. } | IpcRequest::Outline { .. } => {
+                PAGE_REPLY_SECS
+            }
+            _ => REPLY_SECS,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -134,6 +177,42 @@ pub fn ipc_endpoint_name(instance_key: &str, pid: u32) -> String {
     }
 }
 
+/// A position in a PDF's text layer: text item index and character offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextPos {
+    pub item: u32,
+    pub offset: u32,
+}
+
+/// One search hit in a PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PdfMatch {
+    pub page: u32,
+    pub excerpt: String,
+    pub start: TextPos,
+    pub end: TextPos,
+}
+
+/// Where the host asks the page to scroll to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum JumpTarget {
+    Lines {
+        first: u32,
+        last: u32,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    Page {
+        page: u32,
+    },
+    PdfMatch {
+        page: u32,
+        start: TextPos,
+        end: TextPos,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PageMessage {
@@ -160,6 +239,11 @@ pub enum PageMessage {
         ratio: f32,
         #[serde(default)]
         version: Option<u64>,
+        /// v0.5.14: the source lines in view (code / Markdown).
+        #[serde(default)]
+        first_line: Option<u32>,
+        #[serde(default)]
+        last_line: Option<u32>,
     },
     FocusTerminal,
     SelectDone,
@@ -185,6 +269,19 @@ pub enum PageMessage {
         error: PdfErrorKind,
         message: String,
     },
+    /// v0.5.14: the answer to a `find` request.
+    FindResult {
+        req: u64,
+        version: u64,
+        matches: Vec<PdfMatch>,
+        truncated: bool,
+    },
+    /// v0.5.14: the answer to an `outline` request.
+    OutlineResult {
+        req: u64,
+        version: u64,
+        items: Vec<OutlineItem>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -198,6 +295,18 @@ pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
+/// One heading of a document's outline: Markdown headings carry a source
+/// `line`, PDF outline entries a `page`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutlineItem {
+    pub level: u8,
+    pub title: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +316,7 @@ mod tests {
         let req = IpcRequest::Open {
             terminal: "t1".into(),
             path: PathBuf::from("/w/a.md"),
+            at: None,
         };
         let line = encode_request(&req).unwrap();
         assert!(
@@ -224,6 +334,7 @@ mod tests {
         let req = IpcRequest::Open {
             terminal: "t1".into(),
             path,
+            at: None,
         };
         assert!(encode_request(&req).is_err());
     }
@@ -236,6 +347,7 @@ mod tests {
         let req = IpcRequest::Open {
             terminal: "t1".into(),
             path,
+            at: None,
         };
         assert!(encode_request(&req).is_err());
     }
@@ -474,7 +586,9 @@ mod tests {
             decode_page_message(r#"{"kind":"scroll","ratio":0.5,"version":7}"#).unwrap(),
             PageMessage::Scroll {
                 ratio: 0.5,
-                version: Some(7)
+                version: Some(7),
+                first_line: None,
+                last_line: None
             }
         );
         for no_version in [
@@ -485,7 +599,9 @@ mod tests {
                 decode_page_message(no_version).unwrap(),
                 PageMessage::Scroll {
                     ratio: 0.5,
-                    version: None
+                    version: None,
+                    first_line: None,
+                    last_line: None
                 },
                 "{no_version}"
             );
@@ -499,5 +615,158 @@ mod tests {
             PageMessage::SelectDone
         );
         assert!(decode_page_message(r#"{"kind":"evil"}"#).is_err());
+    }
+
+    #[test]
+    fn view_requests_roundtrip_and_name_their_ops() {
+        let at = Location::Lines {
+            first: 12,
+            last: 20,
+        };
+        let reqs = [
+            IpcRequest::Open {
+                terminal: "t".into(),
+                path: "/a.md".into(),
+                at: Some(at),
+            },
+            IpcRequest::Goto {
+                terminal: "t".into(),
+                at: Location::Pages { first: 3, last: 3 },
+            },
+            IpcRequest::Find {
+                terminal: "t".into(),
+                query: "x y".into(),
+                list: false,
+                nth: Some(2),
+            },
+            IpcRequest::FindStep {
+                terminal: "t".into(),
+                forward: false,
+            },
+            IpcRequest::Outline {
+                terminal: "t".into(),
+            },
+            IpcRequest::ViewStatus {
+                terminal: "t".into(),
+            },
+        ];
+        for (req, op) in
+            reqs.iter()
+                .zip(["open", "goto", "find", "findstep", "outline", "viewstatus"])
+        {
+            let line = encode_request(req).unwrap();
+            assert!(line.contains(&format!("\"op\":\"{op}\"")), "{line}");
+            assert_eq!(decode_request(line.trim_end()).unwrap(), *req);
+        }
+        // An old noriba-cli sends no `at`.
+        let old = decode_request(r#"{"v":1,"op":"open","terminal":"t","path":"/a.md"}"#).unwrap();
+        assert_eq!(
+            old,
+            IpcRequest::Open {
+                terminal: "t".into(),
+                path: "/a.md".into(),
+                at: None
+            }
+        );
+        assert_eq!(reqs[2].reply_secs(), PAGE_REPLY_SECS);
+        assert_eq!(reqs[3].reply_secs(), PAGE_REPLY_SECS);
+        assert_eq!(reqs[4].reply_secs(), PAGE_REPLY_SECS);
+        assert_eq!(reqs[1].reply_secs(), REPLY_SECS);
+        assert_eq!(
+            IpcRequest::Close {
+                terminal: "t".into()
+            }
+            .reply_secs(),
+            REPLY_SECS
+        );
+    }
+
+    #[test]
+    fn navigation_page_messages_decode() {
+        let s = decode_page_message(
+            r#"{"kind":"scroll","ratio":0.5,"version":3,"first_line":40,"last_line":72}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            s,
+            PageMessage::Scroll {
+                ratio: 0.5,
+                version: Some(3),
+                first_line: Some(40),
+                last_line: Some(72)
+            }
+        );
+        let old = decode_page_message(r#"{"kind":"scroll","ratio":0.5,"version":3}"#).unwrap();
+        assert!(matches!(
+            old,
+            PageMessage::Scroll {
+                first_line: None,
+                last_line: None,
+                ..
+            }
+        ));
+        let f = decode_page_message(r#"{"kind":"find-result","req":7,"version":3,"matches":[{"page":2,"excerpt":"…p2 line 7…","start":{"item":5,"offset":3},"end":{"item":5,"offset":9}}],"truncated":false}"#).unwrap();
+        assert_eq!(
+            f,
+            PageMessage::FindResult {
+                req: 7,
+                version: 3,
+                truncated: false,
+                matches: vec![PdfMatch {
+                    page: 2,
+                    excerpt: "…p2 line 7…".into(),
+                    start: TextPos { item: 5, offset: 3 },
+                    end: TextPos { item: 5, offset: 9 }
+                }]
+            }
+        );
+        let o = decode_page_message(r#"{"kind":"outline-result","req":8,"version":3,"items":[{"level":1,"title":"Chapter One","page":1},{"level":2,"title":"Section","page":null}]}"#).unwrap();
+        assert_eq!(
+            o,
+            PageMessage::OutlineResult {
+                req: 8,
+                version: 3,
+                items: vec![
+                    OutlineItem {
+                        level: 1,
+                        title: "Chapter One".into(),
+                        line: None,
+                        page: Some(1)
+                    },
+                    OutlineItem {
+                        level: 2,
+                        title: "Section".into(),
+                        line: None,
+                        page: None
+                    }
+                ]
+            }
+        );
+        assert!(decode_page_message(r#"{"kind":"jump-done"}"#).is_err());
+    }
+
+    #[test]
+    fn jump_targets_serialize_with_a_kind_tag() {
+        let v = serde_json::to_value(JumpTarget::Lines {
+            first: 1,
+            last: 2,
+            text: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"kind":"lines","first":1,"last":2,"text":null})
+        );
+        let v = serde_json::to_value(JumpTarget::PdfMatch {
+            page: 3,
+            start: TextPos { item: 0, offset: 1 },
+            end: TextPos { item: 0, offset: 4 },
+        })
+        .unwrap();
+        assert_eq!(v["kind"], "pdf-match");
+        assert_eq!(
+            serde_json::to_value(JumpTarget::Page { page: 9 }).unwrap(),
+            serde_json::json!({"kind":"page","page":9})
+        );
     }
 }

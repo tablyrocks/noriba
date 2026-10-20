@@ -259,7 +259,10 @@ pub(super) fn flush(hwnd: HWND) {
         if !host_present(hwnd) {
             return;
         }
-        let item = take_internal(hwnd);
+        // A test holding the controller's result leaves it (and what
+        // follows it) queued; the declaration is still applied.
+        let held = test_seams::controller_held_next(hwnd);
+        let item = if held { None } else { take_internal(hwnd) };
         with_host(hwnd, |h| {
             take_inbox(hwnd, h);
             if let Some(item) = item {
@@ -267,7 +270,7 @@ pub(super) fn flush(hwnd: HWND) {
             }
             h.apply();
         });
-        if !internal_pending(hwnd) && !inbox_pending(hwnd) {
+        if held || (!internal_pending(hwnd) && !inbox_pending(hwnd)) {
             break;
         }
     }
@@ -328,6 +331,7 @@ pub(crate) fn page_cursor(hwnd: HWND) -> Option<windows::Win32::UI::WindowsAndMe
 
 /// Close and release this window's WebView (window destroyed).
 pub(super) fn shutdown(hwnd: HWND) {
+    test_seams::clear_hold(hwnd);
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
     drop(host); // `ViewerHost::drop` closes the WebView
     CONFIGURED.with(|c| c.borrow_mut().remove(&key(hwnd)));
@@ -352,6 +356,8 @@ pub(super) fn shutdown(hwnd: HWND) {
 /// created is first let finish (for at most `SETTLE_LIMIT`), so its
 /// controller can be closed instead of outliving `main`.
 pub fn shutdown_all() {
+    // A held controller is settled like any other queued one.
+    test_seams::clear_holds();
     settle_creations(SETTLE_LIMIT);
     let hosts: Vec<ViewerHost> = HOSTS.with(|h| h.borrow_mut().drain().map(|(_, v)| v).collect());
     drop(hosts);

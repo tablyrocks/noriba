@@ -11,6 +11,14 @@ let posTimer = 0;
 let resizeTimer = 0;
 let gen = 0; // bumped by every open() and by close(): a stale open() gives up
 let pending = null; // the version an open() is loading
+// v0.5.14: a jump and the find / outline requests that reached the module
+// while open() was loading their version, applied once it shows it.
+let pendingJump = null; // { version, target }
+let pendingReqs = [];   // [{ version, run }]
+const MAX_MATCHES = 100, EXCERPT_CONTEXT = 40;
+// pdf.js' TextLayer stops building spans past this many items (R3): a match
+// beyond it cannot be selected, only scrolled to.
+const MAX_TEXT_DIVS_TO_RENDER = 100000;
 
 function zoomFactor() { return st.zoom == null ? st.fit : st.zoom; }
 
@@ -60,12 +68,17 @@ function releaseCanvas(p) {
   if (p.canvas) { p.canvas.remove(); p.canvas = null; }
 }
 
-async function ensure(p) {
-  if (!st || !p.near) return;
+/// Builds the page's canvas, text and annotation layers. Resolves true once
+/// its text layer is in the DOM for the current `p.gen` (false when the
+/// document or the layers were replaced meanwhile). `force` builds a page
+/// that is not near the viewport yet (a jump to it).
+async function ensure(p, force) {
+  if (!st || !(p.near || force)) return false;
   const s = st;
   // p.gen changes when the layers are thrown away (zoom, resize): an ensure()
   // that resumes after that must not add layers built for the old viewport.
   const g = p.gen;
+  const live = () => st === s && p.gen === g;
   const viewport = p.page.getViewport({ scale: zoomFactor() });
   if (!p.canvas && !p.render) {
     const dpr = window.devicePixelRatio || 1;
@@ -79,14 +92,17 @@ async function ensure(p) {
     const task = p.page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
     p.render = task;
     try { await task.promise; } catch (e) { /* cancelled */ } finally { if (p.render === task) p.render = null; }
-    if (st !== s || p.gen !== g) return;
+    if (!live()) return false;
   }
   if (!p.text) {
     const tl = document.createElement('div'); tl.className = 'textLayer'; p.div.appendChild(tl); p.text = tl;
-    try { await new lib.TextLayer({ textContentSource: p.page.streamTextContent(), container: tl, viewport }).render(); }
-    catch (e) { console.warn('noriba: text layer p.' + p.index, e); } // the page keeps its canvas
-    if (st !== s || p.gen !== g) return;
+    // Kept on the page so every ensure() of it (a jump's too) waits for the
+    // rendered layer, even one that did not start it.
+    p.textDone = new lib.TextLayer({ textContentSource: p.page.streamTextContent(), container: tl, viewport }).render()
+      .then(() => true, (e) => { console.warn('noriba: text layer p.' + p.index, e); return false; }); // the page keeps its canvas
   }
+  const text = await p.textDone;
+  if (!live()) return false;
   if (!p.annots) {
     const al = document.createElement('div'); al.className = 'annotationLayer'; p.div.appendChild(al); p.annots = al;
     // Kept on the page so every ensure() of it waits for the rendered layer,
@@ -94,20 +110,33 @@ async function ensure(p) {
     p.annotsDone = (async () => {
       try {
         const annotations = await p.page.getAnnotations();
-        if (st !== s || p.gen !== g) return;
+        if (!live()) return;
         const layer = new lib.AnnotationLayer({ div: al, page: p.page, viewport: viewport.clone({ dontFlip: true }), linkService,
           accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null });
         await layer.render({ annotations, imageResourcesPath: u('pdfjs/images/'), renderForms: false, linkService,
           downloadManager: null, enableScripting: false, hasJSActions: false, fieldObjects: null });
         // A popup the PDF marks open was shown before the layer reached the
         // document, so the observer never saw it: place it now (it is pinned).
-        if (st === s && p.gen === g) {
+        if (live()) {
           for (const el of al.querySelectorAll('.popupAnnotation:not([hidden])')) { el.classList.add('noriba-pinned'); placePopup(s, el); }
         }
       } catch (e) { console.warn('noriba: annotation layer p.' + p.index, e); }
     })();
   }
   if (p.annotsDone) await p.annotsDone;
+  return text && live();
+}
+
+/// The 1-based page a destination (a name or an explicit array) points at,
+/// or null when it cannot be resolved.
+async function destPage(s, dest) {
+  try {
+    const d = typeof dest === 'string' ? await s.doc.getDestination(dest) : dest;
+    if (!Array.isArray(d) || d[0] == null) return null;
+    // Some PDFs name the page by its index instead of a reference.
+    const i = Number.isInteger(d[0]) ? d[0] : await s.doc.getPageIndex(d[0]);
+    return i >= 0 && i < s.pages.length ? i + 1 : null;
+  } catch (e) { return null; } // an unknown destination
 }
 
 const linkService = {
@@ -117,10 +146,9 @@ const linkService = {
   executeNamedAction() {}, executeSetOCGState() {},
   async goToDestination(dest) {
     if (!st || !st.doc) return;
-    try {
-      const d = typeof dest === 'string' ? await st.doc.getDestination(dest) : dest;
-      if (d && d[0]) { const i = await st.doc.getPageIndex(d[0]); scrollToPage(i + 1); }
-    } catch (e) { /* unknown destination: stay */ }
+    const s = st;
+    const n = await destPage(s, dest);
+    if (n && st === s) scrollToPage(n); // an unknown destination: stay
   },
   goToPage(n) { scrollToPage(n); },
   async getAttachmentContent() { return null; },
@@ -275,7 +303,7 @@ function rerenderAll() {
   for (const p of st.pages) {
     p.gen++;
     releaseCanvas(p);
-    if (p.text) { p.text.remove(); p.text = null; }
+    if (p.text) { p.text.remove(); p.text = null; p.textDone = null; }
     if (p.annots) { p.annots.remove(); p.annots = null; p.annotsDone = null; }
   }
   layout();
@@ -315,6 +343,8 @@ function dispose() {
 export function close() {
   gen++;
   pending = null;
+  pendingJump = null;
+  pendingReqs = [];
   dispose();
 }
 
@@ -351,6 +381,9 @@ export async function open(opts) {
   if (!st) showLoading(host);
   const g = ++gen;
   pending = opts.version;
+  // What waited for another version is for a document no longer coming.
+  if (pendingJump && pendingJump.version !== opts.version) pendingJump = null;
+  pendingReqs = pendingReqs.filter((r) => r.version === opts.version);
   const done = () => { if (g === gen) pending = null; };
   // A failure with nothing shown leaves the body empty, so the host's
   // status line (after #doc) is what the user sees.
@@ -393,7 +426,7 @@ export async function open(opts) {
       const page = await doc.getPage(i);
       if (g !== gen) { task.destroy().catch(() => {}); return; }
       const div = document.createElement('div'); div.className = 'page'; div.dataset.page = String(i);
-      pages.push({ index: i, page, base: page.getViewport({ scale: 1 }), div, canvas: null, render: null, text: null, annots: null, annotsDone: null, near: false, gen: 0 });
+      pages.push({ index: i, page, base: page.getViewport({ scale: 1 }), div, canvas: null, render: null, text: null, textDone: null, annots: null, annotsDone: null, near: false, gen: 0 });
     }
   } catch (e) {
     task.destroy().catch(() => {});
@@ -414,17 +447,174 @@ export async function open(opts) {
   // A reload keeps the page's zoom; another document takes its own (null =
   // fit-width), never the previous document's.
   const z = reload ? prevZoom : opts.position.zoom;
-  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, io: null, ro: null, mo: null };
+  const s = { version: opts.version, task, doc, pages, zoom: z == null ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), fit: 1, root, viewer, io: null, ro: null, mo: null, textIndex: [] };
   st = s;
   computeFit(); layout(); observe(); watchPopups(s);
   s.ro = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (st !== s) return; const pos = currentPosition(); const before = s.fit; computeFit(); if (s.zoom == null && s.fit !== before) rerenderAll(); else layout(); observe(); restore(pos); placeShownPopups(s); }, 100);
+    resizeTimer = setTimeout(() => {
+      if (st !== s) return;
+      const pos = currentPosition(); const before = s.fit; computeFit();
+      if (s.zoom == null && s.fit !== before) { rerenderAll(); observe(); restore(pos); } else {
+        // Page sizes are unchanged, so the current scroll is still valid.
+        // Restoring would hurt: `currentPosition` cannot represent a scroll
+        // inside the top margin above page 1, so a centred match there would
+        // snap to the page top.
+        layout(); observe();
+      }
+      placeShownPopups(s);
+    }, 100);
   });
   s.ro.observe(viewer);
   restore(opts.position || keep);
+  // A jump that arrived while this version loaded wins over the restore.
+  const j = pendingJump; pendingJump = null;
+  if (j && j.version === s.version) applyJump(s, j.target);
   reportPosition();
   post({ kind: 'pdf-info', version: s.version, pages: pages.length });
+  const q = pendingReqs; pendingReqs = [];
+  for (const r of q) if (r.version === s.version) r.run();
+}
+
+/// v0.5.14 (spec §3.3): jump to a page (its top at the viewport's top, D12)
+/// or to a find match (selected in the text layer and centred). Before the
+/// version handed to open() is shown the jump waits for it.
+export function jumpTo(target) {
+  if (!target) return;
+  if (pending !== null) { pendingJump = { version: pending, target }; return; }
+  if (st) applyJump(st, target);
+}
+
+function applyJump(s, target) {
+  if (target.kind === 'page') { scrollToPage(target.page); reportPosition(); return; }
+  if (target.kind === 'pdf-match') selectMatch(s, target).catch(() => {});
+}
+
+async function selectMatch(s, t) {
+  scrollToPage(t.page);
+  reportPosition();
+  const p = s.pages[t.page - 1];
+  if (!p) return;
+  const text = await pageText(s, t.page - 1);
+  if (!text || st !== s || !(await ensure(p, true)) || st !== s || !p.text) return;
+  // The n-th DOM span is the n-th item with a non-empty `str` (pdf.js'
+  // `hasText`); none past the TextLayer's own cap (R3).
+  if (t.end.item >= MAX_TEXT_DIVS_TO_RENDER) return;
+  const spans = p.text.querySelectorAll('span:not(.markedContent)');
+  const at = (pos) => {
+    const el = spans[text.spanOf[pos.item]];
+    const node = el && el.firstChild;
+    return node && node.nodeType === 3 && pos.offset <= node.data.length ? [node, pos.offset] : null;
+  };
+  const a = at(t.start), b = at(t.end);
+  if (!a || !b) return;
+  const r = document.createRange();
+  r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]);
+  const sel = getSelection();
+  sel.removeAllRanges(); sel.addRange(r);
+  if (window.noribaNav) window.noribaNav.centerRect(r.getBoundingClientRect());
+  reportPosition();
+}
+
+/// Page `i`'s folded text (spec §2.5), built once per version from the
+/// page's text content stream (not from the DOM, so a page without a text
+/// layer is searched too): `chars` are folded code points (lowercase,
+/// whitespace runs to one space, a space after an item with `hasEOL`),
+/// `map[k]` is the origin of `chars[k]` as [item, offset, length],
+/// `spanOf[item]` the item's DOM span index (-1 for an empty `str`, which
+/// gets no span).
+function pageText(s, i) {
+  if (!s.textIndex[i]) {
+    // Read `streamTextContent()` with a reader, as pdf.js's TextLayer does:
+    // `getTextContent()` iterates the stream with `for await`, and WebKit
+    // (macOS 26) has no `ReadableStream.prototype[Symbol.asyncIterator]`.
+    // Started inside a promise so a throw still ends in the `null` handler.
+    s.textIndex[i] = Promise.resolve().then(() => {
+      const reader = s.pages[i].page.streamTextContent().getReader();
+      const items = [];
+      const readAll = () => reader.read().then(({ value, done }) => {
+        if (done) return { items };
+        items.push(...value.items);
+        return readAll();
+      });
+      return readAll();
+    }).then((content) => {
+      const chars = [], map = [], spanOf = [];
+      let space = false, spans = 0;
+      const push = (ch, item, offset, len) => {
+        if (/\s/.test(ch)) { if (!space) { space = true; chars.push(' '); map.push([item, offset, len]); } return; }
+        space = false;
+        for (const l of ch.toLowerCase()) { chars.push(l); map.push([item, offset, len]); }
+      };
+      content.items.forEach((it, item) => {
+        const str = typeof it.str === 'string' ? it.str : '';
+        spanOf.push(str !== '' ? spans++ : -1);
+        for (let o = 0; o < str.length;) {
+          const ch = String.fromCodePoint(str.codePointAt(o));
+          push(ch, item, o, ch.length);
+          o += ch.length;
+        }
+        if (it.hasEOL) push(' ', item, str.length, 0);
+      });
+      // Each UTF-16 unit of `text` to its code point index, for indexOf().
+      const cp = [];
+      chars.forEach((c, k) => { for (let j = 0; j < c.length; j++) cp.push(k); });
+      return { chars, map, spanOf, text: chars.join(''), cp };
+    }, () => null);
+  }
+  return s.textIndex[i];
+}
+
+/// Fold like the host's `find::fold` (lowercase, whitespace runs to one space).
+const fold = (q) => q.toLowerCase().replace(/\s+/g, ' ');
+
+/// v0.5.14 (spec §2.5): every match of `query` in document order (none
+/// across pages), at most MAX_MATCHES, answered with `find-result`. A
+/// document replaced meanwhile gets no answer (the host's deadline does).
+export async function find(req, version, query) {
+  if (pending === version) { pendingReqs.push({ version, run: () => find(req, version, query) }); return; }
+  if (!st || st.version !== version) return;
+  const s = st;
+  const want = fold(String(query).trim());
+  const len = Array.from(want).length;
+  const matches = [];
+  let truncated = false;
+  for (let i = 0; want && i < s.pages.length && !truncated; i++) {
+    const t = await pageText(s, i);
+    if (st !== s) return;
+    if (!t) continue;
+    for (let at = t.text.indexOf(want); at >= 0; at = t.text.indexOf(want, at + want.length)) {
+      if (matches.length === MAX_MATCHES) { truncated = true; break; }
+      const a = t.cp[at], z = a + len - 1;
+      const lo = Math.max(0, a - EXCERPT_CONTEXT), hi = Math.min(t.chars.length, z + 1 + EXCERPT_CONTEXT);
+      const excerpt = (lo > 0 ? '…' : '') + t.chars.slice(lo, hi).join('') + (hi < t.chars.length ? '…' : '');
+      matches.push({ page: i + 1, excerpt, start: { item: t.map[a][0], offset: t.map[a][1] }, end: { item: t.map[z][0], offset: t.map[z][1] + t.map[z][2] } });
+    }
+  }
+  post({ kind: 'find-result', req, version, matches, truncated });
+}
+
+/// v0.5.14 (spec §2.6): the bookmarks, depth first, each with the page its
+/// destination resolves to (null when it does not), as `outline-result`.
+export async function outline(req, version) {
+  if (pending === version) { pendingReqs.push({ version, run: () => outline(req, version) }); return; }
+  if (!st || st.version !== version) return;
+  const s = st;
+  let tree = null;
+  try { tree = await s.doc.getOutline(); } catch (e) { tree = null; } // unreadable bookmarks: none
+  if (st !== s) return;
+  const items = [];
+  const walk = async (nodes, level) => {
+    for (const n of nodes || []) {
+      if (st !== s) return;
+      const page = await destPage(s, n.dest);
+      items.push({ level: Math.min(255, level), title: String(n.title || ''), page });
+      await walk(n.items, level + 1);
+    }
+  };
+  await walk(tree, 1);
+  if (st !== s) return;
+  post({ kind: 'outline-result', req, version, items });
 }
 
 addEventListener('scroll', () => { if (st) reportPosition(); });

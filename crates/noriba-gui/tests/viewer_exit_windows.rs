@@ -107,7 +107,12 @@ mod exit {
                 assert_eq!(window.test_viewer_phase(), "creating");
                 println!("VIEWER_CREATING");
             }
+            // The controller's result is held queued by a test seam: when
+            // the browser process answers fast, it is queued inside the
+            // `CreateCoreWebView2Controller` call and the same flush would
+            // apply it, so the state this role exits in would never be seen.
             "exit-with-controller-queued" => {
+                window.test_viewer_hold_controller();
                 h.send(WM_PAINT, 0, 0);
                 loop {
                     assert!(Instant::now() < deadline, "the controller never arrived");

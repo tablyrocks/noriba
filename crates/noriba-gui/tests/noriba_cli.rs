@@ -6,6 +6,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use noriba_gui::viewer::ipc::IpcServer;
+use noriba_viewer::location::Location;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 fn cli() -> Command {
@@ -62,7 +63,8 @@ fn open_sends_an_absolute_path_and_exits_zero() {
         req,
         IpcRequest::Open {
             terminal: "tid-1".into(),
-            path: base.join("docs").join("a b.md")
+            path: base.join("docs").join("a b.md"),
+            at: None,
         }
     );
     assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
@@ -298,4 +300,126 @@ fn a_busy_pipe_is_retried_until_it_is_free() {
     let line = serve.join().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(line.contains("close"), "{line}");
+}
+
+/// Run `noriba-cli <args>` against a fake server that answers `reply`;
+/// returns the request it saw, the process output and the cwd it ran in.
+fn run_view(
+    args: &[&str],
+    reply: IpcResponse,
+) -> (IpcRequest, std::process::Output, std::path::PathBuf) {
+    let server = unique_server();
+    let dir = tempfile::tempdir().unwrap();
+    let child = cli()
+        .current_dir(dir.path())
+        .env("NORIBA_TERMINAL_ID", "tid-1")
+        .env("NORIBA_IPC", server.endpoint())
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let req = answer(&server, reply);
+    let out = child.wait_with_output().unwrap();
+    #[cfg(unix)]
+    let base = dir.path().canonicalize().unwrap();
+    #[cfg(not(unix))]
+    let base = dir.path().to_path_buf();
+    (req, out, base)
+}
+
+#[test]
+fn view_goto_and_find_send_their_requests_and_print_the_data() {
+    let t = || "tid-1".to_string();
+    let (req, out, _) = run_view(
+        &["view", "goto", "12"],
+        IpcResponse::ok_with_data("docs/a.md:12 \"x\""),
+    );
+    assert_eq!(
+        req,
+        IpcRequest::Goto {
+            terminal: t(),
+            at: Location::Lines {
+                first: 12,
+                last: 12
+            }
+        }
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "docs/a.md:12 \"x\"\n");
+    assert_eq!(out.status.code(), Some(0));
+
+    let (req, out, _) = run_view(
+        &["view", "find", "quick", "brown", "--nth", "2"],
+        IpcResponse::ok_with_data("hit"),
+    );
+    assert_eq!(
+        req,
+        IpcRequest::Find {
+            terminal: t(),
+            query: "quick brown".into(),
+            list: false,
+            nth: Some(2)
+        }
+    );
+    assert_eq!(out.status.code(), Some(0));
+
+    let (req, _, _) = run_view(&["view", "find", "--prev"], IpcResponse::ok());
+    assert_eq!(
+        req,
+        IpcRequest::FindStep {
+            terminal: t(),
+            forward: false
+        }
+    );
+    let (req, _, _) = run_view(&["view", "outline"], IpcResponse::ok());
+    assert_eq!(req, IpcRequest::Outline { terminal: t() });
+    let (req, _, _) = run_view(&["view", "status"], IpcResponse::ok());
+    assert_eq!(req, IpcRequest::ViewStatus { terminal: t() });
+}
+
+#[test]
+fn view_open_with_a_location_sends_at_and_warns_when_it_is_ignored() {
+    let (req, out, base) = run_view(&["view", "open", "docs/a b.md:12"], IpcResponse::ok());
+    assert_eq!(
+        req,
+        IpcRequest::Open {
+            terminal: "tid-1".into(),
+            path: base.join("docs").join("a b.md"),
+            at: Some(Location::Lines {
+                first: 12,
+                last: 12
+            }),
+        }
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("this noriba ignored the location (update noriba)"),
+        "{out:?}"
+    );
+
+    let (_, out, _) = run_view(
+        &["view", "open", "docs/a b.md:12"],
+        IpcResponse::ok_with_data("docs/a b.md:12"),
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "docs/a b.md:12\n");
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("ignored"));
+
+    // No location asked: an `ok` without data is the normal answer.
+    let (_, out, _) = run_view(&["view", "open", "docs/a.md"], IpcResponse::ok());
+    assert!(String::from_utf8_lossy(&out.stderr).is_empty(), "{out:?}");
+}
+
+#[test]
+fn an_old_noriba_is_named_when_it_rejects_a_new_op() {
+    let (_, out, _) = run_view(
+        &["view", "goto", "12"],
+        IpcResponse::err("bad request: unknown variant `goto`, expected one of `open`, `close`"),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("does not support `view goto` (update noriba)"),
+        "{out:?}"
+    );
 }

@@ -306,10 +306,12 @@ pub fn view024_the_page_cannot_navigate_away_from_the_shell() {
     );
 }
 
-/// An in-page anchor is a same-document navigation: the shell stays
-/// loaded and later saves still reach it.
+/// A heading link scrolls the page itself (#29: no `location.hash`, no
+/// navigation): the shell stays loaded and later saves still reach it.
 pub fn view024_an_anchor_link_keeps_the_page_fed() {
-    let (h, doc, _) = open_viewer("[down](#end)\n\n# One\n");
+    // Enough paragraphs before the heading for the page to scroll to it.
+    let paras: String = (1..=40).map(|i| format!("para {i}\n\n")).collect();
+    let (h, doc, _) = open_viewer(&format!("[down](#one)\n\n{paras}# One\n"));
     ready(&h);
     until_eval(
         &h,
@@ -317,12 +319,13 @@ pub fn view024_an_anchor_link_keeps_the_page_fed() {
         "\"One\"",
     );
     h.page_eval("document.querySelector('a').click(); 1");
-    until_eval(&h, "location.hash", "\"#end\"");
+    until_eval(&h, "scrollY > 0", "true");
+    assert_eq!(h.page_eval("location.hash"), "\"\"");
     for _ in 0..10 {
         h.pump();
     }
     assert!(h.main_window_services().test_viewer_page_ready());
-    std::fs::write(&doc, "[down](#end)\n\n# Two\n").unwrap();
+    std::fs::write(&doc, format!("[down](#one)\n\n{paras}# Two\n")).unwrap();
     until_eval_for(
         &h,
         "document.querySelector('#doc h1')?.textContent",

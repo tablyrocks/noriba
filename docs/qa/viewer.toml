@@ -943,13 +943,14 @@ expect = "While the page is clicked the terminal cursor is hollow and Cmd+C copi
 
 [[item]]
 id = "VIEW-043"
-title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_viewers lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close"
+title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_viewers lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close. The controller-queued role holds the controller's result with a test seam so the race with a synchronous completion cannot hide the state; the hold releases into a ready WebView"
 introduced = "v0.5.0"
 os = ["windows"]
 kind = "auto"
 tests_windows = [
   "noriba-gui[test:viewer_exit_windows]::exit_while_the_webview_is_being_created_leaves_no_crash_report",
   "noriba-gui[test:viewer_exit_windows]::exit_with_the_controller_queued_leaves_no_crash_report",
+  "noriba-gui[test:viewer_hold_windows]::a_held_controller_stays_queued_and_its_release_makes_the_webview_ready",
   "noriba-gui[test:viewer_exit_windows]::exit_after_a_failed_attach_leaves_no_crash_report",
   "noriba-gui[test:viewer_webview_windows]::an_attach_that_fails_after_adding_its_visual_is_reported",
   "noriba-gui[lib]::platform::windows::viewer::tests::a_viewer_message_inside_a_handler_waits_for_the_outermost_one",
@@ -1213,3 +1214,161 @@ steps = """
 3. Look at the long line: its wrapped continuation rows
 """
 expect = "2: the clipboard holds `src/main.rs:3-6 \"...\"` whose text has no line numbers; 3: the continuation rows start under the code, not under the number"
+
+[[item]]
+id = "VIEW-058"
+title = "The pure-Rust half of navigation: locations parse and format in the quote form and a quote splits into path and location, a find folds case and whitespace and reports lines with bounded excerpts and a capped match count, Markdown headings get `h-` ids and an anchor and the outline lists them with their lines, the new view requests round-trip and the page messages and jump targets (de)serialize, and the bookmarked test PDF has an outline and a valid xref"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::location::tests::locations_parse_and_format_in_the_quote_form",
+  "noriba-viewer[lib]::location::tests::a_quote_splits_into_its_path_and_location",
+  "noriba-viewer[lib]::find::tests::find_folds_case_and_whitespace_and_reports_lines",
+  "noriba-viewer[lib]::find::tests::excerpts_are_bounded_and_matches_are_capped",
+  "noriba-viewer[lib]::markdown::tests::headings_get_prefixed_ids_and_an_anchor",
+  "noriba-viewer[lib]::markdown::tests::the_outline_lists_headings_with_their_lines",
+  "noriba-viewer[lib]::protocol::tests::view_requests_roundtrip_and_name_their_ops",
+  "noriba-viewer[lib]::protocol::tests::navigation_page_messages_decode",
+  "noriba-viewer[lib]::protocol::tests::jump_targets_serialize_with_a_kind_tag",
+  "noriba-viewer[lib]::test_pdf::tests::the_bookmarked_pdf_has_an_outline_and_a_valid_xref",
+]
+
+[[item]]
+id = "VIEW-059"
+title = "The host answers goto / find / outline / status from its own state (App with FakePty, no WebView): goto sets a jump and replies with the line text, validates lines, pages and kinds, and says so for a background terminal; open with a location jumps without reloading the same file and queues on a new one; Markdown find lists, jumps and steps both ways and searches again after a reload; a PDF find is refused off screen, parked on screen and answered by the page, and an unanswered one reaches the CLI as `did not answer`; outline and status text; a scroll report for another document version is ignored; the reply helpers (line counts, folded 80-character line text, kind names, match plurals, PDF outline rows)"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_nav::goto_sets_a_jump_and_answers_with_the_line_text",
+  "noriba-gui[lib]::app::tests::viewer_nav::goto_validates_lines_pages_and_kinds",
+  "noriba-gui[lib]::app::tests::viewer_nav::goto_in_a_pdf_moves_to_the_first_page_and_checks_the_page_count",
+  "noriba-gui[lib]::app::tests::viewer_nav::a_jump_from_a_background_terminal_waits_in_its_state_and_says_so",
+  "noriba-gui[lib]::app::tests::viewer_nav::open_with_a_location_jumps_without_reloading_the_same_file_and_queues_on_a_new_one",
+  "noriba-gui[lib]::app::tests::viewer_nav::find_in_markdown_lists_jumps_and_steps",
+  "noriba-gui[lib]::app::tests::viewer_nav::find_steps_both_ways_and_searches_again_after_a_reload",
+  "noriba-gui[lib]::app::tests::viewer_nav::a_pdf_find_is_refused_off_screen_parked_on_screen_and_answered_by_the_page",
+  "noriba-gui[lib]::app::tests::viewer_nav::outline_comes_from_the_markdown_text_or_says_why_not",
+  "noriba-gui[lib]::app::tests::viewer_nav::status_reports_the_lines_or_page_on_screen",
+  "noriba-gui[lib]::app::tests::viewer_nav::an_unanswered_pdf_find_reaches_the_cli_as_did_not_answer",
+  "noriba-gui[lib]::app::tests::viewer_messages::scroll_lines_for_another_version_are_ignored",
+  "noriba-gui[lib]::app::viewer_nav::tests::line_count_counts_as_the_page_numbers_lines",
+  "noriba-gui[lib]::app::viewer_nav::tests::line_text_is_folded_and_cut_to_80_chars",
+  "noriba-gui[lib]::app::viewer_nav::tests::kind_name_comes_from_the_content_or_the_extension",
+  "noriba-gui[lib]::app::viewer_nav::tests::match_counts_are_pluralised_in_one_place",
+  "noriba-gui[lib]::app::viewer_nav::tests::outline_rows_indent_pdf_bookmarks_and_mark_unresolved_pages",
+]
+
+[[item]]
+id = "VIEW-060"
+title = "What the host pushes to the page: a jump is pushed once per seq after the document and not again on a reload, a jump waits for content and survives a terminal switch, a page request (PDF find / outline) is pushed the same way, the page calls are JSON, and jumps and page requests take increasing seqs and an open clears them"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::page_sync::tests::a_jump_is_pushed_once_after_the_document_and_not_again_on_a_reload",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_jump_waits_for_content_and_survives_a_terminal_switch",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_page_request_is_pushed_like_a_jump",
+  "noriba-gui[lib]::viewer::page_script::tests::navigation_calls_are_json",
+  "noriba-gui[lib]::viewer::state::nav_tests::jumps_and_page_requests_take_increasing_seqs_and_open_clears_them",
+]
+
+[[item]]
+id = "VIEW-061"
+title = "noriba-cli view subcommands: goto / find / outline / status / open-with-a-location parse and the usage names every one, errors name their namespace, the requests reach a stub endpoint and the reply data is printed, a location on `open` is sent as `at` and an ignored one warns, an old noriba rejecting a new op is named, the host's answer wait outlasts the 30 s park deadline and ends before the CLI's, and a find answered after 5 s still reaches the client over a real IPC connection"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::tests::view_subcommands_parse",
+  "noriba-gui[bin:noriba-cli]::tests::errors_name_their_namespace",
+  "noriba-gui[bin:noriba-cli]::tests::usage_mentions_every_view_subcommand",
+  "noriba-gui[lib]::viewer::ipc::tests::the_answer_wait_outlasts_the_park_deadline_and_ends_before_the_cli",
+  "noriba-gui[test:noriba_cli]::view_goto_and_find_send_their_requests_and_print_the_data",
+  "noriba-gui[test:noriba_cli]::view_open_with_a_location_sends_at_and_warns_when_it_is_ignored",
+  "noriba-gui[test:noriba_cli]::an_old_noriba_is_named_when_it_rejects_a_new_op",
+  "noriba-gui[test:viewer_ipc]::a_find_request_waits_longer_than_five_seconds_for_its_answer",
+]
+
+[[item]]
+id = "VIEW-062"
+title = "Jumps in the real WebView for Markdown and source files: a line is centred and selected without moving focus, a range selects across blocks and stops before the next block, a soft-broken or fenced line selects only that line, a line after an inline code span crossing source lines selects that line (and a line inside the span the whole span), find selects only the matched text, a code file selects its lines without the gutter, Raw mode keeps its mode, a table row or blank quote line selects the nearest text, a heading link scrolls to its heading and a missing one does nothing, and a jump for another version is ignored while the first scroll report carries the lines on screen (Windows; the macOS rows cover the Markdown, range, soft-break, code-span, find, code, heading-link and lines-on-screen cases, plus an anchor link keeping the page fed)"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:viewer_nav_windows]::goto_a_markdown_line_centres_and_selects_it_without_focus",
+  "noriba-gui[test:viewer_nav_windows]::goto_a_range_selects_across_blocks_and_stops_before_the_next_block",
+  "noriba-gui[test:viewer_nav_windows]::goto_a_soft_broken_line_and_a_fenced_line_select_only_that_line",
+  "noriba-gui[test:viewer_nav_windows]::find_selects_only_the_matched_text",
+  "noriba-gui[test:viewer_nav_windows]::goto_after_a_code_span_crossing_lines_selects_the_right_line",
+  "noriba-gui[test:viewer_nav_windows]::goto_in_a_code_file_selects_the_lines_without_the_gutter",
+  "noriba-gui[test:viewer_nav_windows]::goto_in_raw_mode_selects_the_source_lines_and_keeps_the_mode",
+  "noriba-gui[test:viewer_nav_windows]::goto_a_table_row_and_a_blank_quote_line_select_the_nearest_text",
+  "noriba-gui[test:viewer_nav_windows]::a_heading_link_scrolls_to_the_heading_and_a_missing_one_does_nothing",
+  "noriba-gui[test:viewer_nav_windows]::a_jump_for_another_version_is_ignored_and_the_first_report_carries_lines",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_a_markdown_line_centres_and_selects_it_without_focus",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_a_range_stops_before_the_next_block",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_a_soft_broken_line_selects_only_that_line",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_find_selects_only_the_matched_text",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_after_a_code_span_crossing_lines_selects_the_right_line",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_goto_in_a_code_file_selects_the_lines_without_the_gutter",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_a_heading_link_scrolls_to_the_heading",
+  "noriba-gui[test:macos_events]::viewer_nav::view062_the_first_scroll_report_carries_the_lines_on_screen",
+  "noriba-gui[test:macos_events]::viewer::view024_an_anchor_link_keeps_the_page_fed",
+]
+
+[[item]]
+id = "VIEW-063"
+title = "Jumps and search in a PDF in the real WebView: a page jump reports that page, find lists every matching page and selects the match even on a far page, outline lists the bookmarks and a plain PDF has none (Windows also: find --next steps through the pages and stops at the last match, and find still works with ReadableStream async iteration removed, proving the reader path WebKit needs, and a resize that keeps the fit leaves a match centred in the top margin where it is)"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:viewer_nav_pdf_windows]::goto_a_pdf_page_reports_that_page",
+  "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_lists_every_page_and_selects_the_match_even_on_a_far_page",
+  "noriba-gui[test:viewer_nav_pdf_windows]::outline_lists_the_bookmarks_and_a_plain_pdf_has_none",
+  "noriba-gui[test:viewer_nav_pdf_windows]::find_next_steps_through_the_pages_and_stops_at_the_last_match",
+  "noriba-gui[test:viewer_nav_pdf_windows]::find_in_a_pdf_works_without_readable_stream_async_iteration",
+  "noriba-gui[test:viewer_nav_pdf_windows]::a_resize_that_keeps_the_fit_leaves_a_centred_match_where_it_is",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::viewer_nav::view063_goto_a_pdf_page_reports_that_page",
+  "noriba-gui[test:macos_events]::viewer_nav::view063_find_in_a_pdf_selects_the_match_on_a_far_page",
+  "noriba-gui[test:macos_events]::viewer_nav::view063_outline_lists_the_bookmarks",
+]
+
+[[item]]
+id = "VIEW-064"
+title = "A jump is visible: with the terminal focused, `view goto` / `view find` in a Markdown file, a source file and a PDF leave a visible selection on both OSes and put the target around the middle of the pane"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/viewer.css", "crates/noriba-viewer/assets/viewer.js", "crates/noriba-viewer/assets/pdf-view.js"]
+steps = """
+1. Open a long Markdown file, a source file and a multi-page PDF in the viewer; keep keyboard focus in the terminal
+2. `noriba-cli view goto 80`, then `noriba-cli view find <a phrase>` in the Markdown file and in the source file
+3. `noriba-cli view goto p.5` and `noriba-cli view find <a phrase in the PDF text>` in the PDF
+"""
+expect = "2-3: the target text is selected and the selection is visible (not invisible or too faint) although the page has no focus, and the target sits around the middle of the pane; the terminal keeps the keyboard focus"
+
+[[item]]
+id = "VIEW-065"
+title = "A real book PDF (vertical text, ruby): `view outline` lists its bookmarks when it has them and `view find` for a phrase of the body selects it or answers `no matches`"
+introduced = "v0.5.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/viewer.css", "crates/noriba-viewer/assets/viewer.js", "crates/noriba-viewer/assets/pdf-view.js"]
+steps = """
+1. Open a book PDF with vertical text or ruby and bookmarks (for example a Japanese novel or technical book) in the viewer
+2. `noriba-cli view outline`
+3. `noriba-cli view find <a phrase from the body>`; if it reports `no matches`, retry with a shorter phrase
+"""
+expect = "2: the bookmarks are listed as `p.<n>  <title>` rows (or `no outline (the PDF has no bookmarks)` when it has none); 3: the phrase is found and selected on its page, or `no matches` is reported (never a hang or `did not answer` on the second run)"

@@ -7,6 +7,8 @@ use std::borrow::Cow;
 use comrak::nodes::NodeValue;
 use comrak::{Arena, Options, format_html, parse_document};
 
+use crate::protocol::OutlineItem;
+
 pub struct RenderOptions<'a> {
     /// Page origin ending in `/`: `https://noriba.viewer/` on Windows,
     /// `noriba-viewer://app/` on macOS (spec §5.3).
@@ -29,6 +31,7 @@ fn options() -> Options<'static> {
     o.extension.strikethrough = true;
     o.extension.autolink = true;
     o.extension.footnotes = true;
+    o.extension.header_id_prefix = Some("h-".into());
     o.render.sourcepos = true;
     // `render.unsafe_` stays at its default (false): raw HTML is omitted
     // and `javascript:` / `data:` link URLs are dropped by comrak.
@@ -50,6 +53,34 @@ pub fn render(md: &str, opts: &RenderOptions) -> String {
     let mut out = String::new();
     format_html(root, &options, &mut out).expect("formatting into a String cannot fail");
     strip_del_sourcepos(&out)
+}
+
+/// Headings in document order (ATX and setext, none inside code blocks).
+pub fn outline(md: &str) -> Vec<OutlineItem> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, md, &options());
+    root.descendants()
+        .filter_map(|node| {
+            let data = node.data.borrow();
+            let NodeValue::Heading(h) = &data.value else {
+                return None;
+            };
+            let mut title = String::new();
+            for d in node.descendants() {
+                match &d.data.borrow().value {
+                    NodeValue::Text(t) => title.push_str(t),
+                    NodeValue::Code(c) => title.push_str(&c.literal),
+                    _ => {}
+                }
+            }
+            Some(OutlineItem {
+                level: h.level,
+                title,
+                line: Some(data.sourcepos.start.line as u32),
+                page: None,
+            })
+        })
+        .collect()
 }
 
 /// comrak puts `data-sourcepos` on inline `<del>` too; only blocks need it.
@@ -241,6 +272,40 @@ mod tests {
         let out = html("# Title\n\nline one\nline two\n");
         assert!(out.contains("data-sourcepos=\"1:1-1:7\""), "{out}");
         assert!(out.contains("data-sourcepos=\"3:1-4:8\""), "{out}");
+    }
+
+    #[test]
+    fn headings_get_prefixed_ids_and_an_anchor() {
+        let out = html("# Overview\n\n## Overview\n\n## 概要\n");
+        assert!(out.contains(r#"<h1 id="h-overview""#), "{out}");
+        assert!(out.contains(r#"<h2 id="h-overview-1""#), "{out}");
+        assert!(out.contains(r#"<h2 id="h-概要""#), "{out}");
+        assert!(
+            out.contains(
+                r##"<a href="#overview" aria-label="Link to heading 'Overview'" data-heading-content="Overview" class="anchor"></a>"##
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn the_outline_lists_headings_with_their_lines() {
+        let md = "# A\n\ntext\n## **B** `c`\n\n```\n# not a heading\n```\n\nSetext\n======\n";
+        let items = outline(md);
+        let got: Vec<(u8, &str, Option<u32>)> = items
+            .iter()
+            .map(|i| (i.level, i.title.as_str(), i.line))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (1, "A", Some(1)),
+                (2, "B c", Some(4)),
+                (1, "Setext", Some(10))
+            ]
+        );
+        assert!(items.iter().all(|i| i.page.is_none()));
+        assert!(outline("no headings\n").is_empty());
     }
 
     #[test]

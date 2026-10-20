@@ -169,3 +169,46 @@ pub fn renderer_pids(hwnd: HWND) -> Vec<u32> {
     })
     .unwrap_or_default()
 }
+
+thread_local! {
+    /// Windows whose controller creation result stays queued (unapplied)
+    /// until `release_controller`.
+    static HOLD_CONTROLLER: RefCell<std::collections::HashSet<isize>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+/// Keep this window's `ControllerCreated` queued when it arrives, even if
+/// it is queued inside the very `flush` whose COM call asked for it (a
+/// fast browser process completes during `CreateCoreWebView2Controller`).
+pub fn hold_controller(hwnd: HWND) {
+    HOLD_CONTROLLER.with(|s| s.borrow_mut().insert(super::key(hwnd)));
+}
+
+/// Stop holding this window's controller and apply what is queued.
+pub fn release_controller(hwnd: HWND) {
+    HOLD_CONTROLLER.with(|s| s.borrow_mut().remove(&super::key(hwnd)));
+    super::flush(hwnd);
+}
+
+/// The next queued item of this window is a held controller result:
+/// `flush` stops draining before it.
+pub(super) fn controller_held_next(hwnd: HWND) -> bool {
+    if !HOLD_CONTROLLER.with(|s| s.borrow().contains(&super::key(hwnd))) {
+        return false;
+    }
+    super::INTERNAL.with(|q| {
+        q.borrow()
+            .iter()
+            .find(|(k, _)| *k == super::key(hwnd))
+            .is_some_and(|(_, item)| matches!(item, super::Internal::ControllerCreated(_)))
+    })
+}
+
+/// Shutdown applies or closes every controller: no hold survives it.
+pub(super) fn clear_holds() {
+    HOLD_CONTROLLER.with(|s| s.borrow_mut().clear());
+}
+
+pub(super) fn clear_hold(hwnd: HWND) {
+    HOLD_CONTROLLER.with(|s| s.borrow_mut().remove(&super::key(hwnd)));
+}

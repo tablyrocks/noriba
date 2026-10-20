@@ -31,6 +31,19 @@ pub(crate) enum IpcStep {
     /// Discovery or delivery for the terminal's project: that project's
     /// messaging worker answers from its thread.
     Network(ProjectId, NetJob),
+    /// v0.5.14: the viewer page answers (a PDF find / outline); the request
+    /// waits in `App::viewer_page_requests` until then or its deadline.
+    Parked(ParkedTicket),
+}
+
+/// A request waiting for the viewer page: answered by the page message
+/// with the same `req` and `version` (`App::on_find_result` /
+/// `on_outline_result`), or with "did not answer" at `deadline`.
+pub(crate) struct ParkedTicket {
+    pub req: u64,
+    pub tid: TerminalId,
+    pub version: u64,
+    pub deadline: std::time::Instant,
 }
 
 /// The terminal a `noriba-cli msg` request names and the project it belongs
@@ -50,8 +63,23 @@ impl App {
     /// synchronous callers. Never switches the active terminal; a document
     /// opened in the background is marked unseen by `ViewerState::open`.
     pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
-        match self.dispatch_ipc_request(req) {
+        match self.dispatch_ipc_request(req.clone()) {
             IpcStep::Reply(resp) => resp,
+            IpcStep::Parked(ticket) => {
+                // Only a page message on this thread could answer it, so
+                // this waits out the deadline (tests use `test_park_request`).
+                let deadline = ticket.deadline;
+                let (p, rx) = crate::viewer::ipc::PendingRequest::pair(req);
+                self.viewer_page_requests.push((ticket, p));
+                if let Ok(resp) =
+                    rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                {
+                    return resp;
+                }
+                self.expire_page_requests_at(deadline);
+                rx.try_recv()
+                    .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+            }
             IpcStep::Network(pid, job) => {
                 let Some(host) = self.messaging.get(&pid) else {
                     return IpcResponse::err(NO_PASSCODE);
@@ -121,7 +149,27 @@ impl App {
                     },
                 )
             }
+            IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. } => self.answer_view_request(req),
             other => IpcStep::Reply(self.answer_ipc_request(other)),
+        }
+    }
+
+    /// Hand one classified request on: answer it, give it to its project's
+    /// messaging worker, or park it for the viewer page.
+    pub(crate) fn settle_ipc_step(&mut self, step: IpcStep, p: crate::viewer::ipc::PendingRequest) {
+        match step {
+            IpcStep::Reply(resp) => p.reply(resp),
+            IpcStep::Network(pid, job) => match self.messaging.get(&pid) {
+                // The worker answers the CLI from its own thread; the UI
+                // thread never waits on discovery or a TCP connect.
+                Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
+                None => p.reply(IpcResponse::err(NO_PASSCODE)),
+            },
+            IpcStep::Parked(ticket) => self.viewer_page_requests.push((ticket, p)),
         }
     }
 
@@ -194,6 +242,13 @@ impl App {
             }
             IpcRequest::Open { .. } | IpcRequest::Close { .. } => {
                 unreachable!("viewer requests are answered by answer_ipc_request")
+            }
+            IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. } => {
+                unreachable!("view navigation is classified by dispatch_ipc_request")
             }
         }
     }

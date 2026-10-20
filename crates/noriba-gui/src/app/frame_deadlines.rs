@@ -1,7 +1,8 @@
 //! v0.5.10 (spec §5 D): frames that must happen at a time, not on an event.
 //!
 //! `FrameDeadlines` is pure: one optional deadline per [`DeadlineKind`]
-//! (the 32 ms echo fallback after a key, the 100 ms preview-card refresh).
+//! (the 32 ms echo fallback after a key, the 100 ms preview-card refresh,
+//! the deadline of a request parked for the viewer page).
 //! `App::arm_frame_deadline` arms one and asks the window for a wake-up at
 //! the new earliest; the window coalesces (it keeps only its earliest
 //! pending wake-up). On Windows the wake-up arrives as `on_deadline`, which
@@ -29,6 +30,9 @@ pub enum DeadlineKind {
     EchoFallback,
     /// Redraw a preview card whose refresh was held back by the throttle.
     PreviewRefresh,
+    /// v0.5.14: run Phase A when a request parked for the viewer page
+    /// reaches its deadline, so it is answered "did not answer" on time.
+    PageRequest,
 }
 
 /// The pending deadline of each kind (pure).
@@ -36,6 +40,7 @@ pub enum DeadlineKind {
 pub struct FrameDeadlines {
     echo_fallback: Option<Instant>,
     preview_refresh: Option<Instant>,
+    page_request: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -51,6 +56,7 @@ impl FrameDeadlines {
         let slot = match kind {
             DeadlineKind::EchoFallback => &mut self.echo_fallback,
             DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
+            DeadlineKind::PageRequest => &mut self.page_request,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -63,11 +69,14 @@ impl FrameDeadlines {
     }
 
     /// A frame was presented at `now`: it shows whatever output arrived, so
-    /// the echo fallback is satisfied; a preview refresh only once due.
+    /// the echo fallback is satisfied; a preview refresh or a page-request
+    /// deadline only once due.
     pub fn rendered(&mut self, now: Instant) {
         self.echo_fallback = None;
-        if self.preview_refresh.is_some_and(|at| at <= now) {
-            self.preview_refresh = None;
+        for slot in [&mut self.preview_refresh, &mut self.page_request] {
+            if slot.is_some_and(|at| at <= now) {
+                *slot = None;
+            }
         }
     }
 
@@ -97,7 +106,7 @@ impl FrameDeadlines {
 
     /// The earliest armed deadline.
     pub fn earliest(&self) -> Option<Instant> {
-        [self.echo_fallback, self.preview_refresh]
+        [self.echo_fallback, self.preview_refresh, self.page_request]
             .into_iter()
             .flatten()
             .min()

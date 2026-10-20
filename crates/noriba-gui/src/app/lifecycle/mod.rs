@@ -255,6 +255,10 @@ impl App {
             wake_fn,
             viewer_loader: None,
             viewer_ipc,
+            viewer_page_requests: Vec::new(),
+            page_reply_wait: std::time::Duration::from_secs(
+                noriba_viewer::protocol::PAGE_REPLY_SECS,
+            ),
             messaging: std::collections::HashMap::new(),
             messaging_mdns: true,
             messaging_test_failure: None,

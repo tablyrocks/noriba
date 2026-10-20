@@ -337,3 +337,33 @@ fn racing_clients_are_all_served() {
     }
     assert_eq!(answered, THREADS * ROUNDS);
 }
+
+/// v0.5.14: a `find` may wait for the page (pdf.js indexing a whole book):
+/// its connection outlives the 5 s reply deadline of the other requests
+/// (spec §6.4).
+#[test]
+fn a_find_request_waits_longer_than_five_seconds_for_its_answer() {
+    let server = IpcServer::start(unique_endpoint()).unwrap();
+    let ep = server.endpoint().to_string();
+    let line = encode_request(&IpcRequest::Find {
+        terminal: "t".into(),
+        query: "fox".into(),
+        list: false,
+        nth: None,
+    })
+    .unwrap();
+    let client = std::thread::spawn(move || send_raw(&ep, &line));
+    let started = std::time::Instant::now();
+    let p = loop {
+        if let Some(p) = server.try_recv() {
+            break p;
+        }
+        assert!(started.elapsed() < Duration::from_secs(5), "no request");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    std::thread::sleep(Duration::from_secs(6));
+    p.reply(IpcResponse::ok_with_data("late"));
+    let resp = decode_response(client.join().unwrap().trim_end()).unwrap();
+    assert!(resp.ok, "{resp:?}");
+    assert_eq!(resp.data.as_deref(), Some("late"));
+}

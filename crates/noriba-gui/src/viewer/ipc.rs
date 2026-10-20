@@ -1,25 +1,43 @@
 //! IPC server for `noriba-cli` (spec §6.3): one thread accepts connections,
 //! each connection reads one request line, queues the request for Phase A
-//! and waits up to `REPLY_TIMEOUT` for the answer. Same-user only: a Windows
+//! and waits for the answer up to the request's own deadline
+//! (`IpcRequest::reply_secs`: 5 s, 30 s for the requests the viewer page
+//! answers, v0.5.14). Same-user only: a Windows
 //! named pipe whose security descriptor admits only the owner and SYSTEM,
 //! or a unix domain socket with mode 0600 in the per-user temp directory.
 //! A client that stalls cannot pin a connection thread: unix sockets get
 //! read / write timeouts of `IO_TIMEOUT`, and on Windows a watchdog cancels
 //! the connection's blocking pipe I/O once `CONNECTION_DEADLINE` has passed.
+//! Once a request is decoded both limits are moved to cover its reply
+//! deadline plus `ANSWER_GRACE` (plus `WRITE_GRACE` to write the answer);
+//! reading the request keeps the short limit.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::{
-    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, decode_request, encode_response, ipc_endpoint_name,
+    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, REPLY_SECS, decode_request, encode_response,
+    ipc_endpoint_name,
 };
 
-/// How long a client waits for the GUI's answer.
-pub const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a client waits for the GUI's answer to an ordinary request.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(REPLY_SECS);
+
+/// How much longer than its reply deadline a connection waits for the
+/// answer: a request parked for the viewer page gets its deadline from the
+/// UI thread, which starts it later than the decode, and its "did not
+/// answer" must still reach the client (v0.5.14). The CLI waits
+/// `reply_secs() + 5`, so this plus `WRITE_GRACE` stays below 5 s.
+const ANSWER_GRACE: Duration = Duration::from_secs(2);
+
+/// Added to the answer wait for writing the answer.
+const WRITE_GRACE: Duration = Duration::from_secs(1);
 
 /// Unix: the read / write timeout of each connection.
 #[cfg(unix)]
@@ -38,6 +56,12 @@ pub struct PendingRequest {
 }
 
 impl PendingRequest {
+    /// A request and the receiver its answer arrives on.
+    pub fn pair(request: IpcRequest) -> (PendingRequest, Receiver<IpcResponse>) {
+        let (reply, rx) = mpsc::sync_channel(1);
+        (PendingRequest { request, reply }, rx)
+    }
+
     pub fn reply(self, r: IpcResponse) {
         let _ = self.reply.send(r);
     }
@@ -50,12 +74,20 @@ pub struct IpcServer {
     stop: Arc<AtomicBool>,
 }
 
+/// How long a connection waits for the answer to `request`.
+fn answer_wait(request: &IpcRequest) -> Duration {
+    Duration::from_secs(request.reply_secs()) + ANSWER_GRACE
+}
+
 /// Read one request line (at most `MAX_REQUEST_BYTES`) and answer it.
+/// `extend` is called once the request is decoded with the time its answer
+/// may take, so the caller can move the connection's I/O limit past it.
 /// Returns the stream so the caller can finish the connection.
 fn serve<S: Read + Write>(
     stream: S,
     queue: &SyncSender<PendingRequest>,
     wake: &Mutex<Option<WakeFn>>,
+    extend: &mut dyn FnMut(Duration),
 ) -> S {
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
@@ -69,14 +101,16 @@ fn serve<S: Read + Write>(
             .and_then(|s| decode_request(s.trim_end()))
         {
             Ok(request) => {
-                let (tx, rx) = mpsc::sync_channel(1);
-                if queue.send(PendingRequest { request, reply: tx }).is_err() {
+                let wait = answer_wait(&request);
+                extend(wait);
+                let (pending, rx) = PendingRequest::pair(request);
+                if queue.send(pending).is_err() {
                     IpcResponse::err("noriba is shutting down")
                 } else {
                     if let Some(w) = wake.lock().ok().and_then(|g| g.clone()) {
                         w();
                     }
-                    rx.recv_timeout(REPLY_TIMEOUT)
+                    rx.recv_timeout(wait)
                         .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
                 }
             }
@@ -214,7 +248,17 @@ mod imp {
                                 let _ = std::thread::Builder::new()
                                     .name("noriba-viewer-ipc-conn".into())
                                     .spawn(move || {
-                                        serve(s, &tx, &wake);
+                                        // The timeouts are socket options: a
+                                        // clone sets them for `s` as well.
+                                        let control = s.try_clone().ok();
+                                        let mut extend = |wait: Duration| {
+                                            if let Some(c) = &control {
+                                                let limit = Some(wait + WRITE_GRACE);
+                                                let _ = c.set_read_timeout(limit);
+                                                let _ = c.set_write_timeout(limit);
+                                            }
+                                        };
+                                        serve(s, &tx, &wake, &mut extend);
                                     });
                             }
                         }
@@ -443,6 +487,8 @@ mod imp {
     struct IoWatchdog {
         done: Option<mpsc::Sender<()>>,
         thread: Option<std::thread::JoinHandle<()>>,
+        /// When the cancelling starts; only ever moved later (`extend`).
+        until: Arc<Mutex<Instant>>,
     }
 
     impl IoWatchdog {
@@ -452,25 +498,51 @@ mod imp {
                 unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }.ok()?,
             );
             let (done, rx) = mpsc::channel::<()>();
-            let thread = std::thread::Builder::new()
-                .name("noriba-viewer-ipc-watchdog".into())
-                .spawn(move || {
-                    let target = target;
-                    let mut wait = deadline;
-                    while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(wait) {
-                        // SAFETY: a valid thread handle with THREAD_TERMINATE;
-                        // fails harmlessly when no I/O is pending.
-                        unsafe {
-                            let _ = CancelSynchronousIo(target.0);
+            let until = Arc::new(Mutex::new(Instant::now() + deadline));
+            let thread = {
+                let until = until.clone();
+                std::thread::Builder::new()
+                    .name("noriba-viewer-ipc-watchdog".into())
+                    .spawn(move || {
+                        let target = target;
+                        loop {
+                            let at = *until.lock().unwrap_or_else(|e| e.into_inner());
+                            let left = at.saturating_duration_since(Instant::now());
+                            let wait = if left.is_zero() {
+                                // SAFETY: a valid thread handle with
+                                // THREAD_TERMINATE; fails harmlessly when no
+                                // I/O is pending.
+                                unsafe {
+                                    let _ = CancelSynchronousIo(target.0);
+                                }
+                                Duration::from_millis(100)
+                            } else {
+                                left
+                            };
+                            if !matches!(
+                                rx.recv_timeout(wait),
+                                Err(mpsc::RecvTimeoutError::Timeout)
+                            ) {
+                                break;
+                            }
                         }
-                        wait = Duration::from_millis(100);
-                    }
-                })
-                .ok()?;
+                    })
+                    .ok()?
+            };
             Some(Self {
                 done: Some(done),
                 thread: Some(thread),
+                until,
             })
+        }
+
+        /// Start cancelling no earlier than `until` (never brings the
+        /// deadline forward).
+        fn extend(&self, until: Instant) {
+            let mut at = self.until.lock().unwrap_or_else(|e| e.into_inner());
+            if until > *at {
+                *at = until;
+            }
         }
     }
 
@@ -578,7 +650,12 @@ mod imp {
                     let h = owned.into_raw();
                     // SAFETY: ownership of the handle moves into the File.
                     let file = unsafe { std::fs::File::from_raw_handle(h.0 as *mut _) };
-                    let file = serve(file, &tx, &wake);
+                    let mut extend = |wait: Duration| {
+                        if let Some(w) = &watchdog {
+                            w.extend(Instant::now() + wait + WRITE_GRACE);
+                        }
+                    };
+                    let file = serve(file, &tx, &wake, &mut extend);
                     // SAFETY: the handle is still open (owned by `file`).
                     unsafe {
                         // Let the client read the reply before the pipe goes away.
@@ -599,6 +676,36 @@ mod imp {
                 .read(true)
                 .write(true)
                 .open(&self.endpoint);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noriba_viewer::protocol::PAGE_REPLY_SECS;
+
+    /// A parked request's deadline starts on the UI thread after the
+    /// decode, so the connection must wait past it for the "did not
+    /// answer" (review fix, Task 4) and still answer before the CLI, which
+    /// waits `reply_secs() + 5`, gives up.
+    #[test]
+    fn the_answer_wait_outlasts_the_park_deadline_and_ends_before_the_cli() {
+        let find = IpcRequest::Find {
+            terminal: "t".into(),
+            query: "q".into(),
+            list: false,
+            nth: None,
+        };
+        assert!(answer_wait(&find) >= Duration::from_secs(PAGE_REPLY_SECS + 1));
+        for req in [
+            find,
+            IpcRequest::Close {
+                terminal: "t".into(),
+            },
+        ] {
+            let cli = Duration::from_secs(req.reply_secs() + 5);
+            assert!(answer_wait(&req) + WRITE_GRACE < cli, "{req:?}");
         }
     }
 }

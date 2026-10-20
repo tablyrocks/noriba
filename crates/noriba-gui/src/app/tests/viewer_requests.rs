@@ -23,6 +23,7 @@ fn open_from_a_background_terminal_marks_it_unseen_and_does_not_switch() {
     let resp = app.handle_ipc_request(IpcRequest::Open {
         terminal: b.into_uuid().to_string(),
         path: temp_md(&dir, "b.md"),
+        at: None,
     });
     assert!(resp.ok, "{resp:?}");
     assert!(app.state().viewer.has_unseen(b));
@@ -37,11 +38,13 @@ fn open_rejects_unknown_terminals_missing_files_and_images() {
     let unknown = app.handle_ipc_request(IpcRequest::Open {
         terminal: uuid::Uuid::new_v4().to_string(),
         path: temp_md(&dir, "a.md"),
+        at: None,
     });
     assert_eq!(unknown.error.as_deref(), Some("unknown terminal"));
     let missing = app.handle_ipc_request(IpcRequest::Open {
         terminal: t.clone(),
         path: dir.path().join("none.md"),
+        at: None,
     });
     assert!(missing.error.unwrap().starts_with("no such file: "));
     let txt = dir.path().join("a.txt");
@@ -49,6 +52,7 @@ fn open_rejects_unknown_terminals_missing_files_and_images() {
     let text = app.handle_ipc_request(IpcRequest::Open {
         terminal: t.clone(),
         path: txt.clone(),
+        at: None,
     });
     assert!(text.ok, "a text file opens as source: {:?}", text.error);
     let tid = app.state().active_terminal.unwrap();
@@ -58,6 +62,7 @@ fn open_rejects_unknown_terminals_missing_files_and_images() {
     let image = app.handle_ipc_request(IpcRequest::Open {
         terminal: t,
         path: png,
+        at: None,
     });
     assert!(
         image
@@ -82,6 +87,7 @@ fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code() {
             app.handle_ipc_request(IpcRequest::Open {
                 terminal: t.clone(),
                 path: doc.clone(),
+                at: None,
             })
             .ok
         );
@@ -123,6 +129,7 @@ fn close_removes_the_viewer_and_answers_ok_even_when_none_is_open() {
     app.handle_ipc_request(IpcRequest::Open {
         terminal: t.clone(),
         path: temp_md(&dir, "a.md"),
+        at: None,
     });
     assert!(app.handle_ipc_request(IpcRequest::Close { terminal: t }).ok);
     assert!(app.state().viewer.get(tid).is_none());

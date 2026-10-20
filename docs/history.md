@@ -2456,3 +2456,74 @@ plan `docs/superpowers/plans/2026-10-19-noriba-v0.5.13-code-viewer.md`.
   11/11 gates on both OSes, both records on the same code; `cargo xtask qa merge v0.5.13` / `qa status v0.5.13` reported
   0 automated problems. Release complete under the Gate 1 + Gate 2 rule on 2026-10-20 (implemented and reviewed on Windows,
   macOS QA run from the Mac terminal through `noriba-cli msg`).
+
+## v0.5.14 viewer jumps and search (2026-10-20)
+
+Branch `feature/v0.5.14-viewer-goto-find` (issues #82 and #29), spec `docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md`,
+plan `docs/superpowers/plans/2026-10-20-noriba-v0.5.14-viewer-goto-find.md`.
+
+- Background: an agent could open a file in the viewer but not point at a place in it, and a Markdown link to a heading
+  (`[x](#overview)`) scrolled nowhere. `noriba-cli view` gains `goto`, `find`, `outline` and `status`, `view open` takes a
+  location (`file:12`, `file p.3`, or a whole quote as one argument), and `#` links jump to their heading.
+- Locations: `crates/noriba-viewer/src/location.rs` (new, pure Rust) parses and formats `<line>[-<line>]` / `p.<n>[-<m>]`
+  in the quote form and splits a quote into path and location. `crates/noriba-viewer/src/find.rs` (new) folds case and
+  whitespace, reports lines and bounded excerpts and caps the match count. `protocol.rs` carries the new requests (`Goto`,
+  `Find`, `FindStep`, `Outline`, `ViewStatus`, `Open.at`) and page messages (`find-result`, `outline-result`, scroll reports with
+  `first_line` / `last_line`); `IpcRequest::reply_secs` is 5 s, or 30 s for the requests that round-trip through the page.
+- Host: `crates/noriba-gui/src/app/viewer_nav.rs` (new) answers the requests. `goto` validates against host-side text (lines,
+  page count, kind) and answers at once, never waiting for the page; Markdown / code `find`, `outline` and `status` also run
+  in Rust over the source text, only a PDF's find / outline go to the page. `ViewerState.jump` and `ViewerState.page_request`
+  carry a pending jump or page request with an increasing `seq`; `PageSync` pushes each once per `seq` after the document
+  (not again on a reload or a switch back, re-pushed after `reset`). A PDF find / outline IPC request is parked until the
+  page's `find-result` / `outline-result` with the same `req` + `version`, or its 30 s deadline
+  (`DeadlineKind::PageRequest`, `app/frame_deadlines.rs`), and is refused when the PDF is not on screen. The IPC answer wait
+  is `reply_secs() + 2 s` (`viewer/ipc.rs`), the CLI waits `reply_secs() + 5 s`.
+- Page: `crates/noriba-viewer/assets/nav.js` (new) resolves lines to DOM ranges (Preview by `data-sourcepos`, Raw / code by
+  `span.l[data-line]`), selects the target, centres it and reports the lines on screen; `viewer.js` adds `jumpTo`,
+  `findInPdf`, `requestOutline` and the heading-link click handling; `pdf-view.js` jumps to a page or a `pdf-match`, builds
+  a per-version text index for `find` from `streamTextContent` read with a reader (`getTextContent` needs
+  `ReadableStream` async iteration, which WebKit lacks) and reads the bookmarks for `outline`; a resize that keeps the fit
+  no longer restores the position (it cannot represent the top margin and snapped a centred match to the page top). The page never focuses
+  and never sets `location.hash`. `markdown.rs` gives headings `h-` prefixed ids (so a slug cannot collide with a shell id) with an
+  empty `a.anchor` hidden by `viewer.css`, and `markdown::outline` lists headings with their lines.
+- CLI: `crates/noriba-gui/src/bin/noriba-cli.rs` parses `view goto / find / outline / status` and `view open <file>[:<line>]` /
+  `<file> p.<n>` (`parse_view`, `parse_view_open`). An old noriba that rejects a new op is named (`this noriba does not
+  support `view <sub>` (update noriba)`), and a located `open` answered without data warns that the location was ignored
+  (exit 0).
+- Boundaries and known limits: `view status` on a PDF names the page at the viewport's top edge (the v0.5.8 contract), so after
+  a centred match near a page's top it can name the previous page while the CLI reply names the match page; vertical text,
+  ruby and split glyphs can keep a PDF phrase from matching; a PDF page with more than 100,000 text spans cannot select
+  matches beyond that limit (applied per match); a PDF zoom change rebuilds the text layer and drops the selection; Copy on
+  Select does not run for a jump. `noriba-cli.rs` is now 1,142 lines (over the ~1,000 guideline; issue #77).
+- Tests and QA: unit tests in `noriba-viewer` (`location.rs`, `find.rs`, `markdown.rs`, `protocol.rs`, `test_pdf.rs`),
+  `viewer/{page_sync,page_script,state,ipc}.rs`, `app/viewer_nav.rs`, `app/tests/{viewer_nav,viewer_messages}.rs`, the
+  `noriba-cli` bin tests; `tests/{noriba_cli,viewer_ipc}.rs`; real WebView tests in `tests/viewer_nav_windows.rs` and
+  `tests/viewer_nav_pdf_windows.rs` (Windows) and `tests/macos_events/viewer_nav.rs` (macOS, `view062_*` / `view063_*`, plus
+  the rewritten `view024_an_anchor_link_keeps_the_page_fed`). QA rows VIEW-058 to VIEW-063 (auto) and VIEW-064 (manual:
+  the selection is visible without focus) / VIEW-065 (manual: a real book PDF) in `docs/qa/viewer.toml`.
+- VIEW-043's controller-queued exit role is deterministic: a fast browser process completes `CreateCoreWebView2Controller`
+  inside the call, so the same `flush` applied the result and the role spun to its 60 s deadline. The role now arms the
+  `#[doc(hidden)]` `Window::test_viewer_hold_controller` seam (`flush` stops before a held `ControllerCreated`;
+  `shutdown_viewers` clears every hold first, so the held controller is settled and closed as before), and
+  `tests/viewer_hold_windows.rs` proves the hold holds and that its release reaches a ready WebView.
+- Skill: `skills/noriba-viewer/SKILL.md` covers `goto` / `find` / `outline` / `status`, the `## Jumping to a place`
+  procedure, the new errors and passing a quote to `view open`, and was copied to `~/.dotfiles/claude/skills/`.
+- Dogfooding on the Windows debug build and the first Mac run found four problems after the whole-branch review, each
+  fixed with a failing test first and a scoped re-review: (1) `a475a337` an inline code span that crosses a source line
+  renders its line ending as a space (CommonMark), so `nav.js` counted one `\n` too few per crossing and a Markdown
+  `goto` / `find --next` landed lines late in long blocks (`docs/history.md`'s first list item has 19 crossings) — the
+  census now adds the line endings a crossing `<code data-sourcepos>` swallowed (spec R14); (2) `b58c37f6` pdf.js
+  `getTextContent()` is `for await` over a ReadableStream, which this WebKit cannot iterate, so every PDF `find` on
+  macOS answered `no matches` — the index reads `streamTextContent().getReader()` like the text layer (R15; the Windows
+  test deletes the async iterator to mimic WebKit); (3) `d7425ee2` the PDF `ResizeObserver` callback restored
+  `currentPosition()` even when the fit was unchanged and snapped a match centred in the top margin to the page top
+  (R16); (4) `6e50011f` the VIEW-043 hold seam above.
+- Gate 2: `docs/superpowers/reviews/2026-10-20-noriba-v0.5.14-viewer-goto-find-review.md` (whole-branch review on
+  Fable, 3 Important fixed in `999ded25` — a hidden window parked PDF requests, page text reached stdout unsanitised,
+  the skill lacked the no-bookmarks fallback — then the four dogfooding fixes above, each re-reviewed).
+- Gate 1: Windows `d7425ee2` (record `7f127eee`; 3,158 passed / 0 failed / 10 ignored, 247 items) and macOS `d7425ee2`
+  (record `55da3040`; 3,097 passed / 0 failed / 5 ignored, 331 items, `NORIBA_REQUIRE_METAL=1`, the 11 new
+  `macos_events` tests on their first green run, no pixel re-bless needed); 11/11 gates on both OSes, both records on
+  the same code; `cargo xtask qa merge v0.5.14` / `qa status v0.5.14`: 0 automated problems. Release complete under the
+  Gate 1 + Gate 2 rule on 2026-10-20 (implemented on Windows, the macOS tests and QA run from the Mac terminal through
+  `noriba-cli msg`; the manual rows VIEW-064 / VIEW-065 are the R1 on-device check, performed by 洋一郎さん).

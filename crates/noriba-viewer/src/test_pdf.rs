@@ -45,6 +45,12 @@ pub fn simple_text(pages: u32) -> Vec<u8> {
 /// from the bottom edge): a reload into other page heights moves every
 /// page's offset, so only a real position restore lands on the same page.
 pub fn simple_text_sized(pages: u32, height: u32) -> Vec<u8> {
+    assemble(&text_page_objects(pages, height))
+}
+
+/// The objects of `simple_text_sized`: catalog, pages, font, then a content
+/// stream and a page per page (so page `p` is object `3 + 2p`).
+fn text_page_objects(pages: u32, height: u32) -> Vec<String> {
     let mut objs = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         String::new(), // pages, filled below
@@ -70,6 +76,33 @@ pub fn simple_text_sized(pages: u32, height: u32) -> Vec<u8> {
         "<< /Type /Pages /Kids [{}] /Count {pages} >>",
         kids.join(" ")
     );
+    objs
+}
+
+/// `simple_text` (`pages >= 2`) with bookmarks: "Chapter One" -> page 1 and
+/// "Chapter Two" -> page 2, which has one child "Section 2.1" -> page 2.
+pub fn with_outline(pages: u32) -> Vec<u8> {
+    assert!(pages >= 2, "the outline points at pages 1 and 2");
+    let mut objs = text_page_objects(pages, 792);
+    let root = objs.len() + 1;
+    let (one, two, section) = (root + 1, root + 2, root + 3);
+    let dest = |page: u32| format!("/Dest [{} 0 R /XYZ 0 792 null]", 3 + 2 * page);
+    objs[0] = format!("<< /Type /Catalog /Pages 2 0 R /Outlines {root} 0 R >>");
+    objs.push(format!(
+        "<< /Type /Outlines /First {one} 0 R /Last {two} 0 R /Count 3 >>"
+    ));
+    objs.push(format!(
+        "<< /Title (Chapter One) /Parent {root} 0 R /Next {two} 0 R {} >>",
+        dest(1)
+    ));
+    objs.push(format!(
+        "<< /Title (Chapter Two) /Parent {root} 0 R /Prev {one} 0 R /First {section} 0 R /Last {section} 0 R /Count 1 {} >>",
+        dest(2)
+    ));
+    objs.push(format!(
+        "<< /Title (Section 2.1) /Parent {two} 0 R {} >>",
+        dest(2)
+    ));
     assemble(&objs)
 }
 
@@ -327,5 +360,37 @@ mod tests {
                 i + 1
             );
         }
+    }
+
+    #[test]
+    fn the_bookmarked_pdf_has_an_outline_and_a_valid_xref() {
+        let bytes = with_outline(3);
+        let text: String = bytes
+            .iter()
+            .map(|&b| if b < 0x80 { b as char } else { '?' })
+            .collect();
+        assert!(text.contains("/Type /Outlines"));
+        assert!(text.contains("/Title (Chapter One)"));
+        assert!(text.contains("/Title (Chapter Two)"));
+        assert!(text.contains("/Title (Section 2.1)"));
+        assert!(text.contains("/Count 3"));
+        assert!(text.contains("/Outlines 10 0 R"));
+        // Pages 1 and 2 are objects 5 and 7.
+        assert_eq!(text.matches("/Dest [5 0 R /XYZ 0 792 null]").count(), 1);
+        assert_eq!(text.matches("/Dest [7 0 R /XYZ 0 792 null]").count(), 2);
+        let start = text.rfind("startxref\n").unwrap() + "startxref\n".len();
+        let xref: usize = text[start..].lines().next().unwrap().parse().unwrap();
+        let mut objects = 0;
+        for (i, line) in text[xref..]
+            .lines()
+            .skip(3)
+            .take_while(|l| l.ends_with(" n "))
+            .enumerate()
+        {
+            let off: usize = line[..10].parse().unwrap();
+            assert!(text[off..].starts_with(&format!("{} 0 obj", i + 1)));
+            objects += 1;
+        }
+        assert_eq!(objects, 13);
     }
 }

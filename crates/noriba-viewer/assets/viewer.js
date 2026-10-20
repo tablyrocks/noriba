@@ -14,6 +14,31 @@
   let pdfReq = 0;         // bumped by every setDocument: a PDF push superseded while importing gives up
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const inCode = () => !!document.getElementById('code');
+  let docKind = null;     // the pushed document's kind ('pdf', 'code' or Markdown)
+  // v0.5.14: PDF-bound jumps and requests wait here (with their version)
+  // until the module is imported and shows that version (spec §3.1).
+  let pendingPdfJump = null;
+  let pendingPdfFind = [];
+  let pendingPdfOutline = [];
+  let pdfOpened = null;   // the version the module was last opened with
+  const flushPdf = () => {
+    if (!pdf || pdfOpened === null || pdfOpened !== docVersion) return;
+    const v = docVersion;
+    if (pendingPdfJump && typeof pdf.jumpTo === 'function') {
+      const j = pendingPdfJump; pendingPdfJump = null;
+      if (j.version === v) pdf.jumpTo(j.target);
+    }
+    if (typeof pdf.find === 'function') {
+      const q = pendingPdfFind; pendingPdfFind = [];
+      q.forEach((a) => { if (a.version === v) pdf.find(a.req, a.version, a.query); });
+    }
+    if (typeof pdf.outline === 'function') {
+      const q = pendingPdfOutline; pendingPdfOutline = [];
+      q.forEach((a) => { if (a.version === v) pdf.outline(a.req, a.version); });
+    }
+  };
+  // The element whose lines a jump or a scroll report counts.
+  const navRoot = () => (inCode() ? $('code') : mode === 'raw' ? $('raw') : $('doc'));
   const lineOf = (node, edge) => {
     if (isPdf()) return pdf.pageOf(node);
     for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
@@ -44,8 +69,15 @@
   window.noriba = {
     setDocument(args) {
       pdfReq++;
+      docKind = args.kind ?? null;
+      // Requests for another document are dropped.
+      const same = (a) => a.version === (args.version ?? null);
+      if (pendingPdfJump && !same(pendingPdfJump)) pendingPdfJump = null;
+      pendingPdfFind = pendingPdfFind.filter(same);
+      pendingPdfOutline = pendingPdfOutline.filter(same);
       if (args.kind === 'pdf') { this.setPdfDocument(args, pdfReq); return; }
       if (pdf) pdf.close();
+      pdfOpened = null;
       if (args.kind === 'code') { this.setCodeDocument(args); return; }
       const { html, raw, mode: m, scroll, version } = args;
       const keep = scroll ?? scrollRatio();
@@ -59,6 +91,7 @@
       // Restore now (reading scrollHeight lays the new content out): a
       // restore deferred to the next frame would undo a scroll made before it.
       setScrollRatio(keep);
+      postScroll();
     },
     setCodeDocument({ text, language, highlight, scroll, version }) {
       const keep = scroll ?? scrollRatio();
@@ -71,6 +104,7 @@
       $('doc').hidden = false; $('raw').hidden = true;
       $('status').hidden = true;
       setScrollRatio(keep);
+      postScroll();
     },
     async setPdfDocument({ version, position }, req) {
       docVersion = version ?? null;
@@ -98,6 +132,32 @@
         if (req !== pdfReq) return;
       }
       pdf.open({ version, position: position || null, host: $('doc'), post });
+      pdfOpened = version ?? null;
+      flushPdf();
+    },
+    /// v0.5.14 (spec §3.1): jump to a target of the shown version. Lines are
+    /// selected and centred synchronously (no animation frame); the page
+    /// never takes focus, touches `location.hash` or calls `window.find()`.
+    jumpTo({ version, target }) {
+      if (version !== docVersion || !target) return;
+      if (target.kind === 'page' || target.kind === 'pdf-match') { pendingPdfJump = { version, target }; flushPdf(); return; }
+      if (target.kind !== 'lines' || docKind === 'pdf') return;
+      let r = noribaNav.rangeForLines(navRoot(), target.first, target.last);
+      if (r) {
+        if (target.text) r = noribaNav.shrinkToText(r, target.text);
+        const s = getSelection();
+        s.removeAllRanges(); s.addRange(r);
+        noribaNav.centerRect(noribaNav.rangeRect(r));
+      }
+      postScroll();
+    },
+    findInPdf(args) {
+      if (args.version !== docVersion || docKind !== 'pdf') return;
+      pendingPdfFind.push(args); flushPdf();
+    },
+    requestOutline(args) {
+      if (args.version !== docVersion || docKind !== 'pdf') return;
+      pendingPdfOutline.push(args); flushPdf();
     },
     /// Test seam (inert until called): hidden test windows get no animation
     /// frames, which stalls pdf.js's rendering; a timer stands in for them.
@@ -109,8 +169,13 @@
   };
   const scrollRatio = () => { const h = document.documentElement.scrollHeight - innerHeight; return h > 0 ? scrollY / h : 0; };
   const setScrollRatio = (r) => { const h = document.documentElement.scrollHeight - innerHeight; scrollTo(0, Math.max(0, h) * r); };
+  // A scroll report, with the source lines on screen (none for a PDF).
+  const postScroll = () => {
+    const l = docKind === 'pdf' ? null : noribaNav.linesOnScreen(navRoot());
+    post({ kind: 'scroll', ratio: scrollRatio(), version: docVersion, first_line: l ? l[0] : null, last_line: l ? l[1] : null });
+  };
   let scrollTimer = 0;
-  addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => post({ kind: 'scroll', ratio: scrollRatio(), version: docVersion }), 150); });
+  addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(postScroll, 150); });
   addEventListener('mouseup', (e) => { if (e.button === 0) post({ kind: 'select-done' }); });
   addEventListener('copy', (e) => { if (sendCopy()) e.preventDefault(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ kind: 'focus-terminal' }); });
@@ -118,8 +183,18 @@
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     const href = a.getAttribute('href');
-    if (href.startsWith('#')) return;
     e.preventDefault();
+    if (href.startsWith('#')) {
+      // #29: a heading link names the slug, the heading's id carries `h-`;
+      // a footnote id is used as is. Top-aligned, no selection, no hash.
+      let id = href.slice(1);
+      try { id = decodeURIComponent(id); } catch (_) { /* keep the raw id */ }
+      // Only inside the document: `#status` must not scroll to the shell.
+      const inDoc = (n) => (n && n !== $('doc') && $('doc').contains(n) ? n : null);
+      const el = inDoc(document.getElementById('h-' + id)) || inDoc(document.getElementById(id));
+      if (el) { scrollTo(0, scrollY + el.getBoundingClientRect().top); postScroll(); }
+      return;
+    }
     post({ kind: 'link', href });
   });
   addEventListener('contextmenu', (e) => e.preventDefault());

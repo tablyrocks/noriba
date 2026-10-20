@@ -12,13 +12,25 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use noriba_viewer::location::{Location, parse_location, split_quote};
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
 const USAGE: &str = r#"noriba-cli: CLI interface for noriba terminal and tools
 
 USAGE:
   File viewer:
-    noriba-cli view open <file>       show a Markdown, PDF or source <file> in this terminal's viewer
+    noriba-cli view open <file>[:<line>[-<line>]]
+                                      show a Markdown, PDF or source <file> in this terminal's
+                                      viewer (a quote copied from the viewer works as is)
+    noriba-cli view open <file> p.<n> show a PDF at page <n>
+    noriba-cli view goto <line>[-<line>] | p.<n>
+                                      move the viewer to a line, a line range or a PDF page
+    noriba-cli view find <text>... [--list | --nth <n>]
+                                      search the document and jump to the first (or n-th) match
+    noriba-cli view find --next | --prev
+                                      jump to the next / previous match of the last find
+    noriba-cli view outline           list the headings (Markdown) or bookmarks (PDF)
+    noriba-cli view status            which file and which line / page is on screen
     noriba-cli view close             close this terminal's viewer
     noriba-cli open <file>            (shortcut for view open)
     noriba-cli close                  (shortcut for view close)
@@ -49,7 +61,8 @@ USAGE:
     noriba-cli --version              show version
 "#;
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long past the host's own reply deadline the CLI keeps waiting.
+const TIMEOUT_SLACK_SECS: u64 = 5;
 
 fn emit(w: &mut impl Write, text: &str) {
     let _ = w.write_all(text.as_bytes());
@@ -69,7 +82,21 @@ fn err(text: &str) {
 enum Cli {
     Help,
     Version,
-    Open(OsString),
+    Open {
+        path: OsString,
+        at: Option<Location>,
+    },
+    Goto(Location),
+    Find {
+        query: String,
+        list: bool,
+        nth: Option<u32>,
+    },
+    FindStep {
+        forward: bool,
+    },
+    Outline,
+    ViewStatus,
     Close,
     MsgJoin {
         role: String,
@@ -101,7 +128,7 @@ fn usage_err(text: impl AsRef<str>) -> UsageError {
     UsageError(format!("noriba-cli: {}\n", text.as_ref()))
 }
 
-/// The flags and positionals of one `msg` subcommand.
+/// The flags and positionals of one `msg` / `view` subcommand.
 #[derive(Default)]
 struct Tokens {
     values: Vec<(String, String)>,
@@ -127,6 +154,7 @@ impl Tokens {
 /// word (never another `--flag`) or `--flag=value`; `--` ends flag parsing;
 /// anything else starting with `-` is an unknown flag.
 fn tokenize(
+    ns: &str,
     sub: &str,
     args: &[String],
     value_flags: &[&str],
@@ -154,7 +182,7 @@ fn tokenize(
                         match args.get(i) {
                             Some(v) if !v.starts_with("--") => v.clone(),
                             _ => {
-                                return Err(usage_err(format!("msg {sub}: {full} needs a value")));
+                                return Err(usage_err(format!("{ns} {sub}: {full} needs a value")));
                             }
                         }
                     }
@@ -162,19 +190,19 @@ fn tokenize(
                 tokens.values.push((full, value));
             } else if switches.contains(&full.as_str()) {
                 if inline.is_some() {
-                    return Err(usage_err(format!("msg {sub}: {full} takes no value")));
+                    return Err(usage_err(format!("{ns} {sub}: {full} takes no value")));
                 }
                 tokens.switches.push(full);
             } else if full == "--json" {
                 return Err(usage_err(format!(
-                    "msg {sub}: --json is not implemented yet"
+                    "{ns} {sub}: --json is not implemented yet"
                 )));
             } else {
-                return Err(usage_err(format!("msg {sub}: unknown flag {full}")));
+                return Err(usage_err(format!("{ns} {sub}: unknown flag {full}")));
             }
         } else if arg.starts_with('-') && arg.len() > 1 {
             return Err(usage_err(format!(
-                "msg {sub}: unknown flag {arg} (use -- before a message that starts with -)"
+                "{ns} {sub}: unknown flag {arg} (use -- before text that starts with -)"
             )));
         } else {
             tokens.positionals.push(arg.clone());
@@ -184,11 +212,11 @@ fn tokenize(
     Ok(tokens)
 }
 
-fn no_positionals(sub: &str, tokens: &Tokens) -> Result<(), UsageError> {
+fn no_positionals(ns: &str, sub: &str, tokens: &Tokens) -> Result<(), UsageError> {
     match tokens.positionals.first() {
         None => Ok(()),
         Some(extra) => Err(usage_err(format!(
-            "msg {sub}: unexpected argument {extra:?}"
+            "{ns} {sub}: unexpected argument {extra:?}"
         ))),
     }
 }
@@ -196,8 +224,14 @@ fn no_positionals(sub: &str, tokens: &Tokens) -> Result<(), UsageError> {
 fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
     match sub {
         "join" => {
-            let t = tokenize(sub, rest, &["--role", "--desc"], &["--auto-enter", "--raw"])?;
-            no_positionals(sub, &t)?;
+            let t = tokenize(
+                "msg",
+                sub,
+                rest,
+                &["--role", "--desc"],
+                &["--auto-enter", "--raw"],
+            )?;
+            no_positionals("msg", sub, &t)?;
             let Some(role) = t.value("--role") else {
                 return Err(usage_err("msg join: missing required flag --role <ROLE>"));
             };
@@ -209,24 +243,30 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
             })
         }
         "leave" => {
-            let t = tokenize(sub, rest, &[], &[])?;
-            no_positionals(sub, &t)?;
+            let t = tokenize("msg", sub, rest, &[], &[])?;
+            no_positionals("msg", sub, &t)?;
             Ok(Cli::MsgLeave)
         }
         "status" => {
-            let t = tokenize(sub, rest, &[], &[])?;
-            no_positionals(sub, &t)?;
+            let t = tokenize("msg", sub, rest, &[], &[])?;
+            no_positionals("msg", sub, &t)?;
             Ok(Cli::MsgStatus)
         }
         "list" => {
-            let t = tokenize(sub, rest, &["--role"], &[])?;
-            no_positionals(sub, &t)?;
+            let t = tokenize("msg", sub, rest, &["--role"], &[])?;
+            no_positionals("msg", sub, &t)?;
             Ok(Cli::MsgList {
                 role_filter: t.value("--role").map(str::to_string),
             })
         }
         "send" => {
-            let t = tokenize(sub, rest, &["--role", "--wait"], &["--no-enter", "--all"])?;
+            let t = tokenize(
+                "msg",
+                sub,
+                rest,
+                &["--role", "--wait"],
+                &["--no-enter", "--all"],
+            )?;
             let target_role = t.value("--role").map(str::to_string);
             let all = t.switch("--all");
             let wait_secs = match t.value("--wait") {
@@ -274,6 +314,115 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
     }
 }
 
+/// `view open`: one argument that may be a quote (`path:12`, `path p.3 "text"`),
+/// or `<file> p.<n>` as two words. A non-UTF-8 argument is a bare path.
+fn parse_view_open(rest: &[OsString]) -> Result<Cli, UsageError> {
+    match rest {
+        [arg] => Ok(match arg.to_str().map(split_quote) {
+            Some((path, at)) => Cli::Open {
+                path: OsString::from(path),
+                at,
+            },
+            None => Cli::Open {
+                path: arg.clone(),
+                at: None,
+            },
+        }),
+        [path, page] => match page.to_str().and_then(parse_location) {
+            Some(at @ Location::Pages { .. }) => Ok(Cli::Open {
+                path: path.clone(),
+                at: Some(at),
+            }),
+            _ => Err(usage_err("view open: expected <file> or <file> p.<n>")),
+        },
+        _ => Err(UsageError(USAGE.into())),
+    }
+}
+
+fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, UsageError> {
+    let rest: Option<Vec<String>> = rest
+        .iter()
+        .map(|w| w.to_str().map(str::to_string))
+        .collect();
+    let Some(rest) = rest else {
+        return Err(usage_err("view: arguments must be valid UTF-8"));
+    };
+    match sub {
+        "close" => {
+            let t = tokenize("view", sub, &rest, &[], &[])?;
+            no_positionals("view", sub, &t)?;
+            Ok(Cli::Close)
+        }
+        "goto" => {
+            let t = tokenize("view", sub, &rest, &[], &[])?;
+            let [loc] = t.positionals.as_slice() else {
+                return Err(usage_err(
+                    "view goto: expected one location (<line>[-<line>] or p.<n>)",
+                ));
+            };
+            match parse_location(loc) {
+                Some(at) => Ok(Cli::Goto(at)),
+                None => Err(usage_err(format!(
+                    "view goto: {loc:?} is not a location (<line>[-<line>] or p.<n>)"
+                ))),
+            }
+        }
+        "find" => {
+            let t = tokenize(
+                "view",
+                sub,
+                &rest,
+                &["--nth"],
+                &["--list", "--next", "--prev"],
+            )?;
+            let (next, prev) = (t.switch("--next"), t.switch("--prev"));
+            if next || prev {
+                if next && prev {
+                    return Err(usage_err("view find: --next and --prev exclude each other"));
+                }
+                if !t.positionals.is_empty() || t.switch("--list") || t.value("--nth").is_some() {
+                    return Err(usage_err(
+                        "view find: --next / --prev take no text, --list or --nth",
+                    ));
+                }
+                return Ok(Cli::FindStep { forward: next });
+            }
+            if t.positionals.is_empty() {
+                return Err(usage_err("view find: missing text to search for"));
+            }
+            let list = t.switch("--list");
+            let nth = match t.value("--nth") {
+                None => None,
+                Some(n) => Some(
+                    n.parse::<u32>()
+                        .map_err(|_| usage_err("view find: --nth must be a whole number"))?,
+                ),
+            };
+            if list && nth.is_some() {
+                return Err(usage_err("view find: --list and --nth exclude each other"));
+            }
+            Ok(Cli::Find {
+                query: t.positionals.join(" "),
+                list,
+                nth,
+            })
+        }
+        "outline" => {
+            let t = tokenize("view", sub, &rest, &[], &[])?;
+            no_positionals("view", sub, &t)?;
+            Ok(Cli::Outline)
+        }
+        "status" => {
+            let t = tokenize("view", sub, &rest, &[], &[])?;
+            no_positionals("view", sub, &t)?;
+            Ok(Cli::ViewStatus)
+        }
+        other => Err(usage_err(format!(
+            "view: unknown subcommand {other:?} (open, goto, find, outline, status, close)"
+        ))),
+    }
+}
+
 /// Parse the command line (without the program name).
 fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
     let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
@@ -282,9 +431,14 @@ fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
         [Some("--help"), ..] | [Some("-h"), ..] => Ok(Cli::Help),
         [Some("--version"), ..] => Ok(Cli::Version),
         // Viewer shortcuts and namespaced forms (the path stays an OsString).
-        [Some("open"), _] => Ok(Cli::Open(args[1].clone())),
-        [Some("view"), Some("open"), _] => Ok(Cli::Open(args[2].clone())),
-        [Some("close")] | [Some("view"), Some("close")] => Ok(Cli::Close),
+        // The bare alias never takes a location: its argument is the path.
+        [Some("open"), _] => Ok(Cli::Open {
+            path: args[1].clone(),
+            at: None,
+        }),
+        [Some("close")] => Ok(Cli::Close),
+        [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
+        [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("msg"), Some(sub), rest @ ..] => {
             let rest: Option<Vec<String>> = rest.iter().map(|w| w.map(str::to_string)).collect();
             let Some(rest) = rest else {
@@ -337,16 +491,40 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    // The viewer subcommand as typed, for naming it when an older noriba
+    // rejects the op; and whether a location was asked for on `open`.
+    let view_sub = match &cli {
+        Cli::Open { .. } => Some("open"),
+        Cli::Close => Some("close"),
+        Cli::Goto(_) => Some("goto"),
+        Cli::Find { .. } | Cli::FindStep { .. } => Some("find"),
+        Cli::Outline => Some("outline"),
+        Cli::ViewStatus => Some("status"),
+        _ => None,
+    };
+    let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
+
     let request = match cli {
         Cli::Help | Cli::Version => unreachable!("answered above"),
-        Cli::Open(path) => {
+        Cli::Open { path, at } => {
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
             IpcRequest::Open {
                 terminal,
                 path: resolve_path(&path, &cwd, distro.as_deref()),
+                at,
             }
         }
+        Cli::Goto(at) => IpcRequest::Goto { terminal, at },
+        Cli::Find { query, list, nth } => IpcRequest::Find {
+            terminal,
+            query,
+            list,
+            nth,
+        },
+        Cli::FindStep { forward } => IpcRequest::FindStep { terminal, forward },
+        Cli::Outline => IpcRequest::Outline { terminal },
+        Cli::ViewStatus => IpcRequest::ViewStatus { terminal },
         Cli::Close => IpcRequest::Close { terminal },
         Cli::MsgJoin {
             role,
@@ -414,19 +592,32 @@ fn main() -> ExitCode {
         }
     };
 
-    match round_trip(&endpoint, &line) {
+    let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
+    match round_trip(&endpoint, &line, timeout) {
         Ok(answer) => match decode_response(answer.trim_end()) {
             Ok(r) if r.ok => {
-                if let Some(data) = r.data {
-                    out(&format!("{}\n", data));
+                match r.data {
+                    Some(data) => out(&format!("{}\n", data)),
+                    // An older noriba drops the unknown `at` field and opens
+                    // the file without answering where it landed.
+                    None if asked_location => {
+                        err("noriba-cli: this noriba ignored the location (update noriba)\n");
+                    }
+                    None => {}
                 }
                 ExitCode::SUCCESS
             }
             Ok(r) => {
-                err(&format!(
-                    "noriba-cli: {}\n",
-                    r.error.unwrap_or_else(|| "refused".into())
-                ));
+                let error = r.error.unwrap_or_else(|| "refused".into());
+                match view_sub {
+                    // An older noriba does not know the op at all.
+                    Some(sub) if error.starts_with("bad request: unknown variant") => {
+                        err(&format!(
+                            "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
+                        ))
+                    }
+                    _ => err(&format!("noriba-cli: {error}\n")),
+                }
                 ExitCode::from(1)
             }
             Err(e) => {
@@ -477,11 +668,11 @@ fn retry_busy_pipe(err: &std::io::Error, deadline: std::time::Instant) -> bool {
 }
 
 #[cfg(windows)]
-fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
+fn round_trip(endpoint: &str, line: &str, timeout: Duration) -> std::io::Result<String> {
     use std::fs::OpenOptions;
     // Several clients at once can find every pipe instance taken until the
     // server has created the next one: retry a busy pipe within the budget.
-    let deadline = std::time::Instant::now() + TIMEOUT;
+    let deadline = std::time::Instant::now() + timeout;
     let mut pipe = loop {
         match OpenOptions::new().read(true).write(true).open(endpoint) {
             Ok(f) => break f,
@@ -492,25 +683,28 @@ fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
         }
     };
     pipe.write_all(line.as_bytes())?;
-    read_line_with_timeout(pipe)
+    read_line_with_timeout(pipe, timeout)
 }
 
 #[cfg(unix)]
-fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
+fn round_trip(endpoint: &str, line: &str, timeout: Duration) -> std::io::Result<String> {
     let mut s = std::os::unix::net::UnixStream::connect(endpoint)?;
-    s.set_read_timeout(Some(TIMEOUT + Duration::from_secs(1)))?;
+    s.set_read_timeout(Some(timeout + Duration::from_secs(1)))?;
     s.write_all(line.as_bytes())?;
-    read_line_with_timeout(s)
+    read_line_with_timeout(s, timeout)
 }
 
-fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::Result<String> {
+fn read_line_with_timeout<R: std::io::Read + Send + 'static>(
+    r: R,
+    timeout: Duration,
+) -> std::io::Result<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = String::new();
         let res = BufReader::new(r).read_line(&mut out).map(|_| out);
         let _ = tx.send(res);
     });
-    rx.recv_timeout(TIMEOUT + Duration::from_secs(1))
+    rx.recv_timeout(timeout + Duration::from_secs(1))
         .unwrap_or_else(|_| {
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -521,7 +715,8 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::R
 
 #[cfg(test)]
 mod tests {
-    use super::{Cli, UsageError, emit, message_from_stdin, parse_args};
+    use super::{Cli, USAGE, UsageError, emit, message_from_stdin, parse_args};
+    use noriba_viewer::location::Location;
     use std::ffi::OsString;
 
     /// v0.5.8: from WSL, `noriba-cli.exe` runs with the Windows form of the
@@ -821,13 +1016,112 @@ mod tests {
 
     #[test]
     fn viewer_aliases_parse_like_the_namespaced_form() {
-        assert_eq!(ok(&["open", "a.md"]), Cli::Open(OsString::from("a.md")));
-        assert_eq!(
-            ok(&["view", "open", "a.md"]),
-            Cli::Open(OsString::from("a.md"))
-        );
+        let plain = Cli::Open {
+            path: OsString::from("a.md"),
+            at: None,
+        };
+        assert_eq!(ok(&["open", "a.md"]), plain);
+        assert_eq!(ok(&["view", "open", "a.md"]), plain);
         assert_eq!(ok(&["close"]), Cli::Close);
         assert_eq!(ok(&["view", "close"]), Cli::Close);
+    }
+
+    #[test]
+    fn view_subcommands_parse() {
+        let lines = |first, last| Location::Lines { first, last };
+        let page = |n| Location::Pages { first: n, last: n };
+        assert_eq!(ok(&["view", "goto", "12-20"]), Cli::Goto(lines(12, 20)));
+        assert_eq!(ok(&["view", "goto", "p.3"]), Cli::Goto(page(3)));
+        assert!(parse(&["view", "goto", "x"]).is_err());
+        assert!(parse(&["view", "goto"]).is_err());
+        assert_eq!(
+            ok(&["view", "find", "quick", "brown", "--nth", "2"]),
+            Cli::Find {
+                query: "quick brown".into(),
+                list: false,
+                nth: Some(2)
+            }
+        );
+        assert_eq!(
+            ok(&["view", "find", "--list", "--", "--dashes"]),
+            Cli::Find {
+                query: "--dashes".into(),
+                list: true,
+                nth: None
+            }
+        );
+        assert_eq!(
+            ok(&["view", "find", "--next"]),
+            Cli::FindStep { forward: true }
+        );
+        assert_eq!(
+            ok(&["view", "find", "--prev"]),
+            Cli::FindStep { forward: false }
+        );
+        assert!(parse(&["view", "find"]).is_err());
+        assert!(parse(&["view", "find", "x", "--list", "--nth", "2"]).is_err());
+        assert!(parse(&["view", "find", "x", "--next"]).is_err());
+        assert!(parse(&["view", "find", "--nth", "abc", "x"]).is_err());
+        assert!(parse(&["view", "find", "--bogus", "x"]).is_err());
+        assert_eq!(ok(&["view", "outline"]), Cli::Outline);
+        assert_eq!(ok(&["view", "status"]), Cli::ViewStatus);
+        assert!(parse(&["view", "outline", "junk"]).is_err());
+        assert!(parse(&["view", "status", "junk"]).is_err());
+        assert!(parse(&["view", "frob"]).is_err());
+        assert_eq!(
+            ok(&["view", "open", "docs/plan.md:12"]),
+            Cli::Open {
+                path: "docs/plan.md".into(),
+                at: Some(lines(12, 12))
+            }
+        );
+        assert_eq!(
+            ok(&["view", "open", r#"paper.pdf p.3 "quoted""#]),
+            Cli::Open {
+                path: "paper.pdf".into(),
+                at: Some(page(3))
+            }
+        );
+        assert_eq!(
+            ok(&["view", "open", "paper.pdf", "p.3"]),
+            Cli::Open {
+                path: "paper.pdf".into(),
+                at: Some(page(3))
+            }
+        );
+        assert_eq!(
+            ok(&["open", "docs/plan.md:12"]),
+            Cli::Open {
+                path: "docs/plan.md:12".into(),
+                at: None
+            },
+            "the bare alias takes no location"
+        );
+        assert!(parse(&["view", "open", "a.md", "b.md"]).is_err());
+        assert!(parse(&["view", "open", "a.md", "12"]).is_err());
+    }
+
+    #[test]
+    fn errors_name_their_namespace() {
+        let e = parse(&["view", "goto", "x"]).unwrap_err();
+        assert!(e.0.contains("view goto"), "{e:?}");
+        let e = parse(&["msg", "leave", "junk"]).unwrap_err();
+        assert!(e.0.contains("msg leave"), "{e:?}");
+    }
+
+    #[test]
+    fn usage_mentions_every_view_subcommand() {
+        for s in [
+            "view goto <line>[-<line>] | p.<n>",
+            "view find <text>... [--list | --nth <n>]",
+            "view find --next | --prev",
+            "view outline",
+            "view status",
+            "view open <file>[:<line>[-<line>]]",
+            "view open <file> p.<n>",
+        ] {
+            assert!(USAGE.contains(s), "{s}");
+        }
     }
 
     #[test]

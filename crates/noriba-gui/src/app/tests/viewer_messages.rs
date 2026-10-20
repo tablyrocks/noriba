@@ -160,6 +160,25 @@ fn a_scroll_for_another_document_version_is_ignored() {
     assert!((scroll(&app) - 0.7).abs() < 1e-6, "its own version");
 }
 
+/// v0.5.14: the lines on screen follow the same version gate as the ratio.
+#[test]
+fn scroll_lines_for_another_version_are_ignored() {
+    let (mut app, tid) = app_with_viewer("/w/x.md");
+    let v = app.state().viewer.get(tid).unwrap().version;
+    let lines = |app: &App| app.state().viewer.get(tid).unwrap().lines_on_screen;
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"scroll","ratio":0.7,"version":{},"first_line":3,"last_line":9}}"#,
+        v + 100
+    ));
+    assert_eq!(lines(&app), None, "another version");
+    app.on_viewer_message(r#"{"kind":"scroll","ratio":0.7,"first_line":3,"last_line":9}"#);
+    assert_eq!(lines(&app), None, "no version");
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"scroll","ratio":0.7,"version":{v},"first_line":3,"last_line":9}}"#
+    ));
+    assert_eq!(lines(&app), Some((3, 9)), "its own version");
+}
+
 #[test]
 fn malformed_messages_are_ignored() {
     let (mut app, _) = app_with_viewer("/w/x.md");
