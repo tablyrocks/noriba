@@ -16,10 +16,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService, txt_value};
+use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
 use noriba_messaging::net::{
     DeadlineStream, bind_dynamic_listener, send_message, server_handshake,
 };
+use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
@@ -27,9 +28,9 @@ use noriba_viewer::protocol::IpcResponse;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
-/// How long `msg list` browses.
+/// How long `msg list` waits when the peer table is still empty.
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
-/// How long `msg send` browses without `--wait`.
+/// How long `msg send` waits for a destination without `--wait`.
 pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
 /// Upper bound of `--wait`: discovery plus one delivery must fit in `REPLY_TIMEOUT`.
 pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
@@ -103,12 +104,11 @@ pub type NetReply = Box<dyn FnOnce(IpcResponse) + Send + 'static>;
 
 /// Everything the worker needs; owned by the worker thread, never by `App`.
 struct NetContext {
-    discovery: Arc<DiscoveryService>,
+    peers: Arc<PeerTable>,
     master_key: MasterKey,
-    project_hash: String,
     hostname: String,
-    /// Set by the host's `Drop`: a browse in flight ends at its next poll
-    /// instead of sitting out its wait, and the worker answers at once.
+    /// Set by the host's `Drop`: a send waiting for the table ends at its
+    /// next poll and the worker answers at once.
     shutdown: Arc<AtomicBool>,
 }
 
@@ -116,23 +116,23 @@ impl NetContext {
     fn run(&self, job: NetJob) -> IpcResponse {
         match job {
             NetJob::List { role_filter } => {
-                match self
-                    .discovery
-                    .browse_peers(&self.project_hash, LIST_DISCOVERY_WAIT)
-                {
-                    Ok(peers) => {
-                        let filtered: Vec<DiscoveredPeer> = peers
-                            .into_iter()
-                            .filter(|p| {
-                                role_filter
-                                    .as_deref()
-                                    .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
-                            })
-                            .collect();
-                        IpcResponse::ok_with_data(format_peer_table(&filtered))
-                    }
-                    Err(e) => IpcResponse::err(format!("discovery error: {e}")),
+                // The table is fed by a browse that never stops, so a list
+                // answers from it at once; only an empty table (a host just
+                // created, nothing resolved yet) is given a short grace.
+                let seen = self.peers.generation();
+                let mut peers = self.peers.snapshot();
+                if peers.is_empty() && self.peers.wait_past(seen, LIST_DISCOVERY_WAIT) {
+                    peers = self.peers.snapshot();
                 }
+                let filtered: Vec<DiscoveredPeer> = peers
+                    .into_iter()
+                    .filter(|p| {
+                        role_filter
+                            .as_deref()
+                            .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
+                    })
+                    .collect();
+                IpcResponse::ok_with_data(format_peer_table(&filtered))
             }
             NetJob::Send {
                 sender_term,
@@ -164,6 +164,39 @@ impl NetContext {
         }
     }
 
+    /// The peers to pick destinations from. Without `--all` the first
+    /// deliverable match is the destination (`send_can_stop`), so the wait
+    /// ends as soon as the table holds one; with `--all` it ends once
+    /// anything matches. Otherwise it waits for the table to change until
+    /// `wait` is over and answers with what is there (possibly nothing).
+    fn wait_for_destinations(
+        &self,
+        target_id: Option<&str>,
+        target_role: Option<&str>,
+        all: bool,
+        wait: Duration,
+    ) -> Vec<DiscoveredPeer> {
+        let deadline = Instant::now() + wait;
+        loop {
+            // Generation before snapshot: a change in between is seen by
+            // `wait_past`, never lost.
+            let seen = self.peers.generation();
+            let peers = self.peers.snapshot();
+            let ready = if all {
+                !select_targets(peers.clone(), target_id, target_role, true).is_empty()
+            } else {
+                send_can_stop(&peers, target_id, target_role, &self.hostname)
+            };
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
+                return peers;
+            }
+            // Capped so a host being dropped is noticed within one turn.
+            self.peers
+                .wait_past(seen, remaining.min(Duration::from_millis(150)));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn send(
         &self,
@@ -176,18 +209,8 @@ impl NetContext {
         wait_secs: Option<u64>,
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let started = Instant::now();
-
-        // Without `--all` the first deliverable match is the destination, so
-        // stop browsing as soon as one shows up instead of sitting out the
-        // whole wait; a host being dropped ends the browse at its next poll.
-        let peers = self.discovery.browse_peers_until(
-            &self.project_hash,
-            discovery_wait(wait_secs),
-            |found| {
-                self.shutdown.load(Ordering::Relaxed)
-                    || (!all && send_can_stop(found, target_id, target_role, sender.host))
-            },
-        )?;
+        let peers =
+            self.wait_for_destinations(target_id, target_role, all, discovery_wait(wait_secs));
         if self.shutdown.load(Ordering::Relaxed) {
             return Err("messaging host is shutting down".into());
         }
@@ -460,6 +483,10 @@ pub struct MessagingHost {
     passcode: String,
     project_hash: String,
     discovery: Arc<DiscoveryService>,
+    /// Every peer of the project, fed by a browse that runs as long as the host.
+    peers: Arc<PeerTable>,
+    /// `Drop` lets it go without joining.
+    browse: Option<BrowseHandle>,
     listener_port: u16,
     shutdown: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
@@ -493,6 +520,8 @@ impl MessagingHost {
         let master_key = MasterKey::derive(project_name, passcode);
         let project_hash = master_key.project_hash();
         let discovery = Arc::new(discovery);
+        let peers = PeerTable::new();
+        let browse = discovery.browse_peers_continuous(&project_hash, peers.clone())?;
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
 
@@ -543,9 +572,8 @@ impl MessagingHost {
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
-                discovery: discovery.clone(),
+                peers: peers.clone(),
                 master_key,
-                project_hash: project_hash.clone(),
                 hostname: gethostname(),
                 shutdown: shutdown.clone(),
             };
@@ -563,6 +591,8 @@ impl MessagingHost {
             passcode: passcode.to_string(),
             project_hash,
             discovery,
+            peers,
+            browse: Some(browse),
             listener_port,
             shutdown,
             listener_thread: Some(listener_thread),
@@ -579,6 +609,11 @@ impl MessagingHost {
 
     pub fn passcode(&self) -> &str {
         &self.passcode
+    }
+
+    /// The project's peers as the continuous browse last saw them.
+    pub fn peers(&self) -> Arc<PeerTable> {
+        self.peers.clone()
     }
 
     pub fn listener_port(&self) -> u16 {
@@ -676,7 +711,7 @@ impl Drop for MessagingHost {
     /// Phase A, or exit), so it waits only for what is bounded and short: the
     /// Goodbye acknowledgement of each join (`DAEMON_REPLY_WAIT` apiece) and
     /// the listener's next 50 ms poll. The worker is never joined: the
-    /// shutdown flag cuts a browse in flight at its next poll, the closed
+    /// shutdown flag cuts a send's wait for the table at its next poll, the closed
     /// queue ends the thread after that job, and the job's reply closure
     /// still answers its caller from there. The daemon's own shutdown wait
     /// happens on whichever thread drops the last `DiscoveryService`
@@ -693,8 +728,10 @@ impl Drop for MessagingHost {
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
-        // Detach the worker; its `NetContext` keeps a daemon reference.
+        // Detach the worker; it only holds the peer table now.
         self.worker_thread.take();
+        // Raises the browse's stop flag and detaches it (never joins).
+        self.browse.take();
         // Shut the daemon down (Goodbye for anything left, `DaemonStatus::
         // Shutdown` wait) away from this thread.
         let discovery =

@@ -293,7 +293,7 @@ tests = [
 
 [[item]]
 id = "MSG-019"
-title = "Late discovery (v0.5.5 hotfix): a terminal that joined long ago, after its daemon's probe and both announcements are over, is still found by a daemon created afterwards with nothing cached, at the discovery layer (browse_peers_until from a second daemon) and through a second messaging host's msg list and send by role; proves that discovery works from query replies alone, not only from a peer's unsolicited announcement"
+title = "Late discovery (v0.5.5 hotfix): a terminal that joined long ago, after its daemon's probe and both announcements are over, is still found by a daemon created afterwards with nothing cached, at the discovery layer (a continuous browse from a second daemon) and through a second messaging host's msg list and send by role; proves that discovery works from query replies alone, not only from a peer's unsolicited announcement"
 introduced = "v0.5.5"
 os = ["windows", "macos"]
 kind = "auto"
@@ -304,7 +304,7 @@ tests = [
 
 [[item]]
 id = "MSG-020"
-title = "First-event delivery (v0.5.6 hotfix): a send without --all stops browsing only once a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon ten browses with the send predicate against a peer registered under another host name each return inside 2 s with an IPv4 candidate"
+title = "First-event delivery (v0.5.6 hotfix): a send without --all stops browsing only once a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon the continuous browse of a peer registered under another host name fills a PeerTable whose record satisfies the send predicate with an IPv4 candidate"
 introduced = "v0.5.6"
 os = ["windows", "macos"]
 kind = "auto"
@@ -338,4 +338,16 @@ tests = [
   "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
   "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
   "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
+]
+
+[[item]]
+id = "MSG-022"
+title = "msg list / send answer from the host's continuous PeerTable: list without a wait when the table has peers, at most LIST_DISCOVERY_WAIT when empty; send waits for the table to fill within discovery_wait"
+introduced = "v0.5.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::list_answers_from_the_peer_table_without_waiting",
+  "noriba-gui[test:messaging_host]::an_empty_table_makes_list_wait_at_most_the_list_wait",
+  "noriba-gui[test:messaging_host]::send_waits_for_the_table_to_fill_then_delivers",
 ]

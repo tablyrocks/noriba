@@ -761,3 +761,106 @@ fn header_status_label_keeps_the_session_label_first_and_appends_the_role() {
     assert_eq!(info("x", true).badge_kind(), BadgeKind::MsgAutoEnter);
     assert_eq!(info("x", false).badge_kind(), BadgeKind::MsgManual);
 }
+
+// --- msg list / send answer from the host's continuous PeerTable ---
+
+use noriba_messaging::peers::PeerEvent;
+
+fn run_job(host: &MessagingHost, job: NetJob) -> noriba_viewer::protocol::IpcResponse {
+    let (tx, rx) = mpsc::channel();
+    host.submit(
+        job,
+        Box::new(move |resp| {
+            let _ = tx.send(resp);
+        }),
+    );
+    rx.recv_timeout(REPLY_TIMEOUT).expect("the job answers")
+}
+
+/// A record of `receiver`'s listener, reachable over loopback.
+fn loopback_peer(id: &str, role: &str, receiver: &MessagingHost) -> DiscoveredPeer {
+    let mut p = peer(id, role, &["127.0.0.1"]);
+    p.host = "another-host".into();
+    p.port = receiver.listener_port();
+    p
+}
+
+fn send_by_id(id: &str, wait_secs: Option<u64>) -> NetJob {
+    NetJob::Send {
+        sender_term: None,
+        sender_role: None,
+        target_id: Some(id.into()),
+        target_role: None,
+        message: "echo hi".into(),
+        no_enter: false,
+        all: false,
+        wait_secs,
+    }
+}
+
+#[test]
+fn list_answers_from_the_peer_table_without_waiting() {
+    let (host, _) = host();
+    host.peers()
+        .apply(PeerEvent::Resolved(peer(A, "worker", &["127.0.0.1"])));
+
+    let started = Instant::now();
+    let resp = run_job(&host, NetJob::List { role_filter: None });
+    assert!(
+        started.elapsed() < Duration::from_millis(50),
+        "a table with peers is answered at once, took {:?}",
+        started.elapsed()
+    );
+    assert!(resp.ok, "{:?}", resp.error);
+    let table = resp.data.expect("table");
+    assert!(table.contains("worker") && table.contains(A), "{table}");
+}
+
+#[test]
+fn an_empty_table_makes_list_wait_at_most_the_list_wait() {
+    let (host, _) = host();
+    let started = Instant::now();
+    let resp = run_job(&host, NetJob::List { role_filter: None });
+    let took = started.elapsed();
+    assert!(resp.ok, "{:?}", resp.error);
+    assert!(
+        took >= Duration::from_millis(450) && took <= Duration::from_millis(700),
+        "an empty table waits LIST_DISCOVERY_WAIT once, took {took:?}"
+    );
+    let table = resp.data.expect("table");
+    assert_eq!(table.lines().skip(2).count(), 0, "{table}");
+}
+
+#[test]
+fn send_waits_for_the_table_to_fill_then_delivers() {
+    let (sender, _) = host();
+    let (receiver, _) = host();
+    let table = sender.peers();
+    let record = loopback_peer(A, "worker", &receiver);
+    let filler = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        table.apply(PeerEvent::Resolved(record));
+    });
+
+    let started = Instant::now();
+    let resp = run_job(&sender, send_by_id(A, None));
+    filler.join().unwrap();
+    assert!(resp.ok, "{:?}", resp.error);
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(300) && started.elapsed() < discovery_wait(None),
+        "delivered once the record arrived, took {:?}",
+        started.elapsed()
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut got = Vec::new();
+    while got.is_empty() && Instant::now() < deadline {
+        got = receiver.drain_incoming();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].content, "echo hi");
+}

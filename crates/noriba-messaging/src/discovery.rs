@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 
@@ -21,7 +21,7 @@ pub const SUBTYPE_HASH_LEN: usize = 32;
 /// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
 /// registers under (spec §3.1), so a generic DNS-SD browser can narrow to
 /// one project. noriba's own browse does NOT query it (see
-/// [`DiscoveryService::browse_peers_until`]) and relies on the TXT `project`.
+/// [`DiscoveryService::browse_peers_continuous`]) and relies on the TXT `project`.
 pub fn subtype_domain(project_hash: &str) -> String {
     let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
     format!("_{short}._sub.{SERVICE_TYPE}")
@@ -234,21 +234,9 @@ impl DiscoveryService {
         }
     }
 
-    /// Browses this project's peers (the base type, filtered by the TXT
-    /// `project`) for the whole `timeout`.
-    pub fn browse_peers(
-        &self,
-        project_hash: &str,
-        timeout: Duration,
-    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
-        self.browse_peers_until(project_hash, timeout, |_| false)
-    }
-
-    /// Like [`browse_peers`](Self::browse_peers), but returns as soon as `stop`
-    /// answers `true` for the peers found so far (e.g. the destination of a
-    /// `send` showed up), so a caller does not sit out the whole wait. `stop`
-    /// is also asked every 150 ms while nothing arrives, so a predicate that
-    /// turns true on its own (the host is shutting down) ends the browse.
+    /// Browses this project's peers for as long as the handle lives, feeding
+    /// `table`: a resolved record is applied (addresses merge per fullname)
+    /// and an evicted one removed.
     ///
     /// The query goes to the base `SERVICE_TYPE`, never to the project's
     /// subtype: mdns-sd (0.21.5) answers a subtype PTR question with the
@@ -256,90 +244,18 @@ impl DiscoveryService {
     /// the additionals, and a browsing daemon ignores a reply whose answers
     /// name none of its queries, so a subtype browse found a peer only when
     /// it happened to catch that peer's unsolicited announcement (v0.5.4:
-    /// `msg list` was empty on both OSes). The TXT `project` match below is
-    /// what keeps other projects out.
-    pub fn browse_peers_until(
-        &self,
-        project_hash: &str,
-        timeout: Duration,
-        stop: impl Fn(&[DiscoveredPeer]) -> bool,
-    ) -> Result<Vec<DiscoveredPeer>, Box<dyn std::error::Error>> {
-        let Some(daemon) = &self.daemon else {
-            return Ok(Vec::new());
-        };
-        let domain = SERVICE_TYPE;
-        let receiver = daemon.browse(domain)?;
-        let start = Instant::now();
-        let mut peers: std::collections::BTreeMap<String, DiscoveredPeer> =
-            std::collections::BTreeMap::new();
-
-        while start.elapsed() < timeout {
-            let event = match receiver.recv_timeout(Duration::from_millis(150)) {
-                Ok(ServiceEvent::ServiceResolved(info)) => info,
-                Err(mdns_sd::RecvTimeoutError::Disconnected) => {
-                    // The daemon thread is gone: nothing more will arrive, so
-                    // do not spin on an instant error until the timeout.
-                    return Err("mDNS daemon stopped while browsing".into());
-                }
-                Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
-                    // The daemon evicted the peer: its Goodbye (TTL = 0)
-                    // arrived and the one-second grace of RFC 6762 §10.1
-                    // passed. A Wi-Fi access point can reflect a peer's last
-                    // announcement back tens of ms after its Goodbye, so a
-                    // resolve and this removal may both arrive inside one
-                    // browse; the peer is gone, whatever was resolved before.
-                    peers.remove(&fullname);
-                    continue;
-                }
-                _ => {
-                    // Nothing new: ask `stop` anyway, so a caller whose
-                    // predicate turns true on its own (a host shutting down)
-                    // is not kept waiting for the next event or the timeout.
-                    let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
-                    if stop(&found) {
-                        break;
-                    }
-                    continue;
-                }
-            };
-
-            let Some(peer) = peer_from_resolved(&event, project_hash) else {
-                continue;
-            };
-            if let Some(existing) = peers.get_mut(&peer.instance_name) {
-                for addr in peer.addresses {
-                    if !existing.addresses.contains(&addr) {
-                        existing.addresses.push(addr);
-                    }
-                }
-            } else {
-                peers.insert(peer.instance_name.clone(), peer);
-            }
-
-            let found: Vec<DiscoveredPeer> = peers.values().cloned().collect();
-            if stop(&found) {
-                break;
-            }
-        }
-
-        // Each `browse` schedules a repeating query in the daemon; end it now
-        // rather than leaving it to time out on its own.
-        let _ = daemon.stop_browse(domain);
-        Ok(peers.into_values().collect())
-    }
-
-    /// Browses this project's peers for as long as the handle lives, feeding
-    /// `table`: a resolved record is applied (addresses merge per fullname)
-    /// and an evicted one removed. Same query rules as
-    /// [`browse_peers_until`](Self::browse_peers_until): base `SERVICE_TYPE`,
-    /// filtered on the TXT `project`.
+    /// `msg list` was empty on both OSes). The TXT `project` match is what
+    /// keeps other projects out.
     ///
-    /// Unlike that one-off browse this never calls `stop_browse`: ending it
-    /// empties the daemon's cache, and the point here is to keep what was
-    /// learned. The browse ends with the daemon (shutdown or drop of this
-    /// service) or when the handle is stopped. A disabled service returns a
-    /// handle that does nothing. If another browse of the same type on this
-    /// daemon ends with `stop_browse`, the query is issued again.
+    /// The browse never calls `stop_browse`: ending it empties the daemon's
+    /// cache, and the point here is to keep what was learned. It ends with
+    /// the daemon (shutdown or drop of this service) or when the handle is
+    /// stopped. A disabled service returns a handle that does nothing.
+    ///
+    /// A daemon supports one browse per service type: mdns-sd keeps a single
+    /// listener for it, so a second browse of `SERVICE_TYPE` on the same
+    /// daemon replaces that listener and would starve this one. Call this
+    /// once per daemon and never browse the type another way.
     pub fn browse_peers_continuous(
         &self,
         project_hash: &str,
@@ -404,6 +320,7 @@ impl Drop for DiscoveryService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

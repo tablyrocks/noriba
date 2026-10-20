@@ -253,22 +253,22 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
     );
 }
 
-/// v0.5.6: a send stops browsing at the first *deliverable* match. mdns-sd
-/// answers a browse once per interface and IP family (each reply holding
-/// only that interface's addresses, delayed by its own random 10-50 ms) and
-/// `stop_browse` empties the cache, so the first `ServiceResolved` of every
-/// send carries one address chosen by that race: measured on a Windows host
-/// with the v0.5.5 predicate, 20 of 20 first events held exactly one address
+/// v0.5.6: a send proceeds at the first *deliverable* match. mdns-sd answers a
+/// browse once per interface and IP family (each reply holding only that
+/// interface's addresses, delayed by its own random 10-50 ms), so the first
+/// `ServiceResolved` of a record carries one address chosen by that race:
+/// measured on a Windows host, 20 of 20 first events held exactly one address
 /// and 2 of 20 only an IPv6 one. The peer here advertises another host name,
 /// so loopback is not an option and the send must find an IPv4 address. The
-/// deterministic proof is the `send_can_stop` unit test; this one shows the
-/// predicate working against a real daemon (with the v0.5.5 predicate a round
-/// fails only when its first event was IPv6-only, about 65 % over ten rounds).
-/// The id is fresh so a Gate 1 run on another host of the same LAN cannot
-/// answer for this peer.
+/// deterministic proof is the `send_can_stop` unit test; this one runs the
+/// predicate over the `PeerTable` a continuous browse of a real daemon fills
+/// (the first `Resolved` of a fullname may hold no IPv4 address, the merged
+/// record must). The id is fresh so a Gate 1 run on another host of the same
+/// LAN cannot answer for this peer.
 #[test]
 fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address() {
     use noriba_gui::messaging::{candidate_addrs, select_targets, send_can_stop};
+    use noriba_messaging::peers::{PeerEvent, PeerTable};
     const PROJECT: &str = "loopback-first-event";
     const LOCAL_HOST: &str = "the-sending-host";
     const PEER_HOST: &str = "a-peer-elsewhere";
@@ -276,31 +276,64 @@ fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_a
     let key = noriba_messaging::crypto::MasterKey::derive(PROJECT, PASSCODE);
     let hash = key.project_hash();
 
+    // The table's merge rule, deterministically: an address-less first record
+    // is not deliverable, the same fullname with an IPv4 address is.
+    let seeded = PeerTable::new();
+    let mut first = noriba_messaging::discovery::DiscoveredPeer {
+        instance_name: format!("{id}_40060._noriba._tcp.local."),
+        project_hash: hash.clone(),
+        terminal_id: id.clone(),
+        role: "worker".into(),
+        host: PEER_HOST.into(),
+        desc: None,
+        port: 40060,
+        addresses: vec!["fe80::1".parse().unwrap()],
+    };
+    seeded.apply(PeerEvent::Resolved(first.clone()));
+    assert!(!send_can_stop(
+        &seeded.snapshot(),
+        Some(&id),
+        None,
+        LOCAL_HOST
+    ));
+    first.addresses = vec!["192.168.0.25".parse().unwrap()];
+    seeded.apply(PeerEvent::Resolved(first));
+    assert!(send_can_stop(
+        &seeded.snapshot(),
+        Some(&id),
+        None,
+        LOCAL_HOST
+    ));
+
+    // Against a real daemon: once the table's record satisfies the predicate
+    // it holds a candidate to try.
     let registrar = DiscoveryService::new().expect("mDNS daemon");
     let instance = registrar
         .register_terminal(&hash, &id, "worker", PEER_HOST, None, 40060)
         .expect("register");
-    // Past the probe and both announcements, as a peer that joined long ago.
-    std::thread::sleep(Duration::from_secs(4));
-
     let browser = DiscoveryService::new().expect("mDNS daemon");
-    for round in 0..10 {
-        let peers = browser
-            .browse_peers_until(&hash, Duration::from_secs(2), |found| {
-                send_can_stop(found, Some(&id), None, LOCAL_HOST)
-            })
-            .expect("browse");
-        let targets = select_targets(peers, Some(&id), None, false);
-        assert_eq!(targets.len(), 1, "round {round}: the peer is found");
-        let candidates = candidate_addrs(&targets[0], LOCAL_HOST);
-        assert!(
-            !candidates.is_empty(),
-            "round {round}: the browse stopped with a deliverable address, advertised {:?}",
-            targets[0].addresses
-        );
-        // Outside the responder's one-second multicast rate limit, so each
-        // round starts from a fresh query reply like a real send.
-        std::thread::sleep(Duration::from_millis(1200));
+    let table = PeerTable::new();
+    let mut browse = browser
+        .browse_peers_continuous(&hash, table.clone())
+        .expect("browse");
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let seen = table.generation();
+        let peers = table.snapshot();
+        if send_can_stop(&peers, Some(&id), None, LOCAL_HOST) {
+            let targets = select_targets(peers, Some(&id), None, false);
+            assert_eq!(targets.len(), 1, "the peer is found");
+            assert!(
+                !candidate_addrs(&targets[0], LOCAL_HOST).is_empty(),
+                "deliverable, advertised {:?}",
+                targets[0].addresses
+            );
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "no deliverable record: {peers:?}");
+        table.wait_past(seen, remaining);
     }
+    browse.stop();
     registrar.unregister(&instance).expect("unregister");
 }
