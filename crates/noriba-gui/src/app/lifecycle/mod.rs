@@ -305,7 +305,6 @@ impl App {
             mirror_last_screen: Default::default(),
             mirror_wait_epochs: Default::default(),
             mirror_epoch_seq: 0,
-            mirror_seen: Default::default(),
             last_wait_text: Default::default(),
             render_epoch: 0,
             preview_cache: Default::default(),

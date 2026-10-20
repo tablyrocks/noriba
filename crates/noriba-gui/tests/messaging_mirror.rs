@@ -155,6 +155,43 @@ fn a_screen_is_sent_only_for_wanted_terminals_and_first_as_full() {
 }
 
 #[test]
+fn a_late_wants_from_a_second_subscriber_gets_the_cached_screen() {
+    let (host, _) = host();
+    let id = [9u8; 16];
+    let is_screen = |f: &MirrorFrame| matches!(f, MirrorFrame::Screen { .. });
+    let mut a = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("viewer A", Duration::from_secs(3), || host.viewers() == 1);
+    a.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("A's wants", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    host.publish_screen(snapshot(id, 1, ["ab", "cd"]));
+    assert!(a.wait_for(Duration::from_secs(3), is_screen).is_some());
+
+    // B joins later and wants the same terminal; nothing is published again.
+    let mut b = TestMirrorClient::connect(host.listener_port(), &key(), [8; 16]);
+    wait_until("viewer B", Duration::from_secs(3), || host.viewers() == 2);
+    b.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    match b.wait_for(Duration::from_secs(2), is_screen) {
+        Some(MirrorFrame::Screen {
+            terminal,
+            full,
+            rows,
+            ..
+        }) => {
+            assert_eq!(terminal, id);
+            assert!(full);
+            assert_eq!(rows.len(), 2);
+        }
+        other => panic!("expected the cached full Screen, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_second_connection_from_the_same_instance_replaces_the_first() {
     let (host, _) = host();
     let mut first = TestMirrorClient::connect(host.listener_port(), &key(), [5; 16]);

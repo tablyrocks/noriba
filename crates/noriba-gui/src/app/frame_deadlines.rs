@@ -112,6 +112,17 @@ impl FrameDeadlines {
         self.earliest().is_some_and(|at| at <= now)
     }
 
+    /// Test-only: the deadline armed for `kind`.
+    #[doc(hidden)]
+    pub fn deadline_of(&self, kind: DeadlineKind) -> Option<Instant> {
+        match kind {
+            DeadlineKind::EchoFallback => self.echo_fallback,
+            DeadlineKind::PreviewRefresh => self.preview_refresh,
+            DeadlineKind::PageRequest => self.page_request,
+            DeadlineKind::Mirror => self.mirror,
+        }
+    }
+
     /// The earliest armed deadline.
     pub fn earliest(&self) -> Option<Instant> {
         [

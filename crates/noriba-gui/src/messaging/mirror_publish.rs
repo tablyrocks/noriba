@@ -121,6 +121,9 @@ struct Registry {
 pub(crate) struct MirrorPublishers {
     inner: Mutex<Registry>,
     next_id: AtomicU64,
+    /// The newest screen published per terminal, replayed to a subscriber
+    /// whose `Wants` adds that terminal.
+    latest: Mutex<HashMap<TerminalUuid, Arc<ScreenSnapshot>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -163,6 +166,7 @@ impl MirrorPublishers {
     }
 
     pub(crate) fn publish_gone(&self, id: TerminalUuid) {
+        lock(&self.latest).remove(&id);
         let targets = {
             let mut reg = lock(&self.inner);
             if let Some(t) = reg.terminals.as_mut() {
@@ -179,6 +183,7 @@ impl MirrorPublishers {
     /// Only subscribers that want the terminal get it; a full queue drops the
     /// frame (the next snapshot supersedes it).
     pub(crate) fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
+        lock(&self.latest).insert(snapshot.id, snapshot.clone());
         let targets = Self::targets(&lock(&self.inner));
         for (tx, wants) in targets {
             let wanted = lock(&wants).contains(&snapshot.id);
@@ -243,6 +248,7 @@ impl MirrorPublishers {
 
     /// Host shutdown: every connection ends, so its threads follow.
     pub(crate) fn close_all(&self) {
+        lock(&self.latest).clear();
         let subs = std::mem::take(&mut lock(&self.inner).subs);
         for s in subs {
             s.shared.signal_close();
@@ -429,7 +435,21 @@ fn read_loop(
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
             Some(MirrorFrame::Wants { terminals }) => {
-                *lock(wants) = terminals.into_iter().collect();
+                let new: HashSet<TerminalUuid> = terminals.into_iter().collect();
+                let added: Vec<TerminalUuid> = {
+                    let mut w = lock(wants);
+                    let added = new.iter().filter(|t| !w.contains(*t)).copied().collect();
+                    *w = new;
+                    added
+                };
+                // The publisher replays what it last published for a terminal
+                // this subscriber just asked for; the writer sends it in full.
+                for id in added {
+                    let snap = lock(&publishers.latest).get(&id).cloned();
+                    if let Some(snap) = snap {
+                        let _ = shared.tx.try_send(PublishCmd::Screen(snap));
+                    }
+                }
             }
             Some(MirrorFrame::Heartbeat) => {}
             Some(other) => {

@@ -270,14 +270,6 @@ pub struct App {
         std::collections::HashMap<crate::state::ids::TerminalId, (u64, Option<String>)>,
     /// Source of the wait epochs; only grows.
     mirror_epoch_seq: u64,
-    /// Per host: viewers and wanted screens at the last publish.
-    mirror_seen: std::collections::HashMap<
-        crate::state::ids::ProjectId,
-        (
-            usize,
-            std::collections::HashSet<noriba_messaging::mirror::TerminalUuid>,
-        ),
-    >,
     /// The last notification text of each terminal, for a wait's text.
     last_wait_text: std::collections::HashMap<crate::state::ids::TerminalId, String>,
     /// v0.5.10: bumped when the theme, terminal font / colour scheme or DPI

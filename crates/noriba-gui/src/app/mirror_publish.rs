@@ -65,7 +65,9 @@ impl App {
     /// reorder across threads otherwise.
     ///
     /// A host with no viewers publishes nothing and forgets what it sent, so
-    /// the next viewer starts from a full publish.
+    /// the next viewer starts from a full publish. A screen is published only
+    /// when the generation moved (at most every `MIRROR_MIN_INTERVAL`); the
+    /// publisher replays its cached screen to a subscriber that newly wants one.
     pub(crate) fn sync_mirror_publish(&mut self, now: Instant) {
         let waiting: HashSet<TerminalId> = self
             .state
@@ -88,26 +90,12 @@ impl App {
                 .map(|(t, info)| (t, info.share_screen))
                 .collect();
             if viewers == 0 {
-                self.mirror_seen.remove(&pid);
                 for (tid, _) in &joined {
                     self.mirror_forget(*tid);
                 }
                 continue;
             }
             let wants = host.mirror_wants();
-
-            // A new viewer or a new want must get a screen even when the
-            // generation did not move.
-            let grew = self
-                .mirror_seen
-                .get(&pid)
-                .is_none_or(|(v, w)| viewers > *v || !wants.is_subset(w));
-            if grew {
-                for (tid, _) in &joined {
-                    self.mirror_last_screen.remove(tid);
-                }
-            }
-            self.mirror_seen.insert(pid, (viewers, wants.clone()));
 
             // Wait epochs: one per entry into the waiting state.
             for (tid, share) in &joined {

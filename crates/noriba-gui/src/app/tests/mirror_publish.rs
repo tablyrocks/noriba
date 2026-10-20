@@ -6,7 +6,7 @@ use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::mirror::{MirrorFrame, WireRow};
 use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::{App, DeadlineKind};
+use crate::app::{App, DeadlineKind, MIRROR_MIN_INTERVAL};
 use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::state::ids::TerminalId;
 
@@ -110,33 +110,44 @@ fn a_screen_follows_the_session_output_at_most_every_100ms() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let mut deadline_armed = false;
-    for i in 0..5 {
-        fake.lock()
-            .unwrap()
-            .push_incoming(format!("line{i}\r\n").as_bytes());
+    // Virtual time keeps the throttle exact: five pushes 10 ms apart.
+    let base = Instant::now();
+    for i in 0..5u32 {
+        fake.lock().unwrap().push_incoming(
+            format!(
+                "line{i}
+"
+            )
+            .as_bytes(),
+        );
         app.test_pump_all_sessions();
-        app.sync_mirror_publish(Instant::now());
-        deadline_armed |= app.frame_deadlines.earliest().is_some();
-        std::thread::sleep(Duration::from_millis(10));
+        app.sync_mirror_publish(base + Duration::from_millis(10 * u64::from(i)));
     }
+    let armed = app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Mirror)
+        .expect("the held-back screens arm the Mirror deadline");
+    let want = base + MIRROR_MIN_INTERVAL;
+    let off = if armed > want {
+        armed - want
+    } else {
+        want - armed
+    };
     assert!(
-        deadline_armed,
-        "a held-back screen arms a {:?} deadline",
-        DeadlineKind::Mirror
+        off <= Duration::from_millis(20),
+        "the deadline is the last send plus 100 ms, off by {off:?}"
     );
     // The held-back last state goes out once the interval has passed.
-    std::thread::sleep(Duration::from_millis(120));
-    app.sync_mirror_publish(Instant::now());
+    app.sync_mirror_publish(base + Duration::from_millis(110));
 
     let mut screens = Vec::new();
     while let Some(f) = c.wait_for(Duration::from_millis(400), is_screen) {
         screens.push(f);
     }
-    assert!(
-        (1..=3).contains(&screens.len()),
-        "a screen every 100 ms at most, got {}",
-        screens.len()
+    assert_eq!(
+        screens.len(),
+        2,
+        "the first push goes out at once, the other four as one screen 100 ms later"
     );
     let Some(MirrorFrame::Screen { rows, .. }) = screens.last() else {
         unreachable!()
@@ -194,4 +205,56 @@ fn leave_publishes_gone() {
         Some(MirrorFrame::Gone { terminal }) => assert_eq!(terminal, tid.into_uuid().into_bytes()),
         other => panic!("expected Gone, got {other:?}"),
     }
+}
+
+fn next_terminals(c: &mut TestMirrorClient) -> Vec<noriba_messaging::mirror::TerminalState> {
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => all,
+        other => panic!("expected Terminals, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_wait_that_ends_publishes_none_and_the_next_wait_has_a_larger_epoch() {
+    let (mut app, tid, _fake) = fixture();
+    let mut c = connect(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    assert!(next_terminals(&mut c)[0].waiting.is_none());
+
+    app.test_set_waiting(tid, Some("first"));
+    app.sync_mirror_publish(Instant::now());
+    let first = next_terminals(&mut c)[0].waiting.clone().expect("waiting");
+
+    app.state_mut().attention.remove(&tid);
+    app.sync_mirror_publish(Instant::now());
+    assert!(
+        next_terminals(&mut c)[0].waiting.is_none(),
+        "the end of the wait is published"
+    );
+
+    app.test_set_waiting(tid, Some("second"));
+    app.sync_mirror_publish(Instant::now());
+    let second = next_terminals(&mut c)[0].waiting.clone().expect("waiting");
+    assert!(second.epoch > first.epoch, "{first:?} then {second:?}");
+    assert_eq!(second.text.as_deref(), Some("second"));
+}
+
+#[test]
+fn a_terminal_that_does_not_share_its_screen_publishes_a_wait_without_text() {
+    let (mut app, tid, _fake) = fixture();
+    app.messaging
+        .values_mut()
+        .next()
+        .unwrap()
+        .join(tid, "dev", None, true, false, false)
+        .unwrap();
+    let mut c = connect(&app);
+    wait_for_viewer(&app);
+    app.test_set_waiting(tid, Some("secret prompt"));
+    app.sync_mirror_publish(Instant::now());
+    let state = next_terminals(&mut c).remove(0);
+    assert!(!state.shares_screen);
+    let wait = state.waiting.expect("waiting");
+    assert_eq!(wait.text, None);
 }
