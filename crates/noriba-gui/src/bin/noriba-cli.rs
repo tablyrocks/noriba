@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use noriba_viewer::location::{Location, parse_location, split_quote};
-use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
+use noriba_viewer::protocol::{IpcRequest, MSG_STARTING, decode_response, encode_request};
 
 const USAGE: &str = r#"noriba-cli: CLI interface for noriba terminal and tools
 
@@ -593,7 +593,7 @@ fn main() -> ExitCode {
     };
 
     let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
-    match round_trip(&endpoint, &line, timeout) {
+    match round_trip_retrying(&endpoint, &line, timeout) {
         Ok(answer) => match decode_response(answer.trim_end()) {
             Ok(r) if r.ok => {
                 match r.data {
@@ -633,6 +633,26 @@ fn main() -> ExitCode {
             ));
             ExitCode::from(1)
         }
+    }
+}
+
+/// How long a request answered "messaging is starting, retry" is resent
+/// (the host of its project is still being built, #74).
+const STARTING_RETRY_BUDGET: Duration = Duration::from_secs(5);
+
+/// `round_trip`, resending every 100 ms while noriba answers that the
+/// project's messaging host is still starting, up to `STARTING_RETRY_BUDGET`;
+/// the last answer is returned as usual after that.
+fn round_trip_retrying(endpoint: &str, line: &str, timeout: Duration) -> std::io::Result<String> {
+    let deadline = std::time::Instant::now() + STARTING_RETRY_BUDGET;
+    loop {
+        let answer = round_trip(endpoint, line, timeout)?;
+        let starting = decode_response(answer.trim_end())
+            .is_ok_and(|r| !r.ok && r.error.as_deref() == Some(MSG_STARTING));
+        if !starting || std::time::Instant::now() >= deadline {
+            return Ok(answer);
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 

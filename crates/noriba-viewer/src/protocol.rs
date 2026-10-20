@@ -14,6 +14,9 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const REPLY_SECS: u64 = 5;
 /// Reply deadline of a request that waits for the page (find / outline).
 pub const PAGE_REPLY_SECS: u64 = 30;
+/// What a `msg` request is answered while its project's messaging host is
+/// still starting; `noriba-cli` resends on exactly this error.
+pub const MSG_STARTING: &str = "messaging is starting, retry";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]

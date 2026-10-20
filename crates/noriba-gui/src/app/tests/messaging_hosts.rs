@@ -349,3 +349,75 @@ fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
     };
     assert_eq!(sender_role.as_deref(), Some("dev"));
 }
+
+#[test]
+fn a_project_with_a_passcode_gets_its_host_in_phase_a_without_any_msg_request() {
+    let mut f = fixture();
+    assert!(f.app.messaging_hosts().is_empty());
+    f.app.sync_messaging_hosts();
+    let hosts = f.app.messaging_hosts();
+    assert!(hosts.contains_key(&f.alpha));
+    assert!(hosts.contains_key(&f.beta));
+}
+
+fn status(app: &mut App, tid: TerminalId) -> IpcResponse {
+    app.handle_ipc_request(IpcRequest::MsgStatus {
+        terminal: tid.into_uuid().to_string(),
+    })
+}
+
+/// Pump Phase A until the async build lands (at most 2 s).
+fn pump_until_host(app: &mut App, pid: ProjectId) {
+    for _ in 0..100 {
+        app.sync_messaging_hosts();
+        if app.messaging_hosts().contains_key(&pid) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the host never came up");
+}
+
+#[test]
+fn an_async_start_answers_starting_then_ok() {
+    let mut f = fixture();
+    f.app.test_set_messaging_async_start();
+    let first = status(&mut f.app, f.alpha_term);
+    assert!(!first.ok);
+    assert_eq!(
+        first.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_STARTING)
+    );
+    pump_until_host(&mut f.app, f.alpha);
+    let second = status(&mut f.app, f.alpha_term);
+    assert!(second.ok, "{second:?}");
+}
+
+#[test]
+fn a_rename_during_startup_keeps_the_joins() {
+    let mut f = fixture();
+    // The first host is built synchronously and joined, then the project is
+    // renamed while the replacement is built in the background.
+    assert!(join(&mut f.app, f.beta_term).ok);
+    f.app.test_set_messaging_async_start();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.beta)
+        .unwrap()
+        .name = "Beta2".into();
+    f.app.sync_messaging_hosts();
+    // The old host serves until the new one is ready.
+    assert!(f.app.messaging_hosts().contains_key(&f.beta));
+    for _ in 0..100 {
+        f.app.sync_messaging_hosts();
+        if f.app.messaging_hosts()[&f.beta].project_name() == "Beta2" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let host = &f.app.messaging_hosts()[&f.beta];
+    assert_eq!(host.project_name(), "Beta2");
+    assert!(host.get_info(f.beta_term).is_some());
+}

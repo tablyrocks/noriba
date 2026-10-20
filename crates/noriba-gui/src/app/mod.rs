@@ -117,6 +117,16 @@ pub struct App {
     /// with this reason, as a daemon or listener that cannot start would.
     /// Inert unless a test sets it.
     messaging_test_failure: Option<String>,
+    /// #74: hosts being built off the UI thread, taken in Phase A.
+    messaging_starting:
+        std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
+    /// Why the last build for a project failed (name, passcode, reason),
+    /// kept until its name or passcode changes: no retry every frame.
+    messaging_failed:
+        std::collections::HashMap<crate::state::ids::ProjectId, (String, String, String)>,
+    /// Test seam: build hosts synchronously (existing tests expect it).
+    #[doc(hidden)]
+    messaging_sync_start: bool,
     /// Bumped when the page should copy its selection (Task 18 mirrors it
     /// into `ViewerSurfaceSpec`).
     viewer_copy_request: u64,

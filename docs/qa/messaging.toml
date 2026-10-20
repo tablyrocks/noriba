@@ -352,3 +352,16 @@ tests = [
   "noriba-gui[test:messaging_host]::send_waits_for_the_table_to_fill_then_delivers",
   "noriba-gui[test:messaging_host]::send_all_waits_the_whole_window_and_reaches_a_late_peer",
 ]
+
+[[item]]
+id = "MSG-023"
+title = "A project with a passcode gets its messaging host at boot, built off the UI thread; a noriba-cli request during startup is answered 'messaging is starting, retry' and the CLI retries"
+introduced = "v0.5.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_project_with_a_passcode_gets_its_host_in_phase_a_without_any_msg_request",
+  "noriba-gui[lib]::app::tests::messaging_hosts::an_async_start_answers_starting_then_ok",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_rename_during_startup_keeps_the_joins",
+  "noriba-gui[test:noriba_cli]::a_starting_host_is_retried_until_it_answers",
+]

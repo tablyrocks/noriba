@@ -4,8 +4,10 @@ pub mod header;
 pub mod host;
 pub mod sanitize;
 pub mod sender_header;
+pub(crate) mod startup;
 
 pub use header::*;
 pub use host::*;
 pub use sanitize::*;
 pub use sender_header::*;
+pub(crate) use startup::{HostBuilder, STARTING, build_host, spawn_host_builder};

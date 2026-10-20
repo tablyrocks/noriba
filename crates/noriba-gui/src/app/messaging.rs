@@ -9,7 +9,9 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use super::App;
 use super::viewer::tid_of;
-use crate::messaging::{IncomingMessage, MessagingHost, NetJob};
+use crate::messaging::{
+    IncomingMessage, MessagingHost, NetJob, STARTING, build_host, spawn_host_builder,
+};
 use crate::state::ids::{ProjectId, TerminalId};
 
 /// The Enter a delivered message ends with when the receiver auto-enters:
@@ -260,11 +262,13 @@ impl App {
 
     /// Make the host of project `pid` match the project: none without a
     /// passcode, a fresh one after a rename or passcode change (carrying every
-    /// join over to it). `Err` says why no host exists afterwards, in the
+    /// join over to it). `Err` says why no host is usable right now, in the
     /// words `noriba-cli` shows: a missing passcode is the user's to fix in
-    /// the project modal, a daemon / listener that cannot start is not.
-    /// Hosts are only ever created here, on the first `noriba-cli msg`
-    /// request from one of the project's terminals.
+    /// the project modal, a daemon / listener that cannot start is not, and
+    /// `STARTING` means the host is being built off the UI thread (#74) so the
+    /// caller should retry. Phase A calls this for every project with a
+    /// passcode, so hosts exist from boot; a replaced host stays in service
+    /// until its successor is ready.
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
         let project = self
             .state
@@ -272,12 +276,14 @@ impl App {
             .iter()
             .find(|p| p.id == pid)
             .map(|p| (p.name.clone(), p.passcode.clone()));
-        let Some((project_name, passcode)) = project else {
+        let passcode = project
+            .as_ref()
+            .and_then(|(_, p)| p.clone())
+            .filter(|p| !p.trim().is_empty());
+        let (Some((project_name, _)), Some(passcode)) = (project, passcode) else {
             self.messaging.remove(&pid);
-            return Err(NO_PASSCODE.into());
-        };
-        let Some(passcode) = passcode.filter(|p| !p.trim().is_empty()) else {
-            self.messaging.remove(&pid);
+            self.messaging_starting.remove(&pid);
+            self.messaging_failed.remove(&pid);
             return Err(NO_PASSCODE.into());
         };
         if self
@@ -287,48 +293,38 @@ impl App {
         {
             return Ok(());
         }
+        if let Some(b) = self.messaging_starting.get(&pid) {
+            if b.name == project_name && b.passcode == passcode {
+                return Err(STARTING.into());
+            }
+            // A newer name / passcode: the old builder's host is not wanted.
+            self.messaging_starting.remove(&pid);
+        }
+        if let Some((n, p, reason)) = self.messaging_failed.get(&pid) {
+            if *n == project_name && *p == passcode {
+                return Err(reason.clone());
+            }
+            self.messaging_failed.remove(&pid);
+        }
 
         let wake = self
             .wake_fn
             .clone()
             .unwrap_or_else(|| self.window().make_wake_fn());
-        let built = match &self.messaging_test_failure {
-            Some(reason) => Err(reason.clone().into()),
-            None => {
-                let discovery = if self.messaging_mdns {
-                    noriba_messaging::discovery::DiscoveryService::new()
-                        .map_err(|e| format!("mDNS: {e}"))
-                } else {
-                    Ok(noriba_messaging::discovery::DiscoveryService::disabled())
-                };
-                discovery.map_err(Into::into).and_then(|discovery| {
-                    MessagingHost::new_with_discovery(&project_name, &passcode, wake, discovery)
-                })
-            }
-        };
-        match built {
-            Ok(mut host) => {
-                // A rebuilt host keeps the joins of the one it replaces; the old
-                // one unregisters its instances when it drops, before the new
-                // registrations go out.
-                if let Some(old) = self.messaging.remove(&pid) {
-                    let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
-                    drop(old);
-                    for (tid, info) in joins {
-                        if let Err(e) = host.join(
-                            tid,
-                            &info.role,
-                            info.desc.as_deref(),
-                            info.auto_enter,
-                            info.raw,
-                        ) {
-                            tracing::warn!(
-                                "failed to re-join a terminal after a project change: {e}"
-                            );
-                        }
-                    }
-                }
-                self.messaging.insert(pid, host);
+        if let Some(reason) = &self.messaging_test_failure {
+            let reason = format!("messaging could not start: {reason}");
+            tracing::warn!("{reason}");
+            self.messaging.remove(&pid);
+            return Err(reason);
+        }
+        if !self.messaging_sync_start {
+            let builder = spawn_host_builder(project_name, passcode, wake, self.messaging_mdns);
+            self.messaging_starting.insert(pid, builder);
+            return Err(STARTING.into());
+        }
+        match build_host(&project_name, &passcode, wake, self.messaging_mdns) {
+            Ok(host) => {
+                self.install_messaging_host(pid, host);
                 Ok(())
             }
             Err(e) => {
@@ -339,15 +335,68 @@ impl App {
         }
     }
 
-    /// Phase A: keep the hosts in step with the project list. A deleted
-    /// project or a cleared passcode drops its host; a rename or a new
+    /// Put `host` in service for `pid`. A rebuilt host keeps the joins of the
+    /// one it replaces; the old one unregisters its instances when it drops,
+    /// before the new registrations go out.
+    fn install_messaging_host(&mut self, pid: ProjectId, mut host: MessagingHost) {
+        if let Some(old) = self.messaging.remove(&pid) {
+            let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
+            drop(old);
+            for (tid, info) in joins {
+                if let Err(e) = host.join(
+                    tid,
+                    &info.role,
+                    info.desc.as_deref(),
+                    info.auto_enter,
+                    info.raw,
+                ) {
+                    tracing::warn!("failed to re-join a terminal after a project change: {e}");
+                }
+            }
+        }
+        self.messaging.insert(pid, host);
+    }
+
+    /// Phase A: keep the hosts in step with the project list. Every project
+    /// with a passcode gets a host from boot (built on a worker thread); a
+    /// deleted project or a cleared passcode drops its host; a rename or a new
     /// passcode rebuilds it with its joins.
     pub(crate) fn sync_messaging_hosts(&mut self) {
-        let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
-        for pid in pids {
+        let pids: Vec<ProjectId> = self.state.projects.iter().map(|p| p.id).collect();
+        let stale: Vec<ProjectId> = self
+            .messaging
+            .keys()
+            .chain(self.messaging_starting.keys())
+            .chain(self.messaging_failed.keys())
+            .filter(|pid| !pids.contains(pid))
+            .copied()
+            .collect();
+        for pid in pids.into_iter().chain(stale) {
             // The reason is logged inside; the next `noriba-cli msg` request
             // reports it to its caller.
             let _ = self.ensure_messaging_host(pid);
+        }
+        let ready: Vec<_> = self
+            .messaging_starting
+            .iter()
+            .filter_map(|(pid, b)| {
+                b.try_take()
+                    .map(|r| (*pid, b.name.clone(), b.passcode.clone(), r))
+            })
+            .collect();
+        for (pid, name, passcode, result) in ready {
+            self.messaging_starting.remove(&pid);
+            match result {
+                Ok(host) => self.install_messaging_host(pid, host),
+                Err(e) => {
+                    tracing::warn!("failed to initialize messaging host: {e}");
+                    self.messaging.remove(&pid);
+                    self.messaging_failed.insert(
+                        pid,
+                        (name, passcode, format!("messaging could not start: {e}")),
+                    );
+                }
+            }
         }
     }
 

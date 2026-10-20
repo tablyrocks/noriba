@@ -98,6 +98,7 @@ impl App {
             viewer_webview: boot.viewer_webview,
         })?;
         app.messaging_mdns = false;
+        app.messaging_sync_start = true;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
         app.set_power_source(crate::platform::macos::os_state::power_source());
@@ -141,7 +142,14 @@ impl App {
     /// nothing on the LAN.
     fn test_without_mdns(mut self) -> Self {
         self.messaging_mdns = false;
+        self.messaging_sync_start = true;
         self
+    }
+
+    /// Test seam: build hosts on a worker thread, as production does.
+    #[doc(hidden)]
+    pub fn test_set_messaging_async_start(&mut self) {
+        self.messaging_sync_start = false;
     }
 
     /// Test seam: every host creation from now on fails with `reason`, the
