@@ -199,3 +199,14 @@ steps = """
 3. On a platform where notifications are unavailable (macOS `cargo run`) check the hint line under the row
 4. Repeat on a 150% monitor
 """
+
+[[item]]
+id = "OSNOTIFY-012"
+title = "A remote terminal's wait (#87) posts one OS notification per wait epoch whose title names the host OS icon, host and terminal, and whose click selects the remote terminal"
+introduced = "v0.5.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_select::a_remote_wait_notification_has_a_label_and_its_click_selects_it",
+  "noriba-gui[lib]::app::tests::remote_sync::a_wait_enters_attention_once_per_epoch_and_posts_one_notification",
+]
