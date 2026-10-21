@@ -66,16 +66,15 @@ impl App {
 
     /// A click on one of our OS notifications (spec §6).
     pub fn on_os_notification_clicked(&mut self, tid: TerminalId) {
-        let Some(pid) = self.state.project_of_any(tid) else {
+        if self.state.project_of_any(tid).is_none() {
             return;
-        };
+        }
         self.window().bring_to_front();
         // `jump_to_next_waiting` itself does not look at modals (its callers
         // do); a click does not pass them, so check here.
         if !self.state.modal_stack.is_empty() {
             return;
         }
-        self.state.expanded_projects.insert(pid);
         self.set_active_terminal(tid);
         self.invalidate();
     }

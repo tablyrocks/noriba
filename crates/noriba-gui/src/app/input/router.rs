@@ -478,7 +478,7 @@ impl InputRouter {
     /// cycle to).
     fn step_project_cycle(&mut self, app: &mut App, dir: CycleDirection) {
         let cycle = self.cycling_project.get_or_insert_with(|| {
-            let snapshot = app.snapshot_project_ids();
+            let snapshot = app.project_mru();
             let active = app.state().active_project;
             let current = active
                 .and_then(|pid| snapshot.iter().position(|p| *p == pid))

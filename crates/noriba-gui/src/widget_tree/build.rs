@@ -286,7 +286,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 })
                 .collect();
             GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), project.name.clone())
-                .with_expanded(state.expanded_projects.contains(&project.id))
+                .with_expanded(true)
                 .with_default_flag(project.is_default)
                 .with_items(items)
         })
@@ -302,7 +302,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
             let positioned = sidebar_widget
                 .positioned_node(index)
                 .expect("positioned_node built from the same projects slice");
-            let expanded = state.expanded_projects.contains(&project.id);
+            let expanded = true; // stopgap until the sidebar rewrite
             let tids = state.terminal_rows(project.id);
             let terminals = if expanded {
                 tids.iter()
@@ -414,7 +414,7 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
             .map(|project| RailProject {
                 name: project.name.clone(),
                 active: state.active_project == Some(project.id),
-                expanded: state.expanded_projects.contains(&project.id),
+                expanded: true,
                 terminals: vec![RailTerminal::default(); state.terminal_rows(project.id).len()],
             })
             .collect(),
@@ -424,7 +424,7 @@ fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
         .iter()
         .enumerate()
         .map(|(pi, project)| {
-            let expanded = state.expanded_projects.contains(&project.id);
+            let expanded = true; // stopgap until the sidebar rewrite
             let tids = state.terminal_rows(project.id);
             let terminals = if expanded {
                 tids.iter()
@@ -546,11 +546,11 @@ mod rail_tests {
         id
     }
 
-    /// General (expanded, 2 terminals, active) and "b" (collapsed, 1).
+    /// General (2 terminals, active) and "b" (1). Every project is expanded
+    /// until the sidebar rewrite.
     fn state() -> (AppState, [TerminalId; 3]) {
         let (mut state, _) = AppState::seeded();
-        let b = state.add_project("b".into());
-        state.expanded_projects.remove(&b);
+        state.add_project("b".into());
         let ids = [
             terminal(&mut state, 0),
             terminal(&mut state, 0),
@@ -616,7 +616,7 @@ mod rail_tests {
             RailProject {
                 name: "b".into(),
                 active: false,
-                expanded: false,
+                expanded: true,
                 terminals: vec![RailTerminal::default(); 1],
             },
         ]);
@@ -629,9 +629,10 @@ mod rail_tests {
             rail.cell_rect(RailCell::Terminal(0, 1))
         );
         assert!(rows[0].terminals[1].active);
-        assert!(
-            rows[1].terminals.is_empty(),
-            "a collapsed project has no cells"
+        assert_eq!(rows[1].terminals.len(), 1);
+        assert_eq!(
+            Some(rows[1].terminals[0].rect),
+            rail.cell_rect(RailCell::Terminal(1, 0))
         );
     }
 
@@ -725,7 +726,7 @@ mod rail_tests {
             RailProject {
                 name: "b".into(),
                 active: false,
-                expanded: false,
+                expanded: true,
                 terminals: vec![RailTerminal::default(); 1],
             },
         ]);

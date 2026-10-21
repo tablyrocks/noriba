@@ -242,7 +242,6 @@ fn unread_bell_propagates_to_terminal_row_and_preview_card() {
     state.projects[0].terminals.push(terminal_spec(tid_a));
     state.projects[0].terminals.push(terminal_spec(tid_b));
     state.active_terminal = Some(tid_a);
-    state.expanded_projects.insert(state.projects[0].id);
 
     // Bell active only on tid_b (inactive terminal)
     state.unread_bells.insert(tid_b);

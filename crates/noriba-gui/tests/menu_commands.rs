@@ -82,14 +82,14 @@ fn menu_project_cycle_steps_once_and_commits_immediately() {
     app.dispatch_menu(sc(ShortcutAction::CycleProjectNext));
     assert_eq!(app.state().active_project, Some(b));
     assert_eq!(
-        app.state().projects[0].id,
+        app.state().project_mru[0],
         b,
         "MRU reorder is committed at once"
     );
 
-    app.dispatch_menu(sc(ShortcutAction::CycleProjectPrev)); // [B, General]
+    app.dispatch_menu(sc(ShortcutAction::CycleProjectPrev)); // MRU [B, General]
     assert_eq!(app.state().active_project, Some(general));
-    assert_eq!(app.state().projects[0].id, general);
+    assert_eq!(app.state().project_mru[0], general);
 }
 
 #[test]

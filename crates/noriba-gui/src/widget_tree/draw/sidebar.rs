@@ -43,19 +43,12 @@ pub(super) fn draw_sidebar(
         Radius::Full.px(collapse_button.height),
         WidgetId::SidebarCollapseButton,
     );
-    for (i, row) in project_rows.iter().enumerate() {
+    for row in project_rows {
         hits.push(
             row.rect,
             GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
             WidgetId::SidebarProject(row.pid),
         );
-        if let Some(node) = sidebar.positioned_node(i) {
-            hits.push(
-                node.chevron_rect(),
-                0.0,
-                WidgetId::SidebarProjectChevron(row.pid),
-            );
-        }
         // Per-row rename/delete icons were removed in the 2026-09-17 spec
         // revision — those affordances live on `ProjectHeaderBar` now.
         if row.expanded {
@@ -93,9 +86,7 @@ pub(super) fn draw_sidebar(
         animations.hover_value(WidgetId::SidebarCollapseButton, now),
     );
     for row in project_rows {
-        let hover_val = animations
-            .hover_value(WidgetId::SidebarProject(row.pid), now)
-            .max(animations.hover_value(WidgetId::SidebarProjectChevron(row.pid), now));
+        let hover_val = animations.hover_value(WidgetId::SidebarProject(row.pid), now);
         draw_hover_overlay(
             canvas,
             palette,

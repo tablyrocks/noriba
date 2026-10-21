@@ -46,7 +46,6 @@ pub enum WidgetId {
     SidebarExpandButton,
     NewProjectButton,
     SidebarProject(ProjectId),
-    SidebarProjectChevron(ProjectId),
     TerminalListItem(TerminalId),
     Splitter,
     /// v0.5.0: the viewer splitter.

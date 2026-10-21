@@ -60,42 +60,6 @@ fn find_project_of_returns_none_when_absent() {
 }
 
 #[test]
-fn move_project_to_front_makes_pid_index_0() {
-    let (mut s, first_pid) = AppState::seeded();
-    let second = Project {
-        id: noriba_gui::state::ids::ProjectId::new(),
-        name: "Second".into(),
-        is_default: false,
-        passcode: None,
-        terminals: vec![],
-    };
-    let second_pid = second.id;
-    s.projects.push(second);
-
-    assert_eq!(s.projects[0].id, first_pid);
-    s.move_project_to_front(second_pid);
-    assert_eq!(s.projects[0].id, second_pid);
-    assert_eq!(s.projects[1].id, first_pid);
-}
-
-#[test]
-fn move_project_to_front_is_a_noop_when_already_at_front() {
-    let (mut s, first_pid) = AppState::seeded();
-    let second = Project {
-        id: noriba_gui::state::ids::ProjectId::new(),
-        name: "Second".into(),
-        is_default: false,
-        passcode: None,
-        terminals: vec![],
-    };
-    s.projects.push(second);
-
-    s.move_project_to_front(first_pid);
-    assert_eq!(s.projects[0].id, first_pid);
-    assert_eq!(s.projects.len(), 2);
-}
-
-#[test]
 fn close_terminal_transfers_active_right_first() {
     let (mut s, _pid) = AppState::seeded();
     let a = TerminalId::new();
@@ -163,7 +127,11 @@ fn set_active_terminal_updates_both_ids_and_mrus_the_owner_project() {
 
     assert_eq!(s.active_terminal, Some(t2));
     assert_eq!(s.active_project, Some(second_pid));
-    assert_eq!(s.projects[0].id, second_pid);
+    assert_eq!(s.project_mru[0], second_pid);
+    assert_eq!(
+        s.projects[0].id, first_pid,
+        "the display order never changes"
+    );
 }
 
 #[test]
@@ -227,7 +195,7 @@ fn set_active_project_activates_first_terminal_of_new_project() {
 
     assert_eq!(s.active_terminal, Some(t2));
     assert_eq!(s.active_project, Some(second_pid));
-    assert_eq!(s.projects[0].id, second_pid);
+    assert_eq!(s.project_mru[0], second_pid);
 }
 
 #[test]
@@ -252,7 +220,7 @@ fn set_active_project_clears_terminal_if_new_project_has_no_terminals() {
 
     assert_eq!(s.active_terminal, None);
     assert_eq!(s.active_project, Some(second_pid));
-    assert_eq!(s.projects[0].id, second_pid);
+    assert_eq!(s.project_mru[0], second_pid);
 }
 
 #[test]
@@ -276,55 +244,6 @@ fn close_terminal_returning_new_active_matches_set_active_terminal_call() {
     s.set_active_terminal(new_active.unwrap());
     assert_eq!(s.active_terminal, new_active);
     assert_eq!(s.projects[0].id, s.active_project.unwrap());
-}
-
-#[test]
-fn toggle_expanded_inserts_when_absent() {
-    let (mut s, first_pid) = AppState::seeded();
-    let second = Project {
-        id: noriba_gui::state::ids::ProjectId::new(),
-        name: "Second".into(),
-        is_default: false,
-        passcode: None,
-        terminals: vec![],
-    };
-    let second_pid = second.id;
-    s.projects.push(second);
-    assert!(!s.expanded_projects.contains(&second_pid));
-
-    s.toggle_expanded(second_pid);
-
-    assert!(s.expanded_projects.contains(&second_pid));
-    assert!(s.expanded_projects.contains(&first_pid));
-}
-
-#[test]
-fn toggle_expanded_removes_when_present() {
-    let (mut s, first_pid) = AppState::seeded();
-    assert!(s.expanded_projects.contains(&first_pid));
-
-    s.toggle_expanded(first_pid);
-
-    assert!(!s.expanded_projects.contains(&first_pid));
-}
-
-#[test]
-fn toggle_expanded_default_project_works_same_as_others() {
-    let (mut s, default_pid) = AppState::seeded();
-    let named = Project {
-        id: noriba_gui::state::ids::ProjectId::new(),
-        name: "Named".into(),
-        is_default: false,
-        passcode: None,
-        terminals: vec![],
-    };
-    s.projects.push(named);
-    assert!(s.projects[0].is_default);
-
-    s.toggle_expanded(default_pid);
-    s.toggle_expanded(default_pid);
-
-    assert!(s.expanded_projects.contains(&default_pid));
 }
 
 #[test]
@@ -427,98 +346,110 @@ fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
 }
 
 #[test]
-fn set_active_project_auto_expands_when_switching_project() {
-    let (mut s, p1) = AppState::seeded();
-    let p2 = s.add_project("p2".into());
-
-    s.set_active_project(p1);
-    assert!(s.expanded_projects.contains(&p1));
-
-    // Collapse p2 manually
-    s.expanded_projects.remove(&p2);
-    assert!(!s.expanded_projects.contains(&p2));
-
-    // Switch to p2 -> should be auto-expanded
-    s.set_active_project(p2);
-    assert_eq!(s.active_project, Some(p2));
-    assert!(s.expanded_projects.contains(&p2));
+fn activating_a_project_keeps_the_display_order_and_moves_it_to_the_mru_front() {
+    let (mut s, general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let c = s.add_project("c".into());
+    s.seed_project_mru();
+    s.set_active_project(c);
+    assert_eq!(
+        s.projects.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![general, b, c]
+    );
+    assert_eq!(s.project_mru, vec![c, general, b]);
+    assert!(s.sidebar_reveal_pending);
 }
 
 #[test]
-fn set_active_project_preserves_manual_collapse_when_already_active() {
-    let (mut s, p1) = AppState::seeded();
-
-    s.set_active_project(p1);
-    assert!(s.expanded_projects.contains(&p1));
-
-    // Toggle collapse on the active project
-    s.toggle_expanded(p1);
-    assert!(!s.expanded_projects.contains(&p1));
-
-    // Calling set_active_project on the same active project must NOT re-expand
-    s.set_active_project(p1);
-    assert_eq!(s.active_project, Some(p1));
-    assert!(!s.expanded_projects.contains(&p1));
+fn set_active_project_returns_to_the_last_seen_terminal_of_that_project() {
+    let (mut s, _general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let (b1, b2) = (TerminalId::new(), TerminalId::new());
+    s.projects[1]
+        .terminals
+        .extend([terminal_spec(b1), terminal_spec(b2)]);
+    let g1 = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(g1));
+    s.set_active_terminal(b2);
+    s.set_active_terminal(g1);
+    s.set_active_project(b);
+    assert_eq!(
+        s.active_terminal,
+        Some(b2),
+        "the last seen terminal, not the first"
+    );
+    let c = s.add_project("c".into());
+    let c1 = TerminalId::new();
+    s.projects[2].terminals.push(terminal_spec(c1));
+    s.set_active_project(c);
+    assert_eq!(
+        s.active_terminal,
+        Some(c1),
+        "a never-visited project falls back to its first terminal"
+    );
 }
 
 #[test]
-fn cycle_step_auto_expands_project() {
-    let (mut s, p1) = AppState::seeded();
-    let p2 = s.add_project("p2".into());
-
-    s.set_active_project(p1);
-    s.expanded_projects.remove(&p2);
-    assert!(!s.expanded_projects.contains(&p2));
-
-    // Cycle step to p2
-    s.cycle_step(p2);
-    assert_eq!(s.active_project, Some(p2));
-    assert!(s.expanded_projects.contains(&p2));
+fn a_closed_last_seen_terminal_falls_back_to_the_first() {
+    let (mut s, _general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let (b1, b2) = (TerminalId::new(), TerminalId::new());
+    s.projects[1]
+        .terminals
+        .extend([terminal_spec(b1), terminal_spec(b2)]);
+    let g1 = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(g1));
+    s.set_active_terminal(b2);
+    s.set_active_terminal(g1);
+    s.close_terminal(b2);
+    s.set_active_project(b);
+    assert_eq!(s.active_terminal, Some(b1));
+    assert_eq!(s.last_active_terminal.get(&b), Some(&b1));
 }
 
 #[test]
-fn set_active_project_preserves_other_expanded_projects() {
-    let (mut s, p1) = AppState::seeded();
-    let p2 = s.add_project("p2".into());
-    let p3 = s.add_project("p3".into());
-
-    s.set_active_project(p1);
-    s.expanded_projects.insert(p2);
-    s.expanded_projects.remove(&p3);
-
-    assert!(s.expanded_projects.contains(&p1));
-    assert!(s.expanded_projects.contains(&p2));
-    assert!(!s.expanded_projects.contains(&p3));
-
-    // Activate p3
-    s.set_active_project(p3);
-
-    // p1 and p2 must still be expanded, and p3 must now also be expanded
-    assert!(s.expanded_projects.contains(&p1));
-    assert!(s.expanded_projects.contains(&p2));
-    assert!(s.expanded_projects.contains(&p3));
+fn cycle_step_uses_the_last_seen_terminal_and_does_not_touch_the_mru() {
+    let (mut s, _general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let (b1, b2) = (TerminalId::new(), TerminalId::new());
+    s.projects[1]
+        .terminals
+        .extend([terminal_spec(b1), terminal_spec(b2)]);
+    let g1 = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(g1));
+    s.set_active_terminal(b2);
+    s.set_active_terminal(g1);
+    let mru = s.project_mru.clone();
+    let order: Vec<_> = s.projects.iter().map(|p| p.id).collect();
+    s.sidebar_reveal_pending = false;
+    s.cycle_step(b);
+    assert_eq!(s.active_terminal, Some(b2));
+    assert_eq!(s.project_mru, mru);
+    assert_eq!(s.projects.iter().map(|p| p.id).collect::<Vec<_>>(), order);
+    assert!(s.sidebar_reveal_pending);
 }
 
 #[test]
-fn toggle_expanded_does_not_affect_active_project() {
-    let (mut s, p1) = AppState::seeded();
-    let p2 = s.add_project("p2".into());
+fn deleting_a_project_removes_it_from_the_mru_and_the_last_seen_map() {
+    let (mut s, _general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let b1 = TerminalId::new();
+    s.projects[1].terminals.push(terminal_spec(b1));
+    s.set_active_terminal(b1);
+    s.delete_project_cascade(b);
+    assert!(!s.project_mru.contains(&b));
+    assert!(!s.last_active_terminal.contains_key(&b));
+}
 
-    s.set_active_project(p1);
-    s.expanded_projects.remove(&p2);
-    assert_eq!(s.active_project, Some(p1));
-    assert!(!s.expanded_projects.contains(&p2));
-
-    // Toggle expansion of inactive project p2
-    s.toggle_expanded(p2);
-    // p2 is now expanded, but active_project is still p1
-    assert!(s.expanded_projects.contains(&p2));
-    assert_eq!(s.active_project, Some(p1));
-
-    // Toggle expansion of p2 again -> collapsed, active_project still p1
-    s.toggle_expanded(p2);
-    assert!(!s.expanded_projects.contains(&p2));
-    assert_eq!(s.active_project, Some(p1));
+#[test]
+fn seed_project_mru_puts_the_active_project_first_in_display_order() {
+    let (mut s, general) = AppState::seeded();
+    let b = s.add_project("b".into());
+    let c = s.add_project("c".into());
+    s.active_project = Some(b);
+    s.project_mru.clear();
+    s.seed_project_mru();
+    assert_eq!(s.project_mru, vec![b, general, c]);
 }
 
 fn setup_test_app_with_terminal(name: &str) -> (App, TerminalId) {

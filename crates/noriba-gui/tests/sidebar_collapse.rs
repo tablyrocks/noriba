@@ -170,9 +170,9 @@ fn rail_cells_activate_projects_and_terminals_like_the_rows() {
     f.click_widget(&WidgetId::SidebarProject(other_pid));
     assert_eq!(f.app.state().active_project, Some(other_pid));
     assert_eq!(
-        f.app.state().projects[0].id,
+        f.app.state().project_mru[0],
         other_pid,
-        "moved to the front"
+        "moved to the MRU front"
     );
     assert_eq!(f.app.state().active_terminal, Some(other_tid));
 
@@ -193,13 +193,6 @@ fn rail_cells_activate_projects_and_terminals_like_the_rows() {
         assert!(
             ((r - l) as f32 - SidebarRail::CELL_PX * scale).abs() <= 1.0,
             "{id:?} is a rail cell wide"
-        );
-    }
-    let general_pid = f.app.state().projects[1].id;
-    for pid in [other_pid, general_pid] {
-        assert!(
-            f.rect(&WidgetId::SidebarProjectChevron(pid)).is_none(),
-            "the rail has no chevrons"
         );
     }
 }

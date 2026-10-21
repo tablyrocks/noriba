@@ -782,8 +782,8 @@ impl App {
     }
 
     /// Test-only (v0.4.23): a new non-default project holding one FakePty
-    /// terminal. `AppState::add_project` adds it to `expanded_projects`
-    /// and leaves the active project / terminal alone.
+    /// terminal. `AppState::add_project` leaves the active project /
+    /// terminal alone.
     #[doc(hidden)]
     pub fn test_add_project_with_fake_terminal(
         &mut self,

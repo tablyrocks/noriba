@@ -29,7 +29,14 @@ pub struct AppState {
     /// v0.5.1: the sidebar is collapsed into `SidebarRail`. Collapsing
     /// never changes `sidebar_width`, so expanding restores it.
     pub sidebar_collapsed: bool,
-    pub expanded_projects: HashSet<ProjectId>,
+    /// spec D4: most-recently-used order of projects, newest first. Drives
+    /// the Ctrl+Shift+Up/Down cycle; the display order (`projects`) never
+    /// changes on activation. Not persisted.
+    pub project_mru: Vec<ProjectId>,
+    /// spec decision 6: the terminal last seen in each project. Not persisted.
+    pub last_active_terminal: HashMap<ProjectId, TerminalId>,
+    /// spec 2.4: the next build scrolls the active tile / row into view. Not persisted.
+    pub sidebar_reveal_pending: bool,
     pub preview_scroll_offset: usize,
     /// How many `PreviewCard`s fit in the carousel viewport, as of the most
     /// recent `build_widget_tree` pass (spec §4.3). Cached here — rather
@@ -133,7 +140,9 @@ impl AppState {
             active_terminal: None,
             sidebar_width: Self::SIDEBAR_INITIAL_PX,
             sidebar_collapsed: false,
-            expanded_projects: HashSet::new(),
+            project_mru: Vec::new(),
+            last_active_terminal: HashMap::new(),
+            sidebar_reveal_pending: false,
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,
@@ -162,15 +171,15 @@ impl AppState {
     pub fn seeded() -> (Self, ProjectId) {
         let project = Project::default_seed();
         let pid = project.id;
-        let mut expanded_projects = HashSet::new();
-        expanded_projects.insert(pid);
         let state = Self {
             projects: vec![project],
             active_project: Some(pid),
             active_terminal: None,
             sidebar_width: Self::SIDEBAR_INITIAL_PX,
             sidebar_collapsed: false,
-            expanded_projects,
+            project_mru: vec![pid],
+            last_active_terminal: HashMap::new(),
+            sidebar_reveal_pending: false,
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,
@@ -207,23 +216,13 @@ impl AppState {
             .map(|p| p.id)
     }
 
-    /// MRU-reorder: move the project with `pid` to index 0. A no-op if
-    /// it's already there or not found.
-    pub fn move_project_to_front(&mut self, pid: ProjectId) {
-        if let Some(idx) = self.projects.iter().position(|p| p.id == pid)
-            && idx != 0
-        {
-            let project = self.projects.remove(idx);
-            self.projects.insert(0, project);
-        }
-    }
-
     /// Make `tid` the active terminal, and keep `active_project` in sync
-    /// with whichever project owns it (spec §5.2). MRUs the owning
-    /// project to sidebar index 0 and asks the preview carousel to keep
-    /// `tid` in view. A no-op on `tid` not belonging to any project
-    /// (leaves both ids unchanged) — callers only ever pass a live
-    /// terminal id.
+    /// with whichever project owns it (spec 5.2). Moves the owning project
+    /// to the MRU front (the display order never changes), remembers `tid`
+    /// as the project's last-seen terminal, asks the sidebar to reveal it
+    /// and asks the preview carousel to keep `tid` in view. A no-op on
+    /// `tid` not belonging to any project (leaves both ids unchanged) —
+    /// callers only ever pass a live terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
         self.mark_terminal_seen(tid);
         let Some(pid) = self.project_of_any(tid) else {
@@ -231,45 +230,36 @@ impl AppState {
         };
         self.active_project = Some(pid);
         self.active_terminal = Some(tid);
-        self.move_project_to_front(pid);
+        self.touch_project_mru(pid);
+        self.last_active_terminal.insert(pid, tid);
+        self.sidebar_reveal_pending = true;
         self.ensure_preview_visible(tid);
     }
 
-    /// Make `pid` the active project, MRU-ing it to sidebar index 0.
-    /// When switching to a different project, auto-expands it in the
-    /// sidebar tree so its terminals are immediately visible (v0.4.1).
+    /// Make `pid` the active project and move it to the MRU front.
     /// Leaves `active_terminal` alone when it still belongs to `pid`;
-    /// otherwise sets it to the first terminal of `pid` (or `None` if
-    /// `pid` has no terminals). When a new terminal becomes active,
-    /// ensures it is visible in the preview carousel.
+    /// otherwise activates the terminal last seen in `pid`, falling back to
+    /// its first terminal (or `None` if `pid` has none). The chosen
+    /// terminal is remembered, the sidebar is asked to reveal it and the
+    /// preview carousel keeps it in view.
     pub fn set_active_project(&mut self, pid: ProjectId) {
-        let is_different_project = self.active_project != Some(pid);
-        self.move_project_to_front(pid);
+        self.touch_project_mru(pid);
         self.active_project = Some(pid);
-        if is_different_project {
-            self.expanded_projects.insert(pid);
-        }
+        self.sidebar_reveal_pending = true;
         let terminal_still_owned = self
             .active_terminal
             .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self.terminal_rows(pid).first().copied();
+            let next_tid = self.preferred_terminal_of(pid);
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.ensure_preview_visible(tid);
             }
         }
-    }
-
-    /// Flip `pid`'s membership in `expanded_projects` — collapses it if
-    /// currently expanded, expands it otherwise. The default project is
-    /// not special-cased: it toggles and MRUs identically to any other
-    /// (spec §1.3).
-    pub fn toggle_expanded(&mut self, pid: ProjectId) {
-        if self.expanded_projects.contains(&pid) {
-            self.expanded_projects.remove(&pid);
-        } else {
-            self.expanded_projects.insert(pid);
+        if let Some(tid) = self.active_terminal
+            && self.project_of_any(tid) == Some(pid)
+        {
+            self.last_active_terminal.insert(pid, tid);
         }
     }
 
@@ -343,6 +333,7 @@ impl AppState {
         let project = self.projects.iter_mut().find(|p| p.id == pid)?;
         let idx = project.terminals.iter().position(|t| t.id == tid)?;
         project.terminals.remove(idx);
+        self.last_active_terminal.retain(|_, last| *last != tid);
         let new_active = if idx < project.terminals.len() {
             Some(project.terminals[idx].id)
         } else if idx > 0 {
@@ -357,8 +348,8 @@ impl AppState {
     }
 
     /// Create a new project with `name` and return its id. The project
-    /// is initialized with no terminals and is automatically added to
-    /// `expanded_projects`.
+    /// is initialized with no terminals and is appended to the end of the
+    /// MRU list (the caller activates it with `set_active_project`).
     pub fn add_project(&mut self, name: String) -> ProjectId {
         let pid = ProjectId::new();
         let project = Project {
@@ -369,7 +360,7 @@ impl AppState {
             terminals: Vec::new(),
         };
         self.projects.push(project);
-        self.expanded_projects.insert(pid);
+        self.project_mru.push(pid);
         pid
     }
 
@@ -427,7 +418,8 @@ impl AppState {
                     self.ensure_preview_visible(tid);
                 }
             }
-            self.expanded_projects.remove(&pid);
+            self.project_mru.retain(|p| *p != pid);
+            self.last_active_terminal.remove(&pid);
         }
         removed_terminals
     }
@@ -462,28 +454,21 @@ impl AppState {
         self.unread_failures.remove(&tid);
     }
 
-    /// v0.3.6 Task 3: snapshot current MRU order of project ids. Runner
-    /// captures this on Ctrl+Shift+←/→'s first press and reuses it until
-    /// Ctrl is released, so cycling doesn't reorder the list mid-cycle.
-    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
-        self.projects.iter().map(|p| p.id).collect()
-    }
-
-    /// v0.3.6 Task 3: activate `pid` WITHOUT MRU reorder. Used while an
-    /// Alt+Tab-style project cycle is in progress; the MRU commit is
+    /// v0.3.6 Task 3: activate `pid` WITHOUT touching the MRU. Used while
+    /// an Alt+Tab-style project cycle is in progress; the MRU commit is
     /// deferred to `App::commit_cycle_mru` when Ctrl is released.
     /// Mirrors `set_active_project`'s active_terminal fallback: if the
     /// current `active_terminal` no longer belongs to `pid`, switch to
-    /// that project's first terminal (or `None` when empty).
+    /// the terminal last seen there (or its first, or `None` when empty).
     pub fn cycle_step(&mut self, pid: ProjectId) {
-        // Deliberately does NOT call move_project_to_front.
+        // Deliberately does NOT call touch_project_mru.
         self.active_project = Some(pid);
-        self.expanded_projects.insert(pid);
+        self.sidebar_reveal_pending = true;
         let terminal_still_owned = self
             .active_terminal
             .is_some_and(|tid| self.project_of_any(tid) == Some(pid));
         if !terminal_still_owned {
-            let next_tid = self.terminal_rows(pid).first().copied();
+            let next_tid = self.preferred_terminal_of(pid);
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
                 self.mark_terminal_seen(tid);
@@ -813,19 +798,19 @@ mod cycle_api_tests {
     }
 
     #[test]
-    fn snapshot_project_ids_returns_current_vec_order() {
+    fn add_project_appends_to_the_end_of_the_mru() {
         let (state, [a, b, c]) = app_state_with_three_projects();
-        assert_eq!(state.snapshot_project_ids(), vec![a, b, c]);
+        assert_eq!(state.project_mru, vec![a, b, c]);
     }
 
     #[test]
     fn cycle_step_activates_target_without_reordering_mru() {
         let (mut state, [a, b, c]) = app_state_with_three_projects();
-        let snapshot_before = state.snapshot_project_ids();
+        let snapshot_before: Vec<_> = state.projects.iter().map(|p| p.id).collect();
         state.cycle_step(c);
         assert_eq!(state.active_project, Some(c));
         assert_eq!(
-            state.snapshot_project_ids(),
+            state.projects.iter().map(|p| p.id).collect::<Vec<_>>(),
             snapshot_before,
             "cycle_step must NOT reorder AppState.projects"
         );

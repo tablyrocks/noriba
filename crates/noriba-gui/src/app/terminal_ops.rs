@@ -430,10 +430,24 @@ impl App {
         self.reap_exited_sessions();
     }
 
-    /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
-    /// from the Runner to capture the cycle's snapshot.
-    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
-        self.state.snapshot_project_ids()
+    /// The projects in most-recently-used order (newest first), for the
+    /// Runner to capture as the cycle's snapshot. Projects missing from
+    /// `AppState::project_mru` are appended in display order, and ids of
+    /// deleted projects are skipped.
+    pub fn project_mru(&self) -> Vec<ProjectId> {
+        let mut order: Vec<ProjectId> = self
+            .state
+            .project_mru
+            .iter()
+            .copied()
+            .filter(|pid| self.state.projects.iter().any(|p| p.id == *pid))
+            .collect();
+        for p in &self.state.projects {
+            if !order.contains(&p.id) {
+                order.push(p.id);
+            }
+        }
+        order
     }
 
     /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
@@ -463,7 +477,7 @@ impl App {
     // MRU commit through the Runner path.
     pub fn commit_cycle_mru(&mut self) {
         if let Some(pid) = self.state.active_project {
-            self.state.move_project_to_front(pid);
+            self.state.touch_project_mru(pid);
             self.mark_dirty();
         }
     }

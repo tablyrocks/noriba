@@ -438,7 +438,7 @@ fn project_cycle_commits_on_ctrl_release() {
     let mut f = fixture();
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
-    let snapshot = f.app.snapshot_project_ids();
+    let snapshot = f.app.project_mru();
     assert_eq!(snapshot.len(), 3);
     let start = f.app.state().active_project.expect("active project");
     let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
@@ -449,10 +449,10 @@ fn project_cycle_commits_on_ctrl_release() {
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
     assert_eq!(f.app.state().active_project, Some(target));
     // Not yet MRU-committed while cycling.
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
 
     f.router.on_key_up(&mut f.app, VK_CONTROL);
-    assert_eq!(f.app.snapshot_project_ids()[0], target);
+    assert_eq!(f.app.project_mru()[0], target);
     assert!(f.outgoing().is_empty());
 }
 
@@ -527,7 +527,7 @@ fn mac_scheme_project_cycle_commits_on_command_release() {
     let mut f = mac_fixture();
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
-    let snapshot = f.app.snapshot_project_ids();
+    let snapshot = f.app.project_mru();
     let start = f.app.state().active_project.expect("active project");
     let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
     let target = snapshot[(start_idx + 2) % 3];
@@ -537,19 +537,19 @@ fn mac_scheme_project_cycle_commits_on_command_release() {
     assert_eq!(f.app.state().active_project, Some(target));
     // A Control release is not the Mac scheme's primary release.
     f.router.on_key_up(&mut f.app, VK_CONTROL);
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
     f.router.on_key_up(&mut f.app, VK_LWIN);
-    assert_eq!(f.app.snapshot_project_ids()[0], target);
+    assert_eq!(f.app.project_mru()[0], target);
 }
 
 #[test]
 fn windows_scheme_does_not_commit_on_command_release() {
     let mut f = fixture();
     f.app.test_state_mut().add_project("B".into());
-    let snapshot = f.app.snapshot_project_ids();
+    let snapshot = f.app.project_mru();
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
     f.router.on_key_up(&mut f.app, VK_LWIN);
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
 }
 
 #[test]

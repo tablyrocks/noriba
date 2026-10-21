@@ -356,7 +356,7 @@ impl App {
     /// reorder right away (the keyboard cycle defers the commit to the
     /// primary modifier's release instead).
     fn cycle_project_one_step(&mut self, forward: bool) {
-        let snapshot = self.snapshot_project_ids();
+        let snapshot = self.project_mru();
         let current = self
             .state
             .active_project

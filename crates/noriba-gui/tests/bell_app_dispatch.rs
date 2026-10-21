@@ -120,8 +120,6 @@ fn frontmost_window_bell_in_another_terminal_badges_it_without_a_flash() {
 #[test]
 fn a_background_terminals_bell_badges_its_row_and_card_until_it_is_activated() {
     let mut s = ring(BellStyle::All, true, false, true);
-    let pid = s.app.state().projects[0].id;
-    s.app.state_mut().expanded_projects.insert(pid);
 
     let viewport = Rect::new(0.0, 0.0, 1280.0, 720.0);
     let badges = |app: &mut App| {

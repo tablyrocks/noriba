@@ -59,7 +59,6 @@ fn mac_host_geometry_change_persists_settings_to_the_configured_path() {
         sidebar_collapsed: false,
         active_project: None,
         active_terminal: None,
-        expanded_projects: Vec::new(),
         projects: Vec::new(),
     };
     let app = App::new_macos(

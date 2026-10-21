@@ -144,7 +144,6 @@ fn panel_of(id: &WidgetId) -> Option<&'static str> {
         WidgetId::Sidebar
         | WidgetId::SidebarHeader
         | WidgetId::SidebarProject(_)
-        | WidgetId::SidebarProjectChevron(_)
         | WidgetId::TerminalListItem(_)
         | WidgetId::NewProjectButton
         | WidgetId::SidebarCollapseButton

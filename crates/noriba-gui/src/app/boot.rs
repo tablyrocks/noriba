@@ -187,7 +187,6 @@ mod tests {
             sidebar_collapsed: false,
             active_project: None,
             active_terminal: None,
-            expanded_projects: Vec::new(),
             projects: Vec::new(),
         }
     }

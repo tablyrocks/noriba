@@ -31,12 +31,6 @@ use crate::widget_id::WidgetId;
 // ─── AppState → WorkspaceState ──────────────────────────────────────────
 
 pub fn snapshot(state: &AppState) -> WorkspaceState {
-    let mut expanded: Vec<uuid::Uuid> = state
-        .expanded_projects
-        .iter()
-        .map(|p| p.into_uuid())
-        .collect();
-    expanded.sort(); // stable TOML output (spec §4.3)
     WorkspaceState {
         schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
         sidebar_width: state.sidebar_width,
@@ -47,7 +41,6 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
             .active_terminal
             .filter(|t| !state.is_remote(*t))
             .map(|t| t.into_uuid()),
-        expanded_projects: expanded,
         projects: state
             .projects
             .iter()
@@ -97,19 +90,15 @@ fn persisted_shell(s: &ShellChoice) -> PersistedShellChoice {
 impl AppState {
     pub fn from_workspace(ws: &WorkspaceState) -> Self {
         let projects: Vec<Project> = ws.projects.iter().map(project_from_persisted).collect();
-        let expanded_projects: HashSet<ProjectId> = ws
-            .expanded_projects
-            .iter()
-            .copied()
-            .map(ProjectId::from_uuid)
-            .collect();
         let mut state = Self {
             projects,
             active_project: ws.active_project.map(ProjectId::from_uuid),
             active_terminal: ws.active_terminal.map(TerminalId::from_uuid),
             sidebar_width: restored_sidebar_width(ws.sidebar_width),
             sidebar_collapsed: ws.sidebar_collapsed,
-            expanded_projects,
+            project_mru: Vec::new(),
+            last_active_terminal: HashMap::new(),
+            sidebar_reveal_pending: true,
             preview_scroll_offset: 0, // ensure_preview_visible derives this from active_terminal
             preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
             hover_widget: None,
@@ -140,6 +129,13 @@ impl AppState {
             if let Some(v) = &t.viewer {
                 state.viewer.restore(TerminalId::from_uuid(t.id), v.clone());
             }
+        }
+        state.seed_project_mru();
+        // The restored active terminal is the last one seen in its project.
+        if let Some(tid) = state.active_terminal
+            && let Some(pid) = state.find_project_of(tid)
+        {
+            state.last_active_terminal.insert(pid, tid);
         }
         state
     }
@@ -373,8 +369,8 @@ fn run_save_loop<T: Persistable>(rx: mpsc::Receiver<SaveMsg<T>>, path: PathBuf) 
 mod tests {
     use super::*;
     use crate::state::app_state::AppState;
-    use crate::state::ids::{ProjectId, TerminalId};
-    use crate::state::project::{Project, TerminalSpec, TerminalStatus};
+    use crate::state::ids::TerminalId;
+    use crate::state::project::{TerminalSpec, TerminalStatus};
     use crate::state::shell_choice::ShellChoice;
     use noriba_config::workspace::CURRENT_WORKSPACE_SCHEMA_VERSION;
     use std::time::Duration;
@@ -422,24 +418,19 @@ mod tests {
     }
 
     #[test]
-    fn expanded_projects_are_sorted_in_snapshot() {
-        // Insert projects in reverse order, confirm snapshot Vec is sorted by Uuid bytes.
-        let (mut state, _) = AppState::seeded();
-        let extra_ids = [ProjectId::new(), ProjectId::new(), ProjectId::new()];
-        for id in extra_ids {
-            state.projects.push(Project {
-                id,
-                name: format!("p-{}", id.into_uuid()),
-                is_default: false,
-                passcode: None,
-                terminals: vec![],
-            });
-            state.expanded_projects.insert(id);
-        }
-        let ws = snapshot(&state);
-        let mut sorted = ws.expanded_projects.clone();
-        sorted.sort();
-        assert_eq!(ws.expanded_projects, sorted);
+    fn from_workspace_seeds_the_mru_with_the_active_project_first() {
+        let (mut state, general) = AppState::seeded();
+        let b = state.add_project("b".into());
+        let c = state.add_project("c".into());
+        state.active_project = Some(c);
+        let round = AppState::from_workspace(&snapshot(&state));
+        assert_eq!(round.project_mru, vec![c, general, b]);
+        assert_eq!(
+            round.projects.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![general, b, c],
+            "the display order is the saved order"
+        );
+        assert!(round.sidebar_reveal_pending);
     }
 
     #[test]
@@ -451,7 +442,6 @@ mod tests {
         assert_eq!(round.sidebar_width, orig.sidebar_width);
         assert_eq!(round.active_project, orig.active_project);
         assert_eq!(round.active_terminal, orig.active_terminal);
-        assert_eq!(round.expanded_projects, orig.expanded_projects);
         // Ephemeral / derived fields reset to defaults on restore
         assert_eq!(round.preview_scroll_offset, 0);
         assert_eq!(round.preview_visible_count, 0);
