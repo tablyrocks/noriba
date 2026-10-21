@@ -4,6 +4,7 @@
 
 pub mod build;
 pub mod draw;
+pub mod elsewhere;
 pub mod node;
 
 use noriba_gallery::primitives::Rect;

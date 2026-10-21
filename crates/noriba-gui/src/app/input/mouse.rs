@@ -417,11 +417,18 @@ impl App {
     /// Runner can invalidate the client area only when the visible
     /// viewport actually moved.
     pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
-        if self.active_is_remote() && self.state.modal_stack.is_empty() {
-            return WheelOutcome::NoOp;
-        }
+        let modal_open = !self.state.modal_stack.is_empty();
         let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
         if notches == 0 {
+            return WheelOutcome::NoOp;
+        }
+        if !modal_open {
+            let s = self.input_scale();
+            if let Some(outcome) = self.wheel_over_sidebar(notches, x as f32 / s, y as f32 / s) {
+                return outcome;
+            }
+        }
+        if self.active_is_remote() && !modal_open {
             return WheelOutcome::NoOp;
         }
         if !self.state.modal_stack.is_empty() {

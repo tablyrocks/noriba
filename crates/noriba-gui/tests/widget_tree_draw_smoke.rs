@@ -69,9 +69,13 @@ fn widget_tree_draws_and_hit_tests_sidebar() {
         !canvas.cmds.is_empty(),
         "walk_and_draw should have recorded at least one draw command"
     );
-    // The sidebar spans (0,0) to (sidebar_width, viewport height), but its
-    // header (0..52px) and the seeded project's single row sit on top of
-    // it near the top — query near the bottom, below both, so only the
-    // sidebar's own background hit remains.
-    assert_eq!(hits.query(10.0, 780.0), Some(WidgetId::Sidebar));
+    // The sidebar spans (0,0) to (sidebar_width, viewport height). Its rail
+    // (left 48px) holds the tile and the bottom buttons; the seeded project
+    // has no terminal, so the panel right of it is empty — only the card's
+    // own background hit remains there.
+    assert_eq!(hits.query(200.0, 400.0), Some(WidgetId::Sidebar));
+    assert_eq!(
+        hits.query(10.0, 780.0),
+        Some(WidgetId::SidebarCollapseButton)
+    );
 }

@@ -26,8 +26,6 @@ pub struct WorkspaceState {
     #[serde(default)]
     pub active_terminal: Option<Uuid>,
     #[serde(default)]
-    pub expanded_projects: Vec<Uuid>,
-    #[serde(default)]
     pub projects: Vec<PersistedProject>,
 }
 
@@ -104,7 +102,6 @@ mod tests {
             sidebar_collapsed: false,
             active_project: Some(uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345")),
             active_terminal: Some(uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001")),
-            expanded_projects: vec![uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345")],
             projects: vec![PersistedProject {
                 id: uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345"),
                 name: "General".into(),
@@ -206,10 +203,19 @@ mod tests {
     }
 
     #[test]
-    fn expanded_projects_serializes_as_array_of_strings() {
-        let ws = sample();
-        let text = toml::to_string(&ws).unwrap();
-        assert!(text.contains(r#"expanded_projects = ["01937a1b-3fe2-7000-8000-abcdef012345"]"#));
+    fn an_old_file_with_expanded_projects_still_loads() {
+        let text = r#"
+schema_version = 1
+sidebar_width = 288.0
+expanded_projects = ["01937a1b-3fe2-7000-8000-abcdef012345"]
+
+[[projects]]
+id = "01937a1b-3fe2-7000-8000-abcdef012345"
+name = "General"
+is_default = true
+"#;
+        let ws = toml::from_str::<WorkspaceState>(text).expect("an old file loads");
+        assert_eq!(ws.projects.len(), 1);
     }
 
     #[test]

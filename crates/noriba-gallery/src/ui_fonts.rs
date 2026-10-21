@@ -19,9 +19,17 @@ use std::rc::Rc;
 const PLUS_JAKARTA_SANS: &[u8] = include_bytes!("../assets/PlusJakartaSans-VariableFont_wght.ttf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/JetBrainsMono-VariableFont_wght.ttf");
 const MATERIAL_SYMBOLS: &[u8] = include_bytes!("../assets/MaterialSymbolsRounded-VariableFont.ttf");
+/// Two glyphs subset from Font Awesome Free 6.7.2 Brands and renamed per
+/// the OFL Reserved Font Name clause (`assets/NOTICES.md`).
+const BRAND_GLYPHS: &[u8] = include_bytes!("../assets/NoribaBrandGlyphs.ttf");
 
 /// Every bundled TTF, in the order they are registered with the backend.
-pub(crate) const BUNDLED: [&[u8]; 3] = [PLUS_JAKARTA_SANS, JETBRAINS_MONO, MATERIAL_SYMBOLS];
+pub(crate) const BUNDLED: [&[u8]; 4] = [
+    PLUS_JAKARTA_SANS,
+    JETBRAINS_MONO,
+    MATERIAL_SYMBOLS,
+    BRAND_GLYPHS,
+];
 
 /// Family name embedded in each bundled TTF's `name` table. These are
 /// what the backend reports for the bundled collection. If a TTF is
@@ -32,6 +40,7 @@ pub fn family_name(family: FontFamily) -> &'static str {
         FontFamily::PlusJakartaSans => "Plus Jakarta Sans",
         FontFamily::JetBrainsMono => "JetBrains Mono",
         FontFamily::MaterialSymbols => "Material Symbols Rounded",
+        FontFamily::Brands => "Noriba Brand Glyphs",
     }
 }
 
@@ -51,6 +60,8 @@ pub struct UiFonts {
     /// Resolved Material Symbols handle per size, keyed by `f32::to_bits`
     /// of the requested (unclamped) size.
     symbol_fonts: RefCell<HashMap<u32, FontHandle>>,
+    /// Resolved brand-glyph handle per size, keyed like `symbol_fonts`.
+    brand_fonts: RefCell<HashMap<u32, FontHandle>>,
     /// Measured widths, keyed style-then-string.
     ///
     /// Two levels rather than a `(TextStyle, String)` key so a lookup can
@@ -60,9 +71,9 @@ pub struct UiFonts {
     /// the gui's WM_PAINT loop are both single-threaded, so there is no
     /// `Sync` requirement to satisfy.
     ///
-    /// No eviction: the key space is bounded by the distinct (style, string)
-    /// pairs the UI can show, which is the project count plus the terminal
-    /// count plus a fixed set of labels.
+    /// No eviction: it holds every (style, string) pair ever measured, which
+    /// includes each cwd path, each wait-age string and the truncation
+    /// candidates tried per width, so it grows slowly over a long session.
     measure_cache: RefCell<HashMap<TextStyle, HashMap<String, f32>>>,
 }
 
@@ -79,6 +90,7 @@ impl UiFonts {
             loader,
             text_fonts: RefCell::new(HashMap::new()),
             symbol_fonts: RefCell::new(HashMap::new()),
+            brand_fonts: RefCell::new(HashMap::new()),
             measure_cache: RefCell::new(HashMap::new()),
         })
     }
@@ -123,19 +135,34 @@ impl UiFonts {
     /// Material Symbols handle at `size_px` (weight 400, size clamped to
     /// at least 1 DIP). Stable per size.
     pub fn symbols_font(&self, size_px: f32) -> FontHandle {
+        self.icon_font(&self.symbol_fonts, FontFamily::MaterialSymbols, size_px)
+    }
+
+    /// Brand-glyph handle at `size_px` (weight 400, size clamped to
+    /// at least 1 DIP). Stable per size.
+    pub fn brands_font(&self, size_px: f32) -> FontHandle {
+        self.icon_font(&self.brand_fonts, FontFamily::Brands, size_px)
+    }
+
+    fn icon_font(
+        &self,
+        cache: &RefCell<HashMap<u32, FontHandle>>,
+        family: FontFamily,
+        size_px: f32,
+    ) -> FontHandle {
         let key = size_px.to_bits();
-        if let Some(h) = self.symbol_fonts.borrow().get(&key) {
+        if let Some(h) = cache.borrow().get(&key) {
             return *h;
         }
         let size = size_px.max(1.0);
         let desc = FontDescriptor {
-            source: FontSource::Bundled(family_name(FontFamily::MaterialSymbols)),
+            source: FontSource::Bundled(family_name(family)),
             weight: 400,
             size_dip: size,
         };
         match self.loader.font(&desc) {
             Ok(handle) => {
-                self.symbol_fonts.borrow_mut().insert(key, handle);
+                cache.borrow_mut().insert(key, handle);
                 handle
             }
             Err(e) => {
@@ -276,6 +303,16 @@ mod tests {
         let loader: Rc<dyn FontLoader> = Rc::new(FakeFontLoader::new());
         let _first = UiFonts::new(loader.clone()).expect("first");
         assert!(UiFonts::new(loader).is_ok());
+    }
+
+    #[test]
+    fn brands_font_is_stable_per_size_and_apart_from_symbols() {
+        let f = fonts();
+        assert_eq!(f.brands_font(14.0), f.brands_font(14.0));
+        assert_ne!(f.brands_font(14.0), f.brands_font(16.0));
+        assert_ne!(f.brands_font(14.0), f.symbols_font(14.0));
+        assert_eq!(family_name(FontFamily::Brands), "Noriba Brand Glyphs");
+        assert!(BRAND_GLYPHS.len() > 500);
     }
 
     #[test]

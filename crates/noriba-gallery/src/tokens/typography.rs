@@ -8,6 +8,9 @@ pub enum FontFamily {
     PlusJakartaSans,
     JetBrainsMono,
     MaterialSymbols,
+    /// "Noriba Brand Glyphs": the Windows and Apple logos subset from Font
+    /// Awesome Free Brands and renamed (OFL Reserved Font Name).
+    Brands,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

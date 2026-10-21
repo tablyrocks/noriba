@@ -280,10 +280,10 @@ fn ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle() {
     e.chord(MOD_CTRL | MOD_SHIFT, VK_DOWN);
     let target = e.app().state().active_project;
     assert_ne!(target, start, "previewed");
-    let committed_before = e.app().snapshot_project_ids()[0];
+    let committed_before = e.app().project_mru()[0];
     e.h.key_up(VK_CONTROL);
     assert_eq!(
-        Some(e.app().snapshot_project_ids()[0]),
+        Some(e.app().project_mru()[0]),
         target,
         "committed MRU-first on Ctrl up"
     );

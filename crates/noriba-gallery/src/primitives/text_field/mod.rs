@@ -531,7 +531,7 @@ impl TextField {
                 rect,
                 // Degenerate on a text-height-tall rect — same
                 // "Radius::Full as a plain-rect substitute" trick
-                // `sidebar_header`'s hairline uses; there is no
+                // the sidebar divider uses; there is no
                 // `Radius::None`.
                 radius: Radius::Full,
                 fill: Some((palette.primary_soft, 0.5)),

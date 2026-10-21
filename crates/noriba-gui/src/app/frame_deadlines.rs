@@ -35,6 +35,9 @@ pub enum DeadlineKind {
     PageRequest,
     /// #87: publish a screen held back by the mirror throttle.
     Mirror,
+    /// #90: refresh the wait age (`✋ 3m`) shown in the sidebar's
+    /// ELSEWHERE section, once a minute.
+    SidebarAge,
 }
 
 /// The pending deadline of each kind (pure).
@@ -44,6 +47,7 @@ pub struct FrameDeadlines {
     preview_refresh: Option<Instant>,
     page_request: Option<Instant>,
     mirror: Option<Instant>,
+    sidebar_age: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -61,6 +65,7 @@ impl FrameDeadlines {
             DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
             DeadlineKind::PageRequest => &mut self.page_request,
             DeadlineKind::Mirror => &mut self.mirror,
+            DeadlineKind::SidebarAge => &mut self.sidebar_age,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -72,6 +77,18 @@ impl FrameDeadlines {
             .then_some(after)
     }
 
+    /// Drop the deadline of `kind` (what it was armed for is gone).
+    pub fn disarm(&mut self, kind: DeadlineKind) {
+        let slot = match kind {
+            DeadlineKind::EchoFallback => &mut self.echo_fallback,
+            DeadlineKind::PreviewRefresh => &mut self.preview_refresh,
+            DeadlineKind::PageRequest => &mut self.page_request,
+            DeadlineKind::Mirror => &mut self.mirror,
+            DeadlineKind::SidebarAge => &mut self.sidebar_age,
+        };
+        *slot = None;
+    }
+
     /// A frame was presented at `now`: it shows whatever output arrived, so
     /// the echo fallback is satisfied; a preview refresh or a page-request
     /// deadline only once due.
@@ -81,6 +98,7 @@ impl FrameDeadlines {
             &mut self.preview_refresh,
             &mut self.page_request,
             &mut self.mirror,
+            &mut self.sidebar_age,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -120,6 +138,7 @@ impl FrameDeadlines {
             DeadlineKind::PreviewRefresh => self.preview_refresh,
             DeadlineKind::PageRequest => self.page_request,
             DeadlineKind::Mirror => self.mirror,
+            DeadlineKind::SidebarAge => self.sidebar_age,
         }
     }
 
@@ -130,6 +149,7 @@ impl FrameDeadlines {
             self.preview_refresh,
             self.page_request,
             self.mirror,
+            self.sidebar_age,
         ]
         .into_iter()
         .flatten()

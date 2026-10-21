@@ -41,7 +41,6 @@ pub struct ClickCtx {
 pub enum WidgetAction {
     NewProject,
     SelectProject(ProjectId),
-    ToggleProject(ProjectId),
     EditProject(ProjectId),
     DeleteProject(ProjectId),
     OpenShellPicker,
@@ -189,17 +188,13 @@ pub fn widget_id_to_action(
     ctx: &ClickCtx,
 ) -> Option<WidgetAction> {
     match widget {
-        WidgetId::Sidebar
-        | WidgetId::SidebarHeader
-        | WidgetId::ProjectHeader
-        | WidgetId::PreviewCarousel => None,
+        WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel => None,
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
         WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
             Some(WidgetAction::ToggleSidebar)
         }
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::SelectProject(pid)),
-        WidgetId::SidebarProjectChevron(pid) => Some(WidgetAction::ToggleProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::Splitter => Some(WidgetAction::StartSplitterDrag { at_x: hit_x }),
         WidgetId::ViewerSplitter => Some(WidgetAction::StartViewerSplitterDrag { at_x: hit_x }),

@@ -1,0 +1,392 @@
+//! The sidebar's list panel (v0.5.16, issue #90): the active project's
+//! terminals under a heading, then the terminals of other projects that need
+//! attention under an `ELSEWHERE` heading, with its own vertical scroll.
+//!
+//! The panel draws no card; the enclosing `Sidebar` does. It is the single
+//! source of truth for the geometry of its headings and rows.
+
+use crate::primitives::{Rect, Text};
+use crate::tokens::{Palette, TextStyle};
+use crate::ui_fonts::UiFonts;
+use crate::widgets::TerminalListItem;
+use noriba_render::{Bounds, Canvas, ClipShape};
+
+/// One titled group of terminal rows.
+#[derive(Debug, Clone)]
+pub struct PanelSection {
+    pub heading: String,
+    pub items: Vec<TerminalListItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarPanelHit {
+    /// Row `n` of the current project's section.
+    Current(usize),
+    /// Row `n` of the ELSEWHERE section.
+    Elsewhere(usize),
+}
+
+#[derive(Debug, Clone)]
+pub struct SidebarPanel {
+    pub rect: Rect,
+    pub current: Option<PanelSection>,
+    pub elsewhere: Option<PanelSection>,
+    pub scroll_y: f32,
+}
+
+impl SidebarPanel {
+    /// Pad above the first heading, below the last row and left / right of rows.
+    pub const PAD_PX: f32 = 8.0;
+    pub const HEADING_PX: f32 = 24.0;
+    pub const ROW_GAP_PX: f32 = 2.0;
+    pub const SECTION_GAP_PX: f32 = 12.0;
+
+    pub fn new(rect: Rect) -> Self {
+        Self {
+            rect,
+            current: None,
+            elsewhere: None,
+            scroll_y: 0.0,
+        }
+    }
+
+    pub fn with_current(mut self, section: PanelSection) -> Self {
+        self.current = Some(section);
+        self.scroll_y = self.clamp_scroll(self.scroll_y);
+        self
+    }
+
+    pub fn with_elsewhere(mut self, section: PanelSection) -> Self {
+        self.elsewhere = Some(section);
+        self.scroll_y = self.clamp_scroll(self.scroll_y);
+        self
+    }
+
+    /// Clamps to `0..=max_scroll()`; NaN becomes 0.
+    pub fn with_scroll_y(mut self, scroll_y: f32) -> Self {
+        self.scroll_y = self.clamp_scroll(scroll_y);
+        self
+    }
+
+    fn clamp_scroll(&self, y: f32) -> f32 {
+        if y.is_nan() {
+            return 0.0;
+        }
+        y.clamp(0.0, self.max_scroll())
+    }
+
+    /// Content-space top of each present section's heading, in order, with
+    /// its row count: `(is_elsewhere, heading_top, item_count)`.
+    fn layout(&self) -> Vec<(bool, f32, usize)> {
+        let mut out = Vec::new();
+        let mut y = Self::PAD_PX;
+        for (elsewhere, section) in [(false, &self.current), (true, &self.elsewhere)] {
+            let Some(s) = section else { continue };
+            if !out.is_empty() {
+                y += Self::SECTION_GAP_PX;
+            }
+            out.push((elsewhere, y, s.items.len()));
+            y += Self::HEADING_PX + rows_height(s.items.len());
+        }
+        out
+    }
+
+    /// Height of everything with the top and bottom pads; 0 without sections.
+    pub fn content_height(&self) -> f32 {
+        match self.layout().last() {
+            None => 0.0,
+            Some(&(_, top, n)) => top + Self::HEADING_PX + rows_height(n) + Self::PAD_PX,
+        }
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_height() - self.rect.height).max(0.0)
+    }
+
+    fn section(&self, elsewhere: bool) -> Option<&PanelSection> {
+        if elsewhere {
+            self.elsewhere.as_ref()
+        } else {
+            self.current.as_ref()
+        }
+    }
+
+    fn heading_top(&self, elsewhere: bool) -> Option<f32> {
+        self.layout()
+            .into_iter()
+            .find(|&(e, _, _)| e == elsewhere)
+            .map(|(_, top, _)| top)
+    }
+
+    /// Content-space top of row `index` of a section.
+    fn row_top(&self, elsewhere: bool, index: usize) -> Option<f32> {
+        let s = self.section(elsewhere)?;
+        if index >= s.items.len() {
+            return None;
+        }
+        let top = self.heading_top(elsewhere)?;
+        Some(
+            top + Self::HEADING_PX
+                + index as f32 * (TerminalListItem::HEIGHT_PX + Self::ROW_GAP_PX),
+        )
+    }
+
+    fn row_width(&self) -> f32 {
+        (self.rect.width - Self::PAD_PX * 2.0).max(0.0)
+    }
+
+    /// A section's heading band with the scroll applied.
+    pub fn heading_rect(&self, elsewhere: bool) -> Option<Rect> {
+        let top = self.heading_top(elsewhere)?;
+        Some(Rect::new(
+            self.rect.x + Self::PAD_PX,
+            self.rect.y + top - self.scroll_y,
+            self.row_width(),
+            Self::HEADING_PX,
+        ))
+    }
+
+    /// A row's rect with the scroll applied; rows outside `rect` are still
+    /// listed and are clipped by `draw`.
+    pub fn item_rect(&self, hit: SidebarPanelHit) -> Option<Rect> {
+        let (elsewhere, index) = split(hit);
+        let top = self.row_top(elsewhere, index)?;
+        Some(Rect::new(
+            self.rect.x + Self::PAD_PX,
+            self.rect.y + top - self.scroll_y,
+            self.row_width(),
+            TerminalListItem::HEIGHT_PX,
+        ))
+    }
+
+    /// The `scroll_y` that brings the row fully into view with its pad; the
+    /// current one when it already is (an unknown row too).
+    pub fn scroll_to_show(&self, hit: SidebarPanelHit) -> f32 {
+        let (elsewhere, index) = split(hit);
+        let Some(row_top) = self.row_top(elsewhere, index) else {
+            return self.scroll_y;
+        };
+        let top = row_top - Self::PAD_PX;
+        let bottom = row_top + TerminalListItem::HEIGHT_PX + Self::PAD_PX;
+        let view = self.rect.height;
+        let s = if top < self.scroll_y {
+            top
+        } else if bottom > self.scroll_y + view {
+            bottom - view
+        } else {
+            self.scroll_y
+        };
+        self.clamp_scroll(s)
+    }
+
+    /// Rows only: headings, gaps and anything outside `rect` miss.
+    pub fn hit_test(&self, point: (f32, f32)) -> Option<SidebarPanelHit> {
+        let r = self.rect;
+        if point.0 < r.x || point.0 >= r.right() || point.1 < r.y || point.1 >= r.bottom() {
+            return None;
+        }
+        for (elsewhere, _, n) in self.layout() {
+            for i in 0..n {
+                let hit = if elsewhere {
+                    SidebarPanelHit::Elsewhere(i)
+                } else {
+                    SidebarPanelHit::Current(i)
+                };
+                let Some(row) = self.item_rect(hit) else {
+                    continue;
+                };
+                if point.0 >= row.x
+                    && point.0 < row.right()
+                    && point.1 >= row.y
+                    && point.1 < row.bottom()
+                {
+                    return Some(hit);
+                }
+            }
+        }
+        None
+    }
+
+    /// Headings and rows, clipped to `rect`. Draws no card.
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let view = self.rect;
+        canvas.push_clip(ClipShape::Rect {
+            bounds: Bounds::from(view),
+            antialiased: true,
+        });
+        for (elsewhere, _, _) in self.layout() {
+            let Some(section) = self.section(elsewhere) else {
+                continue;
+            };
+            if let Some(h) = self.heading_rect(elsewhere)
+                && h.bottom() > view.y
+                && h.y < view.bottom()
+            {
+                let style = TextStyle::LabelSm;
+                let lh = style.line_height_px();
+                Text::new(
+                    Rect::new(h.x, h.y + (h.height - lh) / 2.0, h.width, lh),
+                    section.heading.clone(),
+                    style,
+                    palette.on_surface_variant,
+                )
+                .draw(canvas, fonts);
+            }
+            for (i, item) in section.items.iter().enumerate() {
+                let hit = if elsewhere {
+                    SidebarPanelHit::Elsewhere(i)
+                } else {
+                    SidebarPanelHit::Current(i)
+                };
+                let Some(rect) = self.item_rect(hit) else {
+                    continue;
+                };
+                if rect.bottom() <= view.y || rect.y >= view.bottom() {
+                    continue;
+                }
+                let mut item = item.clone();
+                item.rect = rect;
+                item.draw(canvas, fonts, palette);
+            }
+        }
+        canvas.pop_clip();
+    }
+}
+
+fn split(hit: SidebarPanelHit) -> (bool, usize) {
+    match hit {
+        SidebarPanelHit::Current(i) => (false, i),
+        SidebarPanelHit::Elsewhere(i) => (true, i),
+    }
+}
+
+/// Height of `n` stacked rows with the gaps between them; 0 for none.
+fn rows_height(n: usize) -> f32 {
+    if n == 0 {
+        return 0.0;
+    }
+    n as f32 * TerminalListItem::HEIGHT_PX + (n - 1) as f32 * SidebarPanel::ROW_GAP_PX
+}
+
+/// `"NORIBA · 5"`: ASCII letters upper-cased, everything else kept.
+pub fn heading_text(name: &str, count: usize) -> String {
+    format!("{} · {count}", name.to_ascii_uppercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn section(name: &str, n: usize) -> PanelSection {
+        PanelSection {
+            heading: heading_text(name, n),
+            items: (0..n)
+                .map(|i| TerminalListItem::new(Rect::default(), format!("t{i}")))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn heading_text_upper_cases_ascii_and_appends_the_count() {
+        assert_eq!(heading_text("noriba", 5), "NORIBA · 5");
+        assert_eq!(heading_text("つくね", 1), "つくね · 1");
+    }
+
+    #[test]
+    fn rows_follow_the_heading_and_the_second_section_starts_after_a_gap() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 600.0))
+            .with_current(section("noriba", 2))
+            .with_elsewhere(section("ELSEWHERE", 1));
+        assert_eq!(
+            p.heading_rect(false),
+            Some(Rect::new(57.0, 8.0, 223.0, 24.0))
+        );
+        assert_eq!(
+            p.item_rect(SidebarPanelHit::Current(0)),
+            Some(Rect::new(57.0, 32.0, 223.0, 34.0))
+        );
+        assert_eq!(
+            p.item_rect(SidebarPanelHit::Current(1)).unwrap().y,
+            32.0 + 36.0
+        );
+        assert_eq!(p.heading_rect(true).unwrap().y, 32.0 + 36.0 + 34.0 + 12.0);
+        assert_eq!(
+            p.content_height(),
+            8.0 + 24.0 + 34.0 + 2.0 + 34.0 + 12.0 + 24.0 + 34.0 + 8.0
+        );
+    }
+
+    #[test]
+    fn an_empty_project_has_no_heading_and_no_rows() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 600.0));
+        assert_eq!(p.content_height(), 0.0);
+        assert_eq!(p.max_scroll(), 0.0);
+        assert_eq!(p.heading_rect(false), None);
+        assert_eq!(p.hit_test((100.0, 20.0)), None);
+    }
+
+    #[test]
+    fn elsewhere_alone_starts_at_the_top() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 600.0))
+            .with_elsewhere(section("ELSEWHERE", 1));
+        assert_eq!(p.heading_rect(true).unwrap().y, 8.0);
+        assert_eq!(p.heading_rect(false), None);
+    }
+
+    #[test]
+    fn the_panel_scrolls_and_clamps_and_scroll_to_show_targets_a_row() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 200.0))
+            .with_current(section("noriba", 10));
+        assert!(p.max_scroll() > 0.0);
+        assert_eq!(p.clone().with_scroll_y(1e9).scroll_y, p.max_scroll());
+        let s = p.scroll_to_show(SidebarPanelHit::Current(9));
+        let r = p
+            .clone()
+            .with_scroll_y(s)
+            .item_rect(SidebarPanelHit::Current(9))
+            .unwrap();
+        assert!(r.bottom() <= 200.0 && r.y >= 0.0);
+        assert_eq!(
+            p.scroll_to_show(SidebarPanelHit::Current(99)),
+            p.scroll_y,
+            "unknown row: unchanged"
+        );
+    }
+
+    #[test]
+    fn with_scroll_y_maps_nan_and_negatives_to_zero() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 200.0))
+            .with_current(section("noriba", 10));
+        assert_eq!(p.clone().with_scroll_y(f32::NAN).scroll_y, 0.0);
+        assert_eq!(p.with_scroll_y(-5.0).scroll_y, 0.0);
+    }
+
+    #[test]
+    fn hit_test_names_the_section_and_index_and_misses_headings() {
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 600.0))
+            .with_current(section("noriba", 1))
+            .with_elsewhere(section("ELSEWHERE", 2));
+        let c = |r: Rect| (r.x + 20.0, r.y + 17.0);
+        assert_eq!(
+            p.hit_test(c(p.item_rect(SidebarPanelHit::Elsewhere(1)).unwrap())),
+            Some(SidebarPanelHit::Elsewhere(1))
+        );
+        assert_eq!(p.hit_test(c(p.heading_rect(true).unwrap())), None);
+        assert_eq!(p.hit_test((100.0, 1_000.0)), None);
+    }
+
+    #[test]
+    fn a_row_scrolled_outside_the_panel_is_not_a_hit() {
+        let p = SidebarPanel::new(Rect::new(49.0, 100.0, 239.0, 200.0))
+            .with_current(section("noriba", 10))
+            .with_scroll_y(1e9);
+        let first = p.item_rect(SidebarPanelHit::Current(0)).unwrap();
+        assert!(first.bottom() <= p.rect.y);
+        assert_eq!(p.hit_test((first.x + 20.0, first.y + 17.0)), None);
+        let last = p.item_rect(SidebarPanelHit::Current(9)).unwrap();
+        assert_eq!(
+            p.hit_test((last.x + 20.0, last.y + 17.0)),
+            Some(SidebarPanelHit::Current(9))
+        );
+    }
+}

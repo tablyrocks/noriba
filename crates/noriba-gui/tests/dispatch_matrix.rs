@@ -23,11 +23,6 @@ fn sidebar_is_structural() {
 }
 
 #[test]
-fn sidebar_header_is_structural() {
-    assert!(widget_id_to_action(WidgetId::SidebarHeader, 0.0, 0.0, None, &ctx()).is_none());
-}
-
-#[test]
 fn sidebar_settings_button_maps_to_open_terminal_settings() {
     let action = widget_id_to_action(WidgetId::SidebarSettingsButton, 0.0, 0.0, None, &ctx());
     assert!(matches!(action, Some(WidgetAction::OpenTerminalSettings)));
@@ -56,16 +51,6 @@ fn sidebar_project_maps_to_select_project() {
     match action {
         Some(WidgetAction::SelectProject(got)) => assert_eq!(got, pid),
         other => panic!("expected SelectProject, got {other:?}"),
-    }
-}
-
-#[test]
-fn sidebar_project_chevron_maps_to_toggle_project() {
-    let pid = ProjectId::new();
-    let action = widget_id_to_action(WidgetId::SidebarProjectChevron(pid), 0.0, 0.0, None, &ctx());
-    match action {
-        Some(WidgetAction::ToggleProject(got)) => assert_eq!(got, pid),
-        other => panic!("expected ToggleProject, got {other:?}"),
     }
 }
 

@@ -4,26 +4,25 @@
 
 use std::ops::Range;
 
-use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
+use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect, TruncateMode};
 use noriba_gallery::widgets::{StatusLabel, ToastData};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::terminal_settings::SettingsTab;
 use crate::widget_id::{ToastKind, WidgetId};
 
-/// One row in the sidebar's project list, already positioned (spec
-/// §4.1's `ProjectNode`).
-pub struct ProjectRow {
+/// One project tile of the sidebar rail (v0.5.16), already positioned on
+/// `ProjectRail::tile_rect` (scroll applied; may lie outside the rail's list,
+/// which the draw walk clips).
+pub struct RailTileRow {
     pub pid: ProjectId,
     pub rect: Rect,
     pub name: String,
-    pub terminal_count: usize,
-    pub expanded: bool,
-    /// v0.5.1: this is the active project (the rail highlights its cell).
     pub active: bool,
-    /// Empty when `expanded` is false — collapsed rows have no on-screen
-    /// child geometry to hit-test or draw.
-    pub terminals: Vec<TerminalRow>,
+    /// Terminals of the project in `AppState::attention` (local + remote).
+    pub waiting: usize,
+    /// Filled by `apply_session_badges` (Session state); `false` at build.
+    pub running: bool,
 }
 
 /// #87: what marks a row or card as a remote terminal.
@@ -34,12 +33,18 @@ pub struct RemoteMark {
     pub stale: bool,
 }
 
-/// One terminal row nested under an expanded `ProjectRow` (spec §4.1's
-/// `TerminalListItem`).
+/// One terminal row of the sidebar panel (spec §4.1's `TerminalListItem`),
+/// already positioned on `SidebarPanel::item_rect` (scroll applied).
 pub struct TerminalRow {
     pub tid: TerminalId,
     pub rect: Rect,
     pub name: String,
+    /// v0.5.16: the faint text after the name (cwd path, `host · role`, or the
+    /// project name in ELSEWHERE) and how it elides.
+    pub secondary: Option<String>,
+    pub secondary_truncate: TruncateMode,
+    /// v0.5.16: the wait age at the right end of an ELSEWHERE row.
+    pub trailing: Option<String>,
     pub active: bool,
     pub has_unread_bell: bool,
     /// v0.4.6: mirrors `AppState.unread_failures.contains_key(tid)`.
@@ -110,11 +115,24 @@ pub struct ViewerHeaderView {
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
 /// holds these flat, in draw order (Z-order back-to-front).
 pub enum WidgetNode {
+    /// v0.5.16: the project rail and, while expanded, the panel's two
+    /// sections (the active project's terminals, then ELSEWHERE).
     Sidebar {
         rect: Rect,
-        project_rows: Vec<ProjectRow>,
-        /// v0.5.1: draw `SidebarRail`; the rows are positioned on rail cells.
         collapsed: bool,
+        tiles: Vec<RailTileRow>,
+        /// Clamped against this frame's rail.
+        rail_scroll_y: f32,
+        /// Empty while collapsed.
+        current: Vec<TerminalRow>,
+        /// Empty while collapsed.
+        elsewhere: Vec<TerminalRow>,
+        /// Clamped against this frame's panel.
+        panel_scroll_y: f32,
+        /// `None` while collapsed or when the active project shows no rows.
+        current_heading: Option<String>,
+        /// `None` while collapsed or when ELSEWHERE is empty.
+        elsewhere_heading: Option<String>,
     },
     Splitter {
         rect: Rect,

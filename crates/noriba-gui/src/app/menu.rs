@@ -254,7 +254,7 @@ pub fn appkit_key_equivalent(vk: u32) -> Option<String> {
     Some(ch.to_string())
 }
 
-/// Index one step from `current` in a `len`-long MRU list, wrapping.
+/// Index one step from `current` in a `len`-long cycle order, wrapping.
 /// `None` when there is nothing to cycle to (fewer than 2 entries).
 pub fn one_step_index(current: usize, len: usize, forward: bool) -> Option<usize> {
     if len < 2 {
@@ -352,11 +352,11 @@ impl App {
         self.invalidate();
     }
 
-    /// Step the active project once through the MRU list and commit the
-    /// reorder right away (the keyboard cycle defers the commit to the
+    /// Step the active project once through the display order and commit
+    /// the MRU right away (the keyboard cycle defers the commit to the
     /// primary modifier's release instead).
     fn cycle_project_one_step(&mut self, forward: bool) {
-        let snapshot = self.snapshot_project_ids();
+        let snapshot = self.project_cycle_order();
         let current = self
             .state
             .active_project

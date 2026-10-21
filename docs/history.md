@@ -2587,3 +2587,99 @@ Branch `feature/remote-terminal-view` (issue #87; #74 is solved on the same bran
   5 ignored); the `remote-terminal` pixel scene blessed on both OSes after a 0-diff compare against a copy of the baseline;
   `qa merge v0.5.15` / `qa status v0.5.15`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important,
   fixed in one wave and re-reviewed clean) after 17 task-scoped reviews. Completed 2026-10-20.
+
+## v0.5.16 sidebar rail (issue #90) (2026-10-21)
+
+Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
+`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`, plan
+`docs/superpowers/plans/2026-10-21-noriba-v0.5.16-sidebar-rail.md`. Replaces the v0.5.1 collapse design's rail / tree
+(`2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md` §1 / §2) and the v0.4.1 auto-expand design, both kept as history.
+
+- Background: with 9 projects and 20 terminals the tree sidebar no longer fit the window height, while only 3-5 terminals
+  are watched at a time and the rest is background. The sidebar is mostly used to switch to a project's terminal, sometimes
+  to find the ✋ terminals; per-terminal information (remote, role, host, viewer, messaging) kept growing. The remote OS badge
+  🪟 did not read as Windows.
+- 洋一郎's decisions (2026-10-21 brainstorm, four browser mockups): (1) the sidebar is a project rail (one tile per project)
+  plus one project's terminals, no tree; (2) collapsed = the rail alone, a tile click switches to that project's terminal, no
+  flyout (the PreviewCarousel already lists a project's terminals); (3) expanded, the panel shows the current project's
+  terminals and below them ELSEWHERE, the other projects' terminals that deserve attention; (4) "deserve attention" = ✋ / 🔺 /
+  👻 / 🔊 / 🔌 (not ⏳, not 📄); (5) OS badges are drawn by noriba, not emoji; (6) a tile activates the terminal last seen in
+  that project (not persisted; first terminal after a restart); (7) the initial display order is the saved order (the last
+  MRU order), with no one-time normalisation.
+- My calls (D1-D10): D1 tile label = the first two graphemes (one letter collided: tsukune / tably-site); D2 the rail and the
+  panel scroll on their own (closes #49); D3 the PROJECTS header band is gone, `+` / ⚙ / « » sit at the bottom of the rail;
+  D4 the display order is fixed (activation does not move a project, so tiles stay where they are remembered) and
+  Ctrl+Shift+Up/Down keeps cycling an internal MRU (`AppState::project_mru`); D5 `expanded_projects`, the chevron and
+  `WidgetAction::ToggleProject` are removed (old `workspace.toml` files still load: serde ignores the key); D6 minimum width
+  216 -> 256 (rail 48 + panel 208), default 288 and maximum 500 unchanged; D7 the faint row text is the cwd path (`~` for the
+  home, elided from the start), `host · role` for a remote row, the project name on an ELSEWHERE row; D8 only an ELSEWHERE
+  ✋ row shows its wait age (`<1m` / `Nm` / `Nh` / `Nd`); D9 OS badges close to the real logos (see Gate A); D10 labels are
+  upper-case English (`ELSEWHERE`).
+- Gate A (2026-10-21): 洋一郎 checked the gallery preview, found it "almost OK" and asked for Windows / Apple badges close to
+  the real logos. `Canvas` has no path fill and the Metal backend draws shapes with per-shape shaders, so a path fill would be
+  a renderer project; instead a two-glyph subset of Font Awesome Free 6.7.2 Brands (`apple` U+F179, `windows` U+F17A; font
+  SIL OFL 1.1, icons CC BY 4.0) is bundled (renamed at Gate 2, see below: `crates/noriba-gallery/assets/NoribaBrandGlyphs.ttf`,
+  attribution and trademark note in `assets/NOTICES.md`, licence texts in `assets/licenses/`) and drawn as text through `status_badges::draw_badge`: Windows in Windows 11 blue
+  `#0078D4` (`BRAND_WINDOWS`, every theme), Apple in `on_surface`; 🐧 / 🖥️ stay emoji. 洋一郎 then approved ("lgtm").
+- Rulings during the build (from the SDD ledger): Task 7 updates the persist tests' 216 to 256 so Task 10 only adds
+  `an_old_width_of_216_is_raised_to_256`; manifests stay stale between Task 7 and Task 12 (no `qa run` in between); the brief's
+  `start_truncate(.., 60.0, ..)` arithmetic was wrong (7 graphemes x 10 = 70) and the test uses 70; a long name leaves room for
+  the trailing text + 6px so the wait age stays visible; the current-section heading shows only when the active project has at
+  least one row; `App::toggle_sidebar` re-arms the reveal so expanding shows the active row; the active tile text stays
+  `on_primary_soft` (the v0.5.1 cell colour approved at Gate A; spec §1.2 corrected); the CLAUDE.md sidebar invariants were
+  rewritten in Task 12.
+- Implementation: gallery `ProjectRail` (`widgets/project_rail.rs`), `SidebarPanel` (`widgets/sidebar_panel.rs`), the
+  rebuilt `Sidebar` card (rail + 1px divider + panel), `TerminalListItem` secondary / trailing text
+  (`TruncateMode::Start`), `status_badges::draw_badge`; `SidebarRail`, `SidebarHeader`, `ProjectNode`,
+  `WidgetId::{SidebarHeader, SidebarProjectChevron}` and `WidgetAction::ToggleProject` are deleted. App side:
+  `AppState::{project_mru, last_active_terminal, sidebar_reveal_pending, rail_scroll_y, panel_scroll_y}` (none persisted),
+  `widget_tree/elsewhere.rs` (`notable_kind` classifies ✋ -> 🔺 -> 👻 -> 🔊 -> 🔌, which is not the `stack()` order; oldest wait
+  first), the wheel over the rail / panel scrolls three tiles / rows per notch (before the remote-terminal `NoOp`), and
+  `DeadlineKind::SidebarAge` re-renders the ages once a minute only while ELSEWHERE shows one (that frame is full).
+- Known limits: the main-area remote header still prints the emoji OS icon; two projects with the same two letters share a
+  label (told apart by position and the ✋ count); no drag-and-drop reordering, tooltips or project colours.
+- CLAUDE.md was brought back under the ~40k character guideline (43,674 -> 39,955) in Task 12: the per-release feature list and
+  version tags were dropped (the Project section's feature paragraph was removed, not moved; the release notes in this file
+  are the feature list), and these reasons were dropped from CLAUDE.md (the rules stay there): `windows` 0.58 -> 0.62 moved
+  `Result` / `HSTRING` / `PCWSTR` and handle params, and IMM32 signatures drift (ADR 0002); a window size computed from the grid
+  collapsed the window under the old fixed-grid contract; PowerShell without UTF-8 console encoding falls back to CP932; the
+  `WindowHandler` shim exists because `SetWindowLongPtrW` stores a thin pointer; there is no `WM_NORIBA_TERMINAL_EXITED`; the
+  naming code consumes `take_title_update`; agents run non-interactive shells with no TTY (why `noriba-cli` is a real command
+  and reads stdin only without a message argument); an iconic window's wake has an empty update region, so no `WM_PAINT`
+  arrives; the macOS host compares the PDF declaration every frame (why
+  `DocContent::Pdf` compares digest + length); `build.rs` watches each pdf.js file; WinRT `Show` pumps messages (why toast
+  commands wait for dispatch depth 0); a DNS label is 63 bytes
+  (why `subtype_domain` keeps 32 hex); on Windows `dirs` reads / renames the real `workspace.toml`; `fseventsd` registration
+  happens off the loader thread (why viewer tests wait for `wait_registered`); a modal's hit map comes from the modal window's
+  paint. The trim had also dropped four rule fragments; Gate 2 restored them ("never the Running spinner" for follow-up
+  frames, "the `msg send` path is untouched" by `MAX_MIRROR_PEERS`, shown test windows "must not take the foreground",
+  in-memory test clipboards "so clipboard-content tests run on both OSes").
+- Gate 2 fixes: (1) OFL condition 3 forbids a Modified Version from using the Reserved Font Name "Font Awesome", so the
+  subset's name records were renamed to "Noriba Brand Glyphs" (PostScript `NoribaBrandGlyphs-Regular`; copyright kept,
+  OFL licence / URL records added, outlines unchanged) and the OFL 1.1 / Apache 2.0 texts and a CC BY 4.0 notice ship in
+  `assets/licenses/`; (2) closing the active terminal records its replacement as the project's last-seen terminal;
+  (3) deleting the active project activates the MRU front (display order only when the MRU is empty) through
+  `set_active_project`, as v0.5.15 effectively did when the display order was the MRU; (4) SIDEBAR-020 gained OS-neutral
+  tests and lists macOS.
+- Gate 1: the first macOS run on `8bab91e7` failed 10/11: the macOS-only `macos_events` tests MEV-002 / MEV-031 still
+  expected Cmd release to move the project to `projects[0]` (Task 5 moved the MRU to `project_mru`; those tests never run on
+  Windows). The Mac fixed them test-only (`0602f9d7`: assert `App::project_mru()[0]` and that the display order is unchanged).
+  On `0602f9d7`: macOS (record `89082a21`, asked through `noriba-cli msg`; 11/11 gates, 350 items, 3,244 passed / 0 failed /
+  5 ignored; baselines re-blessed after a compare against a copy, every diff inside the sidebar card plus the carousel's Apple
+  glyph; CoreText resolves "Noriba Brand Glyphs" and Metal draws both glyphs) and Windows (record `61724dad`; 11/11 gates,
+  266 items, 3,304 passed / 0 failed / 10 ignored; baselines re-blessed the same way). `qa merge v0.5.16` / `qa status
+  v0.5.16`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important, fixed in one wave and re-reviewed
+  clean) after 14 task-scoped reviews. Gate A: 洋一郎's gallery review ("lgtm" after the logo revision). Completed 2026-10-21.
+- 洋一郎's manual check (2026-10-22): with projects A-D, Ctrl+Shift+Down twice to C, then (after the Ctrl release) Down went
+  to A, B, D instead of D, A, B, C. D4 had kept the keyboard cycle on `project_mru`, so after the release committed C to the
+  MRU front the cycle no longer matched the fixed rail. Ruling: with a fixed display order the cycle follows it.
+  Ctrl+Shift+Up/Down and Previous / Next Project now step through `App::project_cycle_order` (= `AppState::projects`,
+  wrapping); `project_mru` stays for what deleting the active project activates and is still committed on the Ctrl release.
+  Tests: `input_router::project_cycle_follows_the_display_order_after_a_commit`,
+  `menu_commands::menu_project_cycle_follows_the_display_order` (SIDEBAR-018). Gate 1 was redone on the fix (`fce22dc9`):
+  Windows (record `7a143758`; 11/11 gates, 266 items, 3,306 passed / 0 failed / 10 ignored) and macOS (record `9ff906ba` on
+  `7a143758`, asked through `noriba-cli msg`; 11/11 gates, 350 items, 3,246 passed / 0 failed / 5 ignored; pixels passed
+  without a re-bless). `qa merge v0.5.16` / `qa status v0.5.16`: 0 automated problems. 洋一郎 confirmed the fix ("LGTM").
+- Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
+  no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
+  no GUI pixel scene shows the Windows brand glyph (only the gallery does).

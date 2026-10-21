@@ -202,7 +202,7 @@ fn a_page_paste_chord_does_not_swallow_the_next_terminal_character() {
 fn a_project_cycle_started_from_the_page_commits_on_the_ctrl_release() {
     let (mut app, mut host, mut r, _, _) = focused_viewer();
     let _ = app.test_add_project_with_fake_terminal();
-    let snapshot = app.snapshot_project_ids();
+    let snapshot = app.project_mru();
     let before = app.state().active_project;
     r.route_key_from_page(
         &mut app,
@@ -213,10 +213,10 @@ fn a_project_cycle_started_from_the_page_commits_on_the_ctrl_release() {
     );
     let after = app.state().active_project;
     assert_ne!(after, before);
-    assert_eq!(app.snapshot_project_ids(), snapshot, "not committed yet");
+    assert_eq!(app.project_mru(), snapshot, "not committed yet");
     r.on_key_up(&mut app, 0x11 /* VK_CONTROL */);
     assert_eq!(
-        app.snapshot_project_ids().first().copied(),
+        app.project_mru().first().copied(),
         after,
         "the Ctrl release commits the cycle (MRU first)"
     );

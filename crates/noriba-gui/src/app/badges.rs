@@ -8,19 +8,13 @@ use std::time::Instant;
 use crate::attention::Attention;
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
+use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::remote::RemoteHub;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_messaging::mirror::WireStatus;
 
-/// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
-/// and `MainTerminalContainer::status_label` from live `Session::status()`.
-/// `build_widget_tree` only sees `AppState` (see its module docs), and
-/// `SessionStatus` lives on `Session` instead — owned separately by `App` —
-/// so this runs as a short post-pass right after the tree is built,
-/// mirroring how `resize_all_project_sessions_to_layout` also mutates live
-/// state from the freshly built tree.
 /// Whether `tid` runs a command: a live session's status, or a remote
 /// terminal's last reported one (#87). Neither: not running.
 fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: TerminalId) -> bool {
@@ -32,8 +26,17 @@ fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: Ter
     }
 }
 
+/// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
+/// the rail tiles' running dot (v0.5.16, from `state.terminal_rows`)
+/// and `MainTerminalContainer::status_label` from live `Session::status()`.
+/// `build_widget_tree` only sees `AppState` (see its module docs), and
+/// `SessionStatus` lives on `Session` instead — owned separately by `App` —
+/// so this runs as a short post-pass right after the tree is built,
+/// mirroring how `resize_all_project_sessions_to_layout` also mutates live
+/// state from the freshly built tree.
 pub(super) fn apply_session_badges(
     tree: &mut WidgetTree,
+    state: &AppState,
     sessions: &HashMap<TerminalId, Session>,
     attention: &HashMap<TerminalId, Attention>,
     messaging: &HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
@@ -42,15 +45,24 @@ pub(super) fn apply_session_badges(
     let now = Instant::now();
     for node in &mut tree.nodes {
         match node {
-            WidgetNode::Sidebar { project_rows, .. } => {
-                for row in project_rows {
-                    for terminal in &mut row.terminals {
-                        terminal.is_running = !attention.contains_key(&terminal.tid)
-                            && running(sessions, remote, terminal.tid);
-                        terminal.messaging_badge =
-                            crate::messaging::info_for(messaging, terminal.tid)
-                                .map(TerminalMessagingInfo::badge_kind);
-                    }
+            WidgetNode::Sidebar {
+                tiles,
+                current,
+                elsewhere,
+                ..
+            } => {
+                // A waiting terminal is not counted as running (spec 1.2).
+                for tile in tiles {
+                    tile.running = state
+                        .terminal_rows(tile.pid)
+                        .iter()
+                        .any(|tid| !attention.contains_key(tid) && running(sessions, remote, *tid));
+                }
+                for terminal in current.iter_mut().chain(elsewhere.iter_mut()) {
+                    terminal.is_running = !attention.contains_key(&terminal.tid)
+                        && running(sessions, remote, terminal.tid);
+                    terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
+                        .map(TerminalMessagingInfo::badge_kind);
                 }
             }
             WidgetNode::PreviewCarousel { cards, .. } => {

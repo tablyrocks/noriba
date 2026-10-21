@@ -478,18 +478,15 @@ fn jump_with_nothing_waiting_keeps_the_active_terminal() {
 }
 
 #[test]
-fn jump_moves_to_another_project_and_expands_it() {
+fn jump_moves_to_another_project() {
     let mut f = fx();
     let (pid, tid, fake) = f.app.test_add_project_with_fake_terminal();
-    // `add_project` expands the new project; collapse it to see the jump expand it.
-    f.app.state_mut().expanded_projects.remove(&pid);
     fake.lock().unwrap().push_incoming(b"\x1b]9;hi\x07");
     f.app.test_pump_all_sessions();
     f.app.test_run_notification_syncs();
     f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
     assert_eq!(f.app.active_terminal(), Some(tid));
     assert_eq!(f.app.state().active_project, Some(pid));
-    assert!(f.app.state().expanded_projects.contains(&pid));
 }
 
 /// The same no-op host `tests/mouse_clipboard_router.rs` uses.
@@ -633,15 +630,15 @@ fn a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card() {
     let (mut saw_row, mut saw_card) = (false, false);
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar { project_rows, .. } => {
-                for row in project_rows {
-                    for terminal in &row.terminals {
-                        if terminal.tid == active {
-                            assert_eq!(terminal.messaging_badge, Some(BadgeKind::MsgAutoEnter));
-                            saw_row = true;
-                        } else if terminal.tid == other {
-                            assert_eq!(terminal.messaging_badge, None);
-                        }
+            WidgetNode::Sidebar {
+                current, elsewhere, ..
+            } => {
+                for terminal in current.iter().chain(elsewhere) {
+                    if terminal.tid == active {
+                        assert_eq!(terminal.messaging_badge, Some(BadgeKind::MsgAutoEnter));
+                        saw_row = true;
+                    } else if terminal.tid == other {
+                        assert_eq!(terminal.messaging_badge, None);
                     }
                 }
             }

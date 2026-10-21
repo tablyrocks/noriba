@@ -25,6 +25,7 @@ const VK_F10: u32 = 0x79;
 const VK_CONTROL: u32 = 0x11;
 const VK_ESCAPE: u32 = 0x1B;
 const VK_PRIOR: u32 = 0x21;
+const VK_UP: u32 = 0x26;
 const VK_DOWN: u32 = 0x28;
 const VK_A: u32 = 0x41;
 const VK_B: u32 = 0x42;
@@ -438,22 +439,52 @@ fn project_cycle_commits_on_ctrl_release() {
     let mut f = fixture();
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
-    let snapshot = f.app.snapshot_project_ids();
-    assert_eq!(snapshot.len(), 3);
+    let snapshot = f.app.project_mru();
+    let order = f.app.project_cycle_order();
+    assert_eq!(order.len(), 3);
     let start = f.app.state().active_project.expect("active project");
-    let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
-    let target = snapshot[(start_idx + 2) % 3];
+    let start_idx = order.iter().position(|p| *p == start).unwrap();
+    let target = order[(start_idx + 2) % 3];
     assert_ne!(target, start);
 
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
     assert_eq!(f.app.state().active_project, Some(target));
     // Not yet MRU-committed while cycling.
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
 
     f.router.on_key_up(&mut f.app, VK_CONTROL);
-    assert_eq!(f.app.snapshot_project_ids()[0], target);
+    assert_eq!(f.app.project_mru()[0], target);
     assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn project_cycle_follows_the_display_order_after_a_commit() {
+    // [A, B, C, D]: two steps to C and a release make C MRU-first, yet the
+    // next Down still goes to D (the row below), never back to the MRU.
+    let mut f = fixture();
+    let a = f.app.state().projects[0].id;
+    let b = f.app.test_state_mut().add_project("B".into());
+    let c = f.app.test_state_mut().add_project("C".into());
+    let d = f.app.test_state_mut().add_project("D".into());
+    f.app.test_state_mut().set_active_project(a);
+
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(f.app.state().active_project, Some(c));
+    f.router.on_key_up(&mut f.app, VK_CONTROL);
+
+    for want in [d, a, b, c] {
+        f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+        assert_eq!(f.app.state().active_project, Some(want), "down");
+    }
+    for want in [b, a, d] {
+        f.key(VK_UP, MOD_CTRL | MOD_SHIFT);
+        assert_eq!(f.app.state().active_project, Some(want), "up");
+    }
+    f.router.on_key_up(&mut f.app, VK_CONTROL);
+    let order: Vec<_> = f.app.state().projects.iter().map(|p| p.id).collect();
+    assert_eq!(order, vec![a, b, c, d], "display order unchanged");
 }
 
 #[test]
@@ -527,29 +558,30 @@ fn mac_scheme_project_cycle_commits_on_command_release() {
     let mut f = mac_fixture();
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
-    let snapshot = f.app.snapshot_project_ids();
+    let snapshot = f.app.project_mru();
+    let order = f.app.project_cycle_order();
     let start = f.app.state().active_project.expect("active project");
-    let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
-    let target = snapshot[(start_idx + 2) % 3];
+    let start_idx = order.iter().position(|p| *p == start).unwrap();
+    let target = order[(start_idx + 2) % 3];
 
     f.key(VK_DOWN, MOD_CMD);
     f.key(VK_DOWN, MOD_CMD);
     assert_eq!(f.app.state().active_project, Some(target));
     // A Control release is not the Mac scheme's primary release.
     f.router.on_key_up(&mut f.app, VK_CONTROL);
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
     f.router.on_key_up(&mut f.app, VK_LWIN);
-    assert_eq!(f.app.snapshot_project_ids()[0], target);
+    assert_eq!(f.app.project_mru()[0], target);
 }
 
 #[test]
 fn windows_scheme_does_not_commit_on_command_release() {
     let mut f = fixture();
     f.app.test_state_mut().add_project("B".into());
-    let snapshot = f.app.snapshot_project_ids();
+    let snapshot = f.app.project_mru();
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
     f.router.on_key_up(&mut f.app, VK_LWIN);
-    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    assert_eq!(f.app.project_mru(), snapshot);
 }
 
 #[test]
@@ -956,8 +988,8 @@ fn a_right_press_kept_by_noriba_sends_no_motion() {
 fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
     // Spec §3.3.3 behaviour change 2.
     //
-    // The brief pressed `WidgetId::SidebarHeader`, but that widget has no
-    // `WidgetAction`, so a left press on it takes the pre-existing
+    // The brief pressed the structural `SidebarHeader` (gone since v0.5.16),
+    // which had no `WidgetAction`, so a left press on it took the pre-existing
     // structural-widget fallback (`handle_mouse_click`), which forwards
     // the press to a mouse app and pins `Pty` — the app did see that
     // press, so its motion is legitimately reported. Press the active

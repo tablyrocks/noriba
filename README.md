@@ -288,7 +288,7 @@ spatial mnemonic: left / right moves between terminals, up / down between projec
 ### Project
 | Windows | macOS | Action |
 |---|---|---|
-| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | `⌘↑` / `⌘↓` | Previous / next project (MRU order, committed when the modifier is released) |
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | `⌘↑` / `⌘↓` | Previous / next project (the tile above / below in the sidebar, wrapping) |
 | `Ctrl+Shift+N` | `⌘N` | New project |
 | `Ctrl+Shift+R` | `⌘R` | Rename the active project |
 | `Ctrl+Shift+D` | `⌘D` | Delete the active project (with confirmation) |

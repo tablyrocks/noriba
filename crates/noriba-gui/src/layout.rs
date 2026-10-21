@@ -169,7 +169,7 @@ impl LayoutEngine {
     }
 
     /// Recompute every slot's rect for `viewport`, injecting the current
-    /// sidebar width (`state.sidebar_width`, or `SidebarRail::WIDTH_PX` while collapsed) into the sidebar node first (spec §4.1:
+    /// sidebar width (`state.sidebar_width`, or `ProjectRail::WIDTH_PX` while collapsed) into the sidebar node first (spec §4.1:
     /// "Sidebar 幅は splitter state を毎フレーム taffy node に注入"). Rects are
     /// absolute — offset by `viewport.x` / `viewport.y`, not just by their
     /// taffy parent — so callers never need to know the tree shape.
@@ -195,7 +195,7 @@ impl LayoutEngine {
         // v0.5.1: the collapsed rail has a fixed width; `sidebar_width` is
         // kept for when the sidebar is expanded again.
         let sidebar_width = if state.sidebar_collapsed {
-            noriba_gallery::widgets::SidebarRail::WIDTH_PX
+            noriba_gallery::widgets::ProjectRail::WIDTH_PX
         } else {
             state.sidebar_width
         };
@@ -354,7 +354,7 @@ mod tests {
         let expanded = engine.compute(&state, vp);
         state.sidebar_collapsed = true;
         let collapsed = engine.compute(&state, vp);
-        let rail = noriba_gallery::widgets::SidebarRail::WIDTH_PX;
+        let rail = noriba_gallery::widgets::ProjectRail::WIDTH_PX;
         assert_eq!(collapsed[&LayoutSlot::Sidebar].width, rail);
         assert_eq!(collapsed[&LayoutSlot::Splitter].x, rail);
         assert_eq!(

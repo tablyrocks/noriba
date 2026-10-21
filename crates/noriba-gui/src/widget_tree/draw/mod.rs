@@ -19,11 +19,10 @@ use noriba_gallery::primitives::{
 use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
-    PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
-    RailProject, RailTerminal, ScaledTerminalRenderer, Sidebar, SidebarHeader, SidebarRail,
-    Splitter, StatusLabel, TerminalBadges, TerminalListItem as GalleryTerminalListItem,
-    ViewerContainer,
+    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame, PanelSection,
+    PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail, RailTile,
+    ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter, StatusLabel, TerminalBadges,
+    TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };
 use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, LayerRequest, Paint};
 
@@ -37,8 +36,8 @@ use crate::state::remote::RemoteHub;
 use crate::widget_id::{ToastActionKind, WidgetId};
 
 use super::node::{
-    ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TerminalSettingsView,
-    TextFieldView, ToastNodeView, ViewerHeaderView,
+    ButtonView, ModalFormView, PreviewCardLayout, TerminalRow, TerminalSettingsView, TextFieldView,
+    ToastNodeView, ViewerHeaderView,
 };
 use super::{WidgetNode, WidgetTree};
 
@@ -46,7 +45,7 @@ mod helpers;
 use helpers::to_color;
 
 mod sidebar;
-use sidebar::{draw_sidebar, draw_sidebar_rail, draw_splitter};
+use sidebar::{draw_sidebar, draw_splitter};
 
 mod preview;
 use preview::draw_preview_carousel;
@@ -140,31 +139,14 @@ pub fn walk_and_draw(
     let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar {
-                rect,
-                project_rows,
-                collapsed,
-            } => {
+            WidgetNode::Sidebar { .. } => {
                 let target = if modal_active {
                     &mut background_hits
                 } else {
                     &mut *hits
                 };
-                let draw = if *collapsed {
-                    draw_sidebar_rail
-                } else {
-                    draw_sidebar
-                };
-                draw(
-                    canvas,
-                    fonts,
-                    palette,
-                    shadows,
-                    animations,
-                    now,
-                    target,
-                    *rect,
-                    project_rows,
+                draw_sidebar(
+                    canvas, fonts, palette, shadows, animations, now, target, node,
                 )
             }
             WidgetNode::Splitter { rect } => {

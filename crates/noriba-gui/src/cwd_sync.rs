@@ -135,16 +135,79 @@ pub fn sync_terminal_cwds(
     changed
 }
 
+/// spec D7: the path with the home directory as `~` (`home` is passed in so
+/// tests do not read the real one). Matching is on the text with both `/` and
+/// `\` as separators, so the original separators survive on every OS.
+pub fn display_cwd_path(path: &Path, home: Option<&Path>) -> String {
+    let full = path.to_string_lossy().into_owned();
+    let Some(home) = home else { return full };
+    let home = home.to_string_lossy();
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() || !full.is_char_boundary(home.len().min(full.len())) {
+        return full;
+    }
+    if full.len() < home.len() {
+        return full;
+    }
+    let (head, rest) = full.split_at(home.len());
+    let same = if cfg!(target_os = "windows") {
+        head.eq_ignore_ascii_case(home)
+    } else {
+        head == home
+    };
+    if !same {
+        return full;
+    }
+    if rest.chars().all(|c| c == '/' || c == '\\') {
+        "~".to_string()
+    } else if rest.starts_with(['/', '\\']) {
+        format!("~{rest}")
+    } else {
+        full
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use super::{display_dir_name, is_fixed_prompt_title, is_pathlike_title, sync_terminal_cwds};
+    use super::{
+        display_cwd_path, display_dir_name, is_fixed_prompt_title, is_pathlike_title,
+        sync_terminal_cwds,
+    };
     use crate::session::session_with_fake;
     use crate::state::ids::TerminalId;
     use crate::state::project::{Project, TerminalSpec, TerminalStatus};
     use crate::state::shell_choice::ShellChoice;
+
+    #[test]
+    fn display_cwd_path_abbreviates_the_home_and_keeps_the_separators() {
+        assert_eq!(
+            display_cwd_path(
+                Path::new(r"C:\Users\y\projects\noriba"),
+                Some(Path::new(r"C:\Users\y"))
+            ),
+            r"~\projects\noriba"
+        );
+        assert_eq!(
+            display_cwd_path(Path::new("/home/y/x"), Some(Path::new("/home/y"))),
+            "~/x"
+        );
+        assert_eq!(
+            display_cwd_path(Path::new("/home/y"), Some(Path::new("/home/y"))),
+            "~"
+        );
+        assert_eq!(
+            display_cwd_path(Path::new("/home/yy/x"), Some(Path::new("/home/y"))),
+            "/home/yy/x"
+        );
+        assert_eq!(
+            display_cwd_path(Path::new("/srv/app"), Some(Path::new("/home/y"))),
+            "/srv/app"
+        );
+        assert_eq!(display_cwd_path(Path::new("/srv/app"), None), "/srv/app");
+    }
 
     #[test]
     #[cfg(target_os = "windows")]

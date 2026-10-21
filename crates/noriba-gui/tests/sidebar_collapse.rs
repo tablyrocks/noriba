@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noriba_gallery::widgets::SidebarRail;
+use noriba_gallery::widgets::ProjectRail;
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutScheme;
@@ -151,7 +151,7 @@ fn collapse_and_expand_buttons_swap_and_toggle() {
     assert!(f.rect(&WidgetId::SidebarCollapseButton).is_none());
     let (l, _, r, _) = f.rect(&WidgetId::Sidebar).expect("the rail card");
     let scale = f.app.present_scale();
-    assert!(((r - l) as f32 - SidebarRail::WIDTH_PX * scale).abs() <= 1.0);
+    assert!(((r - l) as f32 - ProjectRail::WIDTH_PX * scale).abs() <= 1.0);
 
     f.click_widget(&WidgetId::SidebarExpandButton);
     assert!(!f.collapsed());
@@ -160,83 +160,79 @@ fn collapse_and_expand_buttons_swap_and_toggle() {
     assert!(f.rect(&WidgetId::SidebarExpandButton).is_none());
 }
 
-/// Spec §0 #3: a rail cell click does what the expanded row does.
+/// A rail tile click activates the project and its last-seen terminal; the
+/// project order stays fixed and the sidebar stays collapsed.
 #[test]
-fn rail_cells_activate_projects_and_terminals_like_the_rows() {
+fn rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order() {
     let mut f = fixture(ShortcutScheme::Windows);
+    let general = f.app.state().projects[0].id;
     let (other_pid, other_tid, _other_fake) = f.app.test_add_project_with_fake_terminal();
+    // Give the other project a second terminal and make it the last seen
+    // one, so the click below can tell last-seen from first.
+    f.app.state_mut().set_active_project(other_pid);
+    let (other_second, _second_fake) = f.app.test_seed_fake_session_inactive();
+    f.app.state_mut().set_active_terminal(other_second);
+    f.app.state_mut().set_active_terminal(f.tid);
+    assert_eq!(f.app.state().active_project, Some(general));
     f.app.toggle_sidebar();
 
     f.click_widget(&WidgetId::SidebarProject(other_pid));
     assert_eq!(f.app.state().active_project, Some(other_pid));
     assert_eq!(
-        f.app.state().projects[0].id,
-        other_pid,
-        "moved to the front"
+        f.app.state().active_terminal,
+        Some(other_second),
+        "the last-seen terminal, not the first"
     );
-    assert_eq!(f.app.state().active_terminal, Some(other_tid));
-
-    f.click_widget(&WidgetId::TerminalListItem(f.tid));
-    assert_eq!(f.app.state().active_terminal, Some(f.tid));
-    assert!(f.collapsed(), "a cell click does not expand the sidebar");
+    assert_eq!(f.app.state().projects[0].id, general, "the order is fixed");
+    assert_eq!(f.app.state().project_mru[0], other_pid, "MRU front");
+    assert!(f.collapsed(), "a tile click does not expand the sidebar");
 
     f.frame();
     let (rl, _, rr, _) = f.rect(&WidgetId::Sidebar).expect("rail");
-    for id in [
-        WidgetId::SidebarProject(other_pid),
-        WidgetId::TerminalListItem(other_tid),
-        WidgetId::TerminalListItem(f.tid),
-    ] {
+    let scale = f.app.present_scale();
+    for pid in [general, other_pid] {
+        let id = WidgetId::SidebarProject(pid);
         let (l, _, r, _) = f.rect(&id).unwrap_or_else(|| panic!("{id:?}"));
         assert!(l >= rl && r <= rr, "{id:?} sits inside the rail");
-        let scale = f.app.present_scale();
         assert!(
-            ((r - l) as f32 - SidebarRail::CELL_PX * scale).abs() <= 1.0,
-            "{id:?} is a rail cell wide"
+            ((r - l) as f32 - ProjectRail::CELL_PX * scale).abs() <= 1.0,
+            "{id:?} is a tile wide"
         );
     }
-    let general_pid = f.app.state().projects[1].id;
-    for pid in [other_pid, general_pid] {
-        assert!(
-            f.rect(&WidgetId::SidebarProjectChevron(pid)).is_none(),
-            "the rail has no chevrons"
-        );
-    }
+    assert!(
+        f.rect(&WidgetId::TerminalListItem(f.tid)).is_none()
+            && f.rect(&WidgetId::TerminalListItem(other_tid)).is_none()
+            && f.rect(&WidgetId::TerminalListItem(other_second)).is_none(),
+        "the rail has no terminal cells"
+    );
 }
 
-/// The app registers the rail's hits itself (`draw_sidebar_rail`), so the
-/// gallery's `SidebarRail::hit_test` does not prove the app's shapes: a
-/// terminal circle's bounding-box corner misses, a project square's does not.
+/// The collapse / expand toggle sits at the bottom of the card in both states.
 #[test]
-fn rail_terminal_circle_corners_are_not_hits_in_the_app() {
+fn the_toggle_button_sits_at_the_bottom_of_the_rail_in_both_states() {
     let mut f = fixture(ShortcutScheme::Windows);
-    let pid = f.app.state().active_project.expect("active project");
+    let scale = f.app.present_scale();
+    let check = |f: &Fixture, shown: &WidgetId, hidden: &WidgetId| {
+        let (_, _, _, card_b) = f.rect(&WidgetId::Sidebar).expect("card");
+        let (_, _, _, btn_b) = f.rect(shown).unwrap_or_else(|| panic!("{shown:?}"));
+        assert!(
+            btn_b <= card_b && (card_b - btn_b) as f32 <= 8.0 * scale + 1.0,
+            "{shown:?} bottom {btn_b} vs card bottom {card_b}"
+        );
+        assert!(f.rect(hidden).is_none(), "{hidden:?} has no rect");
+    };
+    f.frame();
+    check(
+        &f,
+        &WidgetId::SidebarCollapseButton,
+        &WidgetId::SidebarExpandButton,
+    );
     f.app.toggle_sidebar();
     f.frame();
-    let scale = f.app.present_scale();
-    let inset = (2.0 * scale).ceil() as i32;
-
-    let terminal = WidgetId::TerminalListItem(f.tid);
-    let (l, t, r, b) = f.rect(&terminal).expect("terminal cell");
-    let (cx, cy) = f.center(&terminal);
-    assert_eq!(
-        f.app.hit_test_at(cx as f32, cy as f32),
-        Some(terminal.clone())
-    );
-    for (x, y) in [(l + inset, t + inset), (r - inset, b - inset)] {
-        assert_ne!(
-            f.app.hit_test_at(x as f32, y as f32),
-            Some(terminal.clone()),
-            "({x}, {y}) is outside the terminal circle"
-        );
-    }
-
-    let project = WidgetId::SidebarProject(pid);
-    let (l, t, _, _) = f.rect(&project).expect("project cell");
-    assert_eq!(
-        f.app.hit_test_at((l + inset) as f32, (t + inset) as f32),
-        Some(project),
-        "a project square's corner is a hit"
+    check(
+        &f,
+        &WidgetId::SidebarExpandButton,
+        &WidgetId::SidebarCollapseButton,
     );
 }
 

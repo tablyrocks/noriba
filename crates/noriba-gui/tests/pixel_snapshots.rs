@@ -14,10 +14,12 @@ use std::time::{Duration, Instant, SystemTime};
 use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
+use noriba_gui::attention::{Attention, AttentionSource};
 use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
-use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
+use noriba_gui::state::project::TerminalStatus;
+use noriba_gui::state::session_status::{CommandRecord, CompletionToast, ExitInfo};
 use noriba_render::snapshot::{self, Image};
 
 const W: u32 = 1280;
@@ -126,6 +128,44 @@ fn scene_badges(app: &mut App) {
     let tid = app.test_state_mut().active_terminal.expect("active");
     app.test_state_mut().unread_bells.insert(tid);
 }
+/// v0.5.16 (#90): the expanded sidebar. Three project tiles (General active);
+/// the current section lists its local rows plus one remote row; ELSEWHERE
+/// shows a terminal that has waited two minutes (`2m`) and one whose shell
+/// exited non-zero with the exit unseen (the failure marker).
+fn scene_sidebar_expanded(app: &mut App) {
+    scene_base(app);
+    let active = app.test_state_mut().active_project.expect("project");
+    let (_, waiting_tid, _waiting_fake) = app.test_add_project_with_fake_terminal();
+    let (_, failed_tid, _failed_fake) = app.test_add_project_with_fake_terminal();
+    let state = app.test_state_mut();
+    state.attention.insert(
+        waiting_tid,
+        Attention::Waiting {
+            since: Instant::now() - Duration::from_secs(120),
+            source: AttentionSource::Title,
+        },
+    );
+    state.unread_failures.insert(
+        failed_tid,
+        ExitInfo {
+            exit_code: 1,
+            command: Some("cargo test".to_string()),
+            duration: Duration::from_secs(3),
+            finished_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        },
+    );
+    for project in state.projects.iter_mut() {
+        for term in project.terminals.iter_mut() {
+            if term.id == failed_tid {
+                term.status = TerminalStatus::Dead {
+                    exit_code: Some(1),
+                    signal: None,
+                };
+            }
+        }
+    }
+    app.test_seed_remote_terminal(active, 80, 24, b"$ ");
+}
 /// v0.5.1: the collapsed rail with a viewer open — the situation the
 /// feature exists for; the right side takes the freed width.
 fn scene_sidebar_collapsed(app: &mut App) {
@@ -207,6 +247,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),
     ("viewer-pdf", scene_viewer_pdf, None),
+    ("sidebar-expanded", scene_sidebar_expanded, None),
     ("sidebar-collapsed", scene_sidebar_collapsed, None),
     (
         "partial-clip",

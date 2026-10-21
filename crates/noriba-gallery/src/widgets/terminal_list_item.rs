@@ -1,4 +1,4 @@
-//! One terminal row inside a ProjectNode's expanded subtree
+//! One terminal row of the sidebar panel (v0.5.16 `SidebarPanel`)
 //! (spec §3.2 #5). Idle is chrome-free; Hover washes mint; Active is
 //! the sky-tinted selected row from spec §6.5.
 //!
@@ -6,11 +6,13 @@
 //! pill would read as a button, and this is a list row.
 
 use crate::primitives::{
-    FocusRing, InteractionState, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect,
+    FocusRing, InteractionState, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TruncateMode,
+    hit_test_rounded_rect,
 };
+use crate::text_layout::{ELLIPSIS, TextMeasure};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
+use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
 use noriba_render::Canvas;
 
 /// Which status badges a terminal shows, at the right edge of a
@@ -72,12 +74,19 @@ impl TerminalBadges {
     }
 }
 
-/// Base middle-elision margin (20px, the v0.4.4 bell-only reduction)
-/// plus 20px per visible badge (16px slot + 4px gap).
+/// Width the badge stack takes from the row's text area: 20px per visible
+/// badge (16px slot + 4px gap).
 pub fn elision_margin_for(b: TerminalBadges) -> u32 {
-    const BASE: u32 = 20;
     const PER_BADGE: u32 = 20;
-    BASE + b.stack().len() as u32 * PER_BADGE
+    b.stack().len() as u32 * PER_BADGE
+}
+
+/// Where the texts of one row go (see `TerminalListItem::text_layout`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowTextLayout {
+    pub name: Rect,
+    pub secondary: Option<Rect>,
+    pub trailing: Option<Rect>,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +98,12 @@ pub struct TerminalListItem {
     /// v0.4.6: unified badge stack. Kept in sync with `has_unread_bell`
     /// by every builder so `draw` has a single source of truth.
     pub badges: TerminalBadges,
+    /// spec D7: cwd path / `host · role` / project name, drawn after the name in LabelSm.
+    pub secondary: Option<String>,
+    /// How `secondary` is elided: Start for a path (keep the tail), Middle otherwise.
+    pub secondary_truncate: TruncateMode,
+    /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
+    pub trailing: Option<String>,
 }
 
 impl TerminalListItem {
@@ -98,6 +113,10 @@ impl TerminalListItem {
     /// Left/right text inset.
     pub const PAD_X: f32 = 12.0;
     pub const RADIUS: Radius = Radius::Sm;
+    /// Gap between the name and the secondary text.
+    pub const SECONDARY_GAP_PX: f32 = 6.0;
+    /// Gap between the secondary text and the trailing text.
+    pub const TRAILING_GAP_PX: f32 = 6.0;
 
     pub fn new(rect: Rect, name: impl Into<String>) -> Self {
         Self {
@@ -106,6 +125,73 @@ impl TerminalListItem {
             state: InteractionState::Idle,
             has_unread_bell: false,
             badges: TerminalBadges::default(),
+            secondary: None,
+            secondary_truncate: TruncateMode::Middle,
+            trailing: None,
+        }
+    }
+
+    /// Dimmer text after the name, elided per `truncate` when it runs out of room.
+    pub fn with_secondary(mut self, text: impl Into<String>, truncate: TruncateMode) -> Self {
+        self.secondary = Some(text.into());
+        self.secondary_truncate = truncate;
+        self
+    }
+
+    /// Text right-aligned before the badges (e.g. a wait age).
+    pub fn with_trailing(mut self, text: impl Into<String>) -> Self {
+        self.trailing = Some(text.into());
+        self
+    }
+
+    /// Name / secondary / trailing rects for `measure`. Pure: `draw` uses
+    /// the same result, so geometry and painting cannot drift apart.
+    ///
+    /// The text area runs from `x + PAD_X` to `right - PAD_X` minus the
+    /// badge stack. Left to right: the name (natural width, capped at what
+    /// the trailing text leaves), the secondary text (all the room that is
+    /// left, dropped when not even an ellipsis fits), the trailing text
+    /// (natural width, flush with the area's right edge).
+    pub fn text_layout(&self, measure: &dyn TextMeasure) -> RowTextLayout {
+        let name_style = name_text_style(self.state);
+        let small = TextStyle::LabelSm;
+        let left = self.rect.x + Self::PAD_X;
+        let right = self.rect.right() - Self::PAD_X - elision_margin_for(self.badges) as f32;
+        let area_w = (right - left).max(0.0);
+        let row_rect = |style: TextStyle, x: f32, w: f32| {
+            let lh = style.line_height_px();
+            Rect::new(x, self.rect.y + (self.rect.height - lh) / 2.0, w, lh)
+        };
+
+        let trailing = self.trailing.as_deref().filter(|t| !t.is_empty()).map(|t| {
+            let w = measure.measure(small, t).min(area_w);
+            row_rect(small, right - w, w)
+        });
+        // The name may use everything the trailing text leaves.
+        let name_cap = match trailing {
+            Some(t) => (t.x - Self::TRAILING_GAP_PX - left).max(0.0),
+            None => area_w,
+        };
+        let name_w = measure.measure(name_style, &self.name).min(name_cap);
+        let name = row_rect(name_style, left, name_w);
+
+        let secondary = self
+            .secondary
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .and_then(|_| {
+                let x = name.right() + Self::SECONDARY_GAP_PX;
+                let end = match trailing {
+                    Some(t) => t.x - Self::TRAILING_GAP_PX,
+                    None => right,
+                };
+                let w = end - x;
+                (w >= measure.measure(small, ELLIPSIS)).then(|| row_rect(small, x, w))
+            });
+        RowTextLayout {
+            name,
+            secondary,
+            trailing,
         }
     }
 
@@ -184,6 +270,15 @@ impl TerminalListItem {
 
     pub fn hit_test(&self, point: (f32, f32)) -> bool {
         hit_test_rounded_rect(&self.rect, Self::RADIUS.px(self.rect.height), point)
+    }
+}
+
+/// The name's style for a row state; `resolve_look` agrees (tested).
+fn name_text_style(state: InteractionState) -> TextStyle {
+    if state == InteractionState::Active {
+        TextStyle::LabelLg
+    } else {
+        TextStyle::LabelMd
     }
 }
 
@@ -275,25 +370,40 @@ impl TerminalListItem {
             .draw(canvas);
         }
 
-        // Single-line label. The rect is exactly one line-height
-        // tall, and `Text::draw` elides an over-long session name
-        // from the middle rather than wrapping or clipping it.
-        let lh = look.text_style.line_height_px();
-        let width_reduction = elision_margin_for(self.badges) as f32;
-        let text_rect = Rect::new(
-            self.rect.x + Self::PAD_X,
-            self.rect.y + (self.rect.height - lh) / 2.0,
-            (self.rect.width - Self::PAD_X * 2.0 - width_reduction).max(0.0),
-            lh,
-        );
+        // Single-line texts. Each rect is exactly one line tall, and
+        // `Text::draw` elides an over-long name from the middle rather than
+        // wrapping or clipping it.
+        let layout = self.text_layout(fonts);
         Text::new(
-            text_rect,
+            layout.name,
             self.name.clone(),
             look.text_style,
             look.text_color,
         )
         .with_alpha(look.alpha)
         .draw(canvas, fonts);
+        if let (Some(rect), Some(text)) = (layout.secondary, self.secondary.as_ref()) {
+            Text::new(
+                rect,
+                text.clone(),
+                TextStyle::LabelSm,
+                palette.on_surface_variant,
+            )
+            .with_alpha(look.alpha)
+            .with_truncate(self.secondary_truncate)
+            .draw(canvas, fonts);
+        }
+        if let (Some(rect), Some(text)) = (layout.trailing, self.trailing.as_ref()) {
+            Text::new(
+                rect,
+                text.clone(),
+                TextStyle::LabelSm,
+                palette.on_surface_variant,
+            )
+            .with_alpha(look.alpha)
+            .with_align(TextAlign::Trailing)
+            .draw(canvas, fonts);
+        }
 
         self.draw_badges(canvas, fonts, palette);
 
@@ -302,11 +412,11 @@ impl TerminalListItem {
         }
     }
 
-    /// Right-to-left emoji badge stack (see `TerminalBadges::stack`),
+    /// Right-to-left badge stack (see `TerminalBadges::stack`),
     /// one 16px slot + 4px gap each, matching `elision_margin_for`.
     fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         for (kind, rect) in self.badge_rects() {
-            draw_emoji_badge(canvas, fonts, palette, rect, kind);
+            draw_badge(canvas, fonts, palette, rect, kind);
         }
     }
 }
@@ -339,7 +449,7 @@ mod tests {
         assert_eq!(BadgeKind::RemoteWindows.glyph(), "🪟");
         assert_eq!(BadgeKind::RemoteOther.glyph(), "🖥️");
         assert_eq!(BadgeKind::RemoteMac.glyph(), "🍎");
-        assert_eq!(elision_margin_for(b), 20 + stack.len() as u32 * 20);
+        assert_eq!(elision_margin_for(b), stack.len() as u32 * 20);
         // `stale` without a remote icon still shows the unplugged badge.
         let only_stale = TerminalBadges {
             stale: true,
@@ -507,7 +617,7 @@ mod v0_4_6_badge_tests {
     }
 
     #[test]
-    fn elision_margin_base_when_no_badges_visible() {
+    fn elision_margin_is_zero_when_no_badges_visible() {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
@@ -519,8 +629,8 @@ mod v0_4_6_badge_tests {
             remote: None,
             stale: false,
         };
-        // base margin = 20px per v0.4.4
-        assert_eq!(elision_margin_for(none), 20);
+        // The badge stack takes nothing without badges.
+        assert_eq!(elision_margin_for(none), 0);
     }
 
     #[test]
@@ -537,7 +647,7 @@ mod v0_4_6_badge_tests {
             remote: None,
             stale: false,
         };
-        assert_eq!(elision_margin_for(one), 40);
+        assert_eq!(elision_margin_for(one), 20);
         let two = TerminalBadges {
             viewer_unseen: false,
             running: true,
@@ -549,7 +659,7 @@ mod v0_4_6_badge_tests {
             remote: None,
             stale: false,
         };
-        assert_eq!(elision_margin_for(two), 60);
+        assert_eq!(elision_margin_for(two), 40);
     }
 
     #[test]
@@ -606,7 +716,7 @@ mod v0_4_6_badge_tests {
             attention: true,
             ..TerminalBadges::default()
         };
-        assert_eq!(elision_margin_for(b), 40);
+        assert_eq!(elision_margin_for(b), 20);
     }
 
     #[test]
@@ -684,6 +794,126 @@ mod v0_4_6_badge_tests {
             ..Default::default()
         };
         assert_eq!(only.stack(), vec![BadgeKind::ViewerOpened]);
-        assert_eq!(elision_margin_for(only), 40);
+        assert_eq!(elision_margin_for(only), 20);
+    }
+}
+
+#[cfg(test)]
+mod v0_5_16_text_tests {
+    use super::*;
+    use crate::text_layout::FixedAdvance;
+
+    #[test]
+    fn secondary_text_is_elided_from_the_start_before_the_name_shrinks() {
+        let m = FixedAdvance::new(8.0);
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 200.0, 34.0), "noriba")
+            .with_secondary("~/projects/noriba", TruncateMode::Start)
+            .with_badges(TerminalBadges {
+                attention: true,
+                ..Default::default()
+            });
+        let l = row.text_layout(&m);
+        assert_eq!(l.name.width, 6.0 * 8.0, "the name keeps its natural width");
+        let sec = l.secondary.expect("secondary fits");
+        assert_eq!(sec.x, l.name.right() + TerminalListItem::SECONDARY_GAP_PX);
+        assert_eq!(
+            sec.right(),
+            row.badge_rects().last().unwrap().1.x - 4.0,
+            "the text area ends 4px before the badges"
+        );
+    }
+
+    #[test]
+    fn a_trailing_text_sits_left_of_the_badges() {
+        let m = FixedAdvance::new(8.0);
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 260.0, 34.0), "codex")
+            .with_badges(TerminalBadges {
+                attention: true,
+                ..Default::default()
+            })
+            .with_trailing("11m");
+        let l = row.text_layout(&m);
+        let t = l.trailing.expect("trailing");
+        let leftmost_badge = row.badge_rects().last().unwrap().1;
+        assert_eq!(
+            t.right(),
+            leftmost_badge.x - 4.0,
+            "right-aligned to the text area"
+        );
+        assert_eq!(t.width, 3.0 * 8.0);
+        assert_eq!(l.name.width, 5.0 * 8.0);
+    }
+
+    #[test]
+    fn no_secondary_when_there_is_no_room_for_an_ellipsis() {
+        let m = FixedAdvance::new(8.0);
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 90.0, 34.0), "a-long-name")
+            .with_secondary("~/x", TruncateMode::Start);
+        assert!(row.text_layout(&m).secondary.is_none());
+    }
+
+    #[test]
+    fn secondary_ends_before_the_trailing_text() {
+        let m = FixedAdvance::new(8.0);
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 260.0, 34.0), "codex")
+            .with_secondary("~/projects/noriba", TruncateMode::Start)
+            .with_trailing("11m");
+        let l = row.text_layout(&m);
+        let (sec, t) = (l.secondary.unwrap(), l.trailing.unwrap());
+        assert_eq!(sec.right(), t.x - TerminalListItem::TRAILING_GAP_PX);
+        assert_eq!(t.right(), 260.0 - TerminalListItem::PAD_X);
+    }
+
+    #[test]
+    fn a_long_name_never_runs_under_the_trailing_text() {
+        let m = FixedAdvance::new(8.0);
+        let row = TerminalListItem::new(
+            Rect::new(0.0, 0.0, 120.0, 34.0),
+            "a-very-long-terminal-name",
+        )
+        .with_trailing("11m");
+        let l = row.text_layout(&m);
+        assert!(l.name.right() <= l.trailing.unwrap().x - TerminalListItem::TRAILING_GAP_PX);
+    }
+
+    #[test]
+    fn text_layout_uses_the_style_draw_uses() {
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        for state in [
+            InteractionState::Idle,
+            InteractionState::Hover,
+            InteractionState::Pressed,
+            InteractionState::Disabled,
+            InteractionState::Focused,
+            InteractionState::Active,
+        ] {
+            assert_eq!(
+                name_text_style(state),
+                resolve_look(state, &palette).text_style
+            );
+        }
+    }
+
+    #[test]
+    fn draw_paints_name_secondary_and_trailing() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 300.0, 34.0), "codex")
+            .with_secondary("~/p", TruncateMode::Start)
+            .with_trailing("11m");
+        let mut canvas = RecordingCanvas::new(1.0);
+        row.draw(&mut canvas, &fonts, &palette);
+        let texts: Vec<&str> = canvas
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["codex", "~/p", "11m"]);
     }
 }

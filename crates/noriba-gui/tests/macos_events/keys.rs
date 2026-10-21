@@ -7,10 +7,11 @@ use objc2_app_kit::NSEventModifierFlags as F;
 use objc2_foundation::{NSRange, NSRect, NSString};
 
 use noriba_config::settings::OptionAsMeta;
-use noriba_gui::app::KeyRouted;
+use noriba_gui::app::{App, KeyRouted};
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::events::{self, kc, left_option, right_option};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
+use noriba_gui::state::ids::ProjectId;
 use noriba_gui::state::shell_choice::ShellChoice;
 
 fn outgoing(fake: &std::sync::Mutex<noriba_pty::FakePty>) -> Vec<u8> {
@@ -86,6 +87,7 @@ pub fn mev002_cmd_release_commits_the_project_cycle() {
     h.with_app(|app| app.test_state_mut().add_project("second".into()));
     h.render();
     let first = h.with_app(|app| app.test_state_mut().active_project);
+    let order = h.with_app(display_order);
     let win = h.window_number();
     h.main
         .view
@@ -94,10 +96,8 @@ pub fn mev002_cmd_release_commits_the_project_cycle() {
         send_key(&h, F::Command, "\u{F701}", "\u{F701}", kc::DOWN),
         vec![KeyRouted::Consumed]
     );
-    let (active, front) = h.with_app(|app| {
-        let st = app.test_state_mut();
-        (st.active_project, st.projects[0].id)
-    });
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
     assert_ne!(
         active, first,
         "the cycle activates the next project at once"
@@ -118,15 +118,23 @@ pub fn mev002_cmd_release_commits_the_project_cycle() {
             .count(),
         1
     );
-    let (active, front) = h.with_app(|app| {
-        let st = app.test_state_mut();
-        (st.active_project, st.projects[0].id)
-    });
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
     assert_eq!(
         Some(front),
         active,
         "releasing Cmd committed the MRU reorder"
     );
+    assert_eq!(
+        h.with_app(display_order),
+        order,
+        "releasing Cmd leaves the display order alone"
+    );
+}
+
+/// The sidebar display order, which the project cycle never changes.
+pub(crate) fn display_order(app: &mut App) -> Vec<ProjectId> {
+    app.test_state_mut().projects.iter().map(|p| p.id).collect()
 }
 
 /// MEV-003: the container asks the router once; a bound chord is consumed,

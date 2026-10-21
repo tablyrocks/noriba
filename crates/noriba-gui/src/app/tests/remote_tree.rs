@@ -66,7 +66,7 @@ fn rows(tree: &WidgetTree) -> &[TerminalRow] {
     tree.nodes
         .iter()
         .find_map(|n| match n {
-            WidgetNode::Sidebar { project_rows, .. } => Some(&project_rows[0].terminals[..]),
+            WidgetNode::Sidebar { current, .. } => Some(&current[..]),
             _ => None,
         })
         .expect("a sidebar")

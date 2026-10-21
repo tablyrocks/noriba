@@ -140,7 +140,7 @@ fn ctrl_shift_down_cycles_projects_and_commit_moves_mru_front() {
     let (mut state, [p1, p2], _terms) = state_with_two_projects_two_terminals_each();
 
     assert_eq!(state.active_project, Some(p1));
-    let snapshot = state.snapshot_project_ids();
+    let snapshot = state.project_mru.clone();
     assert_eq!(snapshot, vec![p1, p2]);
 
     let action = key_to_shortcut(VK_DOWN, ctrl_shift(), ShortcutScheme::Windows)
@@ -148,12 +148,12 @@ fn ctrl_shift_down_cycles_projects_and_commit_moves_mru_front() {
     assert!(matches!(action, ShortcutAction::CycleProjectNext));
 
     // Simulate what Runner::step_project_cycle does: step to the next
-    // project without reordering MRU yet.
+    // project without touching the MRU yet.
     state.cycle_step(p2);
     assert_eq!(state.active_project, Some(p2));
-    assert_eq!(state.snapshot_project_ids(), vec![p1, p2]);
+    assert_eq!(state.project_mru, vec![p1, p2]);
 
     // Simulate Ctrl release: commit (equivalent of App::commit_cycle_mru).
-    state.move_project_to_front(p2);
-    assert_eq!(state.snapshot_project_ids(), vec![p2, p1]);
+    state.touch_project_mru(p2);
+    assert_eq!(state.project_mru, vec![p2, p1]);
 }

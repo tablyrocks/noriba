@@ -430,10 +430,29 @@ impl App {
         self.reap_exited_sessions();
     }
 
-    /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
-    /// from the Runner to capture the cycle's snapshot.
-    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
-        self.state.snapshot_project_ids()
+    /// The order `Ctrl+Shift+Up/Down` (and Previous / Next Project) step
+    /// through: the display order, so Down always lands on the row below.
+    pub fn project_cycle_order(&self) -> Vec<ProjectId> {
+        self.state.projects.iter().map(|p| p.id).collect()
+    }
+
+    /// The projects in most-recently-used order (newest first). Projects missing from
+    /// `AppState::project_mru` are appended in display order, and ids of
+    /// deleted projects are skipped.
+    pub fn project_mru(&self) -> Vec<ProjectId> {
+        let mut order: Vec<ProjectId> = self
+            .state
+            .project_mru
+            .iter()
+            .copied()
+            .filter(|pid| self.state.projects.iter().any(|p| p.id == *pid))
+            .collect();
+        for p in &self.state.projects {
+            if !order.contains(&p.id) {
+                order.push(p.id);
+            }
+        }
+        order
     }
 
     /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
@@ -455,7 +474,8 @@ impl App {
 
     /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
     /// promotes the current `active_project` to MRU front and marks the
-    /// workspace dirty so the reorder is persisted. Guarded no-op when
+    /// workspace dirty (the MRU itself is not saved; the extra save is
+    /// harmless). Guarded no-op when
     /// no active project (unreachable in practice — the default seed
     /// guarantees at least one).
     // Not unit-tested at App level (matches existing App-mutator
@@ -463,7 +483,7 @@ impl App {
     // MRU commit through the Runner path.
     pub fn commit_cycle_mru(&mut self) {
         if let Some(pid) = self.state.active_project {
-            self.state.move_project_to_front(pid);
+            self.state.touch_project_mru(pid);
             self.mark_dirty();
         }
     }

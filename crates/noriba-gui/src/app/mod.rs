@@ -311,6 +311,9 @@ pub struct App {
     /// tests. Every spawn path passes it to `ShellChoice::to_pty_spec`;
     /// `None` makes zsh / bash / WSL fall back to the plain launch.
     hook_dir: Option<PathBuf>,
+    /// v0.5.16: `dirs::home_dir()`, read once at construction; the sidebar
+    /// abbreviates cwd paths under it to `~` every frame.
+    home_dir: Option<PathBuf>,
     /// v0.5.0-mac.6: `LANG` for login shells, computed once at startup by
     /// `platform::macos::locale::boot_lang` (spec §2), or `None` (Windows,
     /// tests, or a launch that already had a locale). Every spawn path

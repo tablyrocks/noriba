@@ -13,7 +13,7 @@ use crate::primitives::{
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
+use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
@@ -408,7 +408,7 @@ impl PreviewCard {
         }
 
         for (kind, rect) in self.badge_rects() {
-            draw_emoji_badge(canvas, fonts, palette, rect, kind);
+            draw_badge(canvas, fonts, palette, rect, kind);
         }
 
         // Hover wash — the mockup's `brightness-110`, approximated

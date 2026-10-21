@@ -29,7 +29,7 @@ fn splitter_drag_starts_with_current_width_snapshot() {
 fn drag_splitter_to_computes_delta_from_start_x() {
     let drag = drag_from(100.0, 288.0);
     assert_eq!(splitter_width_at(drag, 150.0), 338.0);
-    assert_eq!(splitter_width_at(drag, 60.0), 248.0);
+    assert_eq!(splitter_width_at(drag, 80.0), 268.0);
 }
 
 #[test]

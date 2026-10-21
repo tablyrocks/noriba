@@ -144,7 +144,7 @@ tests = [
 
 [[item]]
 id = "ATTN-009"
-title = "Ctrl+Shift+J / Cmd+J activates the next waiting terminal oldest-first across projects (expanding the target project), wraps, acknowledges the wait of the terminal it jumped to on the next frame (so repeated jumps walk the remaining waits), and does nothing with no other waiting terminal or under a modal; the macOS menu item is enabled only when something waits"
+title = "Ctrl+Shift+J / Cmd+J activates the next waiting terminal oldest-first across projects (switching to its project), wraps, acknowledges the wait of the terminal it jumped to on the next frame (so repeated jumps walk the remaining waits), and does nothing with no other waiting terminal or under a modal; the macOS menu item is enabled only when something waits"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -155,7 +155,7 @@ tests = [
   "noriba-gui[test:attention_pipeline]::jumping_to_a_waiting_terminal_acknowledges_it",
   "noriba-gui[test:attention_pipeline]::jump_does_nothing_when_only_the_active_terminal_waits",
   "noriba-gui[test:attention_pipeline]::jump_with_nothing_waiting_keeps_the_active_terminal",
-  "noriba-gui[test:attention_pipeline]::jump_moves_to_another_project_and_expands_it",
+  "noriba-gui[test:attention_pipeline]::jump_moves_to_another_project",
   "noriba-gui[test:attention_pipeline]::jump_key_routes_to_the_waiting_terminal_without_a_modal",
   "noriba-gui[test:attention_pipeline]::jump_is_ignored_while_a_modal_is_open",
   "noriba-gui[test:menu_commands]::next_waiting_terminal_is_enabled_only_when_something_waits",

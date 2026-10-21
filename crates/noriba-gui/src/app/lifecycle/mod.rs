@@ -316,6 +316,7 @@ impl App {
             remote_last_wants: Default::default(),
             cli,
             hook_dir,
+            home_dir: dirs::home_dir(),
             lang,
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),

@@ -742,11 +742,6 @@ impl App {
                 self.mark_dirty();
                 None
             }
-            WidgetAction::ToggleProject(pid) => {
-                self.state.toggle_expanded(pid);
-                self.mark_dirty();
-                None
-            }
             WidgetAction::EditProject(pid) => {
                 // `EditProjectButton` is only ever drawn for non-default
                 // projects (S1); this guard is defensive against a stray

@@ -7,7 +7,7 @@ use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::widget_tree::WidgetTree;
 use noriba_gui::widget_tree::build::build_widget_tree;
-use noriba_gui::widget_tree::node::{ProjectRow, WidgetNode};
+use noriba_gui::widget_tree::node::{RailTileRow, WidgetNode};
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
     TerminalSpec {
@@ -175,45 +175,47 @@ fn empty_state_keeps_project_header_and_covers_below_it() {
     assert_eq!(empty_rect.bottom(), vp.bottom());
 }
 
-/// 2026-09-17 spec revision: per-row rename/delete icon导线 was removed
+/// 2026-09-17 spec revision: per-row rename/delete icons were removed
 /// from the sidebar's project list — both actions live on ProjectHeaderBar
-/// only. This test is the compile-time + runtime guard: if someone adds a
-/// new field to `ProjectRow` (e.g. re-introducing `edit_button_rect` or
-/// `delete_button_rect`), the exhaustive destructure below stops compiling
-/// until the revision is reconsidered.
+/// only (v0.5.16: the list is the rail's tiles). This test is the
+/// compile-time + runtime guard: if someone adds a new field to
+/// `RailTileRow` (e.g. an `edit_button_rect` or `delete_button_rect`),
+/// the exhaustive destructure below stops compiling until the revision is
+/// reconsidered.
 #[test]
-fn sidebar_project_row_has_no_action_icon_slots() {
+fn sidebar_project_tile_has_no_action_icon_slots() {
     let (mut state, vp) = seeded_viewport();
     let pid = state.add_project("Regression Guard".into());
     state.set_active_project(pid);
     let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
 
-    let rows = tree
+    let tiles = tree
         .nodes
         .iter()
         .find_map(|n| match n {
-            WidgetNode::Sidebar { project_rows, .. } => Some(project_rows),
+            WidgetNode::Sidebar { tiles, .. } => Some(tiles),
             _ => None,
         })
         .expect("Sidebar node");
 
-    for row in rows {
-        // Adding a new field to ProjectRow forces this line to fail
+    for tile in tiles {
+        // Adding a new field to RailTileRow forces this line to fail
         // compilation with `pattern does not cover all fields`.
-        let ProjectRow {
+        let RailTileRow {
             pid: _,
             rect: _,
             name: _,
-            terminal_count: _,
-            expanded: _,
             active: _,
-            terminals: _,
-        } = row;
+            waiting: _,
+            running: _,
+        } = tile;
     }
 
     assert!(
-        rows.iter().any(|r| r.name == "Regression Guard"),
-        "expected the newly added non-default project row to appear"
+        tiles
+            .iter()
+            .any(|t| t.name == "Regression Guard" && t.pid == pid && t.active),
+        "expected the newly added non-default project's tile to appear, active"
     );
 }
 
@@ -242,7 +244,6 @@ fn unread_bell_propagates_to_terminal_row_and_preview_card() {
     state.projects[0].terminals.push(terminal_spec(tid_a));
     state.projects[0].terminals.push(terminal_spec(tid_b));
     state.active_terminal = Some(tid_a);
-    state.expanded_projects.insert(state.projects[0].id);
 
     // Bell active only on tid_b (inactive terminal)
     state.unread_bells.insert(tid_b);
@@ -254,12 +255,7 @@ fn unread_bell_propagates_to_terminal_row_and_preview_card() {
         .nodes
         .iter()
         .filter_map(|n| match n {
-            WidgetNode::Sidebar { project_rows, .. } => Some(
-                project_rows
-                    .iter()
-                    .flat_map(|p| &p.terminals)
-                    .collect::<Vec<_>>(),
-            ),
+            WidgetNode::Sidebar { current, .. } => Some(current.iter().collect::<Vec<_>>()),
             _ => None,
         })
         .flatten()
