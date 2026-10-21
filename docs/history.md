@@ -2676,7 +2676,10 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   Ctrl+Shift+Up/Down and Previous / Next Project now step through `App::project_cycle_order` (= `AppState::projects`,
   wrapping); `project_mru` stays for what deleting the active project activates and is still committed on the Ctrl release.
   Tests: `input_router::project_cycle_follows_the_display_order_after_a_commit`,
-  `menu_commands::menu_project_cycle_follows_the_display_order` (SIDEBAR-018).
+  `menu_commands::menu_project_cycle_follows_the_display_order` (SIDEBAR-018). Gate 1 was redone on the fix (`fce22dc9`):
+  Windows (record `7a143758`; 11/11 gates, 266 items, 3,306 passed / 0 failed / 10 ignored) and macOS (record `9ff906ba` on
+  `7a143758`, asked through `noriba-cli msg`; 11/11 gates, 350 items, 3,246 passed / 0 failed / 5 ignored; pixels passed
+  without a re-bless). `qa merge v0.5.16` / `qa status v0.5.16`: 0 automated problems. 洋一郎 confirmed the fix ("LGTM").
 - Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).
