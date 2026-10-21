@@ -846,7 +846,10 @@ fn draw_sidebar_v0516_section(
             v0516_item(
                 "claude",
                 Some(("~/projects/noriba", TruncateMode::Start)),
-                waiting,
+                TerminalBadges {
+                    running: true,
+                    ..none
+                },
                 None,
                 true,
             ),
