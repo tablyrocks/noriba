@@ -2661,4 +2661,15 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   (3) deleting the active project activates the MRU front (display order only when the MRU is empty) through
   `set_active_project`, as v0.5.15 effectively did when the display order was the MRU; (4) SIDEBAR-020 gained OS-neutral
   tests and lists macOS.
-- Gate 1: pending (Task 13). Gate 2: ready with fixes; fixes applied.
+- Gate 1: the first macOS run on `8bab91e7` failed 10/11: the macOS-only `macos_events` tests MEV-002 / MEV-031 still
+  expected Cmd release to move the project to `projects[0]` (Task 5 moved the MRU to `project_mru`; those tests never run on
+  Windows). The Mac fixed them test-only (`0602f9d7`: assert `App::project_mru()[0]` and that the display order is unchanged).
+  On `0602f9d7`: macOS (record `89082a21`, asked through `noriba-cli msg`; 11/11 gates, 350 items, 3,244 passed / 0 failed /
+  5 ignored; baselines re-blessed after a compare against a copy, every diff inside the sidebar card plus the carousel's Apple
+  glyph; CoreText resolves "Noriba Brand Glyphs" and Metal draws both glyphs) and Windows (record `61724dad`; 11/11 gates,
+  266 items, 3,304 passed / 0 failed / 10 ignored; baselines re-blessed the same way). `qa merge v0.5.16` / `qa status
+  v0.5.16`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important, fixed in one wave and re-reviewed
+  clean) after 14 task-scoped reviews. Gate A: 洋一郎's gallery review ("lgtm" after the logo revision). Completed 2026-10-21.
+- Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
+  no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
+  no GUI pixel scene shows the Windows brand glyph (only the gallery does).
