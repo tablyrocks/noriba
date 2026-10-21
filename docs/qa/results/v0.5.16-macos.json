@@ -3,9 +3,9 @@
   "release": "v0.5.16",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "0602f9d7127e0ee11615138b3d1ba3686a1b8b48",
+  "commit": "7a143758855fca90545130602b25ed44946bf9f6",
   "dirty": false,
-  "started_at": "2026-10-21T11:20:56Z",
+  "started_at": "2026-10-21T21:38:59Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2902,6 +2902,8 @@
         "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru": "ok",
         "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first": "ok",
         "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release": "ok",
+        "noriba-gui[test:input_router]::project_cycle_follows_the_display_order_after_a_commit": "ok",
+        "noriba-gui[test:menu_commands]::menu_project_cycle_follows_the_display_order": "ok",
         "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order": "ok"
       }
     },
@@ -3990,7 +3992,7 @@
     }
   },
   "test_totals": {
-    "passed": 3244,
+    "passed": 3246,
     "failed": 0,
     "ignored": 5
   }
