@@ -129,12 +129,25 @@ fn mouse_press_drag_wheel_on_a_remote_body_select_nothing_and_send_nothing() {
         ClickRoute::Selection
     );
     assert_eq!(app.selected_text(), None);
-    assert_eq!(app.handle_wheel(120, 60, 200, 0), WheelOutcome::NoOp);
-    assert_eq!(app.handle_wheel(-120, 60, 200, 0), WheelOutcome::NoOp);
-    assert_eq!(
-        app.handle_wheel(120, 60, 200, MOD_SHIFT),
-        WheelOutcome::NoOp
+    // Over the terminal body (the sidebar scrolls on its own, v0.5.16).
+    let body = app
+        .last_tree
+        .as_ref()
+        .and_then(|t| {
+            t.nodes.iter().find_map(|n| match n {
+                WidgetNode::MainTerminalContainer { rect, .. } => Some(*rect),
+                _ => None,
+            })
+        })
+        .expect("a main terminal container");
+    let s = app.present_scale();
+    let (bx, by) = (
+        ((body.x + body.width / 2.0) * s) as i32,
+        ((body.y + body.height / 2.0) * s) as i32,
     );
+    assert_eq!(app.handle_wheel(120, bx, by, 0), WheelOutcome::NoOp);
+    assert_eq!(app.handle_wheel(-120, bx, by, 0), WheelOutcome::NoOp);
+    assert_eq!(app.handle_wheel(120, bx, by, MOD_SHIFT), WheelOutcome::NoOp);
     assert!(app.sessions.is_empty());
 }
 

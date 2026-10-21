@@ -12,6 +12,7 @@ mod remote_input;
 mod remote_select;
 mod remote_sync;
 mod remote_tree;
+mod sidebar_scroll;
 mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]
