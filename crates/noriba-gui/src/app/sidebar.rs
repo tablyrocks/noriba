@@ -1,9 +1,11 @@
 //! v0.5.1: collapsing the sidebar into the rail. The keyboard shortcut,
 //! the `«` / `»` buttons and the View menu item all end up here.
 
+use std::time::{Duration, Instant};
+
 use noriba_gallery::widgets::{ProjectRail, SidebarPanel, TerminalListItem};
 
-use super::{App, WheelOutcome};
+use super::{App, DeadlineKind, WheelOutcome};
 use crate::widget_tree::WidgetNode;
 
 impl App {
@@ -67,5 +69,36 @@ impl App {
         *slot = next;
         self.window().invalidate();
         Some(WheelOutcome::LocalScrolled)
+    }
+}
+
+impl App {
+    /// #90: the ELSEWHERE rows show how long a terminal has waited, in
+    /// minutes. While one of them does, ask for a frame a minute from now;
+    /// a frame run because that deadline is due must be full (the age is a
+    /// time-driven visual no request covers).
+    pub(super) fn sync_sidebar_age_deadline(
+        &mut self,
+        tree: &crate::widget_tree::WidgetTree,
+        now: Instant,
+    ) {
+        if self
+            .frame_deadlines
+            .deadline_of(DeadlineKind::SidebarAge)
+            .is_some_and(|at| at <= now)
+        {
+            self.frame_policy.note_external_change();
+        }
+        let shows_age = tree.nodes.iter().any(|n| match n {
+            WidgetNode::Sidebar { elsewhere, .. } => {
+                elsewhere.iter().any(|row| row.trailing.is_some())
+            }
+            _ => false,
+        });
+        if shows_age {
+            self.arm_frame_deadline(DeadlineKind::SidebarAge, now + Duration::from_secs(60));
+        } else {
+            self.frame_deadlines.disarm(DeadlineKind::SidebarAge);
+        }
     }
 }

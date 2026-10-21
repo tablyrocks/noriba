@@ -522,6 +522,7 @@ impl App {
         // `rescale`'s `set_dpi` failed (its early return), keep drawing at
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
+        self.sync_sidebar_age_deadline(&tree, now);
         // v0.5.0-mac.5b final review: the dirt above is still taken (so it
         // cannot leak into a later frame), but a frame whose Phase A or
         // predecessor changed something no request covered is full. Only
