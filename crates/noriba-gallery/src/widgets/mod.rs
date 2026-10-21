@@ -24,6 +24,7 @@ pub mod project_rail;
 pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_header;
+pub mod sidebar_panel;
 pub mod sidebar_rail;
 pub mod splitter;
 pub mod status_badges;
@@ -45,6 +46,7 @@ pub use project_rail::{ProjectRail, ProjectRailHit, RailTile, tile_label, wait_d
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
+pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use sidebar_rail::{
     RailCell, RailProject, RailTerminal, SidebarRail, SidebarRailHit, initial_of, terminal_glyph,
 };
