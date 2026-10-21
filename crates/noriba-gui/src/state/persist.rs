@@ -485,6 +485,14 @@ mod tests {
     }
 
     #[test]
+    fn an_old_width_of_216_is_raised_to_256() {
+        let (state, _) = AppState::seeded();
+        let mut ws = snapshot(&state);
+        ws.sidebar_width = 216.0;
+        assert_eq!(AppState::from_workspace(&ws).sidebar_width, 256.0);
+    }
+
+    #[test]
     fn sidebar_width_limits_are_the_gallery_ones() {
         assert_eq!(
             AppState::SIDEBAR_MIN_PX,
