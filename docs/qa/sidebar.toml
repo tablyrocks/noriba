@@ -375,16 +375,24 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::sidebar_tests::current_rows_carry_the_cwd_path_or_host_and_role",
 ]
 
-# The AppState logic is OS-neutral, but its tests live in the
-# Windows-only tests/state_semantics.rs (no macOS proof yet).
+# tests/state_semantics.rs is Windows-only; the OS-neutral app_state_nav
+# lib tests and the headless tile click prove the same on macOS.
 [[item]]
 id = "SIDEBAR-020"
-title = "Activating a project (tile click or cycle) returns to the terminal last seen in it, and to its first terminal once that one has closed"
+title = "Activating a project (tile click or cycle) returns to the terminal last seen in it, and to its first terminal once that one has closed in the background; closing the active terminal makes its replacement the last seen one"
 introduced = "v0.5.16"
-os = ["windows"]
+os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
   "noriba-gui[test:state_semantics]::set_active_project_returns_to_the_last_seen_terminal_of_that_project",
   "noriba-gui[test:state_semantics]::cycle_step_uses_the_last_seen_terminal_and_does_not_touch_the_mru",
   "noriba-gui[test:state_semantics]::a_closed_last_seen_terminal_falls_back_to_the_first",
+  "noriba-gui[lib]::state::app_state_nav::tests::closing_the_active_terminal_remembers_its_replacement_as_last_seen",
+]
+tests_macos = [
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
+  "noriba-gui[lib]::state::app_state_nav::tests::cycle_step_returns_to_the_last_seen_terminal_without_touching_the_mru",
+  "noriba-gui[lib]::state::app_state_nav::tests::a_closed_background_last_seen_terminal_falls_back_to_the_first",
+  "noriba-gui[lib]::state::app_state_nav::tests::closing_the_active_terminal_remembers_its_replacement_as_last_seen",
 ]

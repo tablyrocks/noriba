@@ -53,6 +53,39 @@ mod tests {
     }
 
     #[test]
+    fn cycle_step_returns_to_the_last_seen_terminal_without_touching_the_mru() {
+        let (mut s, a) = AppState::seeded();
+        let b = s.add_project("b".into());
+        let a1 = push_terminal(&mut s, a);
+        let _b1 = push_terminal(&mut s, b);
+        let b2 = push_terminal(&mut s, b);
+        s.set_active_terminal(b2);
+        s.set_active_terminal(a1);
+        let mru = s.project_mru.clone();
+
+        s.cycle_step(b);
+
+        assert_eq!(s.active_terminal, Some(b2));
+        assert_eq!(s.project_mru, mru);
+    }
+
+    #[test]
+    fn a_closed_background_last_seen_terminal_falls_back_to_the_first() {
+        let (mut s, a) = AppState::seeded();
+        let b = s.add_project("b".into());
+        let a1 = push_terminal(&mut s, a);
+        let b1 = push_terminal(&mut s, b);
+        let b2 = push_terminal(&mut s, b);
+        s.set_active_terminal(b2);
+        s.set_active_terminal(a1);
+
+        s.close_terminal(b2);
+        s.set_active_project(b);
+
+        assert_eq!(s.active_terminal, Some(b1));
+    }
+
+    #[test]
     fn closing_the_active_terminal_remembers_its_replacement_as_last_seen() {
         let (mut s, a) = AppState::seeded();
         let x = s.add_project("x".into());

@@ -167,11 +167,22 @@ fn rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order
     let mut f = fixture(ShortcutScheme::Windows);
     let general = f.app.state().projects[0].id;
     let (other_pid, other_tid, _other_fake) = f.app.test_add_project_with_fake_terminal();
+    // Give the other project a second terminal and make it the last seen
+    // one, so the click below can tell last-seen from first.
+    f.app.state_mut().set_active_project(other_pid);
+    let (other_second, _second_fake) = f.app.test_seed_fake_session_inactive();
+    f.app.state_mut().set_active_terminal(other_second);
+    f.app.state_mut().set_active_terminal(f.tid);
+    assert_eq!(f.app.state().active_project, Some(general));
     f.app.toggle_sidebar();
 
     f.click_widget(&WidgetId::SidebarProject(other_pid));
     assert_eq!(f.app.state().active_project, Some(other_pid));
-    assert_eq!(f.app.state().active_terminal, Some(other_tid));
+    assert_eq!(
+        f.app.state().active_terminal,
+        Some(other_second),
+        "the last-seen terminal, not the first"
+    );
     assert_eq!(f.app.state().projects[0].id, general, "the order is fixed");
     assert_eq!(f.app.state().project_mru[0], other_pid, "MRU front");
     assert!(f.collapsed(), "a tile click does not expand the sidebar");
@@ -190,7 +201,8 @@ fn rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order
     }
     assert!(
         f.rect(&WidgetId::TerminalListItem(f.tid)).is_none()
-            && f.rect(&WidgetId::TerminalListItem(other_tid)).is_none(),
+            && f.rect(&WidgetId::TerminalListItem(other_tid)).is_none()
+            && f.rect(&WidgetId::TerminalListItem(other_second)).is_none(),
         "the rail has no terminal cells"
     );
 }
