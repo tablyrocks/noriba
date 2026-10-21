@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.16** (sidebar rail, #90).
 
 - **Release history lives in `docs/history.md`** (not auto-loaded; grep it by version or
-  keyword for what a release added and why). Record a new release's notes there and add
+  keyword for why). Record a new release's notes there and add
   only rules that still apply to this file — keep this file under ~40k characters.
 - Known bugs, features and performance work: GitHub Issues (`tablyrocks/noriba`; types Bug / Feature /
   Task, labels `area:*`, `os:*`, `performance`, `security`); long-term ideas: `docs/vision.md`; the
@@ -65,7 +65,7 @@ cargo xtask qa lint  # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]  # all QA gates on this OS (--record: clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick manifest check (not with --record); report under target/qa/
 cargo xtask qa bless  # rewrite this OS's pixel baselines (out of repo)
-cargo xtask qa merge <ver>  # verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
+cargo xtask qa merge <ver>  # verdict over both OS records (same code, all pass); --with-manual writes <ver>-manual.md
 cargo xtask qa status <ver>  # exit 0 when both OS records pass; --with-manual: every selected manual line ticked
 cargo xtask bundle [--install] [--sign <identity>]  # macOS noriba.app (identity: --sign, NORIBA_CODESIGN_IDENTITY, else ad-hoc)
 
@@ -106,8 +106,8 @@ Preserve these (test / CI velocity, portability); other crates gate Windows code
 ## Runtime key patterns
 
 `App` (`crates/noriba-gui/src/app/mod.rs`) wires everything around **one `AppState` + one
-`HashMap<TerminalId, Session>` + a per-frame taffy widget tree**. The full message-loop /
-render pipeline diagram is in `docs/architecture.md`. Key patterns that are easy to break:
+`HashMap<TerminalId, Session>` + a per-frame taffy widget tree** (pipeline diagram:
+`docs/architecture.md`). Easy-to-break patterns:
 
 - **The `WakeFn` pattern** (`Arc<dyn Fn + Send + Sync>`, cloned into the PTY reader, child-waiter,
   viewer and messaging threads) is how background work repaints: post `WM_NORIBA_WAKE`, wnd_proc
@@ -139,9 +139,7 @@ render pipeline diagram is in `docs/architecture.md`. Key patterns that are easy
   key equivalents are rendered from the same table via `shortcut::key_equivalent_for` — never
   hand-write a menu shortcut string; macOS IME queries read the `ImeSnapshot`, never the host live.
 
-## Invariants to preserve (by area)
-
-The reasoning behind each is in `docs/history.md`.
+## Invariants to preserve (by area; reasons in `docs/history.md`)
 
 ### Terminal / VT (`noriba-terminal`)
 - `Terminal::selection` stores absolute buffer rows: code that inserts / removes / replaces
@@ -190,7 +188,7 @@ The reasoning behind each is in `docs/history.md`.
   follows no time-driven visual or sticky failure; code that pumps a session or changes on-screen
   state by time alone must feed it. `get_update_rect` is called once per render.
 - Windows: `wnd_proc` calls `ValidateRect` after Paint, wiping any `InvalidateRect` made inside
-  `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at`. Main-window-only repaints use `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
+  `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at` (never the Running spinner). Main-window-only repaints use `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
   `PushAxisAlignedClip` is always popped, even on error paths. The blink-park predicate must be
   refreshed wherever modal / spawn / close / settings state changes.
 - The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a
@@ -213,7 +211,7 @@ The reasoning behind each is in `docs/history.md`.
 - Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
   no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
   no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
-- Mouse: a non-left button is handled only on `MainTerminalBody` and only while no left gesture
+- Mouse: a non-left button is handled only on `MainTerminalBody` while no left gesture
   (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move. `App::new_test_app()` has clipboard features OFF.
@@ -228,7 +226,7 @@ The reasoning behind each is in `docs/history.md`.
   noriba's own windows (`modal::is_own_window`) is not a focus change.
 - macOS: sheets are created and ended only by `Window::apply_sheets` on its own main-queue turn
   (except `end_all_sheets` on App drop), never while `App` is borrowed and with no sheet-host
-  borrow across an AppKit call; `ModalView` interprets no input (it routes to the main
+  borrow across an AppKit call; `ModalView` interprets no input (it routes to
   `TerminalView`'s paths); sheets share the main `CoreTextFontLoader`; a retired sheet drops all
   input until `endSheet:`. Key moving between the main window and its sheets is not a focus
   change (`platform/macos/modal::focus_report`); sheet frames are skipped while the main window
@@ -311,17 +309,17 @@ The reasoning behind each is in `docs/history.md`.
 - `testPolyfillRaf` (the macOS harness's rAF seam) is inert in production.
 
 ### Sidebar (v0.5.16)
-- Rail tiles are `SidebarProject(pid)`, panel rows `TerminalListItem(tid)`; never add a rail-only id. Collapsed
-  builds no panel rows and no `WidgetNode::Splitter`; `App::toggle_sidebar` ends a drag.
+- Tiles reuse `SidebarProject(pid)`, rows `TerminalListItem(tid)` (never a rail-only id); only `+` / ⚙ / `«` / `»`
+  have their own ids. Collapsed builds no panel rows and no `WidgetNode::Splitter`; `App::toggle_sidebar` ends a drag.
 - The display order (`AppState::projects`, saved) changes only on create / delete. Activation updates `project_mru`
   (the Ctrl+Shift+Up/Down order) and `last_active_terminal` (what a tile activates); neither is saved. No `expanded_projects`.
-- `sidebar_reveal_pending` is set by `set_active_*` / `cycle_step` / `toggle_sidebar` and consumed by the build, which
+- `sidebar_reveal_pending` is set by `set_active_*` / `cycle_step` / `toggle_sidebar` / restore and consumed by the build, which
   also clamps `rail_scroll_y` / `panel_scroll_y`.
 - Widths 256..=500 (`AppState::SIDEBAR_{MIN,MAX}_PX` alias `Sidebar::{MIN,MAX}_WIDTH_PX`; a restored width is
   clamped, non-finite -> default); collapsing never changes `sidebar_width`.
 - OS badges are drawn only through `status_badges::draw_badge`.
 - ELSEWHERE classifies ✋ → 🔺 → 👻 → 🔊 → 🔌 (`notable_kind`), not in `stack()` order. `DeadlineKind::SidebarAge`
-  is armed only while ELSEWHERE shows an age, and a frame run for it is full.
+  is armed only while ELSEWHERE shows an age; its frame is full.
 
 ### Notifications and attention
 - `run_notification_syncs` is the single Phase A entry for attention / notification / focus
@@ -393,7 +391,7 @@ The reasoning behind each is in `docs/history.md`.
 
 ### Remote terminal view (#87)
 - Mirror connections are their own kind on the messaging port: `MIRROR-CLIENT` / `MIRROR-SERVER` labels,
-  their own cap `MAX_MIRROR_PEERS`, per-direction keys + counter nonces
+  their own cap `MAX_MIRROR_PEERS` (the `msg send` path is untouched), per-direction keys + counter nonces
   (a failed stream is poisoned), `MAX_MIRROR_FRAME`; `apply_screen` refuses grids over `MAX_MIRROR_COLS` / `LINES`.
 - `RemoteHub` (`AppState.remote`) holds no `Session`; ids are minted locally per (peer instance, remote UUID)
   and never persisted. Input to an active remote terminal goes nowhere and asks no frame (`active_is_remote`).
@@ -448,7 +446,7 @@ The reasoning behind each is in `docs/history.md`.
   binary re-executed with a role in the environment (`tests/single_instance.rs`,
   `tests/crash_signal_unix.rs`). Read a test written by another agent before running it.
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an in-memory
-  clipboard and invalidation / `post_quit` counters; real windows never use these seams.
+  clipboard and invalidation / `post_quit` counters, so clipboard-content tests run on both OSes; real windows never use these seams.
 - On Windows `push_modal` opens a native modal window: a modal hit-test calls
   `App::test_render_modal_surfaces()` first (hit map in the modal's client coordinates), an inline
   modal / scrim test calls `App::test_force_inline_modals()`, and the modal's messages go to its HWND
@@ -463,14 +461,14 @@ The reasoning behind each is in `docs/history.md`.
   the page through its DOM (`test_viewer_eval_*`).
 - Windows OS-message tests go through `Window::create_test_with_real_proc` +
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are no-activate
-  tool windows; call `pump()` for messages DefWindowProc posts).
+  tool windows that must not take the foreground; call `pump()` for messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (what JSON cannot hold returns as an `error: ...` string) and the `test_viewer_*` seams, settle WebKit with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. Harness limits (manual rows): no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, WebKit runs no animation frames. A test changing a watched file waits for `wait_registered`.
 - **A discovery round trip is proven only from a stranger daemon**: "peer X is found" waits past the
   peer's announcements (MSG-019: 4 s) and browses from a daemon created after that.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
-- **Metal-device tests** (macOS) use `noriba_render::metal::test_support` and fail loudly under
-  `NORIBA_REQUIRE_METAL=1` instead of skipping; set it on a real Mac.
+- **Metal-device tests** (macOS) use `noriba_render::metal::test_support` and fail loudly (no skip)
+  under `NORIBA_REQUIRE_METAL=1`; set it on a real Mac.
 - **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib
   test binary (a self-dump can deadlock against loader / heap locks).
 

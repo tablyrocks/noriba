@@ -2617,9 +2617,9 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   upper-case English (`ELSEWHERE`).
 - Gate A (2026-10-21): 洋一郎 checked the gallery preview, found it "almost OK" and asked for Windows / Apple badges close to
   the real logos. `Canvas` has no path fill and the Metal backend draws shapes with per-shape shaders, so a path fill would be
-  a renderer project; instead a 1,232-byte subset of Font Awesome Free 6.7.2 Brands (`apple` U+F179, `windows` U+F17A; font
-  SIL OFL 1.1, icons CC BY 4.0) is bundled (`crates/noriba-gallery/assets/FontAwesomeBrands-Subset.ttf`, attribution and
-  trademark note in `assets/NOTICES.md`) and drawn as text through `status_badges::draw_badge`: Windows in Windows 11 blue
+  a renderer project; instead a two-glyph subset of Font Awesome Free 6.7.2 Brands (`apple` U+F179, `windows` U+F17A; font
+  SIL OFL 1.1, icons CC BY 4.0) is bundled (renamed at Gate 2, see below: `crates/noriba-gallery/assets/NoribaBrandGlyphs.ttf`,
+  attribution and trademark note in `assets/NOTICES.md`, licence texts in `assets/licenses/`) and drawn as text through `status_badges::draw_badge`: Windows in Windows 11 blue
   `#0078D4` (`BRAND_WINDOWS`, every theme), Apple in `on_surface`; 🐧 / 🖥️ stay emoji. 洋一郎 then approved ("lgtm").
 - Rulings during the build (from the SDD ledger): Task 7 updates the persist tests' 216 to 256 so Task 10 only adds
   `an_old_width_of_216_is_raised_to_256`; manifests stay stale between Task 7 and Task 12 (no `qa run` in between); the brief's
@@ -2639,16 +2639,26 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
 - Known limits: the main-area remote header still prints the emoji OS icon; two projects with the same two letters share a
   label (told apart by position and the ✋ count); no drag-and-drop reordering, tooltips or project colours.
 - CLAUDE.md was brought back under the ~40k character guideline (43,674 -> 39,955) in Task 12: the per-release feature list and
-  version tags moved here, and these reasons were dropped from CLAUDE.md (the rules stay there): `windows` 0.58 -> 0.62 moved
+  version tags were dropped (the Project section's feature paragraph was removed, not moved; the release notes in this file
+  are the feature list), and these reasons were dropped from CLAUDE.md (the rules stay there): `windows` 0.58 -> 0.62 moved
   `Result` / `HSTRING` / `PCWSTR` and handle params, and IMM32 signatures drift (ADR 0002); a window size computed from the grid
   collapsed the window under the old fixed-grid contract; PowerShell without UTF-8 console encoding falls back to CP932; the
   `WindowHandler` shim exists because `SetWindowLongPtrW` stores a thin pointer; there is no `WM_NORIBA_TERMINAL_EXITED`; the
   naming code consumes `take_title_update`; agents run non-interactive shells with no TTY (why `noriba-cli` is a real command
   and reads stdin only without a message argument); an iconic window's wake has an empty update region, so no `WM_PAINT`
-  arrives; follow-up frames never use the Running spinner; the macOS host compares the PDF declaration every frame (why
+  arrives; the macOS host compares the PDF declaration every frame (why
   `DocContent::Pdf` compares digest + length); `build.rs` watches each pdf.js file; WinRT `Show` pumps messages (why toast
-  commands wait for dispatch depth 0); the `msg send` path does not count against `MAX_MIRROR_PEERS`; a DNS label is 63 bytes
+  commands wait for dispatch depth 0); a DNS label is 63 bytes
   (why `subtype_domain` keeps 32 hex); on Windows `dirs` reads / renames the real `workspace.toml`; `fseventsd` registration
   happens off the loader thread (why viewer tests wait for `wait_registered`); a modal's hit map comes from the modal window's
-  paint.
-- Gate 1: pending (Task 13). Gate 2: pending (Task 13).
+  paint. The trim had also dropped four rule fragments; Gate 2 restored them ("never the Running spinner" for follow-up
+  frames, "the `msg send` path is untouched" by `MAX_MIRROR_PEERS`, shown test windows "must not take the foreground",
+  in-memory test clipboards "so clipboard-content tests run on both OSes").
+- Gate 2 fixes: (1) OFL condition 3 forbids a Modified Version from using the Reserved Font Name "Font Awesome", so the
+  subset's name records were renamed to "Noriba Brand Glyphs" (PostScript `NoribaBrandGlyphs-Regular`; copyright kept,
+  OFL licence / URL records added, outlines unchanged) and the OFL 1.1 / Apache 2.0 texts and a CC BY 4.0 notice ship in
+  `assets/licenses/`; (2) closing the active terminal records its replacement as the project's last-seen terminal;
+  (3) deleting the active project activates the MRU front (display order only when the MRU is empty) through
+  `set_active_project`, as v0.5.15 effectively did when the display order was the MRU; (4) SIDEBAR-020 gained OS-neutral
+  tests and lists macOS.
+- Gate 1: pending (Task 13). Gate 2: ready with fixes; fixes applied.
