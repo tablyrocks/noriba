@@ -17,7 +17,7 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
-use crate::widget_tree::build::build_widget_tree;
+use crate::widget_tree::build::build_widget_tree_at;
 
 use super::super::badges::apply_session_badges;
 use super::super::render::{draw_scene, viewport_rect_for};
@@ -337,7 +337,13 @@ impl App {
     pub fn test_layout_frame(&mut self) {
         let viewport = viewport_rect_for((1600, 900), 1.0);
         self.refresh_modal_presentation();
-        let tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        let tree = build_widget_tree_at(
+            &mut self.state,
+            viewport,
+            self.painter.cell_size(),
+            Instant::now(),
+            self.home_dir.as_deref(),
+        );
         self.last_tree = Some(tree);
     }
 
@@ -364,9 +370,16 @@ impl App {
     pub fn test_build_widget_tree(&mut self) -> crate::widget_tree::WidgetTree {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
-        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        let mut tree = build_widget_tree_at(
+            &mut self.state,
+            viewport,
+            self.painter.cell_size(),
+            Instant::now(),
+            self.home_dir.as_deref(),
+        );
         apply_session_badges(
             &mut tree,
+            &self.state,
             &self.sessions,
             &self.state.attention,
             &self.messaging,
@@ -396,9 +409,16 @@ impl App {
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
-        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        let mut tree = build_widget_tree_at(
+            &mut self.state,
+            viewport,
+            self.painter.cell_size(),
+            now,
+            self.home_dir.as_deref(),
+        );
         apply_session_badges(
             &mut tree,
+            &self.state,
             &self.sessions,
             &self.state.attention,
             &self.messaging,

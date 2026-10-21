@@ -26,7 +26,7 @@ pub struct AppState {
     pub active_project: Option<ProjectId>,
     pub active_terminal: Option<TerminalId>,
     pub sidebar_width: f32,
-    /// v0.5.1: the sidebar is collapsed into `SidebarRail`. Collapsing
+    /// v0.5.1: the sidebar is collapsed into the rail alone. Collapsing
     /// never changes `sidebar_width`, so expanding restores it.
     pub sidebar_collapsed: bool,
     /// spec D4: most-recently-used order of projects, newest first. Drives
@@ -37,6 +37,12 @@ pub struct AppState {
     pub last_active_terminal: HashMap<ProjectId, TerminalId>,
     /// spec 2.4: the next build scrolls the active tile / row into view. Not persisted.
     pub sidebar_reveal_pending: bool,
+    /// v0.5.16: pixels the rail's tiles are scrolled by; `build_widget_tree`
+    /// writes back the value clamped to this frame's rail. Not persisted.
+    pub rail_scroll_y: f32,
+    /// v0.5.16: pixels the sidebar panel is scrolled by; clamped like
+    /// `rail_scroll_y` (left alone while collapsed). Not persisted.
+    pub panel_scroll_y: f32,
     pub preview_scroll_offset: usize,
     /// How many `PreviewCard`s fit in the carousel viewport, as of the most
     /// recent `build_widget_tree` pass (spec §4.3). Cached here — rather
@@ -117,7 +123,7 @@ pub enum ToastItem {
 }
 
 impl AppState {
-    /// Splitter drag lower clamp (spec §4.4; 216 since v0.5.1). One source
+    /// Splitter drag lower clamp (spec §4.4; 256 since v0.5.16). One source
     /// of truth with the gallery widget.
     pub const SIDEBAR_MIN_PX: f32 = noriba_gallery::widgets::Sidebar::MIN_WIDTH_PX;
     /// Splitter drag upper clamp (spec §4.4). Above this the sidebar
@@ -143,6 +149,8 @@ impl AppState {
             project_mru: Vec::new(),
             last_active_terminal: HashMap::new(),
             sidebar_reveal_pending: false,
+            rail_scroll_y: 0.0,
+            panel_scroll_y: 0.0,
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,
@@ -180,6 +188,8 @@ impl AppState {
             project_mru: vec![pid],
             last_active_terminal: HashMap::new(),
             sidebar_reveal_pending: false,
+            rail_scroll_y: 0.0,
+            panel_scroll_y: 0.0,
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,

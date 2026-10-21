@@ -1,5 +1,5 @@
 //! Rounded-rectangle hit testing. Pure computation — used by
-//! IconButton / TerminalListItem / ProjectNode in P2 to route mouse
+//! IconButton / TerminalListItem / the rail tiles to route mouse
 //! clicks to the right widget.
 
 use crate::primitives::{Rect, RoundedRect};

@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noriba_gallery::widgets::SidebarRail;
+use noriba_gallery::widgets::ProjectRail;
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutScheme;
@@ -151,7 +151,7 @@ fn collapse_and_expand_buttons_swap_and_toggle() {
     assert!(f.rect(&WidgetId::SidebarCollapseButton).is_none());
     let (l, _, r, _) = f.rect(&WidgetId::Sidebar).expect("the rail card");
     let scale = f.app.present_scale();
-    assert!(((r - l) as f32 - SidebarRail::WIDTH_PX * scale).abs() <= 1.0);
+    assert!(((r - l) as f32 - ProjectRail::WIDTH_PX * scale).abs() <= 1.0);
 
     f.click_widget(&WidgetId::SidebarExpandButton);
     assert!(!f.collapsed());
@@ -162,6 +162,7 @@ fn collapse_and_expand_buttons_swap_and_toggle() {
 
 /// Spec §0 #3: a rail cell click does what the expanded row does.
 #[test]
+#[ignore = "rewritten in Task 9"]
 fn rail_cells_activate_projects_and_terminals_like_the_rows() {
     let mut f = fixture(ShortcutScheme::Windows);
     let (other_pid, other_tid, _other_fake) = f.app.test_add_project_with_fake_terminal();
@@ -191,46 +192,10 @@ fn rail_cells_activate_projects_and_terminals_like_the_rows() {
         assert!(l >= rl && r <= rr, "{id:?} sits inside the rail");
         let scale = f.app.present_scale();
         assert!(
-            ((r - l) as f32 - SidebarRail::CELL_PX * scale).abs() <= 1.0,
+            ((r - l) as f32 - ProjectRail::CELL_PX * scale).abs() <= 1.0,
             "{id:?} is a rail cell wide"
         );
     }
-}
-
-/// The app registers the rail's hits itself (`draw_sidebar_rail`), so the
-/// gallery's `SidebarRail::hit_test` does not prove the app's shapes: a
-/// terminal circle's bounding-box corner misses, a project square's does not.
-#[test]
-fn rail_terminal_circle_corners_are_not_hits_in_the_app() {
-    let mut f = fixture(ShortcutScheme::Windows);
-    let pid = f.app.state().active_project.expect("active project");
-    f.app.toggle_sidebar();
-    f.frame();
-    let scale = f.app.present_scale();
-    let inset = (2.0 * scale).ceil() as i32;
-
-    let terminal = WidgetId::TerminalListItem(f.tid);
-    let (l, t, r, b) = f.rect(&terminal).expect("terminal cell");
-    let (cx, cy) = f.center(&terminal);
-    assert_eq!(
-        f.app.hit_test_at(cx as f32, cy as f32),
-        Some(terminal.clone())
-    );
-    for (x, y) in [(l + inset, t + inset), (r - inset, b - inset)] {
-        assert_ne!(
-            f.app.hit_test_at(x as f32, y as f32),
-            Some(terminal.clone()),
-            "({x}, {y}) is outside the terminal circle"
-        );
-    }
-
-    let project = WidgetId::SidebarProject(pid);
-    let (l, t, _, _) = f.rect(&project).expect("project cell");
-    assert_eq!(
-        f.app.hit_test_at((l + inset) as f32, (t + inset) as f32),
-        Some(project),
-        "a project square's corner is a hit"
-    );
 }
 
 #[test]

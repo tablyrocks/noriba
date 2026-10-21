@@ -194,7 +194,7 @@ mod tests {
         let mut d = SplitterDragState::idle();
         d.begin(288.0, 288.0);
         assert_eq!(d.sidebar_width_at(338.0), Some(338.0));
-        assert_eq!(d.sidebar_width_at(238.0), Some(238.0));
+        assert_eq!(d.sidebar_width_at(268.0), Some(268.0));
     }
 
     #[test]

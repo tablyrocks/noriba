@@ -128,10 +128,12 @@ fn a_background_terminals_bell_badges_its_row_and_card_until_it_is_activated() {
         let mut card = None;
         for node in &tree.nodes {
             match node {
-                WidgetNode::Sidebar { project_rows, .. } => {
-                    row = project_rows
+                WidgetNode::Sidebar {
+                    current, elsewhere, ..
+                } => {
+                    row = current
                         .iter()
-                        .flat_map(|p| &p.terminals)
+                        .chain(elsewhere)
                         .find(|t| t.tid == s.inactive)
                         .map(|t| t.has_unread_bell);
                 }

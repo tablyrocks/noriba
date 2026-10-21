@@ -70,8 +70,9 @@ impl ProjectRail {
         self
     }
 
-    /// Clamps to `0..=max_scroll()`.
+    /// Clamps to `0..=max_scroll()`; NaN becomes 0.
     pub fn with_scroll_y(mut self, scroll_y: f32) -> Self {
+        let scroll_y = if scroll_y.is_nan() { 0.0 } else { scroll_y };
         self.scroll_y = scroll_y.clamp(0.0, self.max_scroll());
         self
     }
@@ -459,6 +460,11 @@ mod tests {
         let r = rail(20, 400.0);
         assert_eq!(r.max_scroll(), r.content_height() - r.list_rect().height);
         assert_eq!(r.clone().with_scroll_y(10_000.0).scroll_y, r.max_scroll());
+    }
+
+    #[test]
+    fn with_scroll_y_maps_nan_to_zero() {
+        assert_eq!(rail(20, 400.0).with_scroll_y(f32::NAN).scroll_y, 0.0);
     }
 
     #[test]

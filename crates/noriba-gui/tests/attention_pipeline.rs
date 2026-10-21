@@ -630,15 +630,15 @@ fn a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card() {
     let (mut saw_row, mut saw_card) = (false, false);
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar { project_rows, .. } => {
-                for row in project_rows {
-                    for terminal in &row.terminals {
-                        if terminal.tid == active {
-                            assert_eq!(terminal.messaging_badge, Some(BadgeKind::MsgAutoEnter));
-                            saw_row = true;
-                        } else if terminal.tid == other {
-                            assert_eq!(terminal.messaging_badge, None);
-                        }
+            WidgetNode::Sidebar {
+                current, elsewhere, ..
+            } => {
+                for terminal in current.iter().chain(elsewhere) {
+                    if terminal.tid == active {
+                        assert_eq!(terminal.messaging_badge, Some(BadgeKind::MsgAutoEnter));
+                        saw_row = true;
+                    } else if terminal.tid == other {
+                        assert_eq!(terminal.messaging_badge, None);
                     }
                 }
             }

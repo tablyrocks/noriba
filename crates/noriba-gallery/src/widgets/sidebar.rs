@@ -1,163 +1,127 @@
-//! The sidebar container (spec §3.2 #7): a white `Radius::Default` card
-//! with a teal hairline border and a Level 1 shadow, holding a
-//! SidebarHeader (with the v0.5.1 `«` collapse button) above a
-//! vertically scrolling ProjectNode list.
+//! The sidebar card (v0.5.16, issue #90): a `Radius::Default` surface card
+//! with a teal hairline border and a Level 1 shadow, split into the 48 DIP
+//! `ProjectRail` on the left and, while expanded, a 1px divider and the
+//! `SidebarPanel` on the right.
 //!
-//! Like ProjectNode, the container is the single source of truth for
-//! child geometry — the `rect` stored on each ProjectNode is ignored and
-//! `positioned_node` hands back a copy carrying the computed rect.
+//! The card only places its two children; each child is the single source of
+//! truth for its own contents. Whatever rect a caller gives the rail or the
+//! panel, `with_rail` / `with_panel` move it to the slot this card computed.
 
-use crate::primitives::{ElevationShadow, InteractionState, Rect, RoundedRect, StrokeSpec};
+use crate::primitives::{ElevationShadow, Rect, RoundedRect, StrokeSpec};
 use crate::tokens::{Palette, Radius};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{ProjectNode, ProjectNodeHit, SidebarHeader, SidebarHeaderHit};
-use noriba_render::{Bounds, Canvas, ClipShape};
+use crate::widgets::{ProjectRail, ProjectRailHit, SidebarPanel, SidebarPanelHit};
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarHit {
-    Header(SidebarHeaderHit),
-    /// A project node, by index, plus what inside it was hit.
-    Node(usize, ProjectNodeHit),
+    Rail(ProjectRailHit),
+    Panel(SidebarPanelHit),
 }
 
 #[derive(Debug, Clone)]
 pub struct Sidebar {
     pub rect: Rect,
-    add_button_state: InteractionState,
-    settings_button_state: InteractionState,
-    pub nodes: Vec<ProjectNode>,
-    /// Pixels the project list is scrolled down by. Always within
-    /// `0..=max_scroll()`.
-    pub scroll_y: f32,
+    pub rail: ProjectRail,
+    /// `None` while collapsed.
+    pub panel: Option<SidebarPanel>,
 }
 
 impl Sidebar {
-    /// Splitter drag limits (spec §4.4). 216 since v0.5.1: the header's
-    /// third button (`«`) needs the room for "PROJECTS".
-    pub const MIN_WIDTH_PX: f32 = 216.0;
+    /// Splitter drag limits (spec D6): the rail (48) plus a 208 DIP panel.
+    pub const MIN_WIDTH_PX: f32 = 256.0;
     pub const MAX_WIDTH_PX: f32 = 500.0;
     /// Mockup's `w-72` (spec §4.4 "Initial value").
     pub const DEFAULT_WIDTH_PX: f32 = 288.0;
-    pub const LIST_PAD_X: f32 = 12.0;
-    pub const LIST_TOP_PAD_PX: f32 = 8.0;
-    pub const NODE_GAP_PX: f32 = 8.0;
     pub const RADIUS: Radius = Radius::Default;
+    /// The vertical line between the rail and the panel.
+    pub const DIVIDER_PX: f32 = 1.0;
 
-    pub fn new(rect: Rect) -> Self {
-        Self {
-            rect,
-            add_button_state: InteractionState::Idle,
-            settings_button_state: InteractionState::Idle,
-            nodes: Vec::new(),
-            scroll_y: 0.0,
-        }
+    /// The rail fills the left 48 DIP; while expanded the panel takes what is
+    /// right of the divider.
+    pub fn new(rect: Rect, collapsed: bool) -> Self {
+        let rail = ProjectRail::new(Self::rail_slot(rect)).with_collapsed(collapsed);
+        let panel = (!collapsed).then(|| SidebarPanel::new(Self::panel_slot(rect)));
+        Self { rect, rail, panel }
     }
 
-    pub fn with_nodes(mut self, nodes: Vec<ProjectNode>) -> Self {
-        self.nodes = nodes;
-        self
-    }
-
-    pub fn with_header_state(mut self, state: InteractionState) -> Self {
-        self.add_button_state = state;
-        self
-    }
-
-    pub fn with_settings_button_state(mut self, state: InteractionState) -> Self {
-        self.settings_button_state = state;
-        self
-    }
-
-    /// The header band, built from `self.rect` on demand — the same
-    /// shape as `SidebarHeader::add_button()` and
-    /// `PreviewCard::close_button()`. This is what keeps the header in
-    /// sync when `rect` is reassigned after construction (as the
-    /// layout code in `viewer::widget_sections` does).
-    pub fn header(&self) -> SidebarHeader {
-        SidebarHeader::new(Rect::new(
-            self.rect.x,
-            self.rect.y,
-            self.rect.width,
-            SidebarHeader::HEIGHT_PX,
-        ))
-        .with_add_button_state(self.add_button_state)
-        .with_settings_button_state(self.settings_button_state)
-    }
-
-    /// Clamps to the scrollable range so callers can feed raw wheel
-    /// deltas without pre-checking.
-    pub fn with_scroll_y(mut self, scroll_y: f32) -> Self {
-        self.scroll_y = scroll_y.clamp(0.0, self.max_scroll());
-        self
-    }
-
-    /// The clipped viewport the project list scrolls inside.
-    pub fn list_rect(&self) -> Rect {
-        let top = self.rect.y + SidebarHeader::HEIGHT_PX;
+    fn rail_slot(rect: Rect) -> Rect {
         Rect::new(
-            self.rect.x,
-            top,
-            self.rect.width,
-            (self.rect.bottom() - top).max(0.0),
+            rect.x,
+            rect.y,
+            ProjectRail::WIDTH_PX.min(rect.width.max(0.0)),
+            rect.height,
         )
     }
 
-    /// Unscrolled height of every node stacked with gaps between them.
-    pub fn content_height(&self) -> f32 {
-        if self.nodes.is_empty() {
-            return 0.0;
-        }
-        let nodes: f32 = self.nodes.iter().map(|n| n.total_height()).sum();
-        nodes + Self::NODE_GAP_PX * (self.nodes.len() - 1) as f32 + Self::LIST_TOP_PAD_PX * 2.0
+    fn panel_slot(rect: Rect) -> Rect {
+        let left = ProjectRail::WIDTH_PX + Self::DIVIDER_PX;
+        Rect::new(
+            rect.x + left,
+            rect.y,
+            (rect.width - left).max(0.0),
+            rect.height,
+        )
     }
 
-    pub fn max_scroll(&self) -> f32 {
-        (self.content_height() - self.list_rect().height).max(0.0)
+    /// Takes `rail`'s tiles and scroll; keeps the rect and the collapsed flag
+    /// this card computed (the scroll is clamped against them).
+    pub fn with_rail(mut self, rail: ProjectRail) -> Self {
+        self.rail = ProjectRail::new(self.rail.rect)
+            .with_collapsed(self.rail.collapsed)
+            .with_tiles(rail.tiles)
+            .with_scroll_y(rail.scroll_y);
+        self
     }
 
-    /// A copy of node `index` carrying the geometry this sidebar
-    /// computed for it (scroll already applied).
-    pub fn positioned_node(&self, index: usize) -> Option<ProjectNode> {
-        let mut node = self.nodes.get(index)?.clone();
-        let mut y = self.list_rect().y + Self::LIST_TOP_PAD_PX - self.scroll_y;
-        for previous in &self.nodes[..index] {
-            y += previous.total_height() + Self::NODE_GAP_PX;
+    /// Takes `panel`'s sections and scroll into this card's panel slot.
+    /// Ignored while collapsed.
+    pub fn with_panel(mut self, panel: SidebarPanel) -> Self {
+        let Some(slot) = self.panel.as_ref().map(|p| p.rect) else {
+            return self;
+        };
+        let mut placed = SidebarPanel::new(slot);
+        if let Some(section) = panel.current {
+            placed = placed.with_current(section);
         }
-        node.rect = Rect::new(
-            self.rect.x + Self::LIST_PAD_X,
-            y,
-            (self.rect.width - Self::LIST_PAD_X * 2.0).max(0.0),
-            node.total_height(),
-        );
-        Some(node)
+        if let Some(section) = panel.elsewhere {
+            placed = placed.with_elsewhere(section);
+        }
+        self.panel = Some(placed.with_scroll_y(panel.scroll_y));
+        self
+    }
+
+    pub fn rail_rect(&self) -> Rect {
+        self.rail.rect
+    }
+
+    /// `None` while collapsed.
+    pub fn panel_rect(&self) -> Option<Rect> {
+        self.panel.as_ref().map(|p| p.rect)
+    }
+
+    /// The 1px line right of the rail; `None` while collapsed.
+    pub fn divider(&self) -> Option<Rect> {
+        self.panel.as_ref()?;
+        Some(Rect::new(
+            self.rect.x + ProjectRail::WIDTH_PX,
+            self.rect.y,
+            Self::DIVIDER_PX,
+            self.rect.height,
+        ))
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<SidebarHit> {
-        if let Some(hit) = self.header().hit_test(point) {
-            return Some(SidebarHit::Header(hit));
+        let rail = self.rail.rect;
+        if point.0 >= rail.x && point.0 < rail.right() {
+            return self.rail.hit_test(point).map(SidebarHit::Rail);
         }
-        // Nodes are clipped to the list viewport, so a point outside it
-        // can never reach one even if a node's rect extends past the edge.
-        let list = self.list_rect();
-        if point.0 < list.x || point.0 > list.right() || point.1 < list.y || point.1 > list.bottom()
-        {
-            return None;
-        }
-        for index in 0..self.nodes.len() {
-            if let Some(node) = self.positioned_node(index)
-                && let Some(hit) = node.hit_test(point)
-            {
-                return Some(SidebarHit::Node(index, hit));
-            }
-        }
-        None
+        self.panel.as_ref()?.hit_test(point).map(SidebarHit::Panel)
     }
-}
 
-impl Sidebar {
-    /// `shadow` must have been baked with `ElevationShadow::new_baked`
-    /// before the frame started — the backend's `ShadowFactory` cannot run
-    /// while a frame borrows it.
+    /// Shadow, card, rail, divider, panel. `shadow` must have been baked
+    /// with `ElevationShadow::new_baked` before the frame started — the
+    /// backend's `ShadowFactory` cannot run while a frame borrows it.
     pub fn draw(
         &self,
         canvas: &mut dyn Canvas,
@@ -165,7 +129,6 @@ impl Sidebar {
         palette: &Palette,
         shadow: &ElevationShadow,
     ) {
-        // 1) Shadow under the card, then the card itself.
         shadow.draw(canvas, self.rect);
         RoundedRect {
             rect: self.rect,
@@ -178,186 +141,114 @@ impl Sidebar {
             }),
         }
         .draw(canvas);
-
-        // 2) Header band.
-        self.header().draw(canvas, fonts, palette);
-
-        // 3) Project list, clipped to the viewport so scrolled-out
-        //    nodes don't bleed over the card's rounded bottom edge.
-        let list = self.list_rect();
-        canvas.push_clip(ClipShape::Rect {
-            bounds: Bounds::from(list),
-            antialiased: true,
-        });
-        for index in 0..self.nodes.len() {
-            if let Some(node) = self.positioned_node(index) {
-                node.draw(canvas, fonts, palette);
+        self.rail.draw(canvas, fonts, palette);
+        if let Some(divider) = self.divider() {
+            // Radius::Full on a 1px-wide rect is a plain line.
+            RoundedRect {
+                rect: divider,
+                radius: Radius::Full,
+                fill: Some((palette.outline_variant, 1.0)),
+                stroke: None,
             }
+            .draw(canvas);
         }
-        canvas.pop_clip();
+        if let Some(panel) = &self.panel {
+            panel.draw(canvas, fonts, palette);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::TerminalListItem;
+    use crate::widgets::{PanelSection, RailTile, TerminalListItem};
 
-    fn node(name: &str, items: usize) -> ProjectNode {
-        ProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), name).with_items(
-            (0..items)
-                .map(|i| {
-                    TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), format!("{name}-{i}"))
-                })
-                .collect(),
-        )
-    }
-
-    fn sidebar() -> Sidebar {
-        Sidebar::new(Rect::new(0.0, 0.0, Sidebar::DEFAULT_WIDTH_PX, 600.0)).with_nodes(vec![
-            node("alpha", 2),
-            node("beta", 0),
-            node("gamma", 1),
-        ])
+    #[test]
+    fn the_card_splits_into_a_48px_rail_a_divider_and_the_panel() {
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false);
+        assert_eq!(s.rail_rect(), Rect::new(0.0, 0.0, 48.0, 600.0));
+        assert_eq!(s.divider(), Some(Rect::new(48.0, 0.0, 1.0, 600.0)));
+        assert_eq!(s.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
     }
 
     #[test]
-    fn list_rect_starts_below_the_header() {
-        let s = sidebar();
-        assert_eq!(s.list_rect().y, SidebarHeader::HEIGHT_PX);
-        assert_eq!(s.list_rect().bottom(), 600.0);
+    fn collapsed_is_the_rail_alone() {
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true);
+        assert_eq!(s.panel_rect(), None);
+        assert_eq!(s.divider(), None);
+        assert!(s.rail.collapsed);
+        assert_eq!(s.rail_rect(), Rect::new(0.0, 0.0, 48.0, 600.0));
     }
 
     #[test]
-    fn nodes_stack_top_down_with_gaps() {
-        let s = sidebar();
-        let a = s.positioned_node(0).unwrap();
-        let b = s.positioned_node(1).unwrap();
-        assert_eq!(
-            a.rect.y,
-            SidebarHeader::HEIGHT_PX + Sidebar::LIST_TOP_PAD_PX
-        );
-        assert_eq!(b.rect.y - a.rect.y, a.total_height() + Sidebar::NODE_GAP_PX);
-        assert_eq!(a.rect.x, Sidebar::LIST_PAD_X);
-        assert_eq!(
-            a.rect.width,
-            Sidebar::DEFAULT_WIDTH_PX - Sidebar::LIST_PAD_X * 2.0
-        );
-    }
-
-    #[test]
-    fn content_height_sums_nodes_gaps_and_padding() {
-        let s = sidebar();
-        let bodies: f32 = s.nodes.iter().map(|n| n.total_height()).sum();
-        assert_eq!(
-            s.content_height(),
-            bodies + Sidebar::NODE_GAP_PX * 2.0 + Sidebar::LIST_TOP_PAD_PX * 2.0
-        );
-    }
-
-    #[test]
-    fn empty_sidebar_has_no_content_and_no_scroll() {
-        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0));
-        assert_eq!(s.content_height(), 0.0);
-        assert_eq!(s.max_scroll(), 0.0);
-    }
-
-    #[test]
-    fn max_scroll_is_zero_while_the_content_fits() {
-        assert_eq!(sidebar().max_scroll(), 0.0);
-    }
-
-    #[test]
-    fn scroll_is_clamped_to_the_overflow() {
-        // A short sidebar so the same three nodes overflow it.
-        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 120.0))
-            .with_nodes(vec![node("alpha", 4).with_expanded(true)])
-            .with_scroll_y(10_000.0);
-        assert_eq!(s.scroll_y, s.max_scroll());
-        assert!(s.max_scroll() > 0.0);
-    }
-
-    #[test]
-    fn scrolling_moves_nodes_up_by_the_offset() {
-        let base = sidebar().positioned_node(0).unwrap().rect.y;
-        let scrolled = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 120.0))
-            .with_nodes(vec![node("alpha", 4).with_expanded(true), node("beta", 0)]);
-        let max = scrolled.max_scroll();
-        let after = scrolled
-            .with_scroll_y(max)
-            .positioned_node(0)
-            .unwrap()
-            .rect
-            .y;
-        assert!(after < base);
-    }
-
-    #[test]
-    fn hit_test_routes_the_header_add_button() {
-        let s = sidebar();
-        let b = s.header().add_button().rect;
-        assert_eq!(
-            s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
-            Some(SidebarHit::Header(SidebarHeaderHit::AddProject))
-        );
-    }
-
-    #[test]
-    fn hit_test_routes_the_header_collapse_button() {
-        let s = sidebar();
-        let b = s.header().collapse_button().rect;
-        assert_eq!(
-            s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
-            Some(SidebarHit::Header(SidebarHeaderHit::Collapse))
-        );
-    }
-
-    #[test]
-    fn minimum_width_is_216() {
-        assert_eq!(Sidebar::MIN_WIDTH_PX, 216.0);
+    fn minimum_width_is_256() {
+        assert_eq!(Sidebar::MIN_WIDTH_PX, 256.0);
         assert_eq!(Sidebar::MAX_WIDTH_PX, 500.0);
     }
 
+    fn tile(name: &str) -> RailTile {
+        RailTile {
+            name: name.into(),
+            active: true,
+            waiting: 0,
+            running: false,
+        }
+    }
+
     #[test]
-    fn hit_test_routes_the_header_settings_button() {
-        let s = sidebar();
-        let b = s.header().settings_button().rect;
+    fn hit_test_routes_to_the_rail_or_the_panel() {
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_rail(ProjectRail::new(Rect::default()).with_tiles(vec![tile("a")]))
+            .with_panel(
+                SidebarPanel::new(Rect::default()).with_current(PanelSection {
+                    heading: "A · 1".into(),
+                    items: vec![TerminalListItem::new(Rect::default(), "t")],
+                }),
+            );
         assert_eq!(
-            s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
-            Some(SidebarHit::Header(SidebarHeaderHit::Settings))
+            s.hit_test((24.0, 24.0)),
+            Some(SidebarHit::Rail(ProjectRailHit::Project(0)))
         );
-    }
-
-    #[test]
-    fn header_geometry_follows_a_reassigned_rect() {
-        // Regression for the bug where `header` was baked at construction
-        // time: reassigning `rect` (as `viewer::widget_sections` does once
-        // layout is known) must move the header along with it.
-        let mut s = sidebar();
-        let original = s.header().rect;
-        s.rect = Rect::new(50.0, 5.0, 320.0, 700.0);
-        let moved = s.header().rect;
-        assert_ne!(moved, original);
-        assert_eq!(moved.x, s.rect.x);
-        assert_eq!(moved.y, s.rect.y);
-        assert_eq!(moved.width, s.rect.width);
-        assert_eq!(moved.height, SidebarHeader::HEIGHT_PX);
-    }
-
-    #[test]
-    fn hit_test_routes_to_the_node_index() {
-        let s = sidebar();
-        let n = s.positioned_node(1).unwrap();
         assert_eq!(
-            s.hit_test((n.rect.x + 60.0, n.rect.y + ProjectNode::ROW_HEIGHT_PX / 2.0)),
-            Some(SidebarHit::Node(1, ProjectNodeHit::Row))
+            s.hit_test((100.0, 32.0 + 17.0)),
+            Some(SidebarHit::Panel(SidebarPanelHit::Current(0)))
         );
+        assert_eq!(s.hit_test((48.5, 300.0)), None, "the divider");
     }
 
     #[test]
-    fn hit_test_above_the_list_viewport_is_a_miss() {
-        let s = sidebar();
-        // Inside the header band but not on the `+` button.
-        assert_eq!(s.hit_test((40.0, 10.0)), None);
+    fn with_rail_and_with_panel_keep_the_slots_and_clamp_the_scroll() {
+        let rows = (0..30)
+            .map(|i| TerminalListItem::new(Rect::default(), format!("t{i}")))
+            .collect();
+        let s = Sidebar::new(Rect::new(10.0, 20.0, 300.0, 400.0), false)
+            .with_rail(
+                ProjectRail::new(Rect::new(500.0, 500.0, 10.0, 10.0))
+                    .with_tiles((0..30).map(|i| tile(&format!("p{i}"))).collect())
+                    .with_scroll_y(5_000.0),
+            )
+            .with_panel(
+                SidebarPanel::new(Rect::new(500.0, 500.0, 10.0, 10.0))
+                    .with_current(PanelSection {
+                        heading: "X · 30".into(),
+                        items: rows,
+                    })
+                    .with_scroll_y(5_000.0),
+            );
+        assert_eq!(s.rail_rect(), Rect::new(10.0, 20.0, 48.0, 400.0));
+        assert!(!s.rail.collapsed);
+        assert_eq!(s.rail.scroll_y, s.rail.max_scroll());
+        let panel = s.panel.as_ref().unwrap();
+        assert_eq!(panel.rect, Rect::new(59.0, 20.0, 251.0, 400.0));
+        assert_eq!(panel.scroll_y, panel.max_scroll());
+        assert!(panel.max_scroll() > 0.0);
+    }
+
+    #[test]
+    fn a_panel_given_to_a_collapsed_card_is_ignored() {
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true)
+            .with_panel(SidebarPanel::new(Rect::default()));
+        assert!(s.panel.is_none());
+        assert_eq!(s.hit_test((100.0, 40.0)), None);
     }
 }

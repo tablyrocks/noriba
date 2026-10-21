@@ -142,7 +142,6 @@ fn drop_into_a_bracketed_paste_app_is_one_wrapped_paste_without_enter() {
 fn panel_of(id: &WidgetId) -> Option<&'static str> {
     match id {
         WidgetId::Sidebar
-        | WidgetId::SidebarHeader
         | WidgetId::SidebarProject(_)
         | WidgetId::TerminalListItem(_)
         | WidgetId::NewProjectButton

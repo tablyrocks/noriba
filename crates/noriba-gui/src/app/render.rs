@@ -22,7 +22,7 @@ use crate::hit_test::HitTestMap;
 use crate::shadows::PhaseShadows;
 use crate::state::session_status::SessionStatus;
 use crate::widget_id::WidgetId;
-use crate::widget_tree::build::build_widget_tree;
+use crate::widget_tree::build::build_widget_tree_at;
 use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 
@@ -453,9 +453,16 @@ impl App {
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
-        let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
+        let mut tree = build_widget_tree_at(
+            &mut self.state,
+            viewport,
+            cell_metrics,
+            now,
+            self.home_dir.as_deref(),
+        );
         apply_session_badges(
             &mut tree,
+            &self.state,
             &self.sessions,
             &self.state.attention,
             &self.messaging,

@@ -99,6 +99,8 @@ impl AppState {
             project_mru: Vec::new(),
             last_active_terminal: HashMap::new(),
             sidebar_reveal_pending: true,
+            rail_scroll_y: 0.0,
+            panel_scroll_y: 0.0,
             preview_scroll_offset: 0, // ensure_preview_visible derives this from active_terminal
             preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
             hover_widget: None,
@@ -142,7 +144,8 @@ impl AppState {
 }
 
 /// A `sidebar_width` read from disk, kept within the splitter's drag range
-/// (v0.5.1; a v0.5.0 file can hold 200..216, a hand-edited one anything).
+/// (v0.5.1; 256.. since v0.5.16, so an older file can hold 200..256, a
+/// hand-edited one anything).
 /// A non-finite value would break the layout, so it falls back to the
 /// default width.
 fn restored_sidebar_width(width: f32) -> f32 {
@@ -473,7 +476,7 @@ mod tests {
             AppState::from_workspace(&ws).sidebar_width
         };
         assert_eq!(restore(100.0), AppState::SIDEBAR_MIN_PX);
-        assert_eq!(restore(200.0), 216.0, "a v0.5.0 minimum-width sidebar");
+        assert_eq!(restore(200.0), 256.0, "a v0.5.0 minimum-width sidebar");
         assert_eq!(restore(9999.0), AppState::SIDEBAR_MAX_PX);
         assert_eq!(restore(300.0), 300.0);
         assert_eq!(restore(f32::NAN), AppState::SIDEBAR_INITIAL_PX);

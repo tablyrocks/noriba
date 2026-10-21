@@ -956,8 +956,8 @@ fn a_right_press_kept_by_noriba_sends_no_motion() {
 fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
     // Spec §3.3.3 behaviour change 2.
     //
-    // The brief pressed `WidgetId::SidebarHeader`, but that widget has no
-    // `WidgetAction`, so a left press on it takes the pre-existing
+    // The brief pressed the structural `SidebarHeader` (gone since v0.5.16),
+    // which had no `WidgetAction`, so a left press on it took the pre-existing
     // structural-widget fallback (`handle_mouse_click`), which forwards
     // the press to a mouse app and pins `Pty` — the app did see that
     // press, so its motion is legitimately reported. Press the active

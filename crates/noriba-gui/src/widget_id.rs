@@ -38,11 +38,10 @@ pub enum NewTerminalShell {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WidgetId {
     Sidebar,
-    SidebarHeader,
     SidebarSettingsButton,
-    /// v0.5.1: the `«` button in the expanded sidebar's header.
+    /// v0.5.1: the `«` button at the bottom of the expanded sidebar's rail.
     SidebarCollapseButton,
-    /// v0.5.1: the `»` button in the collapsed rail's header.
+    /// v0.5.1: the `»` button at the bottom of the collapsed rail.
     SidebarExpandButton,
     NewProjectButton,
     SidebarProject(ProjectId),

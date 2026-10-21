@@ -1,12 +1,17 @@
 use super::*;
 use crate::state::remote::badge_for_os;
 
-/// Rebuilds a `noriba_gallery::widgets::Sidebar` from the tree's
-/// `ProjectRow`s and draws it. `Sidebar::draw` re-derives every child's
-/// geometry from its own stacking logic (`positioned_node`) rather than
-/// trusting the rects already computed onto `ProjectRow` — that is fine
-/// here because both this function and `widget_tree::build::build_project_rows`
-/// feed the same `Sidebar` stacking math, so the two stay pixel-identical.
+/// v0.5.16: rebuilds the gallery `Sidebar` (rail + panel) from the tree's
+/// `WidgetNode::Sidebar`, pushes its hit targets and draws it, then the hover
+/// overlays. The tiles and rows already carry the rects `build_sidebar_node`
+/// took from the same widget; feeding it the same counts and scroll offsets
+/// keeps the two pixel-identical.
+///
+/// Hit targets: the card (`Sidebar`), each tile (`SidebarProject`) clipped to
+/// the rail's list, the three bottom buttons, and each panel row of both
+/// sections (`TerminalListItem`) clipped to the panel. A tile or row scrolled
+/// fully out of view gets no target. Hovers use the same shapes and stay
+/// inside the same clips, so they never leave the card (#17).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_sidebar(
     canvas: &mut dyn Canvas,
@@ -16,104 +21,176 @@ pub(super) fn draw_sidebar(
     animations: &AnimationState,
     now: Instant,
     hits: &mut HitTestMap,
-    rect: Rect,
-    project_rows: &[ProjectRow],
+    node: &WidgetNode,
 ) {
-    let nodes: Vec<GalleryProjectNode> = project_rows.iter().map(project_row_to_node).collect();
-    let sidebar = Sidebar::new(rect).with_nodes(nodes);
+    let WidgetNode::Sidebar {
+        rect,
+        collapsed,
+        tiles,
+        rail_scroll_y,
+        current,
+        elsewhere,
+        panel_scroll_y,
+        current_heading,
+        elsewhere_heading,
+    } = node
+    else {
+        return;
+    };
+    let rect = *rect;
 
-    hits.push(rect, Radius::Default.px(rect.height), WidgetId::Sidebar);
-    let header = sidebar.header();
-    hits.push(header.rect, 0.0, WidgetId::SidebarHeader);
-    let settings_button = header.settings_button().rect;
-    hits.push(
-        settings_button,
-        Radius::Full.px(settings_button.height),
-        WidgetId::SidebarSettingsButton,
-    );
-    let add_button = header.add_button().rect;
-    hits.push(
-        add_button,
-        Radius::Full.px(add_button.height),
-        WidgetId::NewProjectButton,
-    );
-    let collapse_button = header.collapse_button().rect;
-    hits.push(
-        collapse_button,
-        Radius::Full.px(collapse_button.height),
-        WidgetId::SidebarCollapseButton,
-    );
-    for row in project_rows {
+    let rail = ProjectRail::new(Rect::default())
+        .with_tiles(
+            tiles
+                .iter()
+                .map(|t| RailTile {
+                    name: t.name.clone(),
+                    active: t.active,
+                    waiting: t.waiting,
+                    running: t.running,
+                })
+                .collect(),
+        )
+        .with_scroll_y(*rail_scroll_y);
+    let mut panel = SidebarPanel::new(Rect::default());
+    if let Some(heading) = current_heading {
+        panel = panel.with_current(section(heading, current));
+    }
+    if let Some(heading) = elsewhere_heading {
+        panel = panel.with_elsewhere(section(heading, elsewhere));
+    }
+    let sidebar = Sidebar::new(rect, *collapsed)
+        .with_rail(rail)
+        .with_panel(panel.with_scroll_y(*panel_scroll_y));
+
+    let list = sidebar.rail.list_rect();
+    let panel_rect = sidebar.panel_rect();
+    let toggle_id = if *collapsed {
+        WidgetId::SidebarExpandButton
+    } else {
+        WidgetId::SidebarCollapseButton
+    };
+    let buttons = [
+        (
+            sidebar.rail.new_project_button().rect,
+            WidgetId::NewProjectButton,
+        ),
+        (
+            sidebar.rail.settings_button().rect,
+            WidgetId::SidebarSettingsButton,
+        ),
+        (sidebar.rail.toggle_button().rect, toggle_id),
+    ];
+    let tile_hits: Vec<(Rect, Rect, WidgetId)> = tiles
+        .iter()
+        .filter_map(|t| {
+            intersect(t.rect, list).map(|hit| (t.rect, hit, WidgetId::SidebarProject(t.pid)))
+        })
+        .collect();
+    let row_hits: Vec<(Rect, Rect, WidgetId)> = panel_rect
+        .map(|clip| {
+            current
+                .iter()
+                .chain(elsewhere)
+                .filter_map(|r| {
+                    intersect(r.rect, clip)
+                        .map(|hit| (r.rect, hit, WidgetId::TerminalListItem(r.tid)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    hits.push(rect, Sidebar::RADIUS.px(rect.height), WidgetId::Sidebar);
+    for (_, hit, id) in &tile_hits {
+        hits.push(*hit, ProjectRail::TILE_RADIUS.px(hit.height), id.clone());
+    }
+    for (button, id) in &buttons {
+        hits.push(*button, Radius::Full.px(button.height), id.clone());
+    }
+    for (_, hit, id) in &row_hits {
         hits.push(
-            row.rect,
-            GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
-            WidgetId::SidebarProject(row.pid),
+            *hit,
+            GalleryTerminalListItem::RADIUS.px(hit.height),
+            id.clone(),
         );
-        // Per-row rename/delete icons were removed in the 2026-09-17 spec
-        // revision — those affordances live on `ProjectHeaderBar` now.
-        if row.expanded {
-            for terminal in &row.terminals {
-                hits.push(
-                    terminal.rect,
-                    GalleryTerminalListItem::RADIUS.px(terminal.rect.height),
-                    WidgetId::TerminalListItem(terminal.tid),
-                );
-            }
-        }
     }
 
     sidebar.draw(canvas, fonts, palette, &shadows.level1);
 
-    draw_hover_overlay(
-        canvas,
-        palette,
-        settings_button,
-        Radius::Full,
-        animations.hover_value(WidgetId::SidebarSettingsButton, now),
-    );
-    draw_hover_overlay(
-        canvas,
-        palette,
-        add_button,
-        Radius::Full,
-        animations.hover_value(WidgetId::NewProjectButton, now),
-    );
-    draw_hover_overlay(
-        canvas,
-        palette,
-        collapse_button,
-        Radius::Full,
-        animations.hover_value(WidgetId::SidebarCollapseButton, now),
-    );
-    for row in project_rows {
-        let hover_val = animations.hover_value(WidgetId::SidebarProject(row.pid), now);
+    for (button, id) in &buttons {
         draw_hover_overlay(
             canvas,
             palette,
-            row.rect,
-            GalleryProjectNode::ROW_RADIUS,
-            hover_val,
+            *button,
+            Radius::Full,
+            animations.hover_value(id.clone(), now),
         );
-        if row.expanded {
-            for terminal in &row.terminals {
-                draw_hover_overlay(
-                    canvas,
-                    palette,
-                    terminal.rect,
-                    GalleryTerminalListItem::RADIUS,
-                    animations.hover_value(WidgetId::TerminalListItem(terminal.tid), now),
-                );
-            }
-        }
+    }
+    draw_clipped_hovers(
+        canvas,
+        palette,
+        animations,
+        now,
+        list,
+        ProjectRail::TILE_RADIUS,
+        &tile_hits,
+    );
+    if let Some(clip) = panel_rect {
+        draw_clipped_hovers(
+            canvas,
+            palette,
+            animations,
+            now,
+            clip,
+            GalleryTerminalListItem::RADIUS,
+            &row_hits,
+        );
     }
 }
 
-pub(super) fn project_row_to_node(row: &ProjectRow) -> GalleryProjectNode {
-    let items: Vec<GalleryTerminalListItem> =
-        row.terminals.iter().map(terminal_row_to_item).collect();
-    GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
-        .with_expanded(row.expanded)
-        .with_items(items)
+/// Hover overlays in each target's full shape, clipped to `clip`.
+fn draw_clipped_hovers(
+    canvas: &mut dyn Canvas,
+    palette: &Palette,
+    animations: &AnimationState,
+    now: Instant,
+    clip: Rect,
+    radius: Radius,
+    targets: &[(Rect, Rect, WidgetId)],
+) {
+    if targets.is_empty() {
+        return;
+    }
+    canvas.push_clip(ClipShape::Rect {
+        bounds: Bounds::from(clip),
+        antialiased: true,
+    });
+    for (shape, _, id) in targets {
+        draw_hover_overlay(
+            canvas,
+            palette,
+            *shape,
+            radius,
+            animations.hover_value(id.clone(), now),
+        );
+    }
+    canvas.pop_clip();
+}
+
+/// The overlap of two rects; `None` when they do not overlap.
+fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = a.right().min(b.right());
+    let bottom = a.bottom().min(b.bottom());
+    (right > x && bottom > y).then(|| Rect::new(x, y, right - x, bottom - y))
+}
+
+fn section(heading: &str, rows: &[TerminalRow]) -> PanelSection {
+    PanelSection {
+        heading: heading.to_string(),
+        items: rows.iter().map(terminal_row_to_item).collect(),
+    }
 }
 
 pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem {
@@ -123,9 +200,16 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
     } else {
         InteractionState::Idle
     };
-    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
+    let mut item = GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
         .with_state(state)
-        .with_badges(terminal_row_badges(row))
+        .with_badges(terminal_row_badges(row));
+    if let Some(text) = &row.secondary {
+        item = item.with_secondary(text.clone(), row.secondary_truncate);
+    }
+    if let Some(text) = &row.trailing {
+        item = item.with_trailing(text.clone());
+    }
+    item
 }
 
 fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
@@ -142,97 +226,6 @@ fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
     }
 }
 
-/// v0.5.1: the collapsed rail. Hit targets reuse the expanded rows' ids
-/// (`SidebarProject` / `TerminalListItem`, so clicks dispatch exactly as
-/// in the expanded sidebar) on the rail cells `build_rail_rows` placed
-/// the rows on; there is no chevron and no splitter.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_sidebar_rail(
-    canvas: &mut dyn Canvas,
-    fonts: &UiFonts,
-    palette: &Palette,
-    shadows: &PhaseShadows,
-    animations: &AnimationState,
-    now: Instant,
-    hits: &mut HitTestMap,
-    rect: Rect,
-    project_rows: &[ProjectRow],
-) {
-    let rail = SidebarRail::new(rect).with_projects(
-        project_rows
-            .iter()
-            .map(|row| RailProject {
-                name: row.name.clone(),
-                active: row.active,
-                expanded: row.expanded,
-                terminals: row
-                    .terminals
-                    .iter()
-                    .map(|t| RailTerminal {
-                        active: t.active,
-                        badges: terminal_row_badges(t),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    );
-
-    hits.push(rect, Radius::Default.px(rect.height), WidgetId::Sidebar);
-    hits.push(
-        Rect::new(rect.x, rect.y, rect.width, SidebarHeader::HEIGHT_PX),
-        0.0,
-        WidgetId::SidebarHeader,
-    );
-    let expand_button = rail.expand_button().rect;
-    hits.push(
-        expand_button,
-        Radius::Full.px(expand_button.height),
-        WidgetId::SidebarExpandButton,
-    );
-    for row in project_rows {
-        hits.push(
-            row.rect,
-            SidebarRail::PROJECT_RADIUS.px(row.rect.height),
-            WidgetId::SidebarProject(row.pid),
-        );
-        for terminal in &row.terminals {
-            hits.push(
-                terminal.rect,
-                SidebarRail::TERMINAL_RADIUS.px(terminal.rect.height),
-                WidgetId::TerminalListItem(terminal.tid),
-            );
-        }
-    }
-
-    rail.draw(canvas, fonts, palette, &shadows.level1);
-
-    draw_hover_overlay(
-        canvas,
-        palette,
-        expand_button,
-        Radius::Full,
-        animations.hover_value(WidgetId::SidebarExpandButton, now),
-    );
-    for row in project_rows {
-        draw_hover_overlay(
-            canvas,
-            palette,
-            row.rect,
-            SidebarRail::PROJECT_RADIUS,
-            animations.hover_value(WidgetId::SidebarProject(row.pid), now),
-        );
-        for terminal in &row.terminals {
-            draw_hover_overlay(
-                canvas,
-                palette,
-                terminal.rect,
-                SidebarRail::TERMINAL_RADIUS,
-                animations.hover_value(WidgetId::TerminalListItem(terminal.tid), now),
-            );
-        }
-    }
-}
-
 pub(super) fn draw_splitter(
     canvas: &mut dyn Canvas,
     palette: &Palette,
@@ -241,4 +234,23 @@ pub(super) fn draw_splitter(
 ) {
     hits.push(rect, 0.0, WidgetId::Splitter);
     Splitter::new(rect).draw(canvas, palette);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn intersect_clips_and_drops_disjoint_rects() {
+        let list = Rect::new(0.0, 0.0, 48.0, 100.0);
+        assert_eq!(
+            intersect(Rect::new(8.0, 90.0, 32.0, 32.0), list),
+            Some(Rect::new(8.0, 90.0, 32.0, 10.0))
+        );
+        assert_eq!(intersect(Rect::new(8.0, 100.0, 32.0, 32.0), list), None);
+        assert_eq!(
+            intersect(Rect::new(8.0, 8.0, 32.0, 32.0), list),
+            Some(Rect::new(8.0, 8.0, 32.0, 32.0))
+        );
+    }
 }

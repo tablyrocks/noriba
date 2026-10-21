@@ -1,6 +1,8 @@
-use super::sidebar::project_row_to_node;
+use super::sidebar::terminal_row_to_item;
 use super::*;
 use crate::state::ids::TerminalId;
+use crate::widget_tree::node::RailTileRow;
+use noriba_gallery::primitives::TruncateMode;
 
 fn fixture_tree() -> WidgetTree {
     let root_rect = Rect::new(0.0, 0.0, 1200.0, 800.0);
@@ -10,28 +12,36 @@ fn fixture_tree() -> WidgetTree {
             WidgetNode::Sidebar {
                 rect: Rect::new(0.0, 0.0, 288.0, 800.0),
                 collapsed: false,
-                project_rows: vec![ProjectRow {
+                tiles: vec![RailTileRow {
                     pid: crate::state::ids::ProjectId::new(),
-                    rect: Rect::new(0.0, 52.0, 264.0, 32.0),
+                    rect: Rect::new(8.0, 8.0, 32.0, 32.0),
                     name: "General".into(),
-                    terminal_count: 1,
-                    expanded: true,
                     active: true,
-                    terminals: vec![TerminalRow {
-                        tid: TerminalId::new(),
-                        rect: Rect::new(0.0, 88.0, 240.0, 34.0),
-                        name: "PowerShell".into(),
-                        active: true,
-                        has_unread_bell: false,
-                        has_unread_failure: false,
-                        is_dead: false,
-                        is_running: false,
-                        is_waiting: false,
-                        has_unseen_viewer: false,
-                        messaging_badge: None,
-                        remote: None,
-                    }],
+                    waiting: 0,
+                    running: false,
                 }],
+                rail_scroll_y: 0.0,
+                current: vec![TerminalRow {
+                    tid: TerminalId::new(),
+                    rect: Rect::new(57.0, 32.0, 223.0, 34.0),
+                    name: "PowerShell".into(),
+                    secondary: Some("~/projects/noriba".into()),
+                    secondary_truncate: TruncateMode::Start,
+                    trailing: Some("2m".into()),
+                    active: true,
+                    has_unread_bell: false,
+                    has_unread_failure: false,
+                    is_dead: false,
+                    is_running: false,
+                    is_waiting: false,
+                    has_unseen_viewer: false,
+                    messaging_badge: None,
+                    remote: None,
+                }],
+                elsewhere: Vec::new(),
+                panel_scroll_y: 0.0,
+                current_heading: Some("GENERAL · 1".into()),
+                elsewhere_heading: None,
             },
             WidgetNode::Splitter {
                 rect: Rect::new(288.0, 0.0, 6.0, 800.0),
@@ -101,13 +111,15 @@ fn walks_1_node_per_variant() {
 }
 
 #[test]
-fn project_row_to_node_carries_expanded_and_items() {
+fn terminal_row_to_item_carries_the_secondary_and_trailing_text() {
     let tree = fixture_tree();
-    let WidgetNode::Sidebar { project_rows, .. } = &tree.nodes[0] else {
+    let WidgetNode::Sidebar { current, .. } = &tree.nodes[0] else {
         unreachable!("fixture's first node is Sidebar");
     };
-    let node = project_row_to_node(&project_rows[0]);
-    assert!(node.expanded);
-    assert_eq!(node.items.len(), 1);
-    assert_eq!(node.items[0].name, "PowerShell");
+    let item = terminal_row_to_item(&current[0]);
+    assert_eq!(item.name, "PowerShell");
+    assert_eq!(item.secondary.as_deref(), Some("~/projects/noriba"));
+    assert_eq!(item.secondary_truncate, TruncateMode::Start);
+    assert_eq!(item.trailing.as_deref(), Some("2m"));
+    assert_eq!(item.state, InteractionState::Active);
 }

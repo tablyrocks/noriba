@@ -1,4 +1,4 @@
-//! One terminal row inside a ProjectNode's expanded subtree
+//! One terminal row of the sidebar panel (v0.5.16 `SidebarPanel`)
 //! (spec §3.2 #5). Idle is chrome-free; Hover washes mint; Active is
 //! the sky-tinted selected row from spec §6.5.
 //!

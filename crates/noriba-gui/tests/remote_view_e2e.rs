@@ -192,10 +192,9 @@ fn a_joined_terminal_on_another_host_appears_is_shown_and_follows_output() {
         .nodes
         .iter()
         .find_map(|n| match n {
-            WidgetNode::Sidebar { project_rows, .. } => project_rows
-                .iter()
-                .flat_map(|p| &p.terminals)
-                .find(|r| r.tid == rid),
+            WidgetNode::Sidebar {
+                current, elsewhere, ..
+            } => current.iter().chain(elsewhere).find(|r| r.tid == rid),
             _ => None,
         })
         .expect("a sidebar row for the remote terminal");

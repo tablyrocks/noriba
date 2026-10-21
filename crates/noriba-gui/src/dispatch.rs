@@ -188,10 +188,7 @@ pub fn widget_id_to_action(
     ctx: &ClickCtx,
 ) -> Option<WidgetAction> {
     match widget {
-        WidgetId::Sidebar
-        | WidgetId::SidebarHeader
-        | WidgetId::ProjectHeader
-        | WidgetId::PreviewCarousel => None,
+        WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel => None,
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
         WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
             Some(WidgetAction::ToggleSidebar)
