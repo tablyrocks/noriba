@@ -193,15 +193,17 @@ fn every_shortcut_chord_runs_its_action_once_and_sends_nothing_to_the_shell() {
         assert_eq!(f.active_terminal(), Some(f.terminals[2]), "{scheme:?} left");
         f.assert_nothing_reached_the_shell("an arrow shortcut");
 
-        // Down / Up: the project cycle previews on press and commits (MRU
-        // first) on the release of the primary modifier.
+        // Down / Up: the project cycle previews the next / previous project
+        // in display order on press and commits (MRU first) on the release
+        // of the primary modifier.
         for (vk, offset) in [(VK_DOWN, 1usize), (VK_UP, 2usize)] {
             let mut f = fixture(scheme);
             let snapshot = f.app.project_mru();
-            assert_eq!(snapshot.len(), 3);
+            let order = f.app.project_cycle_order();
+            assert_eq!(order.len(), 3);
             let start = f.app.state().active_project.expect("active project");
-            let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
-            let target = snapshot[(start_idx + offset) % 3];
+            let start_idx = order.iter().position(|p| *p == start).unwrap();
+            let target = order[(start_idx + offset) % 3];
             assert_eq!(f.key(vk, g), KeyRouted::Consumed);
             assert_eq!(f.app.state().active_project, Some(target), "{scheme:?}");
             assert_eq!(f.app.project_mru(), snapshot, "not committed yet");

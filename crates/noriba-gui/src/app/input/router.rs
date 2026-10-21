@@ -148,9 +148,9 @@ enum CycleDirection {
 /// and dropped once committed (Ctrl release, Task 17) or superseded by a
 /// modal-opening shortcut (spec §3.4).
 struct ProjectCycle {
-    /// MRU order captured at cycle start and frozen for its duration, so
-    /// successive presses index into a stable list rather than the live
-    /// (mutation-in-progress) `AppState.projects` order.
+    /// Display order (`App::project_cycle_order`) captured at cycle start
+    /// and frozen for its duration, so successive presses index into a
+    /// stable list.
     snapshot: Vec<ProjectId>,
     /// Index into `snapshot` of the project the cycle is currently
     /// previewing. Advances by +/-1 with wraparound per press.
@@ -478,7 +478,7 @@ impl InputRouter {
     /// cycle to).
     fn step_project_cycle(&mut self, app: &mut App, dir: CycleDirection) {
         let cycle = self.cycling_project.get_or_insert_with(|| {
-            let snapshot = app.project_mru();
+            let snapshot = app.project_cycle_order();
             let active = app.state().active_project;
             let current = active
                 .and_then(|pid| snapshot.iter().position(|p| *p == pid))

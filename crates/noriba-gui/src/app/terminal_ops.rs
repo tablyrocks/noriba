@@ -430,8 +430,13 @@ impl App {
         self.reap_exited_sessions();
     }
 
-    /// The projects in most-recently-used order (newest first), for the
-    /// Runner to capture as the cycle's snapshot. Projects missing from
+    /// The order `Ctrl+Shift+Up/Down` (and Previous / Next Project) step
+    /// through: the display order, so Down always lands on the row below.
+    pub fn project_cycle_order(&self) -> Vec<ProjectId> {
+        self.state.projects.iter().map(|p| p.id).collect()
+    }
+
+    /// The projects in most-recently-used order (newest first). Projects missing from
     /// `AppState::project_mru` are appended in display order, and ids of
     /// deleted projects are skipped.
     pub fn project_mru(&self) -> Vec<ProjectId> {

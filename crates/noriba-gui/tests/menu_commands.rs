@@ -93,6 +93,25 @@ fn menu_project_cycle_steps_once_and_commits_immediately() {
 }
 
 #[test]
+fn menu_project_cycle_follows_the_display_order() {
+    let mut app = App::new_test_app().expect("test app");
+    let a = app.state().projects[0].id;
+    let b = app.state_mut().add_project("B".into());
+    let c = app.state_mut().add_project("C".into());
+    app.state_mut().set_active_project(c); // MRU [C, A, B], display [A, B, C]
+    app.state_mut().set_active_project(a); // MRU [A, C, B]
+
+    app.dispatch_menu(sc(ShortcutAction::CycleProjectNext));
+    assert_eq!(app.state().active_project, Some(b), "the row below A");
+    app.dispatch_menu(sc(ShortcutAction::CycleProjectNext));
+    assert_eq!(app.state().active_project, Some(c));
+    app.dispatch_menu(sc(ShortcutAction::CycleProjectNext));
+    assert_eq!(app.state().active_project, Some(a), "wraps");
+    app.dispatch_menu(sc(ShortcutAction::CycleProjectPrev));
+    assert_eq!(app.state().active_project, Some(c), "wraps back");
+}
+
+#[test]
 fn menu_new_project_opens_its_modal() {
     let mut app = App::new_test_app().expect("test app");
     app.dispatch_menu(sc(ShortcutAction::OpenNewProject));

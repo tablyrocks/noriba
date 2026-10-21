@@ -2670,6 +2670,13 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   266 items, 3,304 passed / 0 failed / 10 ignored; baselines re-blessed the same way). `qa merge v0.5.16` / `qa status
   v0.5.16`: 0 automated problems. Gate 2: the whole-branch review (0 Critical / 4 Important, fixed in one wave and re-reviewed
   clean) after 14 task-scoped reviews. Gate A: 洋一郎's gallery review ("lgtm" after the logo revision). Completed 2026-10-21.
+- 洋一郎's manual check (2026-10-22): with projects A-D, Ctrl+Shift+Down twice to C, then (after the Ctrl release) Down went
+  to A, B, D instead of D, A, B, C. D4 had kept the keyboard cycle on `project_mru`, so after the release committed C to the
+  MRU front the cycle no longer matched the fixed rail. Ruling: with a fixed display order the cycle follows it.
+  Ctrl+Shift+Up/Down and Previous / Next Project now step through `App::project_cycle_order` (= `AppState::projects`,
+  wrapping); `project_mru` stays for what deleting the active project activates and is still committed on the Ctrl release.
+  Tests: `input_router::project_cycle_follows_the_display_order_after_a_commit`,
+  `menu_commands::menu_project_cycle_follows_the_display_order` (SIDEBAR-018).
 - Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).

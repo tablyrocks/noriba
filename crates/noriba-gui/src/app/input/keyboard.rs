@@ -192,7 +192,7 @@ impl App {
     /// recognised — even for no-op cases like an out-of-range index — so
     /// the Runner does NOT forward the key to the PTY. `CycleProjectPrev`
     /// / `CycleProjectNext` are consumed by the Runner earlier via
-    /// `project_mru` / `cycle_step` / `commit_cycle_mru` and are
+    /// `project_cycle_order` / `cycle_step` / `commit_cycle_mru` and are
     /// unreachable here.
     //
     // Not unit-tested at App level (matches `commit_cycle_mru`'s

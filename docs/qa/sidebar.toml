@@ -329,7 +329,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-018"
-title = "The project display order is fixed (activating or cycling to a project does not move it); a new project goes to the end of the MRU; Ctrl+Shift+Up / Down cycles over the MRU snapshot and commits the target to the MRU front on the Ctrl release; on restore the MRU is rebuilt with the active project first (neither the MRU nor the last-seen terminal is saved); an old workspace.toml with expanded_projects still loads"
+title = "The project display order is fixed (activating or cycling to a project does not move it); a new project goes to the end of the MRU; Ctrl+Shift+Up / Down and Previous / Next Project step through the display order (the row above / below, wrapping), even after a commit moved another project to the MRU front, and the keyboard cycle commits the target to the MRU front on the Ctrl release; on restore the MRU is rebuilt with the active project first (neither the MRU nor the last-seen terminal is saved); an old workspace.toml with expanded_projects still loads"
 introduced = "v0.5.16"
 os = ["windows", "macos"]
 kind = "auto"
@@ -337,6 +337,8 @@ tests = [
   "noriba-gui[lib]::state::app_state::cycle_api_tests::add_project_appends_to_the_end_of_the_mru",
   "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru",
   "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release",
+  "noriba-gui[test:input_router]::project_cycle_follows_the_display_order_after_a_commit",
+  "noriba-gui[test:menu_commands]::menu_project_cycle_follows_the_display_order",
   "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
   "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
   "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first",
@@ -346,6 +348,8 @@ tests_windows = [
   "noriba-gui[lib]::state::app_state::cycle_api_tests::add_project_appends_to_the_end_of_the_mru",
   "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru",
   "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release",
+  "noriba-gui[test:input_router]::project_cycle_follows_the_display_order_after_a_commit",
+  "noriba-gui[test:menu_commands]::menu_project_cycle_follows_the_display_order",
   "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
   "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
   "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first",

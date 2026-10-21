@@ -25,6 +25,7 @@ const VK_F10: u32 = 0x79;
 const VK_CONTROL: u32 = 0x11;
 const VK_ESCAPE: u32 = 0x1B;
 const VK_PRIOR: u32 = 0x21;
+const VK_UP: u32 = 0x26;
 const VK_DOWN: u32 = 0x28;
 const VK_A: u32 = 0x41;
 const VK_B: u32 = 0x42;
@@ -439,10 +440,11 @@ fn project_cycle_commits_on_ctrl_release() {
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
     let snapshot = f.app.project_mru();
-    assert_eq!(snapshot.len(), 3);
+    let order = f.app.project_cycle_order();
+    assert_eq!(order.len(), 3);
     let start = f.app.state().active_project.expect("active project");
-    let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
-    let target = snapshot[(start_idx + 2) % 3];
+    let start_idx = order.iter().position(|p| *p == start).unwrap();
+    let target = order[(start_idx + 2) % 3];
     assert_ne!(target, start);
 
     f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
@@ -454,6 +456,35 @@ fn project_cycle_commits_on_ctrl_release() {
     f.router.on_key_up(&mut f.app, VK_CONTROL);
     assert_eq!(f.app.project_mru()[0], target);
     assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn project_cycle_follows_the_display_order_after_a_commit() {
+    // [A, B, C, D]: two steps to C and a release make C MRU-first, yet the
+    // next Down still goes to D (the row below), never back to the MRU.
+    let mut f = fixture();
+    let a = f.app.state().projects[0].id;
+    let b = f.app.test_state_mut().add_project("B".into());
+    let c = f.app.test_state_mut().add_project("C".into());
+    let d = f.app.test_state_mut().add_project("D".into());
+    f.app.test_state_mut().set_active_project(a);
+
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(f.app.state().active_project, Some(c));
+    f.router.on_key_up(&mut f.app, VK_CONTROL);
+
+    for want in [d, a, b, c] {
+        f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+        assert_eq!(f.app.state().active_project, Some(want), "down");
+    }
+    for want in [b, a, d] {
+        f.key(VK_UP, MOD_CTRL | MOD_SHIFT);
+        assert_eq!(f.app.state().active_project, Some(want), "up");
+    }
+    f.router.on_key_up(&mut f.app, VK_CONTROL);
+    let order: Vec<_> = f.app.state().projects.iter().map(|p| p.id).collect();
+    assert_eq!(order, vec![a, b, c, d], "display order unchanged");
 }
 
 #[test]
@@ -528,9 +559,10 @@ fn mac_scheme_project_cycle_commits_on_command_release() {
     f.app.test_state_mut().add_project("B".into());
     f.app.test_state_mut().add_project("C".into());
     let snapshot = f.app.project_mru();
+    let order = f.app.project_cycle_order();
     let start = f.app.state().active_project.expect("active project");
-    let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
-    let target = snapshot[(start_idx + 2) % 3];
+    let start_idx = order.iter().position(|p| *p == start).unwrap();
+    let target = order[(start_idx + 2) % 3];
 
     f.key(VK_DOWN, MOD_CMD);
     f.key(VK_DOWN, MOD_CMD);

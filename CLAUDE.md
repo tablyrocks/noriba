@@ -311,8 +311,9 @@ Preserve these (test / CI velocity, portability); other crates gate Windows code
 ### Sidebar (v0.5.16)
 - Tiles reuse `SidebarProject(pid)`, rows `TerminalListItem(tid)` (never a rail-only id); only `+` / ⚙ / `«` / `»`
   have their own ids. Collapsed builds no panel rows and no `WidgetNode::Splitter`; `App::toggle_sidebar` ends a drag.
-- The display order (`AppState::projects`, saved) changes only on create / delete. Activation updates `project_mru`
-  (the Ctrl+Shift+Up/Down order) and `last_active_terminal` (what a tile activates); neither is saved. No `expanded_projects`.
+- The display order (`AppState::projects`, saved) changes only on create / delete; Ctrl+Shift+Up/Down and Previous / Next
+  Project step through it (`App::project_cycle_order`), never the MRU. Activation updates `project_mru` (what deleting the
+  active project activates) and `last_active_terminal` (what a tile activates); neither is saved. No `expanded_projects`.
 - `sidebar_reveal_pending` is set by `set_active_*` / `cycle_step` / `toggle_sidebar` / restore and consumed by the build, which
   also clamps `rail_scroll_y` / `panel_scroll_y`.
 - Widths 256..=500 (`AppState::SIDEBAR_{MIN,MAX}_PX` alias `Sidebar::{MIN,MAX}_WIDTH_PX`; a restored width is
