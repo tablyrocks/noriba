@@ -469,7 +469,8 @@ impl App {
 
     /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
     /// promotes the current `active_project` to MRU front and marks the
-    /// workspace dirty so the reorder is persisted. Guarded no-op when
+    /// workspace dirty (the MRU itself is not saved; the extra save is
+    /// harmless). Guarded no-op when
     /// no active project (unreachable in practice — the default seed
     /// guarantees at least one).
     // Not unit-tested at App level (matches existing App-mutator
