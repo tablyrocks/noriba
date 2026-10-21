@@ -1,5 +1,5 @@
 area = "sidebar"
-title = "Sidebar collapse (v0.5.1): the rail, toggles, layout, persistence"
+title = "Sidebar (v0.5.1 collapse, v0.5.16 project rail + panel): tiles, rows, ELSEWHERE, toggles, scroll, layout, persistence"
 
 [[item]]
 id = "SIDEBAR-001"
@@ -30,15 +30,15 @@ tests_windows = [
 
 [[item]]
 id = "SIDEBAR-002"
-title = "Clicking « in the expanded header collapses the sidebar and » in the rail header expands it; only the button of the current state is a hit target"
+title = "The « / » toggle sits at the bottom of the rail in both states (« while expanded, » while collapsed, only the current one is a hit target) and clicking it toggles the sidebar"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::sidebar_header::tests::collapse_button_is_right_aligned_and_add_and_settings_shift_one_slot",
-  "noriba-gallery[lib]::widgets::sidebar_header::tests::hit_test_inside_collapse_button_returns_collapse",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::expand_button_is_centred_in_the_header_band",
+  "noriba-gallery[lib]::widgets::project_rail::tests::toggle_button_icon_follows_collapsed",
+  "noriba-gallery[lib]::widgets::project_rail::tests::hit_test_finds_tiles_buttons_and_nothing_in_the_gaps",
   "noriba-gui[lib]::dispatch::tests::sidebar_collapse_and_expand_buttons_map_to_toggle_sidebar",
+  "noriba-gui[test:sidebar_collapse]::the_toggle_button_sits_at_the_bottom_of_the_rail_in_both_states",
   "noriba-gui[test:sidebar_collapse]::collapse_and_expand_buttons_swap_and_toggle",
   "noriba-gui[test:sidebar_collapse]::dispatching_toggle_sidebar_toggles",
 ]
@@ -85,40 +85,81 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-005"
-title = "The rail keeps the tree: one rounded-square cell per project in order, terminal circles only under expanded projects, 4px / 16px gaps, a separator between projects but not after the last; the project cell shows the first visible grapheme of the name (ASCII upper-cased, CJK / combining / emoji clusters kept, leading spaces skipped, empty name empty)"
-introduced = "v0.5.1"
+title = "The rail is a column of 32px project tiles in display order, 6px apart from the top pad, labelled with the first two graphemes of the name (ASCII initial upper-cased); + / ⚙ / « » sit at the bottom under a separator; tiles overflowing the list scroll, the active tile is scrolled into view, and a tile scrolled out of the list is not a hit target"
+introduced = "v0.5.16"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::collapsed_projects_list_only_their_cell_in_input_order",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_are_centred_and_stacked_with_item_and_project_gaps",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_follow_the_rail_origin",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::separators_sit_midway_between_projects_and_not_after_the_last",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::one_or_zero_projects_have_no_separator",
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::initial_is_the_first_visible_grapheme",
-  "noriba-gui[lib]::widget_tree::build::rail_tests::collapsed_tree_drops_the_splitter_and_puts_rows_on_rail_cells",
+  "noriba-gallery[lib]::widgets::project_rail::tests::tile_label_is_the_first_two_graphemes_with_an_ascii_initial_upper_cased",
+  "noriba-gallery[lib]::widgets::project_rail::tests::two_projects_with_the_same_label_keep_their_own_cells",
+  "noriba-gallery[lib]::widgets::project_rail::tests::tiles_stack_from_the_top_pad_with_six_px_gaps",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_button_area_is_three_md_buttons_at_the_bottom_with_a_separator_above",
+  "noriba-gallery[lib]::widgets::project_rail::tests::max_scroll_is_zero_while_tiles_fit_and_the_overflow_otherwise",
+  "noriba-gallery[lib]::widgets::project_rail::tests::scrolling_moves_the_tiles_up_and_scroll_to_show_brings_one_into_view",
+  "noriba-gallery[lib]::widgets::project_rail::tests::activating_a_project_below_the_fold_scrolls_its_tile_into_view",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_tile_scrolled_out_of_the_list_is_not_a_hit",
+  "noriba-gallery[lib]::widgets::project_rail::tests::with_scroll_y_maps_nan_to_zero",
+  "noriba-gallery[lib]::widgets::sidebar::tests::the_card_splits_into_a_48px_rail_a_divider_and_the_panel",
+  "noriba-gallery[lib]::widgets::sidebar::tests::hit_test_routes_to_the_rail_or_the_panel",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::the_sidebar_node_lists_tiles_in_display_order_with_waiting_counts",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::reveal_scrolls_the_active_tile_and_the_active_row_into_view",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::scroll_offsets_are_clamped_back_into_the_state_and_reveal_is_consumed",
+]
+tests_windows = [
+  "noriba-gallery[lib]::widgets::project_rail::tests::tile_label_is_the_first_two_graphemes_with_an_ascii_initial_upper_cased",
+  "noriba-gallery[lib]::widgets::project_rail::tests::two_projects_with_the_same_label_keep_their_own_cells",
+  "noriba-gallery[lib]::widgets::project_rail::tests::tiles_stack_from_the_top_pad_with_six_px_gaps",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_button_area_is_three_md_buttons_at_the_bottom_with_a_separator_above",
+  "noriba-gallery[lib]::widgets::project_rail::tests::max_scroll_is_zero_while_tiles_fit_and_the_overflow_otherwise",
+  "noriba-gallery[lib]::widgets::project_rail::tests::scrolling_moves_the_tiles_up_and_scroll_to_show_brings_one_into_view",
+  "noriba-gallery[lib]::widgets::project_rail::tests::activating_a_project_below_the_fold_scrolls_its_tile_into_view",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_tile_scrolled_out_of_the_list_is_not_a_hit",
+  "noriba-gallery[lib]::widgets::project_rail::tests::with_scroll_y_maps_nan_to_zero",
+  "noriba-gallery[lib]::widgets::sidebar::tests::the_card_splits_into_a_48px_rail_a_divider_and_the_panel",
+  "noriba-gallery[lib]::widgets::sidebar::tests::hit_test_routes_to_the_rail_or_the_panel",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::the_sidebar_node_lists_tiles_in_display_order_with_waiting_counts",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::reveal_scrolls_the_active_tile_and_the_active_row_into_view",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::scroll_offsets_are_clamped_back_into_the_state_and_reveal_is_consumed",
+  "noriba-gui[test:sidebar_hits]::every_sidebar_hit_target_is_inside_the_card_and_scrolled_out_tiles_are_not_targets",
+  "noriba-gui[test:layout_tree]::sidebar_project_tile_has_no_action_icon_slots",
 ]
 
+# Whether the app lights the running dot for a project with a running
+# terminal has no unit test (build leaves `running` to apply_session_badges);
+# the dot's look is SIDEBAR-012's manual check.
 [[item]]
 id = "SIDEBAR-006"
-title = "A rail terminal cell's content is the most urgent badge of the stack (dead over failed, attention hides running, viewer-opened), or none (how none is drawn is SIDEBAR-011's pixel scene)"
-introduced = "v0.5.1"
+title = "A tile's waiting count is the number of the project's waiting terminals, shown on the top-right dot as 1..9 then 9+; the waiting dot and the running dot sit on the tile's corners"
+introduced = "v0.5.16"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::terminal_glyph_is_the_most_urgent_badge",
+  "noriba-gallery[lib]::widgets::project_rail::tests::wait_dot_text_caps_at_nine_plus",
+  "noriba-gallery[lib]::widgets::project_rail::tests::dots_sit_on_the_tile_corners",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::the_sidebar_node_lists_tiles_in_display_order_with_waiting_counts",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::collapsed_has_tiles_but_no_rows_and_no_splitter",
 ]
 
 [[item]]
 id = "SIDEBAR-007"
-title = "Clicking a rail project cell activates that project (moved to the front, its terminal active) and a terminal cell activates that terminal, exactly as the expanded rows; the sidebar stays collapsed; every cell's hit rect lies inside the rail; a terminal circle's corner is not a hit; the rail has no chevron hit targets"
+title = "Clicking a tile activates that project and a terminal of it without reordering the rail and keeps a collapsed sidebar collapsed; every tile lies inside the rail; collapsed, the tree has no panel rows, so there are no terminal hit targets"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::sidebar_rail::tests::hit_test_finds_the_button_and_each_cell",
-  "noriba-gui[test:sidebar_collapse]::rail_cells_activate_projects_and_terminals_like_the_rows",
-  "noriba-gui[test:sidebar_collapse]::rail_terminal_circle_corners_are_not_hits_in_the_app",
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::collapsed_has_tiles_but_no_rows_and_no_splitter",
+  "noriba-gallery[lib]::widgets::sidebar::tests::collapsed_is_the_rail_alone",
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_panel_given_to_a_collapsed_card_is_ignored",
+]
+tests_windows = [
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::collapsed_has_tiles_but_no_rows_and_no_splitter",
+  "noriba-gallery[lib]::widgets::sidebar::tests::collapsed_is_the_rail_alone",
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_panel_given_to_a_collapsed_card_is_ignored",
+  "noriba-gui[test:sidebar_hits]::expanded_rows_have_hits_and_collapsed_has_none",
+  "noriba-gui[test:sidebar_hits]::an_empty_project_shows_a_tile_and_an_empty_panel",
+  "noriba-gui[test:dispatch_matrix]::sidebar_project_maps_to_select_project",
 ]
 
 [[item]]
@@ -128,7 +169,7 @@ introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::widget_tree::build::rail_tests::expanded_tree_has_a_splitter_and_active_flags",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::collapsed_has_tiles_but_no_rows_and_no_splitter",
   "noriba-gui[test:sidebar_collapse]::collapsed_sidebar_has_no_splitter_hit_or_resize_cursor",
   "noriba-gui[test:sidebar_collapse]::toggling_ends_a_splitter_drag",
   "noriba-gui[test:sidebar_collapse]::a_splitter_drag_cannot_survive_a_toggle_sidebar_dispatch",
@@ -148,21 +189,20 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-010"
-title = "A restored sidebar_width is clamped to 216..=500 (NaN / infinite -> 288) and the splitter shares those limits; at 216 \"PROJECTS\" fits beside the three header buttons"
+title = "A restored sidebar_width is clamped to 256..=500 (NaN / infinite -> 288, a v0.5.15 width of 216 rises to 256) and the splitter shares the gallery's limits"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::state::persist::tests::restored_sidebar_width_is_clamped_and_non_finite_falls_back",
+  "noriba-gui[lib]::state::persist::tests::an_old_width_of_216_is_raised_to_256",
   "noriba-gui[lib]::state::persist::tests::sidebar_width_limits_are_the_gallery_ones",
-  "noriba-gallery[lib]::widgets::sidebar::tests::minimum_width_is_216",
-  "noriba-gallery[lib]::widgets::sidebar_header::tests::projects_label_fits_at_the_minimum_sidebar_width",
-  "noriba-gallery[lib]::widgets::sidebar_header::tests::label_rect_ends_before_the_settings_button",
+  "noriba-gallery[lib]::widgets::sidebar::tests::minimum_width_is_256",
 ]
 
 [[item]]
 id = "SIDEBAR-011"
-title = "Pixel: the collapsed-rail scene with a viewer (sidebar-collapsed), the expanded header with «, and the gallery's SidebarRail section match the blessed baselines"
+title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -171,40 +211,180 @@ tests = [
   "gate:pixel-gallery",
 ]
 
-# Hover fades are time-driven and the snapshot frames have no pointer.
+# Hover fades are time-driven and the snapshot frames have no pointer; no
+# pixel scene has a running terminal.
 [[item]]
 id = "SIDEBAR-012"
-title = "With a real mouse: hovering « / », a project square and a terminal circle shows the hover tint in the cell's own shape (square / circle), the separators and dots look right at 100% and 150%"
+title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the ✋ count dot, the running dot, the separator and the row texts look right at 100% and 150%"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "visual-judgement"
 recheck = "when-touched"
 paths = [
-  "crates/noriba-gallery/src/widgets/sidebar_rail.rs",
-  "crates/noriba-gallery/src/widgets/sidebar_header.rs",
+  "crates/noriba-gallery/src/widgets/project_rail.rs",
+  "crates/noriba-gallery/src/widgets/sidebar_panel.rs",
+  "crates/noriba-gallery/src/widgets/sidebar.rs",
+  "crates/noriba-gallery/src/widgets/terminal_list_item.rs",
   "crates/noriba-gui/src/widget_tree/draw/sidebar.rs",
 ]
 steps = """
-1. Open noriba with two projects (one expanded with three terminals, one with a waiting agent)
-2. Collapse with the « button; hover », each project square and each terminal circle
+1. Open noriba with three projects: one with three terminals (one running a long command), one with a waiting agent, one empty
+2. Hover each tile, each panel row (current and ELSEWHERE), + / ⚙ and «; collapse with « and hover »
 3. Repeat on a 150% monitor
 """
-expect = "Hover tints follow the cell shape; separators are crisp single lines; ✋ cells have the amber circle"
+expect = "Hover tints follow the tile / row shape; the waiting project's tile has the amber count dot, the running project's tile the running dot; the separator is a crisp single line; names, paths and the ELSEWHERE age are not overprinted"
 
 [[item]]
 id = "SIDEBAR-013"
-title = "Remote terminals (#87) follow the local ones in the expanded rows, the collapsed rail and the carousel; a remote row / card shows its host OS icon, ✋ when waiting, running / dead from the peer's status, 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack)"
+title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS badge (Windows / Apple as one Font Awesome Brands glyph, Linux an emoji), ✋ when waiting, running / dead from the peer's status, 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::widget_tree::build::rail_tests::remote_terminals_follow_local_ones_in_rows_rail_and_cards",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::remote_terminals_follow_local_ones_in_rows_and_cards",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::current_rows_carry_the_cwd_path_or_host_and_role",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::a_remote_row_without_a_role_shows_the_host_alone",
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::collect_notables_skips_the_active_project_and_includes_remote_terminals",
   "noriba-gui[lib]::app::tests::remote_tree::a_waiting_remote_terminal_shows_attention_and_its_os_icon",
   "noriba-gui[lib]::app::tests::remote_tree::a_running_remote_terminal_shows_running_and_a_dead_one_dead",
   "noriba-gui[lib]::app::tests::remote_tree::a_stale_remote_terminal_shows_the_unplugged_badge",
   "noriba-gui[lib]::app::tests::remote_tree::a_remote_card_has_no_close_button",
   "noriba-gui[lib]::state::remote::tests::each_host_os_has_its_own_icon",
+  "noriba-gallery[lib]::widgets::status_badges::tests::brand_glyph_maps_only_windows_and_apple",
+  "noriba-gallery[lib]::widgets::status_badges::tests::windows_and_apple_are_one_brand_glyph_in_the_brands_font",
+  "noriba-gallery[lib]::widgets::status_badges::tests::linux_stays_an_emoji_in_the_body_font",
   "noriba-gallery[lib]::widgets::terminal_list_item::tests::remote_and_stale_badges_come_first_in_the_stack",
   "noriba-gallery[lib]::widgets::preview_card::tests::a_card_that_is_not_closable_has_no_close_hit_and_badges_use_its_slot",
+]
+
+[[item]]
+id = "SIDEBAR-014"
+title = "ELSEWHERE lists the other projects' terminals that are waiting / failed / exited / belled / stale, classified in that order (not the badge stack's), waiting first with the oldest wait first, then the rest in display order; running-only, viewer-only, messaging-only and remote-only terminals are not listed; the active project's terminals never are (with no active project every project is other); each row carries the project name and, while waiting, its age"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::notable_kind_follows_the_urgency_order_not_the_stack_order",
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::sort_puts_waiting_first_oldest_wait_first_then_the_rest_in_display_order",
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::a_wait_without_since_sorts_after_those_with_one",
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::collect_notables_skips_the_active_project_and_includes_remote_terminals",
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::with_no_active_project_every_project_is_other",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::elsewhere_rows_carry_the_project_name_and_the_wait_age",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::an_elsewhere_row_that_is_not_waiting_has_no_age",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::rows_follow_the_heading_and_the_second_section_starts_after_a_gap",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::elsewhere_alone_starts_at_the_top",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::heading_text_upper_cases_ascii_and_appends_the_count",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::an_empty_project_has_no_heading_and_no_rows",
+]
+
+[[item]]
+id = "SIDEBAR-015"
+title = "Clicking an ELSEWHERE row switches to its project and terminal without reordering the projects, and the row moves from ELSEWHERE to the current section; selecting a vanished terminal id is a no-op"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::clicking_an_elsewhere_row_switches_project_and_terminal_and_the_row_leaves_the_section",
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::selecting_a_vanished_elsewhere_terminal_is_a_noop",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::hit_test_names_the_section_and_index_and_misses_headings",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::clicking_an_elsewhere_row_switches_project_and_terminal_and_the_row_leaves_the_section",
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::selecting_a_vanished_elsewhere_terminal_is_a_noop",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::hit_test_names_the_section_and_index_and_misses_headings",
+  "noriba-gui[test:sidebar_hits]::an_elsewhere_row_is_a_terminal_list_item_hit",
+]
+
+[[item]]
+id = "SIDEBAR-016"
+title = "The ✋ wait age reads <1m / Nm / Nh / Nd (rounded down); the SidebarAge deadline (at most 60 s ahead) is armed only while ELSEWHERE shows a waiting terminal, never for a waiting terminal of the active project, and is disarmed once none is left; a frame run for the due deadline is a full frame"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::elsewhere::tests::age_text_rounds_down_to_minutes_hours_days",
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::the_age_deadline_is_armed_only_while_elsewhere_has_a_waiting_terminal",
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::a_waiting_terminal_of_the_active_project_arms_no_age_deadline",
+  "noriba-gui[lib]::app::tests::sidebar_elsewhere::a_frame_run_for_the_due_age_deadline_is_full",
+]
+
+[[item]]
+id = "SIDEBAR-017"
+title = "The wheel over the rail scrolls it by three tiles per notch and over the panel by three rows per notch, also while a remote terminal is active, and the terminal does not scroll; a wheel outside the sidebar still scrolls the terminal; expanding the sidebar reveals the active row; the panel clamps its scroll and a row scrolled outside it is not a hit"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::sidebar_scroll::the_rail_scrolls_by_three_tiles_per_notch",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::the_panel_scrolls_by_three_rows_per_notch_and_the_terminal_does_not",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::a_wheel_over_the_sidebar_scrolls_it_even_while_a_remote_terminal_is_active",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::a_wheel_outside_the_sidebar_still_scrolls_the_terminal",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::expanding_the_sidebar_reveals_the_active_row",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::the_panel_scrolls_and_clamps_and_scroll_to_show_targets_a_row",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::a_row_scrolled_outside_the_panel_is_not_a_hit",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::with_scroll_y_maps_nan_and_negatives_to_zero",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_rail_and_with_panel_keep_the_slots_and_clamp_the_scroll",
+]
+
+[[item]]
+id = "SIDEBAR-018"
+title = "The project display order is fixed (activating or cycling to a project does not move it); a new project goes to the end of the MRU; Ctrl+Shift+Up / Down cycles over the MRU snapshot and commits the target to the MRU front on the Ctrl release; on restore the MRU is rebuilt with the active project first (neither the MRU nor the last-seen terminal is saved); an old workspace.toml with expanded_projects still loads"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::app_state::cycle_api_tests::add_project_appends_to_the_end_of_the_mru",
+  "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru",
+  "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
+  "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first",
+  "noriba-config[lib]::workspace::tests::an_old_file_with_expanded_projects_still_loads",
+]
+tests_windows = [
+  "noriba-gui[lib]::state::app_state::cycle_api_tests::add_project_appends_to_the_end_of_the_mru",
+  "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru",
+  "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
+  "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order",
+  "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first",
+  "noriba-config[lib]::workspace::tests::an_old_file_with_expanded_projects_still_loads",
+  "noriba-gui[test:state_semantics]::activating_a_project_keeps_the_display_order_and_moves_it_to_the_mru_front",
+  "noriba-gui[test:state_semantics]::set_active_terminal_updates_both_ids_and_mrus_the_owner_project",
+  "noriba-gui[test:state_semantics]::seed_project_mru_puts_the_active_project_first_in_display_order",
+  "noriba-gui[test:state_semantics]::deleting_a_project_removes_it_from_the_mru_and_the_last_seen_map",
+]
+
+[[item]]
+id = "SIDEBAR-019"
+title = "Row text: the name keeps its width while the secondary text is elided first (from the start for a path, the middle otherwise) and ends before the trailing text; the trailing age sits left of the badges and a long name never runs under it; no secondary text when there is no room for an ellipsis; the row measures with the style it draws with"
+introduced = "v0.5.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::secondary_text_is_elided_from_the_start_before_the_name_shrinks",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::secondary_ends_before_the_trailing_text",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::a_trailing_text_sits_left_of_the_badges",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::a_long_name_never_runs_under_the_trailing_text",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::no_secondary_when_there_is_no_room_for_an_ellipsis",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::text_layout_uses_the_style_draw_uses",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_5_16_text_tests::draw_paints_name_secondary_and_trailing",
+  "noriba-gallery[lib]::text_layout::tests::start_truncate_keeps_the_tail",
+  "noriba-gui[lib]::cwd_sync::tests::display_cwd_path_abbreviates_the_home_and_keeps_the_separators",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::current_rows_carry_the_cwd_path_or_host_and_role",
+]
+
+# The AppState logic is OS-neutral, but its tests live in the
+# Windows-only tests/state_semantics.rs (no macOS proof yet).
+[[item]]
+id = "SIDEBAR-020"
+title = "Activating a project (tile click or cycle) returns to the terminal last seen in it, and to its first terminal once that one has closed"
+introduced = "v0.5.16"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:state_semantics]::set_active_project_returns_to_the_last_seen_terminal_of_that_project",
+  "noriba-gui[test:state_semantics]::cycle_step_uses_the_last_seen_terminal_and_does_not_touch_the_mru",
+  "noriba-gui[test:state_semantics]::a_closed_last_seen_terminal_falls_back_to_the_first",
 ]
