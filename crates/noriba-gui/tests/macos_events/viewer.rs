@@ -1,6 +1,7 @@
 //! v0.5.0 plan 3: the viewer WKWebView in the real window stack. The page
 //! is checked through its DOM (evaluateJavaScript), never pixels (§9.4).
 
+use crate::keys::display_order;
 use noriba_gui::app::KeyRouted;
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::os_state;
@@ -782,6 +783,7 @@ pub fn mev031_cmd_release_in_the_page_commits_the_project_cycle() {
     h.with_app(|app| app.test_state_mut().add_project("second".into()));
     h.render();
     let first = h.with_app(|app| app.test_state_mut().active_project);
+    let order = h.with_app(display_order);
     focus_page(&h);
     let win = h.window_number();
     // Delivered as AppKit delivers it; the local monitor sees it first.
@@ -790,10 +792,8 @@ pub fn mev031_cmd_release_in_the_page_commits_the_project_cycle() {
         .sendEvent(&events::flags_changed(win, F::Command, kc::COMMAND));
     let down = events::key_down(win, F::Command, "\u{F701}", "\u{F701}", kc::DOWN);
     assert!(h.main.window.performKeyEquivalent(&down));
-    let (active, front) = h.with_app(|app| {
-        let st = app.test_state_mut();
-        (st.active_project, st.projects[0].id)
-    });
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
     assert_ne!(active, first, "the cycle activates the next project");
     assert_eq!(Some(front), first, "not committed while Cmd is held");
     h.take_dispatched();
@@ -807,14 +807,17 @@ pub fn mev031_cmd_release_in_the_page_commits_the_project_cycle() {
         .filter(|i| matches!(i, PendingInput::KeyUp(_)))
         .count();
     assert_eq!(key_ups, 1, "one release");
-    let (active, front) = h.with_app(|app| {
-        let st = app.test_state_mut();
-        (st.active_project, st.projects[0].id)
-    });
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
     assert_eq!(
         Some(front),
         active,
         "releasing Cmd committed the MRU reorder"
+    );
+    assert_eq!(
+        h.with_app(display_order),
+        order,
+        "releasing Cmd leaves the display order alone"
     );
 }
 
