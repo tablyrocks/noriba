@@ -314,13 +314,6 @@ impl AppState {
         }
     }
 
-    /// Remove `tid` from its owning project and hand back the terminal
-    /// that should become active in its place: the right neighbour
-    /// first, falling back to the left neighbour, then `None` when the
-    /// closed terminal was the project's last one. Only updates
-    /// `active_terminal` when `tid` *was* the active terminal (spec
-    /// §5.5) — closing a background terminal must not steal focus away
-    /// from whatever the user is currently looking at.
     /// Drop the unread badges and toasts of a terminal that is going away.
     /// Its toasts would point at nothing (v0.5.0-mac.5b QA: Reconnect /
     /// Delete / click-to-activate did nothing); startup-crash toasts belong
@@ -337,6 +330,15 @@ impl AppState {
         self.viewer.forget(tid);
     }
 
+    /// Remove `tid` from its owning project and hand back the terminal
+    /// that should become active in its place: the right neighbour
+    /// first, falling back to the left neighbour, then `None` when the
+    /// closed terminal was the project's last one. Only updates
+    /// `active_terminal` when `tid` *was* the active terminal (spec
+    /// §5.5) — closing a background terminal must not steal focus away
+    /// from whatever the user is currently looking at. A replacement that
+    /// becomes active is remembered as the project's last-seen terminal and
+    /// the sidebar is asked to reveal it.
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
         self.forget_terminal_notifications(tid);
         let pid = self.find_project_of(tid)?;
@@ -353,6 +355,10 @@ impl AppState {
         };
         if self.active_terminal == Some(tid) {
             self.active_terminal = new_active;
+            if let Some(next) = new_active {
+                self.last_active_terminal.insert(pid, next);
+                self.sidebar_reveal_pending = true;
+            }
         }
         new_active
     }
@@ -393,9 +399,10 @@ impl AppState {
 
     /// Remove the project with `pid` and all its child terminals,
     /// returning the list of terminal ids that must be closed. If `pid`
-    /// was the active project, `active_project` is updated to the first
-    /// remaining project (or `None` if no projects remain). If `pid`
-    /// was not found, returns an empty list (no-op).
+    /// was the active project, the most recently used remaining project
+    /// (`project_mru`, falling back to display order) is activated through
+    /// `set_active_project`, or nothing is active when no project remains.
+    /// If `pid` was not found, returns an empty list (no-op).
     pub fn delete_project_cascade(&mut self, pid: ProjectId) -> Vec<TerminalId> {
         let mut removed_terminals = Vec::new();
         if let Some(idx) = self.projects.iter().position(|p| p.id == pid) {
@@ -406,15 +413,20 @@ impl AppState {
                 self.forget_terminal_notifications(*tid);
             }
             self.projects.remove(idx);
+            self.project_mru.retain(|p| *p != pid);
+            self.last_active_terminal.remove(&pid);
             if self.active_project == Some(pid) {
-                self.active_project = self.projects.first().map(|p| p.id);
-                self.active_terminal = self
-                    .projects
+                let next = self
+                    .project_mru
                     .first()
-                    .and_then(|p| p.terminals.first())
-                    .map(|t| t.id);
-                if let Some(tid) = self.active_terminal {
-                    self.ensure_preview_visible(tid);
+                    .copied()
+                    .or_else(|| self.projects.first().map(|p| p.id));
+                match next {
+                    Some(next) => self.set_active_project(next),
+                    None => {
+                        self.active_project = None;
+                        self.active_terminal = None;
+                    }
                 }
             } else if let Some(active) = self.active_terminal
                 && removed_terminals.contains(&active)
@@ -428,8 +440,6 @@ impl AppState {
                     self.ensure_preview_visible(tid);
                 }
             }
-            self.project_mru.retain(|p| *p != pid);
-            self.last_active_terminal.remove(&pid);
         }
         removed_terminals
     }

@@ -32,3 +32,96 @@ impl AppState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::project::{TerminalSpec, TerminalStatus};
+    use crate::state::shell_choice::ShellChoice;
+
+    fn push_terminal(s: &mut AppState, pid: ProjectId) -> TerminalId {
+        let tid = TerminalId::new();
+        let project = s.projects.iter_mut().find(|p| p.id == pid).unwrap();
+        project.terminals.push(TerminalSpec {
+            id: tid,
+            shell: ShellChoice::PowerShell5,
+            name: String::new(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+        tid
+    }
+
+    #[test]
+    fn closing_the_active_terminal_remembers_its_replacement_as_last_seen() {
+        let (mut s, a) = AppState::seeded();
+        let x = s.add_project("x".into());
+        let _a1 = push_terminal(&mut s, a);
+        let a2 = push_terminal(&mut s, a);
+        let a3 = push_terminal(&mut s, a);
+        push_terminal(&mut s, x);
+        s.set_active_terminal(a2);
+        s.sidebar_reveal_pending = false;
+
+        assert_eq!(s.close_terminal(a2), Some(a3));
+        assert_eq!(s.active_terminal, Some(a3));
+        assert!(s.sidebar_reveal_pending);
+
+        s.set_active_project(x);
+        s.set_active_project(a);
+        assert_eq!(s.active_terminal, Some(a3));
+    }
+
+    #[test]
+    fn deleting_the_active_project_activates_the_most_recent_other_project() {
+        let (mut s, a) = AppState::seeded();
+        let b = s.add_project("b".into());
+        let c = s.add_project("c".into());
+        push_terminal(&mut s, a);
+        let _b1 = push_terminal(&mut s, b);
+        let b2 = push_terminal(&mut s, b);
+        let c1 = push_terminal(&mut s, c);
+        s.set_active_project(a);
+        s.set_active_terminal(b2);
+        s.set_active_terminal(c1);
+        assert_eq!(s.project_mru, vec![c, b, a]);
+        s.sidebar_reveal_pending = false;
+
+        s.delete_project_cascade(c);
+
+        assert_eq!(s.active_project, Some(b));
+        assert_eq!(s.active_terminal, Some(b2));
+        assert_eq!(s.project_mru, vec![b, a]);
+        assert_eq!(s.last_active_terminal.get(&b), Some(&b2));
+        assert!(s.sidebar_reveal_pending);
+    }
+
+    #[test]
+    fn deleting_the_active_project_with_an_empty_mru_falls_back_to_display_order() {
+        let (mut s, a) = AppState::seeded();
+        let b = s.add_project("b".into());
+        let a1 = push_terminal(&mut s, a);
+        push_terminal(&mut s, b);
+        s.active_project = Some(b);
+        s.project_mru.clear();
+
+        s.delete_project_cascade(b);
+
+        assert_eq!(s.active_project, Some(a));
+        assert_eq!(s.active_terminal, Some(a1));
+        assert_eq!(s.project_mru, vec![a]);
+    }
+
+    #[test]
+    fn deleting_the_last_project_leaves_nothing_active() {
+        let (mut s, a) = AppState::seeded();
+        push_terminal(&mut s, a);
+        s.set_active_project(a);
+
+        s.delete_project_cascade(a);
+
+        assert_eq!(s.active_project, None);
+        assert_eq!(s.active_terminal, None);
+        assert!(s.project_mru.is_empty());
+    }
+}
