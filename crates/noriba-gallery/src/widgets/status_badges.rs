@@ -76,7 +76,7 @@ pub fn draw_emoji_badge(
     .draw(canvas, fonts);
 }
 
-/// The Font Awesome Brands glyph for `kind`, when it has one: the Windows
+/// The brand glyph (from Font Awesome Free Brands) for `kind`, when it has one: the Windows
 /// and Apple logos. Every other kind is an emoji.
 pub fn brand_glyph(kind: BadgeKind) -> Option<&'static str> {
     match kind {
@@ -91,7 +91,7 @@ pub fn brand_glyph(kind: BadgeKind) -> Option<&'static str> {
 const BRAND_GLYPH_PX: f32 = 14.0;
 
 /// Draw `kind` in the 16px slot `rect`: the Windows and Apple logos from the
-/// bundled Font Awesome Brands subset (spec D9), an emoji for every other
+/// bundled "Noriba Brand Glyphs" font (spec D9), an emoji for every other
 /// kind.
 pub fn draw_badge(
     canvas: &mut dyn Canvas,

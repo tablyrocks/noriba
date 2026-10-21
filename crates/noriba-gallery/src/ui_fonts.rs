@@ -19,14 +19,16 @@ use std::rc::Rc;
 const PLUS_JAKARTA_SANS: &[u8] = include_bytes!("../assets/PlusJakartaSans-VariableFont_wght.ttf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/JetBrainsMono-VariableFont_wght.ttf");
 const MATERIAL_SYMBOLS: &[u8] = include_bytes!("../assets/MaterialSymbolsRounded-VariableFont.ttf");
-const FONT_AWESOME_BRANDS: &[u8] = include_bytes!("../assets/FontAwesomeBrands-Subset.ttf");
+/// Two glyphs subset from Font Awesome Free 6.7.2 Brands and renamed per
+/// the OFL Reserved Font Name clause (`assets/NOTICES.md`).
+const BRAND_GLYPHS: &[u8] = include_bytes!("../assets/NoribaBrandGlyphs.ttf");
 
 /// Every bundled TTF, in the order they are registered with the backend.
 pub(crate) const BUNDLED: [&[u8]; 4] = [
     PLUS_JAKARTA_SANS,
     JETBRAINS_MONO,
     MATERIAL_SYMBOLS,
-    FONT_AWESOME_BRANDS,
+    BRAND_GLYPHS,
 ];
 
 /// Family name embedded in each bundled TTF's `name` table. These are
@@ -38,7 +40,7 @@ pub fn family_name(family: FontFamily) -> &'static str {
         FontFamily::PlusJakartaSans => "Plus Jakarta Sans",
         FontFamily::JetBrainsMono => "JetBrains Mono",
         FontFamily::MaterialSymbols => "Material Symbols Rounded",
-        FontFamily::Brands => "Font Awesome 6 Brands Regular",
+        FontFamily::Brands => "Noriba Brand Glyphs",
     }
 }
 
@@ -58,7 +60,7 @@ pub struct UiFonts {
     /// Resolved Material Symbols handle per size, keyed by `f32::to_bits`
     /// of the requested (unclamped) size.
     symbol_fonts: RefCell<HashMap<u32, FontHandle>>,
-    /// Resolved Font Awesome Brands handle per size, keyed like `symbol_fonts`.
+    /// Resolved brand-glyph handle per size, keyed like `symbol_fonts`.
     brand_fonts: RefCell<HashMap<u32, FontHandle>>,
     /// Measured widths, keyed style-then-string.
     ///
@@ -69,9 +71,9 @@ pub struct UiFonts {
     /// the gui's WM_PAINT loop are both single-threaded, so there is no
     /// `Sync` requirement to satisfy.
     ///
-    /// No eviction: the key space is bounded by the distinct (style, string)
-    /// pairs the UI can show, which is the project count plus the terminal
-    /// count plus a fixed set of labels.
+    /// No eviction: it holds every (style, string) pair ever measured, which
+    /// includes each cwd path, each wait-age string and the truncation
+    /// candidates tried per width, so it grows slowly over a long session.
     measure_cache: RefCell<HashMap<TextStyle, HashMap<String, f32>>>,
 }
 
@@ -136,7 +138,7 @@ impl UiFonts {
         self.icon_font(&self.symbol_fonts, FontFamily::MaterialSymbols, size_px)
     }
 
-    /// Font Awesome Brands handle at `size_px` (weight 400, size clamped to
+    /// Brand-glyph handle at `size_px` (weight 400, size clamped to
     /// at least 1 DIP). Stable per size.
     pub fn brands_font(&self, size_px: f32) -> FontHandle {
         self.icon_font(&self.brand_fonts, FontFamily::Brands, size_px)
@@ -309,11 +311,8 @@ mod tests {
         assert_eq!(f.brands_font(14.0), f.brands_font(14.0));
         assert_ne!(f.brands_font(14.0), f.brands_font(16.0));
         assert_ne!(f.brands_font(14.0), f.symbols_font(14.0));
-        assert_eq!(
-            family_name(FontFamily::Brands),
-            "Font Awesome 6 Brands Regular"
-        );
-        assert!(FONT_AWESOME_BRANDS.len() > 500);
+        assert_eq!(family_name(FontFamily::Brands), "Noriba Brand Glyphs");
+        assert!(BRAND_GLYPHS.len() > 500);
     }
 
     #[test]
