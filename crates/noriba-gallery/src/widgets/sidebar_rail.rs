@@ -15,7 +15,7 @@ use crate::primitives::{
 };
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
+use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, SidebarHeader, TerminalBadges,
 };
@@ -354,7 +354,7 @@ fn draw_terminal_cell(
                 BADGE_SIZE_PX,
                 BADGE_SIZE_PX,
             );
-            draw_emoji_badge(canvas, fonts, palette, slot, kind);
+            draw_badge(canvas, fonts, palette, slot, kind);
         }
         None => centered_text(
             canvas,

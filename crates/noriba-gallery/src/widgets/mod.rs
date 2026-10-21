@@ -47,7 +47,9 @@ pub use sidebar_rail::{
     RailCell, RailProject, RailTerminal, SidebarRail, SidebarRailHit, initial_of, terminal_glyph,
 };
 pub use splitter::{Splitter, SplitterDragState};
-pub use status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
+pub use status_badges::{
+    BADGE_SIZE_PX, BadgeKind, draw_badge, draw_emoji_badge, draw_os_badge, os_badge_panes,
+};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::{TerminalBadges, TerminalListItem, elision_margin_for};
 pub use toast::*;

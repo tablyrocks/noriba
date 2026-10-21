@@ -2,7 +2,7 @@
 //! `UiFonts` resolves for a given TextStyle.
 
 use crate::primitives::Rect;
-use crate::text_layout::{TextMeasure, middle_truncate};
+use crate::text_layout::{TextMeasure, middle_truncate, start_truncate};
 use crate::tokens::{Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
@@ -25,6 +25,8 @@ pub enum TextAlign {
 pub enum TruncateMode {
     #[default]
     Middle,
+    /// Keep the tail (`…` + the last graphemes that fit); for paths.
+    Start,
     None,
 }
 
@@ -84,6 +86,9 @@ impl Text {
         // responsible for their own clipping/scrolling instead.
         let shown = match self.truncate {
             TruncateMode::Middle => middle_truncate(&self.content, self.rect.width, |candidate| {
+                fonts.measure(self.style, candidate)
+            }),
+            TruncateMode::Start => start_truncate(&self.content, self.rect.width, |candidate| {
                 fonts.measure(self.style, candidate)
             }),
             TruncateMode::None => self.content.clone(),

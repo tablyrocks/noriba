@@ -99,6 +99,45 @@ pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) ->
     compose(&graphemes, lo)
 }
 
+/// Shorten `text` from the start, keeping its tail: `…` plus the last
+/// graphemes that still measure at most `max_w` (spec D7). Meant for paths,
+/// whose distinguishing part is the end.
+///
+/// Same contract as `middle_truncate`: a box too small for the marker yields
+/// an empty string, and `measure` must be monotonic in the grapheme count.
+pub fn start_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    if fits(measure(text), max_w) {
+        return text.to_string();
+    }
+    if !fits(measure(ELLIPSIS), max_w) {
+        return String::new();
+    }
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    let compose_tail = |k: usize| -> String {
+        let mut out = String::from(ELLIPSIS);
+        for piece in &graphemes[graphemes.len() - k..] {
+            out.push_str(piece);
+        }
+        out
+    };
+    // Invariant: `lo` tails fit, `hi` never does (`len` tails plus the
+    // marker is wider than the whole string, which did not fit).
+    let mut lo = 0usize;
+    let mut hi = graphemes.len();
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if fits(measure(&compose_tail(mid)), max_w) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    compose_tail(lo)
+}
+
 /// Keep `k` graphemes, `ceil(k/2)` from the front and the rest from the
 /// back, with the ellipsis between them.
 fn compose(graphemes: &[&str], k: usize) -> String {
@@ -227,6 +266,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn start_truncate_keeps_the_tail() {
+        let m = |s: &str| s.graphemes(true).count() as f32 * 10.0;
+        assert_eq!(start_truncate("~/projects/noriba", 70.0, m), "…noriba");
+        assert_eq!(start_truncate("abc", 100.0, m), "abc");
+        assert_eq!(start_truncate("abc", 5.0, m), "");
     }
 
     #[test]
