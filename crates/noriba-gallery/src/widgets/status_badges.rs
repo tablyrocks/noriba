@@ -2,9 +2,9 @@
 //! Shared by `TerminalListItem` and `PreviewCard`.
 
 use crate::primitives::{Rect, Text};
-use crate::tokens::{Palette, TextStyle};
+use crate::tokens::{BRAND_WINDOWS, Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
-use noriba_render::{Bounds, Canvas, Paint};
+use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
 
 /// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,9 +76,23 @@ pub fn draw_emoji_badge(
     .draw(canvas, fonts);
 }
 
-/// Draw `kind` in the 16px slot `rect`: an emoji for every kind but
-/// `RemoteWindows`, which is drawn as four panes (spec D9) because the
-/// window emoji is missing from older emoji fonts.
+/// The Font Awesome Brands glyph for `kind`, when it has one: the Windows
+/// and Apple logos. Every other kind is an emoji.
+pub fn brand_glyph(kind: BadgeKind) -> Option<&'static str> {
+    match kind {
+        BadgeKind::RemoteWindows => Some("\u{F17A}"),
+        BadgeKind::RemoteMac => Some("\u{F179}"),
+        _ => None,
+    }
+}
+
+/// Size of a brand glyph: 14px fills the 16px slot about as much as the
+/// 12px emoji beside it (the logos are 448 / 512 em wide, 12px wide here).
+const BRAND_GLYPH_PX: f32 = 14.0;
+
+/// Draw `kind` in the 16px slot `rect`: the Windows and Apple logos from the
+/// bundled Font Awesome Brands subset (spec D9), an emoji for every other
+/// kind.
 pub fn draw_badge(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -86,48 +100,40 @@ pub fn draw_badge(
     rect: Rect,
     kind: BadgeKind,
 ) {
-    match kind {
-        BadgeKind::RemoteWindows => draw_os_badge(canvas, palette, rect),
-        _ => draw_emoji_badge(canvas, fonts, palette, rect, kind),
-    }
-}
-
-/// Side of one pane of the Windows badge.
-const OS_PANE_PX: f32 = 5.0;
-/// Gap between the panes.
-const OS_PANE_GAP_PX: f32 = 2.0;
-/// Corner radius of a pane.
-const OS_PANE_RADIUS_PX: f32 = 1.0;
-
-/// The four panes of the Windows badge, centred in the slot `rect`:
-/// top-left, top-right, bottom-left, bottom-right.
-pub fn os_badge_panes(rect: Rect) -> [Rect; 4] {
-    let total = OS_PANE_PX * 2.0 + OS_PANE_GAP_PX;
-    let x0 = rect.x + (rect.width - total) / 2.0;
-    let y0 = rect.y + (rect.height - total) / 2.0;
-    let step = OS_PANE_PX + OS_PANE_GAP_PX;
-    [
-        Rect::new(x0, y0, OS_PANE_PX, OS_PANE_PX),
-        Rect::new(x0 + step, y0, OS_PANE_PX, OS_PANE_PX),
-        Rect::new(x0, y0 + step, OS_PANE_PX, OS_PANE_PX),
-        Rect::new(x0 + step, y0 + step, OS_PANE_PX, OS_PANE_PX),
-    ]
-}
-
-/// Draw the Windows badge: four rounded panes in `on_surface_variant`.
-pub fn draw_os_badge(canvas: &mut dyn Canvas, palette: &Palette, rect: Rect) {
-    for pane in os_badge_panes(rect) {
-        canvas.fill_rounded_rect(
-            Bounds::from(pane),
-            OS_PANE_RADIUS_PX,
-            &Paint::Solid(palette.on_surface_variant.with_alpha(1.0)),
-        );
-    }
+    let Some(glyph) = brand_glyph(kind) else {
+        draw_emoji_badge(canvas, fonts, palette, rect, kind);
+        return;
+    };
+    let color = match kind {
+        BadgeKind::RemoteWindows => BRAND_WINDOWS,
+        _ => palette.on_surface,
+    };
+    canvas.draw_text(&TextRun {
+        text: glyph,
+        font: fonts.brands_font(BRAND_GLYPH_PX),
+        bounds: Bounds::from(rect),
+        color: color.with_alpha(1.0),
+        h_align: HAlign::Center,
+        v_align: VAlign::Center,
+        wrap: false,
+        clip: false,
+        color_glyphs: false,
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use noriba_render::{Color, DrawCmd, FakeFontLoader, FontHandle, RecordingCanvas};
+    use std::rc::Rc;
+
+    fn setup() -> (UiFonts, Palette) {
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        (
+            fonts,
+            Palette::for_theme(noriba_config::AppTheme::default()),
+        )
+    }
 
     #[test]
     fn badge_kinds_render_correct_glyphs() {
@@ -142,35 +148,87 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_badge_is_four_panes_inside_the_slot() {
-        let panes = os_badge_panes(Rect::new(10.0, 20.0, 16.0, 16.0));
-        assert_eq!(panes[0], Rect::new(12.0, 22.0, 5.0, 5.0));
-        assert_eq!(panes[1], Rect::new(19.0, 22.0, 5.0, 5.0));
-        assert_eq!(panes[2], Rect::new(12.0, 29.0, 5.0, 5.0));
-        assert_eq!(panes[3], Rect::new(19.0, 29.0, 5.0, 5.0));
+    fn brand_glyph_maps_only_windows_and_apple() {
+        assert_eq!(brand_glyph(BadgeKind::RemoteWindows), Some("\u{F17A}"));
+        assert_eq!(brand_glyph(BadgeKind::RemoteMac), Some("\u{F179}"));
+        for kind in [
+            BadgeKind::RemoteLinux,
+            BadgeKind::RemoteOther,
+            BadgeKind::RemoteStale,
+            BadgeKind::Dead,
+            BadgeKind::Failed,
+            BadgeKind::Attention,
+            BadgeKind::Bell,
+            BadgeKind::Running,
+            BadgeKind::ViewerOpened,
+            BadgeKind::MsgAutoEnter,
+            BadgeKind::MsgManual,
+        ] {
+            assert_eq!(brand_glyph(kind), None, "{kind:?}");
+        }
+    }
+
+    fn texts(canvas: &RecordingCanvas) -> Vec<(String, FontHandle, Color)> {
+        canvas
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::Text {
+                    text, font, color, ..
+                } => Some((text.clone(), *font, *color)),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
-    fn only_the_windows_badge_is_drawn_not_typed() {
-        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
-        use std::rc::Rc;
-
-        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
-        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+    fn windows_and_apple_are_one_brand_glyph_in_the_brands_font() {
+        let (fonts, palette) = setup();
         let slot = Rect::new(0.0, 0.0, 16.0, 16.0);
+        let brands = fonts.brands_font(BRAND_GLYPH_PX);
 
         let mut win = RecordingCanvas::new(1.0);
         draw_badge(&mut win, &fonts, &palette, slot, BadgeKind::RemoteWindows);
-        let panes = win
-            .cmds
-            .iter()
-            .filter(|c| matches!(c, DrawCmd::FillRoundedRect { .. }))
-            .count();
-        assert_eq!(panes, 4);
-        assert!(!win.cmds.iter().any(|c| matches!(c, DrawCmd::Text { .. })));
+        assert_eq!(
+            texts(&win),
+            vec![(
+                "\u{F17A}".to_string(),
+                brands,
+                BRAND_WINDOWS.with_alpha(1.0)
+            )]
+        );
+        assert!(
+            !win.cmds
+                .iter()
+                .any(|c| matches!(c, DrawCmd::FillRoundedRect { .. }))
+        );
 
         let mut mac = RecordingCanvas::new(1.0);
         draw_badge(&mut mac, &fonts, &palette, slot, BadgeKind::RemoteMac);
-        assert!(mac.cmds.iter().any(|c| matches!(c, DrawCmd::Text { .. })));
+        assert_eq!(
+            texts(&mac),
+            vec![(
+                "\u{F179}".to_string(),
+                brands,
+                palette.on_surface.with_alpha(1.0)
+            )]
+        );
+    }
+
+    #[test]
+    fn linux_stays_an_emoji_in_the_body_font() {
+        let (fonts, palette) = setup();
+        let mut c = RecordingCanvas::new(1.0);
+        draw_badge(
+            &mut c,
+            &fonts,
+            &palette,
+            Rect::new(0.0, 0.0, 16.0, 16.0),
+            BadgeKind::RemoteLinux,
+        );
+        let t = texts(&c);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].0, "🐧");
+        assert_ne!(t[0].1, fonts.brands_font(BRAND_GLYPH_PX));
     }
 }

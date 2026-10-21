@@ -8,6 +8,8 @@ pub enum FontFamily {
     PlusJakartaSans,
     JetBrainsMono,
     MaterialSymbols,
+    /// Font Awesome Free Brands, subset to the Windows and Apple logos.
+    Brands,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

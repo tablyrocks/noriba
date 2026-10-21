@@ -19,9 +19,15 @@ use std::rc::Rc;
 const PLUS_JAKARTA_SANS: &[u8] = include_bytes!("../assets/PlusJakartaSans-VariableFont_wght.ttf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/JetBrainsMono-VariableFont_wght.ttf");
 const MATERIAL_SYMBOLS: &[u8] = include_bytes!("../assets/MaterialSymbolsRounded-VariableFont.ttf");
+const FONT_AWESOME_BRANDS: &[u8] = include_bytes!("../assets/FontAwesomeBrands-Subset.ttf");
 
 /// Every bundled TTF, in the order they are registered with the backend.
-pub(crate) const BUNDLED: [&[u8]; 3] = [PLUS_JAKARTA_SANS, JETBRAINS_MONO, MATERIAL_SYMBOLS];
+pub(crate) const BUNDLED: [&[u8]; 4] = [
+    PLUS_JAKARTA_SANS,
+    JETBRAINS_MONO,
+    MATERIAL_SYMBOLS,
+    FONT_AWESOME_BRANDS,
+];
 
 /// Family name embedded in each bundled TTF's `name` table. These are
 /// what the backend reports for the bundled collection. If a TTF is
@@ -32,6 +38,7 @@ pub fn family_name(family: FontFamily) -> &'static str {
         FontFamily::PlusJakartaSans => "Plus Jakarta Sans",
         FontFamily::JetBrainsMono => "JetBrains Mono",
         FontFamily::MaterialSymbols => "Material Symbols Rounded",
+        FontFamily::Brands => "Font Awesome 6 Brands Regular",
     }
 }
 
@@ -51,6 +58,8 @@ pub struct UiFonts {
     /// Resolved Material Symbols handle per size, keyed by `f32::to_bits`
     /// of the requested (unclamped) size.
     symbol_fonts: RefCell<HashMap<u32, FontHandle>>,
+    /// Resolved Font Awesome Brands handle per size, keyed like `symbol_fonts`.
+    brand_fonts: RefCell<HashMap<u32, FontHandle>>,
     /// Measured widths, keyed style-then-string.
     ///
     /// Two levels rather than a `(TextStyle, String)` key so a lookup can
@@ -79,6 +88,7 @@ impl UiFonts {
             loader,
             text_fonts: RefCell::new(HashMap::new()),
             symbol_fonts: RefCell::new(HashMap::new()),
+            brand_fonts: RefCell::new(HashMap::new()),
             measure_cache: RefCell::new(HashMap::new()),
         })
     }
@@ -123,19 +133,34 @@ impl UiFonts {
     /// Material Symbols handle at `size_px` (weight 400, size clamped to
     /// at least 1 DIP). Stable per size.
     pub fn symbols_font(&self, size_px: f32) -> FontHandle {
+        self.icon_font(&self.symbol_fonts, FontFamily::MaterialSymbols, size_px)
+    }
+
+    /// Font Awesome Brands handle at `size_px` (weight 400, size clamped to
+    /// at least 1 DIP). Stable per size.
+    pub fn brands_font(&self, size_px: f32) -> FontHandle {
+        self.icon_font(&self.brand_fonts, FontFamily::Brands, size_px)
+    }
+
+    fn icon_font(
+        &self,
+        cache: &RefCell<HashMap<u32, FontHandle>>,
+        family: FontFamily,
+        size_px: f32,
+    ) -> FontHandle {
         let key = size_px.to_bits();
-        if let Some(h) = self.symbol_fonts.borrow().get(&key) {
+        if let Some(h) = cache.borrow().get(&key) {
             return *h;
         }
         let size = size_px.max(1.0);
         let desc = FontDescriptor {
-            source: FontSource::Bundled(family_name(FontFamily::MaterialSymbols)),
+            source: FontSource::Bundled(family_name(family)),
             weight: 400,
             size_dip: size,
         };
         match self.loader.font(&desc) {
             Ok(handle) => {
-                self.symbol_fonts.borrow_mut().insert(key, handle);
+                cache.borrow_mut().insert(key, handle);
                 handle
             }
             Err(e) => {
@@ -276,6 +301,19 @@ mod tests {
         let loader: Rc<dyn FontLoader> = Rc::new(FakeFontLoader::new());
         let _first = UiFonts::new(loader.clone()).expect("first");
         assert!(UiFonts::new(loader).is_ok());
+    }
+
+    #[test]
+    fn brands_font_is_stable_per_size_and_apart_from_symbols() {
+        let f = fonts();
+        assert_eq!(f.brands_font(14.0), f.brands_font(14.0));
+        assert_ne!(f.brands_font(14.0), f.brands_font(16.0));
+        assert_ne!(f.brands_font(14.0), f.symbols_font(14.0));
+        assert_eq!(
+            family_name(FontFamily::Brands),
+            "Font Awesome 6 Brands Regular"
+        );
+        assert!(FONT_AWESOME_BRANDS.len() > 500);
     }
 
     #[test]

@@ -13,6 +13,6 @@ pub mod themes;
 pub mod typography;
 
 pub use elevation::{Elevation, ShadowLayer};
-pub use palette::{Palette, Rgb};
+pub use palette::{BRAND_WINDOWS, Palette, Rgb};
 pub use radius::Radius;
 pub use typography::{FontFamily, TextStyle};
