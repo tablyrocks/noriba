@@ -3,9 +3,9 @@
   "release": "v0.5.16",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "0602f9d7127e0ee11615138b3d1ba3686a1b8b48",
+  "commit": "fce22dc92ed97e9f1173945b2a53a218855afdc5",
   "dirty": false,
-  "started_at": "2026-10-21T11:21:13Z",
+  "started_at": "2026-10-21T21:25:46Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2562,6 +2562,8 @@
         "noriba-gui[lib]::state::app_state::cycle_api_tests::cycle_step_activates_target_without_reordering_mru": "ok",
         "noriba-gui[lib]::state::persist::tests::from_workspace_seeds_the_mru_with_the_active_project_first": "ok",
         "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release": "ok",
+        "noriba-gui[test:input_router]::project_cycle_follows_the_display_order_after_a_commit": "ok",
+        "noriba-gui[test:menu_commands]::menu_project_cycle_follows_the_display_order": "ok",
         "noriba-gui[test:sidebar_collapse]::rail_tiles_activate_the_project_and_its_last_seen_terminal_and_keep_the_order": "ok",
         "noriba-gui[test:state_semantics]::activating_a_project_keeps_the_display_order_and_moves_it_to_the_mru_front": "ok",
         "noriba-gui[test:state_semantics]::deleting_a_project_removes_it_from_the_mru_and_the_last_seen_map": "ok",
@@ -3774,7 +3776,7 @@
     }
   },
   "test_totals": {
-    "passed": 3304,
+    "passed": 3306,
     "failed": 0,
     "ignored": 10
   }
