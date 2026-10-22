@@ -2737,3 +2737,28 @@ Takes over v0.5.15's D3 "read-only; direct key input is the next step".
   with its derived `Debug` (an `Input` would show its text); Windows AltGr+A/C/V/X act as editing chords in the field (as in
   the modal field); menu Copy still copies the terminal selection while the field has focus; a card shorter than about
   170 DIP lets the panel cover its own button.
+
+## v0.5.18 English UI text (issue #101) (2026-10-23)
+
+Branch `feature/english-ui-text`. No spec or plan: a text-only change decided in conversation.
+
+- Background: the UI is meant to be English throughout, but v0.5.17's remote input panel shipped Japanese labels, and an
+  audit of every Japanese string literal in product code found more in the v0.5.15 remote header and the viewer (status
+  text, WebView start-up failures, the PDF WebKit notice and the page's loading text). The English guide even said "the
+  viewer's own messages are in Japanese for now" (洋一郎, 2026-10-23).
+- 洋一郎's decisions: "返事 (Reply)" also names the feature wrongly (the button types text and keys into the remote
+  terminal; it is not answering a message), so the header button becomes `⌨ Type`; the scope is every Japanese UI string
+  (remote terminal, viewer status / start-up failures, the PDF WebKit notice), not only v0.5.17's.
+- The strings: `⌨ Type` / `Send`; the remote header `· read-only · updated Ns ago`; the panel status `Delivered`,
+  `Delivery not confirmed`, `Not delivered (<reason>)`, `Can't send: ...`; the viewer `Not found`, `Deleted`,
+  `Too large (max 10 MB)` / `Too large (PDFs max 50 MB)`, `Not a text file`, `Could not display[: ...]`, `Loading…`,
+  `WebView2 Runtime is required`, `Viewer unavailable (could not create WebView2 / the WebView)` and
+  `Showing PDFs needs a newer WebKit (Safari 17.4 or later)`.
+- My calls: internal identifiers (`ReplyStatus`, `REPLY_LABEL`, `reply_*`) keep their names (about 460 uses, none shown to
+  the user); the fixed button widths (84 / 72 px) stay; `viewer::surface::status_text` now recognises the PDF WebKit notice
+  by equality with `PDF_UNSUPPORTED_TEXT` instead of a Japanese prefix match, so a wording change cannot silently add the
+  "Could not display" prefix; Japanese sample terminal content in the gallery (a Claude Code prompt, IME input) stays.
+- Docs: the en / ja viewer guides quote the English strings (and list `WebView2 Runtime is required`, missing before), the
+  messaging guides and READMEs describe the feature as typing text and keys, the QA manifests' manual steps and
+  `skills/noriba-viewer/SKILL.md` follow.
+- Tests were rewritten to the English strings first and seen failing (5 lib tests) before the product strings changed.
