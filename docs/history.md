@@ -2684,7 +2684,7 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).
 
-## v0.5.17 remote input (issue #98) (in progress, not yet released)
+## v0.5.17 remote input (issue #98) (2026-10-22)
 
 Branch `feature/v0.5.17-remote-input`, spec `docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`, plan
 `docs/superpowers/plans/2026-10-22-noriba-v0.5.17-remote-input.md`, ADR `docs/adr/0004-gui-sends-replies-to-remote-terminals.md`.
@@ -2718,8 +2718,22 @@ Takes over v0.5.15's D3 "read-only; direct key input is the next step".
 - Rulings recorded during the build: the caret blinks with the terminal cursor's tick (a blinking caret shows focus in a
   non-modal panel; the modal field's caret is steady because its tick is parked), and the blink park is refreshed every frame
   in Phase A; Task 3 and Task 5 implementers drafted code before tests (the final review looked at those tests).
-- Open before Gate 1 on a Mac: MEV-044 (`tests/macos_events/remote_input.rs`) and the partial-frame test
-  `a_remote_input_field_change_is_never_a_partial_frame` only type-check on Windows; whether `keyDown:` ->
-  `interpretKeyEvents:` double-handles Enter / Esc / arrows consumed for the field, and whether `performKeyEquivalent:`
-  delivers Cmd+A/C/X/V to the field.
-- Deferred minor findings: see the SDD ledger (`.superpowers/sdd/2026-10-22-noriba-v0.5.17-remote-input/progress.md`).
+- macOS key path: `key_down_for` returns before `interpretKeyEvents:` when the router consumed Enter / Esc / arrows for the
+  field, so they are not handled twice; Cmd chords reach the field through `performKeyEquivalent:`. MEV-044
+  (`tests/macos_events/remote_input.rs`) and `partial_redraw_macos::a_remote_input_field_change_is_never_a_partial_frame` were
+  written on Windows and first ran on the Mac in Gate 1 (both passed).
+- Gate 2: 13 task-scoped reviews, then the whole-branch review (0 Critical / 1 Important: a reply that did not arrive lost
+  its text; now the text is put back into an empty field on a failure, a drop or the 5 s timeout), fixed in one wave with 7
+  minors and re-reviewed clean. 洋一郎 reviewed the panel in the gallery (new v0.5.17 section on the Widgets page; "LGTM").
+- Gate 1: Windows (record `17ea43fd`; 11/11 gates, 270 items, 3,388 passed / 0 failed / 10 ignored; the first run failed at
+  build because `target/debug` had grown to 505.8 GiB and filled C:, the second at link because RENDER-033 still named a test
+  renamed in Task 6, fixed in `2e60c0f4`) and macOS (record `79c792f9` on `17ea43fd`, asked through `noriba-cli msg`; 11/11
+  gates, 355 items, 3,328 passed / 0 failed / 5 ignored; the Mac had moved from macOS 26.3.1 to 27.0.1, so every scene was
+  re-blessed after a compare of the old commit redrawn on 27.0.1 showed diffs only in widgets-t0..t3 / remote-terminal /
+  sidebar-expanded). Windows baselines were re-blessed after a compare against a copy plus the new widgets-t4.
+  `qa merge v0.5.17` / `qa status v0.5.17`: 0 automated problems. Completed 2026-10-22.
+- Follow-ups (not in this release): a restored long reply does not scroll its caret into view; no macOS test for
+  Option-as-Meta being off while the field has focus; a peer whose first mirror frame is not `Hello` gets that frame logged
+  with its derived `Debug` (an `Input` would show its text); Windows AltGr+A/C/V/X act as editing chords in the field (as in
+  the modal field); menu Copy still copies the terminal selection while the field has focus; a card shorter than about
+  170 DIP lets the panel cover its own button.
