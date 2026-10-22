@@ -354,9 +354,9 @@ fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
     drop(a);
 }
 
-/// A reply typed in B's panel arrives at A's host; the test then does what
-/// `App::sync_remote_input` does on a real publisher: write into the PTY and
-/// answer. Returns the `(action)` list taken from A's queue so far.
+/// Pumps B's frames until `n` replies typed in B's panel have arrived at A's
+/// host, and returns what was taken from A's queue (it neither writes a PTY
+/// nor answers).
 fn take_inputs_until(
     a: &Publisher,
     b: &mut App,

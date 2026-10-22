@@ -202,6 +202,10 @@ impl App {
         };
         self.state.next_reply_seq += 1;
         let seq = self.state.next_reply_seq;
+        let sent_text = match &action {
+            InputAction::Text(t) => Some(t.clone()),
+            _ => None,
+        };
         let taken = match &mut self.remote_input_recorder {
             Some(rec) => {
                 rec.sends.push((peer.clone(), seq, remote_id, action));
@@ -214,7 +218,7 @@ impl App {
         };
         if let Some(panel) = &mut self.state.remote_input {
             if taken {
-                panel.in_flight.push((seq, Instant::now()));
+                panel.in_flight.push((seq, Instant::now(), sent_text));
             } else {
                 panel.last_result = Some(ReplyStatus::Failed(ReplyFailure::NoConnection));
             }
@@ -237,11 +241,17 @@ impl App {
         let Some(panel) = &mut self.state.remote_input else {
             return;
         };
-        let before = panel.in_flight.len();
-        panel
-            .in_flight
-            .retain(|(_, at)| now.saturating_duration_since(*at) < REPLY_TIMEOUT);
-        if panel.in_flight.len() != before {
+        let (timed_out, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut panel.in_flight)
+            .into_iter()
+            .partition(|(_, at, _)| now.saturating_duration_since(*at) >= REPLY_TIMEOUT);
+        panel.in_flight = waiting;
+        if !timed_out.is_empty() {
+            // It may or may not have arrived: give the text back to retry.
+            for (_, _, text) in timed_out {
+                if let Some(text) = text {
+                    panel.restore_text(text);
+                }
+            }
             panel.last_result = Some(ReplyStatus::Unknown);
             self.frame_policy.note_external_change();
             self.invalidate();
@@ -278,9 +288,20 @@ impl App {
         let Some(panel) = &mut self.state.remote_input else {
             return;
         };
-        let before = panel.in_flight.len();
-        panel.in_flight.retain(|(s, _)| !seqs.contains(s));
-        if panel.in_flight.len() != before {
+        let (settled, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut panel.in_flight)
+            .into_iter()
+            .partition(|(s, _, _)| seqs.contains(s));
+        panel.in_flight = waiting;
+        if !settled.is_empty() {
+            // Only a delivered reply is gone for good; any other ending
+            // puts the text back (spec 2.2) unless the user typed since.
+            if status != ReplyStatus::Delivered {
+                for (_, _, text) in settled {
+                    if let Some(text) = text {
+                        panel.restore_text(text);
+                    }
+                }
+            }
             panel.last_result = Some(status);
             self.invalidate();
         }

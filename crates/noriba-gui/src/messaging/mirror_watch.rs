@@ -268,7 +268,7 @@ fn is_timeout(e: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 /// A peer's host name is shown to the user: no control characters, capped.
-fn clean_host(host: &str) -> String {
+pub(crate) fn clean_host(host: &str) -> String {
     host.chars()
         .filter(|c| !c.is_control())
         .take(MAX_HOST_CHARS)

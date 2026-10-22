@@ -138,7 +138,7 @@ fn results_are_matched_by_seq() {
     app.sync_remote_terminals(Instant::now());
     let panel = app.state().remote_input.as_ref().unwrap();
     assert_eq!(panel.last_result, Some(ReplyStatus::Delivered));
-    let left: Vec<u64> = panel.in_flight.iter().map(|(s, _)| *s).collect();
+    let left: Vec<u64> = panel.in_flight.iter().map(|(s, ..)| *s).collect();
     assert_eq!(left, vec![1]);
 
     push(
@@ -989,4 +989,125 @@ fn the_blink_tick_wakes_after_a_cycle_back_to_a_local_terminal() {
     app.render().unwrap();
     assert!(app.should_blink_tick());
     assert_eq!(blink_awake(), Some(true), "the tick is awake again");
+}
+
+fn field_text(app: &App) -> String {
+    app.state()
+        .remote_input
+        .as_ref()
+        .unwrap()
+        .field
+        .text
+        .clone()
+}
+
+/// Sends `text`, returns its seq (the field is empty afterwards).
+fn send_text(app: &mut App, text: &str) -> u64 {
+    type_text(app, text);
+    app.send_remote_input_text();
+    assert!(field_text(app).is_empty());
+    app.test_remote_input_sends().last().unwrap().1
+}
+
+#[test]
+fn a_failed_reply_puts_its_text_back_and_a_delivered_one_does_not() {
+    let outcomes = [
+        (InputOutcome::NotJoined, true),
+        (InputOutcome::NotRunning, true),
+        (InputOutcome::Refused, true),
+        (InputOutcome::Delivered, false),
+    ];
+    for (outcome, restored) in outcomes {
+        let (mut app, rid, inbox) = setup();
+        panel_open(&mut app, rid);
+        let seq = send_text(&mut app, "keep me");
+        push(
+            &inbox,
+            InboxEvent::InputResult {
+                peer: peer(),
+                seq,
+                outcome,
+            },
+        );
+        app.sync_remote_terminals(Instant::now());
+        let expected = if restored { "keep me" } else { "" };
+        assert_eq!(field_text(&app), expected, "{outcome:?}");
+        let field = &app.state().remote_input.as_ref().unwrap().field;
+        assert_eq!(field.cursor_pos, expected.len(), "{outcome:?}");
+    }
+}
+
+#[test]
+fn a_dropped_reply_puts_its_text_back() {
+    let (mut app, rid, inbox) = setup();
+    panel_open(&mut app, rid);
+    let seq = send_text(&mut app, "lost link");
+    push(
+        &inbox,
+        InboxEvent::InputDropped {
+            peer: peer(),
+            seqs: vec![seq],
+        },
+    );
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(field_text(&app), "lost link");
+}
+
+#[test]
+fn a_reply_that_times_out_puts_its_text_back() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    send_text(&mut app, "no answer");
+    app.sync_remote_input_panel(Instant::now() + REPLY_TIMEOUT + Duration::from_millis(100));
+    assert_eq!(field_text(&app), "no answer");
+    assert_eq!(
+        app.state().remote_input.as_ref().unwrap().last_result,
+        Some(ReplyStatus::Unknown)
+    );
+}
+
+#[test]
+fn a_failed_reply_never_overwrites_what_was_typed_since() {
+    let (mut app, rid, inbox) = setup();
+    panel_open(&mut app, rid);
+    let seq = send_text(&mut app, "old");
+    type_text(&mut app, "new");
+    push(
+        &inbox,
+        InboxEvent::InputResult {
+            peer: peer(),
+            seq,
+            outcome: InputOutcome::Refused,
+        },
+    );
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(field_text(&app), "new");
+}
+
+#[test]
+fn a_failed_key_leaves_the_field_alone() {
+    let (mut app, rid, inbox) = setup();
+    panel_open(&mut app, rid);
+    app.send_remote_input_key(InputKey::Up);
+    push(
+        &inbox,
+        InboxEvent::InputResult {
+            peer: peer(),
+            seq: 1,
+            outcome: InputOutcome::Refused,
+        },
+    );
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(field_text(&app), "");
+}
+
+#[test]
+fn keys_after_a_terminal_switch_and_before_phase_a_stay_out_of_the_field() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    assert!(app.remote_input_has_focus());
+    app.state_mut().active_terminal = Some(TerminalId::new());
+    assert!(!app.remote_input_has_focus());
+    app.test_type_into_remote_input("x");
+    assert_eq!(field_text(&app), "");
 }

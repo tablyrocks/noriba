@@ -601,7 +601,7 @@ tests = [
 
 [[item]]
 id = "MSG-034"
-title = "A publisher applies a remote reply only to its own joined, screen-sharing, live, wanted terminal: keys follow the terminal's cursor-key mode, text is cleaned to one line and pasted with Enter (also on a manual join), and a delivered reply clears the wait"
+title = "A publisher applies a remote reply only to its own joined, screen-sharing, live, wanted terminal: keys follow the terminal's cursor-key mode, text is cleaned to one line and pasted with Enter (also on a manual join), and a delivered reply clears the wait; each subscriber connection is limited to 20 inputs per second; the subscriber's claimed host name is cleaned and a queued input's Debug output never shows the reply text"
 introduced = "v0.5.17"
 os = ["windows", "macos"]
 kind = "auto"
@@ -616,11 +616,14 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_apply::every_input_gets_exactly_one_result",
   "noriba-gui[test:messaging_mirror]::an_input_for_an_unwanted_terminal_is_answered_not_joined",
   "noriba-gui[test:messaging_mirror]::an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes",
+  "noriba-gui[lib]::messaging::remote_input::tests::rate_limit_allows_twenty_per_second",
+  "noriba-gui[lib]::messaging::remote_input::tests::debug_of_an_incoming_input_never_shows_the_text",
+  "noriba-gui[test:messaging_mirror]::a_subscribers_claimed_host_name_is_cleaned_before_it_is_queued",
 ]
 
 [[item]]
 id = "MSG-035"
-title = "The reply panel shows only for a shared remote terminal, sends nothing to a peer older than 0.5.17 or stale, matches results by seq, times out after 5 s, reports dropped inputs and closes when its terminal goes away; a panel reply travels to the publisher in order and its Delivered result comes back, and a 0.5.16 publisher receives no Input while its screen keeps streaming"
+title = "The reply panel shows only for a shared remote terminal, sends nothing to a peer older than 0.5.17 or stale, matches results by seq, times out after 5 s, reports dropped inputs, gives a failed, dropped or timed-out reply's text back to an empty field (never over newer typing) and closes when its terminal goes away; a panel reply travels to the publisher in order and its Delivered result comes back, and a 0.5.16 publisher receives no Input while its screen keeps streaming; a new connection never inherits the old connection's queued inputs; noriba-cli has no verb that sends remote input"
 introduced = "v0.5.17"
 os = ["windows", "macos"]
 kind = "auto"
@@ -631,16 +634,22 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_panel::results_are_matched_by_seq",
   "noriba-gui[lib]::app::tests::remote_input_panel::a_reply_with_no_answer_becomes_unknown_after_five_seconds",
   "noriba-gui[lib]::app::tests::remote_input_panel::dropped_inputs_are_reported_as_disconnected",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_failed_reply_puts_its_text_back_and_a_delivered_one_does_not",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_dropped_reply_puts_its_text_back",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_reply_that_times_out_puts_its_text_back",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_failed_reply_never_overwrites_what_was_typed_since",
   "noriba-gui[lib]::app::tests::remote_input_panel::the_panel_closes_without_sending_when_its_terminal_goes_away",
   "noriba-gui[test:messaging_watch]::nothing_is_written_to_a_peer_older_than_0_5_17",
   "noriba-gui[test:remote_view_e2e]::a_reply_from_the_panel_reaches_the_publisher_and_comes_back_delivered",
   "noriba-gui[test:remote_view_e2e]::a_viewer_never_sends_input_to_a_publisher_that_says_0_5_16",
+  "noriba-gui[test:messaging_watch]::three_quick_inputs_are_written_in_order",
+  "noriba-gui[lib]::messaging::mirror_outbox::tests::a_new_connection_does_not_inherit_the_old_queue",
   "noriba-gui[test:noriba_cli]::the_cli_has_no_way_to_send_remote_input",
 ]
 
 [[item]]
 id = "MSG-036"
-title = "Keys, characters, paste and IME composition go to the reply field only while it has focus; with the panel closed a remote terminal still takes nothing"
+title = "Keys, characters, paste and IME composition go to the reply field only while it has focus; with the panel closed a remote terminal still takes nothing; keys typed after a terminal switch shortcut stay out of the field (Windows and macOS); a field change is never drawn as a partial frame (macOS); a WM_IME_COMPOSITION reaches the field (Windows)"
 introduced = "v0.5.17"
 os = ["windows", "macos"]
 kind = "auto"
@@ -652,6 +661,8 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_panel::with_the_panel_closed_a_remote_terminal_still_takes_nothing",
   "noriba-gui[lib]::app::tests::remote_input_panel::a_composition_commit_lands_in_the_field",
   "noriba-gui[lib]::app::tests::remote_input_panel::enter_while_composing_commits_without_sending",
+  "noriba-gui[lib]::app::tests::remote_input_panel::keys_after_a_terminal_switch_and_before_phase_a_stay_out_of_the_field",
+  "noriba-gui[test:ime_modal_smoke]::wm_ime_composition_reaches_the_remote_input_field",
 ]
 tests_macos = [
   "noriba-gui[lib]::app::tests::remote_input_panel::typed_characters_go_to_the_field_not_anywhere_else",
@@ -661,6 +672,8 @@ tests_macos = [
   "noriba-gui[lib]::app::tests::remote_input_panel::with_the_panel_closed_a_remote_terminal_still_takes_nothing",
   "noriba-gui[lib]::app::tests::remote_input_panel::a_composition_commit_lands_in_the_field",
   "noriba-gui[lib]::app::tests::remote_input_panel::enter_while_composing_commits_without_sending",
+  "noriba-gui[lib]::app::tests::remote_input_panel::keys_after_a_terminal_switch_and_before_phase_a_stay_out_of_the_field",
+  "noriba-gui[test:partial_redraw_macos]::a_remote_input_field_change_is_never_a_partial_frame",
   "noriba-gui[test:macos_events]::remote_input::mev044_remote_input_field_takes_marked_text",
 ]
 
@@ -682,7 +695,7 @@ paths = [
 ]
 steps = """
 1. On machine A, run Claude Code in a joined terminal and make it ask a multiple-choice question; on machine B select that terminal and open the 返事 panel
-2. Press the down key button (or the Down key in the field) and the Enter button to pick another option
+2. Press the down key button and the Enter button to pick another option
 3. Make it ask something open-ended, type a Japanese sentence such as `プッシュは直接指示してください` in the field and press Enter
 4. Start a long answer and press the Ctrl+C button
 5. Repeat with the roles of A and B swapped

@@ -52,7 +52,7 @@ pub fn flatten_for_field(text: &str) -> String {
 pub const MAX_PENDING_INPUTS: usize = 64;
 
 /// One `Input` frame accepted from a subscriber, waiting for the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct IncomingInput {
     pub subscriber: u64,
     /// The subscriber's `Hello` host name (the sender's claim).
@@ -60,6 +60,22 @@ pub struct IncomingInput {
     pub seq: u64,
     pub terminal: TerminalUuid,
     pub action: InputAction,
+}
+
+/// The reply text is the user's private words: a log line shows its length only.
+impl std::fmt::Debug for IncomingInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("IncomingInput");
+        d.field("subscriber", &self.subscriber)
+            .field("host", &self.host)
+            .field("seq", &self.seq)
+            .field("terminal", &self.terminal);
+        match &self.action {
+            InputAction::Text(t) => d.field("action", &format_args!("Text({} bytes)", t.len())),
+            InputAction::Key(k) => d.field("action", &format_args!("Key({k:?})")),
+        };
+        d.finish()
+    }
 }
 
 /// Input frames accepted per connection per second.
@@ -115,6 +131,22 @@ mod tests {
     use super::*;
     use noriba_input::encode;
     use std::time::Duration;
+
+    #[test]
+    fn debug_of_an_incoming_input_never_shows_the_text() {
+        let mut input = IncomingInput {
+            subscriber: 1,
+            host: "h".into(),
+            seq: 2,
+            terminal: [0; 16],
+            action: InputAction::Text("my secret reply".into()),
+        };
+        let shown = format!("{input:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("15 bytes"), "{shown}");
+        input.action = InputAction::Key(InputKey::CtrlC);
+        assert!(format!("{input:?}").contains("Key(CtrlC)"));
+    }
 
     #[test]
     fn clean_reply_text_strips_controls_and_flattens_line_breaks() {

@@ -474,6 +474,39 @@ fn wanting_client(host: &MessagingHost, id: [u8; 16], instance: u8) -> TestMirro
 }
 
 #[test]
+fn a_subscribers_claimed_host_name_is_cleaned_before_it_is_queued() {
+    let (mut host, wakes) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = TestMirrorClient::connect_as_host(
+        host.listener_port(),
+        &key(),
+        [8; 16],
+        "0.5.17",
+        &format!(
+            "ev[31mil
+{}",
+            "x".repeat(200)
+        ),
+    );
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("wants applied", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    let before = wakes.load(Ordering::SeqCst);
+    c.send(&input_frame(1, id));
+    wait_until("input queued", Duration::from_secs(3), || {
+        wakes.load(Ordering::SeqCst) > before
+    });
+    let got = host.take_remote_inputs();
+    assert_eq!(got.len(), 1);
+    assert!(got[0].host.starts_with("ev[31mil"), "{:?}", got[0].host);
+    assert!(!got[0].host.chars().any(char::is_control));
+    assert!(got[0].host.chars().count() <= 64);
+}
+
+#[test]
 fn an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes() {
     let (mut host, wakes) = host();
     let id = join_terminal(&mut host, true);

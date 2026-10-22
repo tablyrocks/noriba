@@ -75,8 +75,10 @@ pub fn reply_blocked(remote: &RemoteHub, panel: &RemoteInputPanel) -> Option<Rep
 pub struct RemoteInputPanel {
     pub tid: TerminalId,
     pub field: TextField,
-    /// Sends handed to the connection and not answered yet: `(seq, sent at)`.
-    pub in_flight: Vec<(u64, Instant)>,
+    /// Sends handed to the connection and not answered yet: `(seq, sent at,
+    /// the sent text)`. The text (`None` for a key) comes back into an empty
+    /// field when the send fails, so a reply that never arrived is not lost.
+    pub in_flight: Vec<(u64, Instant, Option<String>)>,
     /// The last reply that settled (answered, dropped, refused or timed out).
     pub last_result: Option<ReplyStatus>,
 }
@@ -103,6 +105,17 @@ impl RemoteInputPanel {
             field,
             in_flight: Vec::new(),
             last_result: None,
+        }
+    }
+
+    /// Put `text` back into the field after a failed send, but only when the
+    /// field is still empty: whatever the user typed since is never replaced.
+    pub fn restore_text(&mut self, text: String) {
+        if self.field.text.is_empty() {
+            self.field.cursor_pos = text.len();
+            self.field.text = text;
+            self.field.selection = None;
+            self.field.scroll_offset_dip = 0.0;
         }
     }
 }

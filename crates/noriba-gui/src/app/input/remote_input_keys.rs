@@ -29,7 +29,14 @@ const VK_X: u32 = 0x58;
 impl App {
     /// The reply panel is open and its field has the keyboard focus.
     pub(crate) fn remote_input_has_focus(&self) -> bool {
-        self.state.remote_input.is_some() && self.state.focused_widget == WidgetId::RemoteInputField
+        // The panel's terminal must still be the active one: a switch shortcut
+        // changes it before Phase A closes the panel (spec 2.5).
+        self.state.focused_widget == WidgetId::RemoteInputField
+            && self
+                .state
+                .remote_input
+                .as_ref()
+                .is_some_and(|p| self.state.active_terminal == Some(p.tid))
     }
 
     /// A keydown while the field may have the focus. Returns whether the

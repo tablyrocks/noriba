@@ -32,6 +32,7 @@ use noriba_messaging::mirror::{InputAction, InputOutcome};
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
+use super::mirror_watch::clean_host;
 use super::remote_input::{IncomingInput, InputRateLimit, MAX_PENDING_INPUTS};
 
 /// Mirror subscribers served at the same time (message peers are counted apart).
@@ -558,7 +559,7 @@ fn read_loop(
     let (instance, peer_host) = match read(stream, frames)? {
         MirrorFrame::Hello {
             v, instance, host, ..
-        } if v == MIRROR_VERSION && instance != our_instance => (instance, host),
+        } if v == MIRROR_VERSION && instance != our_instance => (instance, clean_host(&host)),
         other => {
             tracing::debug!("mirror: peer refused, bad Hello ({other:?})");
             return None;
