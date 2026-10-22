@@ -71,9 +71,18 @@ pub struct RemotePeer {
     pub project: ProjectId,
     pub host: String,
     pub os: HostOs,
+    /// The noriba version its `Hello` named (empty before any `Hello`).
+    pub app_version: String,
     pub link: LinkState,
     /// When the connection was lost (`PeerLost`); a peer lost for long enough is forgotten.
     pub lost_at: Option<Instant>,
+}
+
+impl RemotePeer {
+    /// Whether this peer's noriba takes replies (0.5.17 or newer).
+    pub fn accepts_input(&self) -> bool {
+        noriba_messaging::mirror::supports_input(&self.app_version)
+    }
 }
 
 #[derive(Default, Debug)]

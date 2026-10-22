@@ -52,6 +52,7 @@ fn feed(app: &mut App, inbox: &Arc<Mutex<RemoteInbox>>, all: Vec<TerminalState>)
         peer: peer(1),
         host: "penkichi".into(),
         os: HostOs::MacOs,
+        app_version: "0.5.17".into(),
     });
     inbox
         .events

@@ -7,7 +7,6 @@ use crate::platform::macos::ime::marked_attrs_and_cursor;
 use crate::platform::macos::input::{
     MOD_ALT, MOD_CMD, MOD_CTRL, option_meta_applies, wheel_delta_to_raw,
 };
-use crate::widget_id::WidgetId;
 
 use super::{ImeSnapshot, KeyDownInput, MacInputHost, PendingInput};
 
@@ -138,7 +137,7 @@ impl MacHost {
     /// - Option+←/→ (without Control) are word motion, whatever the
     ///   Option-as-Meta setting.
     /// - Any other Option key is Meta only when `option_meta_applies`
-    ///   and no modal is open; otherwise its `MOD_ALT` is stripped so the key behaves exactly as
+    ///   and no modal is open and the remote reply field has no focus; otherwise its `MOD_ALT` is stripped so the key behaves exactly as
     ///   in mac.3 (AppKit composes the character).
     /// - A `Ctrl+<char>` the router leaves unconsumed (modal `Ignore`
     ///   included) becomes its control character through `on_scalar`
@@ -172,9 +171,11 @@ impl MacHost {
             }
             // A modal's text field takes composed characters (e.g. the
             // Option+E dead key) from `interpretKeyEvents:`, so Option is
-            // never Meta while a modal is open.
+            // never Meta while a modal is open; the remote reply field is
+            // the same kind of text field.
             let meta = !input.meta_exempt
                 && self.app.modal_stack().is_empty()
+                && !self.app.remote_input_has_focus()
                 && option_meta_applies(input.modifier_flags, self.app.option_as_meta());
             if !meta {
                 mods &= !MOD_ALT;
@@ -300,10 +301,10 @@ impl MacHost {
     }
 
     /// The preedit of whichever widget the IME is composing into
-    /// (mirrors `App::ime_marked_utf16_len`'s routing).
+    /// (mirrors `App::ime_marked_utf16_len`'s routing): the focused text
+    /// field (a modal's or the v0.5.17 reply field), else the terminal.
     fn marked_text(&self) -> Option<String> {
-        if self.app.focused_widget() == WidgetId::ModalTextField {
-            let tf = self.app.modal_stack().last()?.text_field()?;
+        if let Some(tf) = self.app.focused_text_field() {
             return tf.ime.as_ref().map(|ime| ime.text.clone());
         }
         self.app.composition().map(|c| c.text.clone())

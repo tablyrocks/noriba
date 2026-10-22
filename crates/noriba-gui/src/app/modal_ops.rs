@@ -857,6 +857,10 @@ impl App {
                 }
                 Some(route)
             }
+            WidgetAction::RemoteInput(action) => {
+                self.dispatch_remote_input(action);
+                None
+            }
             WidgetAction::MainTerminalClose => {
                 if let Some(tid) = self.state.active_terminal {
                     self.request_close_terminal(tid);

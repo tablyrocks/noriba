@@ -68,6 +68,7 @@ impl App {
             self.frame_policy.note_external_change();
         }
         self.push_wants();
+        self.sync_remote_input_panel(now);
         // The header's "last update N s ago" changes by time alone.
         if self
             .state
@@ -172,7 +173,9 @@ impl App {
             | InboxEvent::Gone { peer, .. }
             | InboxEvent::PeerLost { peer }
             | InboxEvent::PeerGone { peer }
-            | InboxEvent::PeerStale { peer, .. } => peer.clone(),
+            | InboxEvent::PeerStale { peer, .. }
+            | InboxEvent::InputResult { peer, .. }
+            | InboxEvent::InputDropped { peer, .. } => peer.clone(),
         };
         let allowed = match &event {
             InboxEvent::Hello { .. } | InboxEvent::Terminals { .. } => {
@@ -185,7 +188,12 @@ impl App {
             return;
         }
         match event {
-            InboxEvent::Hello { peer, host, os } => {
+            InboxEvent::Hello {
+                peer,
+                host,
+                os,
+                app_version,
+            } => {
                 let host = txt_value(&host);
                 // A restarted noriba comes back under a new instance: the
                 // stale rows of the same host are its old ones.
@@ -211,6 +219,7 @@ impl App {
                         project: pid,
                         host,
                         os,
+                        app_version: txt_value(&app_version),
                         link: LinkState::Live,
                         lost_at: None,
                     },
@@ -240,6 +249,12 @@ impl App {
                 };
                 self.state.remote.set_peer_link(&peer, link);
             }
+            InboxEvent::InputResult { peer, seq, outcome } => {
+                self.apply_remote_input_result(&peer, seq, outcome);
+            }
+            InboxEvent::InputDropped { peer, seqs } => {
+                self.apply_remote_input_dropped(&peer, &seqs);
+            }
         }
     }
 
@@ -259,6 +274,7 @@ impl App {
                     project: pid,
                     host: String::new(),
                     os: noriba_messaging::mirror::HostOs::Other,
+                    app_version: String::new(),
                     link: LinkState::Live,
                     lost_at: None,
                 },

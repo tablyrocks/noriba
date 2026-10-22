@@ -454,12 +454,13 @@ tests = [
 
 [[item]]
 id = "RENDER-033"
-title = "Remote screen (#87): the main header of an active remote terminal names the host and terminal, says read-only and the age of the last update (a waiting one leads with the wait, a stale one uses the failed tone); a remote grid is scaled to fit and never above 1; the remote-terminal pixel scene (sidebar row, carousel card and main area with the header) matches the blessed baseline"
+title = "Remote screen (#87): the main header of an active remote terminal names the host and terminal and the age of the last update, says read-only only for a peer older than v0.5.17 (a waiting one leads with the wait, a stale one uses the failed tone); a remote grid is scaled to fit and never above 1; the remote-terminal pixel scene (sidebar row, carousel card and main area with the header and its reply button) matches the blessed baseline"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::tests::remote_tree::an_active_remote_terminal_names_the_header_and_marks_it_read_only",
+  "noriba-gui[lib]::app::tests::remote_tree::an_active_remote_terminal_names_the_header_and_marks_an_old_peer_read_only",
+  "noriba-gui[lib]::app::tests::remote_input_panel::the_header_drops_read_only_for_a_peer_that_takes_replies",
   "noriba-gui[lib]::messaging::header::remote_tests::the_remote_header_names_host_terminal_read_only_and_age",
   "noriba-gui[lib]::messaging::header::remote_tests::a_waiting_remote_header_leads_with_the_wait",
   "noriba-gui[lib]::messaging::header::remote_tests::a_stale_remote_header_uses_the_failed_tone",

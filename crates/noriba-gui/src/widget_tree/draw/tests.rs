@@ -66,7 +66,8 @@ fn fixture_tree() -> WidgetTree {
                 active_terminal: Some(TerminalId::new()),
                 session_name: Some("PowerShell".into()),
                 status_label: None,
-                closable: true,
+                header_action: noriba_gallery::widgets::HeaderAction::Close,
+                reply_open: false,
             },
             WidgetNode::Empty {
                 rect: Rect::new(294.0, 0.0, 906.0, 800.0),
@@ -100,8 +101,11 @@ fn walks_1_node_per_variant() {
             | WidgetNode::Modal { .. }
             | WidgetNode::ToastOverlay { .. }
             | WidgetNode::ViewerSplitter { .. }
-            | WidgetNode::ViewerContainer { .. } => {
-                unreachable!("fixture_tree does not emit Scrim/Modal/ToastOverlay/Viewer nodes")
+            | WidgetNode::ViewerContainer { .. }
+            | WidgetNode::RemoteInputPanel { .. } => {
+                unreachable!(
+                    "fixture_tree does not emit Scrim/Modal/ToastOverlay/Viewer/RemoteInputPanel nodes"
+                )
             }
         };
         assert!(!seen[idx], "variant at index {idx} appeared twice");

@@ -362,6 +362,11 @@ impl InputRouter {
                 KeyRouted::Consumed
             };
         }
+        // v0.5.17: the reply field (its Ctrl chords' WM_CHAR is dropped too).
+        if app.remote_input_key(vk, key_mods, self.scheme) {
+            self.expect_control_char(vk);
+            return KeyRouted::Consumed;
+        }
 
         if let Some(action) = key_to_shortcut(vk, key_mods, self.scheme) {
             // Armed before acting, like the clipboard chords below.
@@ -560,6 +565,9 @@ impl InputRouter {
             app.invalidate();
             return;
         }
+        if app.remote_input_char(scalar) {
+            return;
+        }
         if let Some(ev) = char_to_key_event(scalar, 0) {
             app.send_key_repeated(ev, repeat);
         }
@@ -575,6 +583,9 @@ impl InputRouter {
         };
         if app.dispatch_key_maybe_modal(0, alt, Some(scalar)) {
             app.invalidate();
+            return;
+        }
+        if app.remote_input_char(scalar) {
             return;
         }
         let ev = KeyEvent::char(scalar).with_modifiers(Modifiers {
@@ -596,7 +607,7 @@ impl InputRouter {
         mods_bits: u32,
     ) -> KeyRouted {
         const VK_LEFT: u32 = 0x25;
-        if !app.modal_stack().is_empty() {
+        if !app.modal_stack().is_empty() || app.remote_input_has_focus() {
             return self.route_key(app, host, vk, mods_bits, false, 1);
         }
         app.record_key_down(vk);
@@ -649,6 +660,10 @@ impl InputRouter {
             return;
         }
 
+        // v0.5.17: a press outside the reply panel closes it, then acts.
+        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+        app.close_remote_input_on_press_outside(dip_x, dip_y);
+
         // v0.5.0: a new press of a button the page still holds means its
         // release was lost; the page's claim on it ends here.
         self.viewer_pressed[button_idx(button)] = false;
@@ -670,7 +685,6 @@ impl InputRouter {
             return;
         }
 
-        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),
@@ -1011,6 +1025,11 @@ impl InputRouter {
         app.toggle_blink();
         // A tick inside the hold after a key (v0.5.10) changes nothing.
         if app.blink_visible() == before {
+            return;
+        }
+        // v0.5.17: the reply field's caret is no part of the cursor rect.
+        if app.state().remote_input.is_some() {
+            app.repaint_remote_input_blink();
             return;
         }
         // v0.4.7: partial invalidate (MainTerminal body_rect) instead of

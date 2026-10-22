@@ -60,6 +60,10 @@ pub struct TextField {
     /// how standard single-line text inputs behave (caret can move
     /// freely inside the visible window without shifting the text).
     pub scroll_offset_dip: f32,
+    /// The caret's blink phase: `false` hides the caret of a focused field
+    /// (its border stays). Owners that blink it (the remote reply field)
+    /// flip this per frame; everything else leaves the default `true`.
+    pub caret_visible: bool,
 }
 
 impl TextField {
@@ -107,6 +111,7 @@ impl TextField {
             max_len: Some(64),
             masked: false,
             scroll_offset_dip: 0.0,
+            caret_visible: true,
         }
     }
 
@@ -582,11 +587,10 @@ impl TextField {
             .draw(canvas, fonts);
         }
 
-        // 6: caret — unconditional 1dip bar while focused. Blinking
-        // is App::render's job (it toggles a phase and skips this
-        // call on the "off" half); this method never decides
-        // visibility on its own.
-        if self.focused {
+        // 6: caret — a 1dip bar while focused, unless its owner put it
+        // in the "off" blink phase (`caret_visible`); this method never
+        // decides the phase on its own.
+        if self.focused && self.caret_visible {
             RoundedRect {
                 rect: Rect::new(self.caret_x_dip(font), text_y, 1.0, line_h),
                 radius: Radius::Full,

@@ -52,6 +52,7 @@ fn feed(app: &mut App, inbox: &Arc<Mutex<RemoteInbox>>, all: Vec<TerminalState>)
         peer: peer.clone(),
         host: "penkichi".into(),
         os: HostOs::MacOs,
+        app_version: "0.5.17".into(),
     });
     inbox.events.push(InboxEvent::Terminals { peer, all });
     drop(inbox);
@@ -192,10 +193,13 @@ fn a_remote_card_has_no_close_button() {
 }
 
 #[test]
-fn an_active_remote_terminal_names_the_header_and_marks_it_read_only() {
+fn an_active_remote_terminal_names_the_header_and_marks_an_old_peer_read_only() {
     let (mut app, pid, _inbox) = fixture();
     let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
     assert_eq!(app.state().active_terminal, Some(rid));
+    // A peer older than 0.5.17 takes no replies; a current one drops the mark.
+    let peer = app.state().remote.get(rid).unwrap().peer.clone();
+    app.state_mut().remote.peer_mut(&peer).unwrap().app_version = "0.5.16".into();
 
     let tree = app.test_build_widget_tree();
     let (name, label) = tree

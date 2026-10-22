@@ -23,6 +23,27 @@ pub struct TestMirrorClient {
 
 impl TestMirrorClient {
     pub fn connect(port: u16, key: &MasterKey, instance: [u8; 16]) -> Self {
+        Self::connect_with_version(port, key, instance, "test")
+    }
+
+    /// `connect` announcing `app_version` in the `Hello`.
+    pub fn connect_with_version(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        app_version: &str,
+    ) -> Self {
+        Self::connect_as_host(port, key, instance, app_version, "test")
+    }
+
+    /// `connect_with_version` announcing `host` in the `Hello`.
+    pub fn connect_as_host(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        app_version: &str,
+        host: &str,
+    ) -> Self {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to the host");
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
@@ -63,9 +84,9 @@ impl TestMirrorClient {
         client.send(&MirrorFrame::Hello {
             v: MIRROR_VERSION,
             instance,
-            host: "test".into(),
+            host: host.into(),
             os: HostOs::Other,
-            app_version: "test".into(),
+            app_version: app_version.into(),
         });
         client
     }

@@ -9,12 +9,17 @@ use crate::primitives::{
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, StatusTone, TerminalBackdrop};
+use crate::widgets::{
+    IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant, StatusTone,
+    TerminalBackdrop,
+};
 use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
     Close,
+    /// v0.5.17: the `⌨ 返事` button of a remote terminal that takes replies.
+    Reply,
     /// The terminal viewport — P3 routes clicks here into selection /
     /// mouse-reporting.
     Body,
@@ -32,6 +37,18 @@ pub struct StatusLabel {
     pub tone: StatusTone,
 }
 
+/// v0.5.17: what sits at the right end of the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeaderAction {
+    /// Nothing (a remote terminal that cannot take replies). The header
+    /// geometry is unchanged so the pill and label stay put.
+    None,
+    /// The close button (a local terminal).
+    Close,
+    /// The `⌨ 返事` button (a remote terminal that shares its screen).
+    Reply,
+}
+
 #[derive(Debug, Clone)]
 pub struct MainTerminalContainer {
     pub rect: Rect,
@@ -39,9 +56,10 @@ pub struct MainTerminalContainer {
     pub close_state: InteractionState,
     /// v0.4.6: header status label. `None` hides it entirely.
     pub status_label: Option<StatusLabel>,
-    /// #87: `false` hides the close button (a remote terminal is not ours to
-    /// close). The header geometry is unchanged so the pill and label stay put.
-    closable: bool,
+    /// #87 / v0.5.17: the close button, the reply button, or nothing.
+    header_action: HeaderAction,
+    /// v0.5.17: the reply panel is open (the reply button is drawn filled).
+    reply_open: bool,
 }
 
 impl MainTerminalContainer {
@@ -68,24 +86,36 @@ impl MainTerminalContainer {
     pub const STATUS_LABEL_GAP_PX: f32 = 8.0;
     pub const STATUS_LABEL_STYLE: TextStyle = TextStyle::LabelSm;
 
+    /// v0.5.17: the reply button's label and fixed width (fixed so the reply
+    /// panel can be laid out without measuring text).
+    pub const REPLY_LABEL: &str = "⌨ 返事";
+    pub const REPLY_BUTTON_WIDTH_PX: f32 = 84.0;
+
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
             rect,
             session_name: session_name.into(),
             close_state: InteractionState::Idle,
             status_label: None,
-            closable: true,
+            header_action: HeaderAction::Close,
+            reply_open: false,
         }
     }
 
-    /// #87: `false` hides the close button and its hit area.
-    pub fn with_closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
+    /// #87 / v0.5.17: what the header's right end holds (and hit-tests).
+    pub fn with_header_action(mut self, action: HeaderAction) -> Self {
+        self.header_action = action;
         self
     }
 
-    pub fn is_closable(&self) -> bool {
-        self.closable
+    pub fn header_action(&self) -> HeaderAction {
+        self.header_action
+    }
+
+    /// v0.5.17: draws the reply button as pressed while its panel is open.
+    pub fn with_reply_open(mut self, open: bool) -> Self {
+        self.reply_open = open;
+        self
     }
 
     pub fn with_close_state(mut self, state: InteractionState) -> Self {
@@ -147,7 +177,7 @@ impl MainTerminalContainer {
         // spill past the close button and, at the extreme, out of the
         // container itself. `Text` inside the pill elides to its own
         // rect so shrinking the pill also shrinks the visible text.
-        let close_x = self.close_button().rect.x;
+        let close_x = self.header_action_x();
         let available = (close_x - pill_x - Self::PAD_X).max(0.0);
         let natural = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
         let width = natural.min(available);
@@ -167,7 +197,7 @@ impl MainTerminalContainer {
     pub fn status_label_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
         let label = self.status_label.as_ref()?;
         let pill = self.name_pill_rect(m);
-        let close_x = self.close_button().rect.x;
+        let close_x = self.header_action_x();
         let x = pill.right() + Self::STATUS_LABEL_GAP_PX;
         let available = (close_x - Self::PAD_X - x).max(0.0);
         let width = m
@@ -194,14 +224,51 @@ impl MainTerminalContainer {
         .with_state(self.close_state)
     }
 
+    /// v0.5.17: the reply button, in the close button's slot (right-aligned,
+    /// same height, wider).
+    pub fn reply_button(&self) -> PillButton {
+        let close = self.close_button().rect;
+        let width = Self::REPLY_BUTTON_WIDTH_PX;
+        PillButton::new(
+            Rect::new(close.right() - width, close.y, width, close.height),
+            Self::REPLY_LABEL,
+        )
+        .with_variant(if self.reply_open {
+            PillButtonVariant::Primary
+        } else {
+            PillButtonVariant::Secondary
+        })
+        .with_text_style(TextStyle::LabelMd)
+    }
+
+    /// The left edge of the header's right-end slot: the pill and the status
+    /// label stop one `PAD_X` short of it.
+    fn header_action_x(&self) -> f32 {
+        match self.header_action {
+            HeaderAction::Reply => self.reply_button().rect.x,
+            HeaderAction::None | HeaderAction::Close => self.close_button().rect.x,
+        }
+    }
+
     pub fn backdrop(&self) -> TerminalBackdrop {
         TerminalBackdrop::new(self.body_rect(), TextStyle::CodeBody)
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<MainTerminalContainerHit> {
-        let close = self.close_button().rect;
-        if self.closable && hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
-            return Some(MainTerminalContainerHit::Close);
+        match self.header_action {
+            HeaderAction::Close => {
+                let close = self.close_button().rect;
+                if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
+                    return Some(MainTerminalContainerHit::Close);
+                }
+            }
+            HeaderAction::Reply => {
+                let reply = self.reply_button().rect;
+                if hit_test_rounded_rect(&reply, Radius::Full.px(reply.height), point) {
+                    return Some(MainTerminalContainerHit::Reply);
+                }
+            }
+            HeaderAction::None => {}
         }
         let body = self.body_rect();
         if point.0 >= body.x
@@ -294,10 +361,13 @@ impl MainTerminalContainer {
             .draw(canvas, fonts);
         }
 
-        if self.closable {
-            self.close_button()
+        match self.header_action {
+            HeaderAction::Close => self
+                .close_button()
                 .with_tint(palette.terminal_fg)
-                .draw(canvas, fonts, palette);
+                .draw(canvas, fonts, palette),
+            HeaderAction::Reply => self.reply_button().draw(canvas, fonts, palette),
+            HeaderAction::None => {}
         }
 
         // Border last so it sits over both the band and the grid.
@@ -410,6 +480,27 @@ mod tests {
         );
         // Header, but not on the close button: nothing to click.
         assert_eq!(c.hit_test((400.0, 10.0)), None);
+    }
+
+    #[test]
+    fn the_reply_button_takes_the_close_slot_and_the_label_stops_before_it() {
+        let m = FixedAdvance::new(10.0);
+        let c = container()
+            .with_header_action(HeaderAction::Reply)
+            .with_status_label(Some(StatusLabel {
+                text: "x".repeat(200),
+                tone: StatusTone::Running,
+            }));
+        let reply = c.reply_button().rect;
+        assert_eq!(reply.right(), c.close_button().rect.right());
+        assert_eq!(reply.width, MainTerminalContainer::REPLY_BUTTON_WIDTH_PX);
+        let label = c.status_label_rect(&m).expect("label");
+        assert!(label.right() <= reply.x - MainTerminalContainer::PAD_X + 0.01);
+        let centre = (reply.x + reply.width / 2.0, reply.y + reply.height / 2.0);
+        assert_eq!(c.hit_test(centre), Some(MainTerminalContainerHit::Reply));
+        // Without the reply action the same point is inert header.
+        let none = container().with_header_action(HeaderAction::None);
+        assert_eq!(none.hit_test(centre), None);
     }
 
     #[test]

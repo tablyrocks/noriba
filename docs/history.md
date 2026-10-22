@@ -2683,3 +2683,57 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
 - Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).
+
+## v0.5.17 remote input (issue #98) (2026-10-22)
+
+Branch `feature/v0.5.17-remote-input`, spec `docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`, plan
+`docs/superpowers/plans/2026-10-22-noriba-v0.5.17-remote-input.md`, ADR `docs/adr/0004-gui-sends-replies-to-remote-terminals.md`.
+Takes over v0.5.15's D3 "read-only; direct key input is the next step".
+
+- Background: a remote terminal could be watched but not answered. When a Claude Code on another machine stops at "give the
+  push instruction yourself" or at a choice list, a person had to walk to that machine and type. What is wanted is a short
+  reply to a waiting terminal, not SSH-style remote control (洋一郎, 2026-10-22).
+- 洋一郎's decisions: the main header of a remote terminal gets a "⌨ 返事" button that opens a small floating panel (not a
+  modal, nothing dimmed) with a one-line text field and eight key buttons (↑ ↓ ← → Enter Esc Tab Ctrl+C); a reply is
+  accepted by every joined terminal of the project (no per-terminal opt-in); it is sent from the GUI only (D5 / D6, ADR 0004).
+- My calls: `--no-screen` terminals take no replies (D8); no sender header on a reply (D9); an older peer or a Stale one
+  disables the send buttons with a reason (D10); the result is shown inside the panel, no toast (D11); the wire carries
+  logical keys and the publisher encodes them from the terminal's own modes (D14); the text is flattened to one line on the
+  publisher too and capped by `MAX_INPUT_TEXT` = 4096 bytes (D15); ⏸️ joins take the reply with CR (D17); a delivered reply
+  acknowledges the wait (D19: a Claude Code star title keeps a wait alive through typing); `Input` is accepted only for a
+  terminal in that subscriber's `Wants` (D20).
+- Wire: two new `MirrorFrame` variants at the end (`Input { seq, .. }` viewer -> publisher, `InputResult { seq, outcome }`
+  back); `MIRROR_VERSION` stays 1 and `Hello` keeps its shape. The viewer sends `Input` only when the peer's Hello
+  `app_version` passes `supports_input` (>= 0.5.17), so a v0.5.16 peer sees no new frame and keeps its connection (D16: the
+  workspace version was bumped on the branch's first commit so two dev machines see each other as 0.5.17).
+- Publisher: `messaging/remote_input.rs` (`clean_reply_text`, `key_event_for`, `InputRateLimit` 20 per second per connection,
+  `MAX_PENDING_INPUTS` 64); `mirror_publish.rs` queues `IncomingInput` for the UI and `app/remote_input_apply.rs`
+  (`sync_remote_input`, Phase A) checks, injects into the PTY and answers exactly one `InputResult` per input. Logs carry the
+  length of a reply, never its text.
+- Viewer: a per-peer outbox in `mirror_watch.rs` (dropped on disconnect, so a reply never arrives after a reconnect);
+  `app/remote_input_panel.rs` tracks pending seqs and times a reply out after `REPLY_TIMEOUT` (5 s: "unknown");
+  `ReplyFailure::TooLong` is the viewer-side oversize refusal. The field takes keys, characters, paste and IME only while it
+  has focus (`remote_input_has_focus`); the old "input to a remote terminal goes nowhere" rule holds otherwise. IME
+  composition works on Windows and macOS.
+- Rulings recorded during the build: the caret blinks with the terminal cursor's tick (a blinking caret shows focus in a
+  non-modal panel; the modal field's caret is steady because its tick is parked), and the blink park is refreshed every frame
+  in Phase A; Task 3 and Task 5 implementers drafted code before tests (the final review looked at those tests).
+- macOS key path: `key_down_for` returns before `interpretKeyEvents:` when the router consumed Enter / Esc / arrows for the
+  field, so they are not handled twice; Cmd chords reach the field through `performKeyEquivalent:`. MEV-044
+  (`tests/macos_events/remote_input.rs`) and `partial_redraw_macos::a_remote_input_field_change_is_never_a_partial_frame` were
+  written on Windows and first ran on the Mac in Gate 1 (both passed).
+- Gate 2: 13 task-scoped reviews, then the whole-branch review (0 Critical / 1 Important: a reply that did not arrive lost
+  its text; now the text is put back into an empty field on a failure, a drop or the 5 s timeout), fixed in one wave with 7
+  minors and re-reviewed clean. 洋一郎 reviewed the panel in the gallery (new v0.5.17 section on the Widgets page; "LGTM").
+- Gate 1: Windows (record `17ea43fd`; 11/11 gates, 270 items, 3,388 passed / 0 failed / 10 ignored; the first run failed at
+  build because `target/debug` had grown to 505.8 GiB and filled C:, the second at link because RENDER-033 still named a test
+  renamed in Task 6, fixed in `2e60c0f4`) and macOS (record `79c792f9` on `17ea43fd`, asked through `noriba-cli msg`; 11/11
+  gates, 355 items, 3,328 passed / 0 failed / 5 ignored; the Mac had moved from macOS 26.3.1 to 27.0.1, so every scene was
+  re-blessed after a compare of the old commit redrawn on 27.0.1 showed diffs only in widgets-t0..t3 / remote-terminal /
+  sidebar-expanded). Windows baselines were re-blessed after a compare against a copy plus the new widgets-t4.
+  `qa merge v0.5.17` / `qa status v0.5.17`: 0 automated problems. Completed 2026-10-22.
+- Follow-ups (not in this release): a restored long reply does not scroll its caret into view; no macOS test for
+  Option-as-Meta being off while the field has focus; a peer whose first mirror frame is not `Hello` gets that frame logged
+  with its derived `Debug` (an `Input` would show its text); Windows AltGr+A/C/V/X act as editing chords in the field (as in
+  the modal field); menu Copy still copies the terminal selection while the field has focus; a card shorter than about
+  170 DIP lets the panel cover its own button.

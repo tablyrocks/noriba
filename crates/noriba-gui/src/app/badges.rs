@@ -10,7 +10,7 @@ use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status
 use crate::session::Session;
 use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
-use crate::state::remote::RemoteHub;
+use crate::state::remote::{RemoteHub, RemotePeer};
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_messaging::mirror::WireStatus;
@@ -82,7 +82,8 @@ pub(super) fn apply_session_badges(
                     if !sessions.contains_key(&tid)
                         && let Some(r) = remote.get(tid)
                     {
-                        return Some(remote_status_label(r, now));
+                        let accepts = remote.peer(&r.peer).is_some_and(RemotePeer::accepts_input);
+                        return Some(remote_status_label(r, accepts, now));
                     }
                     let session_label = sessions.get(&tid).and_then(|session| {
                         let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);

@@ -490,3 +490,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
 ]
+
+[[item]]
+id = "MEV-044"
+title = "The v0.5.17 remote reply field takes the IME through the real TerminalView: setMarkedText: shows the preedit in the field (hasMarkedText answers yes, no terminal preedit), firstRectForCharacterRange: anchors at the field caret's x inside the window, a Return while marked never reaches the router and sends nothing, insertText: commits into the field without sending, the next Return is consumed by the router and sends the text once, and Cmd+A through performKeyEquivalent: selects the field's text; nothing reaches a PTY"
+introduced = "v0.5.17"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::remote_input::mev044_remote_input_field_takes_marked_text",
+]

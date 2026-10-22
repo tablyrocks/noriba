@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use noriba_gallery::primitives::{InteractionState, Rect, TruncateMode};
 use noriba_gallery::widgets::{
-    PanelSection, PreviewCard as GalleryPreviewCard, PreviewCarousel as GalleryPreviewCarousel,
-    ProjectRail as GalleryProjectRail, RailTile, Sidebar as GallerySidebar,
-    SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
+    HeaderAction, PanelSection, PreviewCard as GalleryPreviewCard,
+    PreviewCarousel as GalleryPreviewCarousel, ProjectRail as GalleryProjectRail, RailTile,
+    Sidebar as GallerySidebar, SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
     TerminalListItem as GalleryTerminalListItem, ToastData, heading_text,
 };
 
@@ -28,6 +28,7 @@ use crate::widget_tree::node::{
     PreviewCardLayout, RailTileRow, RemoteMark, TerminalRow, ToastNodeView, ViewerHeaderView,
     WidgetNode,
 };
+use crate::widget_tree::remote_input::remote_input_panel_node;
 use noriba_messaging::mirror::WireStatus;
 
 /// The viewer card's header data for `tid`, or `None` without a viewer.
@@ -97,6 +98,8 @@ pub fn build_widget_tree_at(
     let right_side_rect = slots[&LayoutSlot::RightSide];
 
     let mut nodes = vec![build_sidebar_node(state, sidebar_rect, now, home)];
+    // v0.5.17: the main card's rect while it carries the reply button.
+    let mut reply_card = None;
     // v0.5.1: no splitter while collapsed (no grip, no hit, no drag); the
     // gap its layout slot keeps stays empty.
     if !state.sidebar_collapsed {
@@ -146,14 +149,20 @@ pub fn build_widget_tree_at(
         );
         state.preview_visible_count = visible_count;
         nodes.push(carousel_node);
+        let header_action = header_action(state);
+        if header_action == HeaderAction::Reply {
+            reply_card = Some(main_terminal_container_rect);
+        }
         nodes.push(WidgetNode::MainTerminalContainer {
             rect: main_terminal_container_rect,
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
             status_label: None,
-            closable: !state
-                .active_terminal
-                .is_some_and(|tid| state.is_remote(tid)),
+            header_action,
+            reply_open: state
+                .remote_input
+                .as_ref()
+                .is_some_and(|p| Some(p.tid) == state.active_terminal),
         });
         if let (Some(&splitter), Some(&viewer), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),
@@ -267,9 +276,26 @@ pub fn build_widget_tree_at(
         });
     }
 
+    // v0.5.17: last, so it is drawn and hit-tested above the body and toasts.
+    if let Some(card) = reply_card
+        && let Some(panel) = remote_input_panel_node(state, card)
+    {
+        nodes.push(panel);
+    }
+
     WidgetTree {
         root_rect: viewport,
         nodes,
+    }
+}
+
+/// v0.5.17: a local terminal can be closed; a remote one that shares its
+/// screen takes replies; any other remote one has nothing there.
+fn header_action(state: &AppState) -> HeaderAction {
+    match state.active_terminal.map(|tid| state.remote.get(tid)) {
+        Some(Some(remote)) if remote.shares_screen => HeaderAction::Reply,
+        Some(Some(_)) => HeaderAction::None,
+        _ => HeaderAction::Close,
     }
 }
 

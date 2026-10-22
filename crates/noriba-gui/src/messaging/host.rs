@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::mirror::{TerminalState, TerminalUuid};
+use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid};
 use noriba_messaging::net::{
     DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
@@ -28,6 +28,7 @@ use noriba_viewer::protocol::IpcResponse;
 
 use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
 use super::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
+use super::remote_input::IncomingInput;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
@@ -499,6 +500,7 @@ pub struct MessagingHost {
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
+    mirror_gate: Arc<MirrorGate>,
     /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
     watcher: Option<MirrorWatcher>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
@@ -535,11 +537,11 @@ impl MessagingHost {
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
-        let publishers = Arc::new(MirrorPublishers::default());
+        let publishers = Arc::new(MirrorPublishers::new(wake.clone()));
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
-            hello: hello_frame(instance, gethostname()),
+            hello: Mutex::new(hello_frame(instance, gethostname())),
             shutdown: shutdown.clone(),
             count: Arc::new(AtomicUsize::new(0)),
         });
@@ -630,6 +632,7 @@ impl MessagingHost {
             incoming_queue,
             instance,
             publishers,
+            mirror_gate: gate,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
@@ -745,6 +748,32 @@ impl MessagingHost {
         self.publishers.viewers()
     }
 
+    /// Replies typed on viewing machines, in arrival order (UI thread).
+    pub fn take_remote_inputs(&self) -> Vec<IncomingInput> {
+        self.publishers.take_inputs()
+    }
+
+    /// Answers the `Input` `seq` of `subscriber`; nothing when it is gone.
+    pub fn reply_remote_input(&self, subscriber: u64, seq: u64, outcome: InputOutcome) {
+        self.publishers.reply_input(subscriber, seq, outcome);
+    }
+
+    /// Test seam: pushes into the queue the subscriber reader uses (a full
+    /// queue drops it). Used by the publisher-side App tests (Task 5); inert
+    /// unless called.
+    #[doc(hidden)]
+    pub fn test_push_remote_input(&self, input: IncomingInput) {
+        self.publishers.push_input(input);
+    }
+
+    /// Test seam: the `app_version` this host announces in its mirror `Hello`
+    /// (for an old-peer test). Set it before any subscriber connects; inert
+    /// unless called.
+    #[doc(hidden)]
+    pub fn test_set_mirror_app_version(&self, version: &str) {
+        self.mirror_gate.set_app_version(version);
+    }
+
     /// The terminals any subscriber asked screens for.
     pub fn mirror_wants(&self) -> HashSet<TerminalUuid> {
         self.publishers.wants()
@@ -780,6 +809,27 @@ impl MessagingHost {
     pub fn forget_peer(&self, peer: &PeerKey) {
         if let Some(w) = &self.watcher {
             w.forget_peer(peer);
+        }
+    }
+
+    /// See `MirrorWatcher::send_remote_input`.
+    pub fn send_remote_input(
+        &self,
+        peer: &PeerKey,
+        seq: u64,
+        terminal: TerminalUuid,
+        action: InputAction,
+    ) -> bool {
+        self.watcher
+            .as_ref()
+            .is_some_and(|w| w.send_remote_input(peer, seq, terminal, action))
+    }
+
+    /// Test seam: see `MirrorWatcher::test_hold_input_writers`.
+    #[doc(hidden)]
+    pub fn test_hold_remote_input_writers(&self, hold: bool) {
+        if let Some(w) = &self.watcher {
+            w.test_hold_input_writers(hold);
         }
     }
 

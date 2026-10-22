@@ -20,6 +20,7 @@ pub mod preview_card;
 pub mod preview_carousel;
 pub mod project_header;
 pub mod project_rail;
+pub mod remote_input_panel;
 pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_panel;
@@ -32,13 +33,18 @@ pub mod viewer_container;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
-pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHit, StatusLabel};
+pub use main_terminal_container::{
+    HeaderAction, MainTerminalContainer, MainTerminalContainerHit, StatusLabel,
+};
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{PreviewCard, PreviewCardHit, StatusTone};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit};
 pub use project_rail::{ProjectRail, ProjectRailHit, RailTile, tile_label, wait_dot_text};
+pub use remote_input_panel::{
+    REMOTE_INPUT_KEY_LABELS, REMOTE_INPUT_SEND_LABEL, RemoteInputPanelLayout, RemoteInputPopover,
+};
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};

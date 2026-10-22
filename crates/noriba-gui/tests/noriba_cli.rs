@@ -447,3 +447,28 @@ fn a_starting_host_is_retried_until_it_answers() {
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 }
+
+/// Spec D5: an agent must never be able to send a reply to another machine's
+/// terminal, so `noriba-cli` has no verb for remote input. Every spelling
+/// is a usage error (exit 2) that reaches no IPC endpoint.
+#[test]
+fn the_cli_has_no_way_to_send_remote_input() {
+    let server = unique_server();
+    for args in [
+        &["msg", "input", "tid", "hello"][..],
+        &["msg", "key", "tid", "enter"][..],
+        &["msg", "reply", "tid", "hello"][..],
+        &["input"][..],
+        &["input", "hello"][..],
+        &["key", "enter"][..],
+    ] {
+        let out = cli()
+            .env("NORIBA_TERMINAL_ID", "tid-1")
+            .env("NORIBA_IPC", server.endpoint())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+    }
+    assert!(server.try_recv().is_none(), "no request may reach the host");
+}

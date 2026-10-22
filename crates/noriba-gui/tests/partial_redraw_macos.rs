@@ -621,3 +621,44 @@ fn bar_cursor_blink_frames_are_partial_and_leave_no_trail() {
 fn underscore_cursor_blink_frames_are_partial_and_leave_no_trail() {
     edge_cursor_blinks_without_trails(noriba_config::SerdeCursorStyle::Underscore);
 }
+
+/// v0.5.17: the reply panel's field lives outside the terminal's cursor
+/// cell and body rect, so neither a field edit nor the caret's blink tick may
+/// be drawn as a partial frame. NOT executed on the Windows host that wrote it.
+#[test]
+fn a_remote_input_field_change_is_never_a_partial_frame() {
+    use noriba_gui::app::InputRouter;
+    use noriba_gui::shortcut::ShortcutScheme;
+
+    let mut app = match App::new_test_app() {
+        Ok(app) => app,
+        Err(e) => {
+            noriba_render::metal::test_support::report_missing_metal(
+                "partial_redraw_macos",
+                &format!("{e:?}"),
+            );
+            return;
+        }
+    };
+    let pid = app.state().active_project.expect("seeded project");
+    let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    app.render().expect("first render");
+    app.test_open_remote_input(rid);
+    assert!(app.state().remote_input.is_some(), "panel opened");
+    app.render().expect("render with the panel");
+
+    // A typed character.
+    let before = app.test_partial_frame_count();
+    app.test_type_into_remote_input("a");
+    app.render().expect("render after typing");
+    assert_eq!(app.test_partial_frame_count(), before, "typing: full frame");
+
+    // The caret's blink tick (after the typing hold ran out).
+    std::thread::sleep(Duration::from_millis(450));
+    let mut router = InputRouter::with_scheme(ShortcutScheme::Mac);
+    let phase = app.blink_visible();
+    router.on_blink_tick(&mut app);
+    assert_ne!(app.blink_visible(), phase, "the tick flipped the phase");
+    app.render().expect("render after the tick");
+    assert_eq!(app.test_partial_frame_count(), before, "blink: full frame");
+}

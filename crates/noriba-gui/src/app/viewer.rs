@@ -645,6 +645,10 @@ impl App {
     /// A noriba copy / paste chord while the viewer page may have focus.
     /// Returns whether the chord was consumed.
     pub fn handle_clipboard_chord(&mut self, chord: ClipboardChord) -> bool {
+        // v0.5.17: a paste (the menu's included) goes to a focused reply field.
+        if matches!(chord, ClipboardChord::Paste) && self.remote_input_has_focus() {
+            return self.remote_input_paste();
+        }
         match (chord, self.viewer_has_focus()) {
             (ClipboardChord::Copy, true) => {
                 self.viewer_copy_request += 1;

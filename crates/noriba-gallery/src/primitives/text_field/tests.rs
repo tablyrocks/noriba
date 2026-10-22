@@ -250,6 +250,29 @@ fn draw_focused_paints_the_caret_at_the_caret_metrics_x_inside_the_content_clip(
 }
 
 #[test]
+fn draw_with_the_caret_hidden_keeps_the_text_and_border_but_paints_no_caret() {
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
+
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let palette = Palette::for_theme(noriba_config::AppTheme::default());
+    let shown = tf("ab");
+    let mut hidden = tf("ab");
+    hidden.caret_visible = false;
+    let mut with = RecordingCanvas::new(1.0);
+    shown.draw(&mut with, &fonts, &palette, &FixedFont);
+    let mut without = RecordingCanvas::new(1.0);
+    hidden.draw(&mut without, &fonts, &palette, &FixedFont);
+
+    // Exactly the caret's fill is missing; the border (first command) stays.
+    assert_eq!(without.cmds.len() + 1, with.cmds.len());
+    assert_eq!(without.cmds[0], with.cmds[0]);
+    let n = without.cmds.len();
+    assert_eq!(without.cmds[n - 1], DrawCmd::PopClip);
+    assert_eq!(without.cmds[..n - 1], with.cmds[..n - 1]);
+}
+
+#[test]
 fn body_md_caret_metrics_measures_through_ui_fonts_at_body_md() {
     use crate::text_layout::TextMeasure;
     use noriba_render::FakeFontLoader;

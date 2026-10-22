@@ -28,7 +28,12 @@ use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid,
     WireCursor, derive_direction_keys, diff_rows,
 };
+use noriba_messaging::mirror::{InputAction, InputOutcome};
+use noriba_pty::WakeFn;
 use noriba_terminal::Row;
+
+use super::mirror_watch::clean_host;
+use super::remote_input::{IncomingInput, InputRateLimit, MAX_PENDING_INPUTS};
 
 /// Mirror subscribers served at the same time (message peers are counted apart).
 pub const MAX_MIRROR_PEERS: usize = 8;
@@ -63,6 +68,11 @@ pub(crate) enum PublishCmd {
     Terminals(Vec<TerminalState>),
     Gone(TerminalUuid),
     Screen(Arc<ScreenSnapshot>),
+    /// The answer to one `Input` (a control frame: it never competes with the screen budget).
+    InputResult {
+        seq: u64,
+        outcome: InputOutcome,
+    },
     Close,
 }
 
@@ -157,8 +167,11 @@ struct Registry {
 }
 
 /// The subscribers of one `MessagingHost`.
-#[derive(Default)]
 pub(crate) struct MirrorPublishers {
+    /// Called after an `Input` is queued for the UI thread.
+    wake: WakeFn,
+    /// `Input` frames waiting for the UI thread, in arrival order.
+    inputs: Mutex<Vec<IncomingInput>>,
     inner: Mutex<Registry>,
     next_id: AtomicU64,
     /// The newest screen published per terminal, replayed to a subscriber
@@ -175,6 +188,47 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl MirrorPublishers {
+    pub(crate) fn new(wake: WakeFn) -> Self {
+        Self {
+            wake,
+            inputs: Mutex::default(),
+            inner: Mutex::default(),
+            next_id: AtomicU64::default(),
+            latest: Mutex::default(),
+            sharing: Mutex::default(),
+        }
+    }
+
+    /// Queues an `Input` for the UI thread and wakes it; `false` when
+    /// `MAX_PENDING_INPUTS` already wait.
+    pub(crate) fn push_input(&self, input: IncomingInput) -> bool {
+        {
+            let mut q = lock(&self.inputs);
+            if q.len() >= MAX_PENDING_INPUTS {
+                return false;
+            }
+            q.push(input);
+        }
+        (self.wake)();
+        true
+    }
+
+    pub(crate) fn take_inputs(&self) -> Vec<IncomingInput> {
+        std::mem::take(&mut *lock(&self.inputs))
+    }
+
+    /// Queues the `InputResult` for one subscriber; nothing when it is gone.
+    pub(crate) fn reply_input(&self, subscriber: u64, seq: u64, outcome: InputOutcome) {
+        let shared = lock(&self.inner)
+            .subs
+            .iter()
+            .find(|s| s.id == subscriber)
+            .map(|s| s.shared.clone());
+        if let Some(shared) = shared {
+            shared.queue_control(PublishCmd::InputResult { seq, outcome });
+        }
+    }
+
     pub(crate) fn viewers(&self) -> usize {
         lock(&self.inner).subs.len()
     }
@@ -355,12 +409,21 @@ pub(crate) fn hello_frame(instance: [u8; 16], host: String) -> MirrorFrame {
 pub(crate) struct MirrorGate {
     pub(crate) publishers: Arc<MirrorPublishers>,
     pub(crate) instance: [u8; 16],
-    pub(crate) hello: MirrorFrame,
+    /// Behind a lock only so a test can change the announced version.
+    pub(crate) hello: Mutex<MirrorFrame>,
     pub(crate) shutdown: Arc<AtomicBool>,
     pub(crate) count: Arc<AtomicUsize>,
 }
 
 impl MirrorGate {
+    /// Test seam: the `app_version` later subscribers are told in `Hello`.
+    pub(crate) fn set_app_version(&self, version: &str) {
+        let mut hello = self.hello.lock().unwrap_or_else(|e| e.into_inner());
+        if let MirrorFrame::Hello { app_version, .. } = &mut *hello {
+            *app_version = version.to_string();
+        }
+    }
+
     /// Serves `stream` as a subscriber unless `MAX_MIRROR_PEERS` already are.
     pub(crate) fn accept(&self, stream: TcpStream, session_key: [u8; 32]) {
         if self.shutdown.load(Ordering::Relaxed) {
@@ -375,7 +438,7 @@ impl MirrorGate {
             session_key,
             self.publishers.clone(),
             self.instance,
-            self.hello.clone(),
+            self.hello.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             self.shutdown.clone(),
             slot,
         );
@@ -493,12 +556,10 @@ fn read_loop(
             .ok()
             .and_then(|b| MirrorFrame::decode(&b).ok())
     };
-    let instance = match read(stream, frames)? {
-        MirrorFrame::Hello { v, instance, .. }
-            if v == MIRROR_VERSION && instance != our_instance =>
-        {
-            instance
-        }
+    let (instance, peer_host) = match read(stream, frames)? {
+        MirrorFrame::Hello {
+            v, instance, host, ..
+        } if v == MIRROR_VERSION && instance != our_instance => (instance, clean_host(&host)),
         other => {
             tracing::debug!("mirror: peer refused, bad Hello ({other:?})");
             return None;
@@ -506,6 +567,7 @@ fn read_loop(
     };
     stream.set_read_timeout(Some(MIRROR_STALE)).ok()?;
     let id = publishers.register(instance, shared.clone(), wants.clone());
+    let mut rate = InputRateLimit::new();
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
             Some(MirrorFrame::Wants { terminals }) => {
@@ -534,6 +596,35 @@ fn read_loop(
                 }
             }
             Some(MirrorFrame::Heartbeat) => {}
+            Some(MirrorFrame::Input {
+                seq,
+                terminal,
+                action,
+            }) => {
+                // The reply text never reaches a log, only its length.
+                if let InputAction::Text(t) = &action {
+                    tracing::debug!("mirror: input seq {seq}, {} bytes of text", t.len());
+                }
+                // Whether the terminal is alive is the UI thread's call.
+                let early = if !rate.allow(Instant::now()) {
+                    Some(InputOutcome::Refused)
+                } else if !lock(wants).contains(&terminal) {
+                    Some(InputOutcome::NotJoined)
+                } else if !publishers.push_input(IncomingInput {
+                    subscriber: id,
+                    host: peer_host.clone(),
+                    seq,
+                    terminal,
+                    action,
+                }) {
+                    Some(InputOutcome::Refused)
+                } else {
+                    None
+                };
+                if let Some(outcome) = early {
+                    shared.queue_control(PublishCmd::InputResult { seq, outcome });
+                }
+            }
             Some(other) => {
                 tracing::debug!("mirror: unexpected frame from a subscriber: {other:?}");
                 break;
@@ -632,6 +723,9 @@ fn write_loop(
                     Some(MirrorFrame::Gone { terminal })
                 }
                 PublishCmd::Screen(snap) => screen_frame(&snap, wants, &mut last_sent),
+                PublishCmd::InputResult { seq, outcome } => {
+                    Some(MirrorFrame::InputResult { seq, outcome })
+                }
             };
             if let Some(f) = frame {
                 if !send(stream, &f) {
@@ -722,6 +816,7 @@ mod tests {
                 PublishCmd::Terminals(_) => "T".to_string(),
                 PublishCmd::Gone(id) => format!("G{}", id[0]),
                 PublishCmd::Screen(s) => format!("S{}/{}", s.id[0], s.generation),
+                PublishCmd::InputResult { seq, .. } => format!("R{seq}"),
                 PublishCmd::Close => "C".to_string(),
             })
             .collect()

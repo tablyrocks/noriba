@@ -341,11 +341,159 @@ fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
         },
     );
     frame(&mut b);
-    let label = remote_status_label(b.state().remote.get(rid).expect("remote"), Instant::now());
+    let label = remote_status_label(
+        b.state().remote.get(rid).expect("remote"),
+        true,
+        Instant::now(),
+    );
     assert!(
         label.text.contains("最終更新 0 秒前") || label.text.contains("最終更新 1 秒前"),
         "a heartbeat counts as an update: {}",
         label.text
     );
     drop(a);
+}
+
+/// Pumps B's frames until `n` replies typed in B's panel have arrived at A's
+/// host, and returns what was taken from A's queue (it neither writes a PTY
+/// nor answers).
+fn take_inputs_until(
+    a: &Publisher,
+    b: &mut App,
+    n: usize,
+) -> Vec<noriba_gui::messaging::remote_input::IncomingInput> {
+    let mut got = Vec::new();
+    let end = Instant::now() + APPEAR_WITHIN;
+    while got.len() < n {
+        frame(b);
+        got.extend(a.host.take_remote_inputs());
+        assert!(
+            Instant::now() < end,
+            "timed out: {} of {n} inputs",
+            got.len()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    got
+}
+
+#[test]
+fn a_reply_from_the_panel_reaches_the_publisher_and_comes_back_delivered() {
+    use noriba_gui::state::remote_input::ReplyStatus;
+    use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
+
+    let mut a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    b.set_active_terminal(rid);
+    frames_until(
+        &mut b,
+        "A to be asked for the screen",
+        APPEAR_WITHIN,
+        |_| a.host.mirror_wants().contains(&a.id),
+    );
+    a.output(b"hello");
+    frames_until(&mut b, "the screen", APPEAR_WITHIN, |b| {
+        remote_lines(b, rid).first().is_some_and(|l| l == "hello")
+    });
+    // The hello carries the peer's version; the panel opens once it is known.
+    b.test_open_remote_input(rid);
+    assert!(b.state().remote_input.is_some(), "the panel opens");
+
+    let reply = "プッシュしてください";
+    b.test_send_remote_input_key(InputKey::Down);
+    b.test_send_remote_input_key(InputKey::Down);
+    b.test_send_remote_input_key(InputKey::Enter);
+    b.test_type_into_remote_input(reply);
+    b.test_send_remote_input_text();
+    assert!(
+        b.state()
+            .remote_input
+            .as_ref()
+            .unwrap()
+            .field
+            .text
+            .is_empty(),
+        "the field is emptied once the connection took the text"
+    );
+
+    let inputs = take_inputs_until(&a, &mut b, 4);
+    let actions: Vec<InputAction> = inputs.iter().map(|i| i.action.clone()).collect();
+    assert_eq!(
+        actions,
+        vec![
+            InputAction::Key(InputKey::Down),
+            InputAction::Key(InputKey::Down),
+            InputAction::Key(InputKey::Enter),
+            InputAction::Text(reply.into()),
+        ],
+        "in the order they were sent"
+    );
+    assert!(inputs.iter().all(|i| i.terminal == a.id));
+
+    // A's apply, by hand: the terminal is joined and sharing; answer each.
+    for input in &inputs {
+        a.host
+            .reply_remote_input(input.subscriber, input.seq, InputOutcome::Delivered);
+    }
+    frames_until(&mut b, "the delivered result", APPEAR_WITHIN, |b| {
+        let p = b.state().remote_input.as_ref().unwrap();
+        p.in_flight.is_empty() && p.last_result == Some(ReplyStatus::Delivered)
+    });
+}
+
+#[test]
+fn a_viewer_never_sends_input_to_a_publisher_that_says_0_5_16() {
+    use noriba_gui::state::remote_input::{ReplyBlocked, ReplyStatus};
+    use noriba_messaging::mirror::InputKey;
+
+    let mut a = Publisher::new("General");
+    a.host.test_set_mirror_app_version("0.5.16");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    b.set_active_terminal(rid);
+    frames_until(
+        &mut b,
+        "A to be asked for the screen",
+        APPEAR_WITHIN,
+        |_| a.host.mirror_wants().contains(&a.id),
+    );
+    a.output(b"hello");
+    frames_until(&mut b, "the screen", APPEAR_WITHIN, |b| {
+        remote_lines(b, rid).first().is_some_and(|l| l == "hello")
+    });
+
+    b.test_open_remote_input(rid);
+    let panel = b.state().remote_input.as_ref().expect("the panel opens");
+    assert_eq!(
+        noriba_gui::state::remote_input::reply_blocked(&b.state().remote, panel),
+        Some(ReplyBlocked::OldPeer)
+    );
+    b.test_send_remote_input_key(InputKey::Enter);
+    b.test_type_into_remote_input("hi");
+    b.test_send_remote_input_text();
+    let panel = b.state().remote_input.as_ref().expect("panel stays open");
+    assert!(panel.in_flight.is_empty() && panel.last_result != Some(ReplyStatus::Delivered));
+
+    // Give a wrong send time to travel, then check A saw nothing.
+    for _ in 0..30 {
+        frame(&mut b);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        a.host.take_remote_inputs().is_empty(),
+        "A receives no Input"
+    );
+
+    // Screen sharing carries on.
+    a.output(b"\r\nstill");
+    frames_until(&mut b, "the next line", APPEAR_WITHIN, |b| {
+        remote_lines(b, rid).get(1).is_some_and(|l| l == "still")
+    });
 }

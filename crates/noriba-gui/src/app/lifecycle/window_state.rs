@@ -5,9 +5,28 @@ use crate::state::window_state::PowerSource;
 
 use super::super::App;
 
+#[cfg(test)]
+thread_local! {
+    /// The value this thread last handed to the platform blink tick (the real
+    /// tick source is process-global, so parallel tests cannot read it).
+    static LAST_BLINK_TICK_AWAKE: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+impl App {
+    /// The value this thread's last `refresh_blink_tick_awake` computed.
+    pub(crate) fn last_blink_tick_awake() -> Option<bool> {
+        LAST_BLINK_TICK_AWAKE.with(|c| c.get())
+    }
+}
+
 impl App {
     /// v0.4.7: composite predicate deciding whether the blink thread
     /// should be awake. All five conditions AND-composed; any false = park.
+    /// v0.5.17: a remote terminal draws no blinking cursor, so it only counts
+    /// as something that blinks while the reply panel (whose field caret
+    /// blinks) is open.
     /// Exposed as `#[doc(hidden)] pub` for test access; internal callers use
     /// this via `refresh_blink_tick_awake`.
     #[doc(hidden)]
@@ -17,11 +36,14 @@ impl App {
             && !self.state.window_state.is_hidden()
             && self.state.modal_stack.is_empty()
             && self.state.active_terminal.is_some()
+            && (!self.active_is_remote() || self.state.remote_input.is_some())
     }
 
     /// v0.4.7: compute `should_blink_tick` and drive the blink thread.
     /// Called from every AppState mutation that could flip the predicate.
     pub fn refresh_blink_tick_awake(&self) {
+        #[cfg(test)]
+        LAST_BLINK_TICK_AWAKE.with(|c| c.set(Some(self.should_blink_tick())));
         #[cfg(target_os = "windows")]
         crate::platform::windows::set_blink_tick_awake(self.should_blink_tick());
         #[cfg(target_os = "macos")]

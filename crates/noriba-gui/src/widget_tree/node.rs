@@ -4,8 +4,10 @@
 
 use std::ops::Range;
 
-use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect, TruncateMode};
-use noriba_gallery::widgets::{StatusLabel, ToastData};
+use noriba_gallery::primitives::{
+    CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
+};
+use noriba_gallery::widgets::{HeaderAction, RemoteInputPanelLayout, StatusLabel, ToastData};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::terminal_settings::SettingsTab;
@@ -175,8 +177,11 @@ pub enum WidgetNode {
         /// and `App::render` fills it in from `self.sessions` right
         /// after the tree is built (see `apply_session_badges`).
         status_label: Option<StatusLabel>,
-        /// #87: `false` for a remote active terminal (no close button, no hit).
-        closable: bool,
+        /// #87 / v0.5.17: the close button (local), the reply button (a
+        /// remote terminal sharing its screen) or nothing (any other remote).
+        header_action: HeaderAction,
+        /// v0.5.17: the reply panel is open (the reply button looks pressed).
+        reply_open: bool,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).
@@ -206,6 +211,24 @@ pub enum WidgetNode {
     ToastOverlay {
         toasts: Vec<ToastNodeView>,
     },
+    /// v0.5.17: the reply panel floating under the reply button. Always the
+    /// last node, so it is drawn and hit-tested above everything else.
+    RemoteInputPanel {
+        view: Box<RemoteInputPanelView>,
+    },
+}
+
+/// v0.5.17: one frame of the reply panel.
+#[derive(Debug, Clone)]
+pub struct RemoteInputPanelView {
+    pub tid: TerminalId,
+    pub layout: RemoteInputPanelLayout,
+    /// A copy of the panel's field, its rect already the layout's.
+    pub field: TextField,
+    pub keys_enabled: bool,
+    pub send_enabled: bool,
+    /// Why nothing can be sent, or how the last reply went.
+    pub status: Option<StatusLabel>,
 }
 
 /// Snapshot of a single toast card in the toast overlay (v0.4.2, extended

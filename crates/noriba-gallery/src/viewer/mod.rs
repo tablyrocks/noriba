@@ -6,6 +6,7 @@
 //! sections that scroll vertically.
 
 pub mod modal_sections;
+mod remote_input_section;
 pub mod sections;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod snapshot;

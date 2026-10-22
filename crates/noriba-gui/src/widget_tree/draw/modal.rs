@@ -334,6 +334,7 @@ pub(super) fn draw_modal_text_field(
         max_len: None,
         masked: view.masked,
         scroll_offset_dip: view.scroll_offset_dip,
+        caret_visible: true,
     };
     let metrics = BodyMdCaretMetrics(fonts);
     field.draw(canvas, fonts, palette, &metrics);
