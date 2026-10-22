@@ -7,11 +7,11 @@ use std::time::Instant;
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome, MAX_INPUT_TEXT, TerminalUuid};
 
 use super::App;
+use crate::dispatch::RemoteInputAction;
 use crate::messaging::mirror_watch::PeerKey;
 use crate::state::ids::TerminalId;
-use crate::state::remote::LinkState;
 use crate::state::remote_input::{
-    REPLY_TIMEOUT, RemoteInputPanel, ReplyBlocked, ReplyFailure, ReplyStatus,
+    REPLY_TIMEOUT, RemoteInputPanel, ReplyBlocked, ReplyFailure, ReplyStatus, reply_blocked,
 };
 use crate::widget_id::WidgetId;
 
@@ -26,12 +26,58 @@ pub struct SendRecorder {
 }
 
 impl App {
+    /// A click on the header's reply button or inside the panel.
+    pub(crate) fn dispatch_remote_input(&mut self, action: RemoteInputAction) {
+        match action {
+            RemoteInputAction::Toggle(tid) => {
+                if self
+                    .state
+                    .remote_input
+                    .as_ref()
+                    .is_some_and(|p| p.tid == tid)
+                {
+                    self.close_remote_input();
+                } else {
+                    self.open_remote_input(tid);
+                }
+            }
+            RemoteInputAction::Absorb => {}
+            RemoteInputAction::FocusField => {
+                if self.state.remote_input.is_some() {
+                    self.set_focused_widget(WidgetId::RemoteInputField);
+                }
+            }
+            RemoteInputAction::Key(key) => self.send_remote_input_key(key),
+            RemoteInputAction::Send => self.send_remote_input_text(),
+            RemoteInputAction::Close => self.close_remote_input(),
+        }
+    }
+
+    /// A press anywhere (DIP, any button) closes an open panel unless it lands
+    /// on the panel or on its own reply button; the press itself is then
+    /// handled as usual (spec §2.2).
+    pub(crate) fn close_remote_input_on_press_outside(&mut self, x: f32, y: f32) {
+        if self.state.remote_input.is_none() {
+            return;
+        }
+        let inside = matches!(
+            self.hit_test_at(x, y),
+            Some(
+                WidgetId::RemoteInputButton(_)
+                    | WidgetId::RemoteInputPanel
+                    | WidgetId::RemoteInputField
+                    | WidgetId::RemoteInputKey(_)
+                    | WidgetId::RemoteInputSend
+                    | WidgetId::RemoteInputClose
+            )
+        );
+        if !inside {
+            self.close_remote_input();
+        }
+    }
+
     /// Open the panel for `tid`: only a remote terminal that shares its screen
     /// takes replies. The field gets the focus.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
-    )]
     pub(crate) fn open_remote_input(&mut self, tid: TerminalId) {
         if !self.remote_input_usable(tid) {
             return;
@@ -80,37 +126,16 @@ impl App {
 
     /// Why a reply cannot be sent right now, if it cannot: the peer's noriba is
     /// too old, or its link is stale (the answer could never arrive).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
-    )]
     pub(crate) fn remote_input_blocked(&self) -> Option<ReplyBlocked> {
-        let panel = self.state.remote_input.as_ref()?;
-        let terminal = self.state.remote.get(panel.tid)?;
-        let peer = self.state.remote.peer(&terminal.peer)?;
-        if !peer.accepts_input() {
-            Some(ReplyBlocked::OldPeer)
-        } else if peer.link == LinkState::Stale {
-            Some(ReplyBlocked::Stale)
-        } else {
-            None
-        }
+        reply_blocked(&self.state.remote, self.state.remote_input.as_ref()?)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
-    )]
     pub(crate) fn send_remote_input_key(&mut self, key: InputKey) {
         self.send_remote_input_action(InputAction::Key(key));
     }
 
     /// Send the field's text. An empty field does nothing; the field is emptied
     /// only when the connection took the text (a failure leaves it to retry).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
-    )]
     pub(crate) fn send_remote_input_text(&mut self) {
         let Some(panel) = &self.state.remote_input else {
             return;
@@ -121,7 +146,7 @@ impl App {
         if panel.field.text.len() > MAX_INPUT_TEXT {
             // The publisher would refuse it and the text would be lost: keep it.
             if let Some(panel) = &mut self.state.remote_input {
-                panel.last_result = Some(ReplyStatus::Failed(ReplyFailure::Refused));
+                panel.last_result = Some(ReplyStatus::Failed(ReplyFailure::TooLong));
             }
             self.invalidate();
             return;
@@ -140,10 +165,6 @@ impl App {
     /// Hand `action` to the panel's peer under a fresh seq. Returns whether the
     /// connection took it (then the seq waits in `in_flight`); otherwise the
     /// panel shows `NoConnection`. Nothing happens while sending is blocked.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
-    )]
     fn send_remote_input_action(&mut self, action: InputAction) -> bool {
         if self.remote_input_blocked().is_some() {
             return false;

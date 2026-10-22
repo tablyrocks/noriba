@@ -6,6 +6,8 @@
 
 use noriba_gallery::primitives::Rect;
 
+use noriba_messaging::mirror::InputKey;
+
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::{NewTerminalShell, ToastActionKind, ToastKind, WidgetId};
 
@@ -150,6 +152,25 @@ pub enum WidgetAction {
     StartupCrashToastDismiss {
         report_filename: String,
     },
+    /// v0.5.17: a click on the header's reply button or inside its panel.
+    RemoteInput(RemoteInputAction),
+}
+
+/// v0.5.17: what a click on the reply button or panel does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteInputAction {
+    /// The header's reply button: open the panel for the terminal, or close
+    /// it when it is already open.
+    Toggle(TerminalId),
+    /// The panel's background: nothing (the click must not reach the
+    /// terminal underneath).
+    Absorb,
+    /// The text field: give it the keyboard focus.
+    FocusField,
+    Key(InputKey),
+    /// Send the field's text (then Enter).
+    Send,
+    Close,
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -188,11 +209,20 @@ pub fn widget_id_to_action(
     ctx: &ClickCtx,
 ) -> Option<WidgetAction> {
     match widget {
-        // The reply field is already focused while it exists (v0.5.17); its clicks arrive with the panel's layout.
-        WidgetId::Sidebar
-        | WidgetId::ProjectHeader
-        | WidgetId::PreviewCarousel
-        | WidgetId::RemoteInputField => None,
+        WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel => None,
+        WidgetId::RemoteInputButton(tid) => {
+            Some(WidgetAction::RemoteInput(RemoteInputAction::Toggle(tid)))
+        }
+        // Absorbed: a structural miss would fall through to the terminal below.
+        WidgetId::RemoteInputPanel => Some(WidgetAction::RemoteInput(RemoteInputAction::Absorb)),
+        WidgetId::RemoteInputField => {
+            Some(WidgetAction::RemoteInput(RemoteInputAction::FocusField))
+        }
+        WidgetId::RemoteInputKey(key) => {
+            Some(WidgetAction::RemoteInput(RemoteInputAction::Key(key)))
+        }
+        WidgetId::RemoteInputSend => Some(WidgetAction::RemoteInput(RemoteInputAction::Send)),
+        WidgetId::RemoteInputClose => Some(WidgetAction::RemoteInput(RemoteInputAction::Close)),
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
         WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
             Some(WidgetAction::ToggleSidebar)

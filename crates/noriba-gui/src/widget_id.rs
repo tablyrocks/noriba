@@ -69,8 +69,18 @@ pub enum WidgetId {
     /// carried over unchanged from Phase 0.
     MainTerminal,
     MainTerminalClose,
+    /// v0.5.17: the `⌨ 返事` button in a shared remote terminal's header.
+    RemoteInputButton(TerminalId),
+    /// v0.5.17: the reply panel's background (absorbs clicks between parts).
+    RemoteInputPanel,
     /// v0.5.17: the remote reply panel's text field.
     RemoteInputField,
+    /// v0.5.17: one of the reply panel's key buttons.
+    RemoteInputKey(noriba_messaging::mirror::InputKey),
+    /// v0.5.17: the reply panel's send button.
+    RemoteInputSend,
+    /// v0.5.17: the reply panel's close button.
+    RemoteInputClose,
     /// Modal foundation (v0.3.3): the scrim behind an open modal, its
     /// text field, and its (at most two) action buttons. Only
     /// hit-testable while a modal is on top of `AppState::modal_stack`

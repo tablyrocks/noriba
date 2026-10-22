@@ -6,6 +6,7 @@ pub mod build;
 pub mod draw;
 pub mod elsewhere;
 pub mod node;
+pub mod remote_input;
 
 use noriba_gallery::primitives::Rect;
 

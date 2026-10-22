@@ -649,6 +649,10 @@ impl InputRouter {
             return;
         }
 
+        // v0.5.17: a press outside the reply panel closes it, then acts.
+        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+        app.close_remote_input_on_press_outside(dip_x, dip_y);
+
         // v0.5.0: a new press of a button the page still holds means its
         // release was lost; the page's claim on it ends here.
         self.viewer_pressed[button_idx(button)] = false;
@@ -670,7 +674,6 @@ impl InputRouter {
             return;
         }
 
-        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),

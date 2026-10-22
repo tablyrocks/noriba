@@ -174,6 +174,35 @@ fn main_terminal_close_maps_to_main_terminal_close() {
 }
 
 #[test]
+fn remote_input_widgets_map_to_remote_input_actions() {
+    use noriba_gui::dispatch::RemoteInputAction;
+    use noriba_messaging::mirror::InputKey;
+
+    let tid = TerminalId::new();
+    let rows = [
+        (
+            WidgetId::RemoteInputButton(tid),
+            RemoteInputAction::Toggle(tid),
+        ),
+        (WidgetId::RemoteInputPanel, RemoteInputAction::Absorb),
+        (WidgetId::RemoteInputField, RemoteInputAction::FocusField),
+        (
+            WidgetId::RemoteInputKey(InputKey::CtrlC),
+            RemoteInputAction::Key(InputKey::CtrlC),
+        ),
+        (WidgetId::RemoteInputSend, RemoteInputAction::Send),
+        (WidgetId::RemoteInputClose, RemoteInputAction::Close),
+    ];
+    for (widget, want) in rows {
+        assert_eq!(
+            widget_id_to_action(widget.clone(), 0.0, 0.0, None, &ctx()),
+            Some(WidgetAction::RemoteInput(want)),
+            "{widget:?}"
+        );
+    }
+}
+
+#[test]
 fn toast_action_maps_to_widget_action() {
     use noriba_gui::widget_id::{ToastActionKind, ToastKind};
 

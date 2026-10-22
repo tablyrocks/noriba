@@ -9,6 +9,7 @@ use noriba_gallery::primitives::{Rect, TextField};
 use noriba_messaging::mirror::InputOutcome;
 
 use crate::state::ids::TerminalId;
+use crate::state::remote::{LinkState, RemoteHub};
 
 /// How long a sent reply may stay unanswered before it shows as unknown. Applies
 /// to every pending seq: the inbox may drop an `InputResult` on overflow.
@@ -28,6 +29,8 @@ pub enum ReplyFailure {
     NotJoined,
     NotRunning,
     Refused,
+    /// The text is over `MAX_INPUT_TEXT` bytes: the panel kept it unsent.
+    TooLong,
     /// The connection dropped the input before it was answered (`InputDropped`).
     Disconnected,
     /// The connection would not take it (none, old peer or full queue).
@@ -52,6 +55,20 @@ pub enum ReplyBlocked {
     OldPeer,
     /// The link is stale: nothing would be heard back.
     Stale,
+}
+
+/// Why `panel` cannot send right now, if it cannot: the peer's noriba is too
+/// old, or its link is stale (the answer could never arrive).
+pub fn reply_blocked(remote: &RemoteHub, panel: &RemoteInputPanel) -> Option<ReplyBlocked> {
+    let terminal = remote.get(panel.tid)?;
+    let peer = remote.peer(&terminal.peer)?;
+    if !peer.accepts_input() {
+        Some(ReplyBlocked::OldPeer)
+    } else if peer.link == LinkState::Stale {
+        Some(ReplyBlocked::Stale)
+    } else {
+        None
+    }
 }
 
 #[derive(Clone, Debug)]

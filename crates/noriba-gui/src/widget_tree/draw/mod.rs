@@ -19,8 +19,8 @@ use noriba_gallery::primitives::{
 use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame, PanelSection,
-    PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail, RailTile,
+    HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
+    PanelSection, PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail, RailTile,
     ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter, StatusLabel, TerminalBadges,
     TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };
@@ -55,6 +55,9 @@ use main_terminal::{draw_empty_state, draw_main_terminal_container};
 
 mod remote;
 pub use remote::remote_scale;
+
+mod remote_input;
+use remote_input::draw_remote_input_panel;
 
 mod viewer;
 use viewer::draw_viewer_container;
@@ -235,7 +238,8 @@ pub fn walk_and_draw(
                 active_terminal,
                 session_name,
                 status_label,
-                closable,
+                header_action,
+                reply_open,
             } => {
                 let target = if modal_active {
                     &mut background_hits
@@ -256,7 +260,8 @@ pub fn walk_and_draw(
                     session_name.as_deref(),
                     bell_flash_alpha,
                     status_label.clone(),
-                    *closable,
+                    *header_action,
+                    *reply_open,
                 )
             }
             WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),
@@ -310,6 +315,16 @@ pub fn walk_and_draw(
                     };
                     draw_toast_overlay(canvas, fonts, palette, target, toasts);
                 }
+            }
+            WidgetNode::RemoteInputPanel { view } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_remote_input_panel(
+                    canvas, fonts, palette, shadows, animations, now, target, view,
+                )
             }
         }
     }

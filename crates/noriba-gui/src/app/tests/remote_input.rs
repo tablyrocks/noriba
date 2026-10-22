@@ -9,7 +9,7 @@ use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
 use crate::window::{MOD_CTRL, MOD_SHIFT};
 use noriba_gallery::primitives::Rect;
-use noriba_gallery::widgets::MainTerminalContainer;
+use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
 
 use crate::app::DeadlineKind;
 
@@ -176,15 +176,19 @@ fn the_main_header_close_button_is_gone_for_a_remote_terminal_only() {
     let (mut app, _rid) = remote_app();
     app.render().unwrap();
     let tree = app.last_tree.as_ref().expect("a rendered frame");
-    let (rect, closable) = tree
+    let (rect, action) = tree
         .nodes
         .iter()
         .find_map(|n| match n {
-            WidgetNode::MainTerminalContainer { rect, closable, .. } => Some((*rect, *closable)),
+            WidgetNode::MainTerminalContainer {
+                rect,
+                header_action,
+                ..
+            } => Some((*rect, *header_action)),
             _ => None,
         })
         .expect("a main terminal container");
-    assert!(!closable);
+    assert_eq!(action, HeaderAction::Reply);
     let close: Rect = MainTerminalContainer::new(rect, "").close_button().rect;
     let centre = (close.x + close.width / 2.0, close.y + close.height / 2.0);
     assert_ne!(
@@ -201,8 +205,12 @@ fn the_main_header_close_button_is_gone_for_a_remote_terminal_only() {
         .nodes
         .iter()
         .find_map(|n| match n {
-            WidgetNode::MainTerminalContainer { rect, closable, .. } => {
-                assert!(*closable);
+            WidgetNode::MainTerminalContainer {
+                rect,
+                header_action,
+                ..
+            } => {
+                assert_eq!(*header_action, HeaderAction::Close);
                 Some(*rect)
             }
             _ => None,

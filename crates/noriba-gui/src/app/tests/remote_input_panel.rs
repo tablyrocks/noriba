@@ -7,13 +7,20 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
-use crate::app::App;
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
+
+use crate::app::{App, CursorShape, InputHost, InputRouter};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
+use crate::shortcut::ShortcutScheme;
 use crate::state::ids::TerminalId;
 use crate::state::modal::Modal;
 use crate::state::remote::LinkState;
 use crate::state::remote_input::{REPLY_TIMEOUT, ReplyBlocked, ReplyFailure, ReplyStatus};
 use crate::widget_id::WidgetId;
+use crate::widget_tree::WidgetNode;
+use crate::widget_tree::node::RemoteInputPanelView;
+use crate::window::MouseButton;
 
 const REMOTE_ID: [u8; 16] = [9; 16];
 
@@ -254,7 +261,7 @@ fn text_over_the_byte_limit_is_refused_and_kept() {
     assert_eq!(panel.field.text, long);
     assert_eq!(
         panel.last_result,
-        Some(ReplyStatus::Failed(ReplyFailure::Refused))
+        Some(ReplyStatus::Failed(ReplyFailure::TooLong))
     );
     assert!(app.test_remote_input_sends().is_empty());
     // Exactly at the limit still goes (1365 x 3 bytes = 4095).
@@ -330,4 +337,230 @@ fn the_header_drops_read_only_for_a_peer_that_takes_replies() {
         "{yes}"
     );
     assert!(no.contains("読み取り専用"), "{no}");
+}
+
+// --- Task 7: the header's reply button, the floating panel and its clicks ---
+
+struct QuietHost;
+
+impl InputHost for QuietHost {
+    fn set_cursor(&mut self, _shape: CursorShape) {}
+    fn double_click_interval(&self) -> Duration {
+        Duration::from_millis(500)
+    }
+    fn double_click_slop(&self) -> (i32, i32) {
+        (4, 4)
+    }
+    fn live_modifiers(&self) -> u32 {
+        0
+    }
+    fn arm_sync_watchdog(&mut self) {}
+    fn cancel_sync_watchdog(&mut self) {}
+}
+
+/// The main terminal card's rect of the last frame.
+fn main_rect(app: &App) -> Rect {
+    app.last_tree
+        .as_ref()
+        .and_then(|t| {
+            t.nodes.iter().find_map(|n| match n {
+                WidgetNode::MainTerminalContainer { rect, .. } => Some(*rect),
+                _ => None,
+            })
+        })
+        .expect("a main terminal container")
+}
+
+fn centre(r: Rect) -> (f32, f32) {
+    (r.x + r.width / 2.0, r.y + r.height / 2.0)
+}
+
+/// Where the header's reply button sits on the last frame (DIP).
+fn reply_button_centre(app: &App) -> (f32, f32) {
+    let c = MainTerminalContainer::new(main_rect(app), "").with_header_action(HeaderAction::Reply);
+    centre(c.reply_button().rect)
+}
+
+/// A left click at `(x, y)` DIP through the router, as the platform sends it.
+fn click(app: &mut App, (x, y): (f32, f32)) {
+    let s = app.present_scale();
+    let (px, py) = ((x * s) as i32, (y * s) as i32);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    r.on_mouse_down(app, &mut QuietHost, MouseButton::Left, px, py, 0);
+    r.on_mouse_up(app, &mut QuietHost, MouseButton::Left, px, py);
+}
+
+/// The centre (DIP) of the hit rect of `id` on the last frame.
+fn hit_centre(app: &App, id: &WidgetId) -> (f32, f32) {
+    let (l, t, r, b) = app
+        .test_widget_rect_px(id)
+        .unwrap_or_else(|| panic!("{id:?} not drawn"));
+    let s = app.present_scale();
+    ((l + r) as f32 / 2.0 / s, (t + b) as f32 / 2.0 / s)
+}
+
+/// The panel node of the last frame.
+fn panel_view(app: &App) -> RemoteInputPanelView {
+    app.last_tree
+        .as_ref()
+        .and_then(|t| {
+            t.nodes.iter().find_map(|n| match n {
+                WidgetNode::RemoteInputPanel { view } => Some((**view).clone()),
+                _ => None,
+            })
+        })
+        .expect("a panel node")
+}
+
+#[test]
+fn the_reply_button_shows_only_for_a_shared_remote_terminal() {
+    let (mut app, rid, _inbox) = setup();
+    app.render().unwrap();
+    let at = reply_button_centre(&app);
+    assert_eq!(
+        app.hit_test_at(at.0, at.1),
+        Some(WidgetId::RemoteInputButton(rid))
+    );
+
+    // --no-screen: no button at all.
+    app.state_mut().remote.get_mut(rid).unwrap().shares_screen = false;
+    app.render().unwrap();
+    assert_eq!(app.hit_test_at(at.0, at.1), None);
+
+    // A local terminal keeps its close button there.
+    let mut app = App::new_test_app().unwrap();
+    let _ = app.test_seed_fake_session();
+    app.render().unwrap();
+    let close = MainTerminalContainer::new(main_rect(&app), "")
+        .close_button()
+        .rect;
+    let (x, y) = centre(close);
+    assert_eq!(app.hit_test_at(x, y), Some(WidgetId::MainTerminalClose));
+}
+
+#[test]
+fn clicking_the_button_opens_the_panel_and_focuses_the_field() {
+    let (mut app, rid, _inbox) = setup();
+    app.render().unwrap();
+    let at = reply_button_centre(&app);
+    click(&mut app, at);
+    let panel = app.state().remote_input.as_ref().expect("panel opened");
+    assert_eq!(panel.tid, rid);
+    assert_eq!(app.state().focused_widget, WidgetId::RemoteInputField);
+
+    // The frame lays the field out where its hit rect is.
+    app.render().unwrap();
+    let field = app.state().remote_input.as_ref().unwrap().field.rect;
+    assert!(field.width > 0.0 && field.height > 0.0, "{field:?}");
+    assert_eq!(field, panel_view(&app).layout.field);
+    let (x, y) = centre(field);
+    assert_eq!(app.hit_test_at(x, y), Some(WidgetId::RemoteInputField));
+
+    // The button again closes it.
+    click(&mut app, at);
+    assert!(app.state().remote_input.is_none());
+}
+
+#[test]
+fn clicking_a_key_button_sends_that_key() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+    let at = hit_centre(&app, &WidgetId::RemoteInputKey(InputKey::Down));
+    click(&mut app, at);
+    let sent: Vec<InputAction> = app
+        .test_remote_input_sends()
+        .into_iter()
+        .map(|s| s.3)
+        .collect();
+    assert_eq!(sent, vec![InputAction::Key(InputKey::Down)]);
+
+    // The send button sends the text of the field; the panel stays open.
+    type_text(&mut app, "push");
+    let at = hit_centre(&app, &WidgetId::RemoteInputSend);
+    click(&mut app, at);
+    assert_eq!(
+        app.test_remote_input_sends().last().map(|s| s.3.clone()),
+        Some(InputAction::Text("push".into()))
+    );
+    assert!(app.state().remote_input.is_some());
+
+    // The close button closes it without sending.
+    app.render().unwrap();
+    let at = hit_centre(&app, &WidgetId::RemoteInputClose);
+    click(&mut app, at);
+    assert!(app.state().remote_input.is_none());
+    assert_eq!(app.test_remote_input_sends().len(), 2);
+}
+
+#[test]
+fn the_panel_is_hit_above_the_terminal_body() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+    let body = app.main_terminal_body_rect().expect("body");
+    // Every key button lies over the body and wins against it.
+    for key in InputKey::ALL {
+        let (x, y) = hit_centre(&app, &WidgetId::RemoteInputKey(key));
+        assert!(
+            x >= body.x && x <= body.right() && y >= body.y && y <= body.bottom(),
+            "{key:?} is not over the body"
+        );
+        assert_eq!(app.hit_test_at(x, y), Some(WidgetId::RemoteInputKey(key)));
+    }
+    // The empty space of the panel is the panel too: a click there keeps it
+    // open and starts no selection in the terminal underneath.
+    let layout = panel_view(&app).layout;
+    let blank = (layout.status.right() - 2.0, layout.status.y + 1.0);
+    assert_eq!(
+        app.hit_test_at(blank.0, blank.1),
+        Some(WidgetId::RemoteInputPanel)
+    );
+    click(&mut app, blank);
+    assert!(app.state().remote_input.is_some());
+    assert!(app.selected_text().is_none());
+}
+
+#[test]
+fn a_click_outside_closes_the_panel_and_still_acts() {
+    let (mut app, rid, _inbox) = setup();
+    let (local, _fake) = app.test_seed_fake_session_inactive();
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+    let at = hit_centre(&app, &WidgetId::TerminalListItem(local));
+    click(&mut app, at);
+    assert!(app.state().remote_input.is_none(), "the panel closed");
+    assert_eq!(app.state().active_terminal, Some(local), "the click acted");
+
+    // A click on the terminal body outside the panel closes it as well.
+    app.set_active_terminal(rid);
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+    let body = app.main_terminal_body_rect().expect("body");
+    click(&mut app, (body.x + 20.0, body.bottom() - 20.0));
+    assert!(app.state().remote_input.is_none());
+}
+
+#[test]
+fn the_status_line_says_why_nothing_can_be_sent() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+    let view = panel_view(&app);
+    assert!(view.keys_enabled && !view.send_enabled, "empty field");
+    assert_eq!(view.status, None);
+
+    app.state_mut()
+        .remote
+        .peer_mut(&peer())
+        .unwrap()
+        .app_version = "0.5.16".into();
+    type_text(&mut app, "hi");
+    app.render().unwrap();
+    let view = panel_view(&app);
+    assert!(!view.keys_enabled && !view.send_enabled);
+    assert_eq!(
+        view.status.map(|s| s.text).as_deref(),
+        Some("相手の noriba が古いため送れません (v0.5.17 以降が必要)")
+    );
 }

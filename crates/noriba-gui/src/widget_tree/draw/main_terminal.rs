@@ -16,20 +16,29 @@ pub(super) fn draw_main_terminal_container(
     session_name: Option<&str>,
     bell_flash_alpha: Option<f32>,
     status_label: Option<StatusLabel>,
-    closable: bool,
+    header_action: HeaderAction,
+    reply_open: bool,
 ) {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label)
-        .with_closable(closable);
+        .with_header_action(header_action)
+        .with_reply_open(reply_open);
 
     hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
     let close = container.close_button().rect;
-    if container.is_closable() {
-        hits.push(
+    let reply = container.reply_button().rect;
+    match (header_action, active_terminal) {
+        (HeaderAction::Close, _) => hits.push(
             close,
             Radius::Full.px(close.height),
             WidgetId::MainTerminalClose,
-        );
+        ),
+        (HeaderAction::Reply, Some(tid)) => hits.push(
+            reply,
+            Radius::Full.px(reply.height),
+            WidgetId::RemoteInputButton(tid),
+        ),
+        _ => {}
     }
 
     container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
@@ -57,14 +66,22 @@ pub(super) fn draw_main_terminal_container(
 
     container.draw_above_body(canvas, fonts, palette);
 
-    if container.is_closable() {
-        draw_hover_overlay(
+    match (header_action, active_terminal) {
+        (HeaderAction::Close, _) => draw_hover_overlay(
             canvas,
             palette,
             close,
             Radius::Full,
             animations.hover_value(WidgetId::MainTerminalClose, now),
-        )
+        ),
+        (HeaderAction::Reply, Some(tid)) => draw_hover_overlay(
+            canvas,
+            palette,
+            reply,
+            Radius::Full,
+            animations.hover_value(WidgetId::RemoteInputButton(tid), now),
+        ),
+        _ => {}
     }
 }
 
