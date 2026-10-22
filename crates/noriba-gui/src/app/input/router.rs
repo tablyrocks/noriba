@@ -362,6 +362,11 @@ impl InputRouter {
                 KeyRouted::Consumed
             };
         }
+        // v0.5.17: the reply field (its Ctrl chords' WM_CHAR is dropped too).
+        if app.remote_input_key(vk, key_mods, self.scheme) {
+            self.expect_control_char(vk);
+            return KeyRouted::Consumed;
+        }
 
         if let Some(action) = key_to_shortcut(vk, key_mods, self.scheme) {
             // Armed before acting, like the clipboard chords below.
@@ -560,6 +565,9 @@ impl InputRouter {
             app.invalidate();
             return;
         }
+        if app.remote_input_char(scalar) {
+            return;
+        }
         if let Some(ev) = char_to_key_event(scalar, 0) {
             app.send_key_repeated(ev, repeat);
         }
@@ -575,6 +583,9 @@ impl InputRouter {
         };
         if app.dispatch_key_maybe_modal(0, alt, Some(scalar)) {
             app.invalidate();
+            return;
+        }
+        if app.remote_input_char(scalar) {
             return;
         }
         let ev = KeyEvent::char(scalar).with_modifiers(Modifiers {
@@ -596,7 +607,7 @@ impl InputRouter {
         mods_bits: u32,
     ) -> KeyRouted {
         const VK_LEFT: u32 = 0x25;
-        if !app.modal_stack().is_empty() {
+        if !app.modal_stack().is_empty() || app.remote_input_has_focus() {
             return self.route_key(app, host, vk, mods_bits, false, 1);
         }
         app.record_key_down(vk);

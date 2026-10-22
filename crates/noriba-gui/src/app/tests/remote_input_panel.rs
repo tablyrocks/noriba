@@ -10,7 +10,7 @@ use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
 
-use crate::app::{App, CursorShape, InputHost, InputRouter};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::TerminalId;
@@ -20,7 +20,7 @@ use crate::state::remote_input::{REPLY_TIMEOUT, ReplyBlocked, ReplyFailure, Repl
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
 use crate::widget_tree::node::RemoteInputPanelView;
-use crate::window::MouseButton;
+use crate::window::{MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 
 const REMOTE_ID: [u8; 16] = [9; 16];
 
@@ -563,4 +563,210 @@ fn the_status_line_says_why_nothing_can_be_sent() {
         view.status.map(|s| s.text).as_deref(),
         Some("相手の noriba が古いため送れません (v0.5.17 以降が必要)")
     );
+}
+
+// --- Task 8: keys, characters and paste in the reply field ---
+
+const VK_BACK: u32 = 0x08;
+const VK_RETURN: u32 = 0x0D;
+const VK_ESCAPE: u32 = 0x1B;
+const VK_END: u32 = 0x23;
+const VK_HOME: u32 = 0x24;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_DELETE: u32 = 0x2E;
+const VK_A: u32 = 0x41;
+const VK_C: u32 = 0x43;
+const VK_V: u32 = 0x56;
+const VK_X: u32 = 0x58;
+
+fn field(app: &App) -> &noriba_gallery::primitives::TextField {
+    &app.state().remote_input.as_ref().expect("panel open").field
+}
+
+/// A keydown through the router, as the platform sends it.
+fn key(app: &mut App, r: &mut InputRouter, vk: u32, mods: u32) -> KeyRouted {
+    r.route_key(app, &mut QuietHost, vk, mods, false, 1)
+}
+
+/// Characters as Windows `WM_CHAR` units.
+fn chars(app: &mut App, r: &mut InputRouter, text: &str) {
+    for unit in text.encode_utf16() {
+        r.on_char(app, unit, 1);
+    }
+}
+
+#[test]
+fn typed_characters_go_to_the_field_not_anywhere_else() {
+    let (mut app, rid, _inbox) = setup();
+    let (_local, fake) = app.test_seed_fake_session_inactive();
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+
+    chars(&mut app, &mut r, "ab");
+    r.on_scalar(&mut app, 'c');
+    // An Alt / Option character is text here: the field is not a shell.
+    r.on_meta_scalar(&mut app, 'd');
+    r.on_sys_char(&mut app, u16::from(b'e'));
+    assert_eq!(field(&app).text, "abcde");
+
+    // The editing keys edit the field.
+    assert_eq!(key(&mut app, &mut r, VK_LEFT, 0), KeyRouted::Consumed);
+    key(&mut app, &mut r, VK_BACK, 0);
+    assert_eq!(field(&app).text, "abce");
+    key(&mut app, &mut r, VK_HOME, 0);
+    key(&mut app, &mut r, VK_DELETE, 0);
+    assert_eq!(field(&app).text, "bce");
+    key(&mut app, &mut r, VK_RIGHT, MOD_SHIFT);
+    assert_eq!(field(&app).selection, Some(0..1));
+    key(&mut app, &mut r, VK_END, 0);
+    assert_eq!(field(&app).cursor_pos, 3);
+
+    // A control character (the WM_CHAR of an unhandled Ctrl+B) inserts nothing.
+    r.on_char(&mut app, 0x02, 1);
+    assert_eq!(field(&app).text, "bce");
+
+    // macOS Option+Left moves the caret instead of sending `ESC b`.
+    let mut mac = InputRouter::with_scheme(ShortcutScheme::Mac);
+    mac.route_word_motion(&mut app, &mut QuietHost, VK_LEFT, MOD_ALT);
+    assert_eq!(field(&app).cursor_pos, 2);
+
+    assert!(app.test_remote_input_sends().is_empty());
+    assert!(
+        fake.lock().unwrap().outgoing().is_empty(),
+        "nothing reached a PTY"
+    );
+}
+
+#[test]
+fn enter_sends_the_field_and_escape_closes_the_panel() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    chars(&mut app, &mut r, "hi");
+    assert_eq!(key(&mut app, &mut r, VK_RETURN, 0), KeyRouted::Consumed);
+    // The Enter key's own WM_CHAR (CR) adds nothing and sends nothing.
+    r.on_char(&mut app, 0x0D, 1);
+    let sent: Vec<InputAction> = app
+        .test_remote_input_sends()
+        .into_iter()
+        .map(|s| s.3)
+        .collect();
+    assert_eq!(sent, vec![InputAction::Text("hi".into())]);
+    assert!(field(&app).text.is_empty());
+
+    chars(&mut app, &mut r, "unsent");
+    assert_eq!(key(&mut app, &mut r, VK_ESCAPE, 0), KeyRouted::Consumed);
+    assert!(app.state().remote_input.is_none());
+    assert_eq!(app.state().focused_widget, WidgetId::MainTerminal);
+    assert_eq!(app.test_remote_input_sends().len(), 1);
+}
+
+#[test]
+fn arrows_up_and_down_are_swallowed() {
+    let (mut app, rid, _inbox) = setup();
+    let (_local, fake) = app.test_seed_fake_session_inactive();
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    chars(&mut app, &mut r, "xy");
+    key(&mut app, &mut r, VK_LEFT, 0);
+    for vk in [VK_UP, VK_DOWN] {
+        assert_eq!(key(&mut app, &mut r, vk, 0), KeyRouted::Consumed);
+    }
+    assert_eq!(field(&app).text, "xy");
+    assert_eq!(field(&app).cursor_pos, 1);
+    assert!(app.test_remote_input_sends().is_empty());
+    assert!(fake.lock().unwrap().outgoing().is_empty());
+}
+
+#[test]
+fn paste_into_the_field_is_flattened_to_one_line() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+
+    assert!(app.window().write_clipboard_text("a\nb"));
+    assert_eq!(
+        key(&mut app, &mut r, VK_V, MOD_CTRL | MOD_SHIFT),
+        KeyRouted::Consumed
+    );
+    assert_eq!(field(&app).text, "a b");
+    // The chord's WM_CHAR (SYN) is dropped, not left for the field or a shell.
+    assert!(r.test_char_expectation_pending());
+    r.on_char(&mut app, 0x16, 1);
+    assert_eq!(field(&app).text, "a b");
+
+    // Select all, cut, copy and paste use the modal text field's chords.
+    key(&mut app, &mut r, VK_A, MOD_CTRL);
+    r.on_char(&mut app, 0x01, 1);
+    key(&mut app, &mut r, VK_X, MOD_CTRL);
+    r.on_char(&mut app, 0x18, 1);
+    assert_eq!(field(&app).text, "");
+    assert_eq!(app.window().read_clipboard_text().as_deref(), Some("a b"));
+    key(&mut app, &mut r, VK_V, MOD_CTRL);
+    r.on_char(&mut app, 0x16, 1);
+    assert_eq!(field(&app).text, "a b");
+    assert!(app.window().write_clipboard_text("other"));
+    key(&mut app, &mut r, VK_A, MOD_CTRL);
+    key(&mut app, &mut r, VK_C, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(app.window().read_clipboard_text().as_deref(), Some("a b"));
+    assert_eq!(field(&app).text, "a b");
+
+    // Tabs and CR LF flatten too; the menu's Paste lands in the field.
+    assert!(app.window().write_clipboard_text("c\r\nd\te"));
+    key(&mut app, &mut r, VK_END, 0);
+    assert!(app.handle_clipboard_chord(crate::app::ClipboardChord::Paste));
+    assert_eq!(field(&app).text, "a bc  d e");
+
+    // The Mac chord is Cmd+V.
+    let mut mac = InputRouter::with_scheme(ShortcutScheme::Mac);
+    assert!(app.window().write_clipboard_text("f\ng"));
+    key(&mut app, &mut mac, VK_V, MOD_CMD);
+    assert_eq!(field(&app).text, "a bc  d ef g");
+    assert!(app.test_remote_input_sends().is_empty());
+}
+
+#[test]
+fn a_terminal_switch_shortcut_still_works_and_closes_the_panel() {
+    for (scheme, mods) in [
+        (ShortcutScheme::Windows, MOD_CTRL | MOD_SHIFT),
+        (ShortcutScheme::Mac, MOD_CMD),
+    ] {
+        let (mut app, rid, _inbox) = setup();
+        let (_pid, other, _fake) = app.test_add_project_with_fake_terminal();
+        let mut r = InputRouter::with_scheme(scheme);
+        // Ctrl+Shift+Down / Cmd+Down: the next project.
+        panel_open(&mut app, rid);
+        chars(&mut app, &mut r, "x");
+        assert_eq!(key(&mut app, &mut r, VK_DOWN, mods), KeyRouted::Consumed);
+        assert_eq!(app.state().active_terminal, Some(other), "{scheme:?}");
+        app.sync_remote_terminals(Instant::now());
+        assert!(app.state().remote_input.is_none(), "{scheme:?}");
+        assert!(app.test_remote_input_sends().is_empty());
+    }
+}
+
+#[test]
+fn with_the_panel_closed_a_remote_terminal_still_takes_nothing() {
+    let (mut app, rid, _inbox) = setup();
+    let (_local, fake) = app.test_seed_fake_session_inactive();
+    panel_open(&mut app, rid);
+    app.close_remote_input();
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    assert!(app.window().write_clipboard_text("zz"));
+
+    chars(&mut app, &mut r, "abc");
+    r.on_meta_scalar(&mut app, 'd');
+    for vk in [VK_RETURN, VK_UP, VK_ESCAPE] {
+        key(&mut app, &mut r, vk, 0);
+    }
+    key(&mut app, &mut r, VK_V, MOD_CTRL | MOD_SHIFT);
+    assert!(!app.handle_clipboard_chord(crate::app::ClipboardChord::Paste));
+
+    assert!(app.state().remote_input.is_none());
+    assert_eq!(app.state().active_terminal, Some(rid));
+    assert!(app.test_remote_input_sends().is_empty());
+    assert!(fake.lock().unwrap().outgoing().is_empty());
 }

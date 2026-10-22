@@ -6,4 +6,5 @@ mod keyboard;
 pub use keyboard::{KeySent, MAX_KEY_REPEAT};
 pub(in crate::app) mod mouse;
 pub(in crate::app) mod mouse_clipboard;
+mod remote_input_keys;
 pub(in crate::app) mod router;
