@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome, TerminalUuid};
+use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome, MAX_INPUT_TEXT, TerminalUuid};
 
 use super::App;
 use crate::messaging::mirror_watch::PeerKey;
@@ -33,7 +33,7 @@ impl App {
         expect(dead_code, reason = "v0.5.17 Task 7 wires the panel's controls")
     )]
     pub(crate) fn open_remote_input(&mut self, tid: TerminalId) {
-        if self.state.remote.get(tid).is_none_or(|t| !t.shares_screen) {
+        if !self.remote_input_usable(tid) {
             return;
         }
         if self
@@ -60,8 +60,22 @@ impl App {
             self.set_focused_widget(WidgetId::MainTerminal);
         }
         self.state.remote_input = None;
+        // A modal opened over the field remembered it as the focus to restore.
+        for w in &mut self.state.focus_before_modal {
+            if *w == WidgetId::RemoteInputField {
+                *w = WidgetId::MainTerminal;
+            }
+        }
         self.refresh_blink_tick_awake();
         self.invalidate();
+    }
+
+    /// Whether `tid` may have the reply panel now: it is the active remote
+    /// terminal, shares its screen, and no modal is open.
+    fn remote_input_usable(&self, tid: TerminalId) -> bool {
+        self.state.active_terminal == Some(tid)
+            && self.state.remote.get(tid).is_some_and(|t| t.shares_screen)
+            && self.state.modal_stack.is_empty()
     }
 
     /// Why a reply cannot be sent right now, if it cannot: the peer's noriba is
@@ -104,6 +118,14 @@ impl App {
         if panel.field.text.is_empty() {
             return;
         }
+        if panel.field.text.len() > MAX_INPUT_TEXT {
+            // The publisher would refuse it and the text would be lost: keep it.
+            if let Some(panel) = &mut self.state.remote_input {
+                panel.last_result = Some(ReplyStatus::Failed(ReplyFailure::Refused));
+            }
+            self.invalidate();
+            return;
+        }
         let text = panel.field.text.clone();
         if self.send_remote_input_action(InputAction::Text(text))
             && let Some(panel) = &mut self.state.remote_input
@@ -129,6 +151,10 @@ impl App {
         let Some(tid) = self.state.remote_input.as_ref().map(|p| p.tid) else {
             return false;
         };
+        // Phase A closes the panel, but keys of the same batch come first.
+        if !self.remote_input_usable(tid) {
+            return false;
+        }
         let Some(terminal) = self.state.remote.get(tid) else {
             return false;
         };
@@ -166,10 +192,7 @@ impl App {
         let Some(tid) = self.state.remote_input.as_ref().map(|p| p.tid) else {
             return;
         };
-        let usable = self.state.active_terminal == Some(tid)
-            && self.state.remote.get(tid).is_some_and(|t| t.shares_screen)
-            && self.state.modal_stack.is_empty();
-        if !usable {
+        if !self.remote_input_usable(tid) {
             self.close_remote_input();
             return;
         }
@@ -182,6 +205,7 @@ impl App {
             .retain(|(_, at)| now.saturating_duration_since(*at) < REPLY_TIMEOUT);
         if panel.in_flight.len() != before {
             panel.last_result = Some(ReplyStatus::Unknown);
+            self.frame_policy.note_external_change();
             self.invalidate();
         }
     }

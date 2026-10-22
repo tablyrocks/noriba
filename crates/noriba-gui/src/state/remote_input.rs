@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::{Rect, TextField};
-use noriba_messaging::mirror::{InputOutcome, MAX_INPUT_TEXT};
+use noriba_messaging::mirror::InputOutcome;
 
 use crate::state::ids::TerminalId;
 
@@ -77,7 +77,9 @@ impl RemoteInputPanel {
             },
             "",
         );
-        field.max_len = Some(MAX_INPUT_TEXT);
+        // The wire limit is in bytes, which the field's char limit cannot say:
+        // `App::send_remote_input_text` enforces it.
+        field.max_len = None;
         field.focused = true;
         Self {
             tid,

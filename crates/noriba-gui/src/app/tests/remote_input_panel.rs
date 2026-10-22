@@ -226,7 +226,64 @@ fn the_panel_closes_without_sending_when_its_terminal_goes_away() {
         app.sync_remote_terminals(Instant::now());
         assert!(app.state().remote_input.is_none(), "{name}: still open");
         assert!(app.test_remote_input_sends().is_empty(), "{name}: sent");
+        if name == "modal" {
+            // Closing the modal must not hand focus back to the gone field.
+            app.close_top_modal_cancel();
+            for _ in 0..100 {
+                app.drive_modal_animation();
+                if app.state().modal_stack.is_empty() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(app.state().modal_stack.is_empty());
+            assert_eq!(app.state().focused_widget, WidgetId::MainTerminal);
+        }
     }
+}
+
+#[test]
+fn text_over_the_byte_limit_is_refused_and_kept() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    // 1400 chars = 4200 bytes: under a char limit, over the wire limit.
+    let long = "あ".repeat(1400);
+    type_text(&mut app, &long);
+    app.send_remote_input_text();
+    let panel = app.state().remote_input.as_ref().unwrap();
+    assert_eq!(panel.field.text, long);
+    assert_eq!(
+        panel.last_result,
+        Some(ReplyStatus::Failed(ReplyFailure::Refused))
+    );
+    assert!(app.test_remote_input_sends().is_empty());
+    // Exactly at the limit still goes (1365 x 3 bytes = 4095).
+    type_text(&mut app, &"あ".repeat(1365));
+    app.send_remote_input_text();
+    assert_eq!(app.test_remote_input_sends().len(), 1);
+}
+
+#[test]
+fn a_send_after_a_terminal_switch_and_before_phase_a_goes_nowhere() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    type_text(&mut app, "late");
+    app.state_mut().active_terminal = Some(TerminalId::new());
+    app.send_remote_input_key(InputKey::Enter);
+    app.send_remote_input_text();
+    assert!(app.test_remote_input_sends().is_empty());
+}
+
+#[test]
+fn the_panel_does_not_open_under_a_modal_or_for_an_inactive_terminal() {
+    let (mut app, rid, _inbox) = setup();
+    app.push_modal(Modal::new_project());
+    app.open_remote_input(rid);
+    assert!(app.state().remote_input.is_none());
+    app.pop_modal();
+    app.state_mut().active_terminal = Some(TerminalId::new());
+    app.open_remote_input(rid);
+    assert!(app.state().remote_input.is_none());
 }
 
 #[test]
