@@ -2718,7 +2718,7 @@ Takes over v0.5.15's D3 "read-only; direct key input is the next step".
 - Rulings recorded during the build: the caret blinks with the terminal cursor's tick (a blinking caret shows focus in a
   non-modal panel; the modal field's caret is steady because its tick is parked), and the blink park is refreshed every frame
   in Phase A; Task 3 and Task 5 implementers drafted code before tests (the final review looked at those tests).
-- Open before Gate 1 on a Mac: MEV-043 (`tests/macos_events/remote_input.rs`) and the partial-frame test
+- Open before Gate 1 on a Mac: MEV-044 (`tests/macos_events/remote_input.rs`) and the partial-frame test
   `a_remote_input_field_change_is_never_a_partial_frame` only type-check on Windows; whether `keyDown:` ->
   `interpretKeyEvents:` double-handles Enter / Esc / arrows consumed for the field, and whether `performKeyEquivalent:`
   delivers Cmd+A/C/X/V to the field.

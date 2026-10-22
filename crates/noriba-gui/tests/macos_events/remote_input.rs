@@ -68,11 +68,11 @@ fn sent(h: &MacHarness) -> Vec<InputAction> {
     })
 }
 
-/// MEV-043: setMarkedText: shows the preedit in the reply field (reported by
+/// MEV-044: setMarkedText: shows the preedit in the reply field (reported by
 /// hasMarkedText, candidate rect at the field's caret), insertText: commits it
 /// there, a Return while marked goes to the IME only, and the next Return
 /// sends once; ⌘A reaches the field through performKeyEquivalent:.
-pub fn mev043_remote_input_field_takes_marked_text() {
+pub fn mev044_remote_input_field_takes_marked_text() {
     let h = MacHarness::new();
     let (_local, fake) = h.seed_fake_session();
     h.with_app(|app| {

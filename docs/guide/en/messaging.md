@@ -268,6 +268,7 @@ Delivered text runs as it is. Use this only where messages can come only from pa
 - **The passcode is stored in plain text.** It is written to noriba's `workspace.toml`; do not share that file with others.
 - **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
+- **Since v0.5.17, replies can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type a reply (text plus Enter, arrows, Esc, Tab, Ctrl+C) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
 
 ## 9. Troubleshooting
 

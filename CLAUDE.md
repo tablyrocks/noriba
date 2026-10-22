@@ -39,15 +39,15 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.17** (remote inpu
 - **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (ADR 0002; no MSRV). Edition 2024, `resolver = "3"`. Bump policy:
   `docs/superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md` §3-7.
 - **`windows` crate is pinned to `=0.62.2`** (ADR 0002). Do not casually bump it. Verify IME handling (ATOK / MS-IME / Google IME) after any bump.
-- Requires MSVC build tools (VS 2022, "Desktop development with C++").
+- Requires MSVC build tools (VS 2022 / Build Tools, "Desktop development with C++").
 
 ## Common commands
 
 ```powershell
 cargo run -p noriba-gui  # launch the terminal
-cargo run -p noriba-gui -- --shell wsl [-d Ubuntu]  # attach to WSL (default or named distro)
+cargo run -p noriba-gui -- --shell wsl [-d Ubuntu]  # attach to WSL
 
-cargo run -p noriba-gallery  # widget showcase
+cargo run -p noriba-gallery  # showcase
 
 cargo test --workspace  # all tests (or -p <crate> [name substring])
 cargo fmt --all --check
@@ -55,17 +55,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac  # type-check aarch64-apple-darwin from any host
 cargo check-win  # type-check x86_64-pc-windows-msvc from any host
 
-cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit test + leak self-checks (Windows)
+cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit + leak checks (Windows)
 cargo xtask qa lint  # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]  # all QA gates on this OS (--record: clean tree)
-cargo xtask qa run --gates lint,build,test,link  # quick manifest check (not with --record); report under target/qa/
+cargo xtask qa run --gates lint,build,test,link  # quick check (not with --record); report in target/qa/
 cargo xtask qa bless  # rewrite this OS's pixel baselines (out of repo)
-cargo xtask qa merge <ver>  # verdict over both OS records (same code, all pass); --with-manual writes <ver>-manual.md
+cargo xtask qa merge <ver>  # verdict over both OS records; --with-manual writes <ver>-manual.md
 cargo xtask qa status <ver>  # exit 0 when both OS records pass; --with-manual: every selected manual line ticked
-cargo xtask bundle [--install] [--sign <identity>]  # macOS noriba.app (identity: --sign, NORIBA_CODESIGN_IDENTITY, else ad-hoc)
+cargo xtask bundle [--install] [--sign <identity>]  # macOS noriba.app (identity: --sign / NORIBA_CODESIGN_IDENTITY / ad-hoc)
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
-$env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
+# GUI pixels: header of tests/pixel_snapshots.rs
 ```
 
 ## Workspace layout and dependency direction
@@ -87,8 +87,7 @@ noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-
   └── noriba-config   (pure Rust, OS-independent — TOML schema + CLI overrides)
 ```
 
-`noriba-gallery` owns the design tokens (Palette, Typography, Radius, Elevation), primitives,
-composed widgets and the showcase binary.
+`noriba-gallery` owns the design tokens, primitives, composed widgets and the showcase binary.
 
 Deliberate splits:
 - **`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` carry NO
@@ -114,7 +113,7 @@ Preserve these; other crates gate Windows code at the module level.
   dispatch, `main_terminal_grid_origin_dip`, `pixel_to_cell`, `cursor_pixel_pos` all read
   `App::last_tree`. Never re-derive rects from `surface.size()` or configuration; add an `App` helper.
 - **Grid painter draws into `main_terminal_grid_area_rect`** (body_rect shrunk by `MainTerminalContainer::BODY_PADDING_PX`),
-  centred with the rounding remainder split on all four sides. Click math and cursor placement use the same origin: a
+  centred with the floor-rounding remainder split on all four sides. Click math and cursor placement use the same origin: a
   change to one MUST update `main_terminal_grid_origin_dip` (`app/render.rs`).
 - **DPI change is Windows' job, not `App::rescale`'s.** `WM_DPICHANGED` applies the OS-supplied rect via `SetWindowPos`;
   `App::rescale(scale)` only updates `dpi_scale`, the surface DPI, the pixel-snapping basis and the shadows. Never
@@ -162,7 +161,7 @@ Preserve these; other crates gate Windows code at the module level.
 - Every shell launch path (spawn, restore, first run, new terminal, Reconnect) goes through
   `apply_session_env` and passes `App.hook_dir` / `App.lang`; Reconnect uses the same
   `App::launch_spec` as spawn (restore / first run skip `hook_dir_if_complete`, roadmap §5.3).
-  Environment additions are decided from `noriba_pty::child_base_env`, never noriba's own env.
+  Environment additions come from `noriba_pty::child_base_env`, never noriba's own env.
 - Embedded sh / bash / zsh scripts under `crates/noriba-gui/src/shell_integration/` are LF
   (`.gitattributes` covers `*.sh`, `*.zsh`, `.zshenv`, `bin/noriba-cli`); the bash / sh ones are
   bash 3.2 compatible. OSC 7 paths are percent-encoded byte-wise in both hooks. In WSL `noriba-cli` is a real command
@@ -228,7 +227,7 @@ Preserve these; other crates gate Windows code at the module level.
 ### macOS AppKit hosting
 - Never hold the `RefCell<App>`, `ViewerHost` or sheet-host borrow across an AppKit / WebKit call
   (callbacks re-enter); `NoribaPageView`'s first-responder callbacks use `try_borrow_mut` and drop the report when busy.
-- `keyDown:` must forward to `-interpretKeyEvents:` (IME breaks otherwise).
+- `keyDown:` must forward to `-interpretKeyEvents:`.
 - Key equivalents: `ContainerView::performKeyEquivalent:` asks the router; while a sheet is
   attached it skips the router and the sheet's `ModalView` asks instead; `TerminalView`'s
   forwards to super.
@@ -271,7 +270,8 @@ Preserve these; other crates gate Windows code at the module level.
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
 - Source code: `document_kind` is Markdown / PDF, an image extension -> `None`, everything else `Code`. The binary sniff
   (NUL in the first 8 KiB) lives in the loader (`LoadEvent::Binary`); the page gets language ids only from
-  `noriba_viewer::code::language_for` and ignores `setMode` while `#code` exists.
+  `noriba_viewer::code::language_for` and ignores `setMode` while `#code` exists. The header shows the
+  language where the PDF page indicator sits.
 
 ### Viewer navigation (v0.5.14)
 - A jump lives in `ViewerState.jump` and `PageSync` pushes it once per `seq` after the document: never again on a reload
@@ -288,7 +288,8 @@ Preserve these; other crates gate Windows code at the module level.
 - `pdf/<version>` is served only from the declared `PdfBytes` (never disk); another / no version is 404, a stale one refused.
 - pdf.js files reach the page only through the generated table: add one under `assets/pdfjs/`, never hand-edit the table.
 - The CSP is exactly `shell::csp` (script / worker / connect = shell origin + `'wasm-unsafe-eval'`; no `blob:`).
-- `pdf-view.js` is ES2020 only; every non-PDF `setDocument` tears it down first. Only canvases are virtualized.
+- `pdf-view.js` is ES2020 only; every non-PDF `setDocument` tears it down first.
+- Only canvases are virtualized; text and annotation layers persist until the zoom or fit changes.
 - A PDF push with a `position` is another document (switch / restore; `PageSync` never sends `null`
   there): `pdf-view.js` drops the shown one at once. `null` = a reload, swapped only once it opens.
 - `PdfPosition` / `PdfInfo` are accepted only for the version the page shows.
@@ -329,7 +330,7 @@ Preserve these; other crates gate Windows code at the module level.
   UN calls skip `platform/macos/side_effects` (manual OSNOTIFY-010) and the UN delegate selectors have no MEV rows
   (test processes are unbundled).
 - An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
-  on its own must wake a frame.
+  on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 
 ### App themes (v0.5.3)
 - Colors come only from `Palette`; no `Rgb::new` outside `tokens/palette.rs`, `tokens/themes/` and tests.
@@ -346,13 +347,13 @@ Preserve these; other crates gate Windows code at the module level.
 - One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project,
   never the active one; built at boot off the UI thread for every project with a passcode (a request
   meanwhile is answered "starting" and the CLI retries), reconciled in Phase A by
-  `sync_messaging_hosts` (dropped without passcode / project, rebuilt with its joins after a rename).
+  `sync_messaging_hosts` (dropped without passcode / project, rebuilt with its joins on rename).
   Test apps keep `messaging_mdns` off and build hosts synchronously.
 - Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`), `--wait` is clamped by
   `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking `handle_ipc_request` is for tests. `MessagingHost::drop`
   never joins the worker (a shutdown flag ends the browse; the daemon shutdown wait runs on its own thread). Each peer
   gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`, more closed at accept) behind a `DeadlineStream`
-  (`PEER_DEADLINE`), then `WakeFn`; `send_message` is bounded the same way (one deadline).
+  (absolute `PEER_DEADLINE`), then `WakeFn`; `send_message` is bounded the same way (connect + handshake + frame under one deadline).
 - Routing: the sender resolves roles / id prefixes (`select_targets`), addresses each payload to one
   exact peer id, names the requested role on a role-addressed send, and `deliver_plan` stops at the
   first peer that takes the frame unless `--all`; the receiver matches only an exact id of its own
@@ -377,7 +378,7 @@ Preserve these; other crates gate Windows code at the module level.
 
 ### Remote terminal view (#87)
 - Mirror connections are their own kind on the messaging port: `MIRROR-CLIENT` / `MIRROR-SERVER` labels,
-  their own cap `MAX_MIRROR_PEERS`, per-direction keys + counter nonces
+  their own cap `MAX_MIRROR_PEERS` (the `msg send` path is untouched), per-direction keys + counter nonces
   (a failed stream is poisoned), `MAX_MIRROR_FRAME`; `apply_screen` refuses grids over `MAX_MIRROR_COLS` / `LINES`.
 - `RemoteHub` (`AppState.remote`) holds no `Session`; ids are minted locally per (peer instance, remote UUID)
   and never persisted. Input to an active remote terminal goes nowhere and asks no frame (`active_is_remote`), unless the
@@ -392,8 +393,8 @@ Preserve these; other crates gate Windows code at the module level.
   keys: the publisher encodes them from the terminal's own modes (`key_event_for`), cleans text (`clean_reply_text`: one
   line, `MAX_INPUT_TEXT`) and injects in Phase A (`sync_remote_input`) only into a joined, sharing (not `--no-screen`),
   alive terminal in that subscriber's `Wants`; one `InputResult` per input, a delivered reply acknowledges the wait, logs
-  never hold the text. The field takes keys / chars / paste / IME only while focused; pending inputs and the outbox are
-  dropped on disconnect, never replayed.
+  never hold the text. The field takes keys / chars / paste / IME only while focused; the viewer's outbox is dropped on
+  disconnect, nothing is replayed (the publisher still applies inputs already received).
 - Forget rules: `PeerLost` -> Stale, forgotten after 150 s; `PeerGone` / `Gone` / an empty list -> removed at once; a new
   instance on the same host replaces a Stale peer; every forget calls `MessagingHost::forget_peer`.
 
@@ -415,7 +416,7 @@ Preserve these; other crates gate Windows code at the module level.
 - Windows menu bar: item ids are `MenuCommand::tag()`, `WM_INITMENUPOPUP` greys items via
   `App::menu_item_enabled`, test windows get a menu only through `Window::test_install_menu`.
 - About: `build.rs` watches `HEAD`, `packed-refs`, the branch ref and `logs/HEAD`. The pixel
-  harness panics at the first scene missing from the baseline: before a `qa bless` compare against a copy plus the new scenes.
+  harness panics at the first scene missing from the baseline: before a `qa bless` compare against a copy of the baseline plus the new scenes.
 
 ## Testing conventions
 
@@ -437,11 +438,11 @@ Preserve these; other crates gate Windows code at the module level.
   `terminal_settings_commit.rs`.
 - **Hermetic tests**: a real shell runs with PowerShell `-NoProfile` + `HistorySaveStyle
   SaveNothing` or a temp `HOME` / `ZDOTDIR`, never touching the real `%APPDATA%` / `~/Library`.
-  Never run the real `noriba` binary from a test on Windows (`dirs` ignores env overrides there) - test in-process; several real processes = the test
-  binary re-executed with a role in the environment (`tests/single_instance.rs`,
+  Never run the real `noriba` binary from a test on Windows (`dirs` ignores env overrides) - test in-process; several real
+  processes = the test binary re-executed with a role in the environment (`tests/single_instance.rs`,
   `tests/crash_signal_unix.rs`). Read a test written by another agent before running it.
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an in-memory
-  clipboard and invalidation / `post_quit` counters, so clipboard-content tests run on both OSes; real windows never use these seams.
+  clipboard and invalidation / `post_quit` counters; real windows never use these seams.
 - On Windows `push_modal` opens a native modal window: a modal hit-test calls
   `App::test_render_modal_surfaces()` first (hit map in the modal's client coordinates), an inline
   modal / scrim test calls `App::test_force_inline_modals()`, and the modal's messages go to its HWND
@@ -462,9 +463,9 @@ Preserve these; other crates gate Windows code at the module level.
 - **A discovery round trip is proven only from a stranger daemon**: "peer X is found" waits past the
   peer's announcements (MSG-019: 4 s) and browses from a daemon created after that.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
-- **Metal-device tests** (macOS) use `noriba_render::metal::test_support`; `NORIBA_REQUIRE_METAL=1` makes them fail, not skip.
+- **Metal-device tests** (macOS) use `noriba_render::metal::test_support`; they fail loudly (no skip) under `NORIBA_REQUIRE_METAL=1`; set it on a real Mac.
 - **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib
-  test binary (a self-dump can deadlock against loader / heap locks).
+  test binary.
 
 ## When adding a shell backend
 

@@ -139,8 +139,8 @@ const TESTS: &[MainThreadTest] = &[
         keys::mev040_cmd_b_toggles_the_sidebar_exactly_once,
     ),
     test_runner::test(
-        "remote_input::mev043_remote_input_field_takes_marked_text",
-        remote_input::mev043_remote_input_field_takes_marked_text,
+        "remote_input::mev044_remote_input_field_takes_marked_text",
+        remote_input::mev044_remote_input_field_takes_marked_text,
     ),
     test_runner::test(
         "mouse::mev004_left_click_takes_first_responder_and_reports_physical_px",

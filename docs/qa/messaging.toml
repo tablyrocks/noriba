@@ -661,7 +661,7 @@ tests_macos = [
   "noriba-gui[lib]::app::tests::remote_input_panel::with_the_panel_closed_a_remote_terminal_still_takes_nothing",
   "noriba-gui[lib]::app::tests::remote_input_panel::a_composition_commit_lands_in_the_field",
   "noriba-gui[lib]::app::tests::remote_input_panel::enter_while_composing_commits_without_sending",
-  "noriba-gui[test:macos_events]::remote_input::mev043_remote_input_field_takes_marked_text",
+  "noriba-gui[test:macos_events]::remote_input::mev044_remote_input_field_takes_marked_text",
 ]
 
 [[item]]
