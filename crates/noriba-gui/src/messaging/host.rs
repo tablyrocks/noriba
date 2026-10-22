@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::mirror::{TerminalState, TerminalUuid};
+use noriba_messaging::mirror::{InputOutcome, TerminalState, TerminalUuid};
 use noriba_messaging::net::{
     DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
@@ -28,6 +28,7 @@ use noriba_viewer::protocol::IpcResponse;
 
 use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
 use super::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
+use super::remote_input::IncomingInput;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
@@ -535,7 +536,7 @@ impl MessagingHost {
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
-        let publishers = Arc::new(MirrorPublishers::default());
+        let publishers = Arc::new(MirrorPublishers::new(wake.clone()));
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
@@ -743,6 +744,23 @@ impl MessagingHost {
     /// Mirror subscribers connected right now.
     pub fn viewers(&self) -> usize {
         self.publishers.viewers()
+    }
+
+    /// Replies typed on viewing machines, in arrival order (UI thread).
+    pub fn take_remote_inputs(&self) -> Vec<IncomingInput> {
+        self.publishers.take_inputs()
+    }
+
+    /// Answers the `Input` `seq` of `subscriber`; nothing when it is gone.
+    pub fn reply_remote_input(&self, subscriber: u64, seq: u64, outcome: InputOutcome) {
+        self.publishers.reply_input(subscriber, seq, outcome);
+    }
+
+    /// Test seam: pushes into the queue the subscriber reader uses (a full
+    /// queue drops it). Inert unless called.
+    #[doc(hidden)]
+    pub fn test_push_remote_input(&self, input: IncomingInput) {
+        self.publishers.push_input(input);
     }
 
     /// The terminals any subscriber asked screens for.

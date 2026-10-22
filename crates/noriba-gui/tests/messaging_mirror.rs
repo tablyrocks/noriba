@@ -440,3 +440,131 @@ fn dropping_the_host_sends_an_empty_terminal_list_before_closing() {
         "the connection ends after the farewell"
     );
 }
+
+use noriba_gui::messaging::remote_input::IncomingInput;
+use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
+
+fn input_frame(seq: u64, terminal: [u8; 16]) -> MirrorFrame {
+    MirrorFrame::Input {
+        seq,
+        terminal,
+        action: InputAction::Key(InputKey::Down),
+    }
+}
+
+fn is_result(f: &MirrorFrame) -> bool {
+    matches!(f, MirrorFrame::InputResult { .. })
+}
+
+/// Connects, wants `id` and waits until the host applied it.
+fn wanting_client(host: &MessagingHost, id: [u8; 16], instance: u8) -> TestMirrorClient {
+    let mut c = TestMirrorClient::connect_with_version(
+        host.listener_port(),
+        &key(),
+        [instance; 16],
+        "0.5.17",
+    );
+    c.send(&MirrorFrame::Wants {
+        terminals: vec![id],
+    });
+    wait_until("wants applied", Duration::from_secs(3), || {
+        host.mirror_wants().contains(&id)
+    });
+    c
+}
+
+#[test]
+fn an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes() {
+    let (mut host, wakes) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    let before = wakes.load(Ordering::SeqCst);
+    c.send(&input_frame(1, id));
+    wait_until("input queued", Duration::from_secs(3), || {
+        wakes.load(Ordering::SeqCst) > before
+    });
+    let got = host.take_remote_inputs();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].seq, 1);
+    assert_eq!(got[0].host, "test");
+    assert_eq!(got[0].terminal, id);
+    assert_eq!(got[0].action, InputAction::Key(InputKey::Down));
+    assert!(host.take_remote_inputs().is_empty());
+}
+
+#[test]
+fn an_input_for_an_unwanted_terminal_is_answered_not_joined() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
+    wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    c.send(&input_frame(1, id));
+    match c.wait_for(Duration::from_secs(3), is_result) {
+        Some(MirrorFrame::InputResult { seq, outcome }) => {
+            assert_eq!((seq, outcome), (1, InputOutcome::NotJoined));
+        }
+        other => panic!("expected InputResult, got {other:?}"),
+    }
+    assert!(host.take_remote_inputs().is_empty());
+}
+
+#[test]
+fn the_twenty_first_input_in_a_second_is_refused() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    for seq in 1..=21 {
+        c.send(&input_frame(seq, id));
+    }
+    match c.wait_for(Duration::from_secs(3), is_result) {
+        Some(MirrorFrame::InputResult { seq, outcome }) => {
+            assert_eq!((seq, outcome), (21, InputOutcome::Refused));
+        }
+        other => panic!("expected InputResult, got {other:?}"),
+    }
+    assert_eq!(host.take_remote_inputs().len(), 20);
+}
+
+#[test]
+fn reply_remote_input_reaches_only_that_subscriber() {
+    let (mut host, wakes) = host();
+    let id = join_terminal(&mut host, true);
+    let mut a = wanting_client(&host, id, 7);
+    let mut b = wanting_client(&host, id, 8);
+    let before = wakes.load(Ordering::SeqCst);
+    a.send(&input_frame(5, id));
+    wait_until("input queued", Duration::from_secs(3), || {
+        wakes.load(Ordering::SeqCst) > before
+    });
+    let got: Vec<IncomingInput> = host.take_remote_inputs();
+    assert_eq!(got.len(), 1);
+    host.reply_remote_input(got[0].subscriber, got[0].seq, InputOutcome::Delivered);
+    match a.wait_for(Duration::from_secs(3), is_result) {
+        Some(MirrorFrame::InputResult { seq, outcome }) => {
+            assert_eq!((seq, outcome), (5, InputOutcome::Delivered));
+        }
+        other => panic!("expected InputResult, got {other:?}"),
+    }
+    assert!(b.wait_for(Duration::from_millis(500), is_result).is_none());
+    // A subscriber that is gone is ignored.
+    host.reply_remote_input(9999, 1, InputOutcome::Delivered);
+}
+
+#[test]
+fn a_subscriber_that_sends_input_keeps_its_screen_stream() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    c.send(&input_frame(1, id));
+    host.publish_screen(snapshot(id, 1, ["ab", ""]));
+    assert!(
+        c.wait_for(Duration::from_secs(3), |f| matches!(
+            f,
+            MirrorFrame::Screen { .. }
+        ))
+        .is_some()
+    );
+    wait_until("input queued", Duration::from_secs(3), || {
+        !host.take_remote_inputs().is_empty()
+    });
+}

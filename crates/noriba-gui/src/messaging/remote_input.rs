@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use noriba_input::{KeyCode, KeyEvent, Modifiers};
-use noriba_messaging::mirror::{InputKey, MAX_INPUT_TEXT};
+use noriba_messaging::mirror::{InputAction, InputKey, MAX_INPUT_TEXT, TerminalUuid};
 
 use super::sanitize_content;
 
@@ -46,6 +46,20 @@ pub fn flatten_for_field(text: &str) -> String {
         out.truncate(end);
     }
     out
+}
+
+/// `Input` frames queued for the UI thread at most.
+pub const MAX_PENDING_INPUTS: usize = 64;
+
+/// One `Input` frame accepted from a subscriber, waiting for the UI thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingInput {
+    pub subscriber: u64,
+    /// The subscriber's `Hello` host name (the sender's claim).
+    pub host: String,
+    pub seq: u64,
+    pub terminal: TerminalUuid,
+    pub action: InputAction,
 }
 
 /// Input frames accepted per connection per second.
