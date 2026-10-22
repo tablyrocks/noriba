@@ -428,7 +428,11 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
                 };
                 ctx.shared.put_screen(peer, terminal, update);
             }
-            MirrorFrame::Heartbeat | MirrorFrame::Hello { .. } | MirrorFrame::Wants { .. } => {}
+            MirrorFrame::Heartbeat
+            | MirrorFrame::Hello { .. }
+            | MirrorFrame::Wants { .. }
+            | MirrorFrame::Input { .. }
+            | MirrorFrame::InputResult { .. } => {}
         }
     }
 }

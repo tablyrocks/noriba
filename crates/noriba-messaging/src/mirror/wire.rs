@@ -93,6 +93,74 @@ pub struct WireCursor {
     pub style: u8,
 }
 
+/// Longest reply text, in bytes.
+pub const MAX_INPUT_TEXT: usize = 4096;
+
+/// First app version whose host accepts `Input` frames.
+pub const INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 17);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InputAction {
+    Text(String),
+    Key(InputKey),
+}
+
+/// The reply keys, in button order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InputKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Enter,
+    Escape,
+    Tab,
+    CtrlC,
+}
+
+impl InputKey {
+    pub const ALL: [InputKey; 8] = [
+        InputKey::Up,
+        InputKey::Down,
+        InputKey::Left,
+        InputKey::Right,
+        InputKey::Enter,
+        InputKey::Escape,
+        InputKey::Tab,
+        InputKey::CtrlC,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InputOutcome {
+    Delivered,
+    NotJoined,
+    NotRunning,
+    Refused,
+}
+
+/// True when `app_version` is at least `INPUT_MIN_VERSION`; only the leading
+/// numbers are compared ("0.5.17-rc1" counts, "test" and "0.5" do not).
+pub fn supports_input(app_version: &str) -> bool {
+    let mut parts = app_version.splitn(3, '.');
+    let mut next = |last: bool| -> Option<u64> {
+        let part = parts.next()?;
+        let digits: &str = if last {
+            let end = part
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(part.len());
+            &part[..end]
+        } else {
+            part
+        };
+        digits.parse().ok()
+    };
+    match (next(false), next(false), next(true)) {
+        (Some(a), Some(b), Some(c)) => (a, b, c) >= INPUT_MIN_VERSION,
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MirrorFrame {
     Hello {
@@ -121,6 +189,17 @@ pub enum MirrorFrame {
         cursor: WireCursor,
     },
     Heartbeat,
+    /// A reply typed on the viewing machine for one of the host's terminals.
+    Input {
+        seq: u64,
+        terminal: TerminalUuid,
+        action: InputAction,
+    },
+    /// The host's answer to the `Input` with the same `seq`.
+    InputResult {
+        seq: u64,
+        outcome: InputOutcome,
+    },
 }
 
 impl MirrorFrame {
@@ -214,5 +293,98 @@ mod tests {
         other = state(1);
         other.name = "x".into();
         assert!(!state(1).same_except_age(&other));
+    }
+
+    #[test]
+    fn input_frames_round_trip() {
+        let mut frames = vec![MirrorFrame::Input {
+            seq: 1,
+            terminal: [3; 16],
+            action: InputAction::Text("プッシュしてください".into()),
+        }];
+        for k in InputKey::ALL {
+            frames.push(MirrorFrame::Input {
+                seq: 2,
+                terminal: [3; 16],
+                action: InputAction::Key(k),
+            });
+        }
+        for outcome in [
+            InputOutcome::Delivered,
+            InputOutcome::NotJoined,
+            InputOutcome::NotRunning,
+            InputOutcome::Refused,
+        ] {
+            frames.push(MirrorFrame::InputResult { seq: 9, outcome });
+        }
+        for f in frames {
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        }
+    }
+
+    #[test]
+    fn existing_variants_keep_their_v0_5_16_bytes() {
+        assert_eq!(MirrorFrame::Heartbeat.encode(), vec![5]);
+        let first = |f: MirrorFrame| f.encode()[0];
+        assert_eq!(
+            first(MirrorFrame::Hello {
+                v: MIRROR_VERSION,
+                instance: [1; 16],
+                host: "h".into(),
+                os: HostOs::MacOs,
+                app_version: "0.5.16".into(),
+            }),
+            0
+        );
+        assert_eq!(
+            first(MirrorFrame::Wants {
+                terminals: vec![[1; 16]]
+            }),
+            1
+        );
+        assert_eq!(first(MirrorFrame::Terminals { all: vec![] }), 2);
+        assert_eq!(first(MirrorFrame::Gone { terminal: [9; 16] }), 3);
+        assert_eq!(
+            first(MirrorFrame::Screen {
+                terminal: [4; 16],
+                generation: 1,
+                cols: 1,
+                lines: 1,
+                full: true,
+                rows: vec![],
+                cursor: WireCursor {
+                    col: 0,
+                    row: 0,
+                    visible: true,
+                    style: 0,
+                },
+            }),
+            4
+        );
+        assert_eq!(
+            first(MirrorFrame::Input {
+                seq: 1,
+                terminal: [3; 16],
+                action: InputAction::Key(InputKey::Up),
+            }),
+            6
+        );
+        assert_eq!(
+            first(MirrorFrame::InputResult {
+                seq: 1,
+                outcome: InputOutcome::Delivered,
+            }),
+            7
+        );
+    }
+
+    #[test]
+    fn supports_input_compares_numbers_only() {
+        for yes in ["0.5.17", "0.6.0", "0.5.17-rc1", "1.0.0"] {
+            assert!(supports_input(yes), "{yes}");
+        }
+        for no in ["0.5.16", "test", "", "0.5"] {
+            assert!(!supports_input(no), "{no}");
+        }
     }
 }
