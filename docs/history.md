@@ -2762,3 +2762,14 @@ Branch `feature/english-ui-text`. No spec or plan: a text-only change decided in
   messaging guides and READMEs describe the feature as typing text and keys, the QA manifests' manual steps and
   `skills/noriba-viewer/SKILL.md` follow.
 - Tests were rewritten to the English strings first and seen failing (5 lib tests) before the product strings changed.
+- 洋一郎's rulings after review: the mixed `Can't send` / `Could not display` styles stay; an OS error passed through
+  `Could not display: <error>` stays in the OS's language (the user chose it), so it is not an untranslated string.
+- Gate 2: the whole-branch review (0 Critical / 2 Important: three QA `auto` titles still quoted the Japanese viewer
+  strings, fixed in `6d8c3f35`; the pixel baselines needed a re-bless) measured the longest panel status at about 298 px
+  against the panel's 336 px minimum line, so nothing is clipped; the missing `Not a text file` row was added to the guides.
+- Gate 1: Windows (record `24667e45`; 11/11 gates, 270 items, 3,388 passed / 0 failed / 10 ignored; a compare before the
+  bless showed diffs only in the remote header line of remote-terminal / sidebar-expanded and the text of the gallery's
+  widgets-t0 / t1) and macOS (record `f6733012` on `24667e45`, asked through `noriba-cli msg`; 11/11 gates, 355 items,
+  3,328 passed / 0 failed / 5 ignored; the same scenes differed, plus a slight vertical shift of the header's icon and name
+  once no Japanese glyph sets the line metrics). `qa merge v0.5.18` / `qa status v0.5.18`: 0 automated problems.
+  Completed 2026-10-23.
