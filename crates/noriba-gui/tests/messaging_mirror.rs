@@ -556,15 +556,18 @@ fn a_subscriber_that_sends_input_keeps_its_screen_stream() {
     let id = join_terminal(&mut host, true);
     let mut c = wanting_client(&host, id, 7);
     c.send(&input_frame(1, id));
+    // The reader has handled the Input before the screen is published.
+    wait_until("input queued", Duration::from_secs(3), || {
+        !host.take_remote_inputs().is_empty()
+    });
     host.publish_screen(snapshot(id, 1, ["ab", ""]));
     assert!(
         c.wait_for(Duration::from_secs(3), |f| matches!(
             f,
             MirrorFrame::Screen { .. }
         ))
-        .is_some()
+        .is_some(),
+        "the Screen still arrives after an Input"
     );
-    wait_until("input queued", Duration::from_secs(3), || {
-        !host.take_remote_inputs().is_empty()
-    });
+    assert_eq!(host.viewers(), 1, "the connection is still open");
 }

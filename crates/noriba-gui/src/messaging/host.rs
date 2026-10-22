@@ -757,7 +757,8 @@ impl MessagingHost {
     }
 
     /// Test seam: pushes into the queue the subscriber reader uses (a full
-    /// queue drops it). Inert unless called.
+    /// queue drops it). Used by the publisher-side App tests (Task 5); inert
+    /// unless called.
     #[doc(hidden)]
     pub fn test_push_remote_input(&self, input: IncomingInput) {
         self.publishers.push_input(input);
