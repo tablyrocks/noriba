@@ -2684,7 +2684,7 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).
 
-## v0.5.17 remote input (issue #TBD) (in progress, not yet released)
+## v0.5.17 remote input (issue #98) (in progress, not yet released)
 
 Branch `feature/v0.5.17-remote-input`, spec `docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`, plan
 `docs/superpowers/plans/2026-10-22-noriba-v0.5.17-remote-input.md`, ADR `docs/adr/0004-gui-sends-replies-to-remote-terminals.md`.

@@ -617,6 +617,7 @@ tests = [
   "noriba-gui[test:messaging_mirror]::an_input_for_an_unwanted_terminal_is_answered_not_joined",
   "noriba-gui[test:messaging_mirror]::an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes",
   "noriba-gui[lib]::messaging::remote_input::tests::rate_limit_allows_twenty_per_second",
+  "noriba-gui[test:messaging_mirror]::the_twenty_first_input_in_a_second_is_refused",
   "noriba-gui[lib]::messaging::remote_input::tests::debug_of_an_incoming_input_never_shows_the_text",
   "noriba-gui[test:messaging_mirror]::a_subscribers_claimed_host_name_is_cleaned_before_it_is_queued",
 ]

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.17** (remote input, #TBD).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.17** (remote input, #98).
 
 - **Release history lives in `docs/history.md`** (not auto-loaded; grep it for why). Record a new release's notes there and add
   only rules that still apply here — keep this file under ~40k characters.
@@ -18,7 +18,7 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.17** (remote inpu
 - Per-release design / plan: `docs/superpowers/{specs,plans}/<date>-noriba-<version>-*.md`;
   spikes / decisions / Gate 2 reviews under `docs/superpowers/{spikes,decisions,reviews}/`; ADRs in
   `docs/adr/`; QA records `docs/qa/results/`.
-- Keep source files under ~1,000 lines; split oversized files behaviour-neutrally, public paths unchanged (#77).
+- Keep source files under ~1,000 lines; split oversized ones behaviour-neutrally, paths unchanged (#77).
 - `skills/` ships the agent skills (one folder per skill, never a per-agent copy); a `noriba-cli view` / `msg` change
   updates its `SKILL.md` in the same release.
 
@@ -193,13 +193,13 @@ Preserve these; other crates gate Windows code at the module level.
 
 ### Input and shortcuts
 - Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in
-  `shortcut.rs`); the only exceptions are `Ctrl+,` (Settings) and `Shift+PgUp/PgDn` (scroll).
-  Alt / Option belongs to the shell. macOS Option-as-Meta is skipped while a modal is open,
+  `shortcut.rs`); the only exceptions are `Ctrl+,` (Settings) and `Shift+PgUp/PgDn`.
+  Alt / Option belongs to the shell. macOS Option-as-Meta is skipped while a modal is open or the reply field has focus,
   and the JIS ¥ key is never Meta.
 - `WM_KEYDOWN` / `WM_CHAR` repeat counts apply only to PTY sends (`send_key_repeated`, max 64).
 - Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
   no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
-  no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
+  no accelerator table (menu bar is mouse-only; Alt / F10 go to the shell).
 - Mouse: a non-left button is handled only on `MainTerminalBody` while no left gesture
   (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
