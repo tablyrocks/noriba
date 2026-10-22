@@ -2,8 +2,9 @@
 //! a remote inbox. Own binary: these timing-bound tests flaked beside the
 //! publisher tests.
 
-use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,10 @@ use noriba_gui::messaging::{MessagingHost, gethostname};
 use noriba_gui::state::ids::TerminalId;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
-use noriba_messaging::mirror::{TerminalState, WireCursor, WireStatus};
+use noriba_messaging::mirror::{
+    FrameReader, FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MIRROR_VERSION,
+    MirrorFrame, TerminalState, WireCursor, WireStatus, derive_direction_keys,
+};
 use noriba_messaging::net::{server_handshake, server_handshake_any};
 use noriba_messaging::peers::PeerEvent;
 use noriba_pty::WakeFn;
@@ -412,4 +416,284 @@ fn a_screen_for_a_terminal_the_peer_never_listed_is_ignored() {
     wait_until("the listed screen", Duration::from_secs(3), || {
         with_inbox(&inbox, |i| i.screens.contains_key(&(peer.clone(), id)))
     });
+}
+
+// ---- Remote input (v0.5.17): the viewer side's outbox ----
+
+enum Ctl {
+    Frame(MirrorFrame),
+    /// Ends the current connection (the listener keeps accepting).
+    Close,
+}
+
+/// A fake publisher: a listener that speaks the mirror protocol by hand, says
+/// `Hello` with a chosen `app_version` and reports every frame it receives.
+struct FakePublisher {
+    port: u16,
+    instance: [u8; 16],
+    frames: Receiver<(Instant, MirrorFrame)>,
+    ctl: Sender<Ctl>,
+}
+
+impl FakePublisher {
+    fn start(app_version: &str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let instance = [0x77; 16];
+        let (ftx, frames) = mpsc::channel();
+        let (ctl, crx) = mpsc::channel::<Ctl>();
+        let app_version = app_version.to_string();
+        std::thread::spawn(move || {
+            while let Ok((mut s, _)) = listener.accept() {
+                let Ok((session, _)) = server_handshake_any(&mut s, &key()) else {
+                    continue;
+                };
+                let keys = derive_direction_keys(&session);
+                let mut out = FrameWriter::new(&keys.s2c);
+                let mut input = FrameReader::new(&keys.c2s);
+                let mut rs = s.try_clone().unwrap();
+                let tx = ftx.clone();
+                std::thread::spawn(move || {
+                    while let Ok(bytes) = input.read(&mut rs) {
+                        let Ok(f) = MirrorFrame::decode(&bytes) else {
+                            break;
+                        };
+                        if tx.send((Instant::now(), f)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                let hello = MirrorFrame::Hello {
+                    v: MIRROR_VERSION,
+                    instance,
+                    host: "fake".into(),
+                    os: HostOs::Other,
+                    app_version: app_version.clone(),
+                };
+                if out.write(&mut s, &hello.encode()).is_err() {
+                    continue;
+                }
+                loop {
+                    match crx.recv_timeout(Duration::from_millis(20)) {
+                        Ok(Ctl::Frame(f)) => {
+                            let _ = out.write(&mut s, &f.encode());
+                        }
+                        Ok(Ctl::Close) => {
+                            let _ = s.shutdown(Shutdown::Both);
+                            break;
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(_) => return,
+                    }
+                }
+            }
+        });
+        Self {
+            port,
+            instance,
+            frames,
+            ctl,
+        }
+    }
+
+    fn peer(&self) -> PeerKey {
+        PeerKey {
+            instance: self.instance,
+        }
+    }
+
+    fn send(&self, f: MirrorFrame) {
+        self.ctl.send(Ctl::Frame(f)).unwrap();
+    }
+
+    /// Frames received within `d` (waits the whole time).
+    fn drain_for(&self, d: Duration) -> Vec<(Instant, MirrorFrame)> {
+        let end = Instant::now() + d;
+        let mut out = Vec::new();
+        while let Ok(item) = self
+            .frames
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+        {
+            out.push(item);
+        }
+        out
+    }
+
+    fn next_input(&self, d: Duration) -> Option<(Instant, u64, InputAction)> {
+        let end = Instant::now() + d;
+        loop {
+            let (at, f) = self
+                .frames
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+                .ok()?;
+            if let MirrorFrame::Input { seq, action, .. } = f {
+                return Some((at, seq, action));
+            }
+        }
+    }
+}
+
+fn watch(fake: &FakePublisher) -> (MessagingHost, Arc<Mutex<RemoteInbox>>) {
+    let b = host();
+    add(
+        &b.peers(),
+        record("fake", "peer-fake", fake.port, [127, 0, 0, 1]),
+    );
+    let inbox = b.remote_inbox();
+    wait_until("Hello", Duration::from_secs(3), || {
+        with_inbox(&inbox, has_hello)
+    });
+    (b, inbox)
+}
+
+#[test]
+fn hello_app_version_reaches_the_inbox() {
+    let fake = FakePublisher::start("0.5.17");
+    let (_b, inbox) = watch(&fake);
+    with_inbox(&inbox, |i| {
+        assert!(i.events.iter().any(
+            |e| matches!(e, InboxEvent::Hello { app_version, .. } if app_version == "0.5.17")
+        ));
+    });
+}
+
+#[test]
+fn a_long_app_version_is_cut_to_32_characters() {
+    let fake = FakePublisher::start(&format!("0.5.17-{}", "x".repeat(100)));
+    let (_b, inbox) = watch(&fake);
+    with_inbox(&inbox, |i| {
+        let v = i
+            .events
+            .iter()
+            .find_map(|e| match e {
+                InboxEvent::Hello { app_version, .. } => Some(app_version.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(v.chars().count(), 32);
+    });
+}
+
+#[test]
+fn three_quick_inputs_are_written_in_order() {
+    let fake = FakePublisher::start("0.5.17");
+    let (b, _inbox) = watch(&fake);
+    let t = [3u8; 16];
+    let sent = Instant::now();
+    assert!(b.send_remote_input(&fake.peer(), 1, t, InputAction::Key(InputKey::Down)));
+    assert!(b.send_remote_input(&fake.peer(), 2, t, InputAction::Key(InputKey::Down)));
+    assert!(b.send_remote_input(&fake.peer(), 3, t, InputAction::Key(InputKey::Enter)));
+    let mut seqs = Vec::new();
+    let mut first_at = None;
+    while seqs.len() < 3 {
+        let (at, seq, _) = fake
+            .next_input(Duration::from_secs(3))
+            .expect("an Input frame");
+        first_at.get_or_insert(at);
+        seqs.push(seq);
+    }
+    assert_eq!(seqs, vec![1, 2, 3]);
+    assert!(
+        first_at.unwrap().duration_since(sent) < Duration::from_millis(100),
+        "the writer waited for its turn: {:?}",
+        first_at.unwrap().duration_since(sent)
+    );
+}
+
+#[test]
+fn input_result_reaches_the_inbox() {
+    let fake = FakePublisher::start("0.5.17");
+    let (_b, inbox) = watch(&fake);
+    fake.send(MirrorFrame::InputResult {
+        seq: 2,
+        outcome: InputOutcome::Delivered,
+    });
+    wait_until("InputResult", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    InboxEvent::InputResult {
+                        seq: 2,
+                        outcome: InputOutcome::Delivered,
+                        ..
+                    }
+                )
+            })
+        })
+    });
+}
+
+#[test]
+fn queued_inputs_are_dropped_when_the_connection_ends() {
+    let fake = FakePublisher::start("0.5.17");
+    let (b, inbox) = watch(&fake);
+    // Keep the writer from taking them, so they are still queued at the end.
+    b.test_hold_remote_input_writers(true);
+    let t = [3u8; 16];
+    for seq in [11, 12, 13] {
+        assert!(b.send_remote_input(&fake.peer(), seq, t, InputAction::Text("y".into())));
+    }
+    fake.ctl.send(Ctl::Close).unwrap();
+    wait_until("InputDropped", Duration::from_secs(5), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(
+                |e| matches!(e, InboxEvent::InputDropped { seqs, .. } if *seqs == vec![11, 12, 13]),
+            )
+        })
+    });
+    assert!(
+        !b.send_remote_input(&fake.peer(), 14, t, InputAction::Text("y".into())),
+        "no connection, nothing is queued"
+    );
+    b.test_hold_remote_input_writers(false);
+    // The watcher reconnects to the same listener; none of the dropped inputs follow.
+    wait_until("a second Hello", Duration::from_secs(5), || {
+        with_inbox(&inbox, |i| {
+            i.events
+                .iter()
+                .filter(|e| matches!(e, InboxEvent::Hello { .. }))
+                .count()
+                >= 2
+        })
+    });
+    let frames = fake.drain_for(Duration::from_millis(1200));
+    assert!(
+        !frames
+            .iter()
+            .any(|(_, f)| matches!(f, MirrorFrame::Input { .. })),
+        "{frames:?}"
+    );
+}
+
+#[test]
+fn nothing_is_written_to_a_peer_older_than_0_5_17() {
+    let fake = FakePublisher::start("0.5.16");
+    let (b, inbox) = watch(&fake);
+    let t = [3u8; 16];
+    assert!(!b.send_remote_input(&fake.peer(), 1, t, InputAction::Text("y".into())));
+    assert!(!b.send_remote_input(&fake.peer(), 2, t, InputAction::Key(InputKey::Enter)));
+    let frames = fake.drain_for(Duration::from_millis(800));
+    assert!(
+        frames.iter().all(|(_, f)| matches!(
+            f,
+            MirrorFrame::Hello { .. } | MirrorFrame::Wants { .. } | MirrorFrame::Heartbeat
+        )),
+        "{frames:?}"
+    );
+    with_inbox(&inbox, |i| {
+        assert!(
+            !i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::PeerLost { .. })),
+            "the connection ended"
+        );
+    });
+}
+
+#[test]
+fn sending_without_a_connection_returns_false() {
+    let b = host();
+    let peer = PeerKey { instance: [9; 16] };
+    assert!(!b.send_remote_input(&peer, 1, [3; 16], InputAction::Key(InputKey::Enter)));
 }

@@ -172,7 +172,9 @@ impl App {
             | InboxEvent::Gone { peer, .. }
             | InboxEvent::PeerLost { peer }
             | InboxEvent::PeerGone { peer }
-            | InboxEvent::PeerStale { peer, .. } => peer.clone(),
+            | InboxEvent::PeerStale { peer, .. }
+            | InboxEvent::InputResult { peer, .. }
+            | InboxEvent::InputDropped { peer, .. } => peer.clone(),
         };
         let allowed = match &event {
             InboxEvent::Hello { .. } | InboxEvent::Terminals { .. } => {
@@ -185,7 +187,7 @@ impl App {
             return;
         }
         match event {
-            InboxEvent::Hello { peer, host, os } => {
+            InboxEvent::Hello { peer, host, os, .. } => {
                 let host = txt_value(&host);
                 // A restarted noriba comes back under a new instance: the
                 // stale rows of the same host are its old ones.
@@ -240,6 +242,8 @@ impl App {
                 };
                 self.state.remote.set_peer_link(&peer, link);
             }
+            // Reply bookkeeping on the viewing side arrives with the panel (v0.5.17 later tasks).
+            InboxEvent::InputResult { .. } | InboxEvent::InputDropped { .. } => {}
         }
     }
 

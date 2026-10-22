@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid,
-    WireCursor, apply_screen, derive_direction_keys,
+    FrameReader, FrameWriter, HostOs, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
+    TerminalState, TerminalUuid, WireCursor, apply_screen, derive_direction_keys, supports_input,
 };
 use noriba_messaging::net::{
     DEFAULT_CONNECT_TIMEOUT, DeadlineStream, HandshakeKind, client_handshake_kind,
@@ -30,6 +30,7 @@ use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::host::candidate_addrs;
+use super::mirror_outbox::{Conn, Outbox, QueuedInput};
 use super::mirror_publish::{MIRROR_HEARTBEAT, MIRROR_STALE, hello_frame};
 
 /// Waits before the next attempt at an endpoint that could not be reached.
@@ -65,6 +66,8 @@ const MAX_INBOX_EVENTS: usize = 1024;
 const MAX_WANT_PEERS: usize = 256;
 /// Longest host name taken from a peer's `Hello`.
 const MAX_HOST_CHARS: usize = 64;
+/// Longest app version taken from a peer's `Hello`.
+const MAX_VERSION_CHARS: usize = 32;
 
 /// A peer noriba process, known by the instance id in its `Hello`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -78,6 +81,7 @@ pub enum InboxEvent {
         peer: PeerKey,
         host: String,
         os: HostOs,
+        app_version: String,
     },
     Terminals {
         peer: PeerKey,
@@ -98,6 +102,17 @@ pub enum InboxEvent {
     PeerStale {
         peer: PeerKey,
         stale: bool,
+    },
+    /// The peer's answer to the `Input` with this `seq`.
+    InputResult {
+        peer: PeerKey,
+        seq: u64,
+        outcome: InputOutcome,
+    },
+    /// The connection ended while these inputs had not gone out.
+    InputDropped {
+        peer: PeerKey,
+        seqs: Vec<u64>,
     },
 }
 
@@ -132,6 +147,8 @@ struct Shared {
     /// When each connected peer last sent any frame, `Heartbeat` included
     /// (no wake: the UI reads it on its own once a second while it matters).
     last_heard: Mutex<HashMap<PeerKey, Instant>>,
+    /// `Input` queues, one per live connection.
+    outbox: Outbox,
     wake: WakeFn,
 }
 
@@ -258,6 +275,14 @@ fn clean_host(host: &str) -> String {
         .collect()
 }
 
+/// The peer's app version is shown and compared: no control characters, capped.
+fn clean_version(v: &str) -> String {
+    v.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_VERSION_CHARS)
+        .collect()
+}
+
 /// Cursor inside the screen, so a hostile value cannot index outside it.
 fn clamp_cursor(mut cursor: WireCursor, cols: u16, lines: u16) -> WireCursor {
     cursor.col = cursor.col.min(cols.saturating_sub(1));
@@ -294,14 +319,19 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
     if writer.write(&mut write_stream, &hello.encode()).is_err() {
         return ClientEnd::Unreachable;
     }
-    let (peer, host, os) = match read_frame(&mut reader, &mut read_stream) {
+    let (peer, host, os, app_version) = match read_frame(&mut reader, &mut read_stream) {
         Ok(MirrorFrame::Hello {
             v,
             instance,
             host,
             os,
-            ..
-        }) if v == MIRROR_VERSION => (PeerKey { instance }, clean_host(&host), os),
+            app_version,
+        }) if v == MIRROR_VERSION => (
+            PeerKey { instance },
+            clean_host(&host),
+            os,
+            clean_version(&app_version),
+        ),
         Err(ReadFail::Timeout | ReadFail::Closed) => return ClientEnd::Unreachable,
         Ok(_) | Err(ReadFail::Invalid) => return ClientEnd::Rejected,
     };
@@ -313,10 +343,13 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
     }
     *lock(&ctx.seen) = Some(peer.clone());
     ctx.shared.heard(&peer);
+    // Registered before the UI hears `Hello`, so an input sent on seeing it is queued.
+    let conn = ctx.shared.outbox.open(&peer, supports_input(&app_version));
     ctx.shared.push(InboxEvent::Hello {
         peer: peer.clone(),
         host,
         os,
+        app_version,
     });
 
     let ended = Arc::new(AtomicBool::new(false));
@@ -325,14 +358,24 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
         let peer = peer.clone();
         let flags = ctx.flags.clone();
         let ended = ended.clone();
+        let conn = conn.clone();
         thread::Builder::new()
             .name("noriba-mirror-client-tx".into())
-            .spawn(move || write_loop(write_stream, writer, ctl, &shared, &peer, &flags, &ended))
+            .spawn(move || {
+                let tx = TxCtx {
+                    shared: &shared,
+                    peer: &peer,
+                    conn: &conn,
+                    flags: &flags,
+                    ended: &ended,
+                };
+                write_loop(write_stream, writer, ctl, &tx)
+            })
     }) {
         Ok(Ok(handle)) => handle,
         _ => {
             let _ = ctl.shutdown(Shutdown::Both);
-            end_session(&ctx.shared, peer);
+            end_session(&ctx.shared, peer, &conn);
             return ClientEnd::Ended { hello: true };
         }
     };
@@ -341,16 +384,25 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
 
     ended.store(true, Ordering::Release);
     let _ = ctl.shutdown(Shutdown::Both);
+    conn.shut();
     let _ = writer_thread.join();
-    end_session(&ctx.shared, peer);
+    end_session(&ctx.shared, peer, &conn);
     ClientEnd::Ended { hello: true }
 }
 
 /// A session that had said `Hello` ended: its screens and receipt time go,
 /// and the UI hears `PeerLost` (Stale until the record leaves or comes back).
-fn end_session(shared: &Shared, peer: PeerKey) {
+/// Inputs that never went out are dropped with the connection and reported.
+fn end_session(shared: &Shared, peer: PeerKey, conn: &Arc<Conn>) {
     shared.drop_screens(&peer, None);
     lock(&shared.last_heard).remove(&peer);
+    let seqs = shared.outbox.close(&peer, conn);
+    if !seqs.is_empty() {
+        shared.push(InboxEvent::InputDropped {
+            peer: peer.clone(),
+            seqs,
+        });
+    }
     shared.push(InboxEvent::PeerLost { peer });
 }
 
@@ -428,29 +480,63 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
                 };
                 ctx.shared.put_screen(peer, terminal, update);
             }
+            MirrorFrame::InputResult { seq, outcome } => {
+                ctx.shared.push(InboxEvent::InputResult {
+                    peer: peer.clone(),
+                    seq,
+                    outcome,
+                });
+            }
             MirrorFrame::Heartbeat
             | MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. }
-            | MirrorFrame::InputResult { .. } => {}
+            | MirrorFrame::Input { .. } => {}
         }
     }
 }
 
-/// Sends a `Heartbeat` when idle and a `Wants` when the UI's list for this
-/// peer differs from the last one sent. Ends the connection on any failure.
-fn write_loop(
-    mut stream: TcpStream,
-    mut writer: FrameWriter,
-    ctl: TcpStream,
-    shared: &Shared,
-    peer: &PeerKey,
-    flags: &Flags,
-    ended: &AtomicBool,
-) {
+/// What the writer thread of one connection borrows.
+struct TxCtx<'a> {
+    shared: &'a Shared,
+    peer: &'a PeerKey,
+    conn: &'a Conn,
+    flags: &'a Flags,
+    ended: &'a AtomicBool,
+}
+
+/// Sends queued `Input` frames first (the thread sleeps on the connection's
+/// queue, so one leaves at once), then a `Wants` when the UI's list for this
+/// peer differs from the last one sent, else a `Heartbeat` when idle. Ends
+/// the connection on any failure.
+fn write_loop(mut stream: TcpStream, mut writer: FrameWriter, ctl: TcpStream, tx: &TxCtx) {
+    let TxCtx {
+        shared,
+        peer,
+        conn,
+        flags,
+        ended,
+    } = *tx;
     let mut last_sent: Option<Vec<TerminalUuid>> = None;
     let mut last_write = Instant::now();
     while !ended.load(Ordering::Acquire) && !flags.raised() {
+        if let Some(QueuedInput {
+            seq,
+            terminal,
+            action,
+        }) = conn.pop()
+        {
+            let frame = MirrorFrame::Input {
+                seq,
+                terminal,
+                action,
+            };
+            if writer.write(&mut stream, &frame.encode()).is_err() {
+                conn.mark_lost(seq);
+                break;
+            }
+            last_write = Instant::now();
+            continue;
+        }
         let wanted = lock(&shared.desired).get(peer).cloned();
         let frame = match wanted {
             Some(list) if last_sent.as_ref() != Some(&list) => {
@@ -469,7 +555,7 @@ fn write_loop(
             }
             last_write = Instant::now();
         }
-        thread::sleep(WRITER_TURN);
+        conn.wait(WRITER_TURN);
     }
     // Wakes the reader, whichever side ended first.
     let _ = ctl.shutdown(Shutdown::Both);
@@ -653,6 +739,7 @@ impl MirrorWatcher {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
             desired: Mutex::new(HashMap::new()),
             last_heard: Mutex::new(HashMap::new()),
+            outbox: Outbox::default(),
             wake,
         });
         let stop = Arc::new(AtomicBool::new(false));
@@ -708,6 +795,34 @@ impl MirrorWatcher {
     /// When `peer` last sent any frame on a live connection (heartbeats included).
     pub fn peer_last_heard(&self, peer: &PeerKey) -> Option<Instant> {
         lock(&self.shared.last_heard).get(peer).copied()
+    }
+
+    /// Queues a reply for `terminal` on `peer`'s live connection; the writer
+    /// sends it at once. False (and nothing queued) when there is no live
+    /// connection to `peer` or its `Hello` shows it predates remote input:
+    /// the last gate before a peer that would drop the connection on an
+    /// unknown frame.
+    pub fn send_remote_input(
+        &self,
+        peer: &PeerKey,
+        seq: u64,
+        terminal: TerminalUuid,
+        action: InputAction,
+    ) -> bool {
+        self.shared.outbox.send(
+            peer,
+            QueuedInput {
+                seq,
+                terminal,
+                action,
+            },
+        )
+    }
+
+    /// While set, writers take no queued input (a test seam).
+    #[doc(hidden)]
+    pub fn test_hold_input_writers(&self, hold: bool) {
+        self.shared.outbox.hold_writers(hold);
     }
 
     /// Peers with a `Wants` entry (a test seam).
@@ -837,6 +952,7 @@ mod tests {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
             desired: Mutex::new(HashMap::new()),
             last_heard: Mutex::new(HashMap::new()),
+            outbox: Outbox::default(),
             wake: Arc::new(|| {}),
         };
         let p = PeerKey { instance: [1; 16] };

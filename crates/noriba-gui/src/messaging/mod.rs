@@ -2,6 +2,7 @@
 
 pub mod header;
 pub mod host;
+pub(crate) mod mirror_outbox;
 pub mod mirror_publish;
 #[doc(hidden)]
 pub mod mirror_test_client;

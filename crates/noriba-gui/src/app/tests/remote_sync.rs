@@ -62,6 +62,7 @@ fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
             peer: p.clone(),
             host: host.into(),
             os: HostOs::MacOs,
+            app_version: "0.5.17".into(),
         },
     );
 }

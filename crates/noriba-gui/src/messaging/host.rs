@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::mirror::{InputOutcome, TerminalState, TerminalUuid};
+use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid};
 use noriba_messaging::net::{
     DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
@@ -799,6 +799,27 @@ impl MessagingHost {
     pub fn forget_peer(&self, peer: &PeerKey) {
         if let Some(w) = &self.watcher {
             w.forget_peer(peer);
+        }
+    }
+
+    /// See `MirrorWatcher::send_remote_input`.
+    pub fn send_remote_input(
+        &self,
+        peer: &PeerKey,
+        seq: u64,
+        terminal: TerminalUuid,
+        action: InputAction,
+    ) -> bool {
+        self.watcher
+            .as_ref()
+            .is_some_and(|w| w.send_remote_input(peer, seq, terminal, action))
+    }
+
+    /// Test seam: see `MirrorWatcher::test_hold_input_writers`.
+    #[doc(hidden)]
+    pub fn test_hold_remote_input_writers(&self, hold: bool) {
+        if let Some(w) = &self.watcher {
+            w.test_hold_input_writers(hold);
         }
     }
 

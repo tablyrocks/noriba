@@ -1,0 +1,199 @@
+//! Viewer-side outbox for `Input` frames (v0.5.17): one queue per live mirror
+//! connection. The UI thread pushes (short lock, never blocks); the
+//! connection's writer thread sleeps on a `Condvar`, so an input leaves
+//! without waiting for the writer's polling turn.
+//!
+//! The queue belongs to the connection: when the connection ends whatever is
+//! still queued (or was taken but not written) is discarded and handed back
+//! as seqs, so the UI can mark those replies as not sent. Nothing is ever
+//! carried over to a reconnection.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
+
+use noriba_messaging::mirror::{InputAction, TerminalUuid};
+
+use super::mirror_watch::PeerKey;
+
+/// Inputs one connection may hold unsent; a further one is refused.
+pub(crate) const MAX_QUEUED_INPUTS: usize = 64;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) struct QueuedInput {
+    pub(crate) seq: u64,
+    pub(crate) terminal: TerminalUuid,
+    pub(crate) action: InputAction,
+}
+
+#[derive(Default)]
+struct ConnState {
+    queue: VecDeque<QueuedInput>,
+    /// Taken by the writer but not written (the write failed).
+    lost: Vec<u64>,
+    open: bool,
+}
+
+/// One connection's queue.
+pub(crate) struct Conn {
+    state: Mutex<ConnState>,
+    wake: Condvar,
+    /// A test seam: while set the writer takes nothing.
+    hold: Arc<AtomicBool>,
+    /// Whether the peer's `Hello` says it accepts `Input`.
+    supports_input: bool,
+}
+
+impl Conn {
+    fn push(&self, input: QueuedInput) -> bool {
+        let mut st = lock(&self.state);
+        if !st.open || !self.supports_input || st.queue.len() >= MAX_QUEUED_INPUTS {
+            return false;
+        }
+        st.queue.push_back(input);
+        drop(st);
+        self.wake.notify_all();
+        true
+    }
+
+    /// The next input to write, if any (and the seam does not hold it back).
+    pub(crate) fn pop(&self) -> Option<QueuedInput> {
+        if self.hold.load(Ordering::Acquire) {
+            return None;
+        }
+        lock(&self.state).queue.pop_front()
+    }
+
+    /// Sleeps until an input is queued, the connection is shut down or `turn`
+    /// passes, whichever comes first.
+    pub(crate) fn wait(&self, turn: Duration) {
+        let st = lock(&self.state);
+        if st.open && (st.queue.is_empty() || self.hold.load(Ordering::Acquire)) {
+            let _ = self.wake.wait_timeout(st, turn);
+        }
+    }
+
+    /// The write of `seq` failed after `pop`: it counts as dropped.
+    pub(crate) fn mark_lost(&self, seq: u64) {
+        lock(&self.state).lost.push(seq);
+    }
+
+    /// No further input is accepted; wakes the writer.
+    pub(crate) fn shut(&self) {
+        lock(&self.state).open = false;
+        self.wake.notify_all();
+    }
+
+    /// Seqs that never went out: written-and-failed first, then still queued.
+    fn drain(&self) -> Vec<u64> {
+        let mut st = lock(&self.state);
+        st.open = false;
+        let mut seqs = std::mem::take(&mut st.lost);
+        seqs.extend(st.queue.drain(..).map(|i| i.seq));
+        seqs
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Outbox {
+    conns: Mutex<HashMap<PeerKey, Arc<Conn>>>,
+    hold: Arc<AtomicBool>,
+}
+
+impl Outbox {
+    /// Registers the live connection to `peer`, replacing (and shutting) any
+    /// older one.
+    pub(crate) fn open(&self, peer: &PeerKey, supports_input: bool) -> Arc<Conn> {
+        let conn = Arc::new(Conn {
+            state: Mutex::new(ConnState {
+                open: true,
+                ..ConnState::default()
+            }),
+            wake: Condvar::new(),
+            hold: self.hold.clone(),
+            supports_input,
+        });
+        if let Some(old) = lock(&self.conns).insert(peer.clone(), conn.clone()) {
+            old.shut();
+        }
+        conn
+    }
+
+    /// Queues an input for `peer`; false when no live connection to it takes
+    /// input (nothing is queued then).
+    pub(crate) fn send(&self, peer: &PeerKey, input: QueuedInput) -> bool {
+        let conn = lock(&self.conns).get(peer).cloned();
+        conn.is_some_and(|c| c.push(input))
+    }
+
+    /// The connection ended: forgets it and returns the seqs that never went out.
+    pub(crate) fn close(&self, peer: &PeerKey, conn: &Arc<Conn>) -> Vec<u64> {
+        {
+            let mut conns = lock(&self.conns);
+            if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+                conns.remove(peer);
+            }
+        }
+        conn.drain()
+    }
+
+    pub(crate) fn hold_writers(&self, hold: bool) {
+        self.hold.store(hold, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(seq: u64) -> QueuedInput {
+        QueuedInput {
+            seq,
+            terminal: [0; 16],
+            action: InputAction::Text("x".into()),
+        }
+    }
+
+    #[test]
+    fn a_full_queue_refuses_and_close_returns_what_is_left() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let conn = outbox.open(&peer, true);
+        for n in 0..MAX_QUEUED_INPUTS as u64 {
+            assert!(outbox.send(&peer, input(n)));
+        }
+        assert!(!outbox.send(&peer, input(999)));
+        assert_eq!(conn.pop().unwrap().seq, 0);
+        conn.mark_lost(0);
+        let left = outbox.close(&peer, &conn);
+        assert_eq!(left.len(), MAX_QUEUED_INPUTS);
+        assert_eq!(left[0], 0);
+        assert!(!outbox.send(&peer, input(1)), "closed: nothing is queued");
+    }
+
+    #[test]
+    fn an_old_peer_takes_nothing() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let conn = outbox.open(&peer, false);
+        assert!(!outbox.send(&peer, input(1)));
+        assert!(outbox.close(&peer, &conn).is_empty());
+    }
+
+    #[test]
+    fn a_new_connection_does_not_inherit_the_old_queue() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true);
+        assert!(outbox.send(&peer, input(1)));
+        let new = outbox.open(&peer, true);
+        assert!(new.pop().is_none());
+        // Closing the stale connection leaves the new one registered.
+        assert_eq!(outbox.close(&peer, &old), vec![1]);
+        assert!(outbox.send(&peer, input(2)));
+    }
+}
