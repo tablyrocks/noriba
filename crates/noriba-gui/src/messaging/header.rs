@@ -55,13 +55,9 @@ pub fn remote_status_label(
     now: Instant,
 ) -> StatusLabel {
     let secs = now.saturating_duration_since(remote.last_frame).as_secs();
-    let read_only = if accepts_input {
-        ""
-    } else {
-        " · 読み取り専用"
-    };
+    let read_only = if accepts_input { "" } else { " · read-only" };
     let mut text = format!(
-        "{} {} · {}{read_only} · 最終更新 {secs} 秒前",
+        "{} {} · {}{read_only} · updated {secs}s ago",
         os_icon(remote.os),
         remote.host,
         remote.name
@@ -125,7 +121,7 @@ mod remote_tests {
         let label = remote_status_label(&remote(now), false, now);
         assert_eq!(
             label.text,
-            "🍎 penkichi-2860 · claude (mac) · 読み取り専用 · 最終更新 3 秒前"
+            "🍎 penkichi-2860 · claude (mac) · read-only · updated 3s ago"
         );
         assert_eq!(label.tone, StatusTone::Running);
     }

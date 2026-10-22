@@ -62,7 +62,7 @@ fn saving_a_source_file_updates_the_lines_and_keeps_the_scroll() {
 fn a_binary_file_shows_the_status_text_and_text_written_over_it_shows_lines() {
     let mut f = Fixture::open_file("a.bin", b"MZ\0\0");
     f.until("binary", |f| {
-        f.app().test_viewer_header_status().as_deref() == Some("テキストファイルではありません")
+        f.app().test_viewer_header_status().as_deref() == Some("Not a text file")
     });
     std::fs::write(f.dir.path().join("doc").join("a.bin"), b"ok\n").unwrap();
     f.ready_page();

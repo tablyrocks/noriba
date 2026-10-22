@@ -529,11 +529,11 @@ fn a_missing_runtime_is_reported_in_the_body_and_nothing_is_created() {
     f.window
         .test_fail_next_viewer(noriba_gui::window::ViewerFailure::RuntimeMissing);
     f.until("platform error", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("WebView2 Runtime が必要です")
+        f.app().test_viewer_platform_error().as_deref() == Some("WebView2 Runtime is required")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
     f.until("header shows it", |f| {
-        f.app().test_viewer_header_status().as_deref() == Some("WebView2 Runtime が必要です")
+        f.app().test_viewer_header_status().as_deref() == Some("WebView2 Runtime is required")
     });
 }
 
@@ -548,7 +548,7 @@ fn a_failed_creation_is_reported_with_the_create_failed_text() {
         .test_fail_next_viewer(noriba_gui::window::ViewerFailure::CreateFailed);
     f.until("platform error", |f| {
         f.app().test_viewer_platform_error().as_deref()
-            == Some("ビューアを表示できません (WebView2 を作れませんでした)")
+            == Some("Viewer unavailable (could not create WebView2)")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
 }
@@ -571,7 +571,7 @@ fn a_page_that_crashes_again_after_its_reload_is_reported() {
     f.expect_failure = true;
     f.window.test_viewer_process_failed();
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
     // A late page failure after giving up changes nothing.
@@ -582,7 +582,7 @@ fn a_page_that_crashes_again_after_its_reload_is_reported() {
     assert_eq!(f.window.test_viewer_phase(), "failed");
     assert_eq!(
         f.app().test_viewer_platform_error().as_deref(),
-        Some("表示できませんでした")
+        Some("Could not display")
     );
 }
 
@@ -596,7 +596,7 @@ fn a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly() 
     f.expect_failure = true;
     f.window.test_viewer_browser_failed();
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
     // A late page failure after giving up changes nothing.
@@ -607,7 +607,7 @@ fn a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly() 
     assert_eq!(f.window.test_viewer_phase(), "failed");
     assert_eq!(
         f.app().test_viewer_platform_error().as_deref(),
-        Some("表示できませんでした")
+        Some("Could not display")
     );
     noriba_gui::window::shutdown_viewers();
     assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
@@ -626,7 +626,7 @@ fn a_given_up_page_shuts_down_cleanly() {
     f.expect_failure = true;
     f.window.test_viewer_process_failed();
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     noriba_gui::window::shutdown_viewers();
     assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
@@ -648,7 +648,7 @@ fn giving_up_on_a_focused_page_hands_focus_back_to_the_window() {
     f.expect_failure = true;
     f.window.test_viewer_browser_failed();
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     assert!(!f.app().viewer_focused(), "the viewer kept its focus");
     let focus = unsafe { GetFocus() };
@@ -707,7 +707,7 @@ fn a_killed_browser_process_is_reported_without_a_reload() {
     f.expect_failure = true;
     kill_process(pid);
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
     assert_eq!(
@@ -755,7 +755,7 @@ fn a_killed_render_process_is_reloaded_once_then_reported() {
         kill_process(pid);
     }
     f.until("reported", |f| {
-        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+        f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
     assert_eq!(
         f.window.test_viewer_failure().as_deref(),
@@ -777,7 +777,7 @@ fn an_attach_that_fails_after_adding_its_visual_is_reported() {
     f.window.test_fail_next_viewer_attach();
     f.until("platform error", |f| {
         f.app().test_viewer_platform_error().as_deref()
-            == Some("ビューアを表示できません (WebView2 を作れませんでした)")
+            == Some("Viewer unavailable (could not create WebView2)")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
     assert!(

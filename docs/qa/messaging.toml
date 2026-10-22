@@ -530,7 +530,7 @@ tests_macos = [
 
 [[item]]
 id = "MSG-030"
-title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at 最終更新 0-1 秒前"
+title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at updated 0-1s ago"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -560,7 +560,7 @@ steps = """
 1. Run noriba on a Windows machine and a Mac with the same project and passcode
 2. On the Mac, run Claude Code in a terminal and `noriba-cli msg join --role mac --auto-enter` there
 3. On Windows, check a `🍎 <name>` row and a carousel card appear within 5 s without doing anything
-4. Select it: the Mac's screen shows with its colours, the header reads `🍎 <host> · <name> · 読み取り専用 · 最終更新 0 秒前`, typing sends nothing
+4. Select it: the Mac's screen shows with its colours, the header reads `🍎 <host> · <name> · read-only · updated 0s ago`, typing sends nothing
 5. Make Claude Code ask for a permission on the Mac; on Windows check ✋ on the row and card and an OS notification with Claude Code's text
 6. Click the notification: noriba comes forward with the remote terminal selected and the question on screen
 7. Repeat 2-6 the other way round (a Windows terminal seen from the Mac, 🪟)
@@ -585,7 +585,7 @@ steps = """
 2. On the viewer, watch the row, card and header for 15 s, then wait about 150 s more
 3. Turn Wi-Fi back on, wait for the row to come back, then quit noriba on the publishing machine (Cmd+Q / ✕)
 """
-expect = "The last screen stays and the header counts 最終更新 N 秒前; 🔌 appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no 🔌 phase"
+expect = "The last screen stays and the header counts updated Ns ago; 🔌 appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no 🔌 phase"
 
 [[item]]
 id = "MSG-033"
@@ -695,7 +695,7 @@ paths = [
   "crates/noriba-gui/src/widget_tree/remote_input.rs",
 ]
 steps = """
-1. On machine A, run Claude Code in a joined terminal and make it ask a multiple-choice question; on machine B select that terminal and open the 返事 panel
+1. On machine A, run Claude Code in a joined terminal and make it ask a multiple-choice question; on machine B select that terminal and open the ⌨ Type panel
 2. Press the down key button and the Enter button to pick another option
 3. Make it ask something open-ended, type a Japanese sentence such as `プッシュは直接指示してください` in the field and press Enter
 4. Start a long answer and press the Ctrl+C button

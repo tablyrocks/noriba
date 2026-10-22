@@ -116,8 +116,7 @@ pub fn view052_saving_a_source_file_keeps_the_scroll() {
 pub fn view052_a_binary_file_shows_the_status_text() {
     let (h, doc, _) = open_viewer_file("a.bin", b"MZ\0\0");
     wait_page_for(&h, "binary status", CHANGE_WAIT, |h| {
-        h.with_app(|a| a.test_viewer_header_status()).as_deref()
-            == Some("テキストファイルではありません")
+        h.with_app(|a| a.test_viewer_header_status()).as_deref() == Some("Not a text file")
     });
     std::fs::write(&doc, b"ok\n").unwrap();
     until_eval_for(&h, LINES, "1", CHANGE_WAIT);

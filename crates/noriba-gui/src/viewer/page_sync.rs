@@ -530,7 +530,7 @@ mod tests {
         let t = TerminalId::new();
         let mut s = PageSync::default();
         let mut sp = spec(t, 1, Some("a"));
-        sp.status_text = Some("削除されました".into());
+        sp.status_text = Some("Deleted".into());
         s.plan(&sp);
         sp.doc_version = 2;
         sp.content = Some(Arc::new(DocContent::Markdown {
@@ -544,7 +544,7 @@ mod tests {
             .expect("the new document");
         let status = calls
             .iter()
-            .position(|c| *c == crate::viewer::page_script::set_status(Some("削除されました")))
+            .position(|c| *c == crate::viewer::page_script::set_status(Some("Deleted")))
             .expect("the status is resent");
         assert!(status > doc, "after the push that hid it: {calls:?}");
     }
@@ -572,12 +572,10 @@ mod tests {
             s.plan(&sp),
             vec![crate::viewer::page_script::set_mode(ViewMode::Raw)]
         );
-        sp.status_text = Some("削除されました".into());
+        sp.status_text = Some("Deleted".into());
         assert_eq!(
             s.plan(&sp),
-            vec![crate::viewer::page_script::set_status(Some(
-                "削除されました"
-            ))]
+            vec![crate::viewer::page_script::set_status(Some("Deleted"))]
         );
     }
 

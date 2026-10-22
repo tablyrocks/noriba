@@ -184,7 +184,7 @@ pub fn view044_a_broken_reload_keeps_the_old_pages_and_reports_an_error() {
         "the old document stays"
     );
     let status = h.with_app(|a| a.test_viewer_header_status()).unwrap();
-    assert!(status.starts_with("表示できませんでした"), "{status}");
+    assert!(status.starts_with("Could not display"), "{status}");
 }
 
 /// Pushing the shown version again leaves the shown document alone.
@@ -349,7 +349,7 @@ pub fn view044_switching_between_pdf_terminals_never_shows_the_previous_terminal
     );
     assert_eq!(
         h.page_eval("window.__pushes[0].loading"),
-        "\"読み込み中…\"",
+        "\"Loading…\"",
         "the placeholder stands in while the document opens: {pushes}"
     );
     assert_eq!(
@@ -386,7 +386,7 @@ pub fn view044_switching_to_a_terminal_whose_pdf_cannot_open_shows_its_error_and
     h.render();
     until_eval(
         &h,
-        "(() => { const s = document.getElementById('status'); return !document.getElementById('pdf-loading') && !s.hidden && s.textContent.startsWith('表示できませんでした'); })()",
+        "(() => { const s = document.getElementById('status'); return !document.getElementById('pdf-loading') && !s.hidden && s.textContent.startsWith('Could not display'); })()",
         "true",
     );
     assert_eq!(
@@ -477,7 +477,7 @@ pub fn view044_each_terminal_opens_its_pdf_at_its_own_page_and_zoom() {
 }
 
 /// I2 (final review, spec §4.2): with no PDF shown the body says
-/// 「読み込み中…」 until the document opens, and keeps saying it for a
+/// "Loading…" until the document opens, and keeps saying it for a
 /// version that cannot be fetched (the page waits for the next push).
 pub fn view044_the_loading_placeholder_shows_until_a_pdf_opens() {
     let (h, doc, tid) = open_pdf_file("a.md", b"# A\n");
@@ -496,7 +496,7 @@ pub fn view044_the_loading_placeholder_shows_until_a_pdf_opens() {
         "document.querySelectorAll('#pdf-root .page').length",
         "2",
     );
-    assert_eq!(h.page_eval("window.__pushes[0].loading"), "\"読み込み中…\"");
+    assert_eq!(h.page_eval("window.__pushes[0].loading"), "\"Loading…\"");
     assert_eq!(
         h.page_eval("document.querySelectorAll('#pdf-loading').length"),
         "0"
@@ -509,12 +509,12 @@ pub fn view044_the_loading_placeholder_shows_until_a_pdf_opens() {
     until_eval(
         &h,
         "document.getElementById('pdf-loading')?.textContent",
-        "\"読み込み中…\"",
+        "\"Loading…\"",
     );
     pump_for(&h, 500);
     assert_eq!(
         h.page_eval("document.getElementById('pdf-loading')?.textContent"),
-        "\"読み込み中…\"",
+        "\"Loading…\"",
         "an unfetchable version keeps the placeholder"
     );
     assert_eq!(

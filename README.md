@@ -218,8 +218,8 @@ noriba-cli msg leave
   line names the sender's role (`-` when the sender has not joined).
 - A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
   which pastes the text without the sender line.
-- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type a
-  reply into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
+- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
+  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).

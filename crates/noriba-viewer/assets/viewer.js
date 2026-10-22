@@ -109,10 +109,10 @@
     async setPdfDocument({ version, position }, req) {
       docVersion = version ?? null;
       // Leaving a Markdown document: do not leave its text under the PDF.
-      // With no PDF shown the body says 「読み込み中…」 until one opens
+      // With no PDF shown the body says "Loading…" until one opens
       // (spec §4.2; pdf-view.js puts the same placeholder up on a switch).
       if (!isPdf()) {
-        const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = '読み込み中…';
+        const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = 'Loading…';
         $('doc').replaceChildren(d);
       }
       $('raw').innerHTML = '';

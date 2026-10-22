@@ -1,5 +1,5 @@
 //! The v0.5.17 remote reply panel on the Widgets page: a remote terminal's
-//! header with its `⌨ 返事` button, and the panel in the states the app
+//! header with its `⌨ Type` button, and the panel in the states the app
 //! shows (closed, sent, composing, blocked for an old peer). Kept apart from
 //! `widget_sections` to keep that file under the size limit.
 
@@ -26,8 +26,8 @@ const SAMPLE_COUNT: usize = 4;
 pub const MAX_HEIGHT: f32 = CAPTION_HEIGHT + CELL_H * SAMPLE_COUNT as f32 + SECTION_GAP;
 
 /// The remote header text, as `remote_status_label` words it.
-const HEADER: &str = "🪟 AKICHI · claude · 最終更新 2 秒前";
-const HEADER_OLD_PEER: &str = "🪟 AKICHI · claude · 読み取り専用 · 最終更新 2 秒前";
+const HEADER: &str = "🪟 AKICHI · claude · updated 2s ago";
+const HEADER_OLD_PEER: &str = "🪟 AKICHI · claude · read-only · updated 2s ago";
 
 /// An open panel's content; a sample without one shows the closed header.
 struct OpenPanel {
@@ -81,7 +81,7 @@ pub fn draw_remote_input_section(
                 field: field("プッシュしてください", None),
                 enabled: true,
                 status: Some(StatusLabel {
-                    text: "届きました".to_string(),
+                    text: "Delivered".to_string(),
                     tone: StatusTone::Success,
                 }),
             }),
@@ -102,7 +102,7 @@ pub fn draw_remote_input_section(
                 field: field("プッシュしてください", None),
                 enabled: false,
                 status: Some(StatusLabel {
-                    text: "相手の noriba が古いため送れません (v0.5.17 以降が必要)".to_string(),
+                    text: "Can't send: the remote noriba is too old (needs v0.5.17+)".to_string(),
                     tone: StatusTone::Waiting,
                 }),
             }),
