@@ -18,7 +18,7 @@ use noriba_render::Canvas;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
     Close,
-    /// v0.5.17: the `⌨ 返事` button of a remote terminal that takes replies.
+    /// v0.5.17: the `⌨ Type` button of a remote terminal that takes replies.
     Reply,
     /// The terminal viewport — P3 routes clicks here into selection /
     /// mouse-reporting.
@@ -45,7 +45,7 @@ pub enum HeaderAction {
     None,
     /// The close button (a local terminal).
     Close,
-    /// The `⌨ 返事` button (a remote terminal that shares its screen).
+    /// The `⌨ Type` button (a remote terminal that shares its screen).
     Reply,
 }
 
@@ -88,7 +88,7 @@ impl MainTerminalContainer {
 
     /// v0.5.17: the reply button's label and fixed width (fixed so the reply
     /// panel can be laid out without measuring text).
-    pub const REPLY_LABEL: &str = "⌨ 返事";
+    pub const REPLY_LABEL: &str = "⌨ Type";
     pub const REPLY_BUTTON_WIDTH_PX: f32 = 84.0;
 
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {

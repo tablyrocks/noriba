@@ -69,7 +69,7 @@ pub enum WidgetId {
     /// carried over unchanged from Phase 0.
     MainTerminal,
     MainTerminalClose,
-    /// v0.5.17: the `⌨ 返事` button in a shared remote terminal's header.
+    /// v0.5.17: the `⌨ Type` button in a shared remote terminal's header.
     RemoteInputButton(TerminalId),
     /// v0.5.17: the reply panel's background (absorbs clicks between parts).
     RemoteInputPanel,

@@ -111,20 +111,24 @@ impl ViewerSlot {
     }
 }
 
+/// The `DocStatus::Error` text for a WebKit too old for pdf.js; shown as is,
+/// without the "Could not display" prefix.
+pub const PDF_UNSUPPORTED_TEXT: &str = "Showing PDFs needs a newer WebKit (Safari 17.4 or later)";
+
 /// The status text shown instead of the page for a document that is not
 /// (or no longer) readable; shared with the card header.
 pub fn status_text(status: &DocStatus) -> Option<String> {
     match status {
         DocStatus::Loading | DocStatus::Ready => None,
-        DocStatus::NotFound => Some("見つかりません".to_string()),
-        DocStatus::Deleted => Some("削除されました".to_string()),
+        DocStatus::NotFound => Some("Not found".to_string()),
+        DocStatus::Deleted => Some("Deleted".to_string()),
         DocStatus::TooLarge(kind) => Some(match kind {
-            DocumentKind::Markdown | DocumentKind::Code => "大きすぎます (10 MB まで)".to_string(),
-            DocumentKind::Pdf => "大きすぎます (PDF は 50 MB まで)".to_string(),
+            DocumentKind::Markdown | DocumentKind::Code => "Too large (max 10 MB)".to_string(),
+            DocumentKind::Pdf => "Too large (PDFs max 50 MB)".to_string(),
         }),
-        DocStatus::Binary => Some("テキストファイルではありません".to_string()),
-        DocStatus::Error(e) if e.starts_with("PDF の表示には") => Some(e.clone()),
-        DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
+        DocStatus::Binary => Some("Not a text file".to_string()),
+        DocStatus::Error(e) if e == PDF_UNSUPPORTED_TEXT => Some(e.clone()),
+        DocStatus::Error(e) => Some(format!("Could not display: {e}")),
     }
 }
 
@@ -462,31 +466,31 @@ mod status_tests {
     fn too_large_names_the_limit_of_the_kind() {
         assert_eq!(
             status_text(&DocStatus::TooLarge(DocumentKind::Markdown)).as_deref(),
-            Some("大きすぎます (10 MB まで)")
+            Some("Too large (max 10 MB)")
         );
         assert_eq!(
             status_text(&DocStatus::TooLarge(DocumentKind::Pdf)).as_deref(),
-            Some("大きすぎます (PDF は 50 MB まで)")
+            Some("Too large (PDFs max 50 MB)")
         );
         assert_eq!(
             status_text(&DocStatus::TooLarge(DocumentKind::Code)).as_deref(),
-            Some("大きすぎます (10 MB まで)")
+            Some("Too large (max 10 MB)")
         );
         assert_eq!(
             status_text(&DocStatus::Binary).as_deref(),
-            Some("テキストファイルではありません")
+            Some("Not a text file")
         );
         assert_eq!(status_text(&DocStatus::Loading), None);
         assert_eq!(
             status_text(&DocStatus::Error(
-                "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です".into()
+                "Showing PDFs needs a newer WebKit (Safari 17.4 or later)".into()
             ))
             .as_deref(),
-            Some("PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です")
+            Some("Showing PDFs needs a newer WebKit (Safari 17.4 or later)")
         );
         assert_eq!(
             status_text(&DocStatus::Error("x".into())).as_deref(),
-            Some("表示できませんでした: x")
+            Some("Could not display: x")
         );
     }
 }

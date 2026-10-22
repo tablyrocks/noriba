@@ -127,7 +127,7 @@ fn pdf_error_sets_the_status_for_the_matching_version_only() {
     ));
     assert_eq!(
         app.state().viewer.get(tid).unwrap().status,
-        DocStatus::Error("PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です".into())
+        DocStatus::Error("Showing PDFs needs a newer WebKit (Safari 17.4 or later)".into())
     );
 }
 

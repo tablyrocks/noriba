@@ -206,7 +206,7 @@ paths = [
   "crates/noriba-gui/src/platform/windows/ime_reader.rs",
 ]
 steps = """
-1. Select a remote terminal, open the 返事 panel and type `きょうは` with each IME in turn
+1. Select a remote terminal, open the ⌨ Type panel and type `きょうは` with each IME in turn
 2. Press Space to open the candidate window
 3. Type a longer text so the caret moves toward the right end of the field and open the candidates again
 """

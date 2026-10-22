@@ -49,17 +49,17 @@ pub fn status_label(
 ) -> Option<StatusLabel> {
     let (text, tone) = match (blocked, last) {
         (Some(ReplyBlocked::OldPeer), _) => (
-            "相手の noriba が古いため送れません (v0.5.17 以降が必要)".to_string(),
+            "Can't send: the remote noriba is too old (needs v0.5.17+)".to_string(),
             StatusTone::Waiting,
         ),
         (Some(ReplyBlocked::Stale), _) => (
-            "接続が切れかけているため送れません".to_string(),
+            "Can't send: the connection is dropping".to_string(),
             StatusTone::Waiting,
         ),
         (None, None) => return None,
-        (None, Some(ReplyStatus::Delivered)) => ("届きました".to_string(), StatusTone::Success),
+        (None, Some(ReplyStatus::Delivered)) => ("Delivered".to_string(), StatusTone::Success),
         (None, Some(ReplyStatus::Unknown)) => {
-            ("届いたか分かりません".to_string(), StatusTone::Waiting)
+            ("Delivery not confirmed".to_string(), StatusTone::Waiting)
         }
         (None, Some(ReplyStatus::Failed(why))) => (failure_text(why), StatusTone::Failed),
     };
@@ -69,15 +69,15 @@ pub fn status_label(
 fn failure_text(why: ReplyFailure) -> String {
     let reason = match why {
         ReplyFailure::TooLong => {
-            return format!("長すぎるため送れません ({MAX_INPUT_TEXT} バイトまで)");
+            return format!("Can't send: too long (max {MAX_INPUT_TEXT} bytes)");
         }
-        ReplyFailure::NotJoined => "端末が join していません",
-        ReplyFailure::NotRunning => "シェルが終了しています",
-        ReplyFailure::Refused => "断られました",
-        ReplyFailure::Disconnected => "接続が切れました",
-        ReplyFailure::NoConnection => "接続がありません",
+        ReplyFailure::NotJoined => "the terminal has not joined",
+        ReplyFailure::NotRunning => "the shell has exited",
+        ReplyFailure::Refused => "refused",
+        ReplyFailure::Disconnected => "disconnected",
+        ReplyFailure::NoConnection => "no connection",
     };
-    format!("届きませんでした ({reason})")
+    format!("Not delivered ({reason})")
 }
 
 #[cfg(test)]
@@ -93,23 +93,23 @@ mod tests {
         assert_eq!(text(None, None), None);
         assert_eq!(
             text(Some(ReplyBlocked::Stale), None).as_deref(),
-            Some("接続が切れかけているため送れません")
+            Some("Can't send: the connection is dropping")
         );
         assert_eq!(
             text(Some(ReplyBlocked::OldPeer), Some(ReplyStatus::Delivered)).as_deref(),
-            Some("相手の noriba が古いため送れません (v0.5.17 以降が必要)")
+            Some("Can't send: the remote noriba is too old (needs v0.5.17+)")
         );
         assert_eq!(
             text(None, Some(ReplyStatus::Delivered)).as_deref(),
-            Some("届きました")
+            Some("Delivered")
         );
         assert_eq!(
             text(None, Some(ReplyStatus::Unknown)).as_deref(),
-            Some("届いたか分かりません")
+            Some("Delivery not confirmed")
         );
         assert_eq!(
             text(None, Some(ReplyStatus::Failed(ReplyFailure::TooLong))).as_deref(),
-            Some("長すぎるため送れません (4096 バイトまで)")
+            Some("Can't send: too long (max 4096 bytes)")
         );
         assert_eq!(
             status_label(None, Some(ReplyStatus::Failed(ReplyFailure::NotRunning))).map(|l| l.tone),

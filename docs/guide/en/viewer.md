@@ -49,8 +49,8 @@ noriba-cli view close              # close the viewer
 
 - The extension is matched in any letter case (`README.MD` opens too).
 - Images (`.png`, `.jpg` and so on) cannot be opened yet (`not a viewable file (images are not supported yet)` is printed).
-- A file over its limit still opens, but the viewer shows `大きすぎます (10 MB まで)` ("too large, up to 10 MB"; for a PDF, `大きすぎます (PDF は 50 MB まで)`) instead of the document.
-- A source or text file that looks binary (a NUL byte in its first 8 KiB, which includes UTF-16 text) opens with `テキストファイルではありません` ("not a text file") instead of the content.
+- A file over its limit still opens, but the viewer shows `Too large (max 10 MB)` (for a PDF, `Too large (PDFs max 50 MB)`) instead of the document.
+- A source or text file that looks binary (a NUL byte in its first 8 KiB, which includes UTF-16 text) opens with `Not a text file` instead of the content.
 
 ### 2.3 The layout
 
@@ -109,7 +109,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 - When the file you are viewing is saved, the viewer reloads it at once. If the content did not change, nothing happens.
 - The scroll position stays where it was.
 - When the reload happens while that terminal is shown, `✨ Updated` appears in the header for 2 seconds.
-- When the file is deleted, the viewer keeps showing the last content and shows `削除されました` ("deleted").
+- When the file is deleted, the viewer keeps showing the last content and shows `Deleted`.
 
 ## 4. Reading PDFs
 
@@ -146,8 +146,8 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 
 ### 4.5 PDFs that cannot be shown
 
-- Password-protected PDFs cannot be opened; the viewer shows `表示できませんでした: ...` ("could not show: ...").
-- On macOS, showing PDFs needs a WebKit at the level of Safari 17.4 or later. With an older one the viewer shows `PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です` ("WebKit at the level of Safari 17.4 or later is needed to show PDFs"). Update macOS or Safari.
+- Password-protected PDFs cannot be opened; the viewer shows `Could not display: ...`.
+- On macOS, showing PDFs needs a WebKit at the level of Safari 17.4 or later. With an older one the viewer shows `Showing PDFs needs a newer WebKit (Safari 17.4 or later)`. Update macOS or Safari.
 
 ## 5. Reading source code
 
@@ -281,20 +281,19 @@ The viewer is built so that opening a document does not put your computer at ris
 
 ### 11.2 Messages in the viewer
 
-The viewer's own messages are in Japanese for now.
-
 | Message | Meaning and what to do |
 |---|---|
-| `読み込み中…` ("loading…") | The PDF is loading |
-| `見つかりません` ("not found") | The file that was open when noriba last quit was gone at the next start |
-| `削除されました` ("deleted") | The file being shown was deleted (the last content stays on screen) |
-| `大きすぎます (10 MB まで)` / `大きすぎます (PDF は 50 MB まで)` ("too large") | The file is over its limit (see "2.2 Files you can open") |
-| `テキストファイルではありません` ("not a text file") | The source or text file looks binary (a NUL byte in its first 8 KiB; UTF-16 text counts too). The last content shown stays |
-| `表示できませんでした: ...` ("could not show: ...") | Loading failed: a password-protected PDF, a broken file and so on |
-| `表示できませんでした` ("could not show") | The part that draws the viewer kept crashing, so the viewer gave up. Close the viewer and open it again |
-| `ビューアを表示できません (WebView2 を作れませんでした)` ("cannot show the viewer: could not create WebView2") | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with is not available. Install (or repair) the WebView2 runtime |
-| `ビューアを表示できません (WebView を作れませんでした)` ("cannot show the viewer: could not create the WebView") | On macOS, the WebView the viewer draws with could not be created. Restart noriba |
-| `PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です` ("WebKit needs an update to show PDFs") | The part that shows PDFs could not be loaded, usually because WebKit is too old. Update macOS or Safari |
+| `Loading…` | The PDF is loading |
+| `Not found` | The file that was open when noriba last quit was gone at the next start |
+| `Deleted` | The file being shown was deleted (the last content stays on screen) |
+| `Too large (max 10 MB)` / `Too large (PDFs max 50 MB)` | The file is over its limit (see "2.2 Files you can open") |
+| `Not a text file` | The source or text file looks binary (a NUL byte in its first 8 KiB; UTF-16 text counts too). The last content shown stays |
+| `Could not display: ...` | Loading failed: a password-protected PDF, a broken file and so on |
+| `Could not display` | The part that draws the viewer kept crashing, so the viewer gave up. Close the viewer and open it again |
+| `WebView2 Runtime is required` | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with was not found. Install the WebView2 runtime |
+| `Viewer unavailable (could not create WebView2)` | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with is not available. Install (or repair) the WebView2 runtime |
+| `Viewer unavailable (could not create the WebView)` | On macOS, the WebView the viewer draws with could not be created. Restart noriba |
+| `Showing PDFs needs a newer WebKit (Safari 17.4 or later)` | The part that shows PDFs could not be loaded, usually because WebKit is too old. Update macOS or Safari |
 
 ### 11.3 Other problems
 

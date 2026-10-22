@@ -934,9 +934,9 @@ pub fn mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks() {
 }
 
 /// What the body shows when the WKWebView cannot be created (merged plan M4).
-const UNAVAILABLE: &str = "ビューアを表示できません (WebView を作れませんでした)";
+const UNAVAILABLE: &str = "Viewer unavailable (could not create the WebView)";
 /// What the body shows once a terminated page is given up on (spec §7.4).
-const CRASHED: &str = "表示できませんでした";
+const CRASHED: &str = "Could not display";
 
 fn platform_error(h: &MacHarness) -> Option<String> {
     h.with_app(|a| a.test_viewer_platform_error())

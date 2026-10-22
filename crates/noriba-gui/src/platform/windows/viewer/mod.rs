@@ -22,9 +22,9 @@ use crate::viewer::surface::ViewerSurfaceSpec;
 use host::ViewerHost;
 
 /// Texts the body shows when the WebView cannot be used (spec 7.4).
-pub const RUNTIME_MISSING: &str = "WebView2 Runtime が必要です";
-pub const CREATE_FAILED: &str = "ビューアを表示できません (WebView2 を作れませんでした)";
-pub const CRASHED: &str = "表示できませんでした";
+pub const RUNTIME_MISSING: &str = "WebView2 Runtime is required";
+pub const CREATE_FAILED: &str = "Viewer unavailable (could not create WebView2)";
+pub const CRASHED: &str = "Could not display";
 
 pub use test_seams::ViewerFailure;
 

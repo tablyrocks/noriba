@@ -266,7 +266,7 @@ Delivered text runs as it is. Use this only where messages can come only from pa
 When another machine's noriba has joined terminals to a project with the same name and passcode as one of yours, those terminals appear in that project of your noriba, next to your own:
 
 - in the sidebar and the PreviewCarousel, with the other machine's OS badge (Windows or macOS);
-- in the main area when you select one. The header reads like `🍎 my-macbook · claude · 最終更新 3 秒前` (machine, terminal name, "updated N seconds ago").
+- in the main area when you select one. The header reads like `🍎 my-macbook · claude · updated 3s ago` (machine, terminal name, "updated N seconds ago").
 
 Your side does not need to join; the project just needs the same name and passcode.
 
@@ -277,29 +277,29 @@ Your side does not need to join; the project just needs the same name and passco
 - A remote terminal cannot be closed from your side, and it is not saved in your workspace.
 - A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait is notified only as `Waiting for input`, without the agent's text.
 
-### 8.2 Typing a reply (v0.5.17)
+### 8.2 Typing into a remote terminal (v0.5.17)
 
-The header of a remote terminal has a `⌨ 返事` ("reply") button. It opens a small panel under the button (nothing else is dimmed or blocked):
+The header of a remote terminal has a `⌨ Type` button. It opens a small panel under the button (nothing else is dimmed or blocked):
 
-- **A one-line text field**: type, and press Enter or `送信` ("send") to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
+- **A one-line text field**: type, and press Enter or `Send` to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
 - **Eight key buttons**: ↑ ↓ ← → Enter Esc Tab Ctrl+C, for choice lists and prompts.
-- `Esc` in the text field, the ✕, the `⌨ 返事` button again or a click outside the panel closes it.
+- `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
 
-Below the buttons the panel shows how the last reply went: `届きました` ("delivered"), `届きませんでした (...)` ("not delivered", with the reason) or `届いたか分かりません` ("unknown": no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
+Below the buttons the panel shows how the last reply went: `Delivered`, `Not delivered (...)` (with the reason) or `Delivery not confirmed` (no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
 
 | Panel message | Meaning |
 |---|---|
-| `相手の noriba が古いため送れません (v0.5.17 以降が必要)` | The other machine runs a noriba older than v0.5.17, which cannot take replies. Update it |
-| `接続が切れかけているため送れません` | The connection to the other machine is stale (🔌). Wait until it is back |
-| `届きませんでした (端末が join していません)` | The terminal is no longer joined |
-| `届きませんでした (シェルが終了しています)` | The terminal's shell has exited |
-| `届きませんでした (断られました)` | The other noriba refused the reply (for example, nothing was left after cleaning the text) |
-| `届きませんでした (接続が切れました)` / `(接続がありません)` | The connection dropped or is not there |
-| `長すぎるため送れません (4096 バイトまで)` | The text is too long |
+| `Can't send: the remote noriba is too old (needs v0.5.17+)` | The other machine runs a noriba older than v0.5.17, which cannot take replies. Update it |
+| `Can't send: the connection is dropping` | The connection to the other machine is stale (🔌). Wait until it is back |
+| `Not delivered (the terminal has not joined)` | The terminal is no longer joined |
+| `Not delivered (the shell has exited)` | The terminal's shell has exited |
+| `Not delivered (refused)` | The other noriba refused the reply (for example, nothing was left after cleaning the text) |
+| `Not delivered (disconnected)` / `(no connection)` | The connection dropped or is not there |
+| `Can't send: too long (max 4096 bytes)` | The text is too long |
 
 - Text arrives as one paste followed by Enter, and the key buttons as key presses, whatever the terminal's `--auto-enter` setting. A delivered reply ends the terminal's ✋ wait.
 - Replies can be sent only from the GUI, never with `noriba-cli`, so an agent cannot answer another agent's prompt on your behalf.
-- A terminal joined with `--no-screen` has no `⌨ 返事` button and takes no replies.
+- A terminal joined with `--no-screen` has no `⌨ Type` button and takes no replies.
 
 ## 9. Security
 
@@ -316,7 +316,7 @@ Below the buttons the panel shows how the last reply went: `届きました` ("d
 - **The passcode is stored in plain text.** It is written to noriba's `workspace.toml`; do not share that file with others.
 - **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
-- **Since v0.5.17, replies can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type a reply (text plus Enter, arrows, Esc, Tab, Ctrl+C) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
+- **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab and Ctrl+C (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
 
 ## 10. Troubleshooting
 

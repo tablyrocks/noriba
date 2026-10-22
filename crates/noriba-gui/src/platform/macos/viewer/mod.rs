@@ -41,10 +41,10 @@ use crate::viewer::page_sync::PageSync;
 use crate::viewer::surface::{ViewerSurfaceSpec, parse_hex_rgb};
 
 /// What the body shows when the WKWebView cannot be created (spec §4.7).
-pub(crate) const UNAVAILABLE_TEXT: &str = "ビューアを表示できません (WebView を作れませんでした)";
+pub(crate) const UNAVAILABLE_TEXT: &str = "Viewer unavailable (could not create the WebView)";
 
 /// What the body shows once a terminated page is given up on (spec §7.4).
-pub(crate) const CRASHED_TEXT: &str = "表示できませんでした";
+pub(crate) const CRASHED_TEXT: &str = "Could not display";
 
 /// The live page: the web view and what was last applied to it.
 pub(crate) struct Page {

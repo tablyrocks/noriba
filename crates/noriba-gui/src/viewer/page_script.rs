@@ -184,8 +184,8 @@ mod tests {
         );
         assert_eq!(set_status(None), "window.noriba.setStatus(\"\");");
         assert_eq!(
-            set_status(Some("見つかりません")),
-            "window.noriba.setStatus(\"見つかりません\");"
+            set_status(Some("Not found")),
+            "window.noriba.setStatus(\"Not found\");"
         );
         assert_eq!(request_copy(), "window.noriba.requestCopy();");
     }

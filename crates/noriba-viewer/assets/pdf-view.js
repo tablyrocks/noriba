@@ -351,7 +351,7 @@ export function close() {
 /// The body while no PDF is shown and one loads (spec §4.2): the same words
 /// as the host's `Loading`. `host.replaceChildren(root)` removes it.
 function showLoading(host) {
-  const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = '読み込み中…';
+  const d = document.createElement('div'); d.id = 'pdf-loading'; d.textContent = 'Loading…';
   host.replaceChildren(d);
 }
 

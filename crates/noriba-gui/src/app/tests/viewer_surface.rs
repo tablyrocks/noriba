@@ -100,7 +100,7 @@ fn copy_request_status_and_focus_are_declared() {
     app.render().unwrap();
     let s = app.window().test_viewer_surface().unwrap();
     assert!(s.focus);
-    assert_eq!(s.status_text.as_deref(), Some("見つかりません"));
+    assert_eq!(s.status_text.as_deref(), Some("Not found"));
 }
 
 #[test]
@@ -136,18 +136,18 @@ fn a_platform_error_replaces_the_body_status() {
     let doc = tmp.path().join("a.md");
     std::fs::write(&doc, "x").unwrap();
     app.open_viewer(tid, doc);
-    app.set_viewer_platform_error(Some("WebView2 Runtime が必要です".into()));
+    app.set_viewer_platform_error(Some("WebView2 Runtime is required".into()));
     app.render().unwrap();
     assert_eq!(
         app.test_viewer_header_status().as_deref(),
-        Some("WebView2 Runtime が必要です")
+        Some("WebView2 Runtime is required")
     );
     assert_eq!(
         app.window()
             .test_viewer_surface()
             .and_then(|s| s.status_text)
             .as_deref(),
-        Some("WebView2 Runtime が必要です"),
+        Some("WebView2 Runtime is required"),
         "the declared surface carries the same text"
     );
     app.on_viewer_webview_created();

@@ -347,7 +347,7 @@ fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
         Instant::now(),
     );
     assert!(
-        label.text.contains("最終更新 0 秒前") || label.text.contains("最終更新 1 秒前"),
+        label.text.contains("updated 0s ago") || label.text.contains("updated 1s ago"),
         "a heartbeat counts as an update: {}",
         label.text
     );

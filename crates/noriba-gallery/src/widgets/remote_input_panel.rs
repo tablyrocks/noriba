@@ -1,4 +1,4 @@
-//! v0.5.17: the reply panel that floats under a remote terminal's `⌨ 返事`
+//! v0.5.17: the reply panel that floats under a remote terminal's `⌨ Type`
 //! header button (spec §2.2, mockup C). `RemoteInputPanelLayout` is the single
 //! source of every part's rect (the app's hit map, click routing and IME caret
 //! all read it); `RemoteInputPopover` paints one frame of it. Pure Canvas
@@ -18,7 +18,7 @@ pub const REMOTE_INPUT_KEY_LABELS: [&str; 8] =
     ["↑", "↓", "←", "→", "Enter", "Esc", "Tab", "Ctrl+C"];
 
 /// The send button's label.
-pub const REMOTE_INPUT_SEND_LABEL: &str = "送信";
+pub const REMOTE_INPUT_SEND_LABEL: &str = "Send";
 
 /// Relative widths of the key buttons: the arrows are narrow, the named keys
 /// get room for their label.

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.17** (remote input, #98).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.18** (English UI, #101).
 
 - **Release history lives in `docs/history.md`** (not auto-loaded; grep it for why). Record a new release's notes there and add
   only rules that still apply here — keep this file under ~40k characters.

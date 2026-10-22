@@ -12,9 +12,9 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.17**: a remote terminal's header has a `⌨ 返事` (Reply) button that opens a small
-panel to type a one-line reply or a key (arrows, Enter, Esc, Tab, Ctrl+C) into a waiting terminal on another machine
-of the same project. Windows and macOS (Apple Silicon) are both supported.
+Currently at **v0.5.18**: the UI text is English throughout, and a remote terminal's header button is now `⌨ Type`
+(since v0.5.17 it opens a small panel to type a one-line text or a key (arrows, Enter, Esc, Tab, Ctrl+C) into a waiting
+terminal on another machine of the same project). Windows and macOS (Apple Silicon) are both supported.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -78,12 +78,12 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - Joined terminals show ⚡ (deliveries are executed) or ⏸️ (pasted only) on the sidebar
   row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
 
-### Remote terminals (v0.5.15, replies since v0.5.17)
+### Remote terminals (v0.5.15, typing since v0.5.17)
 - Terminals that another machine's noriba joined to the same project (same passcode) appear
   in the local sidebar, PreviewCarousel and main area next to your own, with the host's OS
   badge. Their screens follow live, and their waits raise ✋ badges and a local OS
   notification; a lost machine shows 🔌 and is removed within about 2.5 minutes.
-- The `⌨ 返事` (Reply) button in a remote terminal's header opens a small floating panel: a
+- The `⌨ Type` button in a remote terminal's header opens a small floating panel: a
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
   `noriba-cli`, and only to noriba v0.5.17 or later.
@@ -232,8 +232,8 @@ noriba-cli msg leave
   line names the sender's role (`-` when the sender has not joined).
 - A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
   which pastes the text without the sender line.
-- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type a
-  reply into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
+- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
+  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).

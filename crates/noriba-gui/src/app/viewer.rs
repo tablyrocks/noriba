@@ -9,7 +9,9 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage, PdfErrorKind
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
-use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
+use crate::viewer::surface::{
+    PDF_UNSUPPORTED_TEXT, ViewerSurfaceSpec, page_theme_with_font, status_text,
+};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
@@ -582,10 +584,7 @@ impl App {
                     && version.is_none_or(|v| v == s.version)
                 {
                     s.status = DocStatus::Error(match error {
-                        PdfErrorKind::Unsupported => {
-                            "PDF の表示には WebKit (Safari 17.4 以降相当) の更新が必要です"
-                                .to_string()
-                        }
+                        PdfErrorKind::Unsupported => PDF_UNSUPPORTED_TEXT.to_string(),
                         PdfErrorKind::Open => message,
                     });
                     // Spec §3.7: warned once, not on every report.
