@@ -2773,3 +2773,6 @@ Branch `feature/english-ui-text`. No spec or plan: a text-only change decided in
   3,328 passed / 0 failed / 5 ignored; the same scenes differed, plus a slight vertical shift of the header's icon and name
   once no Japanese glyph sets the line metrics). `qa merge v0.5.18` / `qa status v0.5.18`: 0 automated problems.
   Completed 2026-10-23.
+- After Gate 1, `main` had gained #100 (READMEs and guides refreshed for v0.5.13-v0.5.17, quoting the Japanese strings and
+  a new "8.2" section on the panel); it was merged into the branch and its text moved to the English strings (headings
+  "Typing into a remote terminal", READMEs' Status at v0.5.18). Docs only, so the Gate 1 records stand.
