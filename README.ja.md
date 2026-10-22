@@ -2,13 +2,13 @@
 
 [English](README.md) | 日本語
 
-プロジェクト、セッション、AI コーディングエージェントを中心に据えた、Windows と macOS 向けのターミナルです。ターミナルをプロジェクトごとにまとめ、すべてのセッションをひと目で見渡し、どのエージェントがあなたを待っているかを把握し、エージェントが書いた Markdown や PDF をターミナルのすぐ隣で読み、ターミナル同士で LAN 越しにメッセージを送り合えます。
+プロジェクト、セッション、AI コーディングエージェントを中心に据えた、Windows と macOS 向けのターミナルです。ターミナルをプロジェクトごとにまとめ、すべてのセッションをひと目で見渡し、どのエージェントがあなたを待っているかを把握し、エージェントが書いた Markdown や PDF、ソースコードをターミナルのすぐ隣で読み、ターミナル同士で LAN 越しにメッセージを送り合ったり、画面を見て返事をしたりできます。
 
 Rust で作られています。Windows では `windows-rs` / Direct2D / DirectComposition / WebView2、macOS では `objc2` / AppKit / Metal / CoreText / WKWebView を使っています。
 
 ## 現状
 
-現在のバージョンは **v0.5.12** です (消去して空いたセルが、xterm と同じく今の背景色で塗られるようになりました。Windows で Claude Code の diff の行に黒い帯が出なくなります)。**v0.5.11** では macOS で、新しいプロジェクトの名前などダイアログのテキスト欄に日本語を入力したとき、変換中の文字列がキーを押すたびに表示されるようになりました。**v0.5.10** では Windows で、文字入力・ホイールのスクロール・カーソルキーの押しっぱなしを軽くしました。グリフのキャッシュ、プレビューカードの使い回し、シェルのエコーの前には描かないこと、キーのリピート回数に対応しています。**v0.5.9** では IME の変換中の文字列を色分けしました (入力中は点線の下線とキャレット、変換中は対象の文節を配色の青で表示し、選択中の文字も読みやすいままです)。**v0.5.8** ではファイルビューアが pdf.js で PDF を表示できるようになりました (ページ番号付きの `p.N` 引用、注釈のポップアップ、次回起動時のページとズームの復元に対応し、WSL からの `noriba-cli view open` のパス解決も直りました)。**v0.5.7** では届いたメッセージの前に送信者のヘッダ行が付くようになり、**v0.5.4**〜**v0.5.6** ではターミナル間メッセージングが入りました。同じプロジェクトのターミナル同士が `noriba-cli msg` で LAN 越しにメッセージを送り合え、プロジェクトごとのパスコードで認証します (v0.5.5 / v0.5.6 で mDNS による発見と配送を修正)。**v0.5.3** でアプリのテーマ (8 コンセプト × Light / Dark)、**v0.5.2** でエージェントが入力待ちになったときの OS 通知、**v0.5.1** でサイドバーを細いレールに折りたたむ機能が入りました。**v0.5.0** (Markdown のファイルビューア) が、Windows と macOS (Apple Silicon) の両方に対応した最初のリリースです。
+現在のバージョンは **v0.5.17** です。リモートのターミナルのヘッダに `⌨ 返事` ボタンが付き、小さなパネルから、同じプロジェクトの別のマシンで入力待ちになっているターミナルに 1 行の返事やキー (矢印、Enter、Esc、Tab、Ctrl+C) を送れるようになりました。Windows と macOS (Apple Silicon) の両方に対応しています。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -16,17 +16,20 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 
 ### プロジェクトとターミナル
 - ターミナルのセッションを**プロジェクト**にまとめられます。プロジェクトの作成・名前の変更・削除ができ、シェルはいくつでも並行して動かせます。
-- プロジェクトのツリーを表示する**サイドバー**、ほかのターミナルをライブでプレビューする **PreviewCarousel**、そしてメインのターミナルの 3 つが連動します (サイドバーの行、プレビューカード、メインのターミナル)。
-- **サイドバーの折りたたみ** (v0.5.1): `Ctrl+Shift+B` / `⌘B`、`«` / `»` ボタン、または View ▸ Toggle Sidebar で、幅 48 DIP のレールに折りたためます。レールにはプロジェクトごとに 1 つのセルと、ターミナルごとのドットまたはバッジが並びます。展開すると元の幅に戻ります。
+- **サイドバー** (v0.5.16): プロジェクトごとに 1 つのタイルが並ぶレールと、その隣のアクティブなプロジェクトのターミナル一覧でできています。一覧の下の **ELSEWHERE** には、ほかのプロジェクトで対応が必要なターミナル (✋ 入力待ち、🔺 失敗、👻 終了、🔊 ベル、🔌 切断) が並び、入力待ちには待ち時間が出ます。レールと一覧はそれぞれ別にスクロールし、タイルをクリックするとそのプロジェクトで最後に使ったターミナルを開きます。
+- ほかのターミナルをライブでプレビューする **PreviewCarousel** が、サイドバーの行、メインのターミナルと連動します。
+- **サイドバーの折りたたみ**: `Ctrl+Shift+B` / `⌘B`、`«` / `»` ボタン、または View ▸ Toggle Sidebar で、レールだけに折りたためます。展開すると元の幅に戻ります。
 - ターミナルの名前は、カレントディレクトリ (OSC 7) か、実行中のプログラムが設定したタイトルのうち、最後に変わったほうに追従します。
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
 
-### ファイルビューア (v0.5.0、PDF は v0.5.8 から)
-- `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown や PDF を表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
+### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13 から)
+- `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
 - GitHub Flavored Markdown に対応し、ローカルの画像やシンタックスハイライト付きのコードブロックも表示します。**Preview | Raw** の切り替えがあり、色とフォントサイズはターミナルのテーマに合わせます。
 - **ライブリロード**: エージェントがファイルを保存すると、スクロール位置を保ったままページがその場で更新され、ヘッダに ✨ Updated と表示されます。
 - **引用としてコピー**: 文字を選択すると `README.md:12-15 "引用した文字"` の形 (または普通のテキスト) でコピーされます。右クリックでエージェントのプロンプトに貼り付けられます。
 - **PDF** (v0.5.8、pdf.js): ページを幅に合わせて表示し、文字も選択できます。ヘッダに `p.N / M` のページ表示があり、`Ctrl` / `⌘` + ホイール、または `+` / `-` / `0` でズームできます。注釈のアイコンはホバー / クリックでポップアップを表示し、引用は `spec.pdf p.3 "引用した文字"` の形になります (ページをまたぐと `p.3-4`)。保存し直されたときは同じページのまま再読み込みし、ページとズームは次回の起動時に復元されます。
+- **ソースコード** (v0.5.13): それ以外のテキストファイル (`src/main.rs`、`Cargo.toml`、`.gitignore` など) は、行番号とシンタックスハイライト付きで開きます。バイナリファイルは開きません。画像にはまだ対応していません。
+- **ジャンプと検索** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`、`view find <text>` (`--next` / `--prev`)、`view outline` (見出しまたは PDF のしおり)、`view status` で、エージェントが文書の中の場所を示せます。`view open` には `file:12` や、コピーした引用をそのまま渡すこともでき、Markdown の `#` リンクはその見出しへジャンプします。
 - ビューアはターミナルごとに 1 つです。裏にあるターミナルからファイルを開いても画面を奪わず、代わりに 📄 バッジを表示します。
 - `Ctrl+Shift+E` / `⌘E` でターミナルとビューアの間でフォーカスを移します。
 
@@ -35,6 +38,11 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、相互 HMAC ハンドシェイク、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
 - 届いたメッセージは送信者の行 (`[noriba msg from <role>@<host> <id>]`、v0.5.7) の後に貼り付けられるので、受け取ったエージェントは誰に返事をすればよいか分かります。Enter を押すかどうかは受信側が決めます (`--auto-enter`)。
 - 参加中のターミナルには、サイドバーの行、プレビューカード、メインのヘッダに ⚡ (届いたら実行) または ⏸️ (貼り付けだけ) が表示されます。[ターミナル間メッセージングを使う](#ターミナル間メッセージングを使う) も見てください。
+
+### リモートのターミナル (v0.5.15、返事は v0.5.17 から)
+- 別のマシンの noriba が同じプロジェクト (同じパスコード) に参加させたターミナルが、自分のターミナルと並んで、サイドバー、PreviewCarousel、メイン領域に、そのマシンの OS のバッジ付きで表示されます。画面はライブで追従し、入力待ちになると ✋ バッジと手元の OS 通知が出ます。つながらなくなったマシンには 🔌 が付き、遅くとも約 2.5 分で消えます。
+- リモートのターミナルのヘッダにある `⌨ 返事` ボタンを押すと、小さなフローティングパネルが開きます。1 行のテキスト欄 (Enter 付きで送信) と ↑ ↓ ← → Enter Esc Tab Ctrl+C のキーがあり、エージェントの確認や選択肢に答えられます。返事は GUI からだけ送れ (`noriba-cli` からは送れません)、相手が noriba v0.5.17 以降の場合だけ届きます。
+- それ以外の操作はできず、リモートのターミナルは読み取り専用です。`--no-screen` を付けて参加したターミナルは、一覧と状態だけが表示され、画面・通知の本文・返事はありません。
 
 ### AI エージェントと通知
 - **入力待ち** (v0.4.23): エージェント (Claude Code、Codex、Gemini CLI など) が許可の確認で止まっているか、自分の番を終えたターミナルには、琥珀色の ✋ バッジとハイライトが付き、ヘッダに待ち時間が表示されます。`Ctrl+Shift+J` / `⌘J` で次の入力待ちのターミナルへ移動します。ウィンドウタイトル、OSC 9 / 777 / 99 の通知、BEL、OSC 133 から検出します。
@@ -110,15 +118,20 @@ noriba のターミナルの中で:
 ```sh
 noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
+noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
+noriba-cli view goto p.3         # move to a line, a line range or a PDF page
+noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
+noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
+noriba-cli view status           # which file and which line / page is on screen
 noriba-cli view close            # close it
 ```
 
-`view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF も同じビューアで開きます。`view close` で閉じます。
+`view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF やソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
-- Markdown (`.md` / `.markdown`) は 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
+- Markdown (`.md` / `.markdown`) とソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
 - 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤りか noriba のターミナルの外で実行した場合です。
-- ビューアの中では、`Esc` でターミナルにフォーカスを戻し、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクはブラウザーで開き、同じフォルダー (またはその下) にあるほかの Markdown への相対リンクはビューアで開きます。
+- ビューアの中では、`Esc` でターミナルにフォーカスを戻し、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクはブラウザーで開き、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
 - 詳しい使い方: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)
 
 ### ターミナル間メッセージングを使う
@@ -290,16 +303,15 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 - ファイルビューア: [`docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`](docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md)
 - PDF ビューア: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md)
 - ターミナル間メッセージング: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md)、送信者のヘッダ: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
+- ソースコードの表示: [`docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md`](docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md)
+- ビューアのジャンプと検索: [`docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md`](docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md)
+- リモートのターミナルの表示: [`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`](docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md)、返事の入力: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md)
+- サイドバーのレール: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md)
 - ADR: [`docs/adr/`](docs/adr/)
 
 ## ロードマップ
 
-これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues)、まだ予定に入れていない構想は [`docs/vision.md`](docs/vision.md) にあります。
-
-- **v0.5.13 以降**: ファイルビューアの拡張。シンタックスハイライトと行番号付きのコードファイル、画像。
-- **公開の準備**: CI (GitHub Actions) と GitHub Releases。
-- **v0.6.0 以降**: 仕上げ。アクセシビリティ、リガチャ、多言語化、ユーザーが設定できるキーマップ、独自の配色テーマ。
-- **v1.0.0**: インストーラー、Developer ID 署名、Apple の公証を備えた、クロスプラットフォームの安定版。
+これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) と [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3) で管理しています。
 
 ## ライセンス
 

@@ -4,29 +4,17 @@ English | [日本語](README.ja.md)
 
 A terminal for Windows and macOS built around projects, sessions and AI coding agents.
 Group your terminals into projects, see every session at a glance, know which agent is
-waiting for you, read the Markdown and PDF files your agents write right next to the
-terminal, and let terminals message each other across the LAN.
+waiting for you, read the Markdown, PDF and source files your agents write right next to the
+terminal, and let terminals message, watch and answer each other across the LAN.
 
 Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Windows,
 `objc2` / AppKit / Metal / CoreText / WKWebView on macOS.
 
 ## Status
 
-Currently at **v0.5.12** (erased cells now take the current background colour, as in xterm, so Claude Code's diff
-rows no longer show black bands on Windows). **v0.5.11** fixed Japanese input in a dialog's text field on macOS, such as a new project's
-name, so it follows every keystroke. **v0.5.10** made typing, wheel scrolling and held arrow keys lighter on
-Windows (a glyph cache, cached preview cards, no frame before the shell's echo, and key repeat counts). **v0.5.9** colour-coded the IME
-preedit (dotted underline and a caret while typing, the target clause in the scheme's blue while converting,
-selected text stays readable). **v0.5.8** made
-the file viewer show PDFs with pdf.js: page-numbered `p.N` quotes,
-annotation popups, and the page and zoom restored on the next launch; `noriba-cli view open`
-from WSL resolves paths again). **v0.5.7** put a sender header line before each delivered
-message, and **v0.5.4**-**v0.5.6** added terminal messaging: terminals of one project message
-each other across the LAN through `noriba-cli msg`, authenticated by a per-project passcode
-(v0.5.5 / v0.5.6 fixed mDNS discovery and delivery). **v0.5.3** added app themes (8 concepts × Light / Dark),
-**v0.5.2** OS notifications when an agent starts waiting, **v0.5.1** collapsed the sidebar into a
-narrow rail, and **v0.5.0** — the Markdown file viewer — was the first release on both Windows and
-macOS (Apple Silicon).
+Currently at **v0.5.17**: a remote terminal's header has a `⌨ 返事` (Reply) button that opens a small
+panel to type a one-line reply or a key (arrows, Enter, Esc, Tab, Ctrl+C) into a waiting terminal on another machine
+of the same project. Windows and macOS (Apple Silicon) are both supported.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -36,21 +24,23 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 ### Projects and terminals
 - Group terminal sessions into **projects**; create, rename and delete projects, and run
   any number of shells in parallel.
-- **Sidebar** with the project tree, **PreviewCarousel** with live previews of the other
-  terminals, and the main terminal — kept in sync three ways (sidebar row, preview card,
-  main terminal).
-- **Collapsible sidebar** (v0.5.1): `Ctrl+Shift+B` / `⌘B`, the `«` / `»` buttons or
-  View ▸ Toggle Sidebar fold it into a 48 DIP rail with one cell per project and a dot or
-  badge per terminal; expanding restores the previous width.
+- **Sidebar** (v0.5.16): a rail with one tile per project next to the active project's
+  terminals. Below them, **ELSEWHERE** lists the other projects' terminals that need you
+  (✋ waiting, 🔺 failed, 👻 exited, 🔊 bell, 🔌 disconnected), waits showing their age. The rail and
+  the list scroll on their own, and a tile opens the terminal you last used in that project.
+- **PreviewCarousel** with live previews of the other terminals, kept in sync with the
+  sidebar row and the main terminal.
+- **Collapsible sidebar**: `Ctrl+Shift+B` / `⌘B`, the `«` / `»` buttons or
+  View ▸ Toggle Sidebar fold it into the rail alone; expanding restores the previous width.
 - Terminal names follow the current directory (OSC 7) or the title set by the running
   program, whichever changed last.
 - Workspace (projects, terminals, open viewer files, layout) and window geometry are
   restored on the next launch; only one main window runs per executable (a second launch
   brings the running one to the front).
 
-### File viewer (v0.5.0, PDF since v0.5.8)
-- `noriba-cli view open <file>` shows a Markdown or PDF file to the right of the terminal
-  it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
+### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13)
+- `noriba-cli view open <file>` shows a Markdown, PDF or source code file to the right of the
+  terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
 - GitHub Flavored Markdown with local images and highlighted code blocks, a
   **Preview | Raw** switch, and colours and font size that follow the terminal's theme.
@@ -63,6 +53,13 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   hover / click popups, and quotes such as `spec.pdf p.3 "quoted text"` (`p.3-4` across
   pages). A saved change reloads at the same page, and the page and zoom are restored on
   the next launch.
+- **Source code** (v0.5.13): any other text file (`src/main.rs`, `Cargo.toml`, `.gitignore`, …)
+  opens with line numbers and syntax highlighting; binary files are refused. Images are not
+  supported yet.
+- **Jumps and search** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`, `view find <text>`
+  (`--next` / `--prev`), `view outline` (headings or PDF bookmarks) and `view status` let an
+  agent point you at a place; `view open` also takes `file:12` or a whole copied quote, and
+  `#` links in Markdown jump to their heading.
 - One viewer per terminal; opening a file from a background terminal never steals the
   screen and shows a 📄 badge instead.
 - `Ctrl+Shift+E` / `⌘E` moves focus between the terminal and the viewer.
@@ -80,6 +77,18 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   answer. The receiver decides whether Enter is pressed (`--auto-enter`).
 - Joined terminals show ⚡ (deliveries are executed) or ⏸️ (pasted only) on the sidebar
   row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
+
+### Remote terminals (v0.5.15, replies since v0.5.17)
+- Terminals that another machine's noriba joined to the same project (same passcode) appear
+  in the local sidebar, PreviewCarousel and main area next to your own, with the host's OS
+  badge. Their screens follow live, and their waits raise ✋ badges and a local OS
+  notification; a lost machine shows 🔌 and is removed within about 2.5 minutes.
+- The `⌨ 返事` (Reply) button in a remote terminal's header opens a small floating panel: a
+  one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
+  answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
+  `noriba-cli`, and only to noriba v0.5.17 or later.
+- Otherwise a remote terminal is read-only. A terminal joined with `--no-screen` is listed
+  with its state only: no screen, no notification text and no replies.
 
 ### AI agents and notifications
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
@@ -183,17 +192,22 @@ Inside a noriba terminal:
 ```sh
 noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
+noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
+noriba-cli view goto p.3         # move to a line, a line range or a PDF page
+noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
+noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
+noriba-cli view status           # which file and which line / page is on screen
 noriba-cli view close            # close it
 ```
 
 - `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
-- Markdown (`.md` / `.markdown`) up to 10 MB and PDF (`.pdf`) up to 50 MB. WSL paths
-  (`/mnt/c/...`, `/home/...`) are translated automatically.
+- Markdown (`.md` / `.markdown`) and source code up to 10 MB, PDF (`.pdf`) up to 50 MB.
+  WSL paths (`/mnt/c/...`, `/home/...`) are translated automatically.
 - Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error or not run
   inside a noriba terminal.
 - In the viewer: `Esc` returns focus to the terminal, and `Ctrl+Shift+W` / `⌘W` closes the
   viewer while it has focus. `http(s)` links open in your browser, and relative links to
-  other Markdown files in the same folder (or below it) open in the viewer.
+  other Markdown or source files in the same folder (or below it) open in the viewer.
 - Full guide: [`docs/guide/en/viewer.md`](docs/guide/en/viewer.md)
   (日本語: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)).
 
@@ -376,22 +390,19 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 - macOS support: [`docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`](docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md)
 - File viewer: [`docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`](docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md)
 - PDF viewer: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.8-pdf-viewer-design.md)
+- Source code view: [`docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md`](docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md)
+- Viewer jumps and search: [`docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md`](docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md)
 - Terminal messaging: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md),
   sender header: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
+- Remote terminal view: [`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`](docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md),
+  remote input: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md)
+- Sidebar rail: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md)
 - ADRs: [`docs/adr/`](docs/adr/)
 
 ## Roadmap
 
-Open work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues); ideas
-that are not scheduled yet are in [`docs/vision.md`](docs/vision.md) (Japanese).
-
-- **v0.5.13+**: file viewer extensions — code files with syntax highlighting and line numbers,
-  images.
-- **Public release preparation**: CI (GitHub Actions) and GitHub Releases.
-- **v0.6.0+**: polish — accessibility, ligatures, i18n, user-configurable key map, custom
-  colour themes.
-- **v1.0.0**: cross-platform stable release with installers, Developer ID signing and Apple
-  notarization.
+Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues) and
+[GitHub Projects](https://github.com/orgs/tablyrocks/projects/3).
 
 ## License
 
