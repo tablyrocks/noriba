@@ -316,6 +316,18 @@ impl App {
         }
     }
 
+    /// Test seam: press a key button of the open panel.
+    #[doc(hidden)]
+    pub fn test_send_remote_input_key(&mut self, key: InputKey) {
+        self.send_remote_input_key(key);
+    }
+
+    /// Test seam: press the panel's send button.
+    #[doc(hidden)]
+    pub fn test_send_remote_input_text(&mut self) {
+        self.send_remote_input_text();
+    }
+
     /// Test seam: the sends recorded since `test_record_remote_input_sends`.
     #[doc(hidden)]
     pub fn test_remote_input_sends(&self) -> Vec<RecordedSend> {

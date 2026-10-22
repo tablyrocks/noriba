@@ -408,12 +408,21 @@ pub(crate) fn hello_frame(instance: [u8; 16], host: String) -> MirrorFrame {
 pub(crate) struct MirrorGate {
     pub(crate) publishers: Arc<MirrorPublishers>,
     pub(crate) instance: [u8; 16],
-    pub(crate) hello: MirrorFrame,
+    /// Behind a lock only so a test can change the announced version.
+    pub(crate) hello: Mutex<MirrorFrame>,
     pub(crate) shutdown: Arc<AtomicBool>,
     pub(crate) count: Arc<AtomicUsize>,
 }
 
 impl MirrorGate {
+    /// Test seam: the `app_version` later subscribers are told in `Hello`.
+    pub(crate) fn set_app_version(&self, version: &str) {
+        let mut hello = self.hello.lock().unwrap_or_else(|e| e.into_inner());
+        if let MirrorFrame::Hello { app_version, .. } = &mut *hello {
+            *app_version = version.to_string();
+        }
+    }
+
     /// Serves `stream` as a subscriber unless `MAX_MIRROR_PEERS` already are.
     pub(crate) fn accept(&self, stream: TcpStream, session_key: [u8; 32]) {
         if self.shutdown.load(Ordering::Relaxed) {
@@ -428,7 +437,7 @@ impl MirrorGate {
             session_key,
             self.publishers.clone(),
             self.instance,
-            self.hello.clone(),
+            self.hello.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             self.shutdown.clone(),
             slot,
         );

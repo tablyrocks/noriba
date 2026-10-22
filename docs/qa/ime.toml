@@ -191,3 +191,23 @@ steps = """
 4. Press Enter to commit
 """
 expect = "Step 1–2: a dotted underline under the whole preedit and a thin caret at the insertion point that moves with the arrows, the kana inserted there. Step 3: the clause being converted has a blue background with readable text and no underline, every other clause has a thin solid underline with a gap at each boundary, no caret. Step 4: commits exactly once and the overlay disappears. If converted clauses show a dotted underline or the blue clause never appears (macOS), record what ATOK sent and open a §5.3 item"
+
+[[item]]
+id = "IME-012"
+title = "Real IME (v0.5.17 remote reply field): with ATOK, MS-IME and the macOS Japanese input, the candidate window opens at the reply field's caret, not at the terminal cursor"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/remote_input_panel.rs",
+  "crates/noriba-gui/src/platform/macos/ime.rs",
+  "crates/noriba-gui/src/platform/windows/ime_reader.rs",
+]
+steps = """
+1. Select a remote terminal, open the 返事 panel and type `きょうは` with each IME in turn
+2. Press Space to open the candidate window
+3. Type a longer text so the caret moves toward the right end of the field and open the candidates again
+"""
+expect = "The candidate window appears just below the caret inside the reply field (not at the remote terminal's cursor cell or the window corner) and follows the caret as the text grows; Enter while converting commits without sending"

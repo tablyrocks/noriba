@@ -500,6 +500,7 @@ pub struct MessagingHost {
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
+    mirror_gate: Arc<MirrorGate>,
     /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
     watcher: Option<MirrorWatcher>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
@@ -540,7 +541,7 @@ impl MessagingHost {
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
-            hello: hello_frame(instance, gethostname()),
+            hello: Mutex::new(hello_frame(instance, gethostname())),
             shutdown: shutdown.clone(),
             count: Arc::new(AtomicUsize::new(0)),
         });
@@ -631,6 +632,7 @@ impl MessagingHost {
             incoming_queue,
             instance,
             publishers,
+            mirror_gate: gate,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
@@ -762,6 +764,14 @@ impl MessagingHost {
     #[doc(hidden)]
     pub fn test_push_remote_input(&self, input: IncomingInput) {
         self.publishers.push_input(input);
+    }
+
+    /// Test seam: the `app_version` this host announces in its mirror `Hello`
+    /// (for an old-peer test). Set it before any subscriber connects; inert
+    /// unless called.
+    #[doc(hidden)]
+    pub fn test_set_mirror_app_version(&self, version: &str) {
+        self.mirror_gate.set_app_version(version);
     }
 
     /// The terminals any subscriber asked screens for.

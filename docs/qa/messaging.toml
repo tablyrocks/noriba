@@ -586,3 +586,105 @@ steps = """
 3. Turn Wi-Fi back on, wait for the row to come back, then quit noriba on the publishing machine (Cmd+Q / ✕)
 """
 expect = "The last screen stays and the header counts 最終更新 N 秒前; 🔌 appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no 🔌 phase"
+
+[[item]]
+id = "MSG-033"
+title = "Mirror Input / InputResult frames round-trip and leave the v0.5.16 variants' bytes unchanged; supports_input accepts 0.5.17+ only"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::input_frames_round_trip",
+  "noriba-messaging[lib]::mirror::wire::tests::existing_variants_keep_their_v0_5_16_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_input_compares_numbers_only",
+]
+
+[[item]]
+id = "MSG-034"
+title = "A publisher applies a remote reply only to its own joined, screen-sharing, live, wanted terminal: keys follow the terminal's cursor-key mode, text is cleaned to one line and pasted with Enter (also on a manual join), and a delivered reply clears the wait"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_input_apply::key_up_follows_the_terminals_cursor_key_mode",
+  "noriba-gui[lib]::app::tests::remote_input_apply::text_is_pasted_with_enter_after_the_bracket",
+  "noriba-gui[lib]::app::tests::remote_input_apply::text_line_breaks_become_spaces_on_the_publisher",
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_manual_join_still_gets_enter",
+  "noriba-gui[lib]::app::tests::remote_input_apply::text_that_is_empty_after_cleaning_is_refused_and_sends_nothing",
+  "noriba-gui[lib]::app::tests::remote_input_apply::inputs_for_terminals_that_may_not_take_them_are_refused",
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_delivered_reply_clears_a_claude_code_wait",
+  "noriba-gui[lib]::app::tests::remote_input_apply::every_input_gets_exactly_one_result",
+  "noriba-gui[test:messaging_mirror]::an_input_for_an_unwanted_terminal_is_answered_not_joined",
+  "noriba-gui[test:messaging_mirror]::an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes",
+]
+
+[[item]]
+id = "MSG-035"
+title = "The reply panel shows only for a shared remote terminal, sends nothing to a peer older than 0.5.17 or stale, matches results by seq, times out after 5 s, reports dropped inputs and closes when its terminal goes away; a panel reply travels to the publisher in order and its Delivered result comes back, and a 0.5.16 publisher receives no Input while its screen keeps streaming"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_input_panel::the_panel_opens_only_for_a_shared_remote_terminal",
+  "noriba-gui[lib]::app::tests::remote_input_panel::the_reply_button_shows_only_for_a_shared_remote_terminal",
+  "noriba-gui[lib]::app::tests::remote_input_panel::an_old_or_stale_peer_blocks_sending_and_records_no_send",
+  "noriba-gui[lib]::app::tests::remote_input_panel::results_are_matched_by_seq",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_reply_with_no_answer_becomes_unknown_after_five_seconds",
+  "noriba-gui[lib]::app::tests::remote_input_panel::dropped_inputs_are_reported_as_disconnected",
+  "noriba-gui[lib]::app::tests::remote_input_panel::the_panel_closes_without_sending_when_its_terminal_goes_away",
+  "noriba-gui[test:messaging_watch]::nothing_is_written_to_a_peer_older_than_0_5_17",
+  "noriba-gui[test:remote_view_e2e]::a_reply_from_the_panel_reaches_the_publisher_and_comes_back_delivered",
+  "noriba-gui[test:remote_view_e2e]::a_viewer_never_sends_input_to_a_publisher_that_says_0_5_16",
+  "noriba-gui[test:noriba_cli]::the_cli_has_no_way_to_send_remote_input",
+]
+
+[[item]]
+id = "MSG-036"
+title = "Keys, characters, paste and IME composition go to the reply field only while it has focus; with the panel closed a remote terminal still takes nothing"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_input_panel::typed_characters_go_to_the_field_not_anywhere_else",
+  "noriba-gui[lib]::app::tests::remote_input_panel::enter_sends_the_field_and_escape_closes_the_panel",
+  "noriba-gui[lib]::app::tests::remote_input_panel::arrows_up_and_down_are_swallowed",
+  "noriba-gui[lib]::app::tests::remote_input_panel::paste_into_the_field_is_flattened_to_one_line",
+  "noriba-gui[lib]::app::tests::remote_input_panel::with_the_panel_closed_a_remote_terminal_still_takes_nothing",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_composition_commit_lands_in_the_field",
+  "noriba-gui[lib]::app::tests::remote_input_panel::enter_while_composing_commits_without_sending",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::tests::remote_input_panel::typed_characters_go_to_the_field_not_anywhere_else",
+  "noriba-gui[lib]::app::tests::remote_input_panel::enter_sends_the_field_and_escape_closes_the_panel",
+  "noriba-gui[lib]::app::tests::remote_input_panel::arrows_up_and_down_are_swallowed",
+  "noriba-gui[lib]::app::tests::remote_input_panel::paste_into_the_field_is_flattened_to_one_line",
+  "noriba-gui[lib]::app::tests::remote_input_panel::with_the_panel_closed_a_remote_terminal_still_takes_nothing",
+  "noriba-gui[lib]::app::tests::remote_input_panel::a_composition_commit_lands_in_the_field",
+  "noriba-gui[lib]::app::tests::remote_input_panel::enter_while_composing_commits_without_sending",
+  "noriba-gui[test:macos_events]::remote_input::mev043_remote_input_field_takes_marked_text",
+]
+
+[[item]]
+id = "MSG-037"
+title = "Two real machines (v0.5.17 remote input): from the viewer's reply panel, choosing a Claude Code option with the down key and Enter, answering in a Japanese sentence, stopping with Ctrl+C, and the wait mark clearing on both machines, in both directions"
+introduced = "v0.5.17"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/mirror/**",
+  "crates/noriba-gui/src/messaging/remote_input.rs",
+  "crates/noriba-gui/src/messaging/mirror_outbox.rs",
+  "crates/noriba-gui/src/app/remote_input_apply.rs",
+  "crates/noriba-gui/src/app/remote_input_panel.rs",
+  "crates/noriba-gui/src/widget_tree/remote_input.rs",
+]
+steps = """
+1. On machine A, run Claude Code in a joined terminal and make it ask a multiple-choice question; on machine B select that terminal and open the 返事 panel
+2. Press the down key button (or the Down key in the field) and the Enter button to pick another option
+3. Make it ask something open-ended, type a Japanese sentence such as `プッシュは直接指示してください` in the field and press Enter
+4. Start a long answer and press the Ctrl+C button
+5. Repeat with the roles of A and B swapped
+"""
+expect = "Step 2: Claude Code on A moves to and confirms the chosen option. Step 3: the sentence arrives as one line in Claude Code's prompt and is submitted, the field empties and the panel shows it was delivered. Step 4: Claude Code on A stops. The wait mark (hand) disappears on both A and B after a delivered reply, in both directions"
