@@ -40,6 +40,14 @@ impl App {
         let Some(tid) = newly_seen else {
             return;
         };
+        self.acknowledge_wait(tid);
+    }
+
+    /// The wait of `tid` has been answered or noticed: back to the plain idle
+    /// look (what `acknowledge_newly_seen_wait` does for the terminal in front;
+    /// v0.5.17 also uses it for a delivered remote reply, because
+    /// `note_user_input` leaves a title-driven wait alone).
+    pub(in crate::app) fn acknowledge_wait(&mut self, tid: TerminalId) {
         if let Some(session) = self.sessions.get_mut(&tid)
             && session.acknowledge_attention() == Some(AttentionChange::Exited)
         {

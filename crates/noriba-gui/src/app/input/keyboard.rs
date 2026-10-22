@@ -15,6 +15,7 @@ use crate::composition::CompositionState;
 use crate::dispatch::WidgetAction;
 use crate::shortcut::ShortcutAction;
 use crate::state::app_state::TerminalCycleDir;
+use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 use crate::widget_id::WidgetId;
 use crate::window::dip_to_px;
@@ -111,6 +112,14 @@ impl App {
         let Some(tid) = self.state.active_terminal else {
             return KeySent::default();
         };
+        self.send_key_to(tid, ev)
+    }
+
+    /// `handle_key` for any terminal (the v0.5.17 remote input targets one
+    /// that is not in front). The cursor blink restarts only when `tid` is the
+    /// active terminal: a key for a background one must not touch the caret
+    /// the user is looking at.
+    pub(in crate::app) fn send_key_to(&mut self, tid: TerminalId, ev: KeyEvent) -> KeySent {
         if self.state.is_remote(tid) {
             return KeySent::default();
         }
@@ -135,7 +144,9 @@ impl App {
         let local_change = session.prepare_for_typing();
         let _ = session.send(&bytes);
         self.note_user_input(tid);
-        self.restart_blink(Instant::now());
+        if self.state.active_terminal == Some(tid) {
+            self.restart_blink(Instant::now());
+        }
         KeySent {
             sent: true,
             local_change,

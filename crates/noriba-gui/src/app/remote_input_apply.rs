@@ -1,0 +1,111 @@
+//! Phase A of the remote-input publisher (v0.5.17): replies typed on a viewing
+//! machine are checked, injected into the named terminal's PTY, and answered.
+//!
+//! The host's join table is the authority on which terminals may take a
+//! reply. The wait the reply answers is acknowledged here, because
+//! `note_user_input` leaves a title-driven wait (Claude Code's star) alone.
+
+use noriba_messaging::mirror::{InputAction, InputOutcome};
+
+use super::App;
+use crate::messaging::remote_input::{IncomingInput, clean_reply_text, key_event_for};
+use crate::state::ids::ProjectId;
+use crate::state::project::TerminalStatus;
+
+impl App {
+    /// Drain the queued replies of every host, apply each and answer it:
+    /// exactly one `InputResult` per input.
+    pub(crate) fn sync_remote_input(&mut self) {
+        let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
+        for pid in pids {
+            let inputs = match self.messaging.get(&pid) {
+                Some(host) => host.take_remote_inputs(),
+                None => continue,
+            };
+            for input in inputs {
+                let outcome = self.apply_remote_input(pid, &input);
+                if let Some(host) = self.messaging.get(&pid) {
+                    host.reply_remote_input(input.subscriber, input.seq, outcome);
+                }
+            }
+        }
+    }
+
+    /// Check `input` (spec 2.3: joined with this exact id, one of our own
+    /// terminals, sharing its screen, alive) and inject it.
+    pub(in crate::app) fn apply_remote_input(
+        &mut self,
+        pid: ProjectId,
+        input: &IncomingInput,
+    ) -> InputOutcome {
+        let joined = self.messaging.get(&pid).and_then(|host| {
+            host.joined()
+                .find(|(tid, _)| tid.into_uuid().as_bytes() == &input.terminal)
+                .map(|(tid, info)| (tid, info.share_screen))
+        });
+        let Some((tid, shares)) = joined else {
+            return InputOutcome::NotJoined;
+        };
+        let Some(spec) = self.state.find_terminal(tid) else {
+            return InputOutcome::NotJoined;
+        };
+        if !shares {
+            return InputOutcome::NotJoined;
+        }
+        if spec.status != TerminalStatus::Alive || !self.sessions.contains_key(&tid) {
+            return InputOutcome::NotRunning;
+        }
+
+        let (kind, len, outcome) = match &input.action {
+            InputAction::Key(key) => {
+                let sent = self.send_key_to(tid, key_event_for(*key));
+                let outcome = if sent.sent {
+                    InputOutcome::Delivered
+                } else {
+                    InputOutcome::NotRunning
+                };
+                if sent.sent && self.state.active_terminal == Some(tid) {
+                    self.schedule_frame_after_key(sent);
+                }
+                ("key", 1, outcome)
+            }
+            InputAction::Text(text) => {
+                let outcome = match clean_reply_text(text) {
+                    None => InputOutcome::Refused,
+                    Some(clean) => {
+                        // Enter goes after the closing bracket, never inside it.
+                        if self.paste_into(tid, &clean, b"\r", false) {
+                            if self.state.active_terminal == Some(tid) {
+                                self.schedule_frame_after_key(super::KeySent {
+                                    sent: true,
+                                    local_change: false,
+                                });
+                            }
+                            InputOutcome::Delivered
+                        } else {
+                            InputOutcome::NotRunning
+                        }
+                    }
+                };
+                ("text", text.len(), outcome)
+            }
+        };
+        if outcome == InputOutcome::Delivered {
+            self.acknowledge_wait(tid);
+        }
+        // Length only: the reply text never reaches a log.
+        tracing::info!(
+            host = %input.host,
+            terminal = %short_id(&input.terminal),
+            kind,
+            len,
+            ?outcome,
+            "remote input"
+        );
+        outcome
+    }
+}
+
+fn short_id(id: &[u8; 16]) -> String {
+    id[..4].iter().map(|b| format!("{b:02x}")).collect()
+}
