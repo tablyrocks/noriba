@@ -234,6 +234,7 @@ The viewer is built so that opening a document does not put your computer at ris
 | `Not found` | The file that was open when noriba last quit was gone at the next start |
 | `Deleted` | The file being shown was deleted (the last content stays on screen) |
 | `Too large (max 10 MB)` / `Too large (PDFs max 50 MB)` | The file is over its limit (see "2.2 Files you can open") |
+| `Not a text file` | The file looks binary (a NUL byte in its first 8 KiB, such as UTF-16 text), so it is not shown as source code |
 | `Could not display: ...` | Loading failed: a password-protected PDF, a broken file and so on |
 | `Could not display` | The part that draws the viewer kept crashing, so the viewer gave up. Close the viewer and open it again |
 | `WebView2 Runtime is required` | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with was not found. Install the WebView2 runtime |

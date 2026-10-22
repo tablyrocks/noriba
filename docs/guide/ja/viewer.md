@@ -234,6 +234,7 @@ PDF でも同じ流れが使えます。エージェントが PDF に注釈を�
 | `Not found` | 前回の終了時に開いていたファイルが、起動したときにはもうありませんでした |
 | `Deleted` | 表示していたファイルが削除されました (最後の内容は表示したままです) |
 | `Too large (max 10 MB)` / `Too large (PDFs max 50 MB)` | 上限を超えています (「2.2 開けるファイル」) |
+| `Not a text file` | ファイルがバイナリに見えます (先頭 8 KiB に NUL バイトがある。UTF-16 のテキストなど)。ソースコードとしては表示しません |
 | `Could not display: ...` | 読み込みに失敗しました。パスワード付きの PDF や、壊れたファイルなどです |
 | `Could not display` | ビューアの表示を担当する部分が繰り返し落ちたため、表示をあきらめました。ビューアを閉じて、開き直してください |
 | `WebView2 Runtime is required` | Windows で、表示に使う Microsoft Edge WebView2 ランタイムが見つかりません。WebView2 ランタイムをインストールしてください |
