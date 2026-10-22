@@ -132,6 +132,6 @@ impl App {
         };
         edit(&mut panel.field);
         panel.field.ensure_caret_visible(&metrics);
-        self.invalidate();
+        self.remote_input_changed();
     }
 }

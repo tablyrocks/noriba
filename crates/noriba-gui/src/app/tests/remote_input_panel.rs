@@ -867,3 +867,79 @@ fn the_candidate_window_anchors_at_the_field_caret_in_main_window_pixels() {
     // The terminal's per-character query never answers for the field.
     assert_eq!(app.composition_char_pixel_pos(0), None);
 }
+
+// ---- Task 10: frames and caret blink ----
+
+#[cfg(target_os = "windows")]
+fn full_invalidations(app: &App) -> u32 {
+    app.window().test_invalidation_counts().0
+}
+
+#[cfg(not(target_os = "windows"))]
+fn full_invalidations(_app: &App) -> u32 {
+    0
+}
+
+#[test]
+fn opening_and_closing_the_panel_refreshes_the_blink_park() {
+    let (mut app, rid, _inbox) = setup();
+    app.test_set_cursor_blinking(true);
+    // A remote terminal draws no blinking cursor of its own: the tick parks.
+    assert!(!app.should_blink_tick(), "parked while nothing blinks");
+    app.open_remote_input(rid);
+    assert!(app.should_blink_tick(), "the field's caret needs the tick");
+    app.close_remote_input();
+    assert!(
+        !app.should_blink_tick(),
+        "parked again once the panel closed"
+    );
+    // The setting still rules: no blinking cursor, no tick.
+    app.open_remote_input(rid);
+    app.test_set_cursor_blinking(false);
+    assert!(!app.should_blink_tick());
+}
+
+#[test]
+fn typing_in_the_field_asks_for_a_frame() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    app.frame_policy.frame_presented(false, false);
+    assert!(!app.frame_policy.must_be_full());
+    let before = full_invalidations(&app);
+
+    assert!(app.remote_input_char('a'));
+    assert_eq!(app.state().remote_input.as_ref().unwrap().field.text, "a");
+    #[cfg(target_os = "windows")]
+    assert_eq!(full_invalidations(&app), before + 1, "no echo to wait for");
+    #[cfg(not(target_os = "windows"))]
+    let _ = before;
+    assert!(
+        app.frame_policy.must_be_full(),
+        "a field change is never a partial frame"
+    );
+    assert!(app.blink_visible(), "typing shows the caret");
+}
+
+#[test]
+fn a_blink_tick_with_the_panel_open_repaints_the_whole_frame() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    app.frame_policy.frame_presented(false, false);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+
+    // Opening showed the caret and holds that phase for one interval.
+    r.on_blink_tick(&mut app);
+    assert!(
+        app.blink_visible(),
+        "a tick inside the hold changes nothing"
+    );
+    assert!(!app.frame_policy.must_be_full());
+
+    std::thread::sleep(crate::app::blink::BLINK_INTERVAL + Duration::from_millis(20));
+    r.on_blink_tick(&mut app);
+    assert!(!app.blink_visible(), "the tick hid the caret");
+    assert!(
+        app.frame_policy.must_be_full(),
+        "the caret is outside the terminal's cursor rect"
+    );
+}

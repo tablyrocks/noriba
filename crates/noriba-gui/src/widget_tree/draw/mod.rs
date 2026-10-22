@@ -322,8 +322,17 @@ pub fn walk_and_draw(
                 } else {
                     &mut *hits
                 };
+                let caret_visible = grid.as_ref().is_none_or(|g| g.blink_visible);
                 draw_remote_input_panel(
-                    canvas, fonts, palette, shadows, animations, now, target, view,
+                    canvas,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    view,
+                    caret_visible,
                 )
             }
         }

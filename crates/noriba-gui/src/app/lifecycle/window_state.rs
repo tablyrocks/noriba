@@ -8,6 +8,9 @@ use super::super::App;
 impl App {
     /// v0.4.7: composite predicate deciding whether the blink thread
     /// should be awake. All five conditions AND-composed; any false = park.
+    /// v0.5.17: a remote terminal draws no blinking cursor, so it only counts
+    /// as something that blinks while the reply panel (whose field caret
+    /// blinks) is open.
     /// Exposed as `#[doc(hidden)] pub` for test access; internal callers use
     /// this via `refresh_blink_tick_awake`.
     #[doc(hidden)]
@@ -17,6 +20,7 @@ impl App {
             && !self.state.window_state.is_hidden()
             && self.state.modal_stack.is_empty()
             && self.state.active_terminal.is_some()
+            && (!self.active_is_remote() || self.state.remote_input.is_some())
     }
 
     /// v0.4.7: compute `should_blink_tick` and drive the blink thread.

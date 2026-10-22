@@ -93,6 +93,23 @@ impl App {
         self.state.remote_input = Some(RemoteInputPanel::new(tid));
         self.set_focused_widget(WidgetId::RemoteInputField);
         self.refresh_blink_tick_awake();
+        self.remote_input_changed();
+    }
+
+    /// The panel or its field changed what is on screen: show the caret (a
+    /// typed key restarts its blink), force a full frame (a macOS partial
+    /// frame covers only a cursor cell or the body, never the panel) and
+    /// repaint. A field edit is a local UI change that waits for no PTY echo.
+    pub(crate) fn remote_input_changed(&mut self) {
+        self.restart_blink(Instant::now());
+        self.frame_policy.note_external_change();
+        self.invalidate();
+    }
+
+    /// A blink tick while the panel is open: the field's caret flipped, so
+    /// repaint everything (never the cursor-cell / body partial frame).
+    pub(crate) fn repaint_remote_input_blink(&mut self) {
+        self.frame_policy.note_external_change();
         self.invalidate();
     }
 
@@ -113,7 +130,7 @@ impl App {
             }
         }
         self.refresh_blink_tick_awake();
-        self.invalidate();
+        self.remote_input_changed();
     }
 
     /// Whether `tid` may have the reply panel now: it is the active remote
@@ -282,6 +299,20 @@ impl App {
                     sends: Vec::new(),
                 });
             }
+        }
+    }
+
+    /// Test seam: open the panel for `tid` (as a click on the reply button).
+    #[doc(hidden)]
+    pub fn test_open_remote_input(&mut self, tid: TerminalId) {
+        self.open_remote_input(tid);
+    }
+
+    /// Test seam: type `text` into the open panel's focused field.
+    #[doc(hidden)]
+    pub fn test_type_into_remote_input(&mut self, text: &str) {
+        for ch in text.chars() {
+            self.remote_input_char(ch);
         }
     }
 

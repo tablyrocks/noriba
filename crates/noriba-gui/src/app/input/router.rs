@@ -1027,6 +1027,11 @@ impl InputRouter {
         if app.blink_visible() == before {
             return;
         }
+        // v0.5.17: the reply field's caret is no part of the cursor rect.
+        if app.state().remote_input.is_some() {
+            app.repaint_remote_input_blink();
+            return;
+        }
         // v0.4.7: partial invalidate (MainTerminal body_rect) instead of
         // the old full-client-area InvalidateRect. Falls back to full
         // invalidate on Empty state / pre-first-frame.

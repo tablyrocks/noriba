@@ -17,6 +17,7 @@ pub(super) fn draw_remote_input_panel(
     now: Instant,
     hits: &mut HitTestMap,
     view: &RemoteInputPanelView,
+    caret_visible: bool,
 ) {
     let l = &view.layout;
     let radius = Radius::Sm;
@@ -42,9 +43,12 @@ pub(super) fn draw_remote_input_panel(
         hits.push(*rect, radius.px(rect.height), id.clone());
     }
 
+    // The caret follows the blink phase the terminal cursor uses.
+    let mut field = view.field.clone();
+    field.caret_visible = caret_visible;
     RemoteInputPopover {
         layout: l,
-        field: &view.field,
+        field: &field,
         keys_enabled: view.keys_enabled,
         send_enabled: view.send_enabled,
         status: view.status.as_ref(),

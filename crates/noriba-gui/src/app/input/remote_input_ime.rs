@@ -71,6 +71,10 @@ impl App {
         };
         edit(tf);
         tf.ensure_caret_visible(&metrics);
+        if self.remote_input_has_focus() {
+            // Preedit and commits are field changes: a full frame, caret shown.
+            self.remote_input_changed();
+        }
         true
     }
 
