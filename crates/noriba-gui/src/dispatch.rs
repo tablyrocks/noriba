@@ -188,7 +188,11 @@ pub fn widget_id_to_action(
     ctx: &ClickCtx,
 ) -> Option<WidgetAction> {
     match widget {
-        WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel => None,
+        // The reply field is already focused while it exists (v0.5.17); its clicks arrive with the panel's layout.
+        WidgetId::Sidebar
+        | WidgetId::ProjectHeader
+        | WidgetId::PreviewCarousel
+        | WidgetId::RemoteInputField => None,
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
         WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
             Some(WidgetAction::ToggleSidebar)

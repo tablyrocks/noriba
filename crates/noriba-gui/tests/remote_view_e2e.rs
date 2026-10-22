@@ -341,7 +341,11 @@ fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
         },
     );
     frame(&mut b);
-    let label = remote_status_label(b.state().remote.get(rid).expect("remote"), Instant::now());
+    let label = remote_status_label(
+        b.state().remote.get(rid).expect("remote"),
+        true,
+        Instant::now(),
+    );
     assert!(
         label.text.contains("最終更新 0 秒前") || label.text.contains("最終更新 1 秒前"),
         "a heartbeat counts as an update: {}",

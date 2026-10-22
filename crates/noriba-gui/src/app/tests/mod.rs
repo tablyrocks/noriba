@@ -10,6 +10,7 @@ mod pixel_to_cell;
 mod preview_refresh;
 mod remote_input;
 mod remote_input_apply;
+mod remote_input_panel;
 mod remote_select;
 mod remote_sync;
 mod remote_tree;

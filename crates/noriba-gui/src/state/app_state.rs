@@ -96,6 +96,10 @@ pub struct AppState {
     pub viewer: crate::viewer::state::ViewerHub,
     /// #87: terminals of other noriba processes in the same projects.
     pub remote: crate::state::remote::RemoteHub,
+    /// v0.5.17: the reply panel of the active remote terminal, when open.
+    pub remote_input: Option<crate::state::remote_input::RemoteInputPanel>,
+    /// The last seq given to a reply (the viewer numbers its sends; never reused).
+    pub next_reply_seq: u64,
 }
 
 impl Default for AppState {
@@ -167,6 +171,8 @@ impl AppState {
             window_state: WindowState::boot(),
             viewer: Default::default(),
             remote: Default::default(),
+            remote_input: None,
+            next_reply_seq: 0,
         }
     }
 
@@ -206,6 +212,8 @@ impl AppState {
             window_state: WindowState::boot(),
             viewer: Default::default(),
             remote: Default::default(),
+            remote_input: None,
+            next_reply_seq: 0,
         };
         (state, pid)
     }

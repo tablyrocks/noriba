@@ -47,12 +47,21 @@ pub fn header_status_label(
 }
 
 /// The header status label of a remote terminal (#87): host, name, the
-/// read-only mark and how old the last update is. A wait leads, in the same
+/// read-only mark (only for a peer too old to take replies) and how old the last update is. A wait leads, in the same
 /// words a local one uses; a stale link turns the tone to `Failed`.
-pub fn remote_status_label(remote: &RemoteTerminal, now: Instant) -> StatusLabel {
+pub fn remote_status_label(
+    remote: &RemoteTerminal,
+    accepts_input: bool,
+    now: Instant,
+) -> StatusLabel {
     let secs = now.saturating_duration_since(remote.last_frame).as_secs();
+    let read_only = if accepts_input {
+        ""
+    } else {
+        " · 読み取り専用"
+    };
     let mut text = format!(
-        "{} {} · {} · 読み取り専用 · 最終更新 {secs} 秒前",
+        "{} {} · {}{read_only} · 最終更新 {secs} 秒前",
         os_icon(remote.os),
         remote.host,
         remote.name
@@ -113,7 +122,7 @@ mod remote_tests {
     #[test]
     fn the_remote_header_names_host_terminal_read_only_and_age() {
         let now = Instant::now();
-        let label = remote_status_label(&remote(now), now);
+        let label = remote_status_label(&remote(now), false, now);
         assert_eq!(
             label.text,
             "🍎 penkichi-2860 · claude (mac) · 読み取り専用 · 最終更新 3 秒前"
@@ -126,7 +135,7 @@ mod remote_tests {
         let now = Instant::now();
         let mut r = remote(now);
         r.link = LinkState::Stale;
-        assert_eq!(remote_status_label(&r, now).tone, StatusTone::Failed);
+        assert_eq!(remote_status_label(&r, false, now).tone, StatusTone::Failed);
     }
 
     #[test]
@@ -134,7 +143,7 @@ mod remote_tests {
         let now = Instant::now();
         let mut r = remote(now);
         r.waiting_since = Some(now - Duration::from_secs(150));
-        let label = remote_status_label(&r, now);
+        let label = remote_status_label(&r, false, now);
         assert!(
             label
                 .text

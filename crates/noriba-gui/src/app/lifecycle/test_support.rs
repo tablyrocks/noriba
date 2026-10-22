@@ -902,6 +902,7 @@ impl App {
                 project: pid,
                 host: "penkichi-2860".into(),
                 os: HostOs::MacOs,
+                app_version: "0.5.17".into(),
                 link: LinkState::Live,
                 lost_at: None,
             },

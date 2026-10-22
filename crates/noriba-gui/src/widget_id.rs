@@ -69,6 +69,8 @@ pub enum WidgetId {
     /// carried over unchanged from Phase 0.
     MainTerminal,
     MainTerminalClose,
+    /// v0.5.17: the remote reply panel's text field.
+    RemoteInputField,
     /// Modal foundation (v0.3.3): the scrim behind an open modal, its
     /// text field, and its (at most two) action buttons. Only
     /// hit-testable while a modal is on top of `AppState::modal_stack`

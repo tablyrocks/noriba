@@ -80,7 +80,10 @@ impl App {
         if old == wid {
             return;
         }
-        if matches!(old, WidgetId::ModalTextField | WidgetId::MainTerminal) {
+        if matches!(
+            old,
+            WidgetId::ModalTextField | WidgetId::MainTerminal | WidgetId::RemoteInputField
+        ) {
             if old == WidgetId::ModalTextField
                 && let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
@@ -88,6 +91,12 @@ impl App {
                 tf.on_composition_cancel();
             }
             self.cancel_imm32_composition();
+        }
+        if old == WidgetId::RemoteInputField
+            && let Some(panel) = self.state.remote_input.as_mut()
+        {
+            panel.field.on_composition_cancel();
+            panel.field.focused = false;
         }
         self.composition = None;
         self.state.focused_widget = wid;
