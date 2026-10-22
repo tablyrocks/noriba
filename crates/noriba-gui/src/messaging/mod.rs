@@ -6,6 +6,7 @@ pub mod mirror_publish;
 #[doc(hidden)]
 pub mod mirror_test_client;
 pub mod mirror_watch;
+pub mod remote_input;
 pub mod sanitize;
 pub mod sender_header;
 pub(crate) mod startup;
