@@ -93,6 +93,9 @@ pub struct GridDrawContext<'a> {
     pub painter: &'a mut GridPainter,
     pub sessions: &'a HashMap<TerminalId, Session>,
     pub blink_visible: bool,
+    /// v0.5.17: the cursor-blink setting; with it off (or the window
+    /// unfocused) the reply field's caret is shown steadily.
+    pub cursor_blinking: bool,
     pub composition: Option<&'a CompositionState>,
     /// v0.4.7: mirrors `AppState.window_state.focused`. Determines
     /// whether the cursor is drawn filled (focused) or hollow (unfocused).
@@ -322,7 +325,9 @@ pub fn walk_and_draw(
                 } else {
                     &mut *hits
                 };
-                let caret_visible = grid.as_ref().is_none_or(|g| g.blink_visible);
+                let caret_visible = grid
+                    .as_ref()
+                    .is_none_or(|g| g.blink_visible || !g.cursor_blinking || !g.window_focused);
                 draw_remote_input_panel(
                     canvas,
                     fonts,

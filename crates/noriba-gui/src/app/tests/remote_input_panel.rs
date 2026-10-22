@@ -943,3 +943,50 @@ fn a_blink_tick_with_the_panel_open_repaints_the_whole_frame() {
         "the caret is outside the terminal's cursor rect"
     );
 }
+
+fn blink_awake() -> Option<bool> {
+    App::last_blink_tick_awake()
+}
+
+/// Remote active, panel opened and closed (the tick parks), then back to a
+/// local terminal: the next frame must wake the tick again.
+fn park_on_remote(app: &mut App, rid: TerminalId) {
+    app.test_set_cursor_blinking(true);
+    app.set_active_terminal(rid);
+    panel_open(app, rid);
+    app.close_remote_input();
+    assert_eq!(blink_awake(), Some(false), "parked on the remote terminal");
+}
+
+#[test]
+fn the_blink_tick_wakes_after_a_click_back_to_a_local_terminal() {
+    let (mut app, rid, _inbox) = setup();
+    let (local, _fake) = app.test_seed_fake_session_inactive();
+    app.test_set_cursor_blinking(true);
+    app.render().unwrap();
+    park_on_remote(&mut app, rid);
+    app.render().unwrap();
+    assert_eq!(blink_awake(), Some(false));
+    let at = hit_centre(&app, &WidgetId::TerminalListItem(local));
+    click(&mut app, at);
+    assert_eq!(app.state().active_terminal, Some(local));
+    app.render().unwrap();
+    assert!(app.should_blink_tick());
+    assert_eq!(blink_awake(), Some(true), "the tick is awake again");
+}
+
+#[test]
+fn the_blink_tick_wakes_after_a_cycle_back_to_a_local_terminal() {
+    let (mut app, rid, _inbox) = setup();
+    let (other, local, _fake) = app.test_add_project_with_fake_terminal();
+    park_on_remote(&mut app, rid);
+    app.cycle_step(other);
+    assert_eq!(
+        app.state().active_terminal,
+        Some(local),
+        "cycle left the remote"
+    );
+    app.render().unwrap();
+    assert!(app.should_blink_tick());
+    assert_eq!(blink_awake(), Some(true), "the tick is awake again");
+}

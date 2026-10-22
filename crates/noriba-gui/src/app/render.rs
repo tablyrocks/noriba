@@ -122,6 +122,7 @@ impl SceneInputs<'_> {
                 painter: &mut *self.grid.painter,
                 sessions: self.grid.sessions,
                 blink_visible: self.grid.blink_visible,
+                cursor_blinking: self.grid.cursor_blinking,
                 composition: self.grid.composition,
                 window_focused: self.grid.window_focused,
                 preview_layers: self.grid.preview_layers,
@@ -239,6 +240,7 @@ impl App {
                 painter: &mut self.painter,
                 sessions: &self.sessions,
                 blink_visible,
+                cursor_blinking: self.cursor_blinking,
                 composition: self.composition.as_ref(),
                 window_focused,
                 preview_layers: &self.preview_layers,
@@ -373,6 +375,10 @@ impl App {
         self.sync_terminal_names();
         self.sync_terminal_cwds();
         self.sync_remote_terminals(Instant::now());
+        // v0.5.17: whether the blink tick may run depends on the active terminal
+        // being remote or local (and the reply panel), and every path that
+        // switches it - click, cycle, notification, restore - ends in a frame.
+        self.refresh_blink_tick_awake();
         self.run_notification_syncs();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
