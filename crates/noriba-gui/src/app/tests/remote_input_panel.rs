@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
-use noriba_gallery::primitives::Rect;
+use noriba_gallery::primitives::{BodyMdCaretMetrics, Rect};
 use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
 
 use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
@@ -769,4 +769,101 @@ fn with_the_panel_closed_a_remote_terminal_still_takes_nothing() {
     assert_eq!(app.state().active_terminal, Some(rid));
     assert!(app.test_remote_input_sends().is_empty());
     assert!(fake.lock().unwrap().outgoing().is_empty());
+}
+
+// --- Task 9: IME composition in the reply field ---
+
+fn preedit(app: &App) -> Option<String> {
+    field(app).ime.as_ref().map(|ime| ime.text.clone())
+}
+
+#[test]
+fn a_composition_commit_lands_in_the_field() {
+    let (mut app, rid, _inbox) = setup();
+    let (_local, fake) = app.test_seed_fake_session_inactive();
+    panel_open(&mut app, rid);
+
+    // The widget path both platforms take (Windows WM_IME_COMPOSITION,
+    // macOS setMarkedText: / insertText:).
+    app.begin_composition();
+    app.on_widget_ime_composition("ぷっしゅ".into(), vec![0; 4], 4);
+    assert_eq!(preedit(&app).as_deref(), Some("ぷっしゅ"));
+    assert_eq!(app.ime_marked_utf16_len(), Some(4));
+    assert!(app.composition().is_none(), "no terminal preedit");
+    assert!(field(&app).text.is_empty(), "a preedit is not text yet");
+    app.on_widget_ime_result("プッシュ".into());
+    assert_eq!(field(&app).text, "プッシュ");
+    assert_eq!(preedit(&app), None);
+    assert_eq!(app.ime_marked_utf16_len(), None);
+
+    // The terminal IME entry points route to the field too.
+    app.update_composition("て".into(), vec![0], 1);
+    assert_eq!(preedit(&app).as_deref(), Some("て"));
+    app.commit_composition("手".into());
+    assert_eq!(field(&app).text, "プッシュ手");
+    app.update_composition("き".into(), vec![0], 1);
+    app.end_composition();
+    assert_eq!(preedit(&app), None, "a cancelled composition is dropped");
+    app.on_widget_ime_composition("く".into(), vec![0], 1);
+    app.on_widget_ime_end();
+    assert_eq!(preedit(&app), None);
+    assert_eq!(field(&app).text, "プッシュ手");
+
+    assert!(app.test_remote_input_sends().is_empty());
+    assert!(fake.lock().unwrap().outgoing().is_empty());
+}
+
+#[test]
+fn enter_while_composing_commits_without_sending() {
+    let (mut app, rid, _inbox) = setup();
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    app.begin_composition();
+    app.on_widget_ime_composition("ぷっしゅ".into(), vec![1; 4], 4);
+
+    assert_eq!(key(&mut app, &mut r, VK_RETURN, 0), KeyRouted::Consumed);
+    assert_eq!(field(&app).text, "ぷっしゅ", "Enter commits the preedit");
+    assert_eq!(preedit(&app), None);
+    assert!(
+        app.test_remote_input_sends().is_empty(),
+        "and sends nothing"
+    );
+
+    assert_eq!(key(&mut app, &mut r, VK_RETURN, 0), KeyRouted::Consumed);
+    let sent: Vec<InputAction> = app
+        .test_remote_input_sends()
+        .into_iter()
+        .map(|s| s.3)
+        .collect();
+    assert_eq!(sent, vec![InputAction::Text("ぷっしゅ".into())]);
+}
+
+#[test]
+fn the_candidate_window_anchors_at_the_field_caret_in_main_window_pixels() {
+    let (mut app, rid, _inbox) = setup();
+    app.rescale(1.5);
+    panel_open(&mut app, rid);
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    chars(&mut app, &mut r, "abc");
+    app.render().unwrap();
+    app.on_widget_ime_composition("にほん".into(), vec![0; 3], 3);
+    assert!(field(&app).rect.width > 0.0, "the layout placed the field");
+
+    let caret = field(&app).cursor_pixel_rect(&BodyMdCaretMetrics(&app.fonts));
+    let px = |v: f32| (v * 1.5).round() as i32;
+    let (x, y) = (px(caret.x), px(caret.y));
+    assert_eq!(
+        app.ime_caret_rect_px(),
+        (
+            x,
+            y,
+            (px(caret.x + caret.width) - x).max(1),
+            (px(caret.y + caret.height) - y).max(1)
+        )
+    );
+    assert_eq!(app.ime_anchor_px(), (x, px(caret.y + caret.height)));
+    let rect = app.focused_text_field_rect_px().expect("the field's caret");
+    assert_eq!((rect.x.round() as i32, rect.y.round() as i32), (x, y));
+    // The terminal's per-character query never answers for the field.
+    assert_eq!(app.composition_char_pixel_pos(0), None);
 }

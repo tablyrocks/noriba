@@ -147,7 +147,14 @@ impl WindowHandler for Runner {
         Some(self.app.ime_anchor_px())
     }
     fn on_ime_start(&mut self) {
-        self.app.begin_composition();
+        // A focused text field (a modal's or the v0.5.17 reply field) shows
+        // the preedit itself: anchor the IME at its caret from the start.
+        // Otherwise the terminal's inline preedit begins.
+        if self.app.focused_text_field().is_some() {
+            self.app.update_ime_windows_for_text_field();
+        } else {
+            self.app.begin_composition();
+        }
         // Invalidate so the (empty) overlay is drawn immediately —
         // matches the visual cadence of typing before the first key
         // extends the preedit.

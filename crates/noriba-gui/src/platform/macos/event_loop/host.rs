@@ -7,7 +7,6 @@ use crate::platform::macos::ime::marked_attrs_and_cursor;
 use crate::platform::macos::input::{
     MOD_ALT, MOD_CMD, MOD_CTRL, option_meta_applies, wheel_delta_to_raw,
 };
-use crate::widget_id::WidgetId;
 
 use super::{ImeSnapshot, KeyDownInput, MacInputHost, PendingInput};
 
@@ -300,10 +299,10 @@ impl MacHost {
     }
 
     /// The preedit of whichever widget the IME is composing into
-    /// (mirrors `App::ime_marked_utf16_len`'s routing).
+    /// (mirrors `App::ime_marked_utf16_len`'s routing): the focused text
+    /// field (a modal's or the v0.5.17 reply field), else the terminal.
     fn marked_text(&self) -> Option<String> {
-        if self.app.focused_widget() == WidgetId::ModalTextField {
-            let tf = self.app.modal_stack().last()?.text_field()?;
+        if let Some(tf) = self.app.focused_text_field() {
             return tf.ime.as_ref().map(|ime| ime.text.clone());
         }
         self.app.composition().map(|c| c.text.clone())

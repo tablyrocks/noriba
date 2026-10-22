@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use noriba_config::crash_report::ActionKind;
-use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
+use noriba_gallery::primitives::{KeyMods, Rect, TextField};
 use noriba_input::{KeyEvent, encode};
 
 use crate::composition::CompositionState;
@@ -18,7 +18,6 @@ use crate::state::app_state::TerminalCycleDir;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 use crate::widget_id::WidgetId;
-use crate::window::dip_to_px;
 
 use super::super::{App, DeadlineKind, ECHO_FALLBACK};
 
@@ -313,6 +312,11 @@ impl App {
     /// adapter's first `setMarkedText:`. Resets state so the first
     /// `update_composition` starts from a clean slate.
     pub fn begin_composition(&mut self) {
+        // The reply field keeps its own preedit (`TextField::ime`); it has the
+        // focus only over a remote terminal, which the gate below refuses.
+        if self.remote_input_has_focus() {
+            return;
+        }
         if self.active_is_remote() {
             return;
         }
@@ -351,6 +355,10 @@ impl App {
         clauses: &[u32],
         cursor_wchar: usize,
     ) {
+        if self.remote_input_has_focus() {
+            self.text_field_ime_update(text, attrs, cursor_wchar);
+            return;
+        }
         if self.state.active_terminal.is_none() || self.active_is_remote() {
             return;
         }
@@ -364,6 +372,10 @@ impl App {
     /// stops drawing the overlay.
     pub fn commit_composition(&mut self, text: String) {
         self.composition = None;
+        if self.remote_input_has_focus() {
+            self.edit_focused_text_field(|tf| tf.on_composition_commit(&text));
+            return;
+        }
         if text.is_empty() || self.active_is_remote() {
             return;
         }
@@ -383,11 +395,14 @@ impl App {
     /// cancelled without committing" path (Esc during composition).
     pub fn end_composition(&mut self) {
         self.composition = None;
+        if self.remote_input_has_focus() {
+            self.edit_focused_text_field(TextField::on_composition_cancel);
+        }
     }
 
     /// Widget-generic `WM_IME_COMPOSITION` (`GCS_COMPSTR`) routing (spec
-    /// §3.5 / §4.5). `focused_widget` decides the destination: a modal's
-    /// `TextField` when it is `ModalTextField`, otherwise the terminal's
+    /// §3.5 / §4.5). `focused_widget` decides the destination: the focused
+    /// text field (a modal's or the v0.5.17 reply field), otherwise the terminal's
     /// existing inline-preedit overlay. Carries no clause table; see
     /// `on_widget_ime_composition_with_clauses`.
     pub fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
@@ -404,17 +419,8 @@ impl App {
         clauses: Vec<u32>,
         cursor_wchar: usize,
     ) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            let cs = CompositionState::new(text, attrs, cursor_wchar);
-            let snapshot: CompositionSnapshot = (&cs).into();
-            let font_metrics = BodyMdCaretMetrics(&self.fonts);
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_update(&snapshot);
-                tf.ensure_caret_visible(&font_metrics);
-            }
-            self.update_ime_windows_for_text_field();
+        if self.focused_text_field().is_some() {
+            self.text_field_ime_update(text, attrs, cursor_wchar);
             return;
         }
         if !self.state.modal_stack.is_empty() {
@@ -430,19 +436,12 @@ impl App {
     }
 
     /// Widget-generic `WM_IME_COMPOSITION` (`GCS_RESULTSTR`) commit,
-    /// mirroring `on_widget_ime_composition`'s routing. A focused modal
+    /// mirroring `on_widget_ime_composition`'s routing. A focused
     /// `TextField` gets the committed text inserted in place of its
     /// preedit; otherwise it falls back to `commit_composition`, which
     /// sends the bytes to the active terminal session.
     pub fn on_widget_ime_result(&mut self, text: String) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            let font_metrics = BodyMdCaretMetrics(&self.fonts);
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_commit(&text);
-                tf.ensure_caret_visible(&font_metrics);
-            }
+        if self.edit_focused_text_field(|tf| tf.on_composition_commit(&text)) {
             return;
         }
         if !self.state.modal_stack.is_empty() {
@@ -457,12 +456,7 @@ impl App {
     /// "cancelled without committing" path (Esc during composition) for
     /// whichever widget is focused.
     pub fn on_widget_ime_end(&mut self) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_cancel();
-            }
+        if self.edit_focused_text_field(TextField::on_composition_cancel) {
             return;
         }
         if !self.state.modal_stack.is_empty() {
@@ -472,61 +466,36 @@ impl App {
         self.end_composition();
     }
 
-    /// Reposition the IMM32 composition/candidate windows at the
-    /// focused modal `TextField`'s caret. Stubbed in Task 11 (no-op);
-    /// Task 12 implements the `ImmSetCompositionWindow` /
-    /// `ImmSetCandidateWindow` calls.
+    /// Reposition the IMM32 composition/candidate windows at the focused
+    /// `TextField`'s caret (`focused_text_field_rect_px`: a native modal
+    /// window's client coordinates at its DPI (v0.4.19), the reply field's
+    /// in the main window).
     pub fn update_ime_windows_for_text_field(&self) {
-        let Some(modal) = self.state.modal_stack.last() else {
+        let Some(caret) = self.focused_text_field_rect_px() else {
             return;
         };
-        let Some(text_field) = modal.text_field() else {
-            return;
-        };
-        let font_metrics = BodyMdCaretMetrics(&self.fonts);
-        let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
-        // v0.4.19: in a native modal window the caret is in that window's
-        // client coordinates, at that window's DPI.
-        let scale = self.input_scale();
-
-        let anchor = (
-            dip_to_px(caret_rect.x, scale),
-            dip_to_px(caret_rect.y + caret_rect.height, scale),
-        );
-        let exclude = (
-            dip_to_px(caret_rect.x, scale),
-            dip_to_px(caret_rect.y, scale),
-            dip_to_px(caret_rect.x + caret_rect.width, scale),
-            dip_to_px(caret_rect.y + caret_rect.height, scale),
-        );
-        self.window().position_ime_window(anchor, exclude);
+        let (left, top, right, bottom) = px_edges(caret);
+        self.window()
+            .position_ime_window((left, bottom), (left, top, right, bottom));
     }
 
     /// Where the IMM32 composition window anchors when a composition
     /// starts or updates (`WM_IME_STARTCOMPOSITION` / `WM_IME_COMPOSITION`):
-    /// just below the focused modal `TextField`'s caret, else the terminal
+    /// just below the focused `TextField`'s caret, else the terminal
     /// cursor cell. Physical pixels in the client area of the window being
     /// typed into (a native modal window's own, v0.4.19).
     pub fn ime_anchor_px(&self) -> (i32, i32) {
-        if self.state.focused_widget == WidgetId::ModalTextField
-            && let Some(tf) = self.state.modal_stack.last().and_then(|m| m.text_field())
-        {
-            let caret = tf.cursor_pixel_rect(&BodyMdCaretMetrics(&self.fonts));
-            let scale = self.input_scale();
-            return (
-                dip_to_px(caret.x, scale),
-                dip_to_px(caret.y + caret.height, scale),
-            );
+        if let Some(caret) = self.focused_text_field_rect_px() {
+            let (left, _, _, bottom) = px_edges(caret);
+            return (left, bottom);
         }
         self.cursor_pixel_pos()
     }
 
-    /// Refresh IME composition/candidate window positions if a modal
-    /// `TextField` is currently focused.
+    /// Refresh IME composition/candidate window positions if a
+    /// `TextField` (a modal's or the reply field) is currently focused.
     pub fn refresh_ime_windows(&self) {
-        if matches!(self.state.focused_widget, WidgetId::ModalTextField) {
-            self.update_ime_windows_for_text_field();
-        }
+        self.update_ime_windows_for_text_field();
     }
 
     /// Physical client-area pixel position + cell metrics of the
@@ -564,11 +533,11 @@ impl App {
     /// UTF-16 length of the preedit the IME is composing into the focused
     /// widget, or `None` when nothing is marked (macOS `hasMarkedText` /
     /// `markedRange`, spec §4.3). A focused modal `TextField` reports its
-    /// own `tf.ime`; anything else reports `App.composition`. An empty
-    /// preedit (IME started, nothing typed yet) counts as unmarked.
+    /// own `tf.ime` (so does the v0.5.17 reply field); anything else reports
+    /// `App.composition`. An empty preedit (IME started, nothing typed yet)
+    /// counts as unmarked.
     pub fn ime_marked_utf16_len(&self) -> Option<usize> {
-        let len = if self.state.focused_widget == WidgetId::ModalTextField {
-            let tf = self.state.modal_stack.last()?.text_field()?;
+        let len = if let Some(tf) = self.focused_text_field() {
             tf.ime.as_ref()?.text.encode_utf16().count()
         } else {
             self.composition.as_ref()?.utf16_len()
@@ -578,23 +547,13 @@ impl App {
 
     /// Where the IME candidate window should anchor, as `(x, y, w, h)`
     /// physical px from the client top-left (macOS
-    /// `firstRectForCharacterRange:`, spec §4.3): the focused modal
+    /// `firstRectForCharacterRange:`, spec §4.3): the focused
     /// `TextField`'s caret, else the start of the terminal preedit (the
     /// cursor cell when nothing is composing).
     pub fn ime_caret_rect_px(&self) -> (i32, i32, i32, i32) {
-        if self.state.focused_widget == WidgetId::ModalTextField
-            && let Some(tf) = self.state.modal_stack.last().and_then(|m| m.text_field())
-        {
-            let caret = tf.cursor_pixel_rect(&BodyMdCaretMetrics(&self.fonts));
-            let scale = self.input_scale();
-            let x = dip_to_px(caret.x, scale);
-            let y = dip_to_px(caret.y, scale);
-            return (
-                x,
-                y,
-                (dip_to_px(caret.x + caret.width, scale) - x).max(1),
-                (dip_to_px(caret.y + caret.height, scale) - y).max(1),
-            );
+        if let Some(caret) = self.focused_text_field_rect_px() {
+            let (left, top, right, bottom) = px_edges(caret);
+            return (left, top, (right - left).max(1), (bottom - top).max(1));
         }
         if let Some(rect) = self.composition_char_pixel_pos(0) {
             return rect;
@@ -614,4 +573,15 @@ impl App {
         let session = self.active_session()?;
         Some(session.terminal().extract_line_around_caret(24, 24))
     }
+}
+
+/// A physical-pixel rect's `(left, top, right, bottom)` rounded to whole
+/// pixels, the way `dip_to_px` rounds.
+fn px_edges(r: Rect) -> (i32, i32, i32, i32) {
+    (
+        r.x.round() as i32,
+        r.y.round() as i32,
+        (r.x + r.width).round() as i32,
+        (r.y + r.height).round() as i32,
+    )
 }

@@ -74,7 +74,12 @@ impl App {
             return false;
         }
         match vk {
-            VK_RETURN => self.send_remote_input_text(),
+            // While the IME composes, Enter only commits the preedit.
+            VK_RETURN => {
+                if !self.commit_remote_input_preedit() {
+                    self.send_remote_input_text();
+                }
+            }
             VK_ESCAPE => self.close_remote_input(),
             VK_LEFT => self.edit_remote_input_field(|f| f.move_cursor(CursorDir::Left, mods)),
             VK_RIGHT => self.edit_remote_input_field(|f| f.move_cursor(CursorDir::Right, mods)),
