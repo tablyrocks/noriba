@@ -2683,3 +2683,43 @@ Branch `feature/v0.5.16-sidebar-rail` (issue #90; also closes #49 and #17), spec
 - Follow-ups (not in this release): the remote header still shows the emoji OS icon; WSL cwd paths are not shown with `~`;
   no app-level test lights the running dot; the hover tint stays on a row that a wheel scroll moved until the mouse moves;
   no GUI pixel scene shows the Windows brand glyph (only the gallery does).
+
+## v0.5.17 remote input (issue #TBD) (in progress, not yet released)
+
+Branch `feature/v0.5.17-remote-input`, spec `docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`, plan
+`docs/superpowers/plans/2026-10-22-noriba-v0.5.17-remote-input.md`, ADR `docs/adr/0004-gui-sends-replies-to-remote-terminals.md`.
+Takes over v0.5.15's D3 "read-only; direct key input is the next step".
+
+- Background: a remote terminal could be watched but not answered. When a Claude Code on another machine stops at "give the
+  push instruction yourself" or at a choice list, a person had to walk to that machine and type. What is wanted is a short
+  reply to a waiting terminal, not SSH-style remote control (洋一郎, 2026-10-22).
+- 洋一郎's decisions: the main header of a remote terminal gets a "⌨ 返事" button that opens a small floating panel (not a
+  modal, nothing dimmed) with a one-line text field and eight key buttons (↑ ↓ ← → Enter Esc Tab Ctrl+C); a reply is
+  accepted by every joined terminal of the project (no per-terminal opt-in); it is sent from the GUI only (D5 / D6, ADR 0004).
+- My calls: `--no-screen` terminals take no replies (D8); no sender header on a reply (D9); an older peer or a Stale one
+  disables the send buttons with a reason (D10); the result is shown inside the panel, no toast (D11); the wire carries
+  logical keys and the publisher encodes them from the terminal's own modes (D14); the text is flattened to one line on the
+  publisher too and capped by `MAX_INPUT_TEXT` = 4096 bytes (D15); ⏸️ joins take the reply with CR (D17); a delivered reply
+  acknowledges the wait (D19: a Claude Code star title keeps a wait alive through typing); `Input` is accepted only for a
+  terminal in that subscriber's `Wants` (D20).
+- Wire: two new `MirrorFrame` variants at the end (`Input { seq, .. }` viewer -> publisher, `InputResult { seq, outcome }`
+  back); `MIRROR_VERSION` stays 1 and `Hello` keeps its shape. The viewer sends `Input` only when the peer's Hello
+  `app_version` passes `supports_input` (>= 0.5.17), so a v0.5.16 peer sees no new frame and keeps its connection (D16: the
+  workspace version was bumped on the branch's first commit so two dev machines see each other as 0.5.17).
+- Publisher: `messaging/remote_input.rs` (`clean_reply_text`, `key_event_for`, `InputRateLimit` 20 per second per connection,
+  `MAX_PENDING_INPUTS` 64); `mirror_publish.rs` queues `IncomingInput` for the UI and `app/remote_input_apply.rs`
+  (`sync_remote_input`, Phase A) checks, injects into the PTY and answers exactly one `InputResult` per input. Logs carry the
+  length of a reply, never its text.
+- Viewer: a per-peer outbox in `mirror_watch.rs` (dropped on disconnect, so a reply never arrives after a reconnect);
+  `app/remote_input_panel.rs` tracks pending seqs and times a reply out after `REPLY_TIMEOUT` (5 s: "unknown");
+  `ReplyFailure::TooLong` is the viewer-side oversize refusal. The field takes keys, characters, paste and IME only while it
+  has focus (`remote_input_has_focus`); the old "input to a remote terminal goes nowhere" rule holds otherwise. IME
+  composition works on Windows and macOS.
+- Rulings recorded during the build: the caret blinks with the terminal cursor's tick (a blinking caret shows focus in a
+  non-modal panel; the modal field's caret is steady because its tick is parked), and the blink park is refreshed every frame
+  in Phase A; Task 3 and Task 5 implementers drafted code before tests (the final review looked at those tests).
+- Open before Gate 1 on a Mac: MEV-043 (`tests/macos_events/remote_input.rs`) and the partial-frame test
+  `a_remote_input_field_change_is_never_a_partial_frame` only type-check on Windows; whether `keyDown:` ->
+  `interpretKeyEvents:` double-handles Enter / Esc / arrows consumed for the field, and whether `performKeyEquivalent:`
+  delivers Cmd+A/C/X/V to the field.
+- Deferred minor findings: see the SDD ledger (`.superpowers/sdd/2026-10-22-noriba-v0.5.17-remote-input/progress.md`).
