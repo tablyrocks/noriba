@@ -8,6 +8,7 @@
 use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text, TruncateMode};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
+use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
     Badge, BadgeKind, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
@@ -68,7 +69,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (code)
-    header + v0516 + buttons + sidebar + right + 80.0
+    header + v0516 + remote_input_section::MAX_HEIGHT + buttons + sidebar + right + 80.0
 }
 
 /// `elevation_shadows` is the `Viewer`'s pre-baked array, indexed
@@ -106,6 +107,16 @@ pub fn draw_widgets_page(
 
     // ── v0.5.16 sidebar preview ──
     y += draw_sidebar_v0516_section(canvas, fonts, palette, level1, canvas_width, y);
+
+    // ── v0.5.17 remote reply panel ──
+    y += remote_input_section::draw_remote_input_section(
+        canvas,
+        fonts,
+        palette,
+        elevation_shadows,
+        canvas_width,
+        y,
+    );
 
     // ── buttons & badges ──
     // The Active column looks identical to Idle on purpose: spec §6.5
