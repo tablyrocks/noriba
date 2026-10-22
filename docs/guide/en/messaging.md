@@ -1,18 +1,20 @@
 # Terminal messaging guide
 
-How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, and v0.5.7 added a header that names the sender.
+How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, v0.5.7 added a header that names the sender, v0.5.15 shows the joined terminals of other machines in your own noriba, and v0.5.17 lets you type a reply into them.
 
 ## 1. What messaging does
 
 - Terminals of the same noriba project can send text to each other. No server is needed: noriba finds the machines on the same LAN through mDNS and connects to them directly.
 - A delivered message is **pasted into the receiving terminal as if it had been typed**. Depending on how the receiver joined, Enter is pressed too, so the text runs right away.
 - When an AI agent (Claude Code, Codex CLI, Antigravity CLI and so on) runs in the receiving terminal, the delivered text becomes a request (a prompt) to that agent.
+- A joined terminal also **shows up in the other machines' noriba**: its screen, and a ✋ badge and an OS notification when its agent waits for you. From there you can type a short reply into it (see "8. Remote terminals").
 
 For example:
 
 - An agent on Windows asks an agent on a Mac: "run the tests on macOS and send me the results".
 - You ask the agent on a benchmarking machine to hand in its measurements.
 - You broadcast a notice to several terminals at once.
+- Sitting at Windows, you see that Claude Code on the Mac stopped at a permission prompt, and answer it without walking to the Mac.
 
 ## 2. Before you start
 
@@ -31,7 +33,7 @@ Messaging works only in a project that has a passcode.
 2. Enter a passcode in **Passcode (optional)**.
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
-The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "8. Security").
+The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "9. Security").
 
 In a project without a passcode, `msg join`, `msg status`, `msg list` and `msg send` all fail with `no passcode configured for this project`.
 
@@ -85,7 +87,7 @@ A flag takes its value as the next word (`--role mac`) or as `--role=mac`. Nothi
 ### 4.1 join
 
 ```sh
-noriba-cli msg join --role <role> [--desc <text>] [--auto-enter] [--raw]
+noriba-cli msg join --role <role> [--desc <text>] [--auto-enter] [--raw] [--no-screen]
 ```
 
 Joins this terminal to messaging. **Only a joined terminal receives messages.**
@@ -96,6 +98,7 @@ Joins this terminal to messaging. **Only a joined terminal receives messages.**
 | `--desc <text>` | A description. For now it only shows in `msg status` |
 | `--auto-enter` | Press Enter after pasting a delivered message (see "5.2 Auto-enter and paste only") |
 | `--raw` | Paste only the text, without the sender header (see "7. Sending commands to a plain shell") |
+| `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen or the agent's notification text and cannot type replies into it (see "8. Remote terminals") |
 
 - Running `join` again in the same terminal replaces its earlier registration. To change the role or `--auto-enter`, just `join` again.
 - Joins are lost when noriba quits. After restarting noriba, run `join` again (the passcode is kept).
@@ -123,10 +126,13 @@ Joined: true
 Role: mac
 Auto-Enter: ON
 Sender-Header: ON
+Screen: shared
+Viewers: 1
 Description: macOS build machine
 ```
 
 - `Auto-Enter` shows whether the terminal joined with `--auto-enter`; `Sender-Header` shows whether it joined without `--raw` (whether a header is pasted).
+- `Screen` is `shared`, or `off` when the terminal joined with `--no-screen`. `Viewers` is the number of other machines' noriba watching this project's terminals right now.
 - `Description` appears only when `--desc` was given.
 
 When not joined, only `Joined: false` and `Role: none` are printed.
@@ -137,7 +143,7 @@ When not joined, only `Joined: false` and `Role: none` are printed.
 noriba-cli msg list [--role <role>]
 ```
 
-Looks on the LAN, for about half a second, for joined terminals of the same project and lists them in an `ID` / `ROLE` / `HOST` / `PORT` table. When nobody is found, only the header is printed.
+Lists the joined terminals of the same project on the LAN in an `ID` / `ROLE` / `HOST` / `PORT` table. noriba keeps looking for them all the time, so the answer comes at once (it waits a moment only while it knows no terminal at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
 
 - `--role` keeps only the terminals with that role (case-insensitive).
 - It also works from a terminal that has not joined.
@@ -253,7 +259,49 @@ Without `--raw`, the header line (`[noriba msg from ...]`) is typed into the she
 
 Delivered text runs as it is. Use this only where messages can come only from parties you trust (your own machines that share the passcode).
 
-## 8. Security
+## 8. Remote terminals
+
+### 8.1 Seeing other machines' terminals (v0.5.15)
+
+When another machine's noriba has joined terminals to a project with the same name and passcode as one of yours, those terminals appear in that project of your noriba, next to your own:
+
+- in the sidebar and the PreviewCarousel, with the other machine's OS badge (Windows or macOS);
+- in the main area when you select one. The header reads like `🍎 my-macbook · claude · updated 3s ago` (machine, terminal name, "updated N seconds ago").
+
+Your side does not need to join; the project just needs the same name and passcode.
+
+- The screen follows the other machine live. It is scaled down to fit when the other terminal is larger, never up. There is no scrollback.
+- When the remote terminal's agent waits for you, it gets the ✋ badge and your noriba shows an OS notification with the other agent's message (the title starts with the OS icon and the machine name). Clicking it selects that terminal, and `Ctrl+Shift+J` / `⌘J` jumps to it as to a local one.
+- Keys, paste, drag and drop and the mouse do nothing in a remote terminal; only the reply panel below sends input.
+- When the other machine can no longer be reached, its terminals keep their last screen with 🔌 and disappear within about 2.5 minutes. A terminal that leaves, or a noriba that quits, disappears at once.
+- A remote terminal cannot be closed from your side, and it is not saved in your workspace.
+- A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait is notified only as `Waiting for input`, without the agent's text.
+
+### 8.2 Typing into a remote terminal (v0.5.17)
+
+The header of a remote terminal has a `⌨ Type` button. It opens a small panel under the button (nothing else is dimmed or blocked):
+
+- **A one-line text field**: type, and press Enter or `Send` to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
+- **Eight key buttons**: ↑ ↓ ← → Enter Esc Tab Ctrl+C, for choice lists and prompts.
+- `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
+
+Below the buttons the panel shows how the last reply went: `Delivered`, `Not delivered (...)` (with the reason) or `Delivery not confirmed` (no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
+
+| Panel message | Meaning |
+|---|---|
+| `Can't send: the remote noriba is too old (needs v0.5.17+)` | The other machine runs a noriba older than v0.5.17, which cannot take replies. Update it |
+| `Can't send: the connection is dropping` | The connection to the other machine is stale (🔌). Wait until it is back |
+| `Not delivered (the terminal has not joined)` | The terminal is no longer joined |
+| `Not delivered (the shell has exited)` | The terminal's shell has exited |
+| `Not delivered (refused)` | The other noriba refused the reply (for example, nothing was left after cleaning the text) |
+| `Not delivered (disconnected)` / `(no connection)` | The connection dropped or is not there |
+| `Can't send: too long (max 4096 bytes)` | The text is too long |
+
+- Text arrives as one paste followed by Enter, and the key buttons as key presses, whatever the terminal's `--auto-enter` setting. A delivered reply ends the terminal's ✋ wait.
+- Replies can be sent only from the GUI, never with `noriba-cli`, so an agent cannot answer another agent's prompt on your behalf.
+- A terminal joined with `--no-screen` has no `⌨ Type` button and takes no replies.
+
+## 9. Security
 
 ### How the connection works (overview)
 
@@ -270,7 +318,7 @@ Delivered text runs as it is. Use this only where messages can come only from pa
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
 - **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab and Ctrl+C (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 ### By error message
 
@@ -286,6 +334,7 @@ Delivered text runs as it is. Use this only where messages can come only from pa
 | `msg join: missing required flag --role <ROLE>` | `join` needs `--role` |
 | `messaging could not start: ...` | Setting up messaging (mDNS or the listener) failed. Check the network and try again |
 | `messaging is busy, try again` | Too many requests are waiting. Wait a moment and send again |
+| `messaging is starting, retry` | Right after noriba starts, messaging is still being set up. `noriba-cli` retries by itself for up to 5 seconds; if this still shows, run the command again |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
 
@@ -298,4 +347,4 @@ Delivered text runs as it is. Use this only where messages can come only from pa
 3. Check that both machines are on the same LAN and that mDNS (UDP 5353) gets through. Guest Wi-Fi and settings that isolate devices from each other (AP isolation) prevent discovery.
 4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
 5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba tries 192.168.x.x and 10.x.x.x addresses first.
-6. `msg list` looks for only about half a second. If the terminal does not show, run it a few more times.
+6. A terminal that just joined can take a few seconds to show up on the other machine. Run `msg list` again after a moment.
