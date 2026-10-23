@@ -39,6 +39,7 @@ fn frame(text: &str, dpi: f32, cursor: Option<u16>) -> (Vec<u8>, (f32, f32)) {
             true,
             &[],
             None,
+            &[],
         );
     });
     (pixels, metrics)

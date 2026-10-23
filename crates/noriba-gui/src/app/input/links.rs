@@ -46,6 +46,16 @@ pub(in crate::app) struct LinkHoverState {
     pending: HashMap<PathBuf, Receiver<Probe>>,
 }
 
+impl LinkHoverState {
+    /// The hovered link's spans when it belongs to `active`, else none.
+    pub(in crate::app) fn spans_for(&self, active: Option<TerminalId>) -> &[(u16, u16, u16)] {
+        match &self.hover {
+            Some((tid, hit)) if active == Some(*tid) => &hit.spans,
+            _ => &[],
+        }
+    }
+}
+
 /// Left press on the terminal body: when the scheme's primary modifier is
 /// held over a link, open it (`App::activate_link`) and report the press as
 /// taken, so neither it nor its release reach the selection or the PTY.
@@ -166,6 +176,20 @@ impl App {
             Some((tid, hit)) if self.state.active_terminal == Some(*tid) => Some(hit),
             _ => None,
         }
+    }
+
+    /// Test-only: show `spans` as the hovered link of the active terminal
+    /// (the pixel harness draws the underline without a pointer).
+    #[doc(hidden)]
+    pub fn test_set_link_hover(&mut self, spans: Vec<(u16, u16, u16)>) {
+        let tid = self.state.active_terminal.expect("an active terminal");
+        self.link_hover_state.hover = Some((
+            tid,
+            LinkHit {
+                target: LinkTarget::Url(String::new()),
+                spans,
+            },
+        ));
     }
 
     /// Test-only: the hovered link's spans.

@@ -163,6 +163,7 @@ fn paint_active_grid(
         grid.window_focused,
         &selection,
         composition_overlay,
+        grid.link_underline,
     );
     canvas.pop_clip();
     true

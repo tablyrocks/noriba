@@ -93,6 +93,8 @@ const GRID_SAMPLE: &[u8] = b"\x1b[32m$ pnpm dev\x1b[0m\r\n\
     \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe3\x81\xae\xe8\xa1\xa8\xe7\xa4\xba\r\n\
     \xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90 box drawing\r\n\
     \xf0\x9f\x8e\x89 emoji cluster\r\n";
+/// The hovered link the `grid` scenes underline: the URL on row 1.
+const GRID_LINK_SPANS: [(u16, u16, u16); 1] = [(1, 9, 29)];
 const GRID_ZWJ_LINE: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466} zwj\r\n";
 
 /// Which of the three viewer pages a `PageSpec` entry draws.
@@ -356,6 +358,7 @@ fn render_all() -> Result<Vec<Shot>> {
                             focused,
                             &selection_spans,
                             composition,
+                            &GRID_LINK_SPANS,
                         );
                     },
                 )?);
@@ -388,6 +391,7 @@ fn render_all() -> Result<Vec<Shot>> {
                         true,
                         &[],
                         typing,
+                        &[],
                     );
                 },
             )?);
@@ -430,6 +434,7 @@ fn render_all() -> Result<Vec<Shot>> {
                         true,
                         &selection_spans,
                         converting,
+                        &[],
                     );
                 },
             )?);

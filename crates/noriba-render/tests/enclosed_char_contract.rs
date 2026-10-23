@@ -27,6 +27,7 @@ fn enclosed_glyph_keeps_preview_cell_bounds_and_restores_transform() {
         true,
         &[],
         None,
+        &[],
     );
     assert_eq!(canvas.transform(), preview);
     let mut active = Affine::IDENTITY;
@@ -86,6 +87,7 @@ fn cursor_on_enclosed_glyph_restamps_with_the_same_cell_bounds() {
         true,
         &[],
         None,
+        &[],
     );
     let mut active = Affine::IDENTITY;
     let mut draws = Vec::new();

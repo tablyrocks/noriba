@@ -59,6 +59,7 @@ pub(super) fn paint_remote_grid(
             false,
             &[],
             None,
+            &[],
         );
         canvas.pop_clip();
     } else {

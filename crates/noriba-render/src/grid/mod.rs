@@ -19,6 +19,7 @@
 mod composition;
 mod contrast;
 mod cursor;
+mod link_underline;
 mod palette;
 
 pub use composition::CompositionView;
@@ -227,6 +228,9 @@ impl GridPainter {
     /// buffer to viewport coords; anything outside the visible rectangle
     /// is expected to be filtered out already. Empty means no highlight.
     ///
+    /// `link_underline` is the hovered link's spans (same triples as
+    /// `selection_spans`), underlined after the glyphs; empty draws nothing.
+    ///
     /// `composition` is `Some(view)` when an IME composition is active
     /// (see `CompositionView`). The overlay's own `view.col`/`view.row`
     /// anchor is independent of the blink-gated `cursor` parameter so the
@@ -246,6 +250,7 @@ impl GridPainter {
         focused: bool,
         selection_spans: &[(u16, u16, u16)],
         composition: Option<CompositionView<'_>>,
+        link_underline: &[(u16, u16, u16)],
     ) {
         let (cw, ch) = self.cell;
         // Background pass.
@@ -355,6 +360,7 @@ impl GridPainter {
                 }
             }
         }
+        self.paint_link_underline(canvas, origin, rows, cols, lines, link_underline);
         // Cursor pass. Rendered last so it always sits on top of the
         // character it points at.
         if let Some((cursor_col, cursor_row, style)) = cursor
@@ -658,7 +664,18 @@ mod recording_tests {
         row.cells[3].bg = TermColor::Rgb(10, 20, 30);
         row.cells[4].bg = TermColor::Indexed(2);
         let mut c = RecordingCanvas::new(1.0);
-        p.paint(&mut c, (1.0, 2.0), &[&row], 6, 1, None, true, &[], None);
+        p.paint(
+            &mut c,
+            (1.0, 2.0),
+            &[&row],
+            6,
+            1,
+            None,
+            true,
+            &[],
+            None,
+            &[],
+        );
         let fills: Vec<_> = c
             .cmds
             .iter()
@@ -710,6 +727,7 @@ mod recording_tests {
             true,
             &[],
             None,
+            &[],
         );
         let theme = ThemeConfig::default();
         let n = c.cmds.len();
@@ -752,6 +770,7 @@ mod recording_tests {
             false,
             &[],
             None,
+            &[],
         );
         let strokes: Vec<_> = c
             .cmds
@@ -785,7 +804,18 @@ mod recording_tests {
         row.cells[2].text = Some("👍🏽".into());
         row.cells[2].ch = '👍';
         let mut c = RecordingCanvas::new(1.5);
-        p.paint(&mut c, (0.3, 0.7), &[&row], 4, 1, None, true, &[], None);
+        p.paint(
+            &mut c,
+            (0.3, 0.7),
+            &[&row],
+            4,
+            1,
+            None,
+            true,
+            &[],
+            None,
+            &[],
+        );
         let texts: Vec<_> = c
             .cmds
             .iter()
@@ -850,6 +880,7 @@ mod recording_tests {
                 col: 1,
                 row: 0,
             }),
+            &[],
         );
         let fg = ThemeConfig::default().default_fg;
         let hint = Color {
@@ -914,6 +945,7 @@ mod recording_tests {
             true,
             &[(0, 0, 2)],
             None,
+            &[],
         );
         c.cmds
             .iter()

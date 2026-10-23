@@ -243,6 +243,15 @@ fn scene_remote_terminal(app: &mut App) {
     );
 }
 
+/// #3: a path under Ctrl/Cmd hover is underlined in its own text colour.
+fn scene_link_hover(app: &mut App) {
+    app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
+    app.test_seed_fake_session_with_pending_bytes(
+        b"\x1b[32m$ cargo test\x1b[0m\r\n\x1b[38;2;120;200;255msrc/main.rs:12\x1b[0m\r\nplain\r\n",
+    );
+    app.test_set_link_hover(vec![(1, 0, 13)]);
+}
+
 const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
     ("base-sky-dark", scene_base_sky_dark, None),
@@ -255,6 +264,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
+    ("link-hover", scene_link_hover, None),
     ("remote-terminal", scene_remote_terminal, None),
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),

@@ -22,11 +22,24 @@ pub struct ScaledTerminalRenderer {
     pub rect: Rect,
     /// 0.4 .. 0.6 in practice. Applied as a D2D scale transform.
     pub scale: f32,
+    /// Spans `(screen_row, start_col, end_col_inclusive)` drawn as the
+    /// hovered-link underline; empty for every preview card.
+    pub link_underline: &'static [(u16, u16, u16)],
 }
 
 impl ScaledTerminalRenderer {
     pub fn new(rect: Rect, scale: f32) -> Self {
-        Self { rect, scale }
+        Self {
+            rect,
+            scale,
+            link_underline: &[],
+        }
+    }
+
+    /// The same renderer with a hovered-link underline (showcase only).
+    pub fn with_link_underline(mut self, spans: &'static [(u16, u16, u16)]) -> Self {
+        self.link_underline = spans;
+        self
     }
 
     /// How many (cols, rows) of a `cell_w` x `cell_h` DIP grid fit in
@@ -106,6 +119,7 @@ impl ScaledTerminalRenderer {
             focused,
             &[],
             None,
+            self.link_underline,
         );
         // Resets to this exact matrix (not a saved one), as before.
         canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));

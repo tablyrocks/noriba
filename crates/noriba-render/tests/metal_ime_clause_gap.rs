@@ -53,6 +53,7 @@ fn clause_boundary_gaps_the_underline_and_the_target_is_filled_blue() {
             true,
             &[],
             Some(view),
+            &[],
         );
     });
 

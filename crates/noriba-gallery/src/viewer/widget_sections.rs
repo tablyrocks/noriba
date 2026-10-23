@@ -440,7 +440,9 @@ pub fn draw_widgets_page(
                 SCALED_SAMPLE_W,
                 SCALED_SAMPLE_H,
             );
-            ScaledTerminalRenderer::new(rect, *scale).draw(canvas, painter, &rows, cols, lines);
+            ScaledTerminalRenderer::new(rect, *scale)
+                .with_link_underline(&crate::sample_terminal::LINK_SPANS)
+                .draw(canvas, painter, &rows, cols, lines);
         }
     }
     y += SCALED_SAMPLE_H + SECTION_GAP;
