@@ -117,6 +117,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   click pastes locally.
 - Drag and drop files from Explorer / Finder to paste their quoted paths (optional WSL
   path translation); Enter is never sent automatically.
+- **Clickable paths and URLs** (v0.5.19): `Ctrl`+click (`Cmd`+click on macOS) a file path (with an optional `:line`) or
+  a URL in the terminal output; files open in the viewer, anything else asks for confirmation first.
 - Bracketed paste, selection that survives shell output, and VT scroll regions so full-screen
   apps (vim, less, htop, tmux) behave.
 

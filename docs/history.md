@@ -2776,3 +2776,32 @@ Branch `feature/english-ui-text`. No spec or plan: a text-only change decided in
 - After Gate 1, `main` had gained #100 (READMEs and guides refreshed for v0.5.13-v0.5.17, quoting the Japanese strings and
   a new "8.2" section on the panel); it was merged into the branch and its text moved to the English strings (headings
   "Typing into a remote terminal", READMEs' Status at v0.5.18). Docs only, so the Gate 1 records stand.
+
+## v0.5.19 clickable paths and URLs (issue #3) (2026-10-23)
+
+Branch `feature/issue3-clickable-links`. Spec `docs/superpowers/specs/2026-10-23-noriba-issue3-clickable-links-design.md`;
+plan `docs/superpowers/plans/2026-10-23-noriba-issue3-clickable-links.md`. QA rows `docs/qa/links.toml` (LINK-001..011).
+
+- What shipped: Ctrl+click (Cmd+click on macOS) on a file path (`Update(src/a.rs)`, `path:12`, Windows drive paths, WSL
+  paths) or an http / https URL in the terminal. Links come from OSC 8 (`Cell.link`, http / https / file URIs only, kept
+  across SGR reset, dropped by erase) and from text detection under the cell (`Terminal::link_at`, across soft wraps,
+  never across a hard newline, OSC 8 first). A path is probed off the UI thread and classified: missing -> notice toast;
+  Markdown / PDF / text -> the viewer at the line; folder, image, allowlisted binary and URL -> the `OpenExternal`
+  confirmation modal -> `Window::open_path(path, is_dir)` / `open_url`; `.exe` / `.app` bundles -> notice, never launched.
+- Hover: while the modifier is held the link under the pointer gets a hand cursor and an underline on every row it
+  covers (in the glyph's own colour, also when selected). Pressing the modifier without moving updates it
+  (`InputRouter::on_modifiers_changed`; macOS `PendingInput::ModifiersChanged`, MEV-045). In a mouse-tracking app only
+  paths a probe confirmed exist count (3 s stale cache), so a click on anything else still reaches the app.
+- Rulings: link detection treats CJK / fullwidth punctuation as delimiters, cuts Japanese text right after an ASCII
+  extension (`src/main.rsを修正`) and keeps Japanese file names whole; `resolve_link_path` rejects control characters and
+  UNC / device paths (`\host\..`, `//host/..`, `\?\`, `\.\`) except `\wsl.localhost\` / `\wsl$\` so that a printed
+  path cannot make noriba touch SMB (NTLM leak) before any confirmation; `open_path` takes `is_dir` so macOS never stats
+  on the UI thread, and the macOS bundle check uses `NSURLIsPackageKey`; the confirmation target is drawn in the mono
+  `CodeBody` style, 44 cells per line, 6 lines at most (head 3 + `…` + tail 2), with the strings and wrapping shared from
+  `noriba_gallery::target_wrap` (the plan's 56 proportional cells overflowed the 360 DIP body).
+- Windows hover details: `TME_LEAVE` is armed on main-window moves; the hover clears on leave, focus loss and a Ctrl
+  `WM_SYSKEYUP`. Known asymmetry: Ctrl pressed while the viewer's WebView2 has focus shows no hover (LINK-010).
+- Gallery: a notice toast, `OpenExternal` samples (URL, long URL, folder) and a hovered-link underline in the sample
+  terminal and the `grid` scenes; pixel scenes `modal-open-external` and `link-hover`.
+- Not done on purpose: OSC 8 does not go into `WireCell` (remote terminals have no links); no `noriba-cli` change, so
+  `skills/` is untouched.

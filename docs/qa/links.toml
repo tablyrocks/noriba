@@ -1,0 +1,241 @@
+area = "links"
+title = "Terminal links (#3, v0.5.19): OSC 8, detected paths / URLs, Ctrl/Cmd+click, hover, confirmation"
+
+[[item]]
+id = "LINK-001"
+title = "OSC 8 links are kept on printed cells, survive SGR reset, are dropped by erase, and only http / https / file URIs are accepted"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::osc::osc8_links_the_cells_printed_until_it_is_closed",
+  "noriba-terminal[lib]::terminal::tests::osc::osc8_uri_with_semicolons_is_rejoined",
+  "noriba-terminal[lib]::terminal::tests::osc::osc8_ignores_other_schemes_and_oversized_uris",
+  "noriba-terminal[lib]::terminal::tests::osc::osc8_file_uri_is_kept",
+  "noriba-terminal[lib]::terminal::tests::osc::sgr_reset_does_not_end_a_link",
+  "noriba-terminal[lib]::terminal::tests::osc::erased_cells_have_no_link",
+]
+
+[[item]]
+id = "LINK-002"
+title = "Paths (with :line), Windows drive paths and URLs are found under a cell, across soft wraps but not hard newlines, with OSC 8 taking priority; CJK punctuation ends a link and Japanese file names stay whole"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::links::finds_claude_code_tool_paths",
+  "noriba-terminal[lib]::terminal::tests::links::finds_a_path_with_a_line_number",
+  "noriba-terminal[lib]::terminal::tests::links::drive_letters_are_not_line_numbers",
+  "noriba-terminal[lib]::terminal::tests::links::finds_urls_and_trims_punctuation",
+  "noriba-terminal[lib]::terminal::tests::links::plain_words_are_not_links",
+  "noriba-terminal[lib]::terminal::tests::links::a_link_split_by_a_soft_wrap_is_one_link",
+  "noriba-terminal[lib]::terminal::tests::links::a_hard_newline_ends_a_link",
+  "noriba-terminal[lib]::terminal::tests::links::osc8_cells_win_over_text_detection",
+  "noriba-terminal[lib]::terminal::tests::links::osc8_file_uri_becomes_a_decoded_path",
+  "noriba-terminal[lib]::terminal::tests::links::wide_glyphs_map_back_to_columns",
+  "noriba-terminal[lib]::terminal::tests::links::link_at_on_blank_returns_none",
+  "noriba-terminal[lib]::terminal::tests::links::cjk_punctuation_ends_a_link",
+  "noriba-terminal[lib]::terminal::tests::links::japanese_text_after_an_extension_is_cut",
+  "noriba-terminal[lib]::terminal::tests::links::japanese_file_names_stay_whole",
+  "noriba-terminal[lib]::terminal::tests::links::spans_omit_rows_scrolled_out_of_view",
+]
+
+[[item]]
+id = "LINK-003"
+title = "Clicked paths are classified in the spec order: missing / bundle / folder / viewer / image / text / allowlisted binary / refused; control characters and UNC / device paths (except the WSL prefixes) are never resolved"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::link::tests::resolves_relative_paths_against_the_cwd",
+  "noriba-viewer[lib]::link::tests::relative_path_without_a_cwd_is_not_resolved",
+  "noriba-viewer[lib]::link::tests::text_with_control_characters_is_not_resolved",
+  "noriba-viewer[lib]::link::tests::wsl_paths_need_a_distro",
+  "noriba-viewer[lib]::link::tests::unc_and_device_paths_are_not_resolved",
+  "noriba-viewer[lib]::link::tests::wsl_unc_paths_are_still_resolved",
+  "noriba-viewer[lib]::link::tests::classify_missing_is_refused_not_found",
+  "noriba-viewer[lib]::link::tests::classify_package_dir_is_refused",
+  "noriba-viewer[lib]::link::tests::classify_plain_dir_asks_to_open_a_folder",
+  "noriba-viewer[lib]::link::tests::classify_markdown_and_pdf_go_to_the_viewer",
+  "noriba-viewer[lib]::link::tests::classify_image_asks_to_open",
+  "noriba-viewer[lib]::link::tests::classify_text_source_goes_to_the_viewer",
+  "noriba-viewer[lib]::link::tests::classify_allowlisted_binary_asks_to_open",
+  "noriba-viewer[lib]::link::tests::classify_other_binaries_are_refused",
+  "noriba-viewer[lib]::link::tests::probe_reports_missing_dir_and_binary",
+  "noriba-viewer[lib]::link::tests::probe_reads_only_the_first_8_kib",
+  "noriba-gui[lib]::app::tests::links::clicking_a_markdown_path_opens_the_viewer_at_its_line",
+  "noriba-gui[lib]::app::tests::links::clicking_a_missing_path_shows_a_notice",
+  "noriba-gui[lib]::app::tests::links::clicking_an_exe_shows_unsupported_and_opens_nothing",
+  "noriba-gui[lib]::app::tests::links::a_probe_result_for_a_closed_terminal_is_dropped",
+  "noriba-gui[lib]::app::tests::links::a_path_that_cannot_be_resolved_does_nothing",
+]
+
+[[item]]
+id = "LINK-004"
+title = "Anything leaving the viewer opens only after the confirmation modal; Enter and Esc cancel; the test window records but never launches"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::links::clicking_a_url_asks_first",
+  "noriba-gui[lib]::app::tests::open_external::open_external_starts_on_cancel_and_enter_cancels",
+  "noriba-gui[lib]::app::tests::open_external::open_external_escape_cancels",
+  "noriba-gui[lib]::app::tests::open_external::open_external_open_button_opens_the_url",
+  "noriba-gui[lib]::app::tests::open_external::open_external_open_button_opens_the_path",
+  "noriba-gui[lib]::state::modal::tests::open_external_starts_on_cancel_with_two_focus_stops",
+  "noriba-gui[test:modal_input_routing]::open_external_enter_confirms_on_focus_and_escape_cancels",
+  "noriba-gui[lib]::platform::windows::tests::open_path_on_a_test_window_records_and_never_launches",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::tests::links::clicking_a_url_asks_first",
+  "noriba-gui[lib]::state::modal::tests::open_external_starts_on_cancel_with_two_focus_stops",
+  "noriba-gui[test:modal_input_routing]::open_external_enter_confirms_on_focus_and_escape_cancels",
+  "noriba-gui[test:macos_events]::modal::open_external_enter_is_cancel_and_opens_nothing",
+  "noriba-gui[test:macos_events]::modal::open_external_open_button_opens_the_url",
+  "noriba-gui[lib]::platform::macos::tests::seams::macos_open_path_records_a_side_effect",
+]
+
+[[item]]
+id = "LINK-005"
+title = "Ctrl/Cmd+click on a link is taken by noriba and never sent to a mouse-tracking app; in tracking mode only confirmed paths count; other clicks are unchanged; remote terminals have no links"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:link_click_router]::ctrl_click_on_a_url_asks_and_does_not_select",
+  "noriba-gui[test:link_click_router]::ctrl_click_on_a_link_keeps_an_existing_selection",
+  "noriba-gui[test:link_click_router]::plain_click_on_a_url_does_nothing_new",
+  "noriba-gui[test:link_click_router]::tracking_mode_click_on_a_confirmed_path_opens_and_sends_nothing_to_the_pty",
+  "noriba-gui[test:link_click_router]::tracking_mode_click_on_an_unconfirmed_path_goes_to_the_pty",
+  "noriba-gui[test:link_click_router]::tracking_mode_click_on_a_url_is_taken_without_a_hover",
+  "noriba-gui[test:link_click_router]::tracking_mode_ctrl_click_off_a_link_still_reaches_the_app",
+  "noriba-gui[test:link_click_router]::remote_terminal_links_are_ignored",
+]
+
+[[item]]
+id = "LINK-006"
+title = "Holding Ctrl/Cmd over a link shows a hand cursor and an underline on every row of the link, also when the modifier is pressed without moving; a terminal switch, focus loss and a modifier release drop it; in tracking mode a missing path is never underlined"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::links_hover::holding_the_modifier_over_a_link_shows_the_hand_and_underline",
+  "noriba-gui[lib]::app::tests::links_hover::the_other_schemes_modifier_does_not_hover",
+  "noriba-gui[lib]::app::tests::links_hover::pressing_the_modifier_without_moving_updates_the_hover",
+  "noriba-gui[lib]::app::tests::links_hover::hover_underlines_both_rows_of_a_wrapped_link",
+  "noriba-gui[lib]::app::tests::links_hover::a_terminal_switch_drops_the_hover",
+  "noriba-gui[lib]::app::tests::links_hover::tracking_mode_hover_on_a_path_waits_for_the_probe",
+  "noriba-gui[lib]::app::tests::links_hover::tracking_mode_hover_on_a_missing_path_never_underlines",
+  "noriba-gui[lib]::app::tests::links_hover::losing_focus_drops_the_hover",
+  "noriba-gui[test:link_click_router]::wnd_proc::a_ctrl_key_down_and_up_over_a_still_pointer_hover_and_unhover_the_link",
+  "noriba-gui[test:link_click_router]::wnd_proc::after_the_pointer_leaves_a_ctrl_press_hovers_nothing",
+  "noriba-gui[test:link_click_router]::wnd_proc::a_main_window_move_arms_the_leave_and_a_drag_capture_defers_it",
+  "noriba-gui[test:link_click_router]::wnd_proc::a_ctrl_release_as_wm_syskeyup_drops_the_hover",
+  "noriba-render[lib]::grid::link_underline::tests::link_underline_fills_one_rect_per_span_at_the_cell_bottom",
+  "noriba-render[lib]::grid::link_underline::tests::no_link_underline_draws_nothing_extra",
+  "noriba-render[lib]::grid::link_underline::tests::a_selected_link_is_underlined_in_the_swapped_glyph_colour",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::tests::links_hover::holding_the_modifier_over_a_link_shows_the_hand_and_underline",
+  "noriba-gui[lib]::app::tests::links_hover::the_other_schemes_modifier_does_not_hover",
+  "noriba-gui[lib]::app::tests::links_hover::pressing_the_modifier_without_moving_updates_the_hover",
+  "noriba-gui[lib]::app::tests::links_hover::hover_underlines_both_rows_of_a_wrapped_link",
+  "noriba-gui[lib]::app::tests::links_hover::a_terminal_switch_drops_the_hover",
+  "noriba-gui[lib]::app::tests::links_hover::tracking_mode_hover_on_a_path_waits_for_the_probe",
+  "noriba-gui[lib]::app::tests::links_hover::tracking_mode_hover_on_a_missing_path_never_underlines",
+  "noriba-gui[lib]::app::tests::links_hover::losing_focus_drops_the_hover",
+  "noriba-gui[test:macos_events]::links::mev045_cmd_press_alone_reports_modifiers_changed",
+  "noriba-render[lib]::grid::link_underline::tests::link_underline_fills_one_rect_per_span_at_the_cell_bottom",
+  "noriba-render[lib]::grid::link_underline::tests::no_link_underline_draws_nothing_extra",
+  "noriba-render[lib]::grid::link_underline::tests::a_selected_link_is_underlined_in_the_swapped_glyph_colour",
+]
+
+[[item]]
+id = "LINK-007"
+title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image / folder / .docx asks and opens the default app, an .exe / .app shows a toast, and it also works in a mouse-tracking Claude Code on macOS"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/links.rs",
+  "crates/noriba-gui/src/app/input/links.rs",
+  "crates/noriba-viewer/src/link.rs",
+  "crates/noriba-terminal/src/terminal/links.rs",
+]
+steps = """
+1. In Claude Code, edit a file so it prints `Update(<path>)`, then Ctrl+click (Cmd+click on macOS) the path: a Markdown / source file opens in the viewer, and `path:12` opens at line 12
+2. Ctrl+click an `https://` URL: the confirmation modal appears (Enter / Esc cancel), and Open launches the default browser
+3. Ctrl+click an image path, a folder path and a `.docx` path: each asks first, and Open launches the default app (Explorer / Finder for the folder). On Windows the `.docx` goes through ShellExecuteW without COM, so check it opens
+4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a one-line notice toast, nothing launches
+5. On macOS run Claude Code (it turns on mouse tracking): Cmd+click an existing path still opens it, while Cmd+click on a missing path reaches Claude Code as an ordinary click
+6. Hold Ctrl / Cmd over a link: hand cursor and an underline on every row of a wrapped link; release it: both go away
+"""
+expect = "Every step behaves as written on both OSes"
+
+[[item]]
+id = "LINK-008"
+title = "WSL: Ctrl+click in a terminal of the default distribution opens a relative path and a /home/... path"
+introduced = "v0.5.19"
+os = ["windows"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/links.rs",
+  "crates/noriba-gui/src/platform/windows/wsl_registry.rs",
+]
+steps = """
+1. Open a WSL (default distribution) terminal, `cd` to a project folder and run `echo src/main.rs`
+2. Ctrl+click the relative path: it opens in the viewer (resolved against the shell's cwd inside WSL)
+3. Print `/home/<user>/<file>.md` and Ctrl+click it: it opens too
+"""
+expect = "Both paths open the right file in the viewer"
+
+[[item]]
+id = "LINK-009"
+title = "Windows: with Ctrl held over a link, moving the pointer out of the window and pressing Ctrl again shows no underline (real TrackMouseEvent leave)"
+introduced = "v0.5.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/windows/leave_tracking.rs"]
+steps = """
+1. Hold Ctrl over a link (underline and hand cursor appear)
+2. Move the pointer out of the noriba window with Ctrl still held: the underline goes away
+3. Release and press Ctrl again outside the window: no underline appears; move back over the link with Ctrl held: it appears again
+"""
+expect = "No underline or hand cursor appears while the pointer is outside the window"
+
+[[item]]
+id = "LINK-010"
+title = "Windows: Ctrl held while the viewer WebView2 has focus shows no link hover (documented asymmetry; the macOS viewer is covered)"
+introduced = "v0.5.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/windows/viewer/**"]
+steps = """
+1. Open a viewer, give the page keyboard focus, and print a link in the terminal beside it
+2. Press Ctrl over the terminal link: no hover is expected (the key goes to the page); click the terminal to give it focus and the hover works
+"""
+expect = "No hover while the page has focus; the hover works once the terminal has focus"
+
+[[item]]
+id = "LINK-011"
+title = "macOS: the hand cursor shows over a link while Cmd is held in a real window, and pressing Cmd without moving the pointer hovers the link under it"
+introduced = "v0.5.19"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/macos/event_loop/**"]
+steps = """
+1. Print `https://example.com/x` in a terminal and rest the pointer on it without Cmd: nothing changes
+2. Press Cmd without moving: the hand cursor and the underline appear; release Cmd: both go away
+3. Hold Cmd, move the pointer off the link and back: the hand / underline follow it
+"""
+expect = "Hand cursor and underline follow Cmd and the pointer as written"
