@@ -137,7 +137,14 @@ pub fn absolutize(arg: &str, cwd: &Path, wsl_distro: Option<&str>) -> PathBuf {
         if let Some(win) = wsl_to_windows(arg, distro) {
             return PathBuf::from(win);
         }
-        return cwd.join(arg.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let rel = arg.replace('/', "\\");
+        let cwd_str = cwd.to_string_lossy();
+        let joined = if cwd_str.ends_with('\\') {
+            format!("{cwd_str}{rel}")
+        } else {
+            format!("{cwd_str}\\{rel}")
+        };
+        return PathBuf::from(joined);
     }
     let p = Path::new(arg);
     if p.is_absolute() {

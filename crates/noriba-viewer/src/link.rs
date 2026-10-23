@@ -144,7 +144,7 @@ fn resolve_unchecked(
         let cwd_win = wsl_to_windows(cwd?, distro)?;
         return Some(absolutize(text, Path::new(&cwd_win), Some(distro)));
     }
-    if Path::new(text).is_absolute() {
+    if Path::new(text).is_absolute() || is_wsl_unc(&text.replace('/', "\\").to_ascii_lowercase()) {
         return Some(PathBuf::from(text));
     }
     Some(absolutize(text, Path::new(cwd?), None))
