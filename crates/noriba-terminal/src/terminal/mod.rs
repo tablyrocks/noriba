@@ -48,6 +48,8 @@ mod decsc;
 mod edit;
 mod fed_change; // v0.5.10
 pub use fed_change::FedChange;
+mod links; // #3
+pub use links::{LinkHit, LinkTarget};
 mod notify; // v0.4.23
 mod ops;
 mod print;

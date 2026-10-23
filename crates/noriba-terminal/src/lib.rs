@@ -16,7 +16,7 @@ pub use parser::{Parser, ParserEvent};
 pub use screen::{ActiveScreen, SavedCursor, Screen};
 pub use selection::{Selection, SelectionMode, SelectionPoint};
 pub use terminal::{
-    FedChange, MouseEncoding, MouseTrackingMode, NotificationKind, SYNC_OUTPUT_TIMEOUT_MS,
-    ShellIntegrationEvent, SyncOutput, Terminal, TerminalDefaults, TerminalNotification,
-    char_cell_width, cluster_cell_width, is_ambiguous_wide_char,
+    FedChange, LinkHit, LinkTarget, MouseEncoding, MouseTrackingMode, NotificationKind,
+    SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent, SyncOutput, Terminal, TerminalDefaults,
+    TerminalNotification, char_cell_width, cluster_cell_width, is_ambiguous_wide_char,
 };

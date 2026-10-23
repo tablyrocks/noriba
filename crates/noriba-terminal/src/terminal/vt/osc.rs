@@ -196,7 +196,7 @@ fn parse_osc7_payload(bytes: &[u8]) -> Option<String> {
 /// Decode `%HH` sequences. Any invalid `%HH` is left as-is so a shell
 /// that emits raw bytes still round-trips. Accumulates decoded bytes into
 /// a buffer and converts to UTF-8 at the end to handle multibyte sequences.
-fn percent_decode(s: &str) -> String {
+pub(in crate::terminal) fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut buf: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;

@@ -397,7 +397,7 @@ impl Terminal {
 
     /// Walk up the `wrapped` chain that `row` participates in so callers
     /// can find the top of the logical line for Line-mode selection.
-    fn line_top(&self, row: usize) -> usize {
+    pub(super) fn line_top(&self, row: usize) -> usize {
         let screen = self.active_screen();
         let mut r = row.min(screen.buffer.len().saturating_sub(1));
         while r > 0 && screen.buffer[r].wrapped {
@@ -409,7 +409,7 @@ impl Terminal {
     /// Mirror of [`line_top`](Self::line_top) for the bottom edge — walk
     /// down while the *next* row is a wrapped continuation of the
     /// current one.
-    fn line_bottom(&self, row: usize) -> usize {
+    pub(super) fn line_bottom(&self, row: usize) -> usize {
         let screen = self.active_screen();
         let last = screen.buffer.len().saturating_sub(1);
         let mut r = row.min(last);
