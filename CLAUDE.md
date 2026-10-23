@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project
 
@@ -9,7 +9,7 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.19** (clickable l
 
 - **Release history lives in `docs/history.md`** (grep it for why): record a release's notes there, add only rules that still
   apply here, keep this file under ~40k characters.
-- Known bugs / features / performance work: GitHub Issues (`tablyrocks/noriba`); long-term ideas: `docs/vision.md`; frozen roadmap:
+- Bugs / features / perf work: GitHub Issues (`tablyrocks/noriba`); long-term ideas: `docs/vision.md`; frozen roadmap:
   `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`.
 - Read before touching architecture (under `docs/superpowers/`): `specs/2026-09-05-noriba-design.md`,
   `specs/2026-09-11-noriba-ui-reset-design.md`, `plans/2026-09-14-noriba-ui-reset-p3-composition.md`
@@ -32,11 +32,11 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.19** (clickable l
   silence cross-target warnings with `#[allow(dead_code)]`, never cfg-gate enum variants (decide availability at runtime,
   e.g. `ShellChoice::is_available()`).
 - **`cargo check-win` is the mirror-image gate** (`.cargo/config.toml` alias = clippy for the
-  pinned `x86_64-pc-windows-msvc` target, `-D warnings`). It is only a type check — Windows
+  pinned `x86_64-pc-windows-msvc` target, `-D warnings`). Type check only: Windows
   *runtime* behavior (input, IME, rendering) needs a Windows-host test pass before merge.
 - **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (ADR 0002; no MSRV). Edition 2024, `resolver = "3"`. Bump policy:
   `docs/superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md` §3-7.
-- **`windows` crate is pinned to `=0.62.2`** (ADR 0002): do not casually bump it; verify IME handling (ATOK / MS-IME / Google IME) after any bump.
+- **`windows` crate is pinned to `=0.62.2`** (ADR 0002); after any bump verify IME (ATOK / MS-IME / Google IME).
 - MSVC build tools required (README, Requirements).
 
 ## Common commands
@@ -257,7 +257,7 @@ Preserve these; other crates gate Windows code at the module level.
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
-- Source code: `document_kind` is Markdown / PDF, an image extension -> `None`, everything else `Code`. The binary sniff
+- Source code: `document_kind` is Markdown / PDF, an image extension (not `.svg`) -> `None`, everything else `Code`. The binary sniff
   (NUL in the first 8 KiB) lives in the loader (`LoadEvent::Binary`); the page gets language ids only from
   `noriba_viewer::code::language_for` and ignores `setMode` while `#code` exists. The header shows the language where the
   PDF page indicator sits.
@@ -384,13 +384,15 @@ Preserve these; other crates gate Windows code at the module level.
   instance on the same host replaces a Stale peer; every forget calls `MessagingHost::forget_peer`.
 
 ### Terminal links (#3)
-- Anything leaving noriba (URL, folder, image, allowlisted binary) opens only via the `OpenExternal` confirmation (focus on
-  Cancel) and `Window::open_path(path, is_dir)` / `open_url`; `.exe` / `.app` get a notice.
-- `stat` and the binary sniff run on a probe thread, never the UI thread. `resolve_link_path` rejects control characters and
-  UNC / device paths (`\\host\`, `//host/`, `\\?\`, `\\.\`) except `\\wsl.localhost\` / `\\wsl$\` (an SMB stat leaks NTLM).
-- Ctrl (Cmd) + click on a link never reaches the app; under mouse tracking only a probe-confirmed path (3 s cache) or a
-  URL counts. Remote terminals have no links; OSC 8 stays out of `WireCell`.
-- Hover clears on pointer leave, focus loss and modifier release (Windows `TME_LEAVE`, macOS `ModifiersChanged`).
+- Anything leaving noriba (URL, folder, image, allowlisted file) opens only after the `OpenExternal` confirmation (focus on
+  Cancel) via `open_path` / `open_url`; other files off `OPEN_ALLOWLIST` get a notice.
+- Every fs read runs on a probe thread; classify, confirmation, viewer and `open_path` use `Probed.path` (canonical),
+  never the link. `link_path_shape_ok` refuses UNC / device / `\??\` paths except `\\wsl.localhost\` / `\\wsl$\` (SMB
+  leaks NTLM) and `/net`, `/Network`; `resolve_link_path` also control / bidi chars and (Windows) drive-less results.
+  Clicked URLs pass `validate_link_url` (no userinfo).
+- Ctrl (Cmd) + click on a link never reaches the app; an unresolvable path / refused URL is no link; under mouse tracking
+  only a probe-confirmed path (3 s cache) or a URL counts; hover ends on leave / focus loss / modifier release.
+  Remote terminals have no links; OSC 8 stays out of `WireCell`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
@@ -453,7 +455,7 @@ Preserve these; other crates gate Windows code at the module level.
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` and the `test_viewer_*` seams, settle WebKit with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness (its `Drop` calls `viewer::shutdown`). Harness limits (manual rows): no window becomes key (use `os_state`), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, no animation frames. A test changing a watched file waits for `wait_registered`.
 - **A discovery round trip is proven only from a stranger daemon**: "peer X is found" waits past the
-  peer's announcements, then browses from a newer daemon.
+  peer's announcements (MSG-019: 4 s), then browses from a newer daemon.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
 - **Metal-device tests** (macOS) use `noriba_render::metal::test_support`; they fail loudly (no skip) under `NORIBA_REQUIRE_METAL=1`; set it on a real Mac.
 - **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib

@@ -1118,7 +1118,7 @@ expect = "1: the clipboard holds `x.pdf p.3-4 \"...\"` with text from both pages
 
 [[item]]
 id = "VIEW-052"
-title = "A file's kind comes from its extension: Markdown and PDF as before, an image extension is refused (None), and every other file or file name (source, Cargo.toml, .gitignore, no extension) is Code; the language table maps extensions and file names to highlight.js ids and display names (Rust, TOML through the ini grammar, Text for an unknown one), every table id is in the bundled highlight.js, and the highlight (512 KiB) and binary (NUL in the first 8 KiB) thresholds hold"
+title = "A file's kind comes from its extension: Markdown and PDF as before, a raster image extension is refused (None), and every other file or file name (source, Cargo.toml, .gitignore, no extension, .svg) is Code; the language table maps extensions and file names to highlight.js ids and display names (Rust, TOML through the ini grammar, Text for an unknown one), every table id is in the bundled highlight.js, and the highlight (512 KiB) and binary (NUL in the first 8 KiB) thresholds hold"
 introduced = "v0.5.13"
 os = ["windows", "macos"]
 kind = "auto"

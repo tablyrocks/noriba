@@ -2794,7 +2794,7 @@ plan `docs/superpowers/plans/2026-10-23-noriba-issue3-clickable-links.md`. QA ro
   paths a probe confirmed exist count (3 s stale cache), so a click on anything else still reaches the app.
 - Rulings: link detection treats CJK / fullwidth punctuation as delimiters, cuts Japanese text right after an ASCII
   extension (`src/main.rsを修正`) and keeps Japanese file names whole; `resolve_link_path` rejects control characters and
-  UNC / device paths (`\host\..`, `//host/..`, `\?\`, `\.\`) except `\wsl.localhost\` / `\wsl$\` so that a printed
+  UNC / device paths (`\\host\..`, `//host/..`, `\\?\`, `\\.\`) except `\\wsl.localhost\` / `\\wsl$\` so that a printed
   path cannot make noriba touch SMB (NTLM leak) before any confirmation; `open_path` takes `is_dir` so macOS never stats
   on the UI thread, and the macOS bundle check uses `NSURLIsPackageKey`; the confirmation target is drawn in the mono
   `CodeBody` style, 44 cells per line, 6 lines at most (head 3 + `…` + tail 2), with the strings and wrapping shared from
@@ -2805,3 +2805,13 @@ plan `docs/superpowers/plans/2026-10-23-noriba-issue3-clickable-links.md`. QA ro
   terminal and the `grid` scenes; pixel scenes `modal-open-external` and `link-hover`.
 - Not done on purpose: OSC 8 does not go into `WireCell` (remote terminals have no links); no `noriba-cli` change, so
   `skills/` is untouched.
+- Final-review hardening: the probe thread canonicalizes (`canonical_link_path`, symlinks / junctions resolved, Windows
+  verbatim prefixes stripped and re-checked) and classification, the confirmation, the viewer and `open_path` all use
+  that path, so `demo.mp4 -> payload` or `docs -> Evil.app` is judged by its target; a path resolving to a UNC share is
+  refused (mapped network drives included). `resolve_link_path` also refuses NT `\??\` prefixes, bidi / format
+  characters and macOS `/net` / `/Network`, and on Windows accepts only drive-rooted or WSL results (a drive-less OSC 7
+  cwd counts as unknown). Clicked URLs go through `validate_link_url` (no userinfo, no bidi / format characters,
+  `scheme://host` inside the never-elided head). Unresolvable paths and refused URLs are no link (no hover, not taken
+  from a mouse-tracking app). A double click opens one confirmation. Hiragana ends a URL; OSC 8 `file://` accepts only an
+  empty host or `localhost`; RIS ends an open OSC 8 link; `.svg` is shown as text; a notice at the toast cap drops the
+  oldest notice before any other toast.

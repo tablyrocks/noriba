@@ -3,7 +3,7 @@ title = "Terminal links (#3, v0.5.19): OSC 8, detected paths / URLs, Ctrl/Cmd+cl
 
 [[item]]
 id = "LINK-001"
-title = "OSC 8 links are kept on printed cells, survive SGR reset, are dropped by erase, and only http / https / file URIs are accepted"
+title = "OSC 8 links are kept on printed cells, survive SGR reset, are dropped by erase and ended by RIS, and only http / https / file URIs are accepted"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -14,11 +14,12 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::osc::osc8_file_uri_is_kept",
   "noriba-terminal[lib]::terminal::tests::osc::sgr_reset_does_not_end_a_link",
   "noriba-terminal[lib]::terminal::tests::osc::erased_cells_have_no_link",
+  "noriba-terminal[lib]::terminal::tests::osc::ris_ends_an_open_osc8_link",
 ]
 
 [[item]]
 id = "LINK-002"
-title = "Paths (with :line), Windows drive paths and URLs are found under a cell, across soft wraps but not hard newlines, with OSC 8 taking priority; CJK punctuation ends a link and Japanese file names stay whole"
+title = "Paths (with :line), Windows drive paths and URLs are found under a cell, across soft wraps but not hard newlines, with OSC 8 taking priority; CJK punctuation ends a link, hiragana ends a URL, Japanese file names stay whole, and an OSC 8 file URI with a host other than empty / localhost is no link"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -38,6 +39,8 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::links::japanese_text_after_an_extension_is_cut",
   "noriba-terminal[lib]::terminal::tests::links::japanese_file_names_stay_whole",
   "noriba-terminal[lib]::terminal::tests::links::spans_omit_rows_scrolled_out_of_view",
+  "noriba-terminal[lib]::terminal::tests::links::hiragana_ends_a_url_but_kanji_and_katakana_stay",
+  "noriba-terminal[lib]::terminal::tests::links::osc8_file_uri_accepts_only_an_empty_host_or_localhost",
 ]
 
 [[item]]
@@ -239,3 +242,60 @@ steps = """
 3. Hold Cmd, move the pointer off the link and back: the hand / underline follow it
 """
 expect = "Hand cursor and underline follow Cmd and the pointer as written"
+
+[[item]]
+id = "LINK-012"
+title = "A clicked path is judged by its canonical target: a symlink to a program behind an allowlisted name is refused, a symlink to a package directory is refused, and an allowlisted target is confirmed with its real path; NT prefixes, bidi / format characters, macOS /net and /Network, verbatim canonical forms that are not a drive or UNC, and (Windows) drive-less results are never resolved; .svg is shown as text"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::link::tests::a_symlink_is_probed_and_classified_by_its_target",
+  "noriba-viewer[lib]::link::tests::a_symlink_to_a_package_directory_is_refused",
+  "noriba-viewer[lib]::link::tests::probe_returns_the_canonical_path_and_keeps_a_missing_one",
+  "noriba-viewer[lib]::link::tests::verbatim_canonical_paths_are_made_plain_or_refused",
+  "noriba-viewer[lib]::link::tests::nt_object_manager_prefixes_are_not_resolved",
+  "noriba-viewer[lib]::link::tests::a_drive_less_cwd_is_unknown_on_windows",
+  "noriba-viewer[lib]::link::tests::text_with_bidi_or_format_characters_is_not_resolved",
+  "noriba-viewer[lib]::link::tests::macos_autofs_paths_are_not_resolved",
+  "noriba-viewer[lib]::link::tests::classify_svg_is_text_for_the_viewer_not_an_image",
+  "noriba-gui[lib]::app::tests::links::a_symlink_is_confirmed_and_opened_as_its_target",
+]
+tests_macos = [
+  "noriba-viewer[lib]::link::tests::a_symlink_is_probed_and_classified_by_its_target",
+  "noriba-viewer[lib]::link::tests::a_symlink_to_a_package_directory_is_refused",
+  "noriba-viewer[lib]::link::tests::probe_returns_the_canonical_path_and_keeps_a_missing_one",
+  "noriba-viewer[lib]::link::tests::verbatim_canonical_paths_are_made_plain_or_refused",
+  "noriba-viewer[lib]::link::tests::nt_object_manager_prefixes_are_not_resolved",
+  "noriba-viewer[lib]::link::tests::text_with_bidi_or_format_characters_is_not_resolved",
+  "noriba-viewer[lib]::link::tests::macos_autofs_paths_are_not_resolved",
+  "noriba-viewer[lib]::link::tests::classify_svg_is_text_for_the_viewer_not_an_image",
+  "noriba-gui[lib]::app::tests::links::a_symlink_is_confirmed_and_opened_as_its_target",
+]
+
+[[item]]
+id = "LINK-013"
+title = "A clicked URL with userinfo, a bidi / format character or a host too long for the never-elided head of the confirmation is refused and is no link; an unresolvable path is no link (no underline, a tracking-mode click reaches the app); a double click opens one confirmation"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::url::tests::link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts",
+  "noriba-gui[lib]::app::tests::links::a_url_hiding_its_host_is_refused",
+  "noriba-gui[test:link_click_router]::a_refused_url_is_no_link",
+  "noriba-gui[test:link_click_router]::an_unresolvable_relative_path_is_no_link",
+  "noriba-gui[lib]::app::tests::links::two_quick_clicks_on_a_path_open_one_confirmation",
+  "noriba-gui[lib]::app::tests::links::two_clicks_on_a_url_open_one_confirmation",
+]
+
+[[item]]
+id = "LINK-014"
+title = "Notice toasts share the three-card cap: at the cap the oldest notice makes room before any other toast, and a repeated text adds nothing"
+introduced = "v0.5.19"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::notice::tests::notices_share_the_three_toast_cap",
+  "noriba-gui[lib]::state::notice::tests::a_notice_drops_the_oldest_toast_only_when_no_notice_is_shown",
+  "noriba-gui[lib]::state::notice::tests::push_notice_dedupes_the_same_text",
+]
