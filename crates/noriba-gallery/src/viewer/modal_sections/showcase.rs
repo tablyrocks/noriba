@@ -52,6 +52,13 @@ pub(super) fn confirm_buttons(
     ]
 }
 
+/// Cancel + a Primary `Open` (the OpenExternal confirmation; Cancel has focus).
+pub(super) fn open_buttons() -> [ShowcaseButton; 2] {
+    let mut buttons = confirm_buttons("Open", true);
+    buttons[1].kind = ModalButtonKind::Primary;
+    buttons
+}
+
 /// Draws one modal card: a per-entry caption above `rect`, then the
 /// frame (shadow + rounded bg + title) and its body (name-entry field or
 /// confirm lines) plus footer buttons, all at `alpha`.

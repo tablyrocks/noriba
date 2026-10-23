@@ -494,7 +494,8 @@ impl App {
             }
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
-            | ModalForm::ExitApp { .. } => {
+            | ModalForm::ExitApp { .. }
+            | ModalForm::OpenExternal { .. } => {
                 if modal.focused_ordinal == 1 {
                     self.commit_destructive_action();
                 } else {
@@ -627,6 +628,18 @@ impl App {
                 let tid = *tid;
                 self.close_top_modal_confirm_with(move |app| {
                     app.close_terminal(tid);
+                });
+            }
+            ModalForm::OpenExternal { kind, target } => {
+                let (kind, target) = (*kind, target.clone());
+                self.close_top_modal_confirm_with(move |app| {
+                    if kind == noriba_viewer::link::ExternalKind::Url {
+                        app.window().open_url(&target);
+                    } else {
+                        let is_dir = kind == noriba_viewer::link::ExternalKind::Folder;
+                        app.window()
+                            .open_path(std::path::Path::new(&target), is_dir);
+                    }
                 });
             }
             ModalForm::ExitApp { .. } => {

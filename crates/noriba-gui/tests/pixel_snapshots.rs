@@ -21,6 +21,7 @@ use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::project::TerminalStatus;
 use noriba_gui::state::session_status::{CommandRecord, CompletionToast, ExitInfo};
 use noriba_render::snapshot::{self, Image};
+use noriba_viewer::link::ExternalKind;
 
 const W: u32 = 1280;
 const H: u32 = 800;
@@ -66,6 +67,15 @@ fn scene_base_sky_dark(app: &mut App) {
 fn scene_modal_confirm(app: &mut App) {
     scene_base(app);
     app.test_state_mut().modal_stack.push(Modal::exit_app(2));
+    settle_modal(app);
+}
+/// A long URL, so the wrapped head + `...` + tail form is covered too.
+fn scene_open_external(app: &mut App) {
+    scene_base(app);
+    let url = format!("https://example.com/{}", "docs/section/".repeat(30));
+    app.test_state_mut()
+        .modal_stack
+        .push(Modal::open_external(ExternalKind::Url, url));
     settle_modal(app);
 }
 /// Fixed content: the real version / commit would change the pixels on
@@ -241,6 +251,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("settings-appearance", scene_settings_appearance, None),
     ("settings-notifications", scene_settings_notifications, None),
     ("modal-about", scene_about, None),
+    ("modal-open-external", scene_open_external, None),
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),

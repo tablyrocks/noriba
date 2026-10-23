@@ -18,6 +18,7 @@ use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod confirm;
+mod open_external;
 mod project_crud;
 mod shell_picker;
 pub mod terminal_settings;
@@ -66,6 +67,12 @@ pub enum ModalForm {
     ExitApp {
         terminal_count: usize,
     },
+    /// Issue #3: confirm before a link / file leaves the viewer. Cancel is
+    /// the initial focus; `Open` is a Primary (not destructive) button.
+    OpenExternal {
+        kind: noriba_viewer::link::ExternalKind,
+        target: String,
+    },
     /// v0.4.24: About noriba (spec §4). One OK button.
     About {
         info: AboutInfo,
@@ -91,6 +98,7 @@ impl ModalForm {
             ModalForm::DeleteProject { .. } => "DeleteProject",
             ModalForm::CloseTerminal { .. } => "CloseTerminal",
             ModalForm::ExitApp { .. } => "ExitApp",
+            ModalForm::OpenExternal { .. } => "OpenExternal",
             ModalForm::About { .. } => "About",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
@@ -318,7 +326,8 @@ impl Modal {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
-            | ModalForm::ExitApp { .. } => 2,
+            | ModalForm::ExitApp { .. }
+            | ModalForm::OpenExternal { .. } => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
             ModalForm::About { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
@@ -341,13 +350,13 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
-            ModalForm::CloseTerminal { .. } | ModalForm::ExitApp { .. } => {
-                match self.focused_ordinal {
-                    0 => WidgetId::ModalSecondaryButton,
-                    1 => WidgetId::ModalDestructiveButton,
-                    _ => WidgetId::ModalSecondaryButton,
-                }
-            }
+            ModalForm::CloseTerminal { .. }
+            | ModalForm::ExitApp { .. }
+            | ModalForm::OpenExternal { .. } => match self.focused_ordinal {
+                0 => WidgetId::ModalSecondaryButton,
+                1 => WidgetId::ModalDestructiveButton,
+                _ => WidgetId::ModalSecondaryButton,
+            },
             ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::ShellPicker { .. } => match self.focused_ordinal {
                 0 => WidgetId::ShellPickerButton(0),
@@ -558,6 +567,31 @@ impl Modal {
                 }
             }
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
+            ModalForm::OpenExternal { .. } => {
+                let btn_rects = frame.footer_button_rects(2);
+                ModalFormView::Confirm {
+                    title,
+                    body_lines,
+                    buttons: vec![
+                        ButtonView {
+                            rect: btn_rects[0],
+                            label: "Cancel".into(),
+                            kind: ModalButtonKind::Secondary,
+                            enabled: true,
+                            focused: focused_ordinal == 0,
+                            widget_id: WidgetId::ModalSecondaryButton,
+                        },
+                        ButtonView {
+                            rect: btn_rects[1],
+                            label: destructive_label.into(),
+                            kind: ModalButtonKind::Primary,
+                            enabled: true,
+                            focused: focused_ordinal == 1,
+                            widget_id: WidgetId::ModalDestructiveButton,
+                        },
+                    ],
+                }
+            }
             ModalForm::About { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
                 ModalFormView::Confirm {
@@ -610,6 +644,10 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::OpenExternal { kind, target } => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                open_external::desired_height(*kind, target),
+            ),
             ModalForm::About { .. } => {
                 // Title, top padding, four body lines (BodyMd + 4 DIP gap, as
                 // `draw_modal_body_lines` lays them out), bottom padding, footer.
@@ -634,6 +672,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
             ModalForm::About { .. } => "About noriba",
+            ModalForm::OpenExternal { kind, .. } => open_external::title(*kind),
             ModalForm::ShellPicker { .. } => "New terminal",
             ModalForm::TerminalSettings(_) => "Settings",
         }
@@ -653,6 +692,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete",
             ModalForm::CloseTerminal { .. } => "Close",
             ModalForm::ExitApp { .. } => "Quit",
+            ModalForm::OpenExternal { .. } => "Open",
             ModalForm::ShellPicker { .. } => "",
             _ => "OK",
         }
@@ -707,6 +747,7 @@ impl Modal {
                     "Quit anyway?".into(),
                 ]
             }
+            ModalForm::OpenExternal { kind, target } => open_external::body_lines(*kind, target),
             ModalForm::About { info } => info.body_lines(),
             _ => vec![],
         }

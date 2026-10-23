@@ -6,6 +6,7 @@ mod messaging_hosts;
 mod messaging_inject;
 mod mirror_publish;
 mod mouse_route;
+mod open_external;
 mod pixel_to_cell;
 mod preview_refresh;
 mod remote_input;
