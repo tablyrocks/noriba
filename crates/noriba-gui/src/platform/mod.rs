@@ -17,3 +17,11 @@ pub use windows::*;
 pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+
+/// Whether `path` is an app bundle / package. Only macOS has packages;
+/// the macOS layer answers for itself.
+#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_os = "windows"))]
+pub fn platform_is_package(_path: &std::path::Path) -> bool {
+    false
+}

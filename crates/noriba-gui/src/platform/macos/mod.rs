@@ -18,6 +18,7 @@ pub mod input;
 pub mod locale;
 pub mod menu;
 mod modal;
+mod open_path;
 pub mod os_notify;
 pub mod os_state;
 pub mod power;
@@ -33,6 +34,7 @@ pub mod window;
 
 pub use geometry::dip_to_px;
 pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
+pub use open_path::platform_is_package;
 pub use os_notify::set_instance_key as init_os_notifications;
 pub use redraw::RedrawScheduler;
 pub use timer::{

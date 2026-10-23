@@ -248,7 +248,10 @@ pub trait WindowHandler {
 
 mod appearance;
 mod deadline;
+mod open_path;
+pub use open_path::platform_is_package;
 mod os_notify;
+mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
@@ -851,6 +854,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
@@ -924,6 +928,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
