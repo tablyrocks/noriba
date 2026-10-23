@@ -156,6 +156,9 @@ pub enum PendingInput {
     /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL` / the
     /// Command sentinel `VK_LWIN`).
     KeyUp(u32),
+    /// #3: Control or Command was pressed or released (`flagsChanged:`),
+    /// with the new `MOD_*` bits, so a link hover follows the modifier.
+    ModifiersChanged(u32),
     /// `setMarkedText:selectedRange:replacementRange:`; `selected` is the
     /// selected range's `(location, length)` in UTF-16 units.
     ImeSetMarked {

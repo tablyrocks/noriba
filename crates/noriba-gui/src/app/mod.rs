@@ -100,6 +100,8 @@ pub struct App {
     link_probes: Vec<links::LinkProbeJob>,
     /// #3: the WSL distribution of each WSL terminal, for path resolution.
     wsl_distros: links::WslDistros,
+    /// #3: the hovered link and the tracking-mode existence cache.
+    link_hover_state: input::links::LinkHoverState,
     /// The active terminal at the last `sync_viewer_activation`.
     viewer_last_active: Option<TerminalId>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.

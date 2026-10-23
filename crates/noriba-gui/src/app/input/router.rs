@@ -36,6 +36,7 @@ use super::super::{
     App, AppError, ClickRoute, ClipboardChord, WheelOutcome, mode_for_click_count,
     pty_pressed_buttons,
 };
+use super::links;
 use super::mouse_clipboard::should_copy_on_release;
 
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
@@ -96,6 +97,8 @@ pub enum CursorShape {
     /// Whatever the viewer page last asked for (Windows visual hosting:
     /// the WebView2's `Cursor`); over the page body only.
     Page,
+    /// #3: the pointing hand, over a link with Ctrl / Cmd held.
+    Hand,
 }
 
 /// OS services the router needs but `App`/`Window` do not own.
@@ -199,6 +202,8 @@ pub struct InputRouter {
     /// v0.5.0: the last forwarded move was over the page and no `Leave`
     /// has followed it yet.
     viewer_hover: bool,
+    /// #3: the left press opened a link; its release goes nowhere.
+    link_pressed: bool,
 }
 
 impl Default for InputRouter {
@@ -226,6 +231,7 @@ impl InputRouter {
             scheme,
             viewer_pressed: [false; 3],
             viewer_hover: false,
+            link_pressed: false,
         }
     }
 
@@ -307,6 +313,21 @@ impl InputRouter {
             Err(other) => {
                 tracing::error!(error = %other, "render failed");
             }
+        }
+        // #3: Phase A may have shown or dropped a link hover without a move.
+        if let Some(hand) = app.take_link_cursor_change() {
+            host.set_cursor(links::cursor(hand));
+        }
+    }
+
+    /// #3: the modifier keys changed without a pointer move (Windows
+    /// `WM_KEYDOWN` / `WM_KEYUP` of Ctrl, macOS `flagsChanged:`): show or drop
+    /// the link hover under the still pointer.
+    pub fn on_modifiers_changed(&mut self, app: &mut App, host: &mut impl InputHost, mods: u32) {
+        let busy = self.noriba_drag_active(app) || self.pressed_route.iter().any(Option::is_some);
+        if let Some(hand) = links::modifiers_changed(app, self.scheme, if busy { 0 } else { mods })
+        {
+            host.set_cursor(links::cursor(hand));
         }
     }
 
@@ -651,6 +672,8 @@ impl InputRouter {
             };
             self.last_click_at = Some(now);
             self.last_click_xy = (x, y);
+            // A new left press means a link press's release was lost.
+            self.link_pressed = false;
         }
 
         // v0.4.15 (spec §4.1): a non-left button never acts while a
@@ -701,6 +724,18 @@ impl InputRouter {
                 // only the terminal body may see a non-left press.
                 if button != MouseButton::Left && !is_main_terminal_body {
                     self.pressed_route[button_idx(button)] = None;
+                    return;
+                }
+                // #3: Ctrl / Cmd + left on a link opens it; nothing of this
+                // click selects or reaches the PTY.
+                if is_main_terminal_body
+                    && button == MouseButton::Left
+                    && links::try_take_click(app, self.scheme, x, y, mods)
+                {
+                    self.pressed_route[0] = None;
+                    self.dragging = false;
+                    self.link_pressed = true;
+                    self.last_click_at = None;
                     return;
                 }
                 let route = app.dispatch(action);
@@ -806,6 +841,7 @@ impl InputRouter {
                 y,
             });
             host.set_cursor(CursorShape::Page);
+            links::clear_hover(app);
             self.viewer_hover = true;
             let prev_hover = app.hover_widget();
             if prev_hover.is_some() {
@@ -823,8 +859,13 @@ impl InputRouter {
         }
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         let hit = app.hit_test_at(dip_x, dip_y);
+        // #3: no link hover while a press is in flight.
+        let busy = self.dragging || self.pressed_route.iter().any(Option::is_some);
+        let on_link = links::update_hover(app, self.scheme, x, y, if busy { 0 } else { mods });
         if matches!(hit, Some(WidgetId::Splitter | WidgetId::ViewerSplitter)) {
             host.set_cursor(CursorShape::ResizeLeftRight);
+        } else if on_link {
+            host.set_cursor(CursorShape::Hand);
         } else {
             host.set_cursor(CursorShape::Arrow);
         }
@@ -878,6 +919,10 @@ impl InputRouter {
                     y,
                 });
             }
+            return;
+        }
+        // #3: the release of a press that opened a link goes nowhere.
+        if button == MouseButton::Left && std::mem::take(&mut self.link_pressed) {
             return;
         }
         // v0.4.15 (spec §4.1): route a non-left release before the
@@ -949,6 +994,7 @@ impl InputRouter {
     /// for it): clear the hover widget so its hover fade runs out, and tell
     /// the page the pointer is gone unless a page press is still held.
     pub fn on_mouse_leave(&mut self, app: &mut App, host: &mut impl InputHost) {
+        links::clear_hover(app);
         let prev_hover = app.hover_widget();
         if prev_hover.is_some() {
             app.on_hover_change(prev_hover, None);

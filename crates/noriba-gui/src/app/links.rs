@@ -30,10 +30,9 @@ pub(super) struct LinkProbeJob {
 pub(super) type WslDistros = HashMap<TerminalId, String>;
 
 impl App {
-    /// (`pub` only until the input router calls it, Task 8: no dead_code allow.)
     /// A URL that passes `validate_web_url` asks first; a path is resolved and
     /// probed off the UI thread, and `sync_link_probes` acts on the result.
-    pub fn activate_link(&mut self, tid: TerminalId, target: LinkTarget) {
+    pub(in crate::app) fn activate_link(&mut self, tid: TerminalId, target: LinkTarget) {
         match target {
             LinkTarget::Url(url) => {
                 if let Some(url) = crate::viewer::url::validate_web_url(&url) {
@@ -41,17 +40,7 @@ impl App {
                 }
             }
             LinkTarget::Path { text, line } => {
-                let Some(spec) = self.state.find_terminal(tid) else {
-                    return;
-                };
-                let cwd = self
-                    .sessions
-                    .get(&tid)
-                    .and_then(|s| s.cwd().map(str::to_owned))
-                    .or_else(|| spec.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()));
-                let is_wsl = spec.shell.is_wsl();
-                let distro = self.wsl_distros.get(&tid).map(String::as_str);
-                let Some(path) = resolve_link_path(&text, cwd.as_deref(), distro, is_wsl) else {
+                let Some(path) = self.resolve_link_target_path(tid, &text) else {
                     return;
                 };
                 let rx = self.spawn_link_probe(path.clone());
@@ -63,6 +52,25 @@ impl App {
                 });
             }
         }
+    }
+
+    /// `text` (a path as written in terminal `tid`) as an absolute path: from
+    /// the session's OSC 7 cwd (else the saved cwd) and, for WSL, its noted
+    /// distribution. `None` when it cannot be resolved.
+    pub(in crate::app) fn resolve_link_target_path(
+        &self,
+        tid: TerminalId,
+        text: &str,
+    ) -> Option<PathBuf> {
+        let spec = self.state.find_terminal(tid)?;
+        let cwd = self
+            .sessions
+            .get(&tid)
+            .and_then(|s| s.cwd().map(str::to_owned))
+            .or_else(|| spec.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()));
+        let is_wsl = spec.shell.is_wsl();
+        let distro = self.wsl_distros.get(&tid).map(String::as_str);
+        resolve_link_path(text, cwd.as_deref(), distro, is_wsl)
     }
 
     /// Probe `path` on its own thread; the `WakeFn` is posted once the result
@@ -89,6 +97,7 @@ impl App {
     /// Phase A: act on every finished click job. A result for a terminal that
     /// is gone is dropped; a job still running stays queued.
     pub(in crate::app) fn sync_link_probes(&mut self) {
+        self.sync_link_hover();
         if self.link_probes.is_empty() {
             return;
         }
@@ -172,12 +181,13 @@ impl App {
         }
     }
 
-    /// Test-only: wait for every pending click job, then apply the results.
+    /// Test-only: wait for every pending click job and hover probe, then
+    /// apply the results.
     #[doc(hidden)]
     pub fn test_wait_link_probes(&mut self) {
         for _ in 0..1000 {
             self.sync_link_probes();
-            if self.link_probes.is_empty() {
+            if self.link_probes.is_empty() && !self.link_hover_probes_pending() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));

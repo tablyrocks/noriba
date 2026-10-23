@@ -272,6 +272,7 @@ impl App {
             viewer_watched: std::collections::HashSet::new(),
             link_probes: Vec::new(),
             wsl_distros: Default::default(),
+            link_hover_state: Default::default(),
             viewer_last_active: None,
             viewer_env,
             dpi_scale,

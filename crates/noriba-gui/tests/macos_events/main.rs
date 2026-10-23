@@ -10,6 +10,8 @@ mod crash;
 #[cfg(target_os = "macos")]
 mod keys;
 #[cfg(target_os = "macos")]
+mod links;
+#[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
 mod modal;
@@ -97,6 +99,10 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "keys::mev002_cmd_release_commits_the_project_cycle",
         keys::mev002_cmd_release_commits_the_project_cycle,
+    ),
+    test_runner::test(
+        "links::mev045_cmd_press_alone_reports_modifiers_changed",
+        links::mev045_cmd_press_alone_reports_modifiers_changed,
     ),
     test_runner::test(
         "keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
