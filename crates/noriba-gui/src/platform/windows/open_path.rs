@@ -43,9 +43,9 @@ fn with_test<R>(hwnd: HWND, f: impl FnOnce(&mut TestState) -> R) -> Option<R> {
 
 impl Window {
     /// Open `path` with its default app (or Explorer for a folder) via
-    /// `ShellExecuteW`'s "open" verb. Best effort: a failure is only logged.
+    /// `ShellExecuteW`'s "open" verb (files and folders alike: `_is_dir` is unused). Best effort: a failure is only logged.
     /// Test windows record the path instead.
-    pub fn open_path(&self, path: &Path) {
+    pub fn open_path(&self, path: &Path, _is_dir: bool) {
         if with_test(self.hwnd, |t| t.opened.push(path.to_path_buf())).is_some() {
             return;
         }

@@ -105,7 +105,7 @@ pub fn reports_folder_url(dir: &Path) -> Option<Retained<NSURL>> {
 
 #[derive(Clone)]
 pub struct Window {
-    pub(super) inner: Arc<Inner>,
+    inner: Arc<Inner>,
     /// The latest viewer-surface declaration (v0.5.0 stub).
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
@@ -750,6 +750,11 @@ impl Window {
             Inner::Headless { quit_requests, .. } => quit_requests.load(Ordering::SeqCst),
             Inner::AppKit { .. } => 0,
         }
+    }
+
+    /// Whether this is a headless (test) window: no AppKit calls.
+    pub(super) fn is_headless(&self) -> bool {
+        matches!(&*self.inner, Inner::Headless { .. })
     }
 
     /// Open the crash-reports folder in Finder (`NSWorkspace openURL:`

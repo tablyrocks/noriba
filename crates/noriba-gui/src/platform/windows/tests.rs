@@ -178,7 +178,7 @@ fn a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty() {
 fn open_path_on_a_test_window_records_and_never_launches() {
     let w = Window::create_test().expect("create test window");
     let p = std::path::Path::new(r"C:\w\a.docx");
-    w.open_path(p);
+    w.open_path(p, false);
     assert_eq!(w.test_opened_paths(), vec![p.to_path_buf()]);
 }
 

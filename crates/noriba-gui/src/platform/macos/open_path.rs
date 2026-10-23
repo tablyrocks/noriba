@@ -5,34 +5,30 @@
 
 use std::path::{Path, PathBuf};
 
+use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSString, NSURL};
+use objc2_foundation::{NSNumber, NSString, NSURL, NSURLIsPackageKey};
 
 use super::side_effects::{self, SideEffect};
-use super::window::{Inner, Window};
+use super::window::Window;
 
 impl Window {
-    /// Open `path` with its default app (a folder in Finder). Best effort: a
+    /// Open `path` with its default app (a folder in Finder). `is_dir` comes
+    /// from the probe: no stat here, this runs on the UI thread. Best effort: a
     /// failure is only logged. A headless window only records it (when a
     /// test turned record mode on).
-    pub fn open_path(&self, path: &Path) {
+    pub fn open_path(&self, path: &Path, is_dir: bool) {
         if side_effects::note(SideEffect::OpenPath(path.to_path_buf())) {
             return;
         }
-        if let Inner::Headless { .. } = &*self.inner {
+        if self.is_headless() {
             return;
         }
-        // `is_dir` is a stat on the UI thread, but the probe already proved
-        // the path exists; it only picks the URL flavour.
-        let url = if path.is_dir() {
-            NSURL::from_directory_path(path)
-        } else {
-            NSURL::from_file_path(path)
-        };
-        let Some(url) = url else {
+        let Some(s) = path.to_str() else {
             tracing::warn!(path = %path.display(), "not a valid file URL");
             return;
         };
+        let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(s), is_dir);
         if !NSWorkspace::sharedWorkspace().openURL(&url) {
             tracing::warn!(path = %path.display(), "NSWorkspace failed to open the path");
         }
@@ -58,11 +54,20 @@ impl Window {
 }
 
 /// Whether `path` is an app bundle or other file package
-/// (`NSWorkspace isFilePackageAtPath:`; not main-thread-only, so the probe
-/// thread may call it).
+/// (`NSURLIsPackageKey` resource value; Foundation, so the probe thread may
+/// call it). Non-UTF-8 paths and lookup errors are `false`.
 pub fn platform_is_package(path: &Path) -> bool {
     let Some(s) = path.to_str() else {
         return false;
     };
-    NSWorkspace::sharedWorkspace().isFilePackageAtPath(&NSString::from_str(s))
+    let url = NSURL::fileURLWithPath(&NSString::from_str(s));
+    let mut value: Option<Retained<objc2::runtime::AnyObject>> = None;
+    // SAFETY: `NSURLIsPackageKey` yields an NSNumber (or nothing); the type
+    // is checked with `downcast_ref` before use.
+    let ok = unsafe { url.getResourceValue_forKey_error(&mut value, NSURLIsPackageKey) };
+    ok.is_ok()
+        && value
+            .as_ref()
+            .and_then(|v| v.downcast_ref::<NSNumber>())
+            .is_some_and(|n| n.boolValue())
 }

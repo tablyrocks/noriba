@@ -71,8 +71,12 @@ fn macos_open_path_records_a_side_effect() {
     let w = Window::headless();
     side_effects::record_for_test(true);
     let p = std::path::Path::new("/w/a.docx");
-    w.open_path(p);
-    assert_eq!(w.test_opened_paths(), vec![p.to_path_buf()]);
+    w.open_path(p, false);
+    w.open_path(std::path::Path::new("/w/dir"), true);
+    assert_eq!(
+        w.test_opened_paths(),
+        vec![p.to_path_buf(), std::path::PathBuf::from("/w/dir")]
+    );
     assert_eq!(w.wsl_default_distribution(), None);
     side_effects::record_for_test(false);
 }
