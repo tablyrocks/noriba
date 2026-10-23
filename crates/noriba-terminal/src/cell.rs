@@ -36,6 +36,8 @@ pub struct Cell {
     pub fg: Color,
     pub bg: Color,
     pub attrs: Attributes,
+    /// OSC 8 hyperlink URI this cell belongs to (http / https / file only).
+    pub link: Option<std::sync::Arc<str>>,
 }
 
 impl Default for Cell {
@@ -46,6 +48,7 @@ impl Default for Cell {
             fg: Color::default(),
             bg: Color::default(),
             attrs: Attributes::default(),
+            link: None,
         }
     }
 }
@@ -90,6 +93,7 @@ mod tests {
     fn cell_is_cloneable() {
         let c1 = Cell {
             ch: '\u{2764}',
+            link: None,
             text: Some(std::sync::Arc::<str>::from("\u{2764}\u{FE0F}")),
             fg: Color::default(),
             bg: Color::default(),

@@ -1,3 +1,6 @@
+/// Largest OSC payload buffered (bytes); a longer OSC is dropped whole, up to its terminator.
+pub const OSC_BUFFER_CAP: usize = 65_536;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParserEvent {
     Print(u8),
@@ -48,6 +51,8 @@ pub struct Parser {
     intermediates: Vec<u8>,
     current_param: Option<u16>,
     osc_buffer: Vec<u8>,
+    /// The current OSC outgrew `OSC_BUFFER_CAP`: its bytes are discarded up to the terminator.
+    osc_overflow: bool,
 }
 
 impl Parser {
@@ -58,6 +63,7 @@ impl Parser {
             intermediates: Vec::new(),
             current_param: None,
             osc_buffer: Vec::new(),
+            osc_overflow: false,
         }
     }
 
@@ -105,6 +111,7 @@ impl Parser {
             b']' => {
                 self.state = State::OscString;
                 self.osc_buffer.clear();
+                self.osc_overflow = false;
                 None
             }
             _ => {
@@ -270,7 +277,12 @@ impl Parser {
                 None
             }
             _ => {
-                self.osc_buffer.push(byte);
+                if self.osc_buffer.len() >= OSC_BUFFER_CAP {
+                    self.osc_overflow = true;
+                    self.osc_buffer = Vec::new();
+                } else if !self.osc_overflow {
+                    self.osc_buffer.push(byte);
+                }
                 None
             }
         }
@@ -301,6 +313,11 @@ impl Parser {
     }
 
     fn emit_osc(&mut self) -> ParserEvent {
+        if std::mem::take(&mut self.osc_overflow) {
+            // Oversized OSC: dropped whole; an empty command is ignored downstream.
+            self.osc_buffer = Vec::new();
+            return ParserEvent::Osc { params: Vec::new() };
+        }
         let buffer = std::mem::take(&mut self.osc_buffer);
         let params: Vec<Vec<u8>> = buffer.split(|&b| b == b';').map(<[u8]>::to_vec).collect();
         ParserEvent::Osc { params }
@@ -569,5 +586,30 @@ mod tests {
                 final_byte: b'B'
             }]
         );
+    }
+
+    #[test]
+    fn osc_longer_than_the_cap_is_dropped_and_parsing_recovers() {
+        let mut bytes = b"\x1b]0;".to_vec();
+        bytes.extend(std::iter::repeat_n(b'a', OSC_BUFFER_CAP + 10));
+        bytes.push(0x07);
+        bytes.extend_from_slice(b"\x1b]0;ok\x07");
+        let mut p = Parser::new();
+        let mut out = Vec::new();
+        for &b in &bytes {
+            if let Some(ev) = p.advance(b) {
+                out.push(ev);
+            }
+        }
+        assert_eq!(
+            out,
+            vec![
+                ParserEvent::Osc { params: vec![] },
+                ParserEvent::Osc {
+                    params: vec![b"0".to_vec(), b"ok".to_vec()]
+                },
+            ]
+        );
+        assert!(p.osc_buffer.capacity() <= 2 * OSC_BUFFER_CAP);
     }
 }

@@ -27,6 +27,7 @@ fn wide_glyph_row() -> Row {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[0] = red.clone();
     row.cells[1] = Cell { ch: ' ', ..red };

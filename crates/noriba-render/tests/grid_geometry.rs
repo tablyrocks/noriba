@@ -34,6 +34,7 @@ fn coloured_row(cols: u16, rgb: (u8, u8, u8)) -> Row {
             fg: Color::Default,
             bg: Color::Rgb(rgb.0, rgb.1, rgb.2),
             attrs: Default::default(),
+            link: None,
         };
     }
     row

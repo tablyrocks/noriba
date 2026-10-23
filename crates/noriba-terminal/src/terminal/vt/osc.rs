@@ -19,6 +19,10 @@ impl Terminal {
             self.handle_osc_133(&params[1..]);
             return;
         }
+        if kind == b"8" {
+            self.handle_osc_8(params);
+            return;
+        }
         // v0.4.23: desktop notifications.
         match kind.as_slice() {
             b"9" => {
@@ -210,4 +214,32 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// Longest OSC 8 URI kept (bytes); a longer one acts like "no link".
+pub const OSC8_URI_CAP: usize = 4096;
+
+impl Terminal {
+    /// OSC 8 (`ESC ] 8 ; params ; URI ST`): open (non-empty URI) or close
+    /// (empty URI) the hyperlink applied to the cells printed next. Only
+    /// http / https / file URIs within `OSC8_URI_CAP` are kept.
+    fn handle_osc_8(&mut self, params: &[Vec<u8>]) {
+        let uri = params
+            .get(2..)
+            .map(notify::join_payload)
+            .unwrap_or_default();
+        self.current_link = std::str::from_utf8(&uri)
+            .ok()
+            .filter(|s| s.len() <= OSC8_URI_CAP && osc8_scheme_allowed(s))
+            .map(std::sync::Arc::from);
+    }
+}
+
+fn osc8_scheme_allowed(uri: &str) -> bool {
+    let Some((scheme, _)) = uri.split_once(':') else {
+        return false;
+    };
+    ["http", "https", "file"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s))
 }

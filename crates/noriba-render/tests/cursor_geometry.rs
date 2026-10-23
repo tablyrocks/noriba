@@ -34,6 +34,7 @@ fn block_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0), // Red background
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -41,6 +42,7 @@ fn block_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0), // Continuation cell also red
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
@@ -87,6 +89,7 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -94,6 +97,7 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
@@ -134,6 +138,7 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -141,6 +146,7 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
@@ -183,6 +189,7 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: 'b',
@@ -190,6 +197,7 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
