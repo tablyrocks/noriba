@@ -2815,3 +2815,13 @@ plan `docs/superpowers/plans/2026-10-23-noriba-issue3-clickable-links.md`. QA ro
   from a mouse-tracking app). A double click opens one confirmation. Hiragana ends a URL; OSC 8 `file://` accepts only an
   empty host or `localhost`; RIS ends an open OSC 8 link; `.svg` is shown as text; a notice at the toast cap drops the
   oldest notice before any other toast.
+- Gate 1: Windows first recorded `4feb9875`; the first macOS run on `4feb9875` failed two `noriba-viewer::link::tests`
+  cases (`wsl_paths_need_a_distro`, `wsl_unc_paths_are_still_resolved`) because Unix `Path::is_absolute` and `Path::join`
+  treat `\\wsl.localhost\...` as relative and join with `/`, fixed in `8706decc`. On `8706decc`: macOS (record `b0df893f`,
+  asked through `noriba-cli msg`; 11/11 gates, 365 items, 3,440 passed / 0 failed / 5 ignored) and Windows (record
+  `891ed86e`; 11/11 gates, 279 items, 3,511 passed / 0 failed / 10 ignored). `qa merge v0.5.19` / `qa status v0.5.19`:
+  0 automated problems. Completed 2026-10-24.
+- Follow-ups (not in this release): check symlink chains and normalize paths before probing (#103); keep the canonical
+  path exact and refuse hidden characters in it (#104); a click is ignored while the previous confirmation is closing
+  (#105); refused and unreadable paths say "File not found" (#106); expand `~/` in clicked paths (#107); split
+  `router.rs`, `wnd_proc.rs` and `macos_events/modal.rs` under 1,000 lines (#108).
