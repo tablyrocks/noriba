@@ -170,6 +170,9 @@ Ctrl (macOS は Cmd) を押しながらリンクの上にマウスを乗せる�
 ## 9. 確認が必要な事実 (計画の前に実機で確かめる)
 
 - noriba の中の Claude Code が**マウスを使うモードに入るか**、入るならどの場面か。
+  **2026-10-23 洋一郎さんの実機確認**: Windows (PowerShell 7) では入らない (修飾キーなしのドラッグで選択
+  できる)。macOS では入る (選択に Shift が要る)。したがって macOS では 5.4 と 6 章 4 の「存在確認済みの
+  パスだけリンク」の経路が、Claude Code の普段使いで必ず通る。
 - noriba の中で Claude Code が **OSC 8 を出すか**。出さない場合、出させる方法があるか (端末の判定は
   `TERM_PROGRAM` などの環境変数で行われることが多い。noriba は macOS / WSL のログインシェルにだけ
   `TERM_PROGRAM=noriba` を設定していて、Windows の PowerShell には設定していない)。OSC 8 が出なくても
