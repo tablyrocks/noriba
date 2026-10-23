@@ -99,8 +99,8 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
-    /// `WM_MOUSELEAVE`: the pointer left the client area after a move
-    /// over the viewer page asked to be told (v0.5.0).
+    /// `WM_MOUSELEAVE`: the pointer left the client area (armed by moves,
+    /// `leave_tracking` #3 / the viewer page v0.5.0; dropped while captured).
     fn on_mouse_leave(&mut self) {}
     /// A file drop landed on the window. `paths` is every path the
     /// user dragged (usually 1, sometimes many). `(x, y)` is the drop
@@ -248,7 +248,10 @@ pub trait WindowHandler {
 
 mod appearance;
 mod deadline;
+mod open_path;
+pub use open_path::platform_is_package;
 mod os_notify;
+mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
@@ -851,6 +854,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
@@ -924,6 +928,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
@@ -1313,6 +1318,13 @@ pub(crate) fn is_test_window(hwnd: HWND) -> bool {
 }
 
 impl Window {
+    /// Test-only: whether a `WM_MOUSELEAVE` is armed for this window (#3,
+    /// `leave_tracking`; test windows record the arm without the Win32 call).
+    #[doc(hidden)]
+    pub fn test_mouse_leave_armed(&self) -> bool {
+        leave_tracking::is_armed(self.hwnd)
+    }
+
     /// Test-only: how many times `post_quit` was called on a window made by
     /// `create_test` (zero for any other window).
     #[doc(hidden)]
@@ -1557,6 +1569,7 @@ impl Window {
 }
 
 mod ime_reader;
+mod leave_tracking;
 mod menu;
 pub use ime_reader::{ImeReader, ImeReaderGuard, ImeStringKind, override_ime_reader_for_test};
 pub use menu::menu_item_label;

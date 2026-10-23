@@ -494,7 +494,8 @@ impl App {
             }
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
-            | ModalForm::ExitApp { .. } => {
+            | ModalForm::ExitApp { .. }
+            | ModalForm::OpenExternal { .. } => {
                 if modal.focused_ordinal == 1 {
                     self.commit_destructive_action();
                 } else {
@@ -617,6 +618,7 @@ impl App {
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
+                        app.wsl_distros.remove(&tid);
                     }
                     app.start_gradient_transition(prev_active, app.state.active_terminal);
                     app.mark_dirty();
@@ -627,6 +629,18 @@ impl App {
                 let tid = *tid;
                 self.close_top_modal_confirm_with(move |app| {
                     app.close_terminal(tid);
+                });
+            }
+            ModalForm::OpenExternal { kind, target } => {
+                let (kind, target) = (*kind, target.clone());
+                self.close_top_modal_confirm_with(move |app| {
+                    if kind == noriba_viewer::link::ExternalKind::Url {
+                        app.window().open_url(&target);
+                    } else {
+                        let is_dir = kind == noriba_viewer::link::ExternalKind::Folder;
+                        app.window()
+                            .open_path(std::path::Path::new(&target), is_dir);
+                    }
                 });
             }
             ModalForm::ExitApp { .. } => {
@@ -1021,6 +1035,11 @@ impl App {
                 self.state.toasts.retain(|t| {
                     !matches!(t, ToastItem::StartupCrash { report_filename: rf, .. } if rf == &report_filename)
                 });
+                self.mark_dirty();
+                None
+            }
+            WidgetAction::NoticeToastDismiss { id } => {
+                self.state.dismiss_notice(id);
                 self.mark_dirty();
                 None
             }

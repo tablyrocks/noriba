@@ -13,6 +13,7 @@
 
 pub mod primitives;
 pub mod sample_terminal;
+pub mod target_wrap;
 pub mod text_layout;
 pub mod tokens;
 pub mod ui_fonts;

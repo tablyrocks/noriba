@@ -752,6 +752,11 @@ impl Window {
         }
     }
 
+    /// Whether this is a headless (test) window: no AppKit calls.
+    pub(super) fn is_headless(&self) -> bool {
+        matches!(&*self.inner, Inner::Headless { .. })
+    }
+
     /// Open the crash-reports folder in Finder (`NSWorkspace openURL:`
     /// with a directory file URL), the counterpart of Windows'
     /// `ShellExecuteW("open", dir)`. Best effort: a failure is only

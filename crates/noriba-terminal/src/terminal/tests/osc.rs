@@ -165,3 +165,100 @@ fn osc_7_keeps_a_bare_percent_that_is_not_an_escape() {
     t.feed(b"\x1b]7;file://host/tmp/100%\x1b\\");
     assert_eq!(t.cwd(), Some("/tmp/100%"));
 }
+
+// ---------- OSC 8 hyperlinks ----------
+
+fn link_of(t: &Terminal, col: u16, row: u16) -> Option<String> {
+    t.cell(col, row).link.as_deref().map(str::to_string)
+}
+
+#[test]
+fn osc8_links_the_cells_printed_until_it_is_closed() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;https://a.example/x\x1b\\ab\x1b]8;;\x1b\\c");
+    assert_eq!(link_of(&t, 0, 0).as_deref(), Some("https://a.example/x"));
+    assert_eq!(link_of(&t, 1, 0), link_of(&t, 0, 0));
+    assert_eq!(link_of(&t, 2, 0), None);
+}
+
+#[test]
+fn osc8_uri_with_semicolons_is_rejoined() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;id=1;https://a.example/?q=1;2\x07X");
+    assert_eq!(
+        link_of(&t, 0, 0).as_deref(),
+        Some("https://a.example/?q=1;2")
+    );
+}
+
+#[test]
+fn osc8_ignores_other_schemes_and_oversized_uris() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;javascript:alert(1)\x07X");
+    assert_eq!(link_of(&t, 0, 0), None);
+    let mut t = Terminal::new(4, 1);
+    let long = format!("\x1b]8;;https://{}\x07X", "a".repeat(4100));
+    t.feed(long.as_bytes());
+    assert_eq!(link_of(&t, 0, 0), None);
+}
+
+#[test]
+fn osc8_file_uri_is_kept() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;file:///C:/w/a.md\x07X");
+    assert_eq!(link_of(&t, 0, 0).as_deref(), Some("file:///C:/w/a.md"));
+}
+
+#[test]
+fn sgr_reset_does_not_end_a_link() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;https://a.example/\x07\x1b[0mX");
+    assert_eq!(link_of(&t, 0, 0).as_deref(), Some("https://a.example/"));
+}
+
+#[test]
+fn erased_cells_have_no_link() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;https://a.example/\x07ab\x1b[1K");
+    assert_eq!(link_of(&t, 0, 0), None);
+}
+
+#[test]
+fn wide_glyph_continuation_cell_carries_the_link() {
+    let mut t = Terminal::new(4, 1);
+    t.feed("\x1b]8;;https://a.example/\x07日".as_bytes());
+    assert_eq!(link_of(&t, 0, 0).as_deref(), Some("https://a.example/"));
+    assert_eq!(link_of(&t, 1, 0), link_of(&t, 0, 0));
+}
+
+#[test]
+fn rep_and_cluster_print_inherit_the_link() {
+    let mut t = Terminal::new(6, 1);
+    t.feed("\x1b]8;;https://a.example/\x07a\x1b[2b👍🏽".as_bytes());
+    for c in 0..4 {
+        assert_eq!(
+            link_of(&t, c, 0).as_deref(),
+            Some("https://a.example/"),
+            "col {c}"
+        );
+    }
+}
+
+#[test]
+fn osc_longer_than_the_cap_is_dropped_and_parsing_recovers() {
+    let mut t = Terminal::new(4, 1);
+    let mut bytes = b"\x1b]0;".to_vec();
+    bytes.extend(std::iter::repeat_n(b'a', 70_000));
+    bytes.extend_from_slice(b"\x07\x1b]0;ok\x07");
+    t.feed(&bytes);
+    assert_eq!(t.title(), Some("ok"));
+}
+
+#[test]
+fn ris_ends_an_open_osc8_link() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;https://a.example/x\x1b\\a\x1bcb");
+    // Whatever RIS leaves on screen, the cells printed after it carry no link.
+    let printed_after = (0..4).find(|&c| t.cell(c, 0).ch == 'b').expect("b printed");
+    assert_eq!(link_of(&t, printed_after, 0), None);
+}

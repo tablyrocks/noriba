@@ -15,6 +15,8 @@ pub enum SideEffect {
     Beep,
     RequestAttention(NSRequestUserAttentionType),
     OpenFolder(PathBuf),
+    /// `Window::open_path`: a file or folder opened with its default app.
+    OpenPath(PathBuf),
     /// `Window::open_url`: an `http(s)` link from the viewer page.
     OpenUrl(String),
     /// `bring_app_forward`: unhide + activate + (deminiaturize) + order front.

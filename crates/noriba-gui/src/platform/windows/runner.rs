@@ -5,14 +5,18 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDC_ARROW, IDC_HAND, IDC_SIZEWE, LoadCursorW, SetCursor,
+};
 
 use crate::app::{App, CursorShape, InputHost, InputRouter};
 use crate::viewer::mouse::ViewerMouse;
 
+use super::wnd_proc::is_ctrl_vk;
+
 use super::{
-    MouseButton, ViewerEvent, Window, WindowHandler, arm_sync_watchdog, cancel_sync_watchdog,
-    modifiers, wheel_scroll_lines,
+    MOD_CTRL, MouseButton, ViewerEvent, Window, WindowHandler, arm_sync_watchdog,
+    cancel_sync_watchdog, modifiers, wheel_scroll_lines,
 };
 
 /// Return the OS-configured double-click interval as a `Duration`.
@@ -60,6 +64,7 @@ impl InputHost for WinInputHost {
         match shape {
             CursorShape::Arrow => set_cursor(IDC_ARROW),
             CursorShape::ResizeLeftRight => set_cursor(IDC_SIZEWE),
+            CursorShape::Hand => set_cursor(IDC_HAND),
             CursorShape::Page => match super::viewer::page_cursor(self.hwnd) {
                 Some(cursor) => unsafe {
                     let _ = SetCursor(Some(cursor));
@@ -106,6 +111,11 @@ impl WindowHandler for Runner {
         self.router.render_frame(&mut self.app, &mut self.host);
     }
     fn on_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
+        // #3: a Ctrl press updates the link hover under a still pointer.
+        if is_ctrl_vk(vk) {
+            self.router
+                .on_modifiers_changed(&mut self.app, &mut self.host, mods | MOD_CTRL);
+        }
         self.router
             .route_key(&mut self.app, &mut self.host, vk, mods, false, repeat);
     }
@@ -118,6 +128,11 @@ impl WindowHandler for Runner {
     }
     fn on_key_up(&mut self, vk: u32) {
         self.router.on_key_up(&mut self.app, vk);
+        if is_ctrl_vk(vk) {
+            let mods = modifiers() & !MOD_CTRL;
+            self.router
+                .on_modifiers_changed(&mut self.app, &mut self.host, mods);
+        }
     }
     fn on_menu_command(&mut self, tag: isize) {
         match crate::app::MenuCommand::from_tag(tag) {

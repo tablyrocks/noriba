@@ -1,16 +1,16 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.18** (English UI, #101).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.19** (clickable links, #3).
 
-- **Release history lives in `docs/history.md`** (not auto-loaded; grep it for why). Record a new release's notes there and add
-  only rules that still apply here — keep this file under ~40k characters.
-- Known bugs, features and performance work: GitHub Issues (`tablyrocks/noriba`); long-term ideas: `docs/vision.md`; the
-  roadmap `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` is frozen history.
+- **Release history lives in `docs/history.md`** (grep it for why): record a release's notes there, add only rules that still
+  apply here, keep this file under ~40k characters.
+- Bugs / features / perf work: GitHub Issues (`tablyrocks/noriba`); long-term ideas: `docs/vision.md`; frozen roadmap:
+  `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`.
 - Read before touching architecture (under `docs/superpowers/`): `specs/2026-09-05-noriba-design.md`,
   `specs/2026-09-11-noriba-ui-reset-design.md`, `plans/2026-09-14-noriba-ui-reset-p3-composition.md`
   (current pipeline), `specs/2026-09-23-noriba-macos-support-design.md`,
@@ -27,33 +27,29 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.18** (English UI,
 - **Target OS**: Windows 10 22H2 / Windows 11 and macOS on Apple Silicon
   (`aarch64-apple-darwin`). `noriba-gui` builds only for Windows and macOS (`app` is gated to
   `any(windows, macos)`); other targets build the pure-Rust crates only.
-- **`aarch64-apple-darwin` is a pinned toolchain target** so
-  `cargo check-mac` can type-check the macOS side from Windows. Keep it clean:
-  gate Windows-only items with `#[cfg(target_os = "windows")]` at the highest
-  module that needs it, never silence cross-target warnings with
-  `#[allow(dead_code)]`, and never cfg-gate enum variants (decide availability
-  at runtime, e.g. `ShellChoice::is_available()`).
+- **`aarch64-apple-darwin` is a pinned toolchain target** so `cargo check-mac` can type-check the macOS side from Windows.
+  Gate Windows-only items with `#[cfg(target_os = "windows")]` at the highest module that needs it, never
+  silence cross-target warnings with `#[allow(dead_code)]`, never cfg-gate enum variants (decide availability at runtime,
+  e.g. `ShellChoice::is_available()`).
 - **`cargo check-win` is the mirror-image gate** (`.cargo/config.toml` alias = clippy for the
-  pinned `x86_64-pc-windows-msvc` target, `-D warnings`). It is only a type check — Windows
+  pinned `x86_64-pc-windows-msvc` target, `-D warnings`). Type check only: Windows
   *runtime* behavior (input, IME, rendering) needs a Windows-host test pass before merge.
 - **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (ADR 0002; no MSRV). Edition 2024, `resolver = "3"`. Bump policy:
   `docs/superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md` §3-7.
-- **`windows` crate is pinned to `=0.62.2`** (ADR 0002). Do not casually bump it. Verify IME handling (ATOK / MS-IME / Google IME) after any bump.
-- Requires MSVC build tools (VS 2022 / Build Tools, "Desktop development with C++").
+- **`windows` crate is pinned to `=0.62.2`** (ADR 0002); after any bump verify IME (ATOK / MS-IME / Google IME).
+- MSVC build tools required (README, Requirements).
 
 ## Common commands
 
 ```powershell
-cargo run -p noriba-gui  # launch the terminal
-cargo run -p noriba-gui -- --shell wsl [-d Ubuntu]  # attach to WSL
-
+cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]  # launch / WSL
 cargo run -p noriba-gallery  # showcase
 
 cargo test --workspace  # all tests (or -p <crate> [name substring])
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo check-mac  # type-check aarch64-apple-darwin from any host
-cargo check-win  # type-check x86_64-pc-windows-msvc from any host
+cargo check-mac  # type-check macOS from any host
+cargo check-win  # type-check Windows from any host
 
 cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit + leak checks (Windows)
 cargo xtask qa lint  # validate docs/qa/*.toml
@@ -70,8 +66,8 @@ cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 
 ## Workspace layout and dependency direction
 
-Nine product crates (plus the dev-only QA runner `xtask`, outside the product graph).
-Dependency arrows point downward; a crate never depends on a crate above it.
+Nine product crates (plus the dev-only QA runner `xtask`, outside the product graph). Dependency arrows point downward;
+a crate never depends on one above it.
 
 ```
 noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
@@ -82,9 +78,9 @@ noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-
   ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote; shared by `noriba` and `noriba-cli`)
   ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
-  ├── noriba-input    (pure Rust, OS-independent)
-  ├── noriba-terminal (pure Rust, OS-independent)
-  └── noriba-config   (pure Rust, OS-independent — TOML schema + CLI overrides)
+  ├── noriba-input    (pure Rust)
+  ├── noriba-terminal (pure Rust)
+  └── noriba-config   (pure Rust: TOML schema + CLI overrides)
 ```
 
 `noriba-gallery` owns the design tokens, primitives, composed widgets and the showcase binary.
@@ -92,37 +88,36 @@ noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-
 Deliberate splits:
 - **`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` carry NO
   `windows-rs` dependency** and are fully OS-independent.
-- **`noriba-gallery`'s pure-data structs and tokens compile on any target**;
-  every Direct2D-typed impl block is gated with `#[cfg(target_os = "windows")]`.
+- **`noriba-gallery`'s pure-data structs and tokens compile on any target**; every Direct2D-typed impl block is gated with
+  `#[cfg(target_os = "windows")]`.
 
 Preserve these; other crates gate Windows code at the module level.
 
 ## Runtime key patterns
 
 `App` (`crates/noriba-gui/src/app/mod.rs`) wires everything around **one `AppState` + one
-`HashMap<TerminalId, Session>` + a per-frame taffy widget tree** (pipeline diagram:
-`docs/architecture.md`). Easy-to-break patterns:
+`HashMap<TerminalId, Session>` + a per-frame taffy widget tree** (diagram: `docs/architecture.md`). Easy to break:
 
-- **The `WakeFn` pattern** (`Arc<dyn Fn + Send + Sync>`, cloned into the PTY reader, child-waiter,
+- **The `WakeFn` pattern** (`Arc<dyn Fn + Send + Sync>`, cloned into the PTY reader, waiter,
   viewer and messaging threads) is how background work repaints: post `WM_NORIBA_WAKE`, wnd_proc
   invalidates, the next `WM_PAINT` drains. Keep that chain; the `HWND` crosses threads as `isize`.
 - **Sessions are reaped by polling `alive`**: `App::render`'s first pass calls `terminal_exited(tid)` (the PreviewCard ✕
-  `close_terminal` path) for a session whose `is_alive()` flipped (the waiter thread flips it on ConPTY, whose pipe may not EOF).
+  `close_terminal` path) for a session whose `is_alive()` flipped.
 - **The widget-tree layout is the single source of truth for geometry.** `App::viewport_rect_dip`
   (surface pixels / DPI, inset by `WINDOW_PADDING_DIP`) feeds `build_widget_tree`; hit test, click
   dispatch, `main_terminal_grid_origin_dip`, `pixel_to_cell`, `cursor_pixel_pos` all read
   `App::last_tree`. Never re-derive rects from `surface.size()` or configuration; add an `App` helper.
 - **Grid painter draws into `main_terminal_grid_area_rect`** (body_rect shrunk by `MainTerminalContainer::BODY_PADDING_PX`),
-  centred with the floor-rounding remainder split on all four sides. Click math and cursor placement use the same origin: a
-  change to one MUST update `main_terminal_grid_origin_dip` (`app/render.rs`).
+  centred, the floor-rounding remainder split on all four sides. Click math and cursor placement use the same origin: change
+  one, update `main_terminal_grid_origin_dip` (`app/render.rs`).
 - **DPI change is Windows' job, not `App::rescale`'s.** `WM_DPICHANGED` applies the OS-supplied rect via `SetWindowPos`;
   `App::rescale(scale)` only updates `dpi_scale`, the surface DPI, the pixel-snapping basis and the shadows. Never
   compute a window size from the current grid (`cols/rows` derive from the container).
 - **PowerShell is launched with `[Console]::InputEncoding = OutputEncoding = UTF8`** so UTF-8 from
-  `noriba_input::encode` round-trips non-ASCII input (WSL locales are UTF-8 already).
+  `noriba_input::encode` round-trips.
 - **Terminal grid resize discards existing cell content** (cursor, SGR state and scrollback are
   kept; `Terminal::resize`). `resize_all_project_sessions_to_layout` debounces at 1-cell granularity.
-- **`WindowHandler` is dispatched via a monomorphised `DispatchFn`**, not a `dyn` object: extend `DispatchOp` and the `dispatch<H>` shim in
+- **`WindowHandler` is dispatched via a monomorphised `DispatchFn`**, not `dyn`: extend `DispatchOp` and the `dispatch<H>` shim in
   `platform/windows/wnd_proc.rs` together.
 - **Input routing lives in `app/input/router.rs`** (`InputRouter` + `InputHost` trait). Platform layers only translate OS
   events (VK code + `MOD_*` bitflags + physical pixels) and never re-implement routing, modal focus-trap or shortcut
@@ -132,8 +127,7 @@ Preserve these; other crates gate Windows code at the module level.
 ## Invariants to preserve (by area; reasons in `docs/history.md`)
 
 ### Terminal / VT (`noriba-terminal`)
-- `Terminal::selection` stores absolute buffer rows: code that inserts / removes / replaces screen rows must shift or
-  clear it. `Terminal::feed` never clears it (only `?1049l`, ED 2/3 touching the live screen, or evicting an endpoint
+- `Terminal::selection` stores absolute buffer rows: code that inserts / removes / replaces screen rows must shift or clear it. `Terminal::feed` never clears it (only `?1049l`, ED 2/3 touching the live screen, or evicting an endpoint
   row do); user input does (`Session::prepare_for_typing`, `clear_selection` in `send_as_paste` and on a mouse event
   forwarded to a mouse-tracking app).
 - `cursor_col < cols` always holds (the last-column state is `Screen::pending_wrap`). Every row
@@ -143,10 +137,10 @@ Preserve these; other crates gate Windows code at the module level.
   partial region never touches scrollback. Cells blanked by erase / insert / delete / scroll come from
   `Terminal::erase_cell()` / `erase_row()` (BCE: current background only); fresh grids, resize padding,
   `?1049h` and wide-glyph repair stay `Cell::default()`.
-- Title readers (attention etc.) use `Terminal::title()` live, never `take_title_update`. `TerminalSpec::display_name` is the single "name > cwd
-  basename > shell name" rule for every UI surface.
-- Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared
-  `GridPainter` compresses their glyphs into it and restores the canvas transform after each draw.
+- Title readers (attention etc.) use `Terminal::title()` live, never `take_title_update`. `TerminalSpec::display_name` is the one "name > cwd
+  basename > shell name" rule for all UI.
+- Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared `GridPainter` compresses their
+  glyphs into it and restores the canvas transform after each draw.
 - IME preedit: "converted" is decided by the mode (any attr-1 unit = converting), never the attr byte.
   Target-clause and selected-text colours come from the scheme in
   `grid/contrast.rs` (WCAG); selected text is recoloured only below 4.5 : 1.
@@ -162,9 +156,8 @@ Preserve these; other crates gate Windows code at the module level.
   `apply_session_env` and passes `App.hook_dir` / `App.lang`; Reconnect uses the same
   `App::launch_spec` as spawn (restore / first run skip `hook_dir_if_complete`, roadmap §5.3).
   Environment additions come from `noriba_pty::child_base_env`, never noriba's own env.
-- Embedded sh / bash / zsh scripts under `crates/noriba-gui/src/shell_integration/` are LF
-  (`.gitattributes` covers `*.sh`, `*.zsh`, `.zshenv`, `bin/noriba-cli`); the bash / sh ones are
-  bash 3.2 compatible. OSC 7 paths are percent-encoded byte-wise in both hooks. In WSL `noriba-cli` is a real command
+- Embedded sh / bash / zsh scripts under `crates/noriba-gui/src/shell_integration/` are LF (`.gitattributes` covers `*.sh`,
+  `*.zsh`, `.zshenv`, `bin/noriba-cli`); the bash / sh ones are bash 3.2 compatible. OSC 7 paths are percent-encoded byte-wise in both hooks. In WSL `noriba-cli` is a real command
   (`<hook>/bin/noriba-cli`), never a shell function.
 
 ### Rendering and frames
@@ -180,16 +173,14 @@ Preserve these; other crates gate Windows code at the module level.
   `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at` (never the Running spinner). Main-window-only repaints use `window().invalidate()`; `App::invalidate` also repaints the modal windows. A D2D
   `PushAxisAlignedClip` is always popped, even on error paths. The blink-park predicate must be
   refreshed wherever modal / spawn / close / settings state changes.
-- The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a
-  pure function of them; hover- or time-driven toast state belongs in `ToastNodeView`.
+- The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a pure function of
+  them; hover- or time-driven toast state belongs in `ToastNodeView`.
 - Win32 calls never appear in `app/**`; they go through `Window` methods.
 - Grid glyphs use `Canvas::draw_grid_glyph` (D2D: bitmaps; grayscale text); preview cards use
   `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
-- `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background
-  under any `draw_text`.
-- A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it;
-  meanwhile a cursor show / hide alone draws nothing, `FedChange`); typing restarts the blink; a
-  wheel `NoOp` paints nothing.
+- `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background under any `draw_text`.
+- A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it; meanwhile a cursor show /
+  hide alone draws nothing, `FedChange`); typing restarts the blink; a wheel `NoOp` paints nothing.
 
 ### Input and shortcuts
 - Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in
@@ -204,8 +195,8 @@ Preserve these; other crates gate Windows code at the module level.
   (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move. `App::new_test_app()` has clipboard features OFF.
-- Windows: a handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching
-  C0 `WM_CHAR`; never drop an arbitrary next char.
+- Windows: a handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching C0 `WM_CHAR`, never an
+  arbitrary next char.
 - Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop.
 
 ### Modal windows and sheets
@@ -225,12 +216,10 @@ Preserve these; other crates gate Windows code at the module level.
   inline until the modal stack empties.
 
 ### macOS AppKit hosting
-- Never hold the `RefCell<App>`, `ViewerHost` or sheet-host borrow across an AppKit / WebKit call
-  (callbacks re-enter); `NoribaPageView`'s first-responder callbacks use `try_borrow_mut` and drop the report when busy.
+- Never hold the `RefCell<App>`, `ViewerHost` or sheet-host borrow across an AppKit / WebKit call; `NoribaPageView`'s first-responder callbacks use `try_borrow_mut` and drop the report when busy.
 - `keyDown:` must forward to `-interpretKeyEvents:`.
-- Key equivalents: `ContainerView::performKeyEquivalent:` asks the router; while a sheet is
-  attached it skips the router and the sheet's `ModalView` asks instead; `TerminalView`'s
-  forwards to super.
+- Key equivalents: `ContainerView::performKeyEquivalent:` asks the router; while a sheet is attached it skips the router and
+  the sheet's `ModalView` asks instead; `TerminalView`'s forwards to super.
 - New `PendingInput` variants go in `event_loop/pending.rs` and are applied in `MacHost::apply`
   (`event_loop/host.rs`); `define_class!` selectors stay thin delegates in `event_loop/view.rs`
   with bodies in `event_loop/view_callbacks.rs`.
@@ -268,10 +257,10 @@ Preserve these; other crates gate Windows code at the module level.
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
-- Source code: `document_kind` is Markdown / PDF, an image extension -> `None`, everything else `Code`. The binary sniff
+- Source code: `document_kind` is Markdown / PDF, an image extension (not `.svg`) -> `None`, everything else `Code`. The binary sniff
   (NUL in the first 8 KiB) lives in the loader (`LoadEvent::Binary`); the page gets language ids only from
-  `noriba_viewer::code::language_for` and ignores `setMode` while `#code` exists. The header shows the
-  language where the PDF page indicator sits.
+  `noriba_viewer::code::language_for` and ignores `setMode` while `#code` exists. The header shows the language where the
+  PDF page indicator sits.
 
 ### Viewer navigation (v0.5.14)
 - A jump lives in `ViewerState.jump` and `PageSync` pushes it once per `seq` after the document: never again on a reload
@@ -312,23 +301,21 @@ Preserve these; other crates gate Windows code at the module level.
 ### Notifications and attention
 - `run_notification_syncs` is the single Phase A entry for attention / notification / focus
   reports; OSC 133 D is applied last. BELs are drained exactly once per frame by
-  `take_session_bells` (a waiting terminal's bell sounds but gets no unread badge). Each focus
+  `take_session_bells` (a waiting terminal's bell sounds, no unread badge). Each focus
   report is one `send`. Dead sessions are skipped; Reconnect reseeds the tracker and resets 1004.
-- `AppState::forget_terminal_notifications` drops a terminal's toasts, badges and viewer state
-  when it closes or its project is deleted.
+- `AppState::forget_terminal_notifications` drops a terminal's toasts, badges and viewer state on close / project delete.
 
 ### OS notifications (v0.5.2)
 - What to show and when is decided only by `os_notify::OsNotifyPlanner`, run last in `run_notification_syncs`; it
   diffs `AppState::attention`, so never add per-exit-path removal code. Platforms only show / remove / report clicks
   through `Window::apply_os_notifications` / `on_os_notification_clicked`.
-- Test windows (`create_test*`, `headless`) never touch the registry, `%LOCALAPPDATA%` or the OS notification center.
+- Test windows (`create_test*`, `headless`) never touch the registry, `%LOCALAPPDATA%` or OS notifications.
 - Windows: the HKCU AUMID `rocks.tably.noriba` is written on every boot; never set a process AUMID; never initialise
   COM for notifications; remove only this instance's group (`noriba-<instance key>`). Toast commands are queued and
   applied at dispatch depth 0, never inside an `App` handler.
 - macOS: never touch `UNUserNotificationCenter` without a bundle id; UN / AppKit calls (and `bring_app_forward`) run on
   their own main-queue turn, never while `App` is borrowed; remove only identifiers / `userInfo.instance` of this instance.
-  UN calls skip `platform/macos/side_effects` (manual OSNOTIFY-010) and the UN delegate selectors have no MEV rows
-  (test processes are unbundled).
+  UN calls skip `platform/macos/side_effects` (manual OSNOTIFY-010) and the UN delegate selectors have no MEV rows.
 - An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
   on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 
@@ -336,7 +323,7 @@ Preserve these; other crates gate Windows code at the module level.
 - Colors come only from `Palette`; no `Rgb::new` outside `tokens/palette.rs`, `tokens/themes/` and tests.
 - A theme change goes only through `App::apply_theme` (swap palette, rebake shadows, `Window::set_dark_chrome`, invalidate).
 - `[appearance]` enums are lenient: an unknown value falls back to the default with a warning (never fails or quarantines `settings.toml`).
-- Windows: dark title bar DWM call is applied by `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the message loop.
+- Windows: the dark title bar DWM call is applied by `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the loop.
 - macOS: window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).
 - Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
@@ -357,8 +344,8 @@ Preserve these; other crates gate Windows code at the module level.
 - Routing: the sender resolves roles / id prefixes (`select_targets`), addresses each payload to one
   exact peer id, names the requested role on a role-addressed send, and `deliver_plan` stops at the
   first peer that takes the frame unless `--all`; the receiver matches only an exact id of its own
-  joined, alive terminals and, when the payload names a role, the role it joined with (advertised
-  roles are unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
+  joined, alive terminals and, when the payload names a role, the role it joined with (roles are
+  unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
   (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`; without bracketed paste a delivery that may not execute has its CR / LF flattened).
 - Sender header: `MessagePayload.sender_role` is `#[serde(default)]` and `WIRE_VERSION` stays 1;
   the role is resolved on the UI thread (`dispatch_ipc_request`, from the host's join table), never by the
@@ -370,8 +357,7 @@ Preserve these; other crates gate Windows code at the module level.
   `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns only after the daemon
   acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both bounded by `DAEMON_REPLY_WAIT`), so
   never keep a `DiscoveryService` alive past its host.
-- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
-  private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
+- Delivery tries `candidate_addrs` in order (IPv4 only: loopback for a same-host peer, then private, other, link-local last) through
   `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops waiting for the
   `PeerTable` only on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an
   id match alone. `ensure_messaging_host` says why a host is missing and the CLI shows it.
@@ -387,8 +373,7 @@ Preserve these; other crates gate Windows code at the module level.
   never touched. Each host's continuous browse never calls `stop_browse`; `msg list` / `send` answer from
   the `PeerTable`. `publish_*` are called only from the UI thread (Phase A `sync_mirror_publish`).
 - Publisher `sharing` gate: join / leave / rebuild keep it; `Wants` are intersected with it, `publish_screen` and the replay filter on it.
-- Remote input (v0.5.17, ADR 0004): a reply is sent only from the GUI panel, never through `noriba-cli` / IPC (an agent must
-  not approve another agent's push). `Input` goes only to a peer whose Hello `app_version` passes `supports_input`
+- Remote input (v0.5.17, ADR 0004): a reply is sent only from the GUI panel, never through `noriba-cli` / IPC (an agent must not approve another's push). `Input` goes only to a peer whose Hello `app_version` passes `supports_input`
   (>= 0.5.17); `MIRROR_VERSION` stays 1, `Hello` is unchanged, new `MirrorFrame` variants go last. The wire carries logical
   keys: the publisher encodes them from the terminal's own modes (`key_event_for`), cleans text (`clean_reply_text`: one
   line, `MAX_INPUT_TEXT`) and injects in Phase A (`sync_remote_input`) only into a joined, sharing (not `--no-screen`),
@@ -397,6 +382,17 @@ Preserve these; other crates gate Windows code at the module level.
   disconnect, nothing is replayed (the publisher still applies inputs already received).
 - Forget rules: `PeerLost` -> Stale, forgotten after 150 s; `PeerGone` / `Gone` / an empty list -> removed at once; a new
   instance on the same host replaces a Stale peer; every forget calls `MessagingHost::forget_peer`.
+
+### Terminal links (#3)
+- Anything leaving noriba (URL, folder, image, allowlisted file) opens only after the `OpenExternal` confirmation (focus on
+  Cancel) via `open_path` / `open_url`; other files off `OPEN_ALLOWLIST` get a notice.
+- Every fs read runs on a probe thread; classify, confirmation, viewer and `open_path` use `Probed.path` (canonical),
+  never the link. `link_path_shape_ok` refuses UNC / device / `\??\` paths except `\\wsl.localhost\` / `\\wsl$\` (SMB
+  leaks NTLM) and `/net`, `/Network`; `resolve_link_path` also control / bidi chars and (Windows) drive-less results.
+  Clicked URLs pass `validate_link_url` (no userinfo).
+- Ctrl (Cmd) + click on a link never reaches the app; an unresolvable path / refused URL is no link; under mouse tracking
+  only a probe-confirmed path (3 s cache) or a URL counts; hover ends on leave / focus loss / modifier release.
+  Remote terminals have no links; OSC 8 stays out of `WireCell`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
@@ -426,19 +422,17 @@ Preserve these; other crates gate Windows code at the module level.
   (`--with-manual`); paths daily use rarely reaches (crash dialogs, hidden states, other monitors /
   IMEs) get automated tests.
 - **QA items live in manifests** (`docs/qa/<area>.toml`): `auto` first, linked to real
-  tests; a `manual` item needs a `reason` and a recheck policy. Run `cargo xtask qa lint` before
-  committing manifest changes.
+  tests; a `manual` item needs `reason`, `expect` and a recheck policy. Run `cargo xtask qa lint` before committing.
 - **An `auto` row must prove every property its title claims, on every OS it lists** - a
   predicate/flag check, a default-valued round trip or a string `contains` on a script is not
   proof; narrow the title or split the unproven half into a `manual` row.
 - `tests` / `tests_macos` references must not point into a test file gated
   `#![cfg(target_os = "windows")]` as a whole - check its top-level cfg. Such files: the smoke tests
   (`conpty_smoke.rs`, `device_smoke.rs`), the **widget-tree tests** (`layout_tree.rs`, `hit_test.rs`,
-  `dispatch_matrix.rs`, `state_semantics.rs`; composition without a Direct2D device), `sidebar_hits.rs`,
-  `terminal_settings_commit.rs`.
+  `dispatch_matrix.rs`, `state_semantics.rs`), `sidebar_hits.rs`, `terminal_settings_commit.rs`.
 - **Hermetic tests**: a real shell runs with PowerShell `-NoProfile` + `HistorySaveStyle
   SaveNothing` or a temp `HOME` / `ZDOTDIR`, never touching the real `%APPDATA%` / `~/Library`.
-  Never run the real `noriba` binary from a test on Windows (`dirs` ignores env overrides) - test in-process; several real
+  Never run the real `noriba` binary from a test on Windows - test in-process; several real
   processes = the test binary re-executed with a role in the environment (`tests/single_instance.rs`,
   `tests/crash_signal_unix.rs`). Read a test written by another agent before running it.
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an in-memory
@@ -451,7 +445,7 @@ Preserve these; other crates gate Windows code at the module level.
   `test_render_modal_surfaces()` before hit-testing); a `macos_events` test reaches a real sheet via
   `MacHarness::sheet(i)` / `wait_for_sheets(n)` (events go to its `ModalView`).
 - Test seams are `#[doc(hidden)]` and inert unless a test enables them. IMM32 is read via `ImeReader`. Close tests send
-  `WM_SYSCOMMAND(SC_CLOSE)` (a synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches `WM_CLOSE` in-process).
+  `WM_SYSCOMMAND(SC_CLOSE)`.
 - WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data
   folder, one WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check
   the page through its DOM (`test_viewer_eval_*`).
@@ -459,9 +453,9 @@ Preserve these; other crates gate Windows code at the module level.
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are no-activate
   tool windows that must not take the foreground; call `pump()` for messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new AppKit selector gets a MEV-* row and a `macos_events` test.
-- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` and the `test_viewer_*` seams, settle WebKit with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness (its `Drop` calls `viewer::shutdown`). Harness limits (manual rows): no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, WebKit runs no animation frames. A test changing a watched file waits for `wait_registered`.
+- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` and the `test_viewer_*` seams, settle WebKit with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness (its `Drop` calls `viewer::shutdown`). Harness limits (manual rows): no window becomes key (use `os_state`), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, no animation frames. A test changing a watched file waits for `wait_registered`.
 - **A discovery round trip is proven only from a stranger daemon**: "peer X is found" waits past the
-  peer's announcements (MSG-019: 4 s) and browses from a daemon created after that.
+  peer's announcements (MSG-019: 4 s), then browses from a newer daemon.
 - **`Pty` is a trait**: `NativePty` (portable-pty) and in-memory `FakePty` (prefer it for unit tests).
 - **Metal-device tests** (macOS) use `noriba_render::metal::test_support`; they fail loudly (no skip) under `NORIBA_REQUIRE_METAL=1`; set it on a real Mac.
 - **Every in-process self-dump test lives in `tests/minidump_concurrency.rs`**, never in the lib

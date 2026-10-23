@@ -690,6 +690,7 @@ mod paint_tests {
             true,
             &[],
             Some(view),
+            &[],
         );
         c
     }
@@ -785,6 +786,7 @@ mod paint_tests {
                 true,
                 &[],
                 Some(v("あ", &[0], &[], cursor)),
+                &[],
             );
             let (caret, color) = *fills(&c).last().expect("a caret fill");
             assert_eq!(color, fg);

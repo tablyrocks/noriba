@@ -324,3 +324,25 @@ fn text_field_ctrl_a_is_not_select_all_on_the_mac_scheme() {
         ModalKeyAction::Ignore
     ));
 }
+
+#[test]
+fn open_external_enter_confirms_on_focus_and_escape_cancels() {
+    use noriba_viewer::link::ExternalKind;
+    let mut m = Modal::open_external(ExternalKind::Url, "https://a.example/x".into());
+    let none = KeyMods::default();
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalSecondaryButton);
+    assert!(matches!(
+        handle_modal_key(&mut m, VK_RETURN, none, None),
+        ModalKeyAction::Confirm
+    ));
+    assert!(matches!(
+        handle_modal_key(&mut m, VK_ESCAPE, none, None),
+        ModalKeyAction::Cancel
+    ));
+    assert!(matches!(
+        handle_modal_key(&mut m, VK_TAB, none, None),
+        ModalKeyAction::FocusNext
+    ));
+    m.focus_next();
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalDestructiveButton);
+}

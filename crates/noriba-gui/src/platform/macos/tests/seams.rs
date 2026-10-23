@@ -5,6 +5,7 @@ use objc2_app_kit::{NSEventModifierFlags, NSRequestUserAttentionType};
 
 use crate::platform::macos::os_state::{self, Overrides};
 use crate::platform::macos::side_effects::{self, SideEffect};
+use crate::platform::macos::window::Window;
 use crate::state::window_state::PowerSource;
 
 #[test]
@@ -63,4 +64,19 @@ fn record_mode_clipboard_is_in_memory() {
         None,
         "turning record mode off resets it"
     );
+}
+
+#[test]
+fn macos_open_path_records_a_side_effect() {
+    let w = Window::headless();
+    side_effects::record_for_test(true);
+    let p = std::path::Path::new("/w/a.docx");
+    w.open_path(p, false);
+    w.open_path(std::path::Path::new("/w/dir"), true);
+    assert_eq!(
+        w.test_opened_paths(),
+        vec![p.to_path_buf(), std::path::PathBuf::from("/w/dir")]
+    );
+    assert_eq!(w.wsl_default_distribution(), None);
+    side_effects::record_for_test(false);
 }

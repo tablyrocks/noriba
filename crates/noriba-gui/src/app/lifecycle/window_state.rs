@@ -58,6 +58,9 @@ impl App {
             return;
         }
         self.state.window_state.focused = focused;
+        if !focused {
+            self.drop_link_hover_on_focus_loss();
+        }
         self.refresh_blink_tick_awake();
         // Cursor visual (filled ↔ hollow) changes with focus, so redraw.
         self.invalidate();

@@ -173,6 +173,10 @@ pub enum WidgetId {
     StartupCrashToastDismissButton {
         report_filename: String,
     },
+    /// v0.5.19: dismiss button of a one-line notice toast (`ToastItem::Notice`).
+    NoticeToastDismissButton {
+        id: u64,
+    },
 }
 
 /// Action kinds for toast notifications (v0.4.2).

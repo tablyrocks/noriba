@@ -26,6 +26,29 @@ pub fn validate_web_url(url: &str) -> Option<String> {
     Some(format!("{scheme}://{rest}"))
 }
 
+/// The stricter gate for a URL clicked in the terminal (#3), so the
+/// confirmation shows exactly where it goes: [`validate_web_url`], plus no
+/// userinfo (`user@` before the host), no bidi / invisible format character,
+/// and `scheme://host[:port]` short enough to stay inside the head of the
+/// target that the confirmation never elides.
+pub fn validate_link_url(url: &str) -> Option<String> {
+    let url = validate_web_url(url)?;
+    if noriba_viewer::link::has_hidden_format_char(&url) {
+        return None;
+    }
+    let after_scheme = url.find("://")? + 3;
+    let rest = &url[after_scheme..];
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if authority.contains('@') {
+        return None;
+    }
+    let head_cells: usize = url[..after_scheme + authority.len()]
+        .chars()
+        .map(|c| noriba_terminal::char_cell_width(c) as usize)
+        .sum();
+    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then_some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::validate_web_url as v;
@@ -65,6 +88,37 @@ mod tests {
             "",
         ] {
             assert_eq!(v(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts() {
+        use super::validate_link_url as l;
+        for ok in [
+            "https://a.example/x@y",
+            "https://a.example?q=a@b",
+            "https://a.example#a@b",
+            "https://ja.wikipedia.org/wiki/東京",
+        ] {
+            assert_eq!(l(ok).as_deref(), Some(ok), "{ok:?}");
+        }
+        let padded = format!(
+            "https://www.google.com%2F{}@evil.example/x",
+            "a".repeat(160)
+        );
+        let long_host = format!("https://www.google.com.{}.evil.example/x", "a".repeat(130));
+        for bad in [
+            padded.as_str(),
+            long_host.as_str(),
+            "https://user:pw@a.example/",
+            "https://@a.example/",
+            "https://a.example/\u{202E}gpj.exe",
+            "https://a\u{200B}.example/",
+            "https://a.example/\u{FEFF}",
+            "https://a.example/\u{2066}x",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(l(bad), None, "{bad:?}");
         }
     }
 }

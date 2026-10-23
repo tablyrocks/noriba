@@ -89,10 +89,12 @@ const GRID_ROWS: u16 = 7;
 // an emoji cluster — the same content `grid_golden.rs` uses, plus a ZWJ
 // family cluster line (spec resolution for Task 2).
 const GRID_SAMPLE: &[u8] = b"\x1b[32m$ pnpm dev\x1b[0m\r\n\
-    \x1b[38;2;120;200;255mready on :3000\x1b[0m\r\n\
+    \x1b[38;2;120;200;255mready on http://localhost:3000\x1b[0m\r\n\
     \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe3\x81\xae\xe8\xa1\xa8\xe7\xa4\xba\r\n\
     \xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90 box drawing\r\n\
     \xf0\x9f\x8e\x89 emoji cluster\r\n";
+/// The hovered link the `grid` scenes underline: the URL on row 1.
+const GRID_LINK_SPANS: [(u16, u16, u16); 1] = [(1, 9, 29)];
 const GRID_ZWJ_LINE: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466} zwj\r\n";
 
 /// Which of the three viewer pages a `PageSpec` entry draws.
@@ -356,6 +358,7 @@ fn render_all() -> Result<Vec<Shot>> {
                             focused,
                             &selection_spans,
                             composition,
+                            &GRID_LINK_SPANS,
                         );
                     },
                 )?);
@@ -388,6 +391,7 @@ fn render_all() -> Result<Vec<Shot>> {
                         true,
                         &[],
                         typing,
+                        &[],
                     );
                 },
             )?);
@@ -430,6 +434,7 @@ fn render_all() -> Result<Vec<Shot>> {
                         true,
                         &selection_spans,
                         converting,
+                        &[],
                     );
                 },
             )?);
@@ -510,6 +515,18 @@ mod tests {
         assert_eq!(tiles_for(1024.0), vec![0.0]);
         assert_eq!(tiles_for(1025.0), vec![0.0, 1024.0]);
         assert_eq!(tiles_for(3000.0), vec![0.0, 1024.0, 2048.0]);
+    }
+
+    #[test]
+    fn the_grid_link_span_covers_exactly_the_sample_url() {
+        let mut term = Terminal::new(GRID_COLS, GRID_ROWS);
+        term.feed(GRID_SAMPLE);
+        let (row, from, to) = GRID_LINK_SPANS[0];
+        let text: String = term.visible_row(row).expect("row").cells[from as usize..=to as usize]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert_eq!(text, "http://localhost:3000");
     }
 
     #[test]

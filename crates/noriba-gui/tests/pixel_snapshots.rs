@@ -21,6 +21,7 @@ use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::project::TerminalStatus;
 use noriba_gui::state::session_status::{CommandRecord, CompletionToast, ExitInfo};
 use noriba_render::snapshot::{self, Image};
+use noriba_viewer::link::ExternalKind;
 
 const W: u32 = 1280;
 const H: u32 = 800;
@@ -66,6 +67,15 @@ fn scene_base_sky_dark(app: &mut App) {
 fn scene_modal_confirm(app: &mut App) {
     scene_base(app);
     app.test_state_mut().modal_stack.push(Modal::exit_app(2));
+    settle_modal(app);
+}
+/// A long URL, so the wrapped head + `...` + tail form is covered too.
+fn scene_open_external(app: &mut App) {
+    scene_base(app);
+    let url = format!("https://example.com/{}", "docs/section/".repeat(30));
+    app.test_state_mut()
+        .modal_stack
+        .push(Modal::open_external(ExternalKind::Url, url));
     settle_modal(app);
 }
 /// Fixed content: the real version / commit would change the pixels on
@@ -122,6 +132,7 @@ fn scene_toasts(app: &mut App) {
             finished_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
         },
     });
+    state.push_notice("File not found: C:/work/notes.md".into());
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);
@@ -232,6 +243,16 @@ fn scene_remote_terminal(app: &mut App) {
     );
 }
 
+/// #3: a path under Ctrl/Cmd hover is underlined in its own text colour.
+fn scene_link_hover(app: &mut App) {
+    // A background session keeps the carousel populated like the other scenes.
+    app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
+    app.test_seed_fake_session_with_pending_bytes(
+        b"\x1b[32m$ cargo test\x1b[0m\r\n\x1b[38;2;120;200;255msrc/main.rs:12\x1b[0m\r\nplain\r\n",
+    );
+    app.test_set_link_hover(vec![(1, 0, 13)]);
+}
+
 const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
     ("base-sky-dark", scene_base_sky_dark, None),
@@ -240,9 +261,11 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("settings-appearance", scene_settings_appearance, None),
     ("settings-notifications", scene_settings_notifications, None),
     ("modal-about", scene_about, None),
+    ("modal-open-external", scene_open_external, None),
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
+    ("link-hover", scene_link_hover, None),
     ("remote-terminal", scene_remote_terminal, None),
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),

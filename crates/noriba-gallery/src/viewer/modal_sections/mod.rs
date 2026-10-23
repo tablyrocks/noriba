@@ -31,12 +31,33 @@ use noriba_render::{Bounds, Canvas, Color, Paint};
 
 mod showcase;
 mod terminal_settings;
-use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase};
+use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
+use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
 use terminal_settings::draw_terminal_settings_mockup;
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
 const ROW_GAP: f32 = 32.0;
+
+const SAMPLE_URL: &str = "https://example.com/docs/guide";
+const OPEN_FOLDER: &str = if cfg!(target_os = "macos") {
+    "/Users/me/projects/noriba"
+} else {
+    r"C:\Users\me\projects\noriba"
+};
+
+/// A URL long enough to show the wrapped head + `…` + tail form.
+fn long_sample_url() -> String {
+    format!("https://example.com/{}", "docs/section/".repeat(30))
+}
+
+fn long_url_lines() -> Vec<String> {
+    open_body_lines(
+        OpenTarget::Url,
+        cfg!(target_os = "macos"),
+        &long_sample_url(),
+    )
+}
 
 /// Total height of the modals page in DIPs. Hand-maintained alongside
 /// `draw_modals_page` — mirror any row change here too.
@@ -44,7 +65,17 @@ pub fn calculate_total_height() -> f32 {
     let header = 20.0 + 60.0;
     let row = |h: f32| LABEL_HEIGHT + h + ROW_GAP;
     // NameEntry row, Delete row, Close/Exit row, two animation rows, Settings mockup row.
-    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + row(600.0) + 40.0
+    // Plus the OpenExternal rows: Url + Folder, then the long wrapped URL.
+    header
+        + row(180.0)
+        + row(220.0)
+        + row(200.0)
+        + row(200.0)
+        + row(confirm_height(long_url_lines().len()))
+        + row(200.0)
+        + row(200.0)
+        + row(600.0)
+        + 40.0
 }
 
 pub fn draw_modals_page(
@@ -214,6 +245,58 @@ pub fn draw_modals_page(
         },
     );
     y += 200.0 + ROW_GAP;
+
+    // ── Row 3b: OpenExternal confirmations (Issue #3) ──
+    y += LABEL_HEIGHT;
+    let is_macos = cfg!(target_os = "macos");
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Open link)",
+        open_title(OpenTarget::Url),
+        1.0,
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::Url, is_macos, SAMPLE_URL),
+            buttons: open_buttons(),
+        },
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Open folder)",
+        open_title(OpenTarget::Folder),
+        1.0,
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::Folder, is_macos, OPEN_FOLDER),
+            buttons: open_buttons(),
+        },
+    );
+    y += 200.0 + ROW_GAP;
+
+    y += LABEL_HEIGHT;
+    let long_lines = long_url_lines();
+    let long_h = confirm_height(long_lines.len());
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, long_h),
+        "Confirm (Open link, long URL: head ... tail)",
+        open_title(OpenTarget::Url),
+        1.0,
+        ModalBody::OpenExternal {
+            lines: long_lines,
+            buttons: open_buttons(),
+        },
+    );
+    y += long_h + ROW_GAP;
 
     // ── Row 4/5: animation alpha samples (Opening / Idle / Closing) ──
     // Reuses the ExitApp form's content — only `alpha` changes — since

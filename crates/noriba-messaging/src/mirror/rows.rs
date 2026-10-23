@@ -105,6 +105,7 @@ pub fn row_from_wire(w: &WireRow) -> Row {
                     fg: color_from_wire(c.fg),
                     bg: color_from_wire(c.bg),
                     attrs: attrs_from_wire(c.attrs),
+                    link: None,
                 }
             })
             .collect(),

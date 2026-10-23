@@ -152,6 +152,10 @@ pub enum WidgetAction {
     StartupCrashToastDismiss {
         report_filename: String,
     },
+    /// v0.5.19: dismiss button of a notice toast.
+    NoticeToastDismiss {
+        id: u64,
+    },
     /// v0.5.17: a click on the header's reply button or inside its panel.
     RemoteInput(RemoteInputAction),
 }
@@ -323,6 +327,7 @@ pub fn widget_id_to_action(
         WidgetId::StartupCrashToastDismissButton { report_filename } => {
             Some(WidgetAction::StartupCrashToastDismiss { report_filename })
         }
+        WidgetId::NoticeToastDismissButton { id } => Some(WidgetAction::NoticeToastDismiss { id }),
         WidgetId::StartupCrashToastFolderButton { report_filename } => {
             Some(WidgetAction::StartupCrashToastOpenFolder { report_filename })
         }

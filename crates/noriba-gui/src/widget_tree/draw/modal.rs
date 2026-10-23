@@ -116,10 +116,13 @@ fn draw_modal_contents(
         }
         ModalFormView::Confirm {
             body_lines,
+            mono_from,
             buttons,
             ..
         } => {
-            draw_modal_body_lines(canvas, fonts, palette, &frame, body_lines, alpha);
+            draw_modal_body_lines(
+                canvas, fonts, palette, &frame, body_lines, *mono_from, alpha,
+            );
             for button in buttons {
                 draw_modal_button(canvas, fonts, palette, button);
             }
@@ -136,6 +139,7 @@ fn draw_modal_contents(
                 palette,
                 &frame,
                 std::slice::from_ref(prompt),
+                None,
                 alpha,
             );
             for button in shell_buttons {
@@ -429,12 +433,20 @@ pub(super) fn draw_modal_body_lines(
     palette: &Palette,
     frame: &ModalFrame,
     body_lines: &[String],
+    mono_from: Option<usize>,
     alpha: f32,
 ) {
     let body = frame.body_rect();
     let line_h = TextStyle::BodyMd.line_height_px();
     let mut y = body.y + ModalFrame::BODY_PADDING_DIP;
-    for line in body_lines {
+    for (i, line) in body_lines.iter().enumerate() {
+        // Target lines: monospace, so the 44-cell wrap fits the body and
+        // nothing is middle-elided.
+        let style = if mono_from.is_some_and(|m| i >= m) {
+            TextStyle::CodeBody
+        } else {
+            TextStyle::BodyMd
+        };
         Text::new(
             Rect::new(
                 body.x + ModalFrame::BODY_PADDING_DIP,
@@ -443,7 +455,7 @@ pub(super) fn draw_modal_body_lines(
                 line_h,
             ),
             line.clone(),
-            TextStyle::BodyMd,
+            style,
             palette.on_surface,
         )
         .with_alpha(alpha)

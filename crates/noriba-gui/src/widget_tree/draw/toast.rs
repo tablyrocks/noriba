@@ -20,6 +20,7 @@ fn toast_notification_for(t: &ToastNodeView) -> ToastNotification {
         ToastData::StartupCrash { summary } => {
             ToastNotification::new_startup_crash(t.rect, summary.clone())
         }
+        ToastData::Notice { text } => ToastNotification::new_notice(t.rect, text.clone()),
     }
 }
 
@@ -71,6 +72,12 @@ pub(super) fn draw_toast_overlay(
                             WidgetId::StartupCrashToastDismissButton {
                                 report_filename: report_filename.clone(),
                             },
+                        )
+                    } else if let Some(id) = t.notice_id {
+                        hits.push(
+                            toast_widget.dismiss_button_rect(),
+                            0.0,
+                            WidgetId::NoticeToastDismissButton { id },
                         )
                     } else if let Some(tid) = t.tid {
                         hits.push(

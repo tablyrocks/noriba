@@ -32,6 +32,10 @@ const SAMPLE: &[u8] = b"\x1b[32m$ pnpm dev\x1b[0m\r\n\
   fast refresh enabled\r\n\
 $ ";
 
+/// The URL on row 1 of the sample as the hovered link:
+/// `(screen_row, start_col, end_col_inclusive)`.
+pub const LINK_SPANS: [(u16, u16, u16); 1] = [(1, 11, 31)];
+
 /// A `Terminal` primed with the canned sample, ready to hand rows to
 /// `GridPainter::paint`.
 pub fn build(cols: u16, rows: u16) -> Terminal {
@@ -68,6 +72,17 @@ mod tests {
                     .any(|c| c.fg != noriba_terminal::Color::Default)
             });
         assert!(has_colour, "sample should exercise SGR colour");
+    }
+
+    #[test]
+    fn the_link_span_covers_exactly_the_sample_url() {
+        let term = build(60, 18);
+        let (row, from, to) = LINK_SPANS[0];
+        let text: String = term.visible_row(row).expect("row").cells[from as usize..=to as usize]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert_eq!(text, "http://localhost:3000");
     }
 
     #[test]

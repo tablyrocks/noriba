@@ -43,6 +43,7 @@ impl InputHost for MacInputHost {
             // The WKWebView takes the pointer itself on macOS, so the
             // router never asks for the page's cursor here.
             CursorShape::Page => NSCursor::arrowCursor(),
+            CursorShape::Hand => NSCursor::pointingHandCursor(),
         };
         cursor.set();
     }

@@ -104,6 +104,7 @@ fn dump_full_grid_snapshot() {
             true,
             &selection_spans,
             composition,
+            &[],
         );
     });
 

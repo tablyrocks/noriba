@@ -45,6 +45,7 @@ fn frame(test: &str, text: &str, scale: f32, cursor: Option<u16>) -> Option<(Vec
             true,
             &[],
             None,
+            &[],
         );
     });
     Some((pixels, metrics))

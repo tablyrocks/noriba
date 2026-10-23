@@ -1,3 +1,3 @@
 mod csi;
 mod esc;
-mod osc;
+pub(in crate::terminal) mod osc;

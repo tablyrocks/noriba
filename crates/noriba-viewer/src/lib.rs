@@ -4,6 +4,7 @@
 
 pub mod code;
 pub mod find;
+pub mod link;
 pub mod location;
 pub mod markdown;
 pub mod protocol;

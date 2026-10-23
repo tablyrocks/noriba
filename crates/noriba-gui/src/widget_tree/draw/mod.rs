@@ -105,6 +105,9 @@ pub struct GridDrawContext<'a> {
     pub preview_layers: &'a HashMap<TerminalId, LayerRequest>,
     /// #87: remote terminals; one without a local session is painted from here.
     pub remote: &'a RemoteHub,
+    /// #3: the hovered link's `(screen_row, start_col, end_col_inclusive)`
+    /// spans in the active terminal; empty when nothing is hovered.
+    pub link_underline: &'a [(u16, u16, u16)],
 }
 
 /// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed

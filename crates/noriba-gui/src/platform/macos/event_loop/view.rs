@@ -500,21 +500,28 @@ impl TerminalView {
     }
 
     /// `flagsChanged:` before the `super` forward: report Control and
-    /// Command releases. Also called by a modal sheet's `ModalView`.
+    /// Command releases, and (#3) every Control / Command press or release
+    /// as `ModifiersChanged` for the link hover. Also called by a modal
+    /// sheet's `ModalView` and the viewer page's flags monitor.
     pub(crate) fn handle_flags_changed(&self, event: &NSEvent) {
         let flags = event.modifierFlags();
         let ctrl = flags.contains(NSEventModifierFlags::Control);
-        if self.ivars().ctrl_down.replace(ctrl) && !ctrl {
+        let was_ctrl = self.ivars().ctrl_down.replace(ctrl);
+        if was_ctrl && !ctrl {
             // Kept for parity with Windows' WM_KEYUP(VK_CONTROL); the Mac
             // scheme does not commit on it.
             self.dispatch(PendingInput::KeyUp(VK_CONTROL));
         }
         let cmd = flags.contains(NSEventModifierFlags::Command);
-        if self.ivars().cmd_down.replace(cmd) && !cmd {
+        let was_cmd = self.ivars().cmd_down.replace(cmd);
+        if was_cmd && !cmd {
             // Releasing Command commits a Cmd+↑/↓ project cycle.
             self.dispatch(PendingInput::KeyUp(
                 ShortcutScheme::Mac.primary_release_vk(),
             ));
+        }
+        if was_ctrl != ctrl || was_cmd != cmd {
+            self.dispatch(PendingInput::ModifiersChanged(ns_modifiers_to_mods(flags)));
         }
     }
 

@@ -127,6 +127,7 @@ impl SceneInputs<'_> {
                 window_focused: self.grid.window_focused,
                 preview_layers: self.grid.preview_layers,
                 remote: self.grid.remote,
+                link_underline: self.grid.link_underline,
             },
             modal_active: self.modal_active,
             skip_toasts: self.skip_toasts,
@@ -245,6 +246,7 @@ impl App {
                 window_focused,
                 preview_layers: &self.preview_layers,
                 remote: &self.state.remote,
+                link_underline: self.link_hover_state.spans_for(self.state.active_terminal),
             },
             modal_active: !self.state.modal_stack.is_empty(),
             skip_toasts: self.overlay.is_some(),
@@ -387,6 +389,7 @@ impl App {
         self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();
         self.sync_viewer_documents();
+        self.sync_link_probes();
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -931,5 +934,30 @@ impl App {
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((1, 1));
         pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
+    }
+
+    /// `pixel_to_cell` without the clamping: `None` off the active session's
+    /// grid (#3 link hit-testing), with the same origin and cell math.
+    pub(super) fn pixel_to_cell_checked(&self, x: i32, y: i32) -> Option<(u16, u16)> {
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
+        let (ox, oy) = self.main_terminal_grid_origin_dip()?;
+        let (dx, dy) = (x - (ox * z) as i32, y - (oy * z) as i32);
+        let session = self.active_session()?;
+        let (cols, rows) = (session.cols(), session.rows());
+        if dx < 0 || dy < 0 {
+            return None;
+        }
+        // One spare cell each way: a clamped result there means off the grid.
+        let (col, row) = pixel_to_cell_math(
+            dx,
+            dy,
+            cw,
+            ch,
+            z,
+            cols.saturating_add(1),
+            rows.saturating_add(1),
+        );
+        (col < cols && row < rows).then_some((col, row))
     }
 }

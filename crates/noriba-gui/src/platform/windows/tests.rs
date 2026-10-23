@@ -173,3 +173,47 @@ fn a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty() {
         assert!(!Window::test_viewer_slot_exists(hwnd));
     }
 }
+
+#[test]
+fn open_path_on_a_test_window_records_and_never_launches() {
+    let w = Window::create_test().expect("create test window");
+    let p = std::path::Path::new(r"C:\w\a.docx");
+    w.open_path(p, false);
+    assert_eq!(w.test_opened_paths(), vec![p.to_path_buf()]);
+}
+
+#[test]
+fn wsl_default_distribution_on_a_test_window_never_reads_the_registry() {
+    let w = Window::create_test().expect("create test window");
+    assert_eq!(w.wsl_default_distribution(), None);
+    w.test_set_wsl_default_distribution(Some("Ubuntu".to_owned()));
+    assert_eq!(w.wsl_default_distribution().as_deref(), Some("Ubuntu"));
+}
+
+#[test]
+fn wsl_default_distribution_parses_the_lxss_values() {
+    use super::wsl_registry::parse_lxss;
+    let name = parse_lxss(Some("{abc}".to_owned()), |g| {
+        assert_eq!(g, "{abc}");
+        Some("Debian".to_owned())
+    });
+    assert_eq!(name.as_deref(), Some("Debian"));
+    assert_eq!(
+        parse_lxss(None, |_| panic!("no GUID, no lookup")),
+        None,
+        "missing DefaultDistribution"
+    );
+    assert_eq!(parse_lxss(Some(String::new()), |_| panic!()), None);
+    assert_eq!(parse_lxss(Some("{abc}".to_owned()), |_| None), None);
+    assert_eq!(
+        parse_lxss(Some("{abc}".to_owned()), |_| Some(String::new())),
+        None
+    );
+}
+
+#[test]
+fn platform_is_package_is_false_on_windows() {
+    assert!(!super::platform_is_package(std::path::Path::new(
+        r"C:\a.app"
+    )));
+}

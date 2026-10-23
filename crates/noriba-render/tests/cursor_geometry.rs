@@ -34,6 +34,7 @@ fn block_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0), // Red background
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -41,13 +42,25 @@ fn block_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0), // Continuation cell also red
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
     let black = noriba_render::Color::from_rgb8(0, 0, 0);
     let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
-        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &rows,
+            10,
+            1,
+            cursor,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
 
     // The cursor background fill in default theme is default_fg (typically dark/light text color).
@@ -87,6 +100,7 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -94,6 +108,7 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
@@ -101,7 +116,18 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
     let readback = render(&mut backend, 1.0, black, |canvas| {
         // Cursor placed on continuation cell 1
         let cursor = Some((1u16, 0u16, CursorStyle::Block));
-        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &rows,
+            10,
+            1,
+            cursor,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
 
     let p_cell1 = pixel_at(&readback, W, (cw * 1.5) as u32, (ch * 0.5) as u32);
@@ -134,6 +160,7 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: ' ',
@@ -141,13 +168,25 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
     let black = noriba_render::Color::from_rgb8(0, 0, 0);
     let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Underscore));
-        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &rows,
+            10,
+            1,
+            cursor,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
 
     // At the bottom of Cell 1, the underscore cursor should cover the red background
@@ -183,6 +222,7 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[1] = Cell {
         ch: 'b',
@@ -190,13 +230,25 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
 
     let rows = [&row];
     let black = noriba_render::Color::from_rgb8(0, 0, 0);
     let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
-        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &rows,
+            10,
+            1,
+            cursor,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
 
     // Cell 1 should retain its red background since 'a' is single-cell

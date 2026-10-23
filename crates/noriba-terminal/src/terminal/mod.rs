@@ -48,6 +48,8 @@ mod decsc;
 mod edit;
 mod fed_change; // v0.5.10
 pub use fed_change::FedChange;
+mod links; // #3
+pub use links::{LinkHit, LinkTarget};
 mod notify; // v0.4.23
 mod ops;
 mod print;
@@ -118,6 +120,9 @@ pub struct Terminal {
     current_attrs: Attributes,
     current_fg: Color,
     current_bg: Color,
+    /// Open OSC 8 hyperlink applied to every cell printed next. Survives SGR 0,
+    /// `?1049` and DECSC / DECRC; erase cells never carry it.
+    current_link: Option<Arc<str>>,
     /// Charsets designated into G0 / G1 by SCS (`ESC ( F` / `ESC ) F`).
     /// Lives beside the SGR state because, like it, it shapes every glyph
     /// printed next and is shared by both screens.
@@ -256,6 +261,7 @@ impl Terminal {
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
+            current_link: None,
             charsets: [Charset::Ascii; 2],
             gl: 0,
             parser: Parser::new(),

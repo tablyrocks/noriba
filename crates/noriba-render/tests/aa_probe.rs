@@ -61,7 +61,7 @@ fn aa_mode_probe() {
     let rows: Vec<&Row> = vec![term.visible_row(0).expect("row")];
     let clear = painter.background();
     let buf = render(&mut backend, 1.0, clear, |canvas| {
-        painter.paint(canvas, (4.0, 4.0), &rows, 20, 1, None, true, &[], None);
+        painter.paint(canvas, (4.0, 4.0), &rows, 20, 1, None, true, &[], None, &[]);
         // Axis clip 0..320 x 60..120 plus a LAYER_OPTIONS1_NONE layer whose
         // mask is the 10-DIP rounded rect extended up by its radius (top
         // 50) — the same pair the raw-D2D version of this probe pushed.
@@ -69,7 +69,18 @@ fn aa_mode_probe() {
             bounds: Bounds::new(0.0, 60.0, 320.0, 120.0),
             radius: 10.0,
         });
-        painter.paint(canvas, (4.0, 64.0), &rows, 20, 1, None, true, &[], None);
+        painter.paint(
+            canvas,
+            (4.0, 64.0),
+            &rows,
+            20,
+            1,
+            None,
+            true,
+            &[],
+            None,
+            &[],
+        );
         canvas.pop_clip();
     });
     let outside = chroma_pixels(&buf, 320, 0, 50);

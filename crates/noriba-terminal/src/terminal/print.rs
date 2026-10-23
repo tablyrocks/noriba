@@ -145,6 +145,7 @@ impl Terminal {
         let fg = self.current_fg;
         let bg = self.current_bg;
         let attrs = self.current_attrs;
+        let link = self.current_link.clone();
         let screen = self.active_screen_mut();
         let col = screen.cursor_col;
         let row_idx = screen.cursor_row;
@@ -155,6 +156,7 @@ impl Terminal {
             fg,
             bg,
             attrs,
+            link: link.clone(),
         };
         if width == 2 && col + 1 < cols {
             // Continuation cell inherits leader's bg/fg/attrs so SGR
@@ -168,6 +170,7 @@ impl Terminal {
                 fg,
                 bg,
                 attrs,
+                link: link.clone(),
             };
         }
         // Deliberately does NOT set `last_leader` — only genuine cluster
@@ -252,6 +255,7 @@ impl Terminal {
         let fg = self.current_fg;
         let bg = self.current_bg;
         let attrs = self.current_attrs;
+        let link = self.current_link.clone();
         let first_char = cluster.chars().next().unwrap_or(' ');
         let mut chars = cluster.chars();
         chars.next();
@@ -279,6 +283,7 @@ impl Terminal {
             fg,
             bg,
             attrs,
+            link: link.clone(),
         };
         if width == 2 && col + 1 < cols {
             row.cells[(col + 1) as usize] = Cell {
@@ -287,6 +292,7 @@ impl Terminal {
                 fg,
                 bg,
                 attrs,
+                link: link.clone(),
             };
         }
         self.last_leader = Some(LastLeader {

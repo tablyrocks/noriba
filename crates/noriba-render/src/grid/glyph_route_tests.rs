@@ -79,7 +79,18 @@ fn grid_glyphs_go_through_draw_grid_glyph() {
         grid_glyph_calls: 0,
         direct_draw_text: 0,
     };
-    p.paint(&mut c, (0.0, 0.0), &[&row], 6, 1, None, true, &[], None);
+    p.paint(
+        &mut c,
+        (0.0, 0.0),
+        &[&row],
+        6,
+        1,
+        None,
+        true,
+        &[],
+        None,
+        &[],
+    );
     assert_eq!(c.grid_glyph_calls, 3);
     assert_eq!(c.direct_draw_text, 0);
 }

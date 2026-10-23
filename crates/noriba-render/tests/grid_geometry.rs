@@ -34,6 +34,7 @@ fn coloured_row(cols: u16, rgb: (u8, u8, u8)) -> Row {
             fg: Color::Default,
             bg: Color::Rgb(rgb.0, rgb.1, rgb.2),
             attrs: Default::default(),
+            link: None,
         };
     }
     row
@@ -80,7 +81,7 @@ fn cell_zero_lands_at_the_origin_at_dpi_one() {
 
     let bg = p.background();
     let buf = render(&mut backend, 1.0, bg, |canvas| {
-        p.paint(canvas, (0.0, 0.0), &rows, 4, 1, None, true, &[], None);
+        p.paint(canvas, (0.0, 0.0), &rows, 4, 1, None, true, &[], None, &[]);
     });
     assert_readback_has_content(&buf);
 
@@ -100,7 +101,18 @@ fn origin_offsets_every_cell_by_the_same_amount() {
 
     let bg = p.background();
     let buf = render(&mut backend, 1.0, bg, |canvas| {
-        p.paint(canvas, (37.0, 19.0), &rows, 4, 1, None, true, &[], None);
+        p.paint(
+            canvas,
+            (37.0, 19.0),
+            &rows,
+            4,
+            1,
+            None,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
     assert_readback_has_content(&buf);
 
@@ -125,7 +137,7 @@ fn a_scale_transform_shrinks_the_cell_pitch() {
     let bg = p.background();
     let buf = render(&mut backend, 1.0, bg, |canvas| {
         canvas.set_transform(Affine::scale_translate(0.45, 0.0, 0.0));
-        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
+        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None, &[]);
         canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
     });
     assert_readback_has_content(&buf);
@@ -161,7 +173,7 @@ fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
 
     let bg = p.background();
     let buf = render(&mut backend, 1.0, bg, |canvas| {
-        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
+        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None, &[]);
     });
     assert_readback_has_content(&buf);
 
@@ -193,7 +205,7 @@ fn a_higher_dpi_puts_the_same_cell_further_out_in_physical_pixels() {
 
         let bg = p.background();
         let buf = render(&mut backend, dpi, bg, |canvas| {
-            p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
+            p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None, &[]);
         });
         assert_readback_has_content(&buf);
 

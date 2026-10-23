@@ -228,6 +228,7 @@ pub fn build_widget_tree_at(
                     signal: signal.clone(),
                 },
                 report_filename: None,
+                notice_id: None,
             },
             crate::state::app_state::ToastItem::StartupCrash {
                 report_filename,
@@ -242,6 +243,16 @@ pub fn build_widget_tree_at(
                     summary: summary.clone(),
                 },
                 report_filename: Some(report_filename.clone()),
+                notice_id: None,
+            },
+            crate::state::app_state::ToastItem::Notice { id, text } => ToastNodeView {
+                tid: None,
+                kind: ToastKind::Crash,
+                rect: placeholder_rect,
+                terminal_name: String::new(),
+                data: ToastData::Notice { text: text.clone() },
+                report_filename: None,
+                notice_id: Some(*id),
             },
         });
         let completion_views = state.completion_toasts.iter().map(|item| {
@@ -260,6 +271,7 @@ pub fn build_widget_tree_at(
                     duration: item.record.duration,
                 },
                 report_filename: None,
+                notice_id: None,
             }
         });
         let toast_views = crash_views

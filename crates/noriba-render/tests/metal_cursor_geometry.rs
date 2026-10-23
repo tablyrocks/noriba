@@ -27,6 +27,7 @@ fn wide_glyph_row() -> Row {
         fg: Color::Rgb(0, 0, 0),
         bg: Color::Rgb(255, 0, 0),
         attrs: Default::default(),
+        link: None,
     };
     row.cells[0] = red.clone();
     row.cells[1] = Cell { ch: ' ', ..red };
@@ -52,7 +53,18 @@ fn cell1_corner(test: &str, cursor_col: Option<u16>) -> Option<(u8, u8, u8)> {
     let row = wide_glyph_row();
     let cursor = cursor_col.map(|col| (col, 0u16, CursorStyle::Block));
     let buf = off.render(SCALE, |canvas| {
-        painter.paint(canvas, (0.0, 0.0), &[&row], 10, 1, cursor, true, &[], None);
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &[&row],
+            10,
+            1,
+            cursor,
+            true,
+            &[],
+            None,
+            &[],
+        );
     });
     let x = ((2.0 * cw) * SCALE) as usize - 3;
     Some(off.rgb(&buf, x, 2))

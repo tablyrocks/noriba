@@ -250,6 +250,9 @@ pub struct ToastNodeView {
     /// `Some` only for `ToastData::StartupCrash` — identifies the card for
     /// `WidgetId::StartupCrashToast{Folder,Dismiss}Button` (v0.4.8).
     pub report_filename: Option<String>,
+    /// `Some` only for `ToastData::Notice` — identifies the card for
+    /// `WidgetId::NoticeToastDismissButton` (v0.5.19).
+    pub notice_id: Option<u64>,
 }
 
 /// Snapshot of a modal's text field, handed to the draw walker so it
@@ -307,6 +310,9 @@ pub enum ModalFormView {
     Confirm {
         title: String,
         body_lines: Vec<String>,
+        /// Index of the first body line drawn in the monospace code style
+        /// (OpenExternal's target lines); `None` = all prose.
+        mono_from: Option<usize>,
         /// Footer buttons, left to right (About has one, v0.4.24).
         buttons: Vec<ButtonView>,
     },

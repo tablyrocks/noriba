@@ -109,6 +109,10 @@ impl MacHost {
                 let _ = self.key_down(input);
             }
             PendingInput::KeyUp(vk) => self.router.on_key_up(&mut self.app, vk),
+            PendingInput::ModifiersChanged(mods) => {
+                self.router
+                    .on_modifiers_changed(&mut self.app, &mut self.host, mods)
+            }
             PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
             PendingInput::ImeSetMarkedDecorated {
                 text,

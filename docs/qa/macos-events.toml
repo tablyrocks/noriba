@@ -500,3 +500,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::remote_input::mev044_remote_input_field_takes_marked_text",
 ]
+
+[[item]]
+id = "MEV-045"
+title = "flagsChanged: a Command press alone (#3, v0.5.19) dispatches ModifiersChanged(MOD_CMD) and no KeyUp, and applying it hovers the link under the still pointer; the release dispatches ModifiersChanged(0) plus exactly one KeyUp and drops the hover"
+introduced = "v0.5.19"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::links::mev045_cmd_press_alone_reports_modifiers_changed",
+]
