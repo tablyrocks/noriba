@@ -8,8 +8,12 @@ use noriba_terminal::char_cell_width;
 use crate::tokens::TextStyle;
 use crate::widgets::ModalFrame;
 
-/// Longest a wrapped line may be, in terminal cells (CJK / wide = 2).
-pub const TARGET_LINE_CELLS: usize = 56;
+/// Longest a wrapped line may be, in terminal cells (CJK / wide = 2). The
+/// target is drawn in `TextStyle::CodeBody` (monospace, 0.6 em per cell), so
+/// 44 cells are 44 x 7.8 = 343 DIP, inside the 360 DIP body of the modal.
+pub const TARGET_LINE_CELLS: usize = 44;
+/// Advance of one cell of the monospace font, in em.
+pub const MONO_CELL_EM: f32 = 0.6;
 /// Most lines shown; a longer target shows head + `…` + tail instead.
 pub const TARGET_MAX_LINES: usize = 6;
 const HEAD_LINES: usize = 3;
@@ -42,6 +46,44 @@ pub fn wrap_target(target: &str, max_cells: usize, max_lines: usize) -> Vec<Stri
     }
     lines
 }
+
+/// What the confirmation is about, for its texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenTarget {
+    Url,
+    Folder,
+    File,
+}
+
+/// Title of the OpenExternal confirmation.
+pub fn open_title(target: OpenTarget) -> &'static str {
+    match target {
+        OpenTarget::Url => "Open this link?",
+        OpenTarget::Folder => "Open this folder?",
+        OpenTarget::File => "Open this file?",
+    }
+}
+
+/// First body line of the OpenExternal confirmation.
+pub fn open_intro(target: OpenTarget, is_macos: bool) -> &'static str {
+    match target {
+        OpenTarget::Url => "Your default browser will open:",
+        OpenTarget::Folder if is_macos => "Finder will open:",
+        OpenTarget::Folder => "File Explorer will open:",
+        OpenTarget::File => "Your default app will open:",
+    }
+}
+
+/// The intro line, then the whole target wrapped (head + `…` + tail when
+/// long). Line 0 is prose; every later line is the target (drawn in mono).
+pub fn open_body_lines(target: OpenTarget, is_macos: bool, shown: &str) -> Vec<String> {
+    let mut lines = vec![open_intro(target, is_macos).to_string()];
+    lines.extend(wrap_modal_target(shown));
+    lines
+}
+
+/// Index of the first target line in `open_body_lines`.
+pub const OPEN_TARGET_FIRST_LINE: usize = 1;
 
 /// `wrap_target` with the modal's own limits.
 pub fn wrap_modal_target(target: &str) -> Vec<String> {
@@ -77,6 +119,30 @@ mod tests {
     }
 
     #[test]
+    fn a_full_line_of_cells_fits_the_modal_body() {
+        let size = TextStyle::CodeBody.size_px();
+        let body = ModalFrame::DEFAULT_WIDTH_DIP - ModalFrame::BODY_PADDING_DIP * 2.0;
+        assert!(TARGET_LINE_CELLS as f32 * MONO_CELL_EM * size <= body);
+    }
+
+    #[test]
+    fn open_texts_per_target() {
+        assert_eq!(open_title(OpenTarget::Url), "Open this link?");
+        assert_eq!(open_title(OpenTarget::Folder), "Open this folder?");
+        assert_eq!(open_title(OpenTarget::File), "Open this file?");
+        assert_eq!(open_intro(OpenTarget::Folder, true), "Finder will open:");
+        assert_eq!(
+            open_intro(OpenTarget::Folder, false),
+            "File Explorer will open:"
+        );
+        let lines = open_body_lines(OpenTarget::Url, false, "https://a.example/x");
+        assert_eq!(
+            lines,
+            ["Your default browser will open:", "https://a.example/x"]
+        );
+    }
+
+    #[test]
     fn a_short_target_is_one_line() {
         assert_eq!(
             wrap_modal_target("https://a.example/x"),
@@ -87,7 +153,7 @@ mod tests {
 
     #[test]
     fn an_exact_fit_stays_on_one_line_and_one_more_cell_wraps() {
-        let s = "a".repeat(56);
+        let s = "a".repeat(TARGET_LINE_CELLS);
         assert_eq!(wrap_modal_target(&s), std::slice::from_ref(&s));
         let l = wrap_modal_target(&format!("{s}b"));
         assert_eq!(l, [s, "b".to_string()]);
@@ -95,19 +161,19 @@ mod tests {
 
     #[test]
     fn wide_characters_count_two_cells() {
-        let s = "あ".repeat(29); // 58 cells
+        let s = "あ".repeat(TARGET_LINE_CELLS / 2 + 1);
         let l = wrap_modal_target(&s);
         assert_eq!(l.len(), 2);
-        assert_eq!(l[0], "あ".repeat(28));
-        assert!(l.iter().all(|x| cells(x) <= 56));
+        assert_eq!(l[0], "あ".repeat(TARGET_LINE_CELLS / 2));
+        assert!(l.iter().all(|x| cells(x) <= TARGET_LINE_CELLS));
         // A wide char never straddles the limit: 55 narrow + 1 wide -> wide wraps.
-        let l = wrap_modal_target(&format!("{}あ", "a".repeat(55)));
-        assert_eq!(l, ["a".repeat(55), "あ".to_string()]);
+        let l = wrap_modal_target(&format!("{}あ", "a".repeat(TARGET_LINE_CELLS - 1)));
+        assert_eq!(l, ["a".repeat(TARGET_LINE_CELLS - 1), "あ".to_string()]);
     }
 
     #[test]
     fn six_lines_are_shown_in_full() {
-        let s = "x".repeat(56 * 6);
+        let s = "x".repeat(TARGET_LINE_CELLS * 6);
         let l = wrap_modal_target(&s);
         assert_eq!(l.len(), 6);
         assert!(!l.contains(&"…".to_string()));
@@ -115,15 +181,15 @@ mod tests {
 
     #[test]
     fn a_longer_target_shows_three_head_lines_an_ellipsis_and_two_tail_lines() {
-        let s: String = (0..56 * 8)
+        let s: String = (0..TARGET_LINE_CELLS * 8)
             .map(|i| char::from(b'a' + (i % 26) as u8))
             .collect();
         let l = wrap_modal_target(&s);
         assert_eq!(l.len(), 6);
         assert_eq!(l[3], "…");
-        assert!(s.starts_with(&l[0]) && l[0].len() == 56);
+        assert!(s.starts_with(&l[0]) && l[0].len() == TARGET_LINE_CELLS);
         assert!(s.ends_with(&l[5]));
-        assert_eq!(l[4], &s[56 * 6..56 * 7]);
-        assert!(l.iter().all(|x| cells(x) <= 56));
+        assert_eq!(l[4], &s[TARGET_LINE_CELLS * 6..TARGET_LINE_CELLS * 7]);
+        assert!(l.iter().all(|x| cells(x) <= TARGET_LINE_CELLS));
     }
 }

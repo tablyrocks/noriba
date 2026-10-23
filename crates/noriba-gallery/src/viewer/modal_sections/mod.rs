@@ -31,7 +31,7 @@ use noriba_render::{Bounds, Canvas, Color, Paint};
 
 mod showcase;
 mod terminal_settings;
-use crate::target_wrap::{confirm_height, wrap_modal_target};
+use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
 use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
 use terminal_settings::draw_terminal_settings_mockup;
 
@@ -46,20 +46,17 @@ const OPEN_FOLDER: &str = if cfg!(target_os = "macos") {
     r"C:\Users\me\projects\noriba"
 };
 
-/// Lines of the OpenExternal confirmation, as `Modal::open_external` builds them.
-fn open_external_lines(intro: &str, target: &str) -> Vec<String> {
-    let mut lines = vec![intro.to_string()];
-    lines.extend(wrap_modal_target(target));
-    lines
-}
-
 /// A URL long enough to show the wrapped head + `…` + tail form.
 fn long_sample_url() -> String {
     format!("https://example.com/{}", "docs/section/".repeat(30))
 }
 
 fn long_url_lines() -> Vec<String> {
-    open_external_lines("Your default browser will open:", &long_sample_url())
+    open_body_lines(
+        OpenTarget::Url,
+        cfg!(target_os = "macos"),
+        &long_sample_url(),
+    )
 }
 
 /// Total height of the modals page in DIPs. Hand-maintained alongside
@@ -251,11 +248,7 @@ pub fn draw_modals_page(
 
     // ── Row 3b: OpenExternal confirmations (Issue #3) ──
     y += LABEL_HEIGHT;
-    let folder_intro = if cfg!(target_os = "macos") {
-        "Finder will open:"
-    } else {
-        "File Explorer will open:"
-    };
+    let is_macos = cfg!(target_os = "macos");
     draw_modal_showcase(
         canvas,
         fonts,
@@ -263,10 +256,10 @@ pub fn draw_modals_page(
         shadow,
         Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         "Confirm (Open link)",
-        "Open this link?",
+        open_title(OpenTarget::Url),
         1.0,
-        ModalBody::Confirm {
-            lines: open_external_lines("Your default browser will open:", SAMPLE_URL),
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::Url, is_macos, SAMPLE_URL),
             buttons: open_buttons(),
         },
     );
@@ -277,10 +270,10 @@ pub fn draw_modals_page(
         shadow,
         Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         "Confirm (Open folder)",
-        "Open this folder?",
+        open_title(OpenTarget::Folder),
         1.0,
-        ModalBody::Confirm {
-            lines: open_external_lines(folder_intro, OPEN_FOLDER),
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::Folder, is_macos, OPEN_FOLDER),
             buttons: open_buttons(),
         },
     );
@@ -296,9 +289,9 @@ pub fn draw_modals_page(
         shadow,
         Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, long_h),
         "Confirm (Open link, long URL: head ... tail)",
-        "Open this link?",
+        open_title(OpenTarget::Url),
         1.0,
-        ModalBody::Confirm {
+        ModalBody::OpenExternal {
             lines: long_lines,
             buttons: open_buttons(),
         },

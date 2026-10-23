@@ -17,12 +17,23 @@ pub(super) struct ShowcaseButton {
     pub(super) focused: bool,
 }
 
+enum BodyKind {
+    Plain,
+    OpenExternal,
+}
+
 pub(super) enum ModalBody {
     NameEntry {
         field: TextField,
         buttons: [ShowcaseButton; 2],
     },
     Confirm {
+        lines: Vec<String>,
+        buttons: [ShowcaseButton; 2],
+    },
+    /// OpenExternal: line 0 is prose, the target lines after it are drawn in
+    /// the monospace code style (as `noriba_gui`'s `mono_from`).
+    OpenExternal {
         lines: Vec<String>,
         buttons: [ShowcaseButton; 2],
     },
@@ -119,6 +130,10 @@ pub(super) fn draw_modal_showcase(
 
     let body_rect = frame.body_rect();
     let btn_rects = frame.footer_button_rects(2);
+    let body_kind = match &body {
+        ModalBody::OpenExternal { .. } => BodyKind::OpenExternal,
+        _ => BodyKind::Plain,
+    };
     match body {
         ModalBody::NameEntry { mut field, buttons } => {
             field.rect = Rect::new(
@@ -135,10 +150,17 @@ pub(super) fn draw_modal_showcase(
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
         }
-        ModalBody::Confirm { lines, buttons } => {
+        ModalBody::Confirm { lines, buttons } | ModalBody::OpenExternal { lines, buttons } => {
+            let mono_from = matches!(body_kind, BodyKind::OpenExternal)
+                .then_some(crate::target_wrap::OPEN_TARGET_FIRST_LINE);
             let line_h = TextStyle::BodyMd.line_height_px();
             let mut ly = body_rect.y + ModalFrame::BODY_PADDING_DIP;
-            for line in &lines {
+            for (i, line) in lines.iter().enumerate() {
+                let style = if mono_from.is_some_and(|m| i >= m) {
+                    TextStyle::CodeBody
+                } else {
+                    TextStyle::BodyMd
+                };
                 Text::new(
                     Rect::new(
                         body_rect.x + ModalFrame::BODY_PADDING_DIP,
@@ -147,7 +169,7 @@ pub(super) fn draw_modal_showcase(
                         line_h,
                     ),
                     line.clone(),
-                    TextStyle::BodyMd,
+                    style,
                     palette.on_surface,
                 )
                 .with_alpha(alpha)

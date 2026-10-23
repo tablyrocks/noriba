@@ -19,6 +19,7 @@ mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod confirm;
 mod open_external;
+use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
 mod shell_picker;
 pub mod terminal_settings;
@@ -572,6 +573,7 @@ impl Modal {
                 ModalFormView::Confirm {
                     title,
                     body_lines,
+                    mono_from: Some(OPEN_TARGET_FIRST_LINE),
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
@@ -597,6 +599,7 @@ impl Modal {
                 ModalFormView::Confirm {
                     title,
                     body_lines,
+                    mono_from: None,
                     buttons: vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
@@ -612,6 +615,7 @@ impl Modal {
                 ModalFormView::Confirm {
                     title,
                     body_lines,
+                    mono_from: None,
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],

@@ -310,6 +310,9 @@ pub enum ModalFormView {
     Confirm {
         title: String,
         body_lines: Vec<String>,
+        /// Index of the first body line drawn in the monospace code style
+        /// (OpenExternal's target lines); `None` = all prose.
+        mono_from: Option<usize>,
         /// Footer buttons, left to right (About has one, v0.4.24).
         buttons: Vec<ButtonView>,
     },

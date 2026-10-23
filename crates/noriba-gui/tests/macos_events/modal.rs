@@ -1008,7 +1008,9 @@ pub fn open_external_enter_is_cancel_and_opens_nothing() {
     assert!(h.with_app(|app| app.modal_stack().is_empty()));
     let effects = side_effects::take_for_test();
     assert!(
-        !effects.iter().any(|e| matches!(e, SideEffect::OpenUrl(_))),
+        !effects
+            .iter()
+            .any(|e| matches!(e, SideEffect::OpenUrl(_) | SideEffect::OpenPath(_))),
         "{effects:?}"
     );
 }

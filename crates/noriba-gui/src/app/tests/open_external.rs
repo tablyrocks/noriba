@@ -82,5 +82,10 @@ fn open_external_open_button_opens_the_path() {
         app.confirm_top_modal();
         settle(&mut app);
         assert_eq!(opened(&app), (vec![], vec![path.clone()]), "{kind:?}");
+        assert_eq!(
+            app.window().test_opened_path_is_dir(),
+            [kind == ExternalKind::Folder],
+            "{kind:?}"
+        );
     }
 }

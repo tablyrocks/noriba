@@ -47,6 +47,7 @@ fn about_modal_is_one_ok_button_with_four_body_lines() {
         title,
         body_lines,
         buttons,
+        ..
     } = view
     else {
         panic!("About is drawn as a Confirm view");
@@ -89,17 +90,20 @@ fn about_keys_enter_and_escape() {
     assert_eq!(modal.focused_widget_id(), WidgetId::ModalPrimaryButton);
 }
 
-fn open_external_view(kind: ExternalKind, target: &str) -> (String, Vec<String>, Vec<ButtonView>) {
+type OpenView = (String, Vec<String>, Vec<ButtonView>, Option<usize>);
+
+fn open_external_view(kind: ExternalKind, target: &str) -> OpenView {
     let mut modal = Modal::open_external(kind, target.to_string());
     let ModalFormView::Confirm {
         title,
         body_lines,
         buttons,
+        mono_from,
     } = modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 800.0))
     else {
         panic!("OpenExternal is drawn as a Confirm view");
     };
-    (title, body_lines, buttons)
+    (title, body_lines, buttons, mono_from)
 }
 
 #[test]
@@ -127,7 +131,8 @@ fn open_external_titles_and_lines_per_kind() {
             "Your default app will open:",
         ),
     ] {
-        let (t, lines, buttons) = open_external_view(kind, "the-target");
+        let (t, lines, buttons, mono_from) = open_external_view(kind, "the-target");
+        assert_eq!(mono_from, Some(1), "only the target lines are mono");
         assert_eq!(t, title);
         assert_eq!(lines, [line, "the-target"]);
         assert_eq!(buttons.len(), 2);
@@ -162,11 +167,14 @@ fn long_targets_wrap_and_keep_head_and_tail() {
             .map(|i| char::from(b'a' + (i % 26) as u8))
             .collect::<String>()
     );
-    let (_, lines, _) = open_external_view(ExternalKind::Url, &url);
+    let (_, lines, _, _) = open_external_view(ExternalKind::Url, &url);
     assert!(lines.len() <= 8, "{} lines", lines.len());
     assert_eq!(lines[0], "Your default browser will open:");
     assert!(lines[1].starts_with("https://a.example/"));
-    assert!(url.starts_with(&lines[1]) && lines[1].chars().count() == 56);
+    assert!(
+        url.starts_with(&lines[1])
+            && lines[1].chars().count() == noriba_gallery::target_wrap::TARGET_LINE_CELLS
+    );
     assert!(lines.contains(&"…".to_string()));
     assert!(url.ends_with(lines.last().unwrap()));
 }
