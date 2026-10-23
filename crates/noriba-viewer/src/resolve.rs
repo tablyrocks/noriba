@@ -28,8 +28,9 @@ impl DocumentKind {
 }
 
 /// The kind from the extension (case-insensitive): `md` / `markdown` ->
-/// Markdown, `pdf` -> PDF, an image extension -> `None`, anything else
-/// (including no extension) -> Code.
+/// Markdown, `pdf` -> PDF, a raster image extension -> `None`, anything else
+/// (including no extension and `.svg`, whose markup is only ever shown as
+/// text, never handed to a default app that runs its script) -> Code.
 pub fn document_kind(path: &Path) -> Option<DocumentKind> {
     let ext = path.extension().and_then(|e| e.to_str());
     match ext {
@@ -37,7 +38,12 @@ pub fn document_kind(path: &Path) -> Option<DocumentKind> {
             Some(DocumentKind::Markdown)
         }
         Some(e) if e.eq_ignore_ascii_case("pdf") => Some(DocumentKind::Pdf),
-        Some(e) if IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) => None,
+        Some(e)
+            if !e.eq_ignore_ascii_case("svg")
+                && IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) =>
+        {
+            None
+        }
         _ => Some(DocumentKind::Code),
     }
 }
@@ -164,10 +170,11 @@ mod tests {
             ".gitignore",
             "x.xyz",
             "notes.txt",
+            "c.svg",
         ] {
             assert_eq!(document_kind(Path::new(p)), Some(DocumentKind::Code), "{p}");
         }
-        for p in ["a.png", "b.JPG", "c.svg", "d.webp"] {
+        for p in ["a.png", "b.JPG", "d.webp"] {
             assert_eq!(document_kind(Path::new(p)), None, "{p}");
         }
         assert_eq!(

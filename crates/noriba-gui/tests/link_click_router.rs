@@ -185,7 +185,8 @@ fn tracking_mode_click_on_a_confirmed_path_opens_and_sends_nothing_to_the_pty() 
         f.click(at, f.primary);
         f.app.test_wait_link_probes();
         let v = f.app.state().viewer.get(f.tid).expect("the viewer opened");
-        assert_eq!(v.path, dir.path().join("a.md"), "{scheme:?}");
+        let want = noriba_viewer::link::canonical_link_path(&dir.path().join("a.md"));
+        assert_eq!(Some(v.path.clone()), want, "{scheme:?}");
         assert!(
             f.outgoing().is_empty(),
             "{scheme:?}: nothing of the click reaches the app: {:?}",
@@ -218,6 +219,43 @@ fn tracking_mode_click_on_an_unconfirmed_path_goes_to_the_pty() {
             assert!(f.app.modal_stack().is_empty(), "{scheme:?}");
             assert!(f.app.state().viewer.get(f.tid).is_none(), "{scheme:?}");
         }
+    }
+}
+
+#[test]
+fn an_unresolvable_relative_path_is_no_link() {
+    for scheme in SCHEMES {
+        let mut f = fixture(scheme);
+        f.app.state_mut().find_terminal_mut(f.tid).unwrap().cwd = None;
+        let at = f.cell(5, 0);
+        f.feed(b"open a.md now");
+        f.hover(at, f.primary);
+        assert_eq!(f.app.test_link_hover_spans(), None, "{scheme:?}");
+        // Under mouse tracking the click is the app's.
+        f.feed(b"\x1b[?1000h\x1b[?1006h");
+        f.clear_outgoing();
+        f.click(at, f.primary);
+        assert!(
+            is_sgr_press_and_release(&f.outgoing()),
+            "{scheme:?}: {:?}",
+            String::from_utf8_lossy(&f.outgoing())
+        );
+    }
+}
+
+#[test]
+fn a_refused_url_is_no_link() {
+    for scheme in SCHEMES {
+        let mut f = fixture(scheme);
+        let at = f.cell(6, 0);
+        f.feed(b"see https://user@a.example/x");
+        f.hover(at, f.primary);
+        assert_eq!(f.app.test_link_hover_spans(), None, "{scheme:?}");
+        f.feed(b"\x1b[?1000h\x1b[?1006h");
+        f.clear_outgoing();
+        f.click(at, f.primary);
+        assert!(f.app.modal_stack().is_empty(), "{scheme:?}");
+        assert!(is_sgr_press_and_release(&f.outgoing()), "{scheme:?}");
     }
 }
 

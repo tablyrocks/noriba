@@ -8,41 +8,53 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use noriba_terminal::LinkTarget;
 use noriba_viewer::link::{
-    ExternalKind, LinkAction, Probe, RefuseReason, classify, probe, resolve_link_path,
+    ExternalKind, LinkAction, Probed, RefuseReason, classify, probe, resolve_link_path,
 };
 use noriba_viewer::location::Location;
 use noriba_viewer::resolve::{DocumentKind, document_kind};
 
 use super::App;
 use crate::state::ids::TerminalId;
-use crate::state::modal::Modal;
+use crate::state::modal::{Modal, ModalForm};
 use crate::state::shell_choice::ShellChoice;
 
 /// A click waiting for its probe.
 pub(super) struct LinkProbeJob {
     tid: TerminalId,
     line: Option<u32>,
+    /// The resolved (not yet canonical) path, for de-duplicating clicks.
     path: PathBuf,
-    rx: Receiver<Probe>,
+    rx: Receiver<Probed>,
 }
+
+/// Most click probes in flight; a click beyond it does nothing.
+const MAX_LINK_JOBS: usize = 8;
 
 /// The WSL distribution of each WSL terminal (`note_wsl_distro`).
 pub(super) type WslDistros = HashMap<TerminalId, String>;
 
 impl App {
-    /// A URL that passes `validate_web_url` asks first; a path is resolved and
-    /// probed off the UI thread, and `sync_link_probes` acts on the result.
+    /// A URL that passes `validate_link_url` asks first; a path is resolved and
+    /// probed off the UI thread, and `sync_link_probes` acts on the result. A
+    /// second click on a path whose probe is still running adds nothing.
     pub(in crate::app) fn activate_link(&mut self, tid: TerminalId, target: LinkTarget) {
         match target {
             LinkTarget::Url(url) => {
-                if let Some(url) = crate::viewer::url::validate_web_url(&url) {
-                    self.push_modal(Modal::open_external(ExternalKind::Url, url));
+                if let Some(url) = crate::viewer::url::validate_link_url(&url) {
+                    self.push_open_external(ExternalKind::Url, url);
                 }
             }
             LinkTarget::Path { text, line } => {
                 let Some(path) = self.resolve_link_target_path(tid, &text) else {
                     return;
                 };
+                let pending = self
+                    .link_probes
+                    .iter()
+                    .any(|j| j.tid == tid && j.path == path);
+                if pending || self.link_probes.len() >= MAX_LINK_JOBS {
+                    return;
+                }
                 let rx = self.spawn_link_probe(path.clone());
                 self.link_probes.push(LinkProbeJob {
                     tid,
@@ -75,7 +87,7 @@ impl App {
 
     /// Probe `path` on its own thread; the `WakeFn` is posted once the result
     /// is in the channel so an idle app still paints the outcome.
-    pub(in crate::app) fn spawn_link_probe(&self, path: PathBuf) -> Receiver<Probe> {
+    pub(in crate::app) fn spawn_link_probe(&self, path: PathBuf) -> Receiver<Probed> {
         let wake = self
             .wake_fn
             .clone()
@@ -104,24 +116,21 @@ impl App {
         let jobs = std::mem::take(&mut self.link_probes);
         for job in jobs {
             match job.rx.try_recv() {
-                Ok(found) => self.finish_link_job(job.tid, job.line, &job.path, &found),
+                Ok(found) => self.finish_link_job(job.tid, job.line, &found),
                 Err(TryRecvError::Empty) => self.link_probes.push(job),
                 Err(TryRecvError::Disconnected) => {}
             }
         }
     }
 
-    fn finish_link_job(
-        &mut self,
-        tid: TerminalId,
-        line: Option<u32>,
-        path: &std::path::Path,
-        found: &Probe,
-    ) {
+    /// Act on a probe result. Everything (classification, the confirmation,
+    /// the viewer and the opener) uses the canonical path the probe returned,
+    /// never the link that was clicked.
+    fn finish_link_job(&mut self, tid: TerminalId, line: Option<u32>, found: &Probed) {
         if self.state.find_terminal(tid).is_none() {
             return;
         }
-        match classify(path, found, line) {
+        match classify(&found.path, &found.probe, line) {
             LinkAction::Viewer { path, line } => match line {
                 // A PDF has pages, not lines: open it without a jump.
                 Some(n) if document_kind(&path) != Some(DocumentKind::Pdf) => {
@@ -129,9 +138,7 @@ impl App {
                 }
                 _ => self.open_viewer(tid, path),
             },
-            LinkAction::Confirm { kind, target } => {
-                self.push_modal(Modal::open_external(kind, target));
-            }
+            LinkAction::Confirm { kind, target } => self.push_open_external(kind, target),
             LinkAction::Refuse { reason, shown } => {
                 let text = match reason {
                     RefuseReason::NotFound => format!("File not found: {shown}"),
@@ -139,10 +146,21 @@ impl App {
                         format!("This file type is not opened: {shown}")
                     }
                 };
+                // Toasts are not saved: a repaint is all a notice needs.
                 self.state.push_notice(text);
-                self.mark_dirty();
                 self.invalidate();
             }
+        }
+    }
+
+    /// Ask before opening `target`, unless the very same confirmation is
+    /// already the top modal (a double click opens it once).
+    fn push_open_external(&mut self, kind: ExternalKind, target: String) {
+        let same = self.modal_stack().last().is_some_and(|m| {
+            matches!(&m.form, ModalForm::OpenExternal { kind: k, target: t } if *k == kind && *t == target)
+        });
+        if !same {
+            self.push_modal(Modal::open_external(kind, target));
         }
     }
 

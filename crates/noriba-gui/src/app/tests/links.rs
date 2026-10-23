@@ -2,7 +2,7 @@
 //! probe thread -> classify -> act), with no file-system read on the UI thread.
 
 use noriba_terminal::LinkTarget;
-use noriba_viewer::link::ExternalKind;
+use noriba_viewer::link::{ExternalKind, canonical_link_path};
 use noriba_viewer::protocol::JumpTarget;
 
 use crate::app::App;
@@ -26,6 +26,18 @@ fn path(text: &str, line: Option<u32>) -> LinkTarget {
     }
 }
 
+/// The path a probe reports for an existing `p` (symlinks resolved).
+fn canonical(p: &std::path::Path) -> std::path::PathBuf {
+    canonical_link_path(p).expect("an existing path")
+}
+
+fn open_external_count(app: &App) -> usize {
+    app.modal_stack()
+        .iter()
+        .filter(|m| matches!(m.form, ModalForm::OpenExternal { .. }))
+        .count()
+}
+
 /// An app whose terminal has `dir` as its cwd.
 fn app_in(dir: &std::path::Path) -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
@@ -42,7 +54,7 @@ fn clicking_a_markdown_path_opens_the_viewer_at_its_line() {
     app.activate_link(tid, path("a.md", Some(3)));
     app.test_wait_link_probes();
     let v = app.state().viewer.get(tid).expect("the viewer opened");
-    assert_eq!(v.path, dir.path().join("a.md"));
+    assert_eq!(v.path, canonical(&dir.path().join("a.md")));
     match &v.jump.as_ref().expect("a jump was set").target {
         JumpTarget::Lines { first, last, .. } => assert_eq!((*first, *last), (3, 3)),
         other => panic!("unexpected jump {other:?}"),
@@ -87,7 +99,7 @@ fn clicking_an_exe_shows_unsupported_and_opens_nothing() {
     let (mut app, tid) = app_in(dir.path());
     app.activate_link(tid, path("a.exe", None));
     app.test_wait_link_probes();
-    let shown = dir.path().join("a.exe").display().to_string();
+    let shown = canonical(&dir.path().join("a.exe")).display().to_string();
     assert_eq!(
         notices(&app),
         vec![format!("This file type is not opened: {shown}")]
@@ -151,4 +163,111 @@ fn wsl_distro_is_recorded_from_the_shell_choice() {
     // Closing the terminal forgets it.
     app.close_terminal(tid);
     assert_eq!(app.test_wsl_distro(tid), None);
+}
+
+#[test]
+fn two_quick_clicks_on_a_path_open_one_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.zip"), b"PK\x03\x04\0\0zip").unwrap();
+    let (mut app, tid) = app_in(dir.path());
+    app.activate_link(tid, path("a.zip", None));
+    app.activate_link(tid, path("a.zip", None));
+    app.test_wait_link_probes();
+    assert_eq!(open_external_count(&app), 1);
+    // A click whose probe lands while the same confirmation is up adds none.
+    app.activate_link(tid, path("a.zip", None));
+    app.test_wait_link_probes();
+    assert_eq!(open_external_count(&app), 1);
+}
+
+#[test]
+fn two_clicks_on_a_url_open_one_confirmation() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _fake) = app.test_seed_fake_session();
+    app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
+    app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
+    assert_eq!(open_external_count(&app), 1);
+}
+
+#[test]
+fn a_url_hiding_its_host_is_refused() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _fake) = app.test_seed_fake_session();
+    let padded = format!(
+        "https://www.google.com%2F{}@evil.example/x",
+        "a".repeat(160)
+    );
+    for url in [
+        padded.as_str(),
+        "https://user:pw@a.example/",
+        "https://a.example/\u{202E}gpj.exe",
+        "https://a\u{200B}.example/",
+    ] {
+        app.activate_link(tid, LinkTarget::Url(url.into()));
+        assert!(app.modal_stack().is_empty(), "{url:?}");
+    }
+}
+
+/// Makes `link -> target`; `false` (and a message) when this host does not
+/// allow it (Windows without the symlink privilege / developer mode).
+fn symlink_file(target: &std::path::Path, link: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    match made {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("skipped: cannot create a symlink here ({e})");
+            false
+        }
+    }
+}
+
+#[test]
+fn a_symlink_is_confirmed_and_opened_as_its_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    std::fs::write(d.join("payload"), b"\xcf\xfa\xed\xfe\0\0binary").unwrap();
+    std::fs::write(d.join("real.mp4"), b"\0\0\0\x18ftypmp42").unwrap();
+    if !symlink_file(&d.join("payload"), &d.join("demo.mp4"))
+        || !symlink_file(&d.join("real.mp4"), &d.join("clip.bin"))
+    {
+        return;
+    }
+    let (mut app, tid) = app_in(d);
+    // A program behind an allowlisted name is refused under its real name.
+    app.activate_link(tid, path("demo.mp4", None));
+    app.test_wait_link_probes();
+    let payload = canonical(&d.join("payload")).display().to_string();
+    assert_eq!(
+        notices(&app),
+        vec![format!("This file type is not opened: {payload}")]
+    );
+    assert!(app.modal_stack().is_empty());
+    // An allowlisted target is confirmed, shown and opened by its real path.
+    app.activate_link(tid, path("clip.bin", None));
+    app.test_wait_link_probes();
+    let real = canonical(&d.join("real.mp4"));
+    match &app.modal_stack().last().expect("a confirmation").form {
+        ModalForm::OpenExternal { kind, target } => {
+            assert_eq!(*kind, ExternalKind::File);
+            assert_eq!(*target, real.display().to_string());
+        }
+        _ => panic!("expected the OpenExternal modal"),
+    }
+    // The Windows test window records what `open_path` received.
+    #[cfg(target_os = "windows")]
+    {
+        app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+        app.confirm_top_modal();
+        for _ in 0..200 {
+            app.drive_modal_animation();
+            if app.modal_stack().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(app.window().test_opened_paths(), vec![real]);
+    }
 }

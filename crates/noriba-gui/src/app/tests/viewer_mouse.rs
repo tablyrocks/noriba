@@ -250,7 +250,8 @@ fn a_page_press_released_outside_after_a_held_leave_ends_the_hover() {
     r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
     r.on_mouse_move(&mut app, &mut host, body.0 + 5, body.1, MB_LEFT, 0);
     r.on_mouse_leave(&mut app, &mut host);
-    // Captured release outside the client area: no WM_MOUSELEAVE follows.
+    // Captured release outside the client area: the release itself ends the
+    // page hover (Leave after Up), not the WM_MOUSELEAVE that follows it.
     r.on_mouse_up(&mut app, &mut host, MouseButton::Left, -50, -50);
     let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
     assert_eq!(

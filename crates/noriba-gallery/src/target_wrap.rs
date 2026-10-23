@@ -18,6 +18,9 @@ pub const MONO_CELL_EM: f32 = 0.6;
 pub const TARGET_MAX_LINES: usize = 6;
 const HEAD_LINES: usize = 3;
 const TAIL_LINES: usize = 2;
+/// Leading cells of a target that are always shown, even when it is cut to
+/// head + `…` + tail (a wide glyph may end a line one cell early).
+pub const TARGET_HEAD_CELLS: usize = HEAD_LINES * (TARGET_LINE_CELLS - 1);
 
 /// Wraps `target` into lines of at most `max_cells` cells. More than
 /// `max_lines` lines become the first 3, a line `…`, and the last 2, so the

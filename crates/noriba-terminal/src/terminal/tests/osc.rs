@@ -253,3 +253,12 @@ fn osc_longer_than_the_cap_is_dropped_and_parsing_recovers() {
     t.feed(&bytes);
     assert_eq!(t.title(), Some("ok"));
 }
+
+#[test]
+fn ris_ends_an_open_osc8_link() {
+    let mut t = Terminal::new(4, 1);
+    t.feed(b"\x1b]8;;https://a.example/x\x1b\\a\x1bcb");
+    // Whatever RIS leaves on screen, the cells printed after it carry no link.
+    let printed_after = (0..4).find(|&c| t.cell(c, 0).ch == 'b').expect("b printed");
+    assert_eq!(link_of(&t, printed_after, 0), None);
+}

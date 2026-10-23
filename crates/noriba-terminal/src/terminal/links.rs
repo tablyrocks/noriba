@@ -155,7 +155,9 @@ pub(crate) fn find_links(line: &str) -> Vec<(Range<usize>, LinkTarget)> {
                     '(' => depth += 1,
                     ')' if depth == 0 => break,
                     ')' => depth -= 1,
-                    _ if is_delimiter(c) => break,
+                    // Hiragana is Japanese prose right after the URL
+                    // (`…/aを見て`); kanji / katakana may be its path.
+                    _ if is_delimiter(c) || ('\u{3040}'..='\u{309F}').contains(&c) => break,
                     _ => {}
                 }
             } else if is_delimiter(c) {
@@ -196,10 +198,18 @@ pub(crate) fn find_links(line: &str) -> Vec<(Range<usize>, LinkTarget)> {
 }
 
 /// The target of an OSC 8 URI (already limited to http / https / file).
+/// A `file://` URI (scheme case-insensitive) names a local path only with
+/// an empty host or `localhost`; any other host is no link.
 fn target_of_uri(uri: &str) -> Option<LinkTarget> {
-    if let Some(rest) = uri.strip_prefix("file://") {
-        // Drop an optional host: the path starts at the first '/'.
-        let path = &rest[rest.find('/')?..];
+    const FILE: &str = "file://";
+    if uri.len() >= FILE.len() && uri[..FILE.len()].eq_ignore_ascii_case(FILE) {
+        let rest = &uri[FILE.len()..];
+        let slash = rest.find('/')?;
+        let host = &rest[..slash];
+        if !(host.is_empty() || host.eq_ignore_ascii_case("localhost")) {
+            return None;
+        }
+        let path = &rest[slash..];
         let mut text = percent_decode(path);
         let b = text.as_bytes();
         // `/C:/...` -> `C:/...` decided by shape, never by cfg.

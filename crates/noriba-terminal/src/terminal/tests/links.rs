@@ -173,3 +173,39 @@ fn spans_omit_rows_scrolled_out_of_view() {
     assert!(!hit.spans.is_empty() && hit.spans.len() < 3);
     assert!(hit.spans.iter().all(|s| s.0 < 3));
 }
+
+#[test]
+fn hiragana_ends_a_url_but_kanji_and_katakana_stay() {
+    assert_eq!(
+        targets("https://x.example/aを見て"),
+        vec![LinkTarget::Url("https://x.example/a".into())]
+    );
+    assert_eq!(
+        targets("https://ja.wikipedia.org/wiki/東京"),
+        vec![LinkTarget::Url("https://ja.wikipedia.org/wiki/東京".into())]
+    );
+    assert_eq!(
+        targets("https://x.example/カタカナ。"),
+        vec![LinkTarget::Url("https://x.example/カタカナ".into())]
+    );
+}
+
+#[test]
+fn osc8_file_uri_accepts_only_an_empty_host_or_localhost() {
+    for uri in [
+        "file:///home/u/a.md",
+        "file://localhost/home/u/a.md",
+        "FILE://LocalHost/home/u/a.md",
+    ] {
+        let t = feed_term(40, 3, &format!("\x1b]8;;{uri}\x1b\\doc\x1b]8;;\x1b\\"));
+        assert_eq!(
+            t.link_at(0, 1).map(|h| h.target),
+            Some(path("/home/u/a.md", None)),
+            "{uri}"
+        );
+    }
+    for uri in ["file://evil.example/share/a.md", "file://host/C:/a.md"] {
+        let t = feed_term(40, 3, &format!("\x1b]8;;{uri}\x1b\\doc\x1b]8;;\x1b\\"));
+        assert_eq!(t.link_at(0, 1), None, "{uri}");
+    }
+}

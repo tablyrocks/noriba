@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use noriba_terminal::{LinkHit, LinkTarget, MouseTrackingMode};
-use noriba_viewer::link::Probe;
+use noriba_viewer::link::{Probe, Probed};
 
 use super::super::App;
 use super::router::{CursorShape, key_mods_from_bits};
@@ -43,7 +43,7 @@ pub(in crate::app) struct LinkHoverState {
     /// Resolved path -> (exists, checked at).
     exists: HashMap<PathBuf, (bool, Instant)>,
     /// Probes in flight, by resolved path.
-    pending: HashMap<PathBuf, Receiver<Probe>>,
+    pending: HashMap<PathBuf, Receiver<Probed>>,
 }
 
 impl LinkHoverState {
@@ -131,9 +131,11 @@ pub(super) fn clear_hover(app: &mut App) {
 impl App {
     /// The link under the pointer (physical px). `None` when the active
     /// terminal is remote or has no session, or the point is off its grid.
-    /// While a mouse-tracking app runs, a path counts only once the
-    /// existence cache says it exists (spec §6 item 4); a missing or stale
-    /// entry starts a probe. URLs and OSC 8 links always count.
+    /// A URL that `validate_link_url` refuses and a path that cannot be
+    /// resolved (strings only, spec §6.3) are no link. While a mouse-tracking
+    /// app runs, a path counts only once the existence cache says it exists
+    /// (spec §6 item 4); a missing or stale entry starts a probe. URLs and
+    /// OSC 8 links count without a probe.
     pub(in crate::app) fn link_under_pointer(&mut self, x: i32, y: i32) -> Option<LinkHit> {
         if self.active_is_remote() {
             return None;
@@ -148,18 +150,22 @@ impl App {
         let (col, row) = self.pixel_to_cell_checked(x, y)?;
         let terminal = self.sessions.get(&tid)?.terminal();
         let hit = terminal.link_at(row, col)?;
-        if terminal.mouse_tracking() == MouseTrackingMode::Off
+        let no_probe = terminal.mouse_tracking() == MouseTrackingMode::Off
             || terminal
                 .visible_row(row)
                 .and_then(|r| r.cells.get(usize::from(col)))
-                .is_some_and(|c| c.link.is_some())
-        {
-            return Some(hit);
-        }
-        let LinkTarget::Path { text, .. } = &hit.target else {
-            return Some(hit);
+                .is_some_and(|c| c.link.is_some());
+        let text = match &hit.target {
+            LinkTarget::Url(url) => {
+                crate::viewer::url::validate_link_url(url)?;
+                return Some(hit);
+            }
+            LinkTarget::Path { text, .. } => text,
         };
         let path = self.resolve_link_target_path(tid, text)?;
+        if no_probe {
+            return Some(hit);
+        }
         let cached = self.link_hover_state.exists.get(&path).copied();
         let fresh = cached.is_some_and(|(_, at)| at.elapsed() < STALE_AFTER);
         if !fresh && !self.link_hover_state.pending.contains_key(&path) {
@@ -244,7 +250,7 @@ impl App {
                 if let Some(found) = found {
                     cache
                         .exists
-                        .insert(path, (!matches!(found, Probe::Missing), now));
+                        .insert(path, (!matches!(found.probe, Probe::Missing), now));
                 }
             }
         }
