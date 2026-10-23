@@ -12,6 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::app::{App, CursorShape, InputHost, InputRouter};
 use crate::viewer::mouse::ViewerMouse;
 
+use super::wnd_proc::is_ctrl_vk;
+
 use super::{
     MOD_CTRL, MouseButton, ViewerEvent, Window, WindowHandler, arm_sync_watchdog,
     cancel_sync_watchdog, modifiers, wheel_scroll_lines,
@@ -50,11 +52,6 @@ fn set_cursor(id: windows::core::PCWSTR) {
             let _ = SetCursor(Some(cursor));
         }
     }
-}
-
-/// `VK_CONTROL` / `VK_LCONTROL` / `VK_RCONTROL`.
-fn is_ctrl_vk(vk: u32) -> bool {
-    matches!(vk, 0x11 | 0xA2 | 0xA3)
 }
 
 /// Win32 implementation of the OS services `InputRouter` needs.

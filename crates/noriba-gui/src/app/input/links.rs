@@ -135,7 +135,7 @@ impl App {
             cache.exists.clear();
             cache.pending.clear();
         }
-        let (col, row) = self.grid_cell_at(x, y)?;
+        let (col, row) = self.pixel_to_cell_checked(x, y)?;
         let terminal = self.sessions.get(&tid)?.terminal();
         let hit = terminal.link_at(row, col)?;
         if terminal.mouse_tracking() == MouseTrackingMode::Off
@@ -246,21 +246,13 @@ impl App {
         !self.link_hover_state.pending.is_empty()
     }
 
-    /// The grid cell `(col, screen_row)` under client pixel `(x, y)`, or
-    /// `None` off the active session's grid (unlike `pixel_to_cell`, which
-    /// clamps).
-    fn grid_cell_at(&self, x: i32, y: i32) -> Option<(u16, u16)> {
-        let (cw, ch) = self.painter.cell_size();
-        let z = self.present_scale();
-        let (ox, oy) = self.main_terminal_grid_origin_dip()?;
-        let session = self.active_session()?;
-        let fx = (x as f32 - ox * z) / (cw * z);
-        let fy = (y as f32 - oy * z) / (ch * z);
-        if !(fx >= 0.0 && fy >= 0.0) {
-            return None;
+    /// The window lost focus (both OSes, `set_window_focus`): a modifier
+    /// release may never arrive, so the hover ends until the next report.
+    pub(in crate::app) fn drop_link_hover_on_focus_loss(&mut self) {
+        self.link_hover_state.held = false;
+        if self.link_hover_state.hover.take().is_some() {
+            self.link_hover_state.cursor_change = Some(false);
+            self.window().invalidate();
         }
-        let (col, row) = (fx as u32, fy as u32);
-        (col < u32::from(session.cols()) && row < u32::from(session.rows()))
-            .then_some((col as u16, row as u16))
     }
 }

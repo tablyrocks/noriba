@@ -184,3 +184,19 @@ fn tracking_mode_hover_on_a_missing_path_never_underlines() {
     f.move_to(on, MOD_CTRL);
     assert_eq!(f.host.cursor, Some(CursorShape::Arrow));
 }
+
+#[test]
+fn losing_focus_drops_the_hover() {
+    let mut f = fx(ShortcutScheme::Windows);
+    f.app.set_window_focus(true);
+    f.feed(b"see https://a.example/x");
+    let on = f.at(6, 0);
+    f.move_to(on, MOD_CTRL);
+    assert!(f.spans().is_some());
+    f.app.set_window_focus(false);
+    assert_eq!(f.spans(), None);
+    // The next frame puts the arrow back, and Phase A does not re-hover.
+    f.router.render_frame(&mut f.app, &mut f.host);
+    assert_eq!(f.host.cursor, Some(CursorShape::Arrow));
+    assert_eq!(f.spans(), None);
+}

@@ -933,4 +933,29 @@ impl App {
             .unwrap_or((1, 1));
         pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
     }
+
+    /// `pixel_to_cell` without the clamping: `None` off the active session's
+    /// grid (#3 link hit-testing), with the same origin and cell math.
+    pub(super) fn pixel_to_cell_checked(&self, x: i32, y: i32) -> Option<(u16, u16)> {
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
+        let (ox, oy) = self.main_terminal_grid_origin_dip()?;
+        let (dx, dy) = (x - (ox * z) as i32, y - (oy * z) as i32);
+        let session = self.active_session()?;
+        let (cols, rows) = (session.cols(), session.rows());
+        if dx < 0 || dy < 0 {
+            return None;
+        }
+        // One spare cell each way: a clamped result there means off the grid.
+        let (col, row) = pixel_to_cell_math(
+            dx,
+            dy,
+            cw,
+            ch,
+            z,
+            cols.saturating_add(1),
+            rows.saturating_add(1),
+        );
+        (col < cols && row < rows).then_some((col, row))
+    }
 }

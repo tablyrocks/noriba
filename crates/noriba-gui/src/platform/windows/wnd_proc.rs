@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN,
     WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY,
     WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE,
-    WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
+    WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -528,6 +528,11 @@ fn repeat_count(lparam: LPARAM) -> u16 {
     (lparam.0 & 0xFFFF) as u16
 }
 
+/// `VK_CONTROL` / `VK_LCONTROL` / `VK_RCONTROL`.
+pub(super) fn is_ctrl_vk(vk: u32) -> bool {
+    matches!(vk, 0x11 | 0xA2 | 0xA3)
+}
+
 pub(super) unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -707,6 +712,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let mk = wparam.0 as u32;
                 let buttons = buttons_from_mk(mk);
                 let mods = mods_from_mk(mk);
+                super::leave_tracking::on_move(hwnd);
                 call_handler(DispatchOp::MouseMove {
                     x,
                     y,
@@ -719,14 +725,18 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let (x, y) = client_xy(lparam);
                 if should_release_capture(wparam.0 as u32) {
                     let _ = ReleaseCapture();
+                    super::leave_tracking::on_capture_released(hwnd);
                 }
                 call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
                 LRESULT(0)
             }
             WM_MOUSELEAVE => {
-                // v0.5.0: asked for by `viewer::input::send` after a move
-                // over the page, so the page sees the pointer leave.
-                call_handler(DispatchOp::MouseLeave);
+                // Armed by `leave_tracking` on main-window moves (#3) and by
+                // `viewer::input::send` over the page (v0.5.0). The leave
+                // `SetCapture` causes during a drag is not a real one.
+                if super::leave_tracking::on_leave(hwnd) {
+                    call_handler(DispatchOp::MouseLeave);
+                }
                 LRESULT(0)
             }
             WM_RBUTTONDOWN => {
@@ -741,6 +751,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let (x, y) = client_xy(lparam);
                 if should_release_capture(wparam.0 as u32) {
                     let _ = ReleaseCapture();
+                    super::leave_tracking::on_capture_released(hwnd);
                 }
                 call_handler(DispatchOp::MouseUp(MouseButton::Right, x, y));
                 LRESULT(0)
@@ -1007,6 +1018,14 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // does not turn it into a menu mnemonic (SC_KEYMENU).
                 call_handler(DispatchOp::SysChar(wparam.0 as u16));
                 LRESULT(0)
+            }
+            WM_SYSKEYUP if is_ctrl_vk(wparam.0 as u32) => {
+                // #3: a Ctrl release with Alt (or AltGr) held is still a
+                // modifier change; the default handling (menu) is kept.
+                call_handler(DispatchOp::KeyUp {
+                    vk: wparam.0 as u32,
+                });
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_KEYUP => {
                 let vk = wparam.0 as u32;

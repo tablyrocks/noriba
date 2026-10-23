@@ -275,14 +275,22 @@ fn remote_terminal_links_are_ignored() {
 mod wnd_proc {
     use noriba_config::settings::SettingsState;
     use noriba_gui::app::App;
-    use noriba_gui::window::test_synth::{KeyState, install_handler_for_test};
-    use noriba_gui::window::{MOD_CTRL, Runner, Window};
-    use windows::Win32::UI::WindowsAndMessaging::{WM_MOUSEMOVE, WM_PAINT};
+    use noriba_gui::window::test_synth::{HandlerHarness, KeyState, install_handler_for_test};
+    use noriba_gui::window::{MOD_ALT, MOD_CTRL, Runner, Window};
+    use windows::Win32::System::SystemServices::MK_LBUTTON;
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursor, IDC_HAND, LoadCursorW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+        WM_SYSKEYUP,
+    };
 
     const VK_CONTROL: u32 = 0x11;
+    /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`.
+    const WM_MOUSELEAVE: u32 = 0x02A3;
 
-    #[test]
-    fn a_ctrl_key_down_and_up_over_a_still_pointer_hover_and_unhover_the_link() {
+    /// A real-proc `Runner` showing a URL on row 0, and the pixel centre of
+    /// a cell on it.
+    fn fixture() -> (HandlerHarness<Runner>, (i32, i32)) {
         let window = Window::create_test_with_real_proc().expect("real-proc test window");
         let mut app =
             App::new_test_app_on(window, SettingsState::default(), Vec::new()).expect("test app");
@@ -293,22 +301,92 @@ mod wnd_proc {
             .unwrap()
             .push_incoming(b"see https://a.example/x");
         h.handler_mut().app_mut().test_pump_all_sessions();
-        let (x, y) = h
+        let at = h
             .handler()
             .app()
             .test_cell_center_px(6, 0)
             .expect("laid out");
+        (h, at)
+    }
+
+    fn spans(h: &HandlerHarness<Runner>) -> Option<Vec<(u16, u16, u16)>> {
+        h.handler().app().test_link_hover_spans()
+    }
+
+    fn hand_shown() -> bool {
+        // SAFETY: plain cursor queries on this thread.
+        unsafe { GetCursor() == LoadCursorW(None, IDC_HAND).expect("IDC_HAND") }
+    }
+
+    #[test]
+    fn a_ctrl_key_down_and_up_over_a_still_pointer_hover_and_unhover_the_link() {
+        let (mut h, (x, y)) = fixture();
         h.mouse(WM_MOUSEMOVE, x, y, 0);
-        assert_eq!(h.handler().app().test_link_hover_spans(), None);
+        assert_eq!(spans(&h), None);
         {
             let _keys = KeyState::set(MOD_CTRL);
             h.key_down(VK_CONTROL);
-            assert_eq!(
-                h.handler().app().test_link_hover_spans(),
-                Some(vec![(0, 4, 22)])
-            );
+            assert_eq!(spans(&h), Some(vec![(0, 4, 22)]));
+            assert!(hand_shown(), "the hand cursor is set");
         }
         h.key_up(VK_CONTROL);
-        assert_eq!(h.handler().app().test_link_hover_spans(), None);
+        assert_eq!(spans(&h), None);
+        assert!(!hand_shown());
+    }
+
+    #[test]
+    fn after_the_pointer_leaves_a_ctrl_press_hovers_nothing() {
+        let (mut h, (x, y)) = fixture();
+        h.mouse(WM_MOUSEMOVE, x, y, 0);
+        h.send(WM_MOUSELEAVE, 0, 0);
+        let _keys = KeyState::set(MOD_CTRL);
+        h.key_down(VK_CONTROL);
+        assert_eq!(spans(&h), None);
+        assert!(!hand_shown());
+        // Phase A does not bring it back either.
+        h.send(WM_PAINT, 0, 0);
+        assert_eq!(spans(&h), None);
+        assert!(!hand_shown());
+    }
+
+    #[test]
+    fn a_main_window_move_arms_the_leave_and_a_drag_capture_defers_it() {
+        let (mut h, (x, y)) = fixture();
+        let window = h.window();
+        assert!(!window.test_mouse_leave_armed());
+        h.mouse(WM_MOUSEMOVE, x, y, 0);
+        assert!(window.test_mouse_leave_armed(), "a move arms the leave");
+        h.send(WM_MOUSELEAVE, 0, 0);
+        assert!(!window.test_mouse_leave_armed(), "the leave ends it");
+        h.mouse(WM_MOUSEMOVE, x, y, 0);
+        assert!(window.test_mouse_leave_armed(), "the next move re-arms");
+        // A press takes the capture: the leave SetCapture causes is dropped
+        // (the drag keeps its hover), and the release arms again.
+        h.mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON.0);
+        // SAFETY: plain capture query on this thread.
+        assert_eq!(unsafe { GetCapture() }, h.hwnd(), "the press captured");
+        let hovered = h.handler().app().hover_widget();
+        assert!(hovered.is_some());
+        h.send(WM_MOUSELEAVE, 0, 0);
+        assert_eq!(h.handler().app().hover_widget(), hovered, "leave dropped");
+        h.mouse(WM_MOUSEMOVE, x + 1, y, MK_LBUTTON.0);
+        assert!(!window.test_mouse_leave_armed(), "no arm while captured");
+        h.mouse(WM_LBUTTONUP, x + 1, y, 0);
+        assert!(window.test_mouse_leave_armed(), "the release re-arms");
+    }
+
+    #[test]
+    fn a_ctrl_release_as_wm_syskeyup_drops_the_hover() {
+        let (mut h, (x, y)) = fixture();
+        h.mouse(WM_MOUSEMOVE, x, y, 0);
+        {
+            let _keys = KeyState::set(MOD_CTRL | MOD_ALT);
+            h.key_down(VK_CONTROL);
+            assert!(spans(&h).is_some());
+        }
+        let _keys = KeyState::set(MOD_ALT);
+        h.send(WM_SYSKEYUP, VK_CONTROL as usize, 0);
+        assert_eq!(spans(&h), None);
+        assert!(!hand_shown());
     }
 }

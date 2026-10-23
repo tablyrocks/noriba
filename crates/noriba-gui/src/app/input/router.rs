@@ -288,6 +288,11 @@ impl InputRouter {
             || app.is_scheme_scrollbar_dragging()
     }
 
+    /// #3: a press or noriba drag is in flight, so no link hover.
+    fn press_in_flight(&self, app: &App) -> bool {
+        self.noriba_drag_active(app) || self.pressed_route.iter().any(Option::is_some)
+    }
+
     /// `(x, y)` (physical px) is over the viewer body and a page is shown
     /// there to take forwarded pointer input (Windows visual hosting; the
     /// macOS host never reports one).
@@ -324,7 +329,7 @@ impl InputRouter {
     /// `WM_KEYDOWN` / `WM_KEYUP` of Ctrl, macOS `flagsChanged:`): show or drop
     /// the link hover under the still pointer.
     pub fn on_modifiers_changed(&mut self, app: &mut App, host: &mut impl InputHost, mods: u32) {
-        let busy = self.noriba_drag_active(app) || self.pressed_route.iter().any(Option::is_some);
+        let busy = self.press_in_flight(app);
         if let Some(hand) = links::modifiers_changed(app, self.scheme, if busy { 0 } else { mods })
         {
             host.set_cursor(links::cursor(hand));
@@ -860,7 +865,7 @@ impl InputRouter {
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         let hit = app.hit_test_at(dip_x, dip_y);
         // #3: no link hover while a press is in flight.
-        let busy = self.dragging || self.pressed_route.iter().any(Option::is_some);
+        let busy = self.press_in_flight(app);
         let on_link = links::update_hover(app, self.scheme, x, y, if busy { 0 } else { mods });
         if matches!(hit, Some(WidgetId::Splitter | WidgetId::ViewerSplitter)) {
             host.set_cursor(CursorShape::ResizeLeftRight);
@@ -990,8 +995,8 @@ impl InputRouter {
     }
 
     /// The pointer left the view (macOS `mouseExited:`, Windows
-    /// `WM_MOUSELEAVE`, which only arrives once a move over the page asked
-    /// for it): clear the hover widget so its hover fade runs out, and tell
+    /// `WM_MOUSELEAVE`, armed by main-window moves (#3) and page moves;
+    /// never during a capture): clear the hover widget so its hover fade runs out, and tell
     /// the page the pointer is gone unless a page press is still held.
     pub fn on_mouse_leave(&mut self, app: &mut App, host: &mut impl InputHost) {
         links::clear_hover(app);
