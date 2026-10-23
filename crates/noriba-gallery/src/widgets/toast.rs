@@ -14,6 +14,9 @@ pub const TOAST_HEIGHT: f32 = 88.0;
 pub const TOAST_MARGIN_X: f32 = 16.0;
 pub const TOAST_MARGIN_Y: f32 = 16.0;
 pub const TOAST_GAP: f32 = 8.0;
+/// Longest notice line drawn (the card is 320 px wide); longer text is
+/// shortened in the middle.
+const NOTICE_MAX_CHARS: usize = 38;
 
 /// Calculate the axis-aligned bounding box for a toast card stacked from
 /// the bottom-right corner upwards by index (0 is bottom-most).
@@ -95,6 +98,8 @@ pub enum ToastData {
     /// `crash::startup_detect`). `summary` is already truncated to 60
     /// chars by the caller.
     StartupCrash { summary: String },
+    /// v0.5.19: a one-line notice (`text` is the whole message).
+    Notice { text: String },
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +153,15 @@ impl ToastNotification {
         }
     }
 
+    /// v0.5.19: a one-line notice card (no terminal, only `[✕]`).
+    pub fn new_notice(rect: Rect, text: impl Into<String>) -> Self {
+        Self {
+            rect,
+            terminal_name: String::new(),
+            data: ToastData::Notice { text: text.into() },
+        }
+    }
+
     /// Which action buttons this card's layout draws (and hit-tests),
     /// beyond the card body itself. `Crash` gets the full v0.4.2 CTA
     /// row; `Completion` gets only the `[✕]` dismiss button; `StartupCrash`
@@ -155,7 +169,7 @@ impl ToastNotification {
     pub fn action_buttons(&self) -> &'static [ToastHit] {
         match self.data {
             ToastData::Crash { .. } => &[ToastHit::Reconnect, ToastHit::Delete, ToastHit::Dismiss],
-            ToastData::Completion { .. } => &[ToastHit::Dismiss],
+            ToastData::Completion { .. } | ToastData::Notice { .. } => &[ToastHit::Dismiss],
             ToastData::StartupCrash { .. } => &[ToastHit::OpenFolder, ToastHit::Dismiss],
         }
     }
@@ -198,6 +212,22 @@ impl ToastNotification {
         }
         None
     }
+}
+
+/// Shortens `s` to at most `max_chars` characters by replacing its middle
+/// with `…`, keeping both the start (what it is) and the end (the file name).
+fn ellipsize_middle(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars || max_chars < 3 {
+        return s.to_string();
+    }
+    let keep = max_chars - 1;
+    let head = keep / 2;
+    let tail = keep - head;
+    let mut out: String = s.chars().take(head).collect();
+    out.push('…');
+    out.extend(s.chars().skip(count - tail));
+    out
 }
 
 /// Truncates `s` to at most `max_chars` characters, appending `…` when
@@ -260,6 +290,7 @@ impl ToastNotification {
             ToastData::StartupCrash { summary } => {
                 self.draw_startup_crash_body(canvas, fonts, palette, summary)
             }
+            ToastData::Notice { text } => self.draw_notice_body(canvas, fonts, palette, text),
         }
 
         self.draw_dismiss_button(canvas, fonts, palette)
@@ -482,6 +513,31 @@ impl ToastNotification {
         .draw(canvas, fonts);
     }
 
+    fn draw_notice_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        text: &str,
+    ) {
+        // One line, centred vertically, clear of the dismiss button.
+        let lh = TextStyle::LabelMd.line_height_px();
+        let dis_rect = self.dismiss_button_rect();
+        let width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + (self.rect.height - lh) / 2.0,
+                width,
+                lh,
+            ),
+            ellipsize_middle(text, NOTICE_MAX_CHARS),
+            TextStyle::LabelMd,
+            palette.terminal_fg,
+        )
+        .draw(canvas, fonts);
+    }
+
     fn draw_dismiss_button(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         let dis_rect = self.dismiss_button_rect();
         let icon_dim = 14.0;
@@ -666,6 +722,40 @@ mod tests {
         let card = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
         let folder = toast_open_folder_button_rect(card);
         assert!(card.contains_rect(&folder));
+    }
+
+    #[test]
+    fn notice_toast_has_only_a_dismiss_button() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_notice(card_rect, "File not found: a.md");
+        assert_eq!(toast.action_buttons(), &[ToastHit::Dismiss]);
+        let dis = (
+            toast.dismiss_button_rect().x + 2.0,
+            toast.dismiss_button_rect().y + 2.0,
+        );
+        assert_eq!(toast.hit_test(dis), Some(ToastHit::Dismiss));
+        let rec = (
+            toast.reconnect_button_rect().x + 5.0,
+            toast.reconnect_button_rect().y + 5.0,
+        );
+        assert_eq!(toast.hit_test(rec), Some(ToastHit::Card));
+    }
+
+    #[test]
+    fn ellipsize_middle_keeps_both_ends() {
+        assert_eq!(ellipsize_middle("short", 10), "short");
+        let out = ellipsize_middle("File not found: C:/a/very/long/path/to/notes.md", 20);
+        assert_eq!(out.chars().count(), 20);
+        assert!(out.starts_with("File not "));
+        assert!(out.ends_with("notes.md"));
+        assert!(out.contains('…'));
+        // Multibyte-safe.
+        assert_eq!(
+            ellipsize_middle("日本語のファイル名です", 6)
+                .chars()
+                .count(),
+            6
+        );
     }
 
     #[test]

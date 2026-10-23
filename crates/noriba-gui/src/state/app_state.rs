@@ -124,6 +124,9 @@ pub enum ToastItem {
         summary: String,
         reports_dir: std::path::PathBuf,
     },
+    /// v0.5.19 (#3): a one-line notice (`AppState::push_notice`). Belongs to
+    /// no terminal; closed with its dismiss button.
+    Notice { id: u64, text: String },
 }
 
 impl AppState {
@@ -332,7 +335,7 @@ impl AppState {
         self.attention.remove(&tid);
         self.toasts.retain(|t| match t {
             ToastItem::SessionCrash { terminal_id, .. } => *terminal_id != tid,
-            ToastItem::StartupCrash { .. } => true,
+            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => true,
         });
         self.completion_toasts.retain(|t| t.tid != tid);
         self.viewer.forget(tid);
@@ -583,6 +586,7 @@ impl AppState {
                     report_filename: b, ..
                 },
             ) => a == b,
+            (ToastItem::Notice { text: a, .. }, ToastItem::Notice { text: b, .. }) => a == b,
             _ => false,
         });
         if is_duplicate {
@@ -717,14 +721,16 @@ mod tests {
     fn toast_exit_code(item: &ToastItem) -> Option<u32> {
         match item {
             ToastItem::SessionCrash { exit_code, .. } => *exit_code,
-            ToastItem::StartupCrash { .. } => None,
+            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => None,
         }
     }
 
     fn toast_terminal_id(item: &ToastItem) -> TerminalId {
         match item {
             ToastItem::SessionCrash { terminal_id, .. } => *terminal_id,
-            ToastItem::StartupCrash { .. } => panic!("not a SessionCrash toast"),
+            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => {
+                panic!("not a SessionCrash toast")
+            }
         }
     }
 

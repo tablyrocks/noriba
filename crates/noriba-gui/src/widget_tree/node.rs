@@ -250,6 +250,9 @@ pub struct ToastNodeView {
     /// `Some` only for `ToastData::StartupCrash` — identifies the card for
     /// `WidgetId::StartupCrashToast{Folder,Dismiss}Button` (v0.4.8).
     pub report_filename: Option<String>,
+    /// `Some` only for `ToastData::Notice` — identifies the card for
+    /// `WidgetId::NoticeToastDismissButton` (v0.5.19).
+    pub notice_id: Option<u64>,
 }
 
 /// Snapshot of a modal's text field, handed to the draw walker so it

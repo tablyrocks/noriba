@@ -1024,6 +1024,11 @@ impl App {
                 self.mark_dirty();
                 None
             }
+            WidgetAction::NoticeToastDismiss { id } => {
+                self.state.dismiss_notice(id);
+                self.mark_dirty();
+                None
+            }
             WidgetAction::StartupCrashToastDismiss { report_filename } => {
                 self.state.toasts.retain(|t| {
                     !matches!(t, ToastItem::StartupCrash { report_filename: rf, .. } if rf == &report_filename)

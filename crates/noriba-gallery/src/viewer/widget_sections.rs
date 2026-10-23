@@ -66,6 +66,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
+        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification (notice)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (code)
@@ -498,6 +499,21 @@ pub fn draw_widgets_page(
         );
         card.draw_with_shadow(canvas, fonts, palette, Some(level1));
     }
+    y += TOAST_HEIGHT + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "ToastNotification — notice (v0.5.19)",
+    );
+    y += CAPTION_HEIGHT;
+    ToastNotification::new_notice(
+        Rect::new(CANVAS_PAD_X, y, TOAST_WIDTH, TOAST_HEIGHT),
+        r"File not found: C:\work\docs\plan.md",
+    )
+    .draw_with_shadow(canvas, fonts, palette, Some(level1));
     y += TOAST_HEIGHT + SECTION_GAP;
 
     // ── ViewerContainer (v0.5.0) ──
