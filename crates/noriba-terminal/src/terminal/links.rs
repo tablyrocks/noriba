@@ -38,6 +38,16 @@ fn is_delimiter(c: char) -> bool {
             c,
             '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`'
         )
+        // CJK symbols and punctuation (incl. the ideographic space) and
+        // fullwidth ASCII punctuation. Kana / kanji never end a token.
+        || matches!(
+            c,
+            '\u{3000}'..='\u{303F}'
+                | '\u{FF01}'..='\u{FF0F}'
+                | '\u{FF1A}'..='\u{FF20}'
+                | '\u{FF3B}'..='\u{FF40}'
+                | '\u{FF5B}'..='\u{FF65}'
+        )
 }
 
 fn starts_with_url(chars: &[char], at: usize) -> bool {
@@ -82,6 +92,31 @@ fn split_line_suffix(s: &str) -> (&str, Option<u32>) {
         Ok(n) if n >= 1 => (base, Some(n)),
         _ => (s, None),
     }
+}
+
+/// `name.ext` as the last path segment (ext: letter first, 1-10 ASCII alnum).
+fn has_extension(base: &str) -> bool {
+    let seg = base.rsplit(['/', '\\']).next().unwrap_or(base);
+    let Some((name, ext)) = seg.rsplit_once('.') else {
+        return false;
+    };
+    !name.is_empty()
+        && (1..=10).contains(&ext.chars().count())
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// Index of the first non-ASCII letter that directly follows a path's
+/// extension (optionally plus a line suffix): `src/main.rsを修正` -> the `を`.
+fn cut_after_extension(chars: &[char]) -> Option<usize> {
+    (1..chars.len()).find(|&j| {
+        let c = chars[j];
+        if c.is_ascii() || !c.is_alphabetic() || !chars[j - 1].is_ascii_alphanumeric() {
+            return false;
+        }
+        let prefix: String = chars[..j].iter().collect();
+        has_extension(split_line_suffix(&prefix).0)
+    })
 }
 
 fn is_path_like(base: &str) -> bool {
@@ -129,6 +164,9 @@ pub(crate) fn find_links(line: &str) -> Vec<(Range<usize>, LinkTarget)> {
             i += 1;
         }
         let mut end = i;
+        if !is_url && let Some(j) = cut_after_extension(&chars[start..end]) {
+            end = start + j;
+        }
         while end > start && is_trailing_punct(chars[end - 1]) {
             end -= 1;
         }

@@ -96,11 +96,12 @@ fn osc8_cells_win_over_text_detection() {
     let t = feed_term(
         30,
         3,
-        "go \x1b]8;;https://x.example\x1b\\click here\x1b]8;;\x1b\\ now",
+        "go \x1b]8;;https://x.example\x1b\\docs/a.md\x1b]8;;\x1b\\ now",
     );
+    // The label alone would be detected as a path; the OSC 8 URL must win.
     let hit = t.link_at(0, 5).unwrap();
     assert_eq!(hit.target, LinkTarget::Url("https://x.example".into()));
-    assert_eq!(hit.spans, vec![(0, 3, 12)]);
+    assert_eq!(hit.spans, vec![(0, 3, 11)]);
     assert_eq!(t.link_at(0, 0), None);
 }
 
@@ -132,4 +133,43 @@ fn link_at_on_blank_returns_none() {
     assert_eq!(t.link_at(2, 0), None);
     assert_eq!(t.link_at(0, 19), None);
     assert_eq!(t.link_at(9, 0), None);
+}
+
+#[test]
+fn cjk_punctuation_ends_a_link() {
+    for s in ["docs/a.md。", "「docs/a.md」", "（docs/a.md）"] {
+        assert_eq!(targets(s), vec![path("docs/a.md", None)], "{s}");
+    }
+}
+
+#[test]
+fn japanese_text_after_an_extension_is_cut() {
+    assert_eq!(
+        targets("src/main.rsを修正"),
+        vec![path("src/main.rs", None)]
+    );
+    assert_eq!(
+        targets("src/main.rs:42を見て"),
+        vec![path("src/main.rs", Some(42))]
+    );
+}
+
+#[test]
+fn japanese_file_names_stay_whole() {
+    assert_eq!(
+        targets("docs/設計.md を開く"),
+        vec![path("docs/設計.md", None)]
+    );
+}
+
+#[test]
+fn spans_omit_rows_scrolled_out_of_view() {
+    // 25 chars on 10 columns = 3 rows; two more lines push row 0 into scrollback.
+    let t = feed_term(10, 3, "xx https://a.example/long\r\n\r\nzz");
+    assert!(t.viewport_top() > 0);
+    let hit = t.link_at(0, 0).expect("link on the first visible row");
+    assert_eq!(hit.target, LinkTarget::Url("https://a.example/long".into()));
+    // Only the rows still in the viewport are reported.
+    assert!(!hit.spans.is_empty() && hit.spans.len() < 3);
+    assert!(hit.spans.iter().all(|s| s.0 < 3));
 }
