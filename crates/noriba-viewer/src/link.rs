@@ -19,8 +19,34 @@ const PROBE_BYTES: u64 = 8 * 1024;
 
 /// The written path as an absolute path. A relative path without a cwd gives
 /// `None`; so does a WSL terminal without a distro, and text holding a control
-/// character (terminal output is untrusted).
+/// character (terminal output is untrusted). A UNC / device path (the text or
+/// the result starts with two path separators) is never resolved, so probing
+/// cannot open an SMB connection; only the WSL prefixes are exempt.
 pub fn resolve_link_path(
+    text: &str,
+    cwd: Option<&str>,
+    wsl_distro: Option<&str>,
+    is_wsl: bool,
+) -> Option<PathBuf> {
+    if is_unc_shape(text) {
+        return None;
+    }
+    let resolved = resolve_unchecked(text, cwd, wsl_distro, is_wsl)?;
+    if is_unc_shape(&resolved.to_string_lossy()) {
+        return None;
+    }
+    Some(resolved)
+}
+
+/// True for text starting with two path separators (`\` or `/`, any mix) that
+/// is not a `\\wsl.localhost\` / `\\wsl$\` prefix (ASCII case-insensitive).
+fn is_unc_shape(s: &str) -> bool {
+    let norm = s.replace('/', "\\").to_ascii_lowercase();
+    norm.starts_with("\\\\")
+        && !(norm.starts_with("\\\\wsl.localhost\\") || norm.starts_with("\\\\wsl$\\"))
+}
+
+fn resolve_unchecked(
     text: &str,
     cwd: Option<&str>,
     wsl_distro: Option<&str>,
@@ -53,6 +79,9 @@ pub enum Probe {
 
 /// Blocking filesystem look; call it only from the probe thread.
 /// `is_package` is the macOS bundle test (other OSes pass one returning false).
+/// An existing file that cannot be read (permission denied etc.) reports
+/// `Missing`. A non-regular file (FIFO, device) is never opened: it reports
+/// `File { binary: true }`.
 pub fn probe(path: &Path, is_package: fn(&Path) -> bool) -> Probe {
     let Ok(meta) = std::fs::metadata(path) else {
         return Probe::Missing;
@@ -61,6 +90,9 @@ pub fn probe(path: &Path, is_package: fn(&Path) -> bool) -> Probe {
         return Probe::Dir {
             package: is_package(path),
         };
+    }
+    if !meta.is_file() {
+        return Probe::File { binary: true };
     }
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(PROBE_BYTES).read_to_end(&mut head));
@@ -211,6 +243,42 @@ mod tests {
             want
         );
         assert_eq!(resolve_link_path("a.md", None, Some("Ubuntu"), true), None);
+    }
+
+    #[test]
+    fn unc_and_device_paths_are_not_resolved() {
+        for text in [
+            r"\\host\share\a.md",
+            "//host/share/a.md",
+            r"\\?\C:\a.md",
+            r"\\.\pipe\x",
+            r"\/host\share",
+        ] {
+            assert_eq!(
+                resolve_link_path(text, Some(CWD), None, false),
+                None,
+                "{text}"
+            );
+        }
+        assert_eq!(
+            resolve_link_path("a.md", Some(r"\\host\share"), None, false),
+            None
+        );
+        assert_eq!(
+            resolve_link_path("a.md", Some("//host/share"), None, false),
+            None
+        );
+    }
+
+    #[test]
+    fn wsl_unc_paths_are_still_resolved() {
+        for text in [r"\\wsl.localhost\Ubuntu\home\u\a.md", r"\\WSL$\Ubuntu\a.md"] {
+            assert_eq!(
+                resolve_link_path(text, Some(CWD), None, false),
+                Some(PathBuf::from(text)),
+                "{text}"
+            );
+        }
     }
 
     #[test]
