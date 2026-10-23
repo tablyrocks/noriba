@@ -618,6 +618,7 @@ impl App {
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
+                        app.wsl_distros.remove(&tid);
                     }
                     app.start_gradient_transition(prev_active, app.state.active_terminal);
                     app.mark_dirty();

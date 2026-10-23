@@ -387,6 +387,7 @@ impl App {
         self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();
         self.sync_viewer_documents();
+        self.sync_link_probes();
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion

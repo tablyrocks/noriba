@@ -134,7 +134,7 @@ impl App {
         let tid = TerminalId::new();
         let (mut pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
         self.session_env(&mut pty_spec, tid, &shell_choice);
-        let spec = TerminalSpec::plant_with_id(tid, shell_choice, pty_spec.cwd.clone());
+        let spec = TerminalSpec::plant_with_id(tid, shell_choice.clone(), pty_spec.cwd.clone());
         debug_assert!(
             !self.sessions.contains_key(&tid),
             "fresh TerminalId collided with an existing session"
@@ -171,6 +171,7 @@ impl App {
         }
 
         self.sessions.insert(tid, session);
+        self.note_wsl_distro(tid, &shell_choice);
         let prev_active = self.state.active_terminal;
         self.state.set_active_terminal(tid);
         self.start_gradient_transition(prev_active, self.state.active_terminal);
@@ -213,6 +214,9 @@ impl App {
     /// Reconnect terminal `tid` with a provided PTY implementation,
     /// transitioning status back to `Alive` and focusing the terminal (v0.4.2).
     pub fn reconnect_terminal_with_pty(&mut self, tid: TerminalId, new_pty: Box<dyn Pty>) {
+        if let Some(shell) = self.state.find_terminal(tid).map(|t| t.shell.clone()) {
+            self.note_wsl_distro(tid, &shell);
+        }
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.reconnect(new_pty);
         }
@@ -280,6 +284,7 @@ impl App {
         }
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        self.wsl_distros.remove(&tid);
         self.mirror_terminal_left(tid);
         for host in self.messaging.values_mut() {
             let _ = host.leave(tid);

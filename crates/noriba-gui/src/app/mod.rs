@@ -96,6 +96,10 @@ pub struct App {
     /// generation). A viewer restored from workspace.toml is absent until its
     /// terminal first becomes active (`sync_viewer_activation`).
     viewer_watched: std::collections::HashSet<(TerminalId, u64)>,
+    /// #3: clicked paths waiting for their probe thread.
+    link_probes: Vec<links::LinkProbeJob>,
+    /// #3: the WSL distribution of each WSL terminal, for path resolution.
+    wsl_distros: links::WslDistros,
     /// The active terminal at the last `sync_viewer_activation`.
     viewer_last_active: Option<TerminalId>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
@@ -391,6 +395,7 @@ mod modal_ops;
 mod native_modal;
 mod overlay;
 
+mod links;
 mod messaging;
 mod terminal_ops;
 mod viewer;

@@ -2,6 +2,7 @@
 mod cursor_hide_frames;
 mod handle_mouse_drag;
 mod key_frames;
+mod links;
 mod messaging_hosts;
 mod messaging_inject;
 mod mirror_publish;

@@ -270,6 +270,8 @@ impl App {
             overlay_drawn: None,
             viewer_declared: None,
             viewer_watched: std::collections::HashSet::new(),
+            link_probes: Vec::new(),
+            wsl_distros: Default::default(),
             viewer_last_active: None,
             viewer_env,
             dpi_scale,
@@ -336,6 +338,7 @@ impl App {
                 server.set_wake(wake);
             }
         }
+        app.note_boot_wsl_distros();
         if initial_dirty {
             app.mark_dirty();
         }
