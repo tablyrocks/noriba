@@ -28,6 +28,12 @@ impl Terminal {
             // OSC 7501 (Program Status Protocol): capability probe automatically replies.
             if params.get(1).map(|p| p.trim_ascii()) == Some(b"?") {
                 self.push_out(b"\x1b]7501;?\x07");
+                return;
+            }
+            if let Some(ev) = crate::osc::program_status::parse_osc_7501(params) {
+                if self.program_status_events.len() < 1024 {
+                    self.program_status_events.push(ev);
+                }
             }
             return;
         }

@@ -59,6 +59,7 @@ use ops::extract_row_slice;
 #[cfg(test)]
 use print::is_cluster_potentially_incomplete;
 pub mod shell_integration;
+pub use crate::osc::program_status::ProgramStatusEvent;
 pub use notify::{NotificationKind, TerminalNotification};
 pub use shell_integration::ShellIntegrationEvent;
 mod vt;
@@ -180,6 +181,8 @@ pub struct Terminal {
     /// v0.4.23: desktop notifications (OSC 9 / 777 / 99) since the last
     /// `take_notifications`.
     notifications: Vec<TerminalNotification>,
+    /// OSC 7501 (Program Status Protocol) events queued for the GUI event loop.
+    program_status_events: Vec<ProgramStatusEvent>,
     /// v0.4.23: id of the last OSC 99 notification counted, so kitty's
     /// multi-chunk notifications (Claude Code sends the same `i=` three
     /// times) count once. Survives `take_notifications`.
@@ -277,6 +280,7 @@ impl Terminal {
             fed_change: FedChange::Nothing,
             shell_events: Vec::new(),
             notifications: Vec::new(),
+            program_status_events: Vec::new(),
             last_osc99_id: None,
             osc99_pending: (None, None, None),
             pending_command_line: None,
@@ -463,6 +467,16 @@ impl Terminal {
     /// call.
     pub fn take_notifications(&mut self) -> Vec<TerminalNotification> {
         std::mem::take(&mut self.notifications)
+    }
+
+    /// Drain queued program status events (OSC 7501) into `out`.
+    pub fn drain_program_status_events(&mut self, out: &mut Vec<ProgramStatusEvent>) {
+        out.append(&mut self.program_status_events);
+    }
+
+    /// Drain queued program status events (OSC 7501).
+    pub fn take_program_status_events(&mut self) -> Vec<ProgramStatusEvent> {
+        std::mem::take(&mut self.program_status_events)
     }
 
     /// Fabricate a shell integration event directly, bypassing the OSC 133
