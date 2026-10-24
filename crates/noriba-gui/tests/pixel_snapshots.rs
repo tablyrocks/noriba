@@ -154,6 +154,7 @@ fn scene_sidebar_expanded(app: &mut App) {
         Attention::Waiting {
             since: Instant::now() - Duration::from_secs(120),
             source: AttentionSource::Title,
+            kind: noriba_gallery::widgets::WaitKind::Permission,
         },
     );
     state.unread_failures.insert(

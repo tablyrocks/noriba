@@ -238,6 +238,7 @@ impl App {
             Attention::Waiting {
                 since: Instant::now(),
                 source: AttentionSource::Notification,
+                kind: noriba_gallery::widgets::WaitKind::Permission,
             },
         );
         if let Some(t) = text {

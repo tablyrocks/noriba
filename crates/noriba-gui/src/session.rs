@@ -480,12 +480,14 @@ impl Session {
                 body: last.body,
             });
         }
+        let events = self.terminal.take_program_status_events();
         let obs = Observation {
             title: self.terminal.title(),
             notifications,
             bells,
             shell_command_finished,
             now,
+            program_status_events: &events,
         };
         self.attention.observe(&obs)
     }

@@ -90,6 +90,7 @@ fn an_elsewhere_row_is_a_terminal_list_item_hit() {
         Attention::Waiting {
             since: Instant::now(),
             source: AttentionSource::Title,
+            kind: noriba_gallery::widgets::WaitKind::Permission,
         },
     );
     frame(&mut app);
