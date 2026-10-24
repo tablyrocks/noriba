@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The 8 theme concepts, in tile order (spec D1).
+/// The 12 theme concepts, in tile order (spec D1 + 1980s retro concepts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemeConcept {
     #[default]
@@ -14,10 +14,14 @@ pub enum ThemeConcept {
     Cool,
     Pro,
     Pop,
+    EightBit,
+    GreenCrt,
+    AmberCrt,
+    MonoCrt,
 }
 
 impl ThemeConcept {
-    pub const ALL: [ThemeConcept; 8] = [
+    pub const ALL: [ThemeConcept; 12] = [
         ThemeConcept::Sky,
         ThemeConcept::Ocean,
         ThemeConcept::Mountain,
@@ -26,6 +30,10 @@ impl ThemeConcept {
         ThemeConcept::Cool,
         ThemeConcept::Pro,
         ThemeConcept::Pop,
+        ThemeConcept::EightBit,
+        ThemeConcept::GreenCrt,
+        ThemeConcept::AmberCrt,
+        ThemeConcept::MonoCrt,
     ];
 
     /// The value stored in `settings.toml`.
@@ -39,6 +47,10 @@ impl ThemeConcept {
             ThemeConcept::Cool => "cool",
             ThemeConcept::Pro => "pro",
             ThemeConcept::Pop => "pop",
+            ThemeConcept::EightBit => "eightbit",
+            ThemeConcept::GreenCrt => "green-crt",
+            ThemeConcept::AmberCrt => "amber-crt",
+            ThemeConcept::MonoCrt => "mono-crt",
         }
     }
 
@@ -53,6 +65,10 @@ impl ThemeConcept {
             ThemeConcept::Cool => "Cool",
             ThemeConcept::Pro => "Pro",
             ThemeConcept::Pop => "Pop",
+            ThemeConcept::EightBit => "8-Bit",
+            ThemeConcept::GreenCrt => "Green CRT",
+            ThemeConcept::AmberCrt => "Amber CRT",
+            ThemeConcept::MonoCrt => "Mono CRT",
         }
     }
 
@@ -83,7 +99,7 @@ impl ThemeMode {
     }
 }
 
-/// One of the 16 app themes.
+/// One of the 24 app themes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct AppTheme {
     pub concept: ThemeConcept,
@@ -164,7 +180,18 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "sky", "ocean", "mountain", "meadow", "cute", "cool", "pro", "pop"
+                "sky",
+                "ocean",
+                "mountain",
+                "meadow",
+                "cute",
+                "cool",
+                "pro",
+                "pop",
+                "eightbit",
+                "green-crt",
+                "amber-crt",
+                "mono-crt"
             ]
         );
         for c in ThemeConcept::ALL {

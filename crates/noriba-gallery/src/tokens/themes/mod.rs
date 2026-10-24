@@ -1,10 +1,14 @@
-//! v0.5.3: the 16 app themes (spec §3). Each concept file holds a Light
-//! and a Dark `ThemeCore`; `ThemeCore::finish` fills the fields that follow
-//! fixed rules.
+//! v0.5.3 / v0.5.20: the 24 app themes (12 concepts × Light / Dark). Each
+//! concept file holds a Light and a Dark `ThemeCore`; `ThemeCore::finish`
+//! fills the fields that follow fixed rules.
 
+mod amber_crt;
 mod cool;
 mod cute;
+mod eightbit;
+mod green_crt;
 mod meadow;
+mod mono_crt;
 mod mountain;
 mod ocean;
 mod pop;
@@ -46,9 +50,13 @@ pub(super) struct ThemeCore {
 impl ThemeCore {
     /// The full palette: the remaining fields follow spec §3.2.
     const fn finish(self, mode: ThemeMode) -> Palette {
-        let on_danger = match mode {
-            ThemeMode::Light => Rgb::new(0xFF, 0xFF, 0xFF),
-            ThemeMode::Dark => Rgb::new(0x1F, 0x0A, 0x0A),
+        let on_danger = if self.danger.r == 0xFF && self.danger.g == 0x00 && self.danger.b == 0x00 {
+            Rgb::new(0x00, 0x00, 0x00)
+        } else {
+            match mode {
+                ThemeMode::Light => Rgb::new(0xFF, 0xFF, 0xFF),
+                ThemeMode::Dark => Rgb::new(0x1F, 0x0A, 0x0A),
+            }
         };
         Palette {
             canvas: self.canvas,
@@ -89,7 +97,7 @@ impl ThemeCore {
 }
 
 impl Palette {
-    /// The palette of one of the 16 app themes (spec §3.4).
+    /// The palette of one of the 24 app themes (spec §3.4).
     pub fn for_theme(theme: AppTheme) -> Palette {
         use ThemeConcept as C;
         use ThemeMode as M;
@@ -110,6 +118,14 @@ impl Palette {
             (C::Pro, M::Dark) => pro::DARK,
             (C::Pop, M::Light) => pop::LIGHT,
             (C::Pop, M::Dark) => pop::DARK,
+            (C::EightBit, M::Light) => eightbit::LIGHT,
+            (C::EightBit, M::Dark) => eightbit::DARK,
+            (C::GreenCrt, M::Light) => green_crt::LIGHT,
+            (C::GreenCrt, M::Dark) => green_crt::DARK,
+            (C::AmberCrt, M::Light) => amber_crt::LIGHT,
+            (C::AmberCrt, M::Dark) => amber_crt::DARK,
+            (C::MonoCrt, M::Light) => mono_crt::LIGHT,
+            (C::MonoCrt, M::Dark) => mono_crt::DARK,
         };
         core.finish(theme.mode)
     }
@@ -155,7 +171,7 @@ mod tests {
     fn every_theme_meets_the_contrast_rules() {
         let mut failures = Vec::new();
         for (t, p) in all() {
-            let pairs: [(&str, Rgb, Rgb, f64); 18] = [
+            let pairs: [(&str, Rgb, Rgb, f64); 22] = [
                 ("on_surface/canvas", p.on_surface, p.canvas, 4.5),
                 ("on_surface/surface", p.on_surface, p.surface, 4.5),
                 (
@@ -182,6 +198,25 @@ mod tests {
                     p.on_primary_soft,
                     p.primary_soft,
                     4.5,
+                ),
+                (
+                    "on_primary_soft/surface_secondary_subtle",
+                    p.on_primary_soft,
+                    p.surface_secondary_subtle,
+                    4.5,
+                ),
+                (
+                    "on_surface_variant/surface_secondary_subtle",
+                    p.on_surface_variant,
+                    p.surface_secondary_subtle,
+                    3.0,
+                ),
+                ("secondary_soft/surface", p.secondary_soft, p.surface, 3.0),
+                (
+                    "secondary_soft/surface_secondary_subtle",
+                    p.secondary_soft,
+                    p.surface_secondary_subtle,
+                    2.5,
                 ),
                 (
                     "terminal_fg/terminal_header",
@@ -277,5 +312,51 @@ mod tests {
         assert_eq!(dark.scrim, Rgb::new(0, 0, 0));
         assert_eq!(dark.bell_flash, Rgb::new(0xFF, 0xFF, 0xFF));
         assert_eq!(dark.status_failed, Rgb::new(0xEF, 0x44, 0x44));
+    }
+
+    #[test]
+    fn eightbit_themes_use_only_pure_digital_8_colors() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::for_theme(AppTheme {
+                concept: ThemeConcept::EightBit,
+                mode,
+            });
+            let core_colors = [
+                ("canvas", p.canvas),
+                ("surface", p.surface),
+                ("surface_subtle", p.surface_subtle),
+                ("surface_secondary_subtle", p.surface_secondary_subtle),
+                ("primary", p.primary),
+                ("primary_soft", p.primary_soft),
+                ("on_primary", p.on_primary),
+                ("on_primary_soft", p.on_primary_soft),
+                ("secondary", p.secondary),
+                ("secondary_soft", p.secondary_soft),
+                ("tertiary", p.tertiary),
+                ("on_surface", p.on_surface),
+                ("on_surface_variant", p.on_surface_variant),
+                ("outline", p.outline),
+                ("outline_variant", p.outline_variant),
+                ("terminal_bg", p.terminal_bg),
+                ("terminal_header", p.terminal_header),
+                ("terminal_border", p.terminal_border),
+                ("terminal_fg", p.terminal_fg),
+                ("terminal_accent_1", p.terminal_accent_1),
+                ("terminal_accent_2", p.terminal_accent_2),
+                ("attention", p.attention),
+                ("attention_soft", p.attention_soft),
+                ("danger", p.danger),
+                ("on_danger", p.on_danger),
+            ];
+            for (name, c) in core_colors {
+                for ch in [c.r, c.g, c.b] {
+                    assert!(
+                        ch == 0x00 || ch == 0xFF,
+                        "eightbit-{:?} {name} has non-digital channel {ch:02X}",
+                        mode
+                    );
+                }
+            }
+        }
     }
 }

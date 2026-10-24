@@ -62,7 +62,7 @@ pub(super) fn draw_notifications_tab(
     }
 }
 
-/// The Appearance tab: the Light / Dark switch and the 4 x 2 theme tiles.
+/// The Appearance tab: the Light / Dark switch and the 4 x 3 theme tiles.
 pub(super) fn draw_appearance_tab(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,

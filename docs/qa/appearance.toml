@@ -1,9 +1,9 @@
 area = "appearance"
-title = "App themes (v0.5.3): 8 concepts x Light / Dark, Appearance tab, dark window chrome"
+title = "App themes (v0.5.3 / #110): 12 concepts x Light / Dark (24 themes), Appearance tab, dark window chrome"
 
 [[item]]
 id = "APPEAR-001"
-title = "Theme ids, order, parse, default Sky Light, [appearance] round trip and per-field fallback without quarantine"
+title = "Theme ids, order, parse, default Sky Light, [appearance] round trip, per-field fallback without quarantine, and 15 built-in 16-color terminal schemes (including pure 00/FF retro-8bit)"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"
@@ -14,11 +14,15 @@ tests = [
   "noriba-config[lib]::appearance::tests::appearance_round_trips_through_toml",
   "noriba-config[lib]::appearance::tests::unknown_values_fall_back_per_field",
   "noriba-config[lib]::settings_io::tests::unknown_appearance_values_fall_back_without_losing_other_settings",
+  "noriba-config[lib]::color_scheme::tests::builtin_color_schemes_count",
+  "noriba-config[lib]::color_scheme::tests::find_color_scheme_lookup",
+  "noriba-config[lib]::color_scheme::tests::color_scheme_preset_validity",
+  "noriba-config[lib]::color_scheme::tests::retro_8bit_scheme_uses_only_pure_digital_8_colors",
 ]
 
 [[item]]
 id = "APPEAR-002"
-title = "16 theme palettes: contrast rules (WCAG 4.5:1 text, 3:1 accents), all distinct, finish follows fixed rules, danger in red family"
+title = "24 theme palettes: contrast rules (WCAG 4.5:1 text, 3:1 accents, active sidebar states), all distinct, finish follows fixed rules, danger in red family, 8-Bit uses only pure 00/FF digital RGB"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"
@@ -27,6 +31,7 @@ tests = [
   "noriba-gallery[lib]::tokens::themes::tests::the_16_palettes_are_all_different",
   "noriba-gallery[lib]::tokens::themes::tests::danger_is_red_family",
   "noriba-gallery[lib]::tokens::themes::tests::finish_follows_the_fixed_rules",
+  "noriba-gallery[lib]::tokens::themes::tests::eightbit_themes_use_only_pure_digital_8_colors",
 ]
 
 [[item]]
@@ -67,7 +72,7 @@ tests = [
 
 [[item]]
 id = "APPEAR-005"
-title = "Appearance tab: starts from applied theme, focus order, Light/Dark toggle by keys and click, 4x2 arrow navigation without wrapping, tile click selects concept, tiles preview in selected mode"
+title = "Appearance tab: starts from applied theme, focus order, Light/Dark toggle by keys and click, 4x3 arrow navigation without wrapping, tile click selects concept, tiles preview in selected mode"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"
@@ -152,7 +157,7 @@ steps = """
 
 [[item]]
 id = "APPEAR-010"
-title = "The 16 themes look right in noriba-gallery (--theme) and in the app at 100% and 150%"
+title = "The 24 themes look right in noriba-gallery (--theme) and in the app at 100% and 150%"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "manual"
@@ -162,10 +167,10 @@ paths = [
   "crates/noriba-gallery/src/tokens/themes/",
   "crates/noriba-gui/src/widget_tree/draw/settings_tabs.rs",
 ]
-expect = "All 16 themes render with expected palette colors, legible contrast, proper shadow tints, and crisp tiles at both 100% and 150% DPI"
+expect = "All 24 themes render with expected palette colors, legible contrast, proper shadow tints, and crisp tiles at both 100% and 150% DPI"
 steps = """
-1. Run `cargo run -p noriba-gallery -- --theme <concept>-<mode>` for various themes (e.g., sky-light, ocean-dark, pop-dark)
-2. In noriba, open Settings > Appearance and verify the 4x2 theme tiles show correct strips and labels
+1. Run `cargo run -p noriba-gallery -- --theme <concept>-<mode>` for various themes (e.g., sky-light, ocean-dark, pop-dark, eightbit-dark, green-crt-dark, amber-crt-dark, mono-crt-light)
+2. In noriba, open Settings > Appearance and verify the 4x3 theme tiles show correct strips and labels
 3. Select various themes, save, and check overall GUI chrome (sidebar, cards, modals)
 4. Repeat checks at 150% scaling
 """

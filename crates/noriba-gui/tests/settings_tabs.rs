@@ -562,7 +562,15 @@ fn arrows_move_inside_the_4x2_tiles_without_wrapping() {
         "Ocean (row 0, col 1) -> Cool (row 1, col 1)"
     );
     key(&mut s, VK_DOWN);
-    assert_eq!(s.app_theme.concept, C::Cool, "bottom edge");
+    assert_eq!(
+        s.app_theme.concept,
+        C::GreenCrt,
+        "Cool (row 1, col 1) -> GreenCrt (row 2, col 1)"
+    );
+    key(&mut s, VK_DOWN);
+    assert_eq!(s.app_theme.concept, C::GreenCrt, "bottom edge");
+    key(&mut s, VK_UP);
+    assert_eq!(s.app_theme.concept, C::Cool);
     key(&mut s, VK_RIGHT);
     key(&mut s, VK_RIGHT);
     key(&mut s, VK_RIGHT);
@@ -586,12 +594,23 @@ fn tiles_show_each_concept_in_the_selected_mode() {
     else {
         panic!("terminal settings view");
     };
-    assert_eq!(view.theme_tiles.len(), 8);
+    assert_eq!(view.theme_tiles.len(), 12);
     let names: Vec<&str> = view.theme_tiles.iter().map(|t| t.name).collect();
     assert_eq!(
         names,
         [
-            "Sky", "Ocean", "Mountain", "Meadow", "Cute", "Cool", "Pro", "Pop"
+            "Sky",
+            "Ocean",
+            "Mountain",
+            "Meadow",
+            "Cute",
+            "Cool",
+            "Pro",
+            "Pop",
+            "8-Bit",
+            "Green CRT",
+            "Amber CRT",
+            "Mono CRT"
         ]
     );
     let dark_ocean = Palette::for_theme(AppTheme {

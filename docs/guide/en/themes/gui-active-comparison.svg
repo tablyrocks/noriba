@@ -1,0 +1,486 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 804" width="100%">
+  <rect x="0" y="0" width="960" height="804" rx="12" fill="#16181D"/>
+  <text x="18" y="28" font-family="Segoe UI, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#F8FAFC">All 24 GUI Themes (16 Modern + 8 Retro) - Sidebar Active Tile [Ac] vs Inactive Tile [In]</text>
+  <text x="720" y="28" font-family="Consolas, monospace" font-size="11" fill="#94A3B8">Right badge = ActiveFill vs Surface</text>
+  <g transform="translate(16, 48)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#2B2D30" stroke="#233A63" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#DFE1E5">Dark Pro</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#9DA3AB">surf #2B2D30</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#214B8A" stroke="#63A4FF" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#D6E4FF">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#233A63" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#9DA3AB">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#214B8A" stroke="#63A4FF" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#D6E4FF">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#26342C"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#DFE1E5">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#DFE1E5">1.60:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#9DA3AB">bdr 3.40:1</text>
+  </g>  <g transform="translate(484, 48)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#EEF1F6" stroke="#C6DAFA" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#161A20">Light Pro</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#424A54">surf #EEF1F6</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#B0CFFF" stroke="#245FD1" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0E2F6B">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#C6DAFA" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#424A54">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#B0CFFF" stroke="#245FD1" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0E2F6B">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#E0EEE8"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#161A20">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#161A20">1.40:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#424A54">bdr 3.64:1</text>
+  </g>  <g transform="translate(16, 110)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#15203A" stroke="#1E3561" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#E6EEFA">Dark Sky</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#93A4BE">surf #15203A</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#5E3322" stroke="#FF9E66" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#D8E9FF">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#1E3561" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#93A4BE">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#5E3322" stroke="#FF9E66" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#D8E9FF">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#162A44"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#E6EEFA">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#E6EEFA">1.52:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#93A4BE">bdr 5.24:1</text>
+  </g>  <g transform="translate(484, 110)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#DCF0FF" stroke="#B8DCFA" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0D2036">Light Sky</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#384A61">surf #DCF0FF</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFBA91" stroke="#B84818" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0A2E5C">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#B8DCFA" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#384A61">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFBA91" stroke="#B84818" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0A2E5C">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#E9F5FF"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#0D2036">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#0D2036">1.42:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#384A61">bdr 3.19:1</text>
+  </g>  <g transform="translate(16, 172)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#0B2532" stroke="#0F4050" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#DDF0F3">Dark Ocean</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#8FB0B8">surf #0B2532</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#663028" stroke="#FF8A73" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#C7F3F8">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#0F4050" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8FB0B8">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#663028" stroke="#FF8A73" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#C7F3F8">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#0D3233"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#DDF0F3">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#DDF0F3">1.52:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#8FB0B8">bdr 4.53:1</text>
+  </g>  <g transform="translate(484, 172)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#D8F3F6" stroke="#B0DEE8" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#09212B">Light Ocean</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#324D57">surf #D8F3F6</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFB8AA" stroke="#BA3922" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#042E42">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#B0DEE8" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#324D57">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFB8AA" stroke="#BA3922" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#042E42">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#E6F8F9"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#09212B">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#09212B">1.42:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#324D57">bdr 3.43:1</text>
+  </g>  <g transform="translate(16, 234)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#1E2428" stroke="#2B3D33" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#E4E8E6">Dark Mountain</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#9AA49F">surf #1E2428</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#2A4D3C" stroke="#7CC494" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#D9EEDF">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#2B3D33" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#9AA49F">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#2A4D3C" stroke="#7CC494" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#D9EEDF">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#2F2A24"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#E4E8E6">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#E4E8E6">1.66:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#9AA49F">bdr 4.58:1</text>
+  </g>  <g transform="translate(484, 234)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#E3EDE6" stroke="#BFD4C7" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#181F1B">Light Mountain</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#3F4A43">surf #E3EDE6</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#AAD1B7" stroke="#285239" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#17291F">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#BFD4C7" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#3F4A43">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#AAD1B7" stroke="#285239" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#17291F">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#EDECE3"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#181F1B">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#181F1B">1.40:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#3F4A43">bdr 5.31:1</text>
+  </g>  <g transform="translate(16, 296)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#172417" stroke="#284A1F" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#E5F0DF">Dark Meadow</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#9DB094">surf #172417</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#524312" stroke="#F5C438" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#DDF7D0">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#284A1F" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#9DB094">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#524312" stroke="#F5C438" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#DDF7D0">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#172E32"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#E5F0DF">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#E5F0DF">1.67:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#9DB094">bdr 5.91:1</text>
+  </g>  <g transform="translate(484, 296)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#E5F7D6" stroke="#C2E8B0" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#172412">Light Meadow</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#3A4C33">surf #E5F7D6</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FACB3E" stroke="#8C5A00" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#163D0E">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#C2E8B0" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#3A4C33">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FACB3E" stroke="#8C5A00" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#163D0E">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#EDF9E1"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#172412">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#172412">1.36:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#3A4C33">bdr 3.82:1</text>
+  </g>  <g transform="translate(16, 358)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#2A1B27" stroke="#4E2540" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#F7E6EF">Dark Cute</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#BDA2B0">surf #2A1B27</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#662B45" stroke="#FF8FC4" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFE0EF">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#4E2540" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#BDA2B0">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#662B45" stroke="#FF8FC4" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFE0EF">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#2F233E"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#F7E6EF">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#F7E6EF">1.55:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#BDA2B0">bdr 5.00:1</text>
+  </g>  <g transform="translate(484, 358)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#FFE6F0" stroke="#FFC4DF" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#331825">Light Cute</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#5E3E4D">surf #FFE6F0</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFB0D2" stroke="#B51C66" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#5E1137">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#FFC4DF" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#5E3E4D">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFB0D2" stroke="#B51C66" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#5E1137">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#F7E9F9"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#331825">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#331825">1.44:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#5E3E4D">bdr 3.73:1</text>
+  </g>  <g transform="translate(16, 420)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#16181C" stroke="#2A2E35" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#EDEFF2">Dark Cool</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#9AA0AA">surf #16181C</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#681C28" stroke="#FF5263" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#E1E4E9">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#2A2E35" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#9AA0AA">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#681C28" stroke="#FF5263" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#E1E4E9">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#171E2B"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#EDEFF2">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#EDEFF2">1.51:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#9AA0AA">bdr 3.72:1</text>
+  </g>  <g transform="translate(484, 420)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#E4E8EE" stroke="#C5CAD4" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Light Cool</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#3B4049">surf #E4E8EE</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFB0BC" stroke="#B0152C" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0B0C0E">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#C5CAD4" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#3B4049">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFB0BC" stroke="#B0152C" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0B0C0E">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#ECEFF3"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#101216">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#101216">1.40:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#3B4049">bdr 4.08:1</text>
+  </g>  <g transform="translate(16, 482)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#1F1838" stroke="#4A1940" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#F3EEFF">Dark Pop</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#A99FC9">surf #1F1838</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#114F61" stroke="#22D3EE" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFD6EA">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#4A1940" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#A99FC9">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#114F61" stroke="#22D3EE" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFD6EA">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#302920"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#F3EEFF">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#F3EEFF">1.86:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#A99FC9">bdr 5.02:1</text>
+  </g>  <g transform="translate(484, 482)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#FFF4C2" stroke="#FFC4DC" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#1B1430">Light Pop</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#443A5E">surf #FFF4C2</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#8CD9FF" stroke="#006891" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#590626">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#FFC4DC" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#443A5E">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#8CD9FF" stroke="#006891" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#590626">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#F8EFE7"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#1B1430">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#1B1430">1.41:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#443A5E">bdr 3.98:1</text>
+  </g>  <g transform="translate(16, 544)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#000000" stroke="#0000FF" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">Dark 8-Bit</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#00FF00">surf #000000</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#0000FF" stroke="#00FFFF" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFFF00">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#0000FF" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#00FF00">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#0000FF" stroke="#00FFFF" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFFF00">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#000099"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#FFFFFF">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">2.44:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#00FF00">bdr 6.85:1</text>
+  </g>  <g transform="translate(484, 544)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#FFFFFF" stroke="#00FFFF" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#000000">Light 8-Bit</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#0000FF">surf #FFFFFF</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#00FF00" stroke="#0000FF" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#000000">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#00FFFF" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#0000FF">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#00FF00" stroke="#0000FF" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#000000">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#FFFF66"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#000000">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#000000">1.37:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#0000FF">bdr 6.26:1</text>
+  </g>  <g transform="translate(16, 606)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#061308" stroke="#143318" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#66FF66">Dark Green CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#33CC44">surf #061308</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#113B18" stroke="#39FF14" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#7CFF7C">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#143318" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#33CC44">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#113B18" stroke="#39FF14" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#7CFF7C">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#0B200E"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#66FF66">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#66FF66">1.51:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#33CC44">bdr 9.32:1</text>
+  </g>  <g transform="translate(484, 606)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#D8E6C8" stroke="#9EBD8C" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0F2612">Light Green CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#2A4D2E">surf #D8E6C8</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#A6CC8E" stroke="#145922" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0B3614">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#9EBD8C" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#2A4D2E">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#A6CC8E" stroke="#145922" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0B3614">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#CEDFBB"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#0F2612">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#0F2612">1.38:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#2A4D2E">bdr 4.69:1</text>
+  </g>  <g transform="translate(16, 668)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#160D03" stroke="#362005" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFC845">Dark Amber CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#E09B1B">surf #160D03</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#472804" stroke="#FFB81C" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFD56B">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#362005" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#E09B1B">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#472804" stroke="#FFB81C" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFD56B">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#231505"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#FFC845">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#FFC845">1.44:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#E09B1B">bdr 7.71:1</text>
+  </g>  <g transform="translate(484, 668)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#F5E2C4" stroke="#D6B485" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#261302">Light Amber CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#593208">surf #F5E2C4</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#F2BC68" stroke="#7A3B00" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#421E00">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#D6B485" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#593208">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#F2BC68" stroke="#7A3B00" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#421E00">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#EFD7B3"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#261302">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#261302">1.36:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#593208">bdr 4.96:1</text>
+  </g>  <g transform="translate(16, 730)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#0F1114" stroke="#252A32" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#F1F5F9">Dark Mono CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#A3B0C2">surf #0F1114</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#2E343D" stroke="#D8E0EB" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#252A32" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#A3B0C2">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#2E343D" stroke="#D8E0EB" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFFFFF">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#191C21"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#F1F5F9">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#F1F5F9">1.51:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#A3B0C2">bdr 9.42:1</text>
+  </g>  <g transform="translate(484, 730)">
+    <rect x="0" y="0" width="456" height="54" rx="10" fill="#EAECEF" stroke="#B4BCC8" stroke-width="1"/>
+    <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#111418">Light Mono CRT</text>
+    <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#3B424C">surf #EAECEF</text>
+
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#B8C0CC" stroke="#1E232A" stroke-width="1"/>
+    <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0B0D10">Ac</text>
+
+    <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#B4BCC8" stroke-width="1"/>
+    <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#3B424C">In</text>
+
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#B8C0CC" stroke="#1E232A" stroke-width="1"/>
+    <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0B0D10">1. Active Row</text>
+
+    <rect x="298" y="11" width="82" height="32" rx="10" fill="#E2E5EA"/>
+    <text x="308" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#111418">2. Hover</text>
+
+    <rect x="386" y="10" width="62" height="34" rx="6" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1"/>
+    <text x="417" y="24" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#111418">1.55:1</text>
+    <text x="417" y="38" text-anchor="middle" font-family="Consolas, monospace" font-size="8.5" fill="#3B424C">bdr 8.62:1</text>
+  </g>
+</svg>

@@ -1,0 +1,227 @@
+# テーマと配色ガイド（GUI 24 テーマ ＆ ターミナル 15 カラースキーム）
+
+noriba のウィンドウ全体を彩る **GUI テーマ（12 コンセプト × Light / Dark ＝ 全 24 テーマ）** と、ターミナル画面内の文字・ANSI 16 色を決める **ターミナルカラースキーム（全 15 種類）** のビジュアルカタログです。
+
+**Settings**（`Ctrl+,` / `⌘,`）の **Appearance** タブで GUI テーマを、**Terminal** タブでターミナルカラースキームを選択できます。
+
+---
+
+## 1. 全 24 GUI テーマ（モダン 16 ＋ 1980s レトロ 8）一括比較ボード
+
+サイドバー（アクティブ／非アクティブなプロジェクトタイル、およびアクティブ行／ホバー行）の見え方を全 24 テーマ横並びで比較したビジュアルボードです。
+
+![全 24 GUI テーマのサイドバー比較](themes/gui-active-comparison.svg)
+
+---
+
+## 2. 全 24 GUI テーマ別ビジュアルプレビュー（モダン 16 ＋ 1980s レトロ 8）
+
+各カードの左側には UI プレビュー（サイドバー、プレビューカード、ボタン・チップ類）、右側には各テーマのカラーパレット見本を表示しています。
+
+### Pro テーマ（Dark Pro / Light Pro）
+
+落ち着きのある IDE ライクなグレー＆ブルー（普段使いの標準プロフェッショナル配色）
+
+#### Dark Pro (`pro-dark`)
+
+![Dark Pro 配色と UI プレビュー](themes/gui-pro-dark.svg)
+
+#### Light Pro (`pro-light`)
+
+![Light Pro 配色と UI プレビュー](themes/gui-pro-light.svg)
+
+### Sky テーマ（Dark Sky / Light Sky）
+
+澄んだ空のペールブルー・白い雲・朝焼けピーチ（noriba のデフォルトテーマは Light Sky）
+
+#### Dark Sky (`sky-dark`)
+
+![Dark Sky 配色と UI プレビュー](themes/gui-sky-dark.svg)
+
+#### Light Sky (`sky-light`)
+
+![Light Sky 配色と UI プレビュー](themes/gui-sky-light.svg)
+
+### Ocean テーマ（Dark Ocean / Light Ocean）
+
+深いマリンブルー・コーラル・波のティール
+
+#### Dark Ocean (`ocean-dark`)
+
+![Dark Ocean 配色と UI プレビュー](themes/gui-ocean-dark.svg)
+
+#### Light Ocean (`ocean-light`)
+
+![Light Ocean 配色と UI プレビュー](themes/gui-ocean-light.svg)
+
+### Mountain テーマ（Dark Mountain / Light Mountain）
+
+松のグリーン・スレートの岩肌・アースブラウン
+
+#### Dark Mountain (`mountain-dark`)
+
+![Dark Mountain 配色と UI プレビュー](themes/gui-mountain-dark.svg)
+
+#### Light Mountain (`mountain-light`)
+
+![Light Mountain 配色と UI プレビュー](themes/gui-mountain-light.svg)
+
+### Meadow テーマ（Dark Meadow / Light Meadow）
+
+若草グリーン・たんぽぽイエロー・そよ風ブルー
+
+#### Dark Meadow (`meadow-dark`)
+
+![Dark Meadow 配色と UI プレビュー](themes/gui-meadow-dark.svg)
+
+#### Light Meadow (`meadow-light`)
+
+![Light Meadow 配色と UI プレビュー](themes/gui-meadow-light.svg)
+
+### Cute テーマ（Dark Cute / Light Cute）
+
+ピンク・ピーチ・ライラックのパステルトーン
+
+#### Dark Cute (`cute-dark`)
+
+![Dark Cute 配色と UI プレビュー](themes/gui-cute-dark.svg)
+
+#### Light Cute (`cute-light`)
+
+![Light Cute 配色と UI プレビュー](themes/gui-cute-light.svg)
+
+### Cool テーマ（Dark Cool / Light Cool）
+
+ブラック＆シルバーにレーシングレッドのアクセント
+
+#### Dark Cool (`cool-dark`)
+
+![Dark Cool 配色と UI プレビュー](themes/gui-cool-dark.svg)
+
+#### Light Cool (`cool-light`)
+
+![Light Cool 配色と UI プレビュー](themes/gui-cool-light.svg)
+
+### Pop テーマ（Dark Pop / Light Pop）
+
+ビビッドなマゼンタ・シアン・イエロー
+
+#### Dark Pop (`pop-dark`)
+
+![Dark Pop 配色と UI プレビュー](themes/gui-pop-dark.svg)
+
+#### Light Pop (`pop-light`)
+
+![Light Pop 配色と UI プレビュー](themes/gui-pop-light.svg)
+
+### 8-Bit テーマ（Dark 8-Bit / Light 8-Bit） 🕹️【1980s レトロ】
+
+R・G・B がすべて `00` または `FF` の純粋デジタル 8 色（`#000000`, `#0000FF`, `#FF0000`, `#FF00FF`, `#00FF00`, `#00FFFF`, `#FFFF00`, `#FFFFFF`）のみで構成した 1980 年代 8 ビット PC パレット
+
+#### Dark 8-Bit (`eightbit-dark`)
+
+![Dark 8-Bit 配色と UI プレビュー](themes/gui-eightbit-dark.svg)
+
+#### Light 8-Bit (`eightbit-light`)
+
+![Light 8-Bit 配色と UI プレビュー](themes/gui-eightbit-light.svg)
+
+### Green CRT テーマ（Dark Green CRT / Light Green CRT） 🕹️【1980s レトロ】
+
+P1 / P39 蛍光体のグリーンディスプレイ単色 CRT（Dark: 暗緑ブラウン管×蛍光グリーン発光、Light: 80 年代反射型グリーン液晶調）
+
+#### Dark Green CRT (`green-crt-dark`)
+
+![Dark Green CRT 配色と UI プレビュー](themes/gui-green-crt-dark.svg)
+
+#### Light Green CRT (`green-crt-light`)
+
+![Light Green CRT 配色と UI プレビュー](themes/gui-green-crt-light.svg)
+
+### Amber CRT テーマ（Dark Amber CRT / Light Amber CRT） 🕹️【1980s レトロ】
+
+P3 蛍光体のアンバー（オレンジ）単色 CRT（Dark: 焦げ茶ブラウン管×琥珀〜黄金色の発光、Light: ヴィンテージ琥珀セピア＆プラズマアンバー調）
+
+#### Dark Amber CRT (`amber-crt-dark`)
+
+![Dark Amber CRT 配色と UI プレビュー](themes/gui-amber-crt-dark.svg)
+
+#### Light Amber CRT (`amber-crt-light`)
+
+![Light Amber CRT 配色と UI プレビュー](themes/gui-amber-crt-light.svg)
+
+### Mono CRT テーマ（Dark Mono CRT / Light Mono CRT） 🕹️【1980s レトロ】
+
+P4 蛍光体の白黒モノクローム CRT（Dark: カーボンブラック×蛍光ホワイト＆シルバー階調、Light: 初期ワークステーション／Classic Mac 風ペーパーホワイト単色表示）
+
+#### Dark Mono CRT (`mono-crt-dark`)
+
+![Dark Mono CRT 配色と UI プレビュー](themes/gui-mono-crt-dark.svg)
+
+#### Light Mono CRT (`mono-crt-light`)
+
+![Light Mono CRT 配色と UI プレビュー](themes/gui-mono-crt-light.svg)
+
+---
+
+## 3. 全 15 ターミナルカラースキーム ビジュアルプレビュー（モダン 11 ＋ 1980s レトロ 4）
+
+### noriba Dark (`noriba-dark`)
+
+![noriba Dark ターミナル配色](themes/term-noriba-dark.svg)
+
+### noriba Light (`noriba-light`)
+
+![noriba Light ターミナル配色](themes/term-noriba-light.svg)
+
+### Campbell (`campbell`)
+
+![Campbell ターミナル配色](themes/term-campbell.svg)
+
+### Campbell PowerShell (`campbell-powershell`)
+
+![Campbell PowerShell ターミナル配色](themes/term-campbell-powershell.svg)
+
+### One Half Dark (`one-half-dark`)
+
+![One Half Dark ターミナル配色](themes/term-one-half-dark.svg)
+
+### One Half Light (`one-half-light`)
+
+![One Half Light ターミナル配色](themes/term-one-half-light.svg)
+
+### Nord (`nord`)
+
+![Nord ターミナル配色](themes/term-nord.svg)
+
+### Dracula (`dracula`)
+
+![Dracula ターミナル配色](themes/term-dracula.svg)
+
+### Solarized Dark (`solarized-dark`)
+
+![Solarized Dark ターミナル配色](themes/term-solarized-dark.svg)
+
+### Solarized Light (`solarized-light`)
+
+![Solarized Light ターミナル配色](themes/term-solarized-light.svg)
+
+### Monokai (`monokai`)
+
+![Monokai ターミナル配色](themes/term-monokai.svg)
+
+### Retro 8-Bit RGB (`retro-8bit`) 🕹️【1980s レトロ】
+
+![Retro 8-Bit RGB ターミナル配色](themes/term-retro-8bit.svg)
+
+### Green CRT (P1) (`green-crt`) 🕹️【1980s レトロ】
+
+![Green CRT (P1) ターミナル配色](themes/term-green-crt.svg)
+
+### Amber CRT (P3) (`amber-crt`) 🕹️【1980s レトロ】
+
+![Amber CRT (P3) ターミナル配色](themes/term-amber-crt.svg)
+
+### Mono CRT (P4) (`mono-crt`) 🕹️【1980s レトロ】
+
+![Mono CRT (P4) ターミナル配色](themes/term-mono-crt.svg)

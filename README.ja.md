@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.18** です。UI の文言を英語に統一し、リモートのターミナルのヘッダのボタンを `⌨ Type` にしました (v0.5.17 から、このボタンの小さなパネルで、同じプロジェクトの別のマシンで入力待ちになっているターミナルに 1 行の文字列やキー (矢印、Enter、Esc、Tab、Ctrl+C) を送れます)。Windows と macOS (Apple Silicon) の両方に対応しています。
+現在のバージョンは **v0.5.20** です。GUI テーマが 12 コンセプト × Light / Dark の全 24 種類 (1980 年代のレトロ調テーマ **8-Bit**、**Green CRT**、**Amber CRT**、**Mono CRT** を追加し、Light テーマの surface 色とアクティブなサイドバー状態の視認性を強化)、ターミナル配色プリセットが全 15 種類になり、全テーマのビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)) を追加しました。Windows と macOS (Apple Silicon) の両方に対応しています。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -61,7 +61,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 
 ### 見た目とデスクトップとの統合
 - GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
-- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、11 種類のターミナル配色、アプリのテーマ、ベル、クリップボードを設定できます。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、15 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
 - ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
 - ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
 - 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
@@ -175,16 +175,18 @@ noriba-cli msg leave
 ### 外観
 
 - **Settings** (`Ctrl+,` / `⌘,`) を開き、**Appearance** タブで GUI のテーマを選びます。
-- **8 コンセプト × Light / Dark** (全 16 テーマ、既定は Sky Light):
-  - **Sky**、**Ocean**、**Mountain**、**Meadow**、**Cute**、**Cool**、**Pro**、**Pop**
+- **12 コンセプト × Light / Dark** (全 24 テーマ、既定は Sky Light):
+  - **Sky**、**Ocean**、**Mountain**、**Meadow**、**Cute**、**Cool**、**Pro**、**Pop**、**8-Bit**、**Green CRT**、**Amber CRT**、**Mono CRT**
 - Dark のテーマでは、ウィンドウの枠も自動でダークになります (Windows は DWM のイマーシブダークモード、macOS は DarkAqua の外観)。
 - テーマは **Save** で適用され、Cancel / Esc で編集を破棄します。
 - `settings.toml` の `[appearance]` に保存されます:
   ```toml
   [appearance]
-  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop
+  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt
   mode = "light"  # light, dark
   ```
+- 全 24 種類の GUI テーマと全 15 種類のターミナル配色のビジュアルガイド: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)
+  (英語: [`docs/guide/en/themes.md`](docs/guide/en/themes.md))。
 
 ### 設定とデータ
 
