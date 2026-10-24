@@ -99,6 +99,8 @@ fn rail_tile(name: &str) -> RailTile {
         active: false,
         waiting: 0,
         running: false,
+        done: 0,
+        errors: 0,
     }
 }
 

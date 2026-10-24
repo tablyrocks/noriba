@@ -145,7 +145,7 @@ fn draw_preview_card(
     let gradient_alpha = animations.gradient_value(card.tid, now);
     let badges = TerminalBadges {
         running: card.is_running,
-        attention: card.is_waiting,
+        attention: card.is_waiting.then_some(noriba_gallery::widgets::WaitKind::Permission),
         bell: card.has_unread_bell,
         failed: card.has_unread_failure,
         dead: card.is_dead,

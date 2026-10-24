@@ -25,7 +25,7 @@ pub enum NotableKind {
 
 /// The first class of the list that `badges` has; `None` = not notable.
 pub fn notable_kind(badges: &TerminalBadges) -> Option<NotableKind> {
-    if badges.attention {
+    if badges.attention.is_some() {
         Some(NotableKind::Waiting)
     } else if badges.failed {
         Some(NotableKind::Failed)
@@ -83,7 +83,10 @@ pub fn age_text(elapsed: Duration) -> String {
 /// The badges `collect_notables` classifies, from `AppState` alone. `running`
 /// and `messaging_badge` come from Session / messaging state and stay unset.
 pub fn state_badges(state: &AppState, tid: TerminalId) -> TerminalBadges {
-    let attention = state.attention.contains_key(&tid);
+    let attention = state
+        .attention
+        .contains_key(&tid)
+        .then_some(noriba_gallery::widgets::WaitKind::Permission);
     if let Some(spec) = state.find_terminal(tid) {
         return TerminalBadges {
             attention,
@@ -158,14 +161,14 @@ mod tests {
         );
         assert_eq!(
             b(|x| {
-                x.attention = true;
+                x.attention = Some(noriba_gallery::widgets::WaitKind::Permission);
                 x.stale = true;
             }),
             Some(NotableKind::Waiting)
         );
         assert_eq!(
             b(|x| {
-                x.attention = true;
+                x.attention = Some(noriba_gallery::widgets::WaitKind::Permission);
                 x.bell = true;
             }),
             Some(NotableKind::Waiting)

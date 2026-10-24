@@ -347,6 +347,8 @@ fn build_sidebar_node(
                 .filter(|tid| state.attention.contains_key(tid))
                 .count(),
             running: false,
+            done: 0,
+            errors: 0,
         })
         .collect();
 
@@ -531,7 +533,7 @@ fn terminal_row(
         has_unread_failure: badges.failed,
         is_dead: badges.dead,
         is_running: false,
-        is_waiting: badges.attention,
+        is_waiting: badges.attention.is_some(),
         has_unseen_viewer: badges.viewer_unseen,
         messaging_badge: None,
         remote: state.remote.get(tid).map(remote_mark),
