@@ -125,6 +125,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
 - **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications) covering
   font family and size, cursor style and blink, 15 terminal colour schemes, 24 app themes, bell, and clipboard.
+  See [Appearance](#appearance).
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
 - Native menu bar (Windows: File / Edit / View / Help; macOS: noriba / Shell / Edit / View /
   Window) with an About box showing the version and commit.
