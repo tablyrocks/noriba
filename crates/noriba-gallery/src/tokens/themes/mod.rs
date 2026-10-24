@@ -129,6 +129,14 @@ impl Palette {
         };
         core.finish(theme.mode)
     }
+
+    /// Convenience helper: the `cool-dark` palette.
+    pub fn cool_dark() -> Palette {
+        Self::for_theme(noriba_config::AppTheme {
+            concept: noriba_config::ThemeConcept::Cool,
+            mode: noriba_config::ThemeMode::Dark,
+        })
+    }
 }
 
 #[cfg(test)]

@@ -286,6 +286,33 @@ impl TerminalListItem {
         ))
     }
 
+    /// Inset rect and solid theme color for the accent bar at the left
+    /// edge of a waiting row that is not the active one.
+    pub fn colored_attention_bar(&self, palette: &Palette) -> Option<(Rect, Rgb)> {
+        let rect = self.attention_bar_rect()?;
+        let kind = self.badges.attention?;
+        let color = match kind {
+            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
+            WaitKind::Done => palette.status_success,
+            WaitKind::Error => palette.status_failed,
+        };
+        Some((rect, color))
+    }
+
+    /// Soft background fill for a waiting row that is not the active one.
+    pub fn attention_fill(&self, palette: &Palette) -> Option<(Rgb, f32)> {
+        if self.state == InteractionState::Active {
+            return None;
+        }
+        self.badges.attention.map(|kind| match kind {
+            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => {
+                (palette.attention_soft, 1.0)
+            }
+            WaitKind::Done => (palette.status_success, 0.15),
+            WaitKind::Error => (palette.status_failed, 0.15),
+        })
+    }
+
     pub fn hit_rect(&self) -> Rect {
         self.rect
     }
@@ -361,20 +388,20 @@ impl TerminalListItem {
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         let look = resolve_look(self.state, palette);
 
-        if let Some(bar) = self.attention_bar_rect() {
-            // A waiting row keeps the amber fill on hover too (no mint
+        if let Some((bar, bar_color)) = self.colored_attention_bar(palette) {
+            // A waiting row keeps its soft fill on hover too (no mint
             // wash), so the highlight never flickers under the mouse.
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
-                fill: Some((palette.attention_soft, 1.0)),
+                fill: self.attention_fill(palette),
                 stroke: None,
             }
             .draw(canvas);
             RoundedRect {
                 rect: bar,
                 radius: Radius::Full,
-                fill: Some((palette.attention, 1.0)),
+                fill: Some((bar_color, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
@@ -832,6 +859,109 @@ mod v0_4_6_badge_tests {
 
         b.attention = Some(WaitKind::Done);
         assert!(b.stack().contains(&BadgeKind::AttentionDone));
+    }
+
+    #[test]
+    fn item_shows_colored_accent_bar_and_fill_for_wait_kinds() {
+        let mut item = item();
+        let p = Palette::cool_dark();
+
+        item.badges.attention = Some(WaitKind::Done);
+        assert!(item.attention_bar_rect().is_some());
+        let (bar, bar_color) = item.colored_attention_bar(&p).unwrap();
+        assert_eq!(bar, item.attention_bar_rect().unwrap());
+        assert_eq!(bar_color, p.status_success);
+        assert_eq!(item.attention_fill(&p), Some((p.status_success, 0.15)));
+
+        item.badges.attention = Some(WaitKind::Error);
+        let (_, bar_color_err) = item.colored_attention_bar(&p).unwrap();
+        assert_eq!(bar_color_err, p.status_failed);
+        assert_eq!(item.attention_fill(&p), Some((p.status_failed, 0.15)));
+
+        item.badges.attention = Some(WaitKind::Permission);
+        let (_, bar_color_perm) = item.colored_attention_bar(&p).unwrap();
+        assert_eq!(bar_color_perm, p.attention);
+        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
+
+        item.badges.attention = Some(WaitKind::Question);
+        let (_, bar_color_q) = item.colored_attention_bar(&p).unwrap();
+        assert_eq!(bar_color_q, p.attention);
+        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
+
+        item.badges.attention = Some(WaitKind::Auth);
+        let (_, bar_color_auth) = item.colored_attention_bar(&p).unwrap();
+        assert_eq!(bar_color_auth, p.attention);
+        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
+
+        // Active row must suppress attention bar and fill, retaining active styling
+        let active = item.with_state(InteractionState::Active);
+        assert!(active.colored_attention_bar(&p).is_none());
+        assert!(active.attention_fill(&p).is_none());
+    }
+
+    #[test]
+    fn draw_renders_colored_fill_and_accent_bar_for_wait_kinds() {
+        use noriba_render::{Bounds, DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
+        use std::rc::Rc;
+
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::cool_dark();
+
+        // Test Done: soft green fill (alpha 0.15) and solid green accent bar (alpha 1.0)
+        let done_item = item().with_badges(TerminalBadges {
+            attention: Some(WaitKind::Done),
+            ..Default::default()
+        });
+        let mut canvas = RecordingCanvas::new(1.0);
+        done_item.draw(&mut canvas, &fonts, &palette);
+
+        let fills: Vec<(Bounds, noriba_render::Color)> = canvas
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect {
+                    bounds,
+                    paint: Paint::Solid(color),
+                    ..
+                } => Some((*bounds, *color)),
+                _ => None,
+            })
+            .collect();
+
+        assert!(fills.len() >= 2);
+        assert_eq!(fills[0].0, Bounds::from(done_item.rect));
+        assert_eq!(fills[0].1, palette.status_success.with_alpha(0.15));
+        let bar_rect = done_item.attention_bar_rect().unwrap();
+        assert_eq!(fills[1].0, Bounds::from(bar_rect));
+        assert_eq!(fills[1].1, palette.status_success.with_alpha(1.0));
+
+        // Test Error: soft red fill (alpha 0.15) and solid red accent bar (alpha 1.0)
+        let error_item = item().with_badges(TerminalBadges {
+            attention: Some(WaitKind::Error),
+            ..Default::default()
+        });
+        let mut canvas_err = RecordingCanvas::new(1.0);
+        error_item.draw(&mut canvas_err, &fonts, &palette);
+
+        let err_fills: Vec<(Bounds, noriba_render::Color)> = canvas_err
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect {
+                    bounds,
+                    paint: Paint::Solid(color),
+                    ..
+                } => Some((*bounds, *color)),
+                _ => None,
+            })
+            .collect();
+
+        assert!(err_fills.len() >= 2);
+        assert_eq!(err_fills[0].0, Bounds::from(error_item.rect));
+        assert_eq!(err_fills[0].1, palette.status_failed.with_alpha(0.15));
+        let bar_err_rect = error_item.attention_bar_rect().unwrap();
+        assert_eq!(err_fills[1].0, Bounds::from(bar_err_rect));
+        assert_eq!(err_fills[1].1, palette.status_failed.with_alpha(1.0));
     }
 }
 
