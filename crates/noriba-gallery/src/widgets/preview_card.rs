@@ -15,7 +15,7 @@ use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
 use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
+    IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges, WaitKind,
 };
 use noriba_render::{Bounds, Canvas, GradientStop, Paint, Point};
 
@@ -271,17 +271,32 @@ impl PreviewCard {
     }
 }
 
-/// Border treatment per state. Active gets the sky ring from the
-/// mockup; a waiting (v0.4.23) card that is not active gets an amber
-/// ring; hover warms the border to teal; idle is the quiet terminal
+/// Border treatment per state. Active gets the secondary ring; a card
+/// waiting or reporting status (OSC 7501) that is not active gets a colored
+/// 2px border ring (amber for Permission / Question / Auth, green for Done,
+/// red for Error); hover warms the border to teal; idle is the quiet terminal
 /// border.
-fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> StrokeSpec {
+fn resolve_border(
+    state: InteractionState,
+    attention: Option<WaitKind>,
+    palette: &Palette,
+) -> StrokeSpec {
+    if state != InteractionState::Active {
+        if let Some(kind) = attention {
+            let color = match kind {
+                WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
+                WaitKind::Done => palette.status_success,
+                WaitKind::Error => palette.status_failed,
+            };
+            return StrokeSpec {
+                color,
+                alpha: 1.0,
+                width_px: 2.0,
+            };
+        }
+    }
+
     match state {
-        _ if waiting && state != InteractionState::Active => StrokeSpec {
-            color: palette.attention,
-            alpha: 1.0,
-            width_px: 2.0,
-        },
         InteractionState::Active => StrokeSpec {
             color: palette.secondary,
             alpha: 1.0,
@@ -432,7 +447,7 @@ impl PreviewCard {
             rect: self.rect,
             radius: Self::RADIUS,
             fill: None,
-            stroke: Some(resolve_border(self.state, self.badges.has_attention(), palette)),
+            stroke: Some(resolve_border(self.state, self.badges.attention, palette)),
         }
         .draw(canvas);
         if let Some(bar) = self.gradient_bar_rect() {
@@ -507,7 +522,6 @@ mod draw_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::WaitKind;
 
     fn card() -> PreviewCard {
         PreviewCard::new(
@@ -661,24 +675,24 @@ mod tests {
     #[test]
     fn active_border_is_wider_than_idle() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let active = resolve_border(InteractionState::Active, false, &palette);
-        let idle = resolve_border(InteractionState::Idle, false, &palette);
+        let active = resolve_border(InteractionState::Active, None, &palette);
+        let idle = resolve_border(InteractionState::Idle, None, &palette);
         assert!(active.width_px > idle.width_px);
     }
 
     #[test]
     fn active_border_color_differs_from_idle() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let active = resolve_border(InteractionState::Active, false, &palette);
-        let idle = resolve_border(InteractionState::Idle, false, &palette);
+        let active = resolve_border(InteractionState::Active, None, &palette);
+        let idle = resolve_border(InteractionState::Idle, None, &palette);
         assert_ne!(active.color, idle.color);
     }
 
     #[test]
     fn hover_and_pressed_resolve_to_the_same_stroke() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let hover = resolve_border(InteractionState::Hover, false, &palette);
-        let pressed = resolve_border(InteractionState::Pressed, false, &palette);
+        let hover = resolve_border(InteractionState::Hover, None, &palette);
+        let pressed = resolve_border(InteractionState::Pressed, None, &palette);
         assert_eq!(hover.color, pressed.color);
         assert_eq!(hover.alpha, pressed.alpha);
         assert_eq!(hover.width_px, pressed.width_px);
@@ -687,9 +701,9 @@ mod tests {
     #[test]
     fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let idle = resolve_border(InteractionState::Idle, false, &palette);
-        let focused = resolve_border(InteractionState::Focused, false, &palette);
-        let disabled = resolve_border(InteractionState::Disabled, false, &palette);
+        let idle = resolve_border(InteractionState::Idle, None, &palette);
+        let focused = resolve_border(InteractionState::Focused, None, &palette);
+        let disabled = resolve_border(InteractionState::Disabled, None, &palette);
         assert_eq!(idle.color, focused.color);
         assert_eq!(idle.alpha, focused.alpha);
         assert_eq!(idle.width_px, focused.width_px);
@@ -725,11 +739,44 @@ mod tests {
     #[test]
     fn a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let waiting = resolve_border(InteractionState::Idle, true, &palette);
+        let waiting = resolve_border(InteractionState::Idle, Some(WaitKind::Permission), &palette);
         assert_eq!(waiting.color, palette.attention);
         assert_eq!(waiting.width_px, 2.0);
-        let active = resolve_border(InteractionState::Active, true, &palette);
+        let active = resolve_border(InteractionState::Active, Some(WaitKind::Permission), &palette);
         assert_eq!(active.color, palette.secondary);
+    }
+
+    #[test]
+    fn preview_card_borders_reflect_wait_kind() {
+        let p = Palette::cool_dark();
+        let b_perm = resolve_border(InteractionState::Idle, Some(WaitKind::Permission), &p);
+        assert_eq!(b_perm.color, p.attention);
+        assert_eq!(b_perm.width_px, 2.0);
+
+        let b_q = resolve_border(InteractionState::Idle, Some(WaitKind::Question), &p);
+        assert_eq!(b_q.color, p.attention);
+        assert_eq!(b_q.width_px, 2.0);
+
+        let b_auth = resolve_border(InteractionState::Idle, Some(WaitKind::Auth), &p);
+        assert_eq!(b_auth.color, p.attention);
+        assert_eq!(b_auth.width_px, 2.0);
+
+        let b_done = resolve_border(InteractionState::Idle, Some(WaitKind::Done), &p);
+        assert_eq!(b_done.color, p.status_success);
+        assert_eq!(b_done.width_px, 2.0);
+
+        let b_err = resolve_border(InteractionState::Idle, Some(WaitKind::Error), &p);
+        assert_eq!(b_err.color, p.status_failed);
+        assert_eq!(b_err.width_px, 2.0);
+
+        // Active state always preserves the secondary border regardless of wait kind.
+        let b_act_done = resolve_border(InteractionState::Active, Some(WaitKind::Done), &p);
+        assert_eq!(b_act_done.color, p.secondary);
+        assert_eq!(b_act_done.width_px, 2.0);
+
+        let b_act_err = resolve_border(InteractionState::Active, Some(WaitKind::Error), &p);
+        assert_eq!(b_act_err.color, p.secondary);
+        assert_eq!(b_act_err.width_px, 2.0);
     }
 
     #[test]
