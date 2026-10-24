@@ -15,7 +15,7 @@ use crate::widgets::{
     PanelSection, PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
     ProjectRail, RailTile, ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter,
     SplitterDragState, TOAST_HEIGHT, TOAST_WIDTH, TerminalBadges, TerminalListItem,
-    ToastNotification, ViewerContainer, heading_text,
+    ToastNotification, ViewerContainer, WaitKind, heading_text,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -255,7 +255,7 @@ pub fn draw_widgets_page(
         .with_state(state)
         .with_badges(TerminalBadges {
             bell,
-            attention: waiting,
+            attention: waiting.then_some(WaitKind::Permission),
             ..TerminalBadges::default()
         })
         .draw(canvas, fonts, palette);
@@ -349,7 +349,7 @@ pub fn draw_widgets_page(
         .with_badges(TerminalBadges {
             dead: is_dead,
             bell,
-            attention: waiting,
+            attention: waiting.then_some(WaitKind::Permission),
             ..TerminalBadges::default()
         })
         .draw(canvas, fonts, palette, level1);
@@ -621,7 +621,7 @@ fn draw_sidebar_v0516_section(
 
     let none = TerminalBadges::default();
     let waiting = TerminalBadges {
-        attention: true,
+        attention: Some(WaitKind::Permission),
         ..none
     };
 

@@ -432,7 +432,7 @@ impl PreviewCard {
             rect: self.rect,
             radius: Self::RADIUS,
             fill: None,
-            stroke: Some(resolve_border(self.state, self.badges.attention, palette)),
+            stroke: Some(resolve_border(self.state, self.badges.has_attention(), palette)),
         }
         .draw(canvas);
         if let Some(bar) = self.gradient_bar_rect() {
@@ -507,6 +507,7 @@ mod draw_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::WaitKind;
 
     fn card() -> PreviewCard {
         PreviewCard::new(
@@ -710,7 +711,7 @@ mod tests {
     #[test]
     fn attention_badge_sits_left_of_failed() {
         let c = card().with_badges(TerminalBadges {
-            attention: true,
+            attention: Some(WaitKind::Permission),
             bell: true,
             failed: true,
             ..TerminalBadges::default()
@@ -777,7 +778,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
-            attention: false,
+            attention: None,
             bell: true,
             failed: false,
             dead: true,
@@ -796,7 +797,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
-            attention: false,
+            attention: None,
             bell: false,
             failed: true,
             dead: true,
@@ -814,7 +815,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: false,
+            attention: None,
             bell: true,
             failed: false,
             dead: false,

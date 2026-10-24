@@ -15,15 +15,25 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
 use noriba_render::Canvas;
 
+/// The kind of attention/waiting state reported by a terminal or process (OSC 7501).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitKind {
+    Permission, // ✋
+    Question,   // ❓
+    Auth,       // 🔑
+    Done,       // ✅
+    Error,      // ❌
+}
+
 /// Which status badges a terminal shows, at the right edge of a
 /// `TerminalListItem` and in a `PreviewCard` header. Since v0.4.23 they
-/// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋
-/// (waiting for input), 🔊 (unread bell), ⏳ (running). While a terminal
-/// waits (✋), ⏳ and 🔊 are hidden (spec §3.2).
+/// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋ (waiting for input),
+/// 🔊 (unread bell), ⏳ (running). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
+/// While a terminal waits, ⏳ and 🔊 are hidden (spec §3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub running: bool,
-    pub attention: bool,
+    pub attention: Option<WaitKind>,
     pub bell: bool,
     pub failed: bool,
     pub dead: bool,
@@ -38,8 +48,13 @@ pub struct TerminalBadges {
 }
 
 impl TerminalBadges {
-    /// The badges to draw, right to left. ✋ hides ⏳ and 🔊 (spec §3.2:
-    /// a waiting terminal gets no bell badge, even for a bell that rang
+    /// Whether this terminal has any waiting / attention state.
+    pub fn has_attention(&self) -> bool {
+        self.attention.is_some()
+    }
+
+    /// The badges to draw, right to left. An attention badge hides ⏳ and 🔊
+    /// (spec §3.2: a waiting terminal gets no bell badge, even for a bell that rang
     /// before the wait began).
     pub fn stack(&self) -> Vec<BadgeKind> {
         let mut out = Vec::with_capacity(9);
@@ -58,13 +73,20 @@ impl TerminalBadges {
         if self.failed {
             out.push(BadgeKind::Failed);
         }
-        if self.attention {
-            out.push(BadgeKind::Attention);
+        if let Some(kind) = self.attention {
+            let badge = match kind {
+                WaitKind::Permission => BadgeKind::Attention,
+                WaitKind::Question => BadgeKind::AttentionQuestion,
+                WaitKind::Auth => BadgeKind::AttentionAuth,
+                WaitKind::Done => BadgeKind::AttentionDone,
+                WaitKind::Error => BadgeKind::AttentionError,
+            };
+            out.push(badge);
         }
-        if self.bell && !self.attention {
+        if self.bell && self.attention.is_none() {
             out.push(BadgeKind::Bell);
         }
-        if self.running && !self.attention {
+        if self.running && self.attention.is_none() {
             out.push(BadgeKind::Running);
         }
         if self.viewer_unseen {
@@ -251,7 +273,7 @@ impl TerminalListItem {
     /// not the active one (the active row keeps its blue look). Inset from
     /// the left edge so the bar stays inside the row's rounded corners.
     pub fn attention_bar_rect(&self) -> Option<Rect> {
-        if !self.badges.attention || self.state == InteractionState::Active {
+        if !self.badges.has_attention() || self.state == InteractionState::Active {
             return None;
         }
         const INSET_X: f32 = 5.0;
@@ -437,7 +459,7 @@ mod tests {
         let b = TerminalBadges {
             remote: Some(BadgeKind::RemoteMac),
             stale: true,
-            attention: true,
+            attention: Some(WaitKind::Permission),
             messaging_badge: Some(BadgeKind::MsgManual),
             ..TerminalBadges::default()
         };
@@ -582,7 +604,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
-            attention: false,
+            attention: None,
             bell: false,
             failed: false,
             dead: false,
@@ -593,7 +615,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: false,
+            attention: None,
             bell: false,
             failed: false,
             dead: false,
@@ -604,7 +626,7 @@ mod v0_4_6_badge_tests {
         let three = TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: false,
+            attention: None,
             bell: true,
             failed: true,
             dead: false,
@@ -621,7 +643,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
-            attention: false,
+            attention: None,
             bell: false,
             failed: false,
             dead: false,
@@ -639,7 +661,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: false,
+            attention: None,
             bell: false,
             failed: false,
             dead: false,
@@ -651,7 +673,7 @@ mod v0_4_6_badge_tests {
         let two = TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: false,
+            attention: None,
             bell: true,
             failed: false,
             dead: false,
@@ -668,7 +690,7 @@ mod v0_4_6_badge_tests {
             .with_badges(TerminalBadges {
                 viewer_unseen: false,
                 running: false,
-                attention: false,
+                attention: None,
                 bell: true,
                 failed: false,
                 dead: false,
@@ -685,7 +707,7 @@ mod v0_4_6_badge_tests {
         let all = TerminalBadges {
             viewer_unseen: false,
             running: true,
-            attention: true,
+            attention: Some(WaitKind::Permission),
             bell: true,
             failed: true,
             dead: true,
@@ -704,7 +726,7 @@ mod v0_4_6_badge_tests {
         assert_eq!(running.stack(), vec![BadgeKind::Running]);
         let bell = TerminalBadges {
             bell: true,
-            attention: false,
+            attention: None,
             ..TerminalBadges::default()
         };
         assert_eq!(bell.stack(), vec![BadgeKind::Bell]);
@@ -713,7 +735,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn elision_margin_counts_the_attention_badge() {
         let b = TerminalBadges {
-            attention: true,
+            attention: Some(WaitKind::Permission),
             ..TerminalBadges::default()
         };
         assert_eq!(elision_margin_for(b), 20);
@@ -738,7 +760,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn attention_bar_shows_on_an_inactive_waiting_row_only() {
         let waiting = TerminalBadges {
-            attention: true,
+            attention: Some(WaitKind::Permission),
             ..TerminalBadges::default()
         };
         let idle = item().with_badges(waiting);
@@ -767,7 +789,7 @@ mod v0_4_6_badge_tests {
     fn badge_rects_march_left_from_the_padding() {
         let b = TerminalBadges {
             dead: true,
-            attention: true,
+            attention: Some(WaitKind::Permission),
             ..TerminalBadges::default()
         };
         let i = item().with_badges(b);
@@ -781,7 +803,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn viewer_badge_is_last_and_coexists_with_attention() {
         let b = TerminalBadges {
-            attention: true,
+            attention: Some(WaitKind::Permission),
             viewer_unseen: true,
             ..Default::default()
         };
@@ -796,6 +818,21 @@ mod v0_4_6_badge_tests {
         assert_eq!(only.stack(), vec![BadgeKind::ViewerOpened]);
         assert_eq!(elision_margin_for(only), 20);
     }
+
+    #[test]
+    fn wait_kind_emits_corresponding_badge_and_hides_running_and_bell() {
+        let mut b = TerminalBadges::default();
+        b.running = true;
+        b.bell = true;
+        b.attention = Some(WaitKind::Question);
+        let s = b.stack();
+        assert!(s.contains(&BadgeKind::AttentionQuestion));
+        assert!(!s.contains(&BadgeKind::Running));
+        assert!(!s.contains(&BadgeKind::Bell));
+
+        b.attention = Some(WaitKind::Done);
+        assert!(b.stack().contains(&BadgeKind::AttentionDone));
+    }
 }
 
 #[cfg(test)]
@@ -809,7 +846,7 @@ mod v0_5_16_text_tests {
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 200.0, 34.0), "noriba")
             .with_secondary("~/projects/noriba", TruncateMode::Start)
             .with_badges(TerminalBadges {
-                attention: true,
+                attention: Some(WaitKind::Permission),
                 ..Default::default()
             });
         let l = row.text_layout(&m);
@@ -828,7 +865,7 @@ mod v0_5_16_text_tests {
         let m = FixedAdvance::new(8.0);
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 260.0, 34.0), "codex")
             .with_badges(TerminalBadges {
-                attention: true,
+                attention: Some(WaitKind::Permission),
                 ..Default::default()
             })
             .with_trailing("11m");

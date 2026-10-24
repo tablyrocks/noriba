@@ -51,7 +51,7 @@ pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_tex
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{BADGE_SIZE_PX, BadgeKind, brand_glyph, draw_badge, draw_emoji_badge};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
-pub use terminal_list_item::{TerminalBadges, TerminalListItem, elision_margin_for};
+pub use terminal_list_item::{TerminalBadges, TerminalListItem, WaitKind, elision_margin_for};
 pub use toast::*;
 pub use viewer_container::ViewerContainer;
 
