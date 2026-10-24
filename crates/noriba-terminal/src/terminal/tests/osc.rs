@@ -262,3 +262,33 @@ fn ris_ends_an_open_osc8_link() {
     let printed_after = (0..4).find(|&c| t.cell(c, 0).ch == 'b').expect("b printed");
     assert_eq!(link_of(&t, printed_after, 0), None);
 }
+
+// ---------- OSC 7501 ----------
+
+#[test]
+fn osc_7501_query_bel_pushes_response_to_out_buffer() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]7501;?\x07");
+    assert_eq!(t.drain_out(), b"\x1b]7501;?\x07".to_vec());
+}
+
+#[test]
+fn osc_7501_query_st_pushes_response_to_out_buffer() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]7501;?\x1b\\");
+    assert_eq!(t.drain_out(), b"\x1b]7501;?\x07".to_vec());
+}
+
+#[test]
+fn osc_7501_query_with_whitespace_pushes_response_to_out_buffer() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]7501; ? \x07");
+    assert_eq!(t.drain_out(), b"\x1b]7501;?\x07".to_vec());
+}
+
+#[test]
+fn osc_7501_non_query_does_not_push_response() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]7501;state=working\x07");
+    assert!(t.drain_out().is_empty());
+}

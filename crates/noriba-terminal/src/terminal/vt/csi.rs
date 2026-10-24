@@ -1,4 +1,4 @@
-use super::super::{OUT_BUFFER_CAP, Terminal, parse_extended_color};
+use super::super::{Terminal, parse_extended_color};
 use crate::screen::{ActiveScreen, SavedCursor};
 use crate::{Attributes, Color, CursorStyle, MouseEncoding, MouseTrackingMode};
 use std::time::Instant;
@@ -225,20 +225,9 @@ impl Terminal {
         }
     }
 
-    /// Queue response bytes for the host. Caps at `OUT_BUFFER_CAP` and
-    /// warns once when the cap is hit — we drop rather than block, since
-    /// a wedged `drain_out` caller is a symptom the user needs to see in
-    /// logs, not something we can transparently recover from.
+    /// Queue response bytes for the host. Delegates to [`Terminal::push_out`].
     fn push_response(&mut self, bytes: &[u8]) {
-        if self.out_buffer.len() + bytes.len() > OUT_BUFFER_CAP {
-            tracing::warn!(
-                queued = self.out_buffer.len(),
-                incoming = bytes.len(),
-                "terminal out_buffer at cap; dropping response"
-            );
-            return;
-        }
-        self.out_buffer.extend_from_slice(bytes);
+        self.push_out(bytes);
     }
 
     /// Emit the CPR reply for the *current* active-screen cursor. Row/col

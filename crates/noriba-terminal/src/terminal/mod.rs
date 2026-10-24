@@ -482,6 +482,20 @@ impl Terminal {
         std::mem::take(&mut self.out_buffer)
     }
 
+    /// Push bytes into the host response buffer (`out_buffer`). Caps at
+    /// `OUT_BUFFER_CAP` and logs a warning if the buffer overflows.
+    pub fn push_out(&mut self, bytes: &[u8]) {
+        if self.out_buffer.len() + bytes.len() > OUT_BUFFER_CAP {
+            tracing::warn!(
+                queued = self.out_buffer.len(),
+                incoming = bytes.len(),
+                "terminal out_buffer at cap; dropping response"
+            );
+            return;
+        }
+        self.out_buffer.extend_from_slice(bytes);
+    }
+
     /// True when the shell has enabled xterm bracketed-paste mode.
     pub fn bracketed_paste_active(&self) -> bool {
         self.bracketed_paste
@@ -633,6 +647,12 @@ impl Terminal {
                 self.handle_event(ev);
             }
         }
+    }
+
+    /// Process incoming bytes through the VT parser (alias for [`feed`](Self::feed)).
+    #[inline]
+    pub fn process(&mut self, bytes: &[u8]) {
+        self.feed(bytes);
     }
 
     fn handle_event(&mut self, ev: ParserEvent) {
