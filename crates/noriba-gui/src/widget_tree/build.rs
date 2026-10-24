@@ -12,6 +12,7 @@ use noriba_gallery::widgets::{
     TerminalListItem as GalleryTerminalListItem, ToastData, heading_text,
 };
 
+use crate::attention::Attention;
 use crate::cwd_sync::display_cwd_path;
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
@@ -338,17 +339,37 @@ fn build_sidebar_node(
     let rail_tiles: Vec<RailTile> = state
         .projects
         .iter()
-        .map(|project| RailTile {
-            name: project.name.clone(),
-            active: state.active_project == Some(project.id),
-            waiting: state
-                .terminal_rows(project.id)
-                .iter()
-                .filter(|tid| state.attention.contains_key(tid))
-                .count(),
-            running: false,
-            done: 0,
-            errors: 0,
+        .map(|project| {
+            let mut waiting = 0;
+            let mut errors = 0;
+            let mut done = 0;
+            for tid in state.terminal_rows(project.id) {
+                if let Some(kind) = state.attention.get(&tid).and_then(Attention::wait_kind) {
+                    match kind {
+                        noriba_gallery::widgets::WaitKind::Permission
+                        | noriba_gallery::widgets::WaitKind::Question
+                        | noriba_gallery::widgets::WaitKind::Auth => waiting += 1,
+                        noriba_gallery::widgets::WaitKind::Done => done += 1,
+                        noriba_gallery::widgets::WaitKind::Error => errors += 1,
+                    }
+                }
+                if state.unread_failures.contains_key(&tid)
+                    && !matches!(
+                        state.attention.get(&tid).and_then(Attention::wait_kind),
+                        Some(noriba_gallery::widgets::WaitKind::Error)
+                    )
+                {
+                    errors += 1;
+                }
+            }
+            RailTile {
+                name: project.name.clone(),
+                active: state.active_project == Some(project.id),
+                waiting,
+                running: false,
+                done,
+                errors,
+            }
         })
         .collect();
 
@@ -419,6 +440,8 @@ fn build_sidebar_node(
             active: tile.active,
             waiting: tile.waiting,
             running: false,
+            done: tile.done,
+            errors: tile.errors,
         })
         .collect();
 
@@ -534,6 +557,7 @@ fn terminal_row(
         is_dead: badges.dead,
         is_running: false,
         is_waiting: badges.attention.is_some(),
+        attention: badges.attention,
         has_unseen_viewer: badges.viewer_unseen,
         messaging_badge: None,
         remote: state.remote.get(tid).map(remote_mark),
@@ -561,6 +585,7 @@ fn remote_card(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> Preview
         has_unread_failure: false,
         is_running: false,
         is_waiting: state.attention.contains_key(&remote.id),
+        attention: state.attention.get(&remote.id).and_then(Attention::wait_kind),
         has_unseen_viewer: false,
         messaging_badge: None,
         remote: Some(remote_mark(remote)),
@@ -623,6 +648,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 has_unread_failure: state.unread_failures.contains_key(&term.id),
                 is_running: false,
                 is_waiting: state.attention.contains_key(&term.id),
+                attention: state.attention.get(&term.id).and_then(Attention::wait_kind),
                 has_unseen_viewer: state.viewer.has_unseen(term.id),
                 messaging_badge: None,
                 remote: None,

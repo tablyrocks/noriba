@@ -2,7 +2,7 @@
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
 use crate::state::ids::TerminalId;
-use noriba_gallery::widgets::{StatusLabel, StatusTone};
+use noriba_gallery::widgets::{StatusLabel, StatusTone, WaitKind};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Session state derived from OSC 133 event stream. `Unknown` is the
@@ -36,6 +36,20 @@ pub enum SessionStatus {
 /// `preview_overlay_text_for_status`) was dropped in the v0.4.6 revision
 /// so the miniature grid is never occluded.
 ///
+/// Formats status elapsed duration into concise human-readable text.
+pub fn format_status_time(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h", secs / 3600)
+    } else {
+        format!("{}d", secs / 86_400)
+    }
+}
+
 /// Lives here rather than alongside `StatusLabel` in `noriba-gallery`
 /// because it consumes `SessionStatus`, and the dependency direction
 /// (`noriba-gui` -> `noriba-gallery`, never the reverse) keeps that type
@@ -45,19 +59,46 @@ pub enum SessionStatus {
 pub fn main_terminal_status_label(
     status: &SessionStatus,
     waiting_since: Option<Instant>,
+    wait_kind: Option<WaitKind>,
     now: Instant,
 ) -> Option<StatusLabel> {
     const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
     if let Some(since) = waiting_since {
-        let minutes = now.saturating_duration_since(since).as_secs() / 60;
-        let text = if minutes == 0 {
-            "✋ Waiting for input — <1m".to_string()
-        } else {
-            format!("✋ Waiting for input — {minutes}m")
-        };
-        return Some(StatusLabel {
-            text,
-            tone: StatusTone::Waiting,
+        let elapsed = now.saturating_duration_since(since);
+        let time_str = format_status_time(elapsed);
+        return Some(match wait_kind {
+            Some(WaitKind::Permission) => StatusLabel {
+                text: format!("✋ Action Required — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Question) => StatusLabel {
+                text: format!("❓ Question — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Auth) => StatusLabel {
+                text: format!("🔑 Sign-in required — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Done) => StatusLabel {
+                text: format!("✅ Turn complete — {time_str}"),
+                tone: StatusTone::Success,
+            },
+            Some(WaitKind::Error) => StatusLabel {
+                text: format!("❌ Error — {time_str}"),
+                tone: StatusTone::Failed,
+            },
+            None => {
+                let minutes = elapsed.as_secs() / 60;
+                let text = if minutes == 0 {
+                    "✋ Waiting for input — <1m".to_string()
+                } else {
+                    format!("✋ Waiting for input — {minutes}m")
+                };
+                StatusLabel {
+                    text,
+                    tone: StatusTone::Waiting,
+                }
+            }
         });
     }
     match status {
@@ -176,6 +217,7 @@ mod v0_4_6_main_terminal_tests {
                 start: Instant::now() - Duration::from_secs(5),
             },
             None,
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -197,6 +239,7 @@ mod v0_4_6_main_terminal_tests {
                 finished_at: Instant::now() - Duration::from_secs(1),
             },
             None,
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -206,9 +249,12 @@ mod v0_4_6_main_terminal_tests {
 
     #[test]
     fn header_label_idle_and_unknown_hidden() {
-        assert!(main_terminal_status_label(&SessionStatus::Idle, None, Instant::now()).is_none());
         assert!(
-            main_terminal_status_label(&SessionStatus::Unknown, None, Instant::now()).is_none()
+            main_terminal_status_label(&SessionStatus::Idle, None, None, Instant::now()).is_none()
+        );
+        assert!(
+            main_terminal_status_label(&SessionStatus::Unknown, None, None, Instant::now())
+                .is_none()
         );
     }
 
@@ -219,11 +265,12 @@ mod v0_4_6_main_terminal_tests {
             command: None,
             start: now,
         };
-        let label = main_terminal_status_label(&running, Some(now), now).unwrap();
+        let label = main_terminal_status_label(&running, Some(now), None, now).unwrap();
         assert_eq!(label.text, "✋ Waiting for input — <1m");
         assert_eq!(label.tone, StatusTone::Waiting);
-        let label = main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), now)
-            .unwrap();
+        let label =
+            main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), None, now)
+                .unwrap();
         assert_eq!(label.text, "✋ Waiting for input — 2m");
     }
 
@@ -236,7 +283,7 @@ mod v0_4_6_main_terminal_tests {
             command: None,
             finished_at: now,
         };
-        let label = main_terminal_status_label(&finished, None, now).unwrap();
+        let label = main_terminal_status_label(&finished, None, None, now).unwrap();
         assert_eq!(label.text, "🔺 exit 1 in 3s");
     }
 }

@@ -7,7 +7,9 @@ use std::ops::Range;
 use noriba_gallery::primitives::{
     CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
 };
-use noriba_gallery::widgets::{HeaderAction, RemoteInputPanelLayout, StatusLabel, ToastData};
+use noriba_gallery::widgets::{
+    HeaderAction, RemoteInputPanelLayout, StatusLabel, ToastData, WaitKind,
+};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::terminal_settings::SettingsTab;
@@ -16,6 +18,7 @@ use crate::widget_id::{ToastKind, WidgetId};
 /// One project tile of the sidebar rail (v0.5.16), already positioned on
 /// `ProjectRail::tile_rect` (scroll applied; may lie outside the rail's list,
 /// which the draw walk clips).
+#[derive(Clone, Debug)]
 pub struct RailTileRow {
     pub pid: ProjectId,
     pub rect: Rect,
@@ -25,6 +28,10 @@ pub struct RailTileRow {
     pub waiting: usize,
     /// Filled by `apply_session_badges` (Session state); `false` at build.
     pub running: bool,
+    /// Terminals of the project that finished with errors.
+    pub errors: usize,
+    /// Terminals of the project that finished successfully.
+    pub done: usize,
 }
 
 /// #87: what marks a row or card as a remote terminal.
@@ -61,6 +68,8 @@ pub struct TerminalRow {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// OSC 7501 wait kind (if waiting).
+    pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
     /// v0.5.4: LAN messaging status badge.
@@ -91,6 +100,8 @@ pub struct PreviewCardLayout {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// OSC 7501 wait kind (if waiting).
+    pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
     /// v0.5.4: LAN messaging status badge.

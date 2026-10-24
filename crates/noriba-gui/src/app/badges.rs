@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::attention::Attention;
+use crate::attention::{Attention, AttentionSource};
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
 use crate::state::app_state::AppState;
@@ -13,6 +13,7 @@ use crate::state::ids::TerminalId;
 use crate::state::remote::{RemoteHub, RemotePeer};
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
+use noriba_gallery::widgets::WaitKind;
 use noriba_messaging::mirror::WireStatus;
 
 /// Whether `tid` runs a command: a live session's status, or a remote
@@ -51,14 +52,44 @@ pub(super) fn apply_session_badges(
                 elsewhere,
                 ..
             } => {
-                // A waiting terminal is not counted as running (spec 1.2).
                 for tile in tiles {
-                    tile.running = state
-                        .terminal_rows(tile.pid)
-                        .iter()
-                        .any(|tid| !attention.contains_key(tid) && running(sessions, remote, *tid));
+                    let mut waiting = 0;
+                    let mut errors = 0;
+                    let mut done = 0;
+                    let mut is_running = false;
+                    for tid in state.terminal_rows(tile.pid) {
+                        let attn = attention.get(&tid);
+                        if let Some(kind) = attn.and_then(Attention::wait_kind) {
+                            match kind {
+                                WaitKind::Permission | WaitKind::Question | WaitKind::Auth => {
+                                    waiting += 1;
+                                }
+                                WaitKind::Done => done += 1,
+                                WaitKind::Error => errors += 1,
+                            }
+                        }
+                        if state.unread_failures.contains_key(&tid)
+                            && !matches!(
+                                attn.and_then(Attention::wait_kind),
+                                Some(WaitKind::Error)
+                            )
+                        {
+                            errors += 1;
+                        }
+                        if attn.is_none() && running(sessions, remote, tid) {
+                            is_running = true;
+                        }
+                    }
+                    tile.waiting = waiting;
+                    tile.errors = errors;
+                    tile.done = done;
+                    tile.running = is_running;
                 }
                 for terminal in current.iter_mut().chain(elsewhere.iter_mut()) {
+                    let attn = attention.get(&terminal.tid);
+                    let wait_kind = attn.and_then(Attention::wait_kind);
+                    terminal.attention = wait_kind;
+                    terminal.is_waiting = wait_kind.is_some();
                     terminal.is_running = !attention.contains_key(&terminal.tid)
                         && running(sessions, remote, terminal.tid);
                     terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
@@ -67,6 +98,10 @@ pub(super) fn apply_session_badges(
             }
             WidgetNode::PreviewCarousel { cards, .. } => {
                 for card in cards {
+                    let attn = attention.get(&card.tid);
+                    let wait_kind = attn.and_then(Attention::wait_kind);
+                    card.attention = wait_kind;
+                    card.is_waiting = wait_kind.is_some();
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                     card.is_running =
@@ -85,10 +120,23 @@ pub(super) fn apply_session_badges(
                         let accepts = remote.peer(&r.peer).is_some_and(RemotePeer::accepts_input);
                         return Some(remote_status_label(r, accepts, now));
                     }
-                    let session_label = sessions.get(&tid).and_then(|session| {
-                        let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
-                        main_terminal_status_label(session.status(), waiting_since, now)
-                    });
+                    let session_label = {
+                        let session_status = sessions
+                            .get(&tid)
+                            .map(Session::status)
+                            .unwrap_or(&SessionStatus::Idle);
+                        let attn = attention.get(&tid);
+                        let waiting_since = attn.and_then(Attention::waiting_since);
+                        let wait_kind = attn.and_then(|a| match a {
+                            Attention::Waiting {
+                                source: AttentionSource::Osc7501,
+                                kind,
+                                ..
+                            } => Some(*kind),
+                            _ => None,
+                        });
+                        main_terminal_status_label(session_status, waiting_since, wait_kind, now)
+                    };
                     header_status_label(session_label, crate::messaging::info_for(messaging, tid))
                 });
             }
@@ -111,4 +159,487 @@ pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
             }
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use crate::attention::{Attention, AttentionSource};
+    use crate::session::Session;
+    use crate::state::app_state::AppState;
+    use crate::state::ids::{ProjectId, TerminalId};
+    use crate::state::project::{TerminalSpec, TerminalStatus};
+    use crate::state::remote::RemoteHub;
+    use crate::state::session_status::SessionStatus;
+    use crate::state::shell_choice::ShellChoice;
+    use crate::widget_tree::node::{PreviewCardLayout, RailTileRow, TerminalRow};
+    use crate::widget_tree::{WidgetNode, WidgetTree};
+    use noriba_gallery::primitives::{Rect, TruncateMode};
+    use noriba_gallery::widgets::{HeaderAction, StatusTone, WaitKind};
+
+    fn add_test_terminal(state: &mut AppState, pid: ProjectId, id: TerminalId, name: &str) {
+        let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
+        proj.terminals.push(TerminalSpec {
+            id,
+            shell: ShellChoice::platform_default(),
+            name: name.into(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+    }
+
+    fn make_test_tree(
+        pid: ProjectId,
+        active_tid: TerminalId,
+        terminals: &[(TerminalId, &'static str)],
+    ) -> WidgetTree {
+        let rail_tiles = vec![RailTileRow {
+            pid,
+            rect: Rect::default(),
+            name: "test-proj".into(),
+            active: true,
+            waiting: 0,
+            running: false,
+            done: 0,
+            errors: 0,
+        }];
+        let current_rows: Vec<TerminalRow> = terminals
+            .iter()
+            .map(|(tid, name)| TerminalRow {
+                tid: *tid,
+                rect: Rect::default(),
+                name: (*name).into(),
+                secondary: None,
+                secondary_truncate: TruncateMode::Start,
+                trailing: None,
+                active: *tid == active_tid,
+                has_unread_bell: false,
+                has_unread_failure: false,
+                is_dead: false,
+                is_running: false,
+                is_waiting: false,
+                attention: None,
+                has_unseen_viewer: false,
+                messaging_badge: None,
+                remote: None,
+            })
+            .collect();
+        let preview_cards: Vec<PreviewCardLayout> = terminals
+            .iter()
+            .map(|(tid, name)| PreviewCardLayout {
+                tid: *tid,
+                rect: Rect::default(),
+                name: (*name).into(),
+                active: *tid == active_tid,
+                is_dead: false,
+                has_unread_bell: false,
+                has_unread_failure: false,
+                is_running: false,
+                is_waiting: false,
+                attention: None,
+                has_unseen_viewer: false,
+                messaging_badge: None,
+                remote: None,
+            })
+            .collect();
+
+        WidgetTree {
+            root_rect: Rect::default(),
+            nodes: vec![
+                WidgetNode::Sidebar {
+                    rect: Rect::default(),
+                    collapsed: false,
+                    tiles: rail_tiles,
+                    rail_scroll_y: 0.0,
+                    current: current_rows,
+                    elsewhere: vec![],
+                    panel_scroll_y: 0.0,
+                    current_heading: None,
+                    elsewhere_heading: None,
+                },
+                WidgetNode::PreviewCarousel {
+                    rect: Rect::default(),
+                    viewport_rect: Rect::default(),
+                    prev_rect: Rect::default(),
+                    next_rect: Rect::default(),
+                    cards: preview_cards,
+                    prev_enabled: false,
+                    next_enabled: false,
+                },
+                WidgetNode::MainTerminalContainer {
+                    rect: Rect::default(),
+                    active_terminal: Some(active_tid),
+                    session_name: Some("test".into()),
+                    status_label: None,
+                    header_action: HeaderAction::Close,
+                    reply_open: false,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn apply_session_badges_populates_wait_kinds_on_sidebar_and_preview_cards() {
+        let (mut state, _) = AppState::seeded();
+        let pid = state.projects[0].id;
+
+        let t_perm = TerminalId::new();
+        let t_quest = TerminalId::new();
+        let t_auth = TerminalId::new();
+        let t_done = TerminalId::new();
+        let t_err = TerminalId::new();
+
+        for &(tid, name) in &[
+            (t_perm, "perm"),
+            (t_quest, "quest"),
+            (t_auth, "auth"),
+            (t_done, "done"),
+            (t_err, "err"),
+        ] {
+            add_test_terminal(&mut state, pid, tid, name);
+        }
+        state.active_project = Some(pid);
+        state.active_terminal = Some(t_perm);
+
+        let t0 = Instant::now() - Duration::from_secs(10);
+        let mut attention = HashMap::new();
+        attention.insert(
+            t_perm,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Permission,
+            },
+        );
+        attention.insert(
+            t_quest,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            },
+        );
+        attention.insert(
+            t_auth,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Auth,
+            },
+        );
+        attention.insert(
+            t_done,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Done,
+            },
+        );
+        attention.insert(
+            t_err,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Error,
+            },
+        );
+
+        let sessions = HashMap::new();
+        let messaging = HashMap::new();
+        let remote = RemoteHub::default();
+
+        let mut tree = make_test_tree(
+            pid,
+            t_perm,
+            &[
+                (t_perm, "perm"),
+                (t_quest, "quest"),
+                (t_auth, "auth"),
+                (t_done, "done"),
+                (t_err, "err"),
+            ],
+        );
+
+        apply_session_badges(
+            &mut tree,
+            &state,
+            &sessions,
+            &attention,
+            &messaging,
+            &remote,
+        );
+
+        for node in &tree.nodes {
+            match node {
+                WidgetNode::Sidebar { current, .. } => {
+                    let find_row = |id| current.iter().find(|r| r.tid == id).unwrap();
+                    assert_eq!(find_row(t_perm).attention, Some(WaitKind::Permission));
+                    assert!(find_row(t_perm).is_waiting);
+                    assert_eq!(find_row(t_quest).attention, Some(WaitKind::Question));
+                    assert!(find_row(t_quest).is_waiting);
+                    assert_eq!(find_row(t_auth).attention, Some(WaitKind::Auth));
+                    assert!(find_row(t_auth).is_waiting);
+                    assert_eq!(find_row(t_done).attention, Some(WaitKind::Done));
+                    assert!(find_row(t_done).is_waiting);
+                    assert_eq!(find_row(t_err).attention, Some(WaitKind::Error));
+                    assert!(find_row(t_err).is_waiting);
+                }
+                WidgetNode::PreviewCarousel { cards, .. } => {
+                    let find_card = |id| cards.iter().find(|c| c.tid == id).unwrap();
+                    assert_eq!(find_card(t_perm).attention, Some(WaitKind::Permission));
+                    assert_eq!(find_card(t_done).attention, Some(WaitKind::Done));
+                    assert_eq!(find_card(t_err).attention, Some(WaitKind::Error));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn apply_session_badges_populates_main_terminal_status_label() {
+        let (mut state, _) = AppState::seeded();
+        let pid = state.projects[0].id;
+
+        let t_perm = TerminalId::new();
+        let t_quest = TerminalId::new();
+        let t_auth = TerminalId::new();
+        let t_done = TerminalId::new();
+        let t_err = TerminalId::new();
+        let t_work = TerminalId::new();
+
+        for &(tid, name) in &[
+            (t_perm, "perm"),
+            (t_quest, "quest"),
+            (t_auth, "auth"),
+            (t_done, "done"),
+            (t_err, "err"),
+            (t_work, "work"),
+        ] {
+            add_test_terminal(&mut state, pid, tid, name);
+        }
+        state.active_project = Some(pid);
+
+        let t0 = Instant::now() - Duration::from_secs(12);
+        let mut attention = HashMap::new();
+        attention.insert(
+            t_perm,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Permission,
+            },
+        );
+        attention.insert(
+            t_quest,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            },
+        );
+        attention.insert(
+            t_auth,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Auth,
+            },
+        );
+        attention.insert(
+            t_done,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Done,
+            },
+        );
+        attention.insert(
+            t_err,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Error,
+            },
+        );
+
+        let mut sessions = HashMap::new();
+        let mut session_work = Session::new_for_test();
+        session_work.set_status(SessionStatus::Running {
+            command: Some("agent".into()),
+            start: Instant::now() - Duration::from_secs(45),
+        });
+        sessions.insert(t_work, session_work);
+
+        let messaging = HashMap::new();
+        let remote = RemoteHub::default();
+
+        let cases = [
+            (t_perm, StatusTone::Waiting, "✋ Action Required — "),
+            (t_quest, StatusTone::Waiting, "❓ Question — "),
+            (t_auth, StatusTone::Waiting, "🔑 Sign-in required — "),
+            (t_done, StatusTone::Success, "✅ Turn complete — "),
+            (t_err, StatusTone::Failed, "❌ Error — "),
+            (t_work, StatusTone::Running, "⏳ Running — "),
+        ];
+
+        for (tid, expected_tone, prefix) in cases {
+            state.active_terminal = Some(tid);
+            let mut tree = make_test_tree(
+                pid,
+                tid,
+                &[
+                    (t_perm, "perm"),
+                    (t_quest, "quest"),
+                    (t_auth, "auth"),
+                    (t_done, "done"),
+                    (t_err, "err"),
+                    (t_work, "work"),
+                ],
+            );
+
+            apply_session_badges(
+                &mut tree,
+                &state,
+                &sessions,
+                &attention,
+                &messaging,
+                &remote,
+            );
+
+            let label = tree
+                .nodes
+                .iter()
+                .find_map(|node| match node {
+                    WidgetNode::MainTerminalContainer { status_label, .. } => status_label.clone(),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("status_label should be populated for {prefix}"));
+
+            assert_eq!(label.tone, expected_tone);
+            assert!(
+                label.text.starts_with(prefix),
+                "expected prefix '{prefix}', got '{}'",
+                label.text
+            );
+        }
+    }
+
+    #[test]
+    fn apply_session_badges_populates_rail_tile_counts_and_running() {
+        let (mut state, _) = AppState::seeded();
+        let pid = state.projects[0].id;
+
+        let t_wait1 = TerminalId::new();
+        let t_wait2 = TerminalId::new();
+        let t_done = TerminalId::new();
+        let t_err1 = TerminalId::new();
+        let t_err2 = TerminalId::new();
+        let t_run = TerminalId::new();
+
+        for &(tid, name) in &[
+            (t_wait1, "w1"),
+            (t_wait2, "w2"),
+            (t_done, "d"),
+            (t_err1, "e1"),
+            (t_err2, "e2"),
+            (t_run, "r"),
+        ] {
+            add_test_terminal(&mut state, pid, tid, name);
+        }
+        state.active_project = Some(pid);
+
+        // Plant shell exit failure on t_err2
+        state.unread_failures.insert(
+            t_err2,
+            crate::state::session_status::ExitInfo {
+                exit_code: 1,
+                command: Some("cmd".into()),
+                duration: Duration::from_secs(1),
+                finished_at: std::time::SystemTime::now(),
+            },
+        );
+
+        let t0 = Instant::now() - Duration::from_secs(5);
+        let mut attention = HashMap::new();
+        attention.insert(
+            t_wait1,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Permission,
+            },
+        );
+        attention.insert(
+            t_wait2,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Auth,
+            },
+        );
+        attention.insert(
+            t_done,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Done,
+            },
+        );
+        attention.insert(
+            t_err1,
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Error,
+            },
+        );
+
+        let mut sessions = HashMap::new();
+        let mut session_run = Session::new_for_test();
+        session_run.set_status(SessionStatus::Running {
+            command: Some("agent".into()),
+            start: Instant::now() - Duration::from_secs(10),
+        });
+        sessions.insert(t_run, session_run);
+
+        let messaging = HashMap::new();
+        let remote = RemoteHub::default();
+
+        let mut tree = make_test_tree(
+            pid,
+            t_wait1,
+            &[
+                (t_wait1, "w1"),
+                (t_wait2, "w2"),
+                (t_done, "d"),
+                (t_err1, "e1"),
+                (t_err2, "e2"),
+                (t_run, "r"),
+            ],
+        );
+
+        apply_session_badges(
+            &mut tree,
+            &state,
+            &sessions,
+            &attention,
+            &messaging,
+            &remote,
+        );
+
+        let tile = tree
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                WidgetNode::Sidebar { tiles, .. } => tiles.first().cloned(),
+                _ => None,
+            })
+            .expect("rail tile should exist");
+
+        assert_eq!(tile.waiting, 2, "2 waiting terminals (Permission + Auth)");
+        assert_eq!(tile.done, 1, "1 done terminal");
+        assert_eq!(tile.errors, 2, "2 error terminals (OSC 7501 Error + unread_failures)");
+        assert!(tile.running, "1 running terminal");
+    }
 }

@@ -208,6 +208,8 @@ fn sidebar_project_tile_has_no_action_icon_slots() {
             active: _,
             waiting: _,
             running: _,
+            done: _,
+            errors: _,
         } = tile;
     }
 

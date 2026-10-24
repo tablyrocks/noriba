@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use noriba_gallery::widgets::TerminalBadges;
 use noriba_messaging::mirror::WireStatus;
 
+use crate::attention::Attention;
 use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
@@ -85,8 +86,8 @@ pub fn age_text(elapsed: Duration) -> String {
 pub fn state_badges(state: &AppState, tid: TerminalId) -> TerminalBadges {
     let attention = state
         .attention
-        .contains_key(&tid)
-        .then_some(noriba_gallery::widgets::WaitKind::Permission);
+        .get(&tid)
+        .and_then(Attention::wait_kind);
     if let Some(spec) = state.find_terminal(tid) {
         return TerminalBadges {
             attention,

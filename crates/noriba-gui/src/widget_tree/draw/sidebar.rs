@@ -48,8 +48,8 @@ pub(super) fn draw_sidebar(
                     active: t.active,
                     waiting: t.waiting,
                     running: t.running,
-                    done: 0,
-                    errors: 0,
+                    done: t.done,
+                    errors: t.errors,
                 })
                 .collect(),
         )
@@ -217,7 +217,7 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
 fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
     TerminalBadges {
         running: row.is_running,
-        attention: row.is_waiting.then_some(noriba_gallery::widgets::WaitKind::Permission),
+        attention: row.attention,
         bell: row.has_unread_bell,
         failed: row.has_unread_failure,
         dead: row.is_dead,
