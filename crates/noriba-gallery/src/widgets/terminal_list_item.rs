@@ -848,10 +848,12 @@ mod v0_4_6_badge_tests {
 
     #[test]
     fn wait_kind_emits_corresponding_badge_and_hides_running_and_bell() {
-        let mut b = TerminalBadges::default();
-        b.running = true;
-        b.bell = true;
-        b.attention = Some(WaitKind::Question);
+        let mut b = TerminalBadges {
+            running: true,
+            bell: true,
+            attention: Some(WaitKind::Question),
+            ..Default::default()
+        };
         let s = b.stack();
         assert!(s.contains(&BadgeKind::AttentionQuestion));
         assert!(!s.contains(&BadgeKind::Running));

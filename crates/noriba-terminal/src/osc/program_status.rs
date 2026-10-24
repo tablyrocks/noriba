@@ -91,8 +91,8 @@ pub fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut out = Vec::with_capacity((clean.len() * 3) / 4);
-    let mut chunks = clean.chunks_exact(4);
-    for chunk in chunks.by_ref() {
+    let (chunks, rem) = clean.as_chunks::<4>();
+    for chunk in chunks {
         let b0 = b64_char_value(chunk[0])?;
         let b1 = b64_char_value(chunk[1])?;
         let b2 = b64_char_value(chunk[2])?;
@@ -103,7 +103,6 @@ pub fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
         out.push(((b2 & 0x03) << 6) | b3);
     }
 
-    let rem = chunks.remainder();
     match rem.len() {
         0 => {}
         2 => {

@@ -281,19 +281,19 @@ fn resolve_border(
     attention: Option<WaitKind>,
     palette: &Palette,
 ) -> StrokeSpec {
-    if state != InteractionState::Active {
-        if let Some(kind) = attention {
-            let color = match kind {
-                WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
-                WaitKind::Done => palette.status_success,
-                WaitKind::Error => palette.status_failed,
-            };
-            return StrokeSpec {
-                color,
-                alpha: 1.0,
-                width_px: 2.0,
-            };
-        }
+    if state != InteractionState::Active
+        && let Some(kind) = attention
+    {
+        let color = match kind {
+            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
+            WaitKind::Done => palette.status_success,
+            WaitKind::Error => palette.status_failed,
+        };
+        return StrokeSpec {
+            color,
+            alpha: 1.0,
+            width_px: 2.0,
+        };
     }
 
     match state {

@@ -463,9 +463,11 @@ mod tests {
     #[test]
     fn rail_tile_presents_highest_priority_status_indicator() {
         let palette = Palette::cool_dark();
-        let mut tile = RailTile::default();
-        tile.done = 1;
-        tile.running = true;
+        let mut tile = RailTile {
+            done: 1,
+            running: true,
+            ..Default::default()
+        };
         // Done dot displays green
         assert_eq!(tile.status_indicator(), Some(RailStatusIndicator::Done));
         assert_eq!(

@@ -30,10 +30,10 @@ impl Terminal {
                 self.push_out(b"\x1b]7501;?\x07");
                 return;
             }
-            if let Some(ev) = crate::osc::program_status::parse_osc_7501(params) {
-                if self.program_status_events.len() < 1024 {
-                    self.program_status_events.push(ev);
-                }
+            if let Some(ev) = crate::osc::program_status::parse_osc_7501(params)
+                && self.program_status_events.len() < 1024
+            {
+                self.program_status_events.push(ev);
             }
             return;
         }
