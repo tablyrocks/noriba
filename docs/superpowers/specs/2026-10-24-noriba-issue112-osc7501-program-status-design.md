@@ -6,7 +6,7 @@
   - [`2026-09-16-noriba-roadmap-v2.md`](2026-09-16-noriba-roadmap-v2.md) §3.32（v0.4.23: Attention indicator / input wait visualization）
   - [`2026-10-05-agent-attention-signals-findings.md`](../spikes/2026-10-05-agent-attention-signals-findings.md)（v0.4.23 spike: 各エージェントの入力待ちシグナル調査結果）
   - [`2026-10-09-noriba-v0.5.2-os-notifications-design.md`](2026-10-09-noriba-v0.5.2-os-notifications-design.md)（v0.5.2: OS 通知システム）
-- 状態: 洋一郎さんレビュー中 (Brainstorming フェーズ)
+- 状態: 合意完了 (Approved / Planning フェーズ)
 
 ---
 
@@ -63,6 +63,8 @@ noriba は v0.4.23 でエージェント（Claude Code、Codex CLI、Gemini CLI 
 | **D3** | **状態・kind 別バッジ体系** | 状況を細かく把握できるよう、すべての状態・kind ごとに固有の絵文字バッジを割り当てる。<br>・承認待ち (`blocked:permission`): **`✋` (手)**<br>・質問待ち (`blocked:question`): **`❓` (ハテナ)**<br>・認証待ち (`blocked:auth`): **`🔑` (鍵)**<br>・ターン完了 (`done`): **`✅` (緑チェック)**<br>・エージェントエラー (`error`): **`❌` (赤バツ)** ※プロセスの異常終了 `🔺` と明確に分離<br>・作業中 (`working`): **`⏳` (砂時計)**<br>・待機中 (`idle`): バッジなし |
 | **D4** | **`Ctrl+Shift+J`（次へジャンプ）の対象** | `✋`, `❓`, `🔑`, `✅`, `❌` の**すべてをジャンプ対象**（ユーザーの確認・アクションが必要な状態）とする。内部的には `Attention::Waiting { since, kind }` として管理する。 |
 | **D5** | **解除契機 (Acknowledge)** | ユーザーがそのターミナルをアクティブにして画面を確認した瞬間、またはキー入力を送信した瞬間に、バッジが消えて静かな `idle`（バッジなし）に戻る。 |
+| **D6** | **サイドバー行の見た目（案C）** | 非アクティブな待機行は「3系統ハイブリッド」を採用。<br>・要アクション（`✋`, `❓`, `🔑`）: アンバー（`attention` / `attention_soft`）<br>・ターン完了（`✅`）: グリーン（`status_success` / 淡い緑 fill）<br>・エラー（`❌`）: レッド（`danger` / 淡い赤 fill） |
+| **D7** | **ヘッダラベル文言と `msg` 方針（方針1）** | メインターミナルヘッダは常に固定の定型文＋経過時間（例: `✋ Action Required — <時間>`）を表示し、画面の視覚的安定性を保つ。<br>`msg=` テキスト（承認内容や質問文等）は、画面外のユーザーを呼び戻す **OS 通知本文およびリモートターミナル待機サマリ専用** として活用する。 |
 
 ---
 
@@ -70,16 +72,16 @@ noriba は v0.4.23 でエージェント（Claude Code、Codex CLI、Gemini CLI 
 
 ### 5.1 状態と UI 表示のマッピング仕様
 
-| `state` | `kind` | 状態の意味 | サイドバーバッジ | ヘッダラベル (`main_terminal_status_label`) | OS 通知本文 |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| **`idle`** | - | 待機中（プロンプト入力待ち） | （なし） | （なし） | なし |
-| **`working`** | - | 思考中・ツール実行中 | **`⏳`** | `⏳ Running — <経過秒>s`<br>*(progressがあれば進捗%も表示可)* | なし |
-| **`blocked`** | **`permission`** | ツール実行・コマンドの**承認待ち** | **`✋`** | `✋ Action Required — <時間>` | `"Approve <tool>: <cmd>"` 等 |
-| **`blocked`** | **`question`** | ユーザーへの**質問・回答待ち** | **`❓`** | `❓ Question — <時間>` | 質問文テキスト |
-| **`blocked`** | **`auth`** | ログイン・OAuth 等の**認証待ち** | **`🔑`** | `🔑 Sign-in required — <時間>` | `"Sign in required"` 等 |
-| **`done`** | - | エージェントの**ターン完了・回答完了** | **`✅`** | `✅ Turn complete — <時間>` | 回答1行目 or `"Task complete"` |
-| **`error`** | - | エージェントの**エラー停止** | **`❌`** | `❌ Error — <時間>` | エラー内容テキスト |
-| *(シェル)* | - | *(シェルのコマンド異常終了)* | **`🔺`** | `🔺 exit <code> in <秒>s` | コマンド異常終了トースト |
+| `state` | `kind` | 状態の意味 | サイドバー行 (案C) | ヘッダラベル (`main_terminal_status_label`) | ヘッダトーン | OS 通知本文 (`msg=`) |
+| :--- | :--- | :--- | :---: | :--- | :---: | :--- |
+| **`idle`** | - | 待機中（プロンプト入力待ち） | バッジなし / 通常色 | （なし） | - | なし |
+| **`working`** | - | 思考中・ツール実行中 | **`⏳`** / 通常色 | `⏳ Running — <経過秒>s`<br>*(progressがあれば進捗%も)* | `Running` | なし |
+| **`blocked`** | **`permission`** | ツール・コマンドの**承認待ち** | **`✋`** / アンバー | `✋ Action Required — <時間>` | `Waiting` | `"Approve <tool>: <cmd>"` 等 |
+| **`blocked`** | **`question`** | ユーザーへの**質問・回答待ち** | **`❓`** / アンバー | `❓ Question — <時間>` | `Waiting` | 質問文テキスト |
+| **`blocked`** | **`auth`** | ログイン・OAuth 等の**認証待ち** | **`🔑`** / アンバー | `🔑 Sign-in required — <時間>` | `Waiting` | `"Sign in required"` 等 |
+| **`done`** | - | エージェントの**ターン完了** | **`✅`** / グリーン | `✅ Turn complete — <時間>` | `Success` | 回答1行目 or `"Task complete"` |
+| **`error`** | - | エージェントの**エラー停止** | **`❌`** / レッド | `❌ Error — <時間>` | `Failed` | エラー内容テキスト |
+| *(シェル)* | - | *(シェルのコマンド異常終了)* | **`🔺`** / 通常色 | `🔺 exit <code> in <秒>s` | `Failed` | コマンド異常終了トースト |
 
 ### 5.2 ターミナル VT レイヤー (`noriba-terminal`)
 
