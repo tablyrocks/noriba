@@ -194,13 +194,22 @@ impl AttentionTracker {
     }
 
     /// The user looked at this terminal (it became active, or noriba's
-    /// window came back with it active): the wait has been noticed, so it
-    /// ends whatever its source, even while the title still says it
-    /// waits. The title is only re-read when it changes, so the same title
-    /// does not bring it back; a new notification or BEL does.
+    /// window came back with it active): for legacy title/notification/bell waits
+    /// and for OSC 7501 Done (✅) / Error (❌) (D5), the wait has been noticed
+    /// and is cleared to `None`.
+    ///
+    /// For OSC 7501 interactive waits (Permission ✋, Question ❓, Auth 🔑),
+    /// looking at the terminal does NOT clear attention — it remains waiting
+    /// until the user actually sends keyboard input (`user_input`).
     pub fn acknowledge(&mut self) -> Option<AttentionChange> {
-        if !self.state.is_waiting() {
+        let Attention::Waiting { kind, source, .. } = self.state else {
             return None;
+        };
+        if self.osc7501_active || source == AttentionSource::Osc7501 {
+            match kind {
+                WaitKind::Permission | WaitKind::Question | WaitKind::Auth => return None,
+                WaitKind::Done | WaitKind::Error => {}
+            }
         }
         self.state = Attention::None;
         Some(AttentionChange::Exited)
@@ -779,5 +788,82 @@ mod tests {
                 kind: WaitKind::Permission,
             }
         );
+    }
+
+    #[test]
+    fn osc_7501_selective_acknowledgment() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+
+        // 1. Permission: acknowledge() does NOT clear; user_input() clears.
+        let perm = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&perm, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 2. Question: acknowledge() does NOT clear; user_input() clears.
+        let quest = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Question),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&quest, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 3. Auth: acknowledge() does NOT clear; user_input() clears.
+        let auth = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Auth),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&auth, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 4. Done: acknowledge() clears.
+        let done = ProgramStatusEvent {
+            state: ProgramState::Done,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&done, t0);
+        assert_eq!(tr.acknowledge(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 5. Error: acknowledge() clears.
+        let err = ProgramStatusEvent {
+            state: ProgramState::Error,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&err, t0);
+        assert_eq!(tr.acknowledge(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
     }
 }
