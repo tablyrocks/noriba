@@ -2849,3 +2849,10 @@ plan `docs/superpowers/plans/2026-10-24-noriba-issue110-themes-guide-and-retro-p
     all 24 core tokens and `on_danger` is strictly `0x00` or `0xFF` (`#000000`, `#0000FF`, `#FF0000`, `#FF00FF`, `#00FF00`,
     `#00FFFF`, `#FFFF00`, `#FFFFFF`), enforced by `eightbit_themes_use_only_pure_digital_8_colors`. `ThemeCore::finish` sets
     `on_danger = #000000` when `danger == #FF0000` (5.25:1 >= 4.5).
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-24-noriba-v0.5.20-themes-and-retro-review.md`; 1 Critical
+  QA manifest test-name mismatch in `APPEAR-001` and Minor doc-comment/spec table items fixed before `28380412`, plus added
+  `retro_8bit_scheme_uses_only_pure_digital_8_colors`).
+- Gate 1: recorded on `28380412` after `qa bless` for the updated theme palettes and 4×3 Settings tiles / 15-scheme scrollbar:
+  macOS (record `c89fea94`, asked through `noriba-cli msg`; 11/11 gates, 365 items, 3,442 passed / 0 failed / 5 ignored) and
+  Windows (record `ce1a92be`; 11/11 gates, 279 items, 3,513 passed / 0 failed / 10 ignored). `qa merge v0.5.20` /
+  `qa status v0.5.20`: 0 automated problems. Completed 2026-10-24.
