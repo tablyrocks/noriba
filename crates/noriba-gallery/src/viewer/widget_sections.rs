@@ -629,6 +629,8 @@ fn draw_sidebar_v0516_section(
         name: name.to_string(),
         active,
         waiting,
+        errors: 0,
+        done: 0,
         running,
     };
     let tiles = || {

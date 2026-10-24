@@ -191,6 +191,8 @@ mod tests {
             name: name.into(),
             active: true,
             waiting: 0,
+            errors: 0,
+            done: 0,
             running: false,
         }
     }
