@@ -12,9 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.18**: the UI text is English throughout, and a remote terminal's header button is now `⌨ Type`
-(since v0.5.17 it opens a small panel to type a one-line text or a key (arrows, Enter, Esc, Tab, Ctrl+C) into a waiting
-terminal on another machine of the same project). Windows and macOS (Apple Silicon) are both supported.
+Currently at **v0.5.20**: 24 GUI themes (12 concepts × Light / Dark, adding 1980s retro themes **8-Bit**, **Green CRT**, **Amber CRT**, **Mono CRT**, expressive Light surface colours, and stronger active sidebar states) and 15 built-in terminal colour schemes, with visual theme guides in [`docs/guide/en/themes.md`](docs/guide/en/themes.md). Windows and macOS (Apple Silicon) are both supported.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -126,7 +124,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
 - **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications) covering
-  font family and size, cursor style and blink, 11 terminal colour schemes, app themes, bell, and clipboard.
+  font family and size, cursor style and blink, 15 terminal colour schemes, 24 app themes, bell, and clipboard.
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
 - Native menu bar (Windows: File / Edit / View / Help; macOS: noriba / Shell / Edit / View /
   Window) with an About box showing the version and commit.
@@ -269,16 +267,18 @@ in your agent's user skills directory (`~/.claude/skills/`, `~/.agents/skills/` 
 ### Appearance
 
 - Open **Settings** (`Ctrl+,` / `⌘,`) and switch to the **Appearance** tab to choose the GUI theme.
-- **8 Concepts × Light / Dark** (16 themes total; default is Sky Light):
-  - **Sky**, **Ocean**, **Mountain**, **Meadow**, **Cute**, **Cool**, **Pro**, **Pop**
+- **12 Concepts × Light / Dark** (24 themes total; default is Sky Light):
+  - **Sky**, **Ocean**, **Mountain**, **Meadow**, **Cute**, **Cool**, **Pro**, **Pop**, **8-Bit**, **Green CRT**, **Amber CRT**, **Mono CRT**
 - Dark themes automatically apply dark window chrome (DWM immersive dark mode on Windows, DarkAqua appearance on macOS).
 - Themes apply on **Save**; Cancel / Esc discards edits.
 - Stored under `[appearance]` in `settings.toml`:
   ```toml
   [appearance]
-  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop
+  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt
   mode = "light"  # light, dark
   ```
+- Visual catalog of all 24 GUI themes and 15 terminal colour schemes: [`docs/guide/en/themes.md`](docs/guide/en/themes.md)
+  (日本語: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)).
 
 ### Settings and data
 

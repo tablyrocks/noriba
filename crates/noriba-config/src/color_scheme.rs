@@ -26,7 +26,7 @@ impl ColorSchemePreset {
     }
 }
 
-pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
+pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
     // 1. noriba-dark: default dark theme
     ColorSchemePreset {
         id: "noriba-dark",
@@ -213,7 +213,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(1, 132, 188),
         ],
     },
-    // 3. nord: Arctic ice
+    // 7. nord: Arctic ice
     ColorSchemePreset {
         id: "nord",
         display_name: "Nord",
@@ -244,7 +244,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(129, 161, 193),
         ],
     },
-    // 4. dracula: Purple dark
+    // 8. dracula: Purple dark
     ColorSchemePreset {
         id: "dracula",
         display_name: "Dracula",
@@ -275,7 +275,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(255, 121, 198),
         ],
     },
-    // 5. solarized-dark: Cyan-green dark
+    // 9. solarized-dark: Cyan-green dark
     ColorSchemePreset {
         id: "solarized-dark",
         display_name: "Solarized Dark",
@@ -306,7 +306,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(42, 161, 152),
         ],
     },
-    // 6. solarized-light: Warm cream
+    // 10. solarized-light: Warm cream
     ColorSchemePreset {
         id: "solarized-light",
         display_name: "Solarized Light",
@@ -337,7 +337,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(181, 137, 0),
         ],
     },
-    // 7. monokai: Neon syntax
+    // 11. monokai: Neon syntax
     ColorSchemePreset {
         id: "monokai",
         display_name: "Monokai",
@@ -368,6 +368,130 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
             RgbColor(249, 38, 114),
         ],
     },
+    // 12. retro-8bit: pure 3-bit Digital RGB (each channel is 0 or 255)
+    ColorSchemePreset {
+        id: "retro-8bit",
+        display_name: "Retro 8-Bit RGB",
+        default_fg: RgbColor(255, 255, 255),
+        default_bg: RgbColor(0, 0, 0),
+        selection_bg: RgbColor(0, 0, 255),
+        palette: [
+            RgbColor(0, 0, 0),
+            RgbColor(255, 0, 0),
+            RgbColor(0, 255, 0),
+            RgbColor(255, 255, 0),
+            RgbColor(0, 0, 255),
+            RgbColor(255, 0, 255),
+            RgbColor(0, 255, 255),
+            RgbColor(255, 255, 255),
+            RgbColor(0, 255, 255),
+            RgbColor(255, 0, 0),
+            RgbColor(0, 255, 0),
+            RgbColor(255, 255, 0),
+            RgbColor(0, 0, 255),
+            RgbColor(255, 0, 255),
+            RgbColor(0, 255, 255),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(0, 0, 0),
+            RgbColor(0, 255, 255),
+            RgbColor(255, 255, 0),
+        ],
+    },
+    // 13. green-crt: P1/P39 green phosphor monochrome CRT
+    ColorSchemePreset {
+        id: "green-crt",
+        display_name: "Green CRT (P1)",
+        default_fg: RgbColor(51, 255, 51),
+        default_bg: RgbColor(3, 10, 4),
+        selection_bg: RgbColor(20, 69, 24),
+        palette: [
+            RgbColor(5, 20, 7),
+            RgbColor(40, 204, 40),
+            RgbColor(51, 255, 51),
+            RgbColor(136, 255, 51),
+            RgbColor(36, 184, 62),
+            RgbColor(68, 230, 92),
+            RgbColor(85, 255, 136),
+            RgbColor(102, 255, 102),
+            RgbColor(34, 153, 46),
+            RgbColor(85, 255, 85),
+            RgbColor(102, 255, 102),
+            RgbColor(178, 255, 89),
+            RgbColor(56, 217, 88),
+            RgbColor(119, 255, 136),
+            RgbColor(136, 255, 170),
+            RgbColor(184, 255, 184),
+        ],
+        preview_dots: [
+            RgbColor(3, 10, 4),
+            RgbColor(51, 255, 51),
+            RgbColor(136, 255, 170),
+        ],
+    },
+    // 14. amber-crt: P3 amber phosphor monochrome CRT
+    ColorSchemePreset {
+        id: "amber-crt",
+        display_name: "Amber CRT (P3)",
+        default_fg: RgbColor(255, 176, 0),
+        default_bg: RgbColor(13, 7, 2),
+        selection_bg: RgbColor(74, 40, 4),
+        palette: [
+            RgbColor(26, 14, 4),
+            RgbColor(255, 119, 0),
+            RgbColor(255, 176, 0),
+            RgbColor(255, 204, 0),
+            RgbColor(224, 136, 0),
+            RgbColor(255, 149, 26),
+            RgbColor(255, 194, 51),
+            RgbColor(255, 208, 96),
+            RgbColor(179, 107, 0),
+            RgbColor(255, 140, 26),
+            RgbColor(255, 192, 38),
+            RgbColor(255, 223, 77),
+            RgbColor(242, 155, 24),
+            RgbColor(255, 173, 66),
+            RgbColor(255, 212, 112),
+            RgbColor(255, 230, 163),
+        ],
+        preview_dots: [
+            RgbColor(13, 7, 2),
+            RgbColor(255, 176, 0),
+            RgbColor(255, 208, 96),
+        ],
+    },
+    // 15. mono-crt: P4 white phosphor monochrome CRT
+    ColorSchemePreset {
+        id: "mono-crt",
+        display_name: "Mono CRT (P4)",
+        default_fg: RgbColor(226, 232, 240),
+        default_bg: RgbColor(8, 9, 11),
+        selection_bg: RgbColor(45, 53, 66),
+        palette: [
+            RgbColor(18, 21, 26),
+            RgbColor(168, 179, 194),
+            RgbColor(208, 216, 228),
+            RgbColor(226, 232, 240),
+            RgbColor(148, 160, 178),
+            RgbColor(184, 194, 208),
+            RgbColor(203, 212, 224),
+            RgbColor(232, 238, 245),
+            RgbColor(120, 131, 148),
+            RgbColor(192, 202, 216),
+            RgbColor(226, 232, 240),
+            RgbColor(241, 245, 249),
+            RgbColor(176, 188, 203),
+            RgbColor(212, 220, 232),
+            RgbColor(232, 238, 245),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(8, 9, 11),
+            RgbColor(226, 232, 240),
+            RgbColor(148, 160, 178),
+        ],
+    },
 ];
 
 /// Returns all built-in color scheme presets.
@@ -389,7 +513,7 @@ mod tests {
     #[test]
     fn builtin_color_schemes_count() {
         let schemes = builtin_color_schemes();
-        assert_eq!(schemes.len(), 11);
+        assert_eq!(schemes.len(), 15);
     }
 
     #[test]
@@ -406,6 +530,10 @@ mod tests {
             "solarized-dark",
             "solarized-light",
             "monokai",
+            "retro-8bit",
+            "green-crt",
+            "amber-crt",
+            "mono-crt",
         ];
 
         for id in expected_ids {
@@ -439,6 +567,28 @@ mod tests {
             assert_eq!(theme_cfg.default_bg, scheme.default_bg);
             assert_eq!(theme_cfg.selection_bg, scheme.selection_bg);
             assert_eq!(theme_cfg.palette, scheme.palette);
+        }
+    }
+
+    #[test]
+    fn retro_8bit_scheme_uses_only_pure_digital_8_colors() {
+        let scheme = find_color_scheme("retro-8bit").expect("retro-8bit preset must exist");
+        let is_pure_8bit = |c: RgbColor| {
+            (c.0 == 0x00 || c.0 == 0xFF)
+                && (c.1 == 0x00 || c.1 == 0xFF)
+                && (c.2 == 0x00 || c.2 == 0xFF)
+        };
+        assert!(is_pure_8bit(scheme.default_fg), "default_fg not pure 8-bit");
+        assert!(is_pure_8bit(scheme.default_bg), "default_bg not pure 8-bit");
+        assert!(
+            is_pure_8bit(scheme.selection_bg),
+            "selection_bg not pure 8-bit"
+        );
+        for (i, c) in scheme.palette.iter().copied().enumerate() {
+            assert!(is_pure_8bit(c), "ANSI slot {i} not pure 8-bit: {c:?}");
+        }
+        for (i, c) in scheme.preview_dots.iter().copied().enumerate() {
+            assert!(is_pure_8bit(c), "preview_dot {i} not pure 8-bit: {c:?}");
         }
     }
 }

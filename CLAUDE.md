@@ -5,7 +5,7 @@ Guidance for Claude Code (claude.ai/code) when working with code in this reposit
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.19** (clickable links, #3).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.20** (theme palettes & 1980s retro themes, #110).
 
 - **Release history lives in `docs/history.md`** (grep it for why): record a release's notes there, add only rules that still
   apply here, keep this file under ~40k characters.
@@ -319,8 +319,9 @@ Preserve these; other crates gate Windows code at the module level.
 - An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
   on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 
-### App themes (v0.5.3)
+### App themes (v0.5.3, retro themes #110)
 - Colors come only from `Palette`; no `Rgb::new` outside `tokens/palette.rs`, `tokens/themes/` and tests.
+- 12 concepts × Light / Dark = 24 GUI themes (`ThemeConcept::ALL`, 4×3 grid in Appearance tab) and 15 built-in terminal color schemes (`BUILTIN_SCHEMES`). Every GUI theme passes the 22 WCAG contrast checks (`every_theme_meets_the_contrast_rules`, including active sidebar states); `EightBit` (`eightbit-light` / `eightbit-dark`) uses strictly pure 3-bit digital RGB (`0x00` or `0xFF` per channel) across all 24 core tokens and `on_danger`.
 - A theme change goes only through `App::apply_theme` (swap palette, rebake shadows, `Window::set_dark_chrome`, invalidate).
 - `[appearance]` enums are lenient: an unknown value falls back to the default with a warning (never fails or quarantines `settings.toml`).
 - Windows: the dark title bar DWM call is applied by `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the loop.

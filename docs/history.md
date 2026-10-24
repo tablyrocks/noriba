@@ -2825,3 +2825,27 @@ plan `docs/superpowers/plans/2026-10-23-noriba-issue3-clickable-links.md`. QA ro
   path exact and refuse hidden characters in it (#104); a click is ignored while the previous confirmation is closing
   (#105); refused and unreadable paths say "File not found" (#106); expand `~/` in clicked paths (#107); split
   `router.rs`, `wnd_proc.rs` and `macos_events/modal.rs` under 1,000 lines (#108).
+
+## v0.5.20 theme palettes, visual guide and 1980s retro themes (issue #110) (2026-10-24)
+
+Branch `feature/issue110-themes-and-retro`. Spec `docs/superpowers/specs/2026-10-24-noriba-issue110-themes-guide-and-retro-palettes-design.md`;
+plan `docs/superpowers/plans/2026-10-24-noriba-issue110-themes-guide-and-retro-palettes.md`. QA rows `docs/qa/appearance.toml` (APPEAR-001..010).
+
+- What shipped:
+  - Visual theme reference guides (`docs/guide/ja/themes.md`, `docs/guide/en/themes.md`) with 40 SVG visual preview cards
+    (`docs/guide/{ja,en}/themes/*.svg`) rendering actual UI wireframes, color swatches, and sample terminal output for every
+    GUI theme and terminal color scheme.
+  - Active sidebar state visibility across all themes: strengthened `surface_secondary_subtle`, `secondary_soft`, and
+    `surface_subtle` separation from `surface` across all existing Light and Dark palettes (without touching layout,
+    border widths, or geometry) and extended `every_theme_meets_the_contrast_rules` with 4 active-state WCAG checks (22 pairs total).
+  - Expressive Light `surface` / `canvas` colors across all 8 existing Light themes (`sky-light`, `ocean-light`,
+    `mountain-light`, `meadow-light`, `cute-light`, `cool-light`, `pro-light`, `pop-light`), replacing plain `#FFFFFF`
+    with theme-characteristic pastel surfaces while keeping cards crisp and all WCAG ratios passing.
+  - 4 new 1980s retro theme concepts added to both GUI themes (`ThemeConcept::ALL` = 12 concepts × Light / Dark = 24 GUI
+    themes, 4×3 grid in Settings > Appearance) and terminal color schemes (`BUILTIN_SCHEMES` = 15 presets):
+    **8-Bit** (`eightbit` / `retro-8bit`), **Green CRT** (`green-crt`, P1 phosphor 525 nm), **Amber CRT** (`amber-crt`,
+    P3 phosphor 590 nm), and **Mono CRT** (`mono-crt`, P4 white phosphor / paper-white).
+  - Strict 3-bit Digital RGB constraint for **8-Bit** (`eightbit-light`, `eightbit-dark`, and `retro-8bit`): every channel of
+    all 24 core tokens and `on_danger` is strictly `0x00` or `0xFF` (`#000000`, `#0000FF`, `#FF0000`, `#FF00FF`, `#00FF00`,
+    `#00FFFF`, `#FFFF00`, `#FFFFFF`), enforced by `eightbit_themes_use_only_pure_digital_8_colors`. `ThemeCore::finish` sets
+    `on_danger = #000000` when `danger == #FF0000` (5.25:1 >= 4.5).
