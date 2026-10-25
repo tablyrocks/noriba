@@ -2856,3 +2856,15 @@ plan `docs/superpowers/plans/2026-10-24-noriba-issue110-themes-guide-and-retro-p
   macOS (record `c89fea94`, asked through `noriba-cli msg`; 11/11 gates, 365 items, 3,442 passed / 0 failed / 5 ignored) and
   Windows (record `ce1a92be`; 11/11 gates, 279 items, 3,513 passed / 0 failed / 10 ignored). `qa merge v0.5.20` /
   `qa status v0.5.20`: 0 automated problems. Completed 2026-10-24.
+
+## v0.5.21 OSC 7501 Program Status Protocol support (issue #112) (2026-10-25)
+
+- Zero-config real-time detection of AI coding agent state (Antigravity CLI `agy`, Claude Code `claude`, etc.) using the OSC 7501 Program Status Protocol (`docs/superpowers/specs/2026-10-24-noriba-issue112-osc7501-program-status-design.md`, plan `docs/superpowers/plans/2026-10-25-noriba-issue112-osc7501-program-status.md`).
+  - Terminal capability probe: noriba auto-replies to `ESC ] 7501 ; ? BEL/ST` with `\x1b]7501;?\x07` (`noriba-terminal`).
+  - Robust parser: parses `state`, `kind`, `title`, `msg`, and `progress` key-value pairs with Base64 decode, 2048-byte length cap, and control-character sanitization (`noriba-terminal`).
+  - AttentionTracker & SessionStatus integration: maps states to `WaitKind::{Permission, Question, Auth, Done, Error}`. OSC 7501 acts as the single source of truth when active, suppressing legacy title matching, exit toast (`OSC 133;D`), and unread failure badges (`🔺`).
+  - Selective acknowledgment: viewing/activating a terminal clears `Done` and `Error`; `Permission`, `Question`, and `Auth` strictly require user keyboard input. `Ctrl+Shift+J` navigates between waiting terminals in priority order.
+  - Full-color UI cues across `noriba-gallery` and `noriba-gui`: soft fills and left accent bars on `TerminalListItem`, 2px border rings on `PreviewCard`, tone badges and status labels on `MainTerminalContainer`, and priority indicators on `ProjectRail`.
+  - OS notifications: background waiting terminals trigger native OS notifications with detailed agent message text (`msg=`), masked to `Waiting for input` when `os_notifications_hide_body` is enabled.
+- Gate 2: whole-branch review (`39a108ec-0ff1-4cc5-8141-c451b058a708`); zero blocking issues.
+- Gate 1: recorded on `ce980f0d`: macOS (record `dbc46be3`, asked through `noriba-cli msg`; 11/11 gates, 365 items, 3,490 passed / 0 failed / 5 ignored) and Windows (record `e006448c`; 11/11 gates, 279 items, 3,561 passed / 0 failed / 10 ignored). `qa merge v0.5.21` / `qa status v0.5.21`: 0 automated problems. Completed 2026-10-25.
