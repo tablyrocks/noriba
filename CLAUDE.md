@@ -41,9 +41,12 @@ management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.21** (OSC 7501 Pr
 
 ## Common commands
 
-```powershell
+Shell-neutral (developers use both Windows and macOS hosts).
+
+```sh
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]  # launch / WSL
 cargo run -p noriba-gallery  # showcase
+cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg); needs a running noriba
 
 cargo test --workspace  # all tests (or -p <crate> [name substring])
 cargo fmt --all --check
@@ -52,6 +55,7 @@ cargo check-mac  # type-check macOS from any host
 cargo check-win  # type-check Windows from any host
 
 cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit + leak checks (Windows)
+cargo test -p noriba-gui --test macos_events -- keys::  # AppKit main-thread tests (macOS; libtest-style filters)
 cargo xtask qa lint  # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]  # all QA gates on this OS (--record: clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick check (not with --record); report in target/qa/
@@ -328,40 +332,34 @@ Preserve these; other crates gate Windows code at the module level.
 - macOS: window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).
 - Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
-### Terminal messaging (v0.5.4)
-- Secret = `MasterKey` (Argon2id over the passcode, salt = project name), built only by
-  `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project` is the one-way `project_hash()`.
-  Nothing derived from the passcode both ways goes on the wire unauthenticated.
-- One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project,
-  never the active one; built at boot off the UI thread for every project with a passcode (a request
-  meanwhile is answered "starting" and the CLI retries), reconciled in Phase A by
-  `sync_messaging_hosts` (dropped without passcode / project, rebuilt with its joins on rename).
-  Test apps keep `messaging_mdns` off and build hosts synchronously.
-- Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`), `--wait` is clamped by
-  `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking `handle_ipc_request` is for tests. `MessagingHost::drop`
-  never joins the worker (a shutdown flag ends the browse; the daemon shutdown wait runs on its own thread). Each peer
-  gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`, more closed at accept) behind a `DeadlineStream`
-  (absolute `PEER_DEADLINE`), then `WakeFn`; `send_message` is bounded the same way (connect + handshake + frame under one deadline).
-- Routing: the sender resolves roles / id prefixes (`select_targets`), addresses each payload to one
-  exact peer id, names the requested role on a role-addressed send, and `deliver_plan` stops at the
-  first peer that takes the frame unless `--all`; the receiver matches only an exact id of its own
-  joined, alive terminals and, when the payload names a role, the role it joined with (roles are
-  unauthenticated), runs `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into`
-  (one bracketed paste that strips `ESC[201~`, CR after the bracket only when `auto_enter && !no_enter`; without bracketed paste a delivery that may not execute has its CR / LF flattened).
-- Sender header: `MessagePayload.sender_role` is `#[serde(default)]` and `WIRE_VERSION` stays 1;
-  the role is resolved on the UI thread (`dispatch_ipc_request`, from the host's join table), never by the
-  worker. The receiver pastes `format_sender_header` (`[noriba msg from <role|->@<host> <id|->]`, every
-  value through `txt_value`) + LF + text as one paste unless `TerminalMessagingInfo.raw` (`msg join --raw`);
-  a `-` role also means a pre-v0.5.7 sender; the header is the sender's claim, never trusted; `raw` survives a rename's rebuild.
-- Discovery: a terminal registers under `subtype_domain(project_hash)` (first 32 hex) but browsing
-  queries the base `SERVICE_TYPE` and filters on TXT `project`; every other TXT value goes through
-  `txt_value` (no control chars, capped) and `msg list` prints nothing else. `unregister` returns only after the daemon
-  acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread (both bounded by `DAEMON_REPLY_WAIT`), so
-  never keep a `DiscoveryService` alive past its host.
-- Delivery tries `candidate_addrs` in order (IPv4 only: loopback for a same-host peer, then private, other, link-local last) through
-  `deliver_first_reachable`, bounded by the job budget. A send without `--all` stops waiting for the
-  `PeerTable` only on `send_can_stop` (a selected peer with a non-empty `candidate_addrs`), never on an
-  id match alone. `ensure_messaging_host` says why a host is missing and the CLI shows it.
+### Terminal messaging (v0.5.4; reasoning in `docs/history.md` v0.5.4-v0.5.7)
+- Secret = `MasterKey`, built only by `MasterKey::derive(project_name, passcode)` (Argon2id, salt =
+  project name); TXT `project` is the one-way `project_hash()`. Nothing derived from the passcode both
+  ways goes on the wire unauthenticated.
+- One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project, never
+  the active one; built at boot off the UI thread (a request meanwhile is answered "starting", the CLI
+  retries), reconciled in Phase A by `sync_messaging_hosts`. Test apps keep `messaging_mdns` off and
+  build hosts synchronously.
+- Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`),
+  `--wait` is clamped by `discovery_wait` under `REPLY_TIMEOUT`; `MessagingHost::drop` never joins the
+  worker. Peers: at most `MAX_INFLIGHT_PEERS` threads behind a `DeadlineStream` (`PEER_DEADLINE`);
+  `send_message` sits under one deadline too.
+- Routing: each payload goes to one exact peer id (`select_targets`, `deliver_plan` stops at the first
+  taker unless `--all`); the receiver matches only an exact id of its own joined, alive terminals (and
+  the joined role when named), runs `sanitize_content` and injects via `paste_into` (one bracketed
+  paste stripping `ESC[201~`; CR only when `auto_enter && !no_enter`; no bracketed paste -> CR / LF
+  flattened when it may not execute).
+- Sender header (v0.5.7): `sender_role` is `#[serde(default)]`, `WIRE_VERSION` stays 1, the role is
+  resolved on the UI thread (`dispatch_ipc_request`), never by the worker. `format_sender_header` +
+  LF + text is one paste unless `TerminalMessagingInfo.raw` (survives a rename); the header is shown,
+  never trusted.
+- Discovery: register under `subtype_domain(project_hash)` but browse the base `SERVICE_TYPE` and
+  filter on TXT `project`; every other TXT value goes through `txt_value`. `unregister` / `Drop` are
+  bounded by `DAEMON_REPLY_WAIT`; never keep a `DiscoveryService` alive past its host.
+- Delivery: `deliver_first_reachable` over `candidate_addrs` (loopback for same host, private IPv4,
+  other IPv4, link-local; never IPv6). A send without `--all` stops waiting for the `PeerTable` only on
+  `send_can_stop`, never on an id match alone. The CLI shows `ensure_messaging_host`'s reason when a
+  host is missing.
 
 ### Remote terminal view (#87)
 - Mirror connections are their own kind on the messaging port: `MIRROR-CLIENT` / `MIRROR-SERVER` labels,
