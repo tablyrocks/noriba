@@ -90,9 +90,15 @@ impl App {
             if let Some(text) = session.take_notification_text() {
                 texts.push((tid, text));
             }
+            let current_attention = session.attention_state();
+            if current_attention.is_waiting()
+                && self.state.attention.get(&tid) != Some(&current_attention)
+            {
+                self.state.attention.insert(tid, current_attention);
+                changed = true;
+            }
             match change {
                 Some(AttentionChange::Entered) => {
-                    self.state.attention.insert(tid, session.attention_state());
                     entered = true;
                     changed = true;
                 }

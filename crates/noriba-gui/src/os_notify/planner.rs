@@ -192,6 +192,7 @@ mod tests {
                 Attention::Waiting {
                     since,
                     source: AttentionSource::Title,
+                    kind: noriba_gallery::widgets::WaitKind::Permission,
                 },
             );
         }

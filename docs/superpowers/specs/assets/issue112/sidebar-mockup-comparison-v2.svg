@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 430" width="1140" height="430">
+<rect width="1140" height="430" rx="16" fill="#0C0D10"/>
+<text x="24" y="32" fill="#EDEFF2" font-size="18" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">noriba Issue #112 — サイドバー行（TerminalListItem）見た目比較モックアップ</text>
+<text x="24" y="52" fill="#9AA0AA" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">非アクティブ時の待機状態（承認待ち / 質問待ち / 認証待ち / 完了 / エラー）における背景 fill と左端 3px 縦バーの比較</text>
+<text x="24" y="72" fill="#EDEFF2" font-size="14" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">案 A: 全状態フルカラー</text>
+<text x="24" y="90" fill="#9AA0AA" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">全状態フルカラー (黄/青/紫/緑/赤)</text>
+<rect x="16" y="96" width="266" height="320" rx="12" fill="#16181C" stroke="#262A31" stroke-width="1"/>
+<rect x="24" y="104" width="250" height="34" rx="8" fill="#2A2E35" stroke="#FF5263" stroke-width="1"/>
+<text x="36" y="126" fill="#FFFFFF" font-size="12" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">noriba (Active)</text>
+<rect x="24" y="142" width="250" height="34" rx="8" fill="transparent" />
+<text x="36" y="164" fill="#9AA0AA" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">zsh (Idle)</text>
+<rect x="24" y="180" width="250" height="34" rx="8" fill="transparent" />
+<text x="36" y="202" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Working)</text>
+<text x="246" y="203" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">⏳</text>
+<text x="240" y="202" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3s</text>
+<rect x="24" y="218" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="29" y="225" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="40" y="240" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Permission)</text>
+<text x="246" y="241" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✋</text>
+<text x="240" y="240" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="24" y="256" width="250" height="34" rx="8" fill="#162B45" />
+<rect x="29" y="263" width="3" height="20" rx="1.5" fill="#38BDF8"/>
+<text x="40" y="278" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Question)</text>
+<text x="246" y="279" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❓</text>
+<text x="240" y="278" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="24" y="294" width="250" height="34" rx="8" fill="#2D1742" />
+<rect x="29" y="301" width="3" height="20" rx="1.5" fill="#C084FC"/>
+<text x="40" y="316" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Auth required)</text>
+<text x="246" y="317" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🔑</text>
+<text x="240" y="316" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="24" y="332" width="250" height="34" rx="8" fill="#163824" />
+<rect x="29" y="339" width="3" height="20" rx="1.5" fill="#4ADE80"/>
+<text x="40" y="354" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Turn done)</text>
+<text x="246" y="355" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✅</text>
+<text x="240" y="354" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="24" y="370" width="250" height="34" rx="8" fill="#3D1818" />
+<rect x="29" y="377" width="3" height="20" rx="1.5" fill="#F87171"/>
+<text x="40" y="392" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Agent error)</text>
+<text x="246" y="393" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❌</text>
+<text x="240" y="392" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<text x="304" y="72" fill="#EDEFF2" font-size="14" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">案 B: アイコン主役</text>
+<text x="304" y="90" fill="#9AA0AA" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">アイコン主役 (アンバー統一)</text>
+<rect x="296" y="96" width="266" height="320" rx="12" fill="#16181C" stroke="#262A31" stroke-width="1"/>
+<rect x="304" y="104" width="250" height="34" rx="8" fill="#2A2E35" stroke="#FF5263" stroke-width="1"/>
+<text x="316" y="126" fill="#FFFFFF" font-size="12" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">noriba (Active)</text>
+<rect x="304" y="142" width="250" height="34" rx="8" fill="transparent" />
+<text x="316" y="164" fill="#9AA0AA" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">zsh (Idle)</text>
+<rect x="304" y="180" width="250" height="34" rx="8" fill="transparent" />
+<text x="316" y="202" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Working)</text>
+<text x="526" y="203" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">⏳</text>
+<text x="520" y="202" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3s</text>
+<rect x="304" y="218" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="309" y="225" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="320" y="240" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Permission)</text>
+<text x="526" y="241" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✋</text>
+<text x="520" y="240" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="304" y="256" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="309" y="263" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="320" y="278" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Question)</text>
+<text x="526" y="279" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❓</text>
+<text x="520" y="278" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="304" y="294" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="309" y="301" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="320" y="316" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Auth required)</text>
+<text x="526" y="317" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🔑</text>
+<text x="520" y="316" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="304" y="332" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="309" y="339" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="320" y="354" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Turn done)</text>
+<text x="526" y="355" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✅</text>
+<text x="520" y="354" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="304" y="370" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="309" y="377" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="320" y="392" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Agent error)</text>
+<text x="526" y="393" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❌</text>
+<text x="520" y="392" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<text x="584" y="72" fill="#EDEFF2" font-size="14" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">案 C: 3系統ハイブリッド</text>
+<text x="584" y="90" fill="#9AA0AA" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3系統ハイブリッド (要確認/完了/異常)</text>
+<rect x="576" y="96" width="266" height="320" rx="12" fill="#16181C" stroke="#262A31" stroke-width="1"/>
+<rect x="584" y="104" width="250" height="34" rx="8" fill="#2A2E35" stroke="#FF5263" stroke-width="1"/>
+<text x="596" y="126" fill="#FFFFFF" font-size="12" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">noriba (Active)</text>
+<rect x="584" y="142" width="250" height="34" rx="8" fill="transparent" />
+<text x="596" y="164" fill="#9AA0AA" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">zsh (Idle)</text>
+<rect x="584" y="180" width="250" height="34" rx="8" fill="transparent" />
+<text x="596" y="202" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Working)</text>
+<text x="806" y="203" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">⏳</text>
+<text x="800" y="202" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3s</text>
+<rect x="584" y="218" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="589" y="225" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="600" y="240" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Permission)</text>
+<text x="806" y="241" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✋</text>
+<text x="800" y="240" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="584" y="256" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="589" y="263" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="600" y="278" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Question)</text>
+<text x="806" y="279" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❓</text>
+<text x="800" y="278" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="584" y="294" width="250" height="34" rx="8" fill="#3A3012" />
+<rect x="589" y="301" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="600" y="316" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Auth required)</text>
+<text x="806" y="317" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🔑</text>
+<text x="800" y="316" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="584" y="332" width="250" height="34" rx="8" fill="#163824" />
+<rect x="589" y="339" width="3" height="20" rx="1.5" fill="#4ADE80"/>
+<text x="600" y="354" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Turn done)</text>
+<text x="806" y="355" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✅</text>
+<text x="800" y="354" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="584" y="370" width="250" height="34" rx="8" fill="#3D1818" />
+<rect x="589" y="377" width="3" height="20" rx="1.5" fill="#F87171"/>
+<text x="600" y="392" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Agent error)</text>
+<text x="806" y="393" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❌</text>
+<text x="800" y="392" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<text x="864" y="72" fill="#EDEFF2" font-size="14" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">案 B+: バーのみ色分け</text>
+<text x="864" y="90" fill="#9AA0AA" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">左バーのみ色分け + 薄いニュートラル背景</text>
+<rect x="856" y="96" width="266" height="320" rx="12" fill="#16181C" stroke="#262A31" stroke-width="1"/>
+<rect x="864" y="104" width="250" height="34" rx="8" fill="#2A2E35" stroke="#FF5263" stroke-width="1"/>
+<text x="876" y="126" fill="#FFFFFF" font-size="12" font-weight="bold" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">noriba (Active)</text>
+<rect x="864" y="142" width="250" height="34" rx="8" fill="transparent" />
+<text x="876" y="164" fill="#9AA0AA" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">zsh (Idle)</text>
+<rect x="864" y="180" width="250" height="34" rx="8" fill="transparent" />
+<text x="876" y="202" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Working)</text>
+<text x="1086" y="203" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">⏳</text>
+<text x="1080" y="202" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3s</text>
+<rect x="864" y="218" width="250" height="34" rx="8" fill="#23272F" />
+<rect x="869" y="225" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="880" y="240" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Permission)</text>
+<text x="1086" y="241" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✋</text>
+<text x="1080" y="240" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="864" y="256" width="250" height="34" rx="8" fill="#23272F" />
+<rect x="869" y="263" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="880" y="278" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Question)</text>
+<text x="1086" y="279" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❓</text>
+<text x="1080" y="278" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="864" y="294" width="250" height="34" rx="8" fill="#23272F" />
+<rect x="869" y="301" width="3" height="20" rx="1.5" fill="#FBBF24"/>
+<text x="880" y="316" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Auth required)</text>
+<text x="1086" y="317" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🔑</text>
+<text x="1080" y="316" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="864" y="332" width="250" height="34" rx="8" fill="#23272F" />
+<rect x="869" y="339" width="3" height="20" rx="1.5" fill="#4ADE80"/>
+<text x="880" y="354" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">claude (Turn done)</text>
+<text x="1086" y="355" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">✅</text>
+<text x="1080" y="354" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+<rect x="864" y="370" width="250" height="34" rx="8" fill="#23272F" />
+<rect x="869" y="377" width="3" height="20" rx="1.5" fill="#F87171"/>
+<text x="880" y="392" fill="#EDEFF2" font-size="12" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">agy (Agent error)</text>
+<text x="1086" y="393" font-size="14" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">❌</text>
+<text x="1080" y="392" text-anchor="end" fill="#9AA0AA" font-size="10" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">&lt;1m</text>
+</svg>

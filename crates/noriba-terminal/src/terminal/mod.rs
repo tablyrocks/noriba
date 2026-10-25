@@ -59,6 +59,7 @@ use ops::extract_row_slice;
 #[cfg(test)]
 use print::is_cluster_potentially_incomplete;
 pub mod shell_integration;
+pub use crate::osc::program_status::ProgramStatusEvent;
 pub use notify::{NotificationKind, TerminalNotification};
 pub use shell_integration::ShellIntegrationEvent;
 mod vt;
@@ -180,6 +181,8 @@ pub struct Terminal {
     /// v0.4.23: desktop notifications (OSC 9 / 777 / 99) since the last
     /// `take_notifications`.
     notifications: Vec<TerminalNotification>,
+    /// OSC 7501 (Program Status Protocol) events queued for the GUI event loop.
+    program_status_events: Vec<ProgramStatusEvent>,
     /// v0.4.23: id of the last OSC 99 notification counted, so kitty's
     /// multi-chunk notifications (Claude Code sends the same `i=` three
     /// times) count once. Survives `take_notifications`.
@@ -277,6 +280,7 @@ impl Terminal {
             fed_change: FedChange::Nothing,
             shell_events: Vec::new(),
             notifications: Vec::new(),
+            program_status_events: Vec::new(),
             last_osc99_id: None,
             osc99_pending: (None, None, None),
             pending_command_line: None,
@@ -465,6 +469,16 @@ impl Terminal {
         std::mem::take(&mut self.notifications)
     }
 
+    /// Drain queued program status events (OSC 7501) into `out`.
+    pub fn drain_program_status_events(&mut self, out: &mut Vec<ProgramStatusEvent>) {
+        out.append(&mut self.program_status_events);
+    }
+
+    /// Drain queued program status events (OSC 7501).
+    pub fn take_program_status_events(&mut self) -> Vec<ProgramStatusEvent> {
+        std::mem::take(&mut self.program_status_events)
+    }
+
     /// Fabricate a shell integration event directly, bypassing the OSC 133
     /// parser. Used by `noriba-gui`'s integration tests to drive
     /// `App::sync_shell_integration_events` without an OSC 133 byte stream.
@@ -480,6 +494,20 @@ impl Terminal {
     /// time.
     pub fn drain_out(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out_buffer)
+    }
+
+    /// Push bytes into the host response buffer (`out_buffer`). Caps at
+    /// `OUT_BUFFER_CAP` and logs a warning if the buffer overflows.
+    pub fn push_out(&mut self, bytes: &[u8]) {
+        if self.out_buffer.len() + bytes.len() > OUT_BUFFER_CAP {
+            tracing::warn!(
+                queued = self.out_buffer.len(),
+                incoming = bytes.len(),
+                "terminal out_buffer at cap; dropping response"
+            );
+            return;
+        }
+        self.out_buffer.extend_from_slice(bytes);
     }
 
     /// True when the shell has enabled xterm bracketed-paste mode.
@@ -633,6 +661,12 @@ impl Terminal {
                 self.handle_event(ev);
             }
         }
+    }
+
+    /// Process incoming bytes through the VT parser (alias for [`feed`](Self::feed)).
+    #[inline]
+    pub fn process(&mut self, bytes: &[u8]) {
+        self.feed(bytes);
     }
 
     fn handle_event(&mut self, ev: ParserEvent) {

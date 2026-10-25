@@ -531,4 +531,28 @@ mod tests {
             "label vertically centred on the pill"
         );
     }
+
+    #[test]
+    fn main_terminal_container_status_label_supports_all_status_tones() {
+        let p = Palette::cool_dark();
+        assert_eq!(StatusTone::Running.color(&p), p.status_running);
+        assert_eq!(StatusTone::Success.color(&p), p.status_success);
+        assert_eq!(StatusTone::Failed.color(&p), p.status_failed);
+        assert_eq!(StatusTone::Waiting.color(&p), p.attention);
+
+        let m = FixedAdvance::new(10.0);
+        for tone in [
+            StatusTone::Waiting,
+            StatusTone::Success,
+            StatusTone::Failed,
+            StatusTone::Running,
+        ] {
+            let c = container().with_status_label(Some(StatusLabel {
+                text: "Status".into(),
+                tone,
+            }));
+            assert!(c.status_label_rect(&m).is_some());
+            assert_eq!(c.status_label.as_ref().unwrap().tone, tone);
+        }
+    }
 }

@@ -15,6 +15,7 @@ fn wait(app: &mut App, tid: TerminalId) {
         Attention::Waiting {
             since: Instant::now(),
             source: AttentionSource::Title,
+            kind: noriba_gallery::widgets::WaitKind::Permission,
         },
     );
 }

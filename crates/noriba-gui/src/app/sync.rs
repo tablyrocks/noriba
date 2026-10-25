@@ -227,6 +227,7 @@ impl App {
                 let Some(session) = self.sessions.get_mut(&tid) else {
                     continue;
                 };
+                session.sync_program_status();
                 session.terminal_mut().take_shell_events()
             };
             for event in events {
@@ -252,12 +253,14 @@ impl App {
         };
         match event {
             ShellIntegrationEvent::PromptStart => {
+                session.clear_osc7501();
                 // UI hint only, no state transition.
             }
             ShellIntegrationEvent::PromptEnd => {
                 session.set_status(SessionStatus::Idle);
             }
             ShellIntegrationEvent::CommandExec { command } => {
+                session.clear_osc7501();
                 session.set_status(SessionStatus::Running {
                     command,
                     start: Instant::now(),
@@ -267,7 +270,7 @@ impl App {
                 // Extract fields from Running; anything else (D without a
                 // prior C) is an abnormal transition — reset to Idle
                 // without recording history or notifying.
-                let (start, command) = match session.status() {
+                let (start, command) = match session.shell_status() {
                     SessionStatus::Running { start, command } => (*start, command.clone()),
                     _ => {
                         session.set_status(SessionStatus::Idle);
@@ -284,6 +287,11 @@ impl App {
                     finished_at: finished_at_wall,
                 };
                 session.push_command_record(record.clone());
+
+                let suppress_toast_and_failures =
+                    session.is_osc7501_active() || session.osc7501_seen_in_command();
+                session.clear_osc7501();
+
                 session.set_status(SessionStatus::Finished {
                     exit_code,
                     duration,
@@ -291,39 +299,45 @@ impl App {
                     finished_at: Instant::now(),
                 });
 
-                // Failure badge (unread) — independent of the notification trigger.
-                if let Some(code) = exit_code
-                    && code != 0
-                {
-                    self.state.unread_failures.insert(
-                        tid,
-                        ExitInfo {
-                            exit_code: code,
-                            command: command.clone(),
-                            duration,
-                            finished_at: finished_at_wall,
-                        },
-                    );
-                } else if exit_code == Some(0) {
-                    // v0.4.6: a subsequent successful command resolves any
-                    // prior unread failure for this terminal (iTerm2
-                    // pattern). `None` (no exit code reported) is
-                    // ambiguous — preserve prior state.
-                    self.state.unread_failures.remove(&tid);
-                }
-
-                // Notification trigger (spec §6.1 / §6.4 matrix).
-                let over_threshold = duration.as_secs() as u32 >= threshold_secs;
-                let notify_context = active_tid != Some(tid) || !window_active;
-                if over_threshold && notify_context {
-                    self.state
-                        .completion_toasts
-                        .push(CompletionToast { tid, record });
-                    while self.state.completion_toasts.len() > 3 {
-                        self.state.completion_toasts.remove(0);
+                if suppress_toast_and_failures {
+                    if exit_code == Some(0) {
+                        self.state.unread_failures.remove(&tid);
                     }
-                    if !window_active {
-                        self.flash_taskbar_for_notify();
+                } else {
+                    // Failure badge (unread) — independent of the notification trigger.
+                    if let Some(code) = exit_code
+                        && code != 0
+                    {
+                        self.state.unread_failures.insert(
+                            tid,
+                            ExitInfo {
+                                exit_code: code,
+                                command: command.clone(),
+                                duration,
+                                finished_at: finished_at_wall,
+                            },
+                        );
+                    } else if exit_code == Some(0) {
+                        // v0.4.6: a subsequent successful command resolves any
+                        // prior unread failure for this terminal (iTerm2
+                        // pattern). `None` (no exit code reported) is
+                        // ambiguous — preserve prior state.
+                        self.state.unread_failures.remove(&tid);
+                    }
+
+                    // Notification trigger (spec §6.1 / §6.4 matrix).
+                    let over_threshold = duration.as_secs() as u32 >= threshold_secs;
+                    let notify_context = active_tid != Some(tid) || !window_active;
+                    if over_threshold && notify_context {
+                        self.state
+                            .completion_toasts
+                            .push(CompletionToast { tid, record });
+                        while self.state.completion_toasts.len() > 3 {
+                            self.state.completion_toasts.remove(0);
+                        }
+                        if !window_active {
+                            self.flash_taskbar_for_notify();
+                        }
                     }
                 }
             }
@@ -407,6 +421,12 @@ impl App {
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.push_command_record(record);
         }
+    }
+
+    /// Test-only: borrow session `tid` mutably.
+    #[doc(hidden)]
+    pub fn session_mut(&mut self, tid: TerminalId) -> Option<&mut Session> {
+        self.sessions.get_mut(&tid)
     }
 
     /// Test-only: capacity of `tid`'s completed-command history ring buffer.

@@ -40,6 +40,7 @@ fn waiting(since: Instant) -> Attention {
     Attention::Waiting {
         since,
         source: AttentionSource::Title,
+        kind: noriba_gallery::widgets::WaitKind::Permission,
     }
 }
 
@@ -99,6 +100,8 @@ fn rail_tile(name: &str) -> RailTile {
         active: false,
         waiting: 0,
         running: false,
+        done: 0,
+        errors: 0,
     }
 }
 

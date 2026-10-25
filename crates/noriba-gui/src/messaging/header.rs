@@ -62,7 +62,7 @@ pub fn remote_status_label(
         remote.host,
         remote.name
     );
-    let wait = main_terminal_status_label(&SessionStatus::Idle, remote.waiting_since, now);
+    let wait = main_terminal_status_label(&SessionStatus::Idle, remote.waiting_since, None, now);
     let mut tone = StatusTone::Running;
     if let Some(wait) = wait {
         text = format!("{} · {text}", wait.text);

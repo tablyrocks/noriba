@@ -14,14 +14,70 @@ use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
 use noriba_render::{Bounds, Canvas, ClipShape};
 
 /// One project tile.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RailTile {
     pub name: String,
     pub active: bool,
     /// Terminals of this project in `Attention::Waiting` (local + remote).
     pub waiting: usize,
+    /// Terminals of this project that finished with errors.
+    pub errors: usize,
+    /// Terminals of this project that finished successfully (done).
+    pub done: usize,
     /// Any terminal of this project runs a command (waiting ones excluded).
     pub running: bool,
+}
+
+/// The status indicator presented by a project rail tile, ordered by priority:
+/// 1. `Waiting(usize)`: amber count badge (`palette.attention`)
+/// 2. `Error`: red dot (`palette.status_failed`)
+/// 3. `Done`: green dot (`palette.status_success`)
+/// 4. `Running`: teal running dot (`palette.status_running`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RailStatusIndicator {
+    Waiting(usize),
+    Error,
+    Done,
+    Running,
+}
+
+impl RailStatusIndicator {
+    pub fn color(self, palette: &Palette) -> Rgb {
+        match self {
+            RailStatusIndicator::Waiting(_) => palette.attention,
+            RailStatusIndicator::Error => palette.status_failed,
+            RailStatusIndicator::Done => palette.status_success,
+            RailStatusIndicator::Running => palette.status_running,
+        }
+    }
+}
+
+impl RailTile {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Resolves the highest-priority status indicator to present for this tile:
+    /// 1. `waiting > 0`: amber count badge
+    /// 2. `errors > 0`: red dot
+    /// 3. `done > 0`: green dot
+    /// 4. `running`: teal running dot
+    pub fn status_indicator(&self) -> Option<RailStatusIndicator> {
+        if self.waiting > 0 {
+            Some(RailStatusIndicator::Waiting(self.waiting))
+        } else if self.errors > 0 {
+            Some(RailStatusIndicator::Error)
+        } else if self.done > 0 {
+            Some(RailStatusIndicator::Done)
+        } else if self.running {
+            Some(RailStatusIndicator::Running)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,28 +413,31 @@ fn draw_tile(
         color,
     );
 
-    if tile.running {
-        let dot = ProjectRail::run_dot_rect(rect);
-        let halo = ProjectRail::RUN_HALO_PX;
-        let (cx, cy) = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
-        disc(
-            canvas,
-            Rect::new(cx - halo / 2.0, cy - halo / 2.0, halo, halo),
-            palette.surface,
-        );
-        disc(canvas, dot, palette.status_running);
-    }
-    if tile.waiting > 0 {
-        let dot = ProjectRail::wait_dot_rect(rect);
-        disc(canvas, dot, palette.attention);
-        centered_text(
-            canvas,
-            fonts,
-            dot,
-            wait_dot_text(tile.waiting),
-            TextStyle::LabelXs,
-            palette.on_primary,
-        );
+    match tile.status_indicator() {
+        Some(RailStatusIndicator::Waiting(count)) => {
+            let dot = ProjectRail::wait_dot_rect(rect);
+            disc(canvas, dot, palette.attention);
+            centered_text(
+                canvas,
+                fonts,
+                dot,
+                wait_dot_text(count),
+                TextStyle::LabelXs,
+                palette.on_primary,
+            );
+        }
+        Some(indicator) => {
+            let dot = ProjectRail::run_dot_rect(rect);
+            let halo = ProjectRail::RUN_HALO_PX;
+            let (cx, cy) = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
+            disc(
+                canvas,
+                Rect::new(cx - halo / 2.0, cy - halo / 2.0, halo, halo),
+                palette.surface,
+            );
+            disc(canvas, dot, indicator.color(palette));
+        }
+        None => {}
     }
 }
 
@@ -393,10 +452,47 @@ mod tests {
                     name: format!("p{i}"),
                     active: i == 0,
                     waiting: 0,
+                    errors: 0,
+                    done: 0,
                     running: false,
                 })
                 .collect(),
         )
+    }
+
+    #[test]
+    fn rail_tile_presents_highest_priority_status_indicator() {
+        let palette = Palette::cool_dark();
+        let mut tile = RailTile {
+            done: 1,
+            running: true,
+            ..Default::default()
+        };
+        // Done dot displays green
+        assert_eq!(tile.status_indicator(), Some(RailStatusIndicator::Done));
+        assert_eq!(
+            tile.status_indicator().unwrap().color(&palette),
+            palette.status_success
+        );
+
+        // If errors > 0, errors display red
+        tile.errors = 1;
+        assert_eq!(tile.status_indicator(), Some(RailStatusIndicator::Error));
+        assert_eq!(
+            tile.status_indicator().unwrap().color(&palette),
+            palette.status_failed
+        );
+
+        // If waiting > 0, amber count badge wins
+        tile.waiting = 2;
+        assert_eq!(
+            tile.status_indicator(),
+            Some(RailStatusIndicator::Waiting(2))
+        );
+        assert_eq!(
+            tile.status_indicator().unwrap().color(&palette),
+            palette.attention
+        );
     }
 
     #[test]
@@ -529,12 +625,16 @@ mod tests {
                 name: "tably-site".into(),
                 active: false,
                 waiting: 0,
+                errors: 0,
+                done: 0,
                 running: false,
             },
             RailTile {
                 name: "tably-api".into(),
                 active: true,
                 waiting: 0,
+                errors: 0,
+                done: 0,
                 running: false,
             },
         ]);

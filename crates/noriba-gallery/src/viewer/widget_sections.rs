@@ -14,8 +14,8 @@ use crate::widgets::{
     Badge, BadgeKind, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
     PanelSection, PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
     ProjectRail, RailTile, ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter,
-    SplitterDragState, TOAST_HEIGHT, TOAST_WIDTH, TerminalBadges, TerminalListItem,
-    ToastNotification, ViewerContainer, heading_text,
+    SplitterDragState, StatusLabel, StatusTone, TOAST_HEIGHT, TOAST_WIDTH, TerminalBadges,
+    TerminalListItem, ToastNotification, ViewerContainer, WaitKind, heading_text,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -47,6 +47,8 @@ const COLUMN_PITCH: f32 = 170.0;
 /// card gives its grid, so the judgement made here transfers.
 const SCALED_SAMPLE_W: f32 = 220.0;
 const SCALED_SAMPLE_H: f32 = 160.0;
+const OSC7501_MAIN_H: f32 = 90.0;
+const OSC7501_MAIN_GAP: f32 = 12.0;
 
 /// Height of the widgets page. Hand-maintained alongside
 /// `draw_widgets_page` — if you add a section, add its height here or
@@ -58,11 +60,14 @@ pub fn calculate_total_height() -> f32 {
     let buttons = CAPTION_HEIGHT + BUTTON_ROW_H * 3.0 + SECTION_GAP // PillButton
         + CAPTION_HEIGHT + BUTTON_ROW_H * 2.0 + SECTION_GAP          // IconButton
         + CAPTION_HEIGHT + BUTTON_ROW_H + SECTION_GAP; // Badge
-    let sidebar = CAPTION_HEIGHT + BUTTON_ROW_H + SECTION_GAP; // TerminalListItem
+    let sidebar = CAPTION_HEIGHT + BUTTON_ROW_H + SECTION_GAP // TerminalListItem (baseline)
+        + CAPTION_HEIGHT + BUTTON_ROW_H + SECTION_GAP; // TerminalListItem (OSC 7501 #112)
     let right = CAPTION_HEIGHT + ProjectHeader::HEIGHT_PX + ProjectHeader::HEIGHT_PX + 8.0 + SECTION_GAP
-        + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard
+        + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard (baseline)
+        + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard (OSC 7501 #112)
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
-        + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
+        + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer (baseline)
+        + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
@@ -255,9 +260,78 @@ pub fn draw_widgets_page(
         .with_state(state)
         .with_badges(TerminalBadges {
             bell,
-            attention: waiting,
+            attention: waiting.then_some(WaitKind::Permission),
             ..TerminalBadges::default()
         })
+        .draw(canvas, fonts, palette);
+    }
+    y += BUTTON_ROW_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "TerminalListItem — OSC 7501 states: permission / question / auth / done / error / working (#112)",
+    );
+    y += CAPTION_HEIGHT;
+    for (col, (name, badges)) in [
+        (
+            "claude (permission)",
+            TerminalBadges {
+                attention: Some(WaitKind::Permission),
+                ..TerminalBadges::default()
+            },
+        ),
+        (
+            "claude (question)",
+            TerminalBadges {
+                attention: Some(WaitKind::Question),
+                ..TerminalBadges::default()
+            },
+        ),
+        (
+            "agy (auth)",
+            TerminalBadges {
+                attention: Some(WaitKind::Auth),
+                ..TerminalBadges::default()
+            },
+        ),
+        (
+            "agy (done)",
+            TerminalBadges {
+                attention: Some(WaitKind::Done),
+                ..TerminalBadges::default()
+            },
+        ),
+        (
+            "claude (error)",
+            TerminalBadges {
+                attention: Some(WaitKind::Error),
+                ..TerminalBadges::default()
+            },
+        ),
+        (
+            "codex (working)",
+            TerminalBadges {
+                running: true,
+                ..TerminalBadges::default()
+            },
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        TerminalListItem::new(
+            Rect::new(
+                CANVAS_PAD_X + col as f32 * 200.0,
+                y + 8.0,
+                190.0,
+                TerminalListItem::HEIGHT_PX,
+            ),
+            name,
+        )
+        .with_badges(badges)
         .draw(canvas, fonts, palette);
     }
     y += BUTTON_ROW_H + SECTION_GAP;
@@ -349,7 +423,42 @@ pub fn draw_widgets_page(
         .with_badges(TerminalBadges {
             dead: is_dead,
             bell,
-            attention: waiting,
+            attention: waiting.then_some(WaitKind::Permission),
+            ..TerminalBadges::default()
+        })
+        .draw(canvas, fonts, palette, level1);
+    }
+    y += PreviewCard::HEIGHT_PX + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "PreviewCard — OSC 7501 border rings: permission (amber) / question (amber) / done (green) / error (red) (#112)",
+    );
+    y += CAPTION_HEIGHT;
+    for (col, (name, wait_kind)) in [
+        ("Permission", WaitKind::Permission),
+        ("Question", WaitKind::Question),
+        ("Done", WaitKind::Done),
+        ("Error", WaitKind::Error),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        PreviewCard::new(
+            Rect::new(
+                CANVAS_PAD_X + col as f32 * 175.0,
+                y,
+                165.0,
+                PreviewCard::HEIGHT_PX,
+            ),
+            name,
+        )
+        .with_state(InteractionState::Idle)
+        .with_badges(TerminalBadges {
+            attention: Some(wait_kind),
             ..TerminalBadges::default()
         })
         .draw(canvas, fonts, palette, level1);
@@ -411,6 +520,37 @@ pub fn draw_widgets_page(
     )
     .draw(canvas, fonts, palette, glow);
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "MainTerminalContainer — OSC 7501 header status labels: action required / question / turn complete / error (#112)",
+    );
+    y += CAPTION_HEIGHT;
+    let card_w = (content_w - OSC7501_MAIN_GAP) / 2.0;
+    for (i, (session, label_text, tone)) in [
+        ("claude", "✋ Action Required — 12s", StatusTone::Waiting),
+        ("claude", "❓ Question — 1m", StatusTone::Waiting),
+        ("agy", "✅ Turn complete — 5s", StatusTone::Success),
+        ("claude", "❌ Error — 2s", StatusTone::Failed),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let col = i % 2;
+        let row = i / 2;
+        let card_x = CANVAS_PAD_X + col as f32 * (card_w + OSC7501_MAIN_GAP);
+        let card_y = y + row as f32 * (OSC7501_MAIN_H + OSC7501_MAIN_GAP);
+        MainTerminalContainer::new(Rect::new(card_x, card_y, card_w, OSC7501_MAIN_H), session)
+            .with_status_label(Some(StatusLabel {
+                text: label_text.to_string(),
+                tone,
+            }))
+            .draw(canvas, fonts, palette, glow);
+    }
+    y += OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP;
 
     // ── ScaledTerminalRenderer (widget #9) ──
     // The real `GridPainter` under a scale transform, next door to the
@@ -621,7 +761,7 @@ fn draw_sidebar_v0516_section(
 
     let none = TerminalBadges::default();
     let waiting = TerminalBadges {
-        attention: true,
+        attention: Some(WaitKind::Permission),
         ..none
     };
 
@@ -629,6 +769,8 @@ fn draw_sidebar_v0516_section(
         name: name.to_string(),
         active,
         waiting,
+        errors: 0,
+        done: 0,
         running,
     };
     let tiles = || {
@@ -792,4 +934,15 @@ fn draw_sidebar_v0516_section(
 
     let rows_h = if wraps { V0516_ROWS_WRAP_H } else { 0.0 };
     CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + SECTION_GAP
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calculate_total_height_is_positive_and_includes_osc7501() {
+        let total = calculate_total_height();
+        assert!(total > 3000.0);
+    }
 }

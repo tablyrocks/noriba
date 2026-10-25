@@ -360,6 +360,7 @@ impl App {
                         Attention::Waiting {
                             since,
                             source: AttentionSource::Notification,
+                            kind: noriba_gallery::widgets::WaitKind::Permission,
                         },
                     );
                     if let Some(text) = w.text {

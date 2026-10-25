@@ -25,7 +25,10 @@ use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation
 use crate::state::session_status::{CommandRecord, SessionStatus};
 use generation::ContentGeneration;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
-use noriba_terminal::{CursorStyle, FedChange, Row, SelectionMode, Terminal, TerminalDefaults};
+use noriba_terminal::{
+    CursorStyle, FedChange, ProgramState, ProgramStatusEvent, Row, SelectionMode, Terminal,
+    TerminalDefaults,
+};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -64,8 +67,20 @@ pub struct Session {
     cols: u16,
     rows: u16,
     last_synced_title: Option<String>,
-    /// v0.4.6: shell integration state derived from OSC 133 events.
+    /// Underlying shell integration state derived from OSC 133 events.
+    shell_status: SessionStatus,
+    /// Effective session state (v0.4.6 / OSC 7501 override).
     status: SessionStatus,
+    /// Whether OSC 7501 program status is active.
+    osc7501_active: bool,
+    /// Current OSC 7501 program state.
+    osc7501_state: Option<ProgramState>,
+    /// Instant when current OSC 7501 Working state started.
+    osc7501_working_start: Option<Instant>,
+    /// Whether OSC 7501 was active at any point during this command.
+    osc7501_seen_in_command: bool,
+    /// Queued OSC 7501 events awaiting attention observation.
+    pending_program_status_events: Vec<ProgramStatusEvent>,
     /// v0.4.6: per-session ring buffer of the most recent 100 completed
     /// commands. In-memory only; NOT persisted to workspace.toml.
     command_history: VecDeque<CommandRecord>,
@@ -112,7 +127,13 @@ impl Session {
             cols,
             rows,
             last_synced_title: None,
+            shell_status: SessionStatus::Unknown,
             status: SessionStatus::Unknown,
+            osc7501_active: false,
+            osc7501_state: None,
+            osc7501_working_start: None,
+            osc7501_seen_in_command: false,
+            pending_program_status_events: Vec::new(),
             command_history: VecDeque::with_capacity(COMMAND_HISTORY_CAPACITY),
             attention: AttentionTracker::new(),
             focus_sent: None,
@@ -428,6 +449,9 @@ impl Session {
         self.notification_text = None;
         self.terminal.reset_focus_reporting();
         self.focus_sent = None;
+        self.clear_osc7501();
+        let _ = self.terminal.take_program_status_events();
+        self.pending_program_status_events.clear();
     }
 
     /// Replace the underlying PTY with a new one without writing the reconnection banner.
@@ -436,15 +460,104 @@ impl Session {
         self.pty = new_pty;
     }
 
+    /// Recompute effective `self.status` based on `shell_status`, `osc7501_active`, and `osc7501_state`.
+    fn recompute_status(&mut self) {
+        if self.osc7501_active {
+            if matches!(self.osc7501_state, Some(ProgramState::Working)) {
+                if let SessionStatus::Running { command, start } = &self.shell_status {
+                    self.status = SessionStatus::Running {
+                        command: command.clone(),
+                        start: *start,
+                    };
+                } else {
+                    self.status = SessionStatus::Running {
+                        command: None,
+                        start: self.osc7501_working_start.unwrap_or_else(Instant::now),
+                    };
+                }
+            } else {
+                self.status = SessionStatus::Idle;
+            }
+        } else {
+            self.status = self.shell_status.clone();
+        }
+    }
+
     /// Current shell integration state (v0.4.6), derived from the OSC 133
-    /// event stream by `App::sync_shell_integration_events`.
+    /// event stream by `App::sync_shell_integration_events`, overridden
+    /// by OSC 7501 when active (D1).
     pub fn status(&self) -> &SessionStatus {
         &self.status
     }
 
+    /// Underlying shell integration state before OSC 7501 override.
+    pub fn shell_status(&self) -> &SessionStatus {
+        &self.shell_status
+    }
+
     /// Overwrite the shell integration state.
     pub fn set_status(&mut self, s: SessionStatus) {
-        self.status = s;
+        self.shell_status = s;
+        self.recompute_status();
+    }
+
+    /// Whether OSC 7501 is currently active for this session.
+    pub fn is_osc7501_active(&self) -> bool {
+        self.osc7501_active
+    }
+
+    /// Current OSC 7501 program state, if active.
+    pub fn osc7501_state(&self) -> Option<&ProgramState> {
+        self.osc7501_state.as_ref()
+    }
+
+    /// Whether OSC 7501 was observed during the current command.
+    pub fn osc7501_seen_in_command(&self) -> bool {
+        self.osc7501_seen_in_command
+    }
+
+    /// Apply a ProgramStatusEvent to update OSC 7501 tracking and effective status.
+    pub fn apply_program_status_event(&mut self, event: &ProgramStatusEvent) {
+        match event.state {
+            ProgramState::Clear => {
+                self.osc7501_active = false;
+                self.osc7501_state = None;
+                self.osc7501_working_start = None;
+            }
+            ProgramState::Working => {
+                self.osc7501_active = true;
+                self.osc7501_seen_in_command = true;
+                self.osc7501_state = Some(ProgramState::Working);
+                if self.osc7501_working_start.is_none() {
+                    self.osc7501_working_start = Some(Instant::now());
+                }
+            }
+            ref other => {
+                self.osc7501_active = true;
+                self.osc7501_seen_in_command = true;
+                self.osc7501_state = Some(other.clone());
+                self.osc7501_working_start = None;
+            }
+        }
+        self.recompute_status();
+    }
+
+    /// Reset OSC 7501 state (e.g. on shell prompt return or state=clear).
+    pub fn clear_osc7501(&mut self) {
+        self.osc7501_active = false;
+        self.osc7501_state = None;
+        self.osc7501_working_start = None;
+        self.osc7501_seen_in_command = false;
+        self.recompute_status();
+    }
+
+    /// Sync and drain pending OSC 7501 events from the terminal buffer into Session state.
+    pub fn sync_program_status(&mut self) {
+        let events = self.terminal.take_program_status_events();
+        for ev in &events {
+            self.apply_program_status_event(ev);
+        }
+        self.pending_program_status_events.extend(events);
     }
 
     /// Ring buffer of the most recent completed commands (v0.4.6), newest last.
@@ -480,14 +593,21 @@ impl Session {
                 body: last.body,
             });
         }
+        self.sync_program_status();
+        let events = std::mem::take(&mut self.pending_program_status_events);
         let obs = Observation {
             title: self.terminal.title(),
             notifications,
             bells,
             shell_command_finished,
             now,
+            program_status_events: &events,
         };
-        self.attention.observe(&obs)
+        let change = self.attention.observe(&obs);
+        if shell_command_finished {
+            self.clear_osc7501();
+        }
+        change
     }
 
     /// v0.4.23: drop queued desktop notifications without using them
@@ -975,5 +1095,50 @@ mod v0_4_6_tests {
             });
         }
         assert_eq!(s.command_history().len(), 100, "must cap at 100");
+    }
+
+    #[test]
+    fn session_osc7501_pump_and_status_derivation() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        s.set_status(SessionStatus::Running {
+            command: Some("agent-cli".into()),
+            start: Instant::now(),
+        });
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+        assert!(!s.is_osc7501_active());
+
+        // Feed OSC 7501 working sequence
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7501;state=working\x07");
+        s.pump();
+        s.sync_program_status();
+
+        assert!(s.is_osc7501_active());
+        assert_eq!(s.osc7501_state(), Some(&ProgramState::Working));
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+
+        // Feed OSC 7501 blocked sequence
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7501;state=blocked:kind=auth\x07");
+        s.pump();
+        s.sync_program_status();
+
+        assert!(s.is_osc7501_active());
+        assert_eq!(s.osc7501_state(), Some(&ProgramState::Blocked));
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // Feed OSC 7501 clear sequence
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7501;state=clear\x07");
+        s.pump();
+        s.sync_program_status();
+
+        assert!(!s.is_osc7501_active());
+        assert_eq!(s.osc7501_state(), None);
+        // Returns to Running because shell_status was Running
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
     }
 }

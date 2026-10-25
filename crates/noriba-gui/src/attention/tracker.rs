@@ -5,6 +5,10 @@
 
 use std::time::Instant;
 
+use noriba_gallery::widgets::WaitKind;
+use noriba_terminal::ProgramStatusEvent;
+use noriba_terminal::osc::{ProgramBlockedKind, ProgramState};
+
 use super::classify::{TitleClass, classify_title};
 
 /// What put a terminal into the waiting state. Every wait ends when the
@@ -16,6 +20,7 @@ pub enum AttentionSource {
     Title,
     Notification,
     Bell,
+    Osc7501,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,6 +31,7 @@ pub enum Attention {
         /// When the wait began; the jump order and the header use it.
         since: Instant,
         source: AttentionSource,
+        kind: WaitKind,
     },
 }
 
@@ -33,6 +39,13 @@ impl Attention {
     pub fn waiting_since(&self) -> Option<Instant> {
         match self {
             Attention::Waiting { since, .. } => Some(*since),
+            Attention::None => None,
+        }
+    }
+
+    pub fn wait_kind(&self) -> Option<WaitKind> {
+        match self {
+            Attention::Waiting { kind, .. } => Some(*kind),
             Attention::None => None,
         }
     }
@@ -60,6 +73,8 @@ pub struct Observation<'a> {
     /// OSC 133 D arrived this frame (the agent returned to the shell).
     pub shell_command_finished: bool,
     pub now: Instant,
+    /// OSC 7501 program status events drained this frame.
+    pub program_status_events: &'a [ProgramStatusEvent],
 }
 
 #[derive(Debug, Clone, Default)]
@@ -69,6 +84,9 @@ pub struct AttentionTracker {
     /// A title matched the table at least once, so a BEL means "the agent
     /// calls", not a plain shell's completion beep.
     agent_seen: bool,
+    /// Whether OSC 7501 is active on this session, making it the single source
+    /// of truth for attention and bypassing legacy title classifications and BEL.
+    osc7501_active: bool,
     state: Attention,
 }
 
@@ -90,55 +108,85 @@ impl AttentionTracker {
         self.state
     }
 
-    /// Apply one frame, in the order title -> notifications -> bells ->
+    pub fn is_osc7501_active(&self) -> bool {
+        self.osc7501_active
+    }
+
+    /// Apply one frame, in the order OSC 7501 -> title -> notifications -> bells ->
     /// command finished; the finish is applied last so a killed agent
     /// (prompt retitle + OSC 133 D in one frame) never enters.
     pub fn observe(&mut self, obs: &Observation<'_>) -> Option<AttentionChange> {
         let was_waiting = self.state.is_waiting();
-        if let Some(title) = obs.title
-            && self.last_title.as_deref() != Some(title)
-        {
-            let class = classify_title(title);
-            let previous = self.last_class;
-            self.last_title = Some(title.to_owned());
-            self.last_class = class;
-            match class {
-                TitleClass::Working => {
-                    self.agent_seen = true;
-                    self.state = Attention::None;
-                }
-                TitleClass::Waiting => {
-                    self.agent_seen = true;
-                    self.enter(AttentionSource::Title, obs.now);
-                }
-                TitleClass::Unknown => {
-                    if previous == TitleClass::Working {
-                        self.enter(AttentionSource::Title, obs.now);
+
+        for event in obs.program_status_events {
+            self.apply_program_status(event, obs.now);
+        }
+
+        if !self.osc7501_active {
+            if let Some(title) = obs.title
+                && self.last_title.as_deref() != Some(title)
+            {
+                let class = classify_title(title);
+                let previous = self.last_class;
+                self.last_title = Some(title.to_owned());
+                self.last_class = class;
+                match class {
+                    TitleClass::Working => {
+                        self.agent_seen = true;
+                        self.state = Attention::None;
+                    }
+                    TitleClass::Waiting => {
+                        self.agent_seen = true;
+                        self.enter(AttentionSource::Title, WaitKind::Permission, obs.now);
+                    }
+                    TitleClass::Unknown => {
+                        if previous == TitleClass::Working {
+                            self.enter(AttentionSource::Title, WaitKind::Permission, obs.now);
+                        }
                     }
                 }
             }
+            if obs.notifications > 0 {
+                self.enter(AttentionSource::Notification, WaitKind::Permission, obs.now);
+            }
+            if obs.bells > 0 && self.agent_seen {
+                self.enter(AttentionSource::Bell, WaitKind::Permission, obs.now);
+            }
+        } else if let Some(title) = obs.title {
+            self.last_title = Some(title.to_owned());
         }
-        if obs.notifications > 0 {
-            self.enter(AttentionSource::Notification, obs.now);
-        }
-        if obs.bells > 0 && self.agent_seen {
-            self.enter(AttentionSource::Bell, obs.now);
-        }
+
         if obs.shell_command_finished {
             self.state = Attention::None;
             self.agent_seen = false;
             self.last_class = TitleClass::Unknown;
+            self.osc7501_active = false;
         }
+
+        change(was_waiting, self.state.is_waiting())
+    }
+
+    /// Apply an OSC 7501 ProgramStatusEvent directly.
+    pub fn observe_program_status(
+        &mut self,
+        event: &ProgramStatusEvent,
+        now: Instant,
+    ) -> Option<AttentionChange> {
+        let was_waiting = self.state.is_waiting();
+        self.apply_program_status(event, now);
         change(was_waiting, self.state.is_waiting())
     }
 
     /// The user sent input to this terminal. Ends a wait of any source
-    /// unless the current title class is `TitleClass::Waiting`: an agent
-    /// whose title still says it waits keeps the terminal waiting, while a
-    /// title that has moved on (an agent that exited without OSC 133 D, a
-    /// Codex `Working -> Unknown` wait) no longer holds it.
+    /// unless the current title class is `TitleClass::Waiting` (and OSC 7501 is
+    /// not active): an agent whose title still says it waits keeps the terminal
+    /// waiting, while a title that has moved on (an agent that exited without
+    /// OSC 133 D, a Codex `Working -> Unknown` wait) no longer holds it.
     pub fn user_input(&mut self) -> Option<AttentionChange> {
-        if !self.state.is_waiting() || self.last_class == TitleClass::Waiting {
+        if !self.state.is_waiting() {
+            return None;
+        }
+        if !self.osc7501_active && self.last_class == TitleClass::Waiting {
             return None;
         }
         self.state = Attention::None;
@@ -146,21 +194,79 @@ impl AttentionTracker {
     }
 
     /// The user looked at this terminal (it became active, or noriba's
-    /// window came back with it active): the wait has been noticed, so it
-    /// ends whatever its source, even while the title still says it
-    /// waits. The title is only re-read when it changes, so the same title
-    /// does not bring it back; a new notification or BEL does.
+    /// window came back with it active): for legacy title/notification/bell waits
+    /// and for OSC 7501 Done (✅) / Error (❌) (D5), the wait has been noticed
+    /// and is cleared to `None`.
+    ///
+    /// For OSC 7501 interactive waits (Permission ✋, Question ❓, Auth 🔑),
+    /// looking at the terminal does NOT clear attention — it remains waiting
+    /// until the user actually sends keyboard input (`user_input`).
     pub fn acknowledge(&mut self) -> Option<AttentionChange> {
-        if !self.state.is_waiting() {
+        let Attention::Waiting { kind, source, .. } = self.state else {
             return None;
+        };
+        if self.osc7501_active || source == AttentionSource::Osc7501 {
+            match kind {
+                WaitKind::Permission | WaitKind::Question | WaitKind::Auth => return None,
+                WaitKind::Done | WaitKind::Error => {}
+            }
         }
         self.state = Attention::None;
         Some(AttentionChange::Exited)
     }
 
-    fn enter(&mut self, source: AttentionSource, now: Instant) {
+    fn enter(&mut self, source: AttentionSource, kind: WaitKind, now: Instant) {
         if !self.state.is_waiting() {
-            self.state = Attention::Waiting { since: now, source };
+            self.state = Attention::Waiting {
+                since: now,
+                source,
+                kind,
+            };
+        }
+    }
+
+    fn apply_program_status(&mut self, event: &ProgramStatusEvent, now: Instant) {
+        match event.state {
+            ProgramState::Working | ProgramState::Idle => {
+                self.osc7501_active = true;
+                self.state = Attention::None;
+            }
+            ProgramState::Clear => {
+                self.osc7501_active = false;
+                self.state = Attention::None;
+            }
+            ProgramState::Blocked => {
+                self.osc7501_active = true;
+                let kind = match event.kind {
+                    Some(ProgramBlockedKind::Question) => WaitKind::Question,
+                    Some(ProgramBlockedKind::Auth) => WaitKind::Auth,
+                    Some(ProgramBlockedKind::Permission) | None => WaitKind::Permission,
+                };
+                let since = self.state.waiting_since().unwrap_or(now);
+                self.state = Attention::Waiting {
+                    since,
+                    source: AttentionSource::Osc7501,
+                    kind,
+                };
+            }
+            ProgramState::Done => {
+                self.osc7501_active = true;
+                let since = self.state.waiting_since().unwrap_or(now);
+                self.state = Attention::Waiting {
+                    since,
+                    source: AttentionSource::Osc7501,
+                    kind: WaitKind::Done,
+                };
+            }
+            ProgramState::Error => {
+                self.osc7501_active = true;
+                let since = self.state.waiting_since().unwrap_or(now);
+                self.state = Attention::Waiting {
+                    since,
+                    source: AttentionSource::Osc7501,
+                    kind: WaitKind::Error,
+                };
+            }
         }
     }
 }
@@ -185,6 +291,7 @@ mod tests {
             bells: 0,
             shell_command_finished: false,
             now,
+            program_status_events: &[],
         }
     }
 
@@ -217,7 +324,8 @@ mod tests {
             tr.state(),
             Attention::Waiting {
                 since: t0,
-                source: AttentionSource::Title
+                source: AttentionSource::Title,
+                kind: WaitKind::Permission,
             }
         );
         assert_eq!(
@@ -271,7 +379,8 @@ mod tests {
             tr.state(),
             Attention::Waiting {
                 since: t0,
-                source: AttentionSource::Notification
+                source: AttentionSource::Notification,
+                kind: WaitKind::Permission,
             }
         );
     }
@@ -291,7 +400,8 @@ mod tests {
             tr.state(),
             Attention::Waiting {
                 since: t0,
-                source: AttentionSource::Bell
+                source: AttentionSource::Bell,
+                kind: WaitKind::Permission,
             }
         );
     }
@@ -331,7 +441,8 @@ mod tests {
             tr.state(),
             Attention::Waiting {
                 since: t0,
-                source: AttentionSource::Notification
+                source: AttentionSource::Notification,
+                kind: WaitKind::Permission,
             }
         );
         assert_eq!(tr.user_input(), None);
@@ -411,6 +522,370 @@ mod tests {
         let t0 = Instant::now();
         let mut tr = AttentionTracker::with_seen_title(Some("✳ Claude Code"));
         assert_eq!(tr.observe(&obs(t0, Some("✳ Claude Code"))), None);
+        assert_eq!(tr.state(), Attention::None);
+    }
+
+    #[test]
+    fn osc_7501_blocked_permission_sets_waiting_with_permission_kind() {
+        use noriba_gallery::widgets::WaitKind;
+        use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
+
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let event = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        let change = tr.observe_program_status(&event, t0);
+        assert_eq!(change, Some(AttentionChange::Entered));
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Permission,
+            }
+        );
+    }
+
+    #[test]
+    fn active_osc7501_locks_out_legacy_title_and_bell() {
+        use noriba_gallery::widgets::WaitKind;
+        use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
+
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let blocked = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Question),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&blocked, t0);
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            }
+        );
+
+        // Title changes (working title or legacy waiting title) must not change the state or kind.
+        let o_working = obs(t0, Some("◐ Fix"));
+        assert_eq!(tr.observe(&o_working), None);
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            }
+        );
+
+        // BEL must not enter or change state.
+        let mut o_bell = obs(t0, None);
+        o_bell.bells = 1;
+        assert_eq!(tr.observe(&o_bell), None);
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            }
+        );
+
+        // Legacy waiting title must also not overwrite kind to Permission.
+        let o_waiting = obs(t0, Some("✳ Claude Code"));
+        assert_eq!(tr.observe(&o_waiting), None);
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            }
+        );
+    }
+
+    #[test]
+    fn osc_7501_done_sets_done_kind() {
+        use noriba_gallery::widgets::WaitKind;
+        use noriba_terminal::osc::{ProgramState, ProgramStatusEvent};
+
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let done = ProgramStatusEvent {
+            state: ProgramState::Done,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&done, t0),
+            Some(AttentionChange::Entered)
+        );
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Done,
+            }
+        );
+    }
+
+    #[test]
+    fn osc_7501_blocked_question_and_auth_set_corresponding_wait_kinds() {
+        use noriba_terminal::osc::ProgramBlockedKind;
+
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let q = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Question),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&q, t0),
+            Some(AttentionChange::Entered)
+        );
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Question,
+            }
+        );
+
+        let auth = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Auth),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(tr.observe_program_status(&auth, t0), None);
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Auth,
+            }
+        );
+    }
+
+    #[test]
+    fn osc_7501_error_sets_error_kind() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let err = ProgramStatusEvent {
+            state: ProgramState::Error,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&err, t0),
+            Some(AttentionChange::Entered)
+        );
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Error,
+            }
+        );
+    }
+
+    #[test]
+    fn osc_7501_working_idle_clear_clears_attention() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let blocked = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&blocked, t0);
+        assert!(tr.state().is_waiting());
+
+        let working = ProgramStatusEvent {
+            state: ProgramState::Working,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&working, t0),
+            Some(AttentionChange::Exited)
+        );
+        assert_eq!(tr.state(), Attention::None);
+        assert!(tr.is_osc7501_active());
+
+        tr.observe_program_status(&blocked, t0);
+        assert!(tr.state().is_waiting());
+        let idle = ProgramStatusEvent {
+            state: ProgramState::Idle,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&idle, t0),
+            Some(AttentionChange::Exited)
+        );
+        assert_eq!(tr.state(), Attention::None);
+        assert!(tr.is_osc7501_active());
+
+        tr.observe_program_status(&blocked, t0);
+        assert!(tr.state().is_waiting());
+        let clear = ProgramStatusEvent {
+            state: ProgramState::Clear,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        assert_eq!(
+            tr.observe_program_status(&clear, t0),
+            Some(AttentionChange::Exited)
+        );
+        assert_eq!(tr.state(), Attention::None);
+        assert!(!tr.is_osc7501_active());
+    }
+
+    #[test]
+    fn osc_7501_in_observation_frame_is_processed() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        let events = [ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        }];
+        let o = Observation {
+            title: None,
+            notifications: 0,
+            bells: 0,
+            shell_command_finished: false,
+            now: t0,
+            program_status_events: &events,
+        };
+        assert_eq!(tr.observe(&o), Some(AttentionChange::Entered));
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Osc7501,
+                kind: WaitKind::Permission,
+            }
+        );
+    }
+
+    #[test]
+    fn osc_7501_selective_acknowledgment() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+
+        // 1. Permission: acknowledge() does NOT clear; user_input() clears.
+        let perm = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&perm, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 2. Question: acknowledge() does NOT clear; user_input() clears.
+        let quest = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Question),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&quest, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 3. Auth: acknowledge() does NOT clear; user_input() clears.
+        let auth = ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Auth),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&auth, t0);
+        assert_eq!(tr.acknowledge(), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 4. Done: acknowledge() clears.
+        let done = ProgramStatusEvent {
+            state: ProgramState::Done,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&done, t0);
+        assert_eq!(tr.acknowledge(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+
+        // 5. Error: acknowledge() clears.
+        let err = ProgramStatusEvent {
+            state: ProgramState::Error,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        };
+        tr.observe_program_status(&err, t0);
+        assert_eq!(tr.acknowledge(), Some(AttentionChange::Exited));
         assert_eq!(tr.state(), Attention::None);
     }
 }

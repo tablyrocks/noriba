@@ -429,7 +429,10 @@ impl App {
             .active_terminal
             .and_then(|tid| self.state.attention.get(&tid))
             .and_then(Attention::waiting_since)
-            .map(|since| since.elapsed().as_secs() / 60);
+            .map(|since| {
+                let s = since.elapsed().as_secs();
+                if s < 60 { s } else { 60 + s / 60 }
+            });
         if !any_running
             && waiting_minute.is_some()
             && waiting_minute != self.last_waiting_label_minute

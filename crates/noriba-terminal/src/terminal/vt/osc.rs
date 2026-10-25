@@ -7,7 +7,8 @@ impl Terminal {
     /// title-setting family (`0`, `2`) and stores the new title on the
     /// terminal; OSC 7 sets the current working directory; OSC 133 (v0.4.6)
     /// carries shell integration events; OSC 9 / 777 / 99 (v0.4.23) are desktop
-    /// notifications; other OSC kinds are ignored.
+    /// notifications; OSC 7501 auto-replies to capability probes;
+    /// other OSC kinds are ignored.
     #[inline(never)]
     pub(in crate::terminal) fn handle_osc(&mut self, params: &[Vec<u8>]) {
         let Some(kind) = params.first() else {
@@ -21,6 +22,19 @@ impl Terminal {
         }
         if kind == b"8" {
             self.handle_osc_8(params);
+            return;
+        }
+        if kind == b"7501" {
+            // OSC 7501 (Program Status Protocol): capability probe automatically replies.
+            if params.get(1).map(|p| p.trim_ascii()) == Some(b"?") {
+                self.push_out(b"\x1b]7501;?\x07");
+                return;
+            }
+            if let Some(ev) = crate::osc::program_status::parse_osc_7501(params)
+                && self.program_status_events.len() < 1024
+            {
+                self.program_status_events.push(ev);
+            }
             return;
         }
         // v0.4.23: desktop notifications.

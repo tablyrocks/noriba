@@ -24,6 +24,11 @@ pub enum BadgeKind {
     RemoteOther,
     /// #87: a remote terminal whose connection went quiet.
     RemoteStale,
+    /// OSC 7501 Program Status badges (#112).
+    AttentionQuestion,
+    AttentionAuth,
+    AttentionDone,
+    AttentionError,
 }
 
 impl BadgeKind {
@@ -42,6 +47,10 @@ impl BadgeKind {
             BadgeKind::RemoteLinux => "🐧",
             BadgeKind::RemoteOther => "🖥️",
             BadgeKind::RemoteStale => "🔌",
+            BadgeKind::AttentionQuestion => "❓",
+            BadgeKind::AttentionAuth => "🔑",
+            BadgeKind::AttentionDone => "✅",
+            BadgeKind::AttentionError => "❌",
         }
     }
 }
@@ -148,6 +157,14 @@ mod tests {
     }
 
     #[test]
+    fn osc7501_badge_glyphs_match_spec() {
+        assert_eq!(BadgeKind::AttentionQuestion.glyph(), "❓");
+        assert_eq!(BadgeKind::AttentionAuth.glyph(), "🔑");
+        assert_eq!(BadgeKind::AttentionDone.glyph(), "✅");
+        assert_eq!(BadgeKind::AttentionError.glyph(), "❌");
+    }
+
+    #[test]
     fn brand_glyph_maps_only_windows_and_apple() {
         assert_eq!(brand_glyph(BadgeKind::RemoteWindows), Some("\u{F17A}"));
         assert_eq!(brand_glyph(BadgeKind::RemoteMac), Some("\u{F179}"));
@@ -163,6 +180,10 @@ mod tests {
             BadgeKind::ViewerOpened,
             BadgeKind::MsgAutoEnter,
             BadgeKind::MsgManual,
+            BadgeKind::AttentionQuestion,
+            BadgeKind::AttentionAuth,
+            BadgeKind::AttentionDone,
+            BadgeKind::AttentionError,
         ] {
             assert_eq!(brand_glyph(kind), None, "{kind:?}");
         }

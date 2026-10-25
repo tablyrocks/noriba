@@ -2,7 +2,7 @@
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
 use crate::state::ids::TerminalId;
-use noriba_gallery::widgets::{StatusLabel, StatusTone};
+use noriba_gallery::widgets::{StatusLabel, StatusTone, WaitKind};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Session state derived from OSC 133 event stream. `Unknown` is the
@@ -36,6 +36,20 @@ pub enum SessionStatus {
 /// `preview_overlay_text_for_status`) was dropped in the v0.4.6 revision
 /// so the miniature grid is never occluded.
 ///
+/// Formats status elapsed duration into concise human-readable text.
+pub fn format_status_time(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h", secs / 3600)
+    } else {
+        format!("{}d", secs / 86_400)
+    }
+}
+
 /// Lives here rather than alongside `StatusLabel` in `noriba-gallery`
 /// because it consumes `SessionStatus`, and the dependency direction
 /// (`noriba-gui` -> `noriba-gallery`, never the reverse) keeps that type
@@ -45,19 +59,46 @@ pub enum SessionStatus {
 pub fn main_terminal_status_label(
     status: &SessionStatus,
     waiting_since: Option<Instant>,
+    wait_kind: Option<WaitKind>,
     now: Instant,
 ) -> Option<StatusLabel> {
     const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
     if let Some(since) = waiting_since {
-        let minutes = now.saturating_duration_since(since).as_secs() / 60;
-        let text = if minutes == 0 {
-            "✋ Waiting for input — <1m".to_string()
-        } else {
-            format!("✋ Waiting for input — {minutes}m")
-        };
-        return Some(StatusLabel {
-            text,
-            tone: StatusTone::Waiting,
+        let elapsed = now.saturating_duration_since(since);
+        let time_str = format_status_time(elapsed);
+        return Some(match wait_kind {
+            Some(WaitKind::Permission) => StatusLabel {
+                text: format!("✋ Action Required — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Question) => StatusLabel {
+                text: format!("❓ Question — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Auth) => StatusLabel {
+                text: format!("🔑 Sign-in required — {time_str}"),
+                tone: StatusTone::Waiting,
+            },
+            Some(WaitKind::Done) => StatusLabel {
+                text: format!("✅ Turn complete — {time_str}"),
+                tone: StatusTone::Success,
+            },
+            Some(WaitKind::Error) => StatusLabel {
+                text: format!("❌ Error — {time_str}"),
+                tone: StatusTone::Failed,
+            },
+            None => {
+                let minutes = elapsed.as_secs() / 60;
+                let text = if minutes == 0 {
+                    "✋ Waiting for input — <1m".to_string()
+                } else {
+                    format!("✋ Waiting for input — {minutes}m")
+                };
+                StatusLabel {
+                    text,
+                    tone: StatusTone::Waiting,
+                }
+            }
         });
     }
     match status {
@@ -176,6 +217,7 @@ mod v0_4_6_main_terminal_tests {
                 start: Instant::now() - Duration::from_secs(5),
             },
             None,
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -197,6 +239,7 @@ mod v0_4_6_main_terminal_tests {
                 finished_at: Instant::now() - Duration::from_secs(1),
             },
             None,
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -206,9 +249,12 @@ mod v0_4_6_main_terminal_tests {
 
     #[test]
     fn header_label_idle_and_unknown_hidden() {
-        assert!(main_terminal_status_label(&SessionStatus::Idle, None, Instant::now()).is_none());
         assert!(
-            main_terminal_status_label(&SessionStatus::Unknown, None, Instant::now()).is_none()
+            main_terminal_status_label(&SessionStatus::Idle, None, None, Instant::now()).is_none()
+        );
+        assert!(
+            main_terminal_status_label(&SessionStatus::Unknown, None, None, Instant::now())
+                .is_none()
         );
     }
 
@@ -219,11 +265,12 @@ mod v0_4_6_main_terminal_tests {
             command: None,
             start: now,
         };
-        let label = main_terminal_status_label(&running, Some(now), now).unwrap();
+        let label = main_terminal_status_label(&running, Some(now), None, now).unwrap();
         assert_eq!(label.text, "✋ Waiting for input — <1m");
         assert_eq!(label.tone, StatusTone::Waiting);
-        let label = main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), now)
-            .unwrap();
+        let label =
+            main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), None, now)
+                .unwrap();
         assert_eq!(label.text, "✋ Waiting for input — 2m");
     }
 
@@ -236,7 +283,331 @@ mod v0_4_6_main_terminal_tests {
             command: None,
             finished_at: now,
         };
-        let label = main_terminal_status_label(&finished, None, now).unwrap();
+        let label = main_terminal_status_label(&finished, None, None, now).unwrap();
         assert_eq!(label.text, "🔺 exit 1 in 3s");
+    }
+}
+
+#[cfg(test)]
+mod osc7501_session_status_tests {
+    use super::*;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    use crate::app::App;
+    use crate::session::Session;
+    use noriba_terminal::ShellIntegrationEvent;
+    use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
+
+    #[test]
+    fn session_with_active_osc7501_suppresses_exit_toast_and_derives_status() {
+        let mut s = Session::new_for_test();
+        s.set_status(SessionStatus::Running {
+            command: Some("agent-cli".into()),
+            start: Instant::now(),
+        });
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+
+        // OSC 7501 Working -> Running
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Working,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(s.is_osc7501_active());
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+
+        // OSC 7501 Blocked -> Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Question),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // OSC 7501 Idle -> Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Idle,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // OSC 7501 Done -> Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Done,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // OSC 7501 Error -> Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Error,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // OSC 7501 Working again -> Running
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Working,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+
+        // OSC 7501 Clear -> returns to shell status (Running)
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Clear,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(!s.is_osc7501_active());
+        assert!(matches!(s.status(), SessionStatus::Running { .. }));
+
+        // Toast & unread failure suppression test
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            let mut app = App::new_test_app().expect("test app");
+            let (tid, _) = app.test_seed_fake_session();
+            app.settings.notification.long_command_threshold_secs = 5;
+            app.set_window_active_for_test(false);
+
+            // Active OSC 7501 on a command running for 10 seconds
+            app.set_session_status_for_test(
+                tid,
+                SessionStatus::Running {
+                    command: Some("agent-cli".into()),
+                    start: Instant::now() - Duration::from_secs(10),
+                },
+            );
+            if let Some(session) = app.session_mut(tid) {
+                session.apply_program_status_event(&ProgramStatusEvent {
+                    state: ProgramState::Working,
+                    kind: None,
+                    title: None,
+                    message: None,
+                    progress: None,
+                    id: None,
+                });
+            }
+
+            // Command exits with failure code
+            app.push_shell_event_for_test(
+                tid,
+                ShellIntegrationEvent::CommandFinish { exit_code: Some(1) },
+            );
+            app.sync_shell_integration_events();
+
+            // Both completion toast and unread failure must be suppressed
+            assert_eq!(
+                app.state().completion_toasts.len(),
+                0,
+                "OSC 133;D must not push to completion_toasts when OSC 7501 was active"
+            );
+            assert!(
+                !app.state().unread_failures.contains_key(&tid),
+                "OSC 133;D must not set unread_failures when OSC 7501 was active"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn osc7501_cleared_before_exit_still_suppresses_toast_and_unread_failure() {
+        let mut app = App::new_test_app().expect("test app");
+        let (tid, _) = app.test_seed_fake_session();
+        app.settings.notification.long_command_threshold_secs = 5;
+        app.set_window_active_for_test(false);
+
+        // Command starts
+        app.push_shell_event_for_test(
+            tid,
+            ShellIntegrationEvent::CommandExec {
+                command: Some("claude".into()),
+            },
+        );
+        app.sync_shell_integration_events();
+
+        // Overwrite start to simulate long-running command (> threshold)
+        app.set_session_status_for_test(
+            tid,
+            SessionStatus::Running {
+                command: Some("claude".into()),
+                start: Instant::now() - Duration::from_secs(20),
+            },
+        );
+
+        // Active OSC 7501 during command execution
+        if let Some(session) = app.session_mut(tid) {
+            session.apply_program_status_event(&ProgramStatusEvent {
+                state: ProgramState::Working,
+                kind: None,
+                title: None,
+                message: None,
+                progress: None,
+                id: None,
+            });
+            // Agent emits clear right before exit
+            session.apply_program_status_event(&ProgramStatusEvent {
+                state: ProgramState::Clear,
+                kind: None,
+                title: None,
+                message: None,
+                progress: None,
+                id: None,
+            });
+        }
+
+        // Command finishes with error exit code (e.g. 130 SIGINT)
+        app.push_shell_event_for_test(
+            tid,
+            ShellIntegrationEvent::CommandFinish {
+                exit_code: Some(130),
+            },
+        );
+        app.sync_shell_integration_events();
+
+        // Must still suppress toast and unread failure
+        assert_eq!(app.state().completion_toasts.len(), 0);
+        assert!(!app.state().unread_failures.contains_key(&tid));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn osc7501_exit_code_zero_resolves_prior_unread_failure() {
+        let mut app = App::new_test_app().expect("test app");
+        let (tid, _) = app.test_seed_fake_session();
+        app.settings.notification.long_command_threshold_secs = 5;
+        app.set_window_active_for_test(false);
+
+        // Plant a prior unread failure
+        app.state_mut().unread_failures.insert(
+            tid,
+            ExitInfo {
+                exit_code: 1,
+                command: Some("failed-cmd".into()),
+                duration: Duration::from_secs(1),
+                finished_at: SystemTime::now(),
+            },
+        );
+        assert!(app.state().unread_failures.contains_key(&tid));
+
+        // Now run an agent command with OSC 7501 that finishes with 0
+        app.set_session_status_for_test(
+            tid,
+            SessionStatus::Running {
+                command: Some("agent".into()),
+                start: Instant::now() - Duration::from_secs(10),
+            },
+        );
+        if let Some(session) = app.session_mut(tid) {
+            session.apply_program_status_event(&ProgramStatusEvent {
+                state: ProgramState::Working,
+                kind: None,
+                title: None,
+                message: None,
+                progress: None,
+                id: None,
+            });
+        }
+
+        app.push_shell_event_for_test(
+            tid,
+            ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+        );
+        app.sync_shell_integration_events();
+
+        // Prior unread failure must be cleared on exit 0
+        assert!(!app.state().unread_failures.contains_key(&tid));
+        assert_eq!(app.state().completion_toasts.len(), 0);
+    }
+
+    #[test]
+    fn session_status_override_preserves_command_and_start() {
+        let mut s = Session::new_for_test();
+        let t0 = Instant::now() - Duration::from_secs(15);
+        s.set_status(SessionStatus::Running {
+            command: Some("test-command".into()),
+            start: t0,
+        });
+
+        // While Working, command and start time are preserved
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Working,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        match s.status() {
+            SessionStatus::Running { command, start } => {
+                assert_eq!(command.as_deref(), Some("test-command"));
+                assert_eq!(*start, t0);
+            }
+            other => panic!("expected Running, got {other:?}"),
+        }
+
+        // While Blocked, status is Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Blocked,
+            kind: Some(ProgramBlockedKind::Permission),
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+        // But underlying shell_status is intact
+        assert!(matches!(s.shell_status(), SessionStatus::Running { .. }));
+
+        // While Done, status is Idle
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Done,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        assert!(matches!(s.status(), SessionStatus::Idle));
+
+        // When returning to Working, command and start are still preserved
+        s.apply_program_status_event(&ProgramStatusEvent {
+            state: ProgramState::Working,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        match s.status() {
+            SessionStatus::Running { command, start } => {
+                assert_eq!(command.as_deref(), Some("test-command"));
+                assert_eq!(*start, t0);
+            }
+            other => panic!("expected Running, got {other:?}"),
+        }
     }
 }
