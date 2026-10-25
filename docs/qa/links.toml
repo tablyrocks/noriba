@@ -245,13 +245,15 @@ expect = "Hand cursor and underline follow Cmd and the pointer as written"
 
 [[item]]
 id = "LINK-012"
-title = "A clicked path is judged by its canonical target: a symlink to a program behind an allowlisted name is refused, a symlink to a package directory is refused, and an allowlisted target is confirmed with its real path; NT prefixes, bidi / format characters, macOS /net and /Network, verbatim canonical forms that are not a drive or UNC, and (Windows) drive-less results are never resolved; .svg is shown as text"
+title = "A clicked path is judged by its canonical target: symlinks to UNC, autofs or loops are refused, a symlink to a program behind an allowlisted name is refused, a symlink to a package directory is refused, and an allowlisted target is confirmed with its real path; NT prefixes, bidi / format characters, macOS /net and /Network (including relative / dot forms), verbatim canonical forms that are not a drive or UNC, and (Windows) drive-less results are never resolved; .svg is shown as text"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-viewer[lib]::link::tests::a_symlink_is_probed_and_classified_by_its_target",
   "noriba-viewer[lib]::link::tests::a_symlink_to_a_package_directory_is_refused",
+  "noriba-viewer[lib]::link::tests::a_symlink_pointing_to_unc_or_autofs_is_refused",
+  "noriba-viewer[lib]::link::tests::a_symlink_loop_is_refused",
   "noriba-viewer[lib]::link::tests::probe_returns_the_canonical_path_and_keeps_a_missing_one",
   "noriba-viewer[lib]::link::tests::verbatim_canonical_paths_are_made_plain_or_refused",
   "noriba-viewer[lib]::link::tests::nt_object_manager_prefixes_are_not_resolved",
@@ -264,6 +266,8 @@ tests = [
 tests_macos = [
   "noriba-viewer[lib]::link::tests::a_symlink_is_probed_and_classified_by_its_target",
   "noriba-viewer[lib]::link::tests::a_symlink_to_a_package_directory_is_refused",
+  "noriba-viewer[lib]::link::tests::a_symlink_pointing_to_unc_or_autofs_is_refused",
+  "noriba-viewer[lib]::link::tests::a_symlink_loop_is_refused",
   "noriba-viewer[lib]::link::tests::probe_returns_the_canonical_path_and_keeps_a_missing_one",
   "noriba-viewer[lib]::link::tests::verbatim_canonical_paths_are_made_plain_or_refused",
   "noriba-viewer[lib]::link::tests::nt_object_manager_prefixes_are_not_resolved",

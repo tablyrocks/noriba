@@ -34,8 +34,9 @@ pub fn resolve_link_path(
         return None;
     }
     let resolved = resolve_unchecked(text, cwd, wsl_distro, is_wsl)?;
-    (link_path_shape_ok(&resolved.to_string_lossy()) && rooted_on_this_os(&resolved))
-        .then_some(resolved)
+    let normalized = normalize_lexically(&resolved);
+    (link_path_shape_ok(&normalized.to_string_lossy()) && rooted_on_this_os(&normalized))
+        .then_some(normalized)
 }
 
 /// Whether `s` contains a bidi control or an invisible format character
@@ -54,13 +55,41 @@ pub fn has_hidden_format_char(s: &str) -> bool {
     })
 }
 
+/// Lexically normalizes `path` by dropping `.` and popping on `..` without
+/// traversing symlinks or accessing the filesystem.
+pub fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if let Some(std::path::Component::Normal(_)) = out.components().next_back() {
+                    out.pop();
+                } else if out.as_os_str().is_empty()
+                    || out
+                        .components()
+                        .all(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    out.push(comp);
+                }
+            }
+            _ => out.push(comp),
+        }
+    }
+    out
+}
+
 /// The string-shape rules every link path (as written, resolved and
 /// canonical) must pass, on any OS: no UNC / device path (two leading
 /// separators, `\` or `/` in any mix) except `\\wsl.localhost\` / `\\wsl$\`,
 /// no NT object-manager prefix (`\??\`), and nothing under the macOS
 /// automounter's `/net` / `/Network` (ASCII case-insensitive).
 pub fn link_path_shape_ok(s: &str) -> bool {
-    let norm = s.replace('/', "\\").to_ascii_lowercase();
+    let normalized = normalize_lexically(Path::new(s));
+    let norm = normalized
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
     let unc = norm.starts_with("\\\\") && !is_wsl_unc(&norm);
     let nt = norm.starts_with("\\??\\");
     let autofs = ["\\net", "\\network"]
@@ -112,12 +141,93 @@ fn plain_canonical(s: &str) -> Option<String> {
         .then(|| rest.to_string())
 }
 
+const MAX_SYMLINK_DEPTH: usize = 40;
+
+/// Walks the path components with `symlink_metadata`, resolves symlinks via
+/// `read_link` without following network targets, and verifies every link
+/// target passes `link_path_shape_ok`. Refuses before any network contact.
+fn check_symlinks_safely(path: &Path) -> Option<PathBuf> {
+    let mut current = normalize_lexically(path);
+    let mut depth = 0;
+
+    'outer: loop {
+        if !link_path_shape_ok(&current.to_string_lossy()) || !rooted_on_this_os(&current) {
+            return None;
+        }
+
+        let comps: Vec<_> = current.components().collect();
+        let mut built = PathBuf::new();
+
+        for (i, comp) in comps.iter().enumerate() {
+            match comp {
+                std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                    built.push(comp);
+                }
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    if let Some(std::path::Component::Normal(_)) = built.components().next_back() {
+                        built.pop();
+                    }
+                }
+                std::path::Component::Normal(name) => {
+                    built.push(name);
+
+                    let meta = match std::fs::symlink_metadata(&built) {
+                        Ok(m) => m,
+                        Err(_) => {
+                            // Does not exist or cannot access; stop resolving symlinks.
+                            return Some(current);
+                        }
+                    };
+
+                    if meta.file_type().is_symlink() {
+                        depth += 1;
+                        if depth > MAX_SYMLINK_DEPTH {
+                            return None;
+                        }
+
+                        let target = std::fs::read_link(&built).ok()?;
+                        let parent = built.parent().unwrap_or_else(|| Path::new(""));
+                        let raw_next = if target.is_relative() {
+                            parent.join(&target)
+                        } else {
+                            target
+                        };
+
+                        let norm_target = normalize_lexically(&raw_next);
+                        if !link_path_shape_ok(&norm_target.to_string_lossy())
+                            || !rooted_on_this_os(&norm_target)
+                        {
+                            return None;
+                        }
+
+                        let mut remainder = PathBuf::new();
+                        for next_comp in &comps[i + 1..] {
+                            remainder.push(next_comp);
+                        }
+
+                        current = normalize_lexically(&norm_target.join(remainder));
+                        continue 'outer;
+                    }
+                }
+            }
+        }
+
+        return Some(current);
+    }
+}
+
 /// Blocking: `path` with every symlink / junction resolved, as a plain path
 /// that passes the same rules as [`resolve_link_path`]; `None` when it does
 /// not exist, cannot be read or resolves somewhere refused (a UNC share, a
 /// device). Call it only from the probe thread.
 pub fn canonical_link_path(path: &Path) -> Option<PathBuf> {
-    let canon = std::fs::canonicalize(path).ok()?;
+    let normalized = normalize_lexically(path);
+    if !link_path_shape_ok(&normalized.to_string_lossy()) || !rooted_on_this_os(&normalized) {
+        return None;
+    }
+    let safe = check_symlinks_safely(&normalized)?;
+    let canon = std::fs::canonicalize(&safe).ok()?;
     let plain = match canon.to_str() {
         Some(s) => PathBuf::from(plain_canonical(s)?),
         // Not UTF-8: keep the bytes; a verbatim Windows form fails below.
@@ -443,13 +553,18 @@ mod tests {
             "/Network/Servers/h/a.md",
             "/NET/host/a.md",
             "/net",
+            "/./net/host/a.md",
+            "/Users/../net/host/a.md",
+            "../../net/host/a.md",
         ] {
             assert_eq!(
-                resolve_link_path(text, Some("/w"), None, false),
+                resolve_link_path(text, Some("/Users/test"), None, false),
                 None,
                 "{text}"
             );
         }
+        assert!(!link_path_shape_ok("/./net/host/a.md"));
+        assert!(!link_path_shape_ok("/Users/../net/host/a.md"));
         assert!(resolve_link_path("a.md", Some("/net/host"), None, false).is_none());
         // Only the top-level directories count.
         #[cfg(not(windows))]
@@ -554,6 +669,42 @@ mod tests {
                 target: real.display().to_string()
             }
         );
+    }
+
+    #[test]
+    fn a_symlink_pointing_to_unc_or_autofs_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let unc_target = Path::new(r"\\evil\share\file.txt");
+        let autofs_target = Path::new("/net/evil/file.txt");
+        let link_unc = p.join("link_unc");
+        let link_autofs = p.join("link_autofs");
+        let link_chain = p.join("link_chain");
+
+        if symlink(unc_target, &link_unc, false) {
+            assert_eq!(canonical_link_path(&link_unc), None, "link_unc");
+            assert_eq!(probe(&link_unc, no_pkg).probe, Probe::Missing);
+        }
+        if symlink(autofs_target, &link_autofs, false) {
+            assert_eq!(canonical_link_path(&link_autofs), None, "link_autofs");
+            assert_eq!(probe(&link_autofs, no_pkg).probe, Probe::Missing);
+        }
+        if symlink(&link_unc, &link_chain, false) {
+            assert_eq!(canonical_link_path(&link_chain), None, "link_chain");
+            assert_eq!(probe(&link_chain, no_pkg).probe, Probe::Missing);
+        }
+    }
+
+    #[test]
+    fn a_symlink_loop_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let link_a = p.join("loop_a");
+        let link_b = p.join("loop_b");
+        if symlink(&link_b, &link_a, false) && symlink(&link_a, &link_b, false) {
+            assert_eq!(canonical_link_path(&link_a), None);
+            assert_eq!(probe(&link_a, no_pkg).probe, Probe::Missing);
+        }
     }
 
     #[test]
