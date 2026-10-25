@@ -1,0 +1,94 @@
+# Architecture & Crate Boundaries
+
+## Workspace Layout & Dependency Direction
+
+Noriba consists of nine product crates (plus the dev-only QA runner `xtask`, which sits outside the product graph). Dependency arrows point strictly downward; a crate never depends on one above it.
+
+```text
+noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
+  ├── noriba-gallery (OS-neutral Canvas draw impls; pure data structs compile everywhere)
+  │     └── noriba-render, noriba-terminal, noriba-config
+  ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend traits + pure-Rust grid; Direct2D on Windows, Metal / CoreText on macOS)
+  │     └── noriba-terminal
+  ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote; shared by `noriba` and `noriba-cli`)
+  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery)
+  ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
+  ├── noriba-input    (pure Rust)
+  ├── noriba-terminal (pure Rust)
+  └── noriba-config   (pure Rust: TOML schema + CLI overrides)
+```
+
+### Crate Roles and Responsibilities
+
+- **`noriba-gui`**: Application entry point (`noriba` binary). Wires the reactive UI, state management, windowing, and input dispatch across Windows and macOS platform backends.
+- **`noriba-gallery`**: Owns the design tokens, primitives, composed widgets, and showcase binary (`cargo run -p noriba-gallery`).
+- **`noriba-render`**: Defines OS-neutral rendering abstractions (`Canvas`, `FontLoader`, `RenderBackend` traits) and the pure-Rust cell grid. Direct2D implementation for Windows; Metal and CoreText implementation for macOS.
+- **`noriba-viewer`**: Pure-Rust IPC protocol, Markdown resolution, and quote handling. Shared between `noriba` and `noriba-cli`.
+- **`noriba-messaging`**: Pure-Rust terminal messaging bus: Argon2id master key derivation, HMAC handshake, AEAD encrypted frames, and mDNS discovery.
+- **`noriba-pty`**: PTY abstraction wrapping `portable-pty` (ConPTY on Windows, openpty on macOS) with bounded backpressure reader and in-memory `FakePty` for unit tests.
+- **`noriba-input`**: Pure-Rust keyboard, mouse, and terminal escape sequence encoding.
+- **`noriba-terminal`**: Pure-Rust VT parser, screen buffer, selection state, and ANSI/VT emulation engine.
+- **`noriba-config`**: Pure-Rust configuration TOML schema, parsing, and CLI overrides.
+
+### Deliberate Architectural Splits
+
+- **OS-independent crates**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, and `noriba-messaging` carry **NO** `windows-rs` or `objc2` dependencies and are fully OS-independent.
+- **`noriba-gallery` target independence**: Pure-data structs and tokens compile on any target. Every Direct2D-typed implementation block is explicitly gated with `#[cfg(target_os = "windows")]`.
+- Preserve these boundaries; other crates must gate platform-specific code at the module level.
+
+---
+
+## Runtime Key Patterns
+
+The application core (`App` in `crates/noriba-gui/src/app/mod.rs`) wires all subsystems around **one `AppState` + one `HashMap<TerminalId, Session>` + a per-frame taffy widget tree** (see `docs/architecture.md`).
+
+### 1. The `WakeFn` Threading Model
+- Background worker threads (PTY reader, process waiter, viewer IPC, messaging bus) trigger repaints via `WakeFn` (`Arc<dyn Fn() + Send + Sync>`).
+- On Windows, `WakeFn` posts `WM_NORIBA_WAKE`. The window procedure (`wnd_proc`) invalidates the client area, and the subsequent `WM_PAINT` message drains pending state and renders.
+- `HWND` crosses thread boundaries safely represented as `isize`.
+- **Never block the UI thread** with synchronous I/O or inter-thread locks.
+
+### 2. Session Polling & Reaping
+- Terminal sessions are reaped by polling their `alive` flag.
+- The first pass of `App::render` checks `session.is_alive()`. When it flips to `false`, `App::render` invokes `terminal_exited(tid)` (the PreviewCard close path / `close_terminal`).
+
+### 3. Geometry Single Source of Truth
+- The taffy widget tree layout is the sole authoritative source of truth for UI geometry.
+- `App::viewport_rect_dip` (surface pixels / DPI, inset by `WINDOW_PADDING_DIP`) feeds `build_widget_tree`.
+- Hit testing, click dispatch, `main_terminal_grid_origin_dip`, `pixel_to_cell`, and `cursor_pixel_pos` **all** read `App::last_tree`.
+- **Never re-derive rects** from `surface.size()` or raw configuration. When custom geometry is needed, add a helper method on `App`.
+
+### 4. Grid Painter Origin & Centering
+- The grid painter renders into `main_terminal_grid_area_rect` (`body_rect` shrunken by `MainTerminalContainer::BODY_PADDING_PX`).
+- The grid is centred inside this area, with the floor-rounding remainder split evenly across all four sides.
+- Click hit-testing math and cursor placement rely on the exact same origin (`main_terminal_grid_origin_dip` in `app/render.rs`). Modifying one requires updating the other in lockstep.
+
+### 5. Windows DPI Handling
+- Handling DPI changes is the operating system's responsibility via `WM_DPICHANGED` / `SetWindowPos`.
+- `App::rescale(scale)` only updates `dpi_scale`, surface DPI, pixel-snapping basis, and drop shadows.
+- **Never compute window dimensions** from the current terminal grid; columns and rows derive dynamically from the container dimensions, not vice versa.
+
+### 6. Terminal Grid Resize
+- Terminal grid resize discards existing cell content while preserving the cursor position, SGR graphic rendition state, and scrollback history (`Terminal::resize`).
+- `resize_all_project_sessions_to_layout` debounces layout resizing at 1-cell granularity to prevent layout thrashing.
+
+### 7. WindowHandler Monomorphisation
+- `WindowHandler` is dispatched through a monomorphised `DispatchFn`, avoiding `dyn` runtime dispatch overhead.
+- When adding window events, extend `DispatchOp` and the `dispatch<H>` shim in `platform/windows/wnd_proc.rs` together.
+
+### 8. Centralized Input Routing
+- Input routing resides exclusively in `app/input/router.rs` (`InputRouter` + `InputHost` trait).
+- Platform backends only translate raw OS events (virtual key code + `MOD_*` bitflags + physical pixel coordinates) into semantic events.
+- Platform layers must **never** re-implement routing logic, modal focus traps, or shortcut tables.
+- `NSMenu` key equivalents derive from the same central table via `shortcut::key_equivalent_for` (never hand-write shortcut strings).
+- macOS IME queries must read `ImeSnapshot` rather than querying the host state directly.
+
+### 9. PowerShell Launch Encoding
+- PowerShell instances must be launched with `[Console]::InputEncoding = OutputEncoding = UTF8` to ensure UTF-8 sequences from `noriba_input::encode` round-trip without corruption.
+
+---
+
+## Source File Size Guideline
+
+- Maintain source files under **~1,000 lines** (#77).
+- When a file exceeds this limit, decompose it behaviour-neutrally into coherent child modules while preserving existing public API paths and imports.
