@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.20**: 24 GUI themes (12 concepts × Light / Dark, adding 1980s retro themes **8-Bit**, **Green CRT**, **Amber CRT**, **Mono CRT**, expressive Light surface colours, and stronger active sidebar states) and 15 built-in terminal colour schemes, with visual theme guides in [`docs/guide/en/themes.md`](docs/guide/en/themes.md). Windows and macOS (Apple Silicon) are both supported.
+Currently at **v0.5.21**: zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -89,6 +89,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   with its state only: no screen, no notification text and no replies.
 
 ### AI agents and notifications
+- **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes and tracks execution state with detailed reasons (`✋` permission prompt, `❓` question prompt, `🔑` auth sign-in, `✅` turn complete, `❌` error) with full-color visual cues across the sidebar, preview cards, header labels and OS notifications.
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
   …) is at a permission prompt or done with its turn gets an amber ✋ badge and highlight,
   with the waiting time in the header. `Ctrl+Shift+J` / `⌘J` jumps to the next waiting

@@ -1,6 +1,6 @@
 [package]
 name = "noriba-messaging"
-version = "0.5.20"
+version = "0.5.21"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
