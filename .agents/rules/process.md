@@ -1,0 +1,185 @@
+# Development Process & QA Dual-Gate Rules
+
+## Spec & Plan First Philosophy
+
+Noriba follows a disciplined, specification-first engineering methodology. We distinguish strictly between architectural (non-trivial) changes and bounded tasks:
+
+### 1. Architectural vs. Bounded Tasks
+- **Architectural / Non-Trivial Tasks**:
+  - Any task introducing new features, cross-crate abstractions, UI component restructuring, threading changes, or modifications to core platform behavior.
+  - Requires writing a **Design Spec** and an **Implementation Plan** before writing implementation code.
+- **Bounded Tasks**:
+  - Localized bug fixes, documentation clarifications, comment adjustments, or small refactors with strictly bounded scope and obvious test additions.
+  - Can proceed directly with test-driven development while adhering to domain invariants.
+
+### 2. Specification & Planning Artifacts
+All design and planning documents reside under `docs/superpowers/`:
+- **Design Specifications**: `docs/superpowers/specs/<date>-noriba-<feature>-design.md`
+  - Defines the background, user goals, non-goals, technical architecture, component breakdown, platform-specific trade-offs, and verification strategy.
+- **Implementation Plans**: `docs/superpowers/plans/<date>-noriba-<feature>.md`
+  - Decomposes the design into bite-sized, sequentially verifiable tasks. Each task specifies files to create/modify, concrete code snippets, test execution commands, and expected git commit messages.
+- **Architectural Decision Records (ADRs)**: `docs/adr/`
+  - Long-term architectural choices, dependency pinnings (e.g., Rust 1.98.1, `windows` crate `=0.62.2`), and foundational design decisions.
+- **Feature Decisions**: `docs/superpowers/decisions/`
+  - Contextual technical decisions and trade-off evaluations specific to a development stream or release.
+- **Spikes (Throwaway Research)**: `docs/superpowers/spikes/`
+  - Exploratory prototypes, API feasibility spikes, performance benchmarks, and experimental measurements.
+
+### 3. Required Reading Before Modifying Architecture
+Before altering or adding to core architecture, review the foundational design docs under `docs/superpowers/`:
+- `specs/2026-09-05-noriba-design.md`: Core system architecture and data structures.
+- `specs/2026-09-11-noriba-ui-reset-design.md`: UI foundation, styling, and design system.
+- `plans/2026-09-14-noriba-ui-reset-p3-composition.md`: Current composition pipeline (Sidebar + PreviewCarousel + MainTerminalContainer).
+- `specs/2026-09-23-noriba-macos-support-design.md`: macOS architecture, Metal/CoreText rendering, and Cocoa lifecycle.
+- `specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`: File viewer architecture, IPC DACL, and webview integration.
+
+### 4. Vision, Roadmap, and Tracking
+- **Vision**: Long-term conceptual direction lives in `docs/vision.md`.
+- **Roadmap**: Frozen roadmap lives in `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`.
+- **Issue Tracking**: Bugs, performance tasks, and backlog items are tracked on GitHub Issues (`tablyrocks/noriba`).
+
+### 5. Agent Skills Synchronization
+- Agent skills are shipped in the `skills/` directory (one canonical folder per skill, never duplicate per-agent copies).
+- Any user-facing CLI command change (e.g., `noriba-cli view`, `noriba-cli msg`) must update its matching skill definition (`skills/<skill-name>/SKILL.md`) in the same release.
+
+---
+
+## Manifest-Driven QA (`docs/qa/*.toml`)
+
+Noriba uses declarative, manifest-driven quality assurance to track test coverage, behavioral guarantees, and manual verification requirements across all product areas.
+
+### 1. Manifest Files Structure
+- Manifests are organized by functional area under `docs/qa/<area>.toml` (covering ~26 areas such as `app-bundle.toml`, `ime.toml`, `mouse.toml`, `terminal-stream.toml`, `viewer-ipc.toml`, etc.).
+- Each manifest defines:
+  ```toml
+  area = "area-name"
+  title = "High-level description of the functional area"
+
+  [[item]]
+  id = "AREA-001"
+  title = "Precise statement of proven property"
+  introduced = "v0.5.0"
+  os = ["windows", "macos"]
+  kind = "auto"
+  tests = [
+    "crate[lib]::path::to::test_function",
+  ]
+  ```
+
+### 2. Strict Rule of Proof for `auto` Items
+- **An `auto` row must prove every property its title claims, on every OS it lists**:
+  - A predicate or flag check, a default-valued round trip, or a simple string `contains` assertion in a script is **NOT** proof.
+  - If a test only covers a subset of the claimed behavior, you must either:
+    1. Narrow the title to strictly what is proven by the linked tests.
+    2. Split the unproven portion into a `manual` QA row.
+- **Reference Integrity**:
+  - Test references (`tests` and `tests_macos`) must point to existing, passing automated tests.
+  - References must **never** point into a test file that is gated `#![cfg(target_os = "windows")]` as a whole when verifying macOS or OS-neutral behaviors. Such whole-file-gated suites include smoke tests (`conpty_smoke.rs`, `device_smoke.rs`), widget-tree tests (`layout_tree.rs`, `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`), `sidebar_hits.rs`, and `terminal_settings_commit.rs`.
+
+### 3. Rules for `manual` QA Items
+- `manual` items document behaviors that cannot be deterministically verified in automated CI or headless test environments (e.g., OS window server animations, physical multi-monitor docking, external hardware events, third-party IME quirks).
+- Every `manual` row requires:
+  - `reason`: Classification of why automation is infeasible (e.g., `"os-event"`, `"hardware"`, `"ime-composition"`).
+  - `recheck`: Explicit recheck policy (e.g., `"when-touched"`, `"pre-release"`).
+  - `paths`: Code paths that trigger re-verification when touched.
+  - `steps`: Step-by-step reproduction instructions.
+  - `expect`: Clear description of the expected user-visible outcome.
+- **Manual QA is not a release blocker/gate**:
+  - Manual rows are checked on-demand via `cargo xtask qa run --with-manual`.
+  - Paths that daily use rarely reaches (crash dialogs, hidden UI states, secondary monitors, obscure IME modes) should be provided with automated tests whenever technically possible, rather than relegated to manual testing.
+
+### 4. Manifest Validation
+- Always run `cargo xtask qa lint` before committing any manifest or test changes.
+- The linter verifies TOML syntax, cross-references between tests and manifest entries, duplicate IDs, and required fields.
+
+### 5. Pixel Baseline Blessing
+- The pixel harness panics at the first scene missing from the baseline.
+- Before blessing pixel baselines with `cargo xtask qa bless`, compare against a copy of the baseline plus the newly introduced scenes to verify visual rendering fidelity.
+
+---
+
+## Dual-Gate Release Process
+
+A release branch is complete and ready to merge into `main` **only** when both Gate 1 and Gate 2 pass:
+
+```text
+[ Feature / Bugfix Commits ]
+            │
+            ▼
+┌────────────────────────────────────────┐
+│ Gate 1: Mechanical QA Gate             │
+│ • cargo xtask qa run --record <ver>   │
+│   (exit 0 on Windows AND macOS)        │
+│ • cargo xtask qa merge <ver>           │
+│ • cargo xtask qa status <ver>          │
+│ • cargo xtask qa bless (pixel baselines│
+└────────────────────────────────────────┘
+            │ Passes (0 failures)
+            ▼
+┌────────────────────────────────────────┐
+│ Gate 2: Whole-Branch Review Gate       │
+│ • Exhaustive branch-wide code review   │
+│ • Documented in docs/superpowers/      │
+│   reviews/<date>-<ver>-review.md       │
+│ • Zero unresolved blocking defects     │
+└────────────────────────────────────────┘
+            │ Approved
+            ▼
+[ Merge to main & Tag Release ]
+```
+
+### Gate 1: Mechanical QA Gate
+1. **Automated Suite Execution**:
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~3,500 tests, 0 failures).
+   - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
+2. **Manifest Status Merge & Verification**:
+   - Run `cargo xtask qa merge <ver>` to merge OS test records.
+   - Run `cargo xtask qa status <ver>`: must exit with `0` and report zero automated failures or unproven items.
+3. **Pixel Baseline Integrity**:
+   - Visual regression test baselines must be validated and blessed via `cargo xtask qa bless`.
+
+### Gate 2: Whole-Branch Review Gate
+1. **Branch-Wide Audit**:
+   - Perform an exhaustive, holistic code review across the entire branch before merging.
+   - Review checks for invariant adherence, memory safety, threading deadlocks, UI responsiveness, performance regressions, dead code, and documentation completeness.
+2. **Review Documentation**:
+   - Findings, action items, and final approval are documented under `docs/superpowers/reviews/`.
+3. **Zero Blocking Issues**:
+   - All identified bugs, invariant violations, code style regressions, or compiler warnings must be fixed prior to merge.
+
+---
+
+## Release History Documentation
+
+### 1. Central Record in `docs/history.md`
+- Detailed per-release notes, commit hash ranges, Gate 1 execution records, Gate 2 review summaries, and technical rationale are recorded in `docs/history.md`.
+- Grep `docs/history.md` when investigating why a historical architectural decision was made.
+
+### 2. Rule File Hygiene & Context Preservation
+- Keep `CLAUDE.md`, `AGENTS.md`, and `.agents/rules/*.md` focused strictly on **active** rules and invariants.
+- Do not accumulate outdated release notes or obsolete migration guides in active rule files. Move historical context to `docs/history.md`.
+- **Precedence**: `docs/history.md` is historical context. If `docs/history.md` conflicts with active `.agents/rules/*.md`, `CLAUDE.md`, or the codebase, the active rules and code win.
+
+---
+
+## Contributor & AI Agent Workflow Conventions
+
+To ensure smooth collaboration between human engineers and AI pair-programming agents:
+
+1. **Commit Message Format**:
+   - Write commit messages strictly in **English** using a **single line** (e.g., `feat(viewer): support markdown table formatting`).
+   - Use Conventional Commits prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
+2. **Code Comments & PRs**:
+   - All source code comments must be in English.
+   - Pull request descriptions must be in English, detailing the rationale, changes made, and verification steps performed.
+3. **Source File Size Guideline**:
+   - Maintain source files under **~1,000 lines** (#77).
+   - Split oversized files behaviour-neutrally into coherent child modules while keeping existing public paths and imports unchanged.
+4. **Hermetic Verification Before Committing**:
+   - Always verify that changes compile cleanly for both targets:
+     ```powershell
+     cargo check-win
+     cargo check-mac
+     cargo test --workspace
+     cargo xtask qa lint
+     ```
