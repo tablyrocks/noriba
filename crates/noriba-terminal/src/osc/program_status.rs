@@ -248,7 +248,10 @@ mod tests {
         assert_eq!(decode_base64(b"YQ==").unwrap(), b"a");
         assert_eq!(decode_base64(b"YWI=").unwrap(), b"ab");
         assert_eq!(decode_base64(b"YWJj").unwrap(), b"abc");
-        assert_eq!(decode_base64(b"SGVsbG8sIHdvcmxkIQ==").unwrap(), b"Hello, world!");
+        assert_eq!(
+            decode_base64(b"SGVsbG8sIHdvcmxkIQ==").unwrap(),
+            b"Hello, world!"
+        );
     }
 
     #[test]
@@ -272,7 +275,8 @@ mod tests {
     fn test_parse_osc_7501_all_fields() {
         let params = vec![
             b"7501".to_vec(),
-            b"state=blocked:kind=permission:progress=80:id=worker-1:title=VGl0bGU=:msg=TXNn".to_vec(),
+            b"state=blocked:kind=permission:progress=80:id=worker-1:title=VGl0bGU=:msg=TXNn"
+                .to_vec(),
         ];
         let ev = parse_osc_7501(&params).expect("parsed event");
         assert_eq!(ev.state, ProgramState::Blocked);

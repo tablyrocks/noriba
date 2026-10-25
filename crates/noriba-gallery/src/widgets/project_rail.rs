@@ -485,7 +485,10 @@ mod tests {
 
         // If waiting > 0, amber count badge wins
         tile.waiting = 2;
-        assert_eq!(tile.status_indicator(), Some(RailStatusIndicator::Waiting(2)));
+        assert_eq!(
+            tile.status_indicator(),
+            Some(RailStatusIndicator::Waiting(2))
+        );
         assert_eq!(
             tile.status_indicator().unwrap().color(&palette),
             palette.attention

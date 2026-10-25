@@ -39,7 +39,11 @@ impl Fx {
     }
 
     fn wait_kind(&self, tid: TerminalId) -> Option<WaitKind> {
-        self.app.state().attention.get(&tid).and_then(|a| a.wait_kind())
+        self.app
+            .state()
+            .attention
+            .get(&tid)
+            .and_then(|a| a.wait_kind())
     }
 }
 

@@ -69,10 +69,7 @@ pub(super) fn apply_session_badges(
                             }
                         }
                         if state.unread_failures.contains_key(&tid)
-                            && !matches!(
-                                attn.and_then(Attention::wait_kind),
-                                Some(WaitKind::Error)
-                            )
+                            && !matches!(attn.and_then(Attention::wait_kind), Some(WaitKind::Error))
                         {
                             errors += 1;
                         }
@@ -164,7 +161,6 @@ pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use crate::attention::{Attention, AttentionSource};
     use crate::session::Session;
     use crate::state::app_state::AppState;
@@ -177,6 +173,7 @@ mod tests {
     use crate::widget_tree::{WidgetNode, WidgetTree};
     use noriba_gallery::primitives::{Rect, TruncateMode};
     use noriba_gallery::widgets::{HeaderAction, StatusTone, WaitKind};
+    use std::time::Duration;
 
     fn add_test_terminal(state: &mut AppState, pid: ProjectId, id: TerminalId, name: &str) {
         let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
@@ -362,12 +359,7 @@ mod tests {
         );
 
         apply_session_badges(
-            &mut tree,
-            &state,
-            &sessions,
-            &attention,
-            &messaging,
-            &remote,
+            &mut tree, &state, &sessions, &attention, &messaging, &remote,
         );
 
         for node in &tree.nodes {
@@ -499,12 +491,7 @@ mod tests {
             );
 
             apply_session_badges(
-                &mut tree,
-                &state,
-                &sessions,
-                &attention,
-                &messaging,
-                &remote,
+                &mut tree, &state, &sessions, &attention, &messaging, &remote,
             );
 
             let label = tree
@@ -620,12 +607,7 @@ mod tests {
         );
 
         apply_session_badges(
-            &mut tree,
-            &state,
-            &sessions,
-            &attention,
-            &messaging,
-            &remote,
+            &mut tree, &state, &sessions, &attention, &messaging, &remote,
         );
 
         let tile = tree
@@ -639,7 +621,10 @@ mod tests {
 
         assert_eq!(tile.waiting, 2, "2 waiting terminals (Permission + Auth)");
         assert_eq!(tile.done, 1, "1 done terminal");
-        assert_eq!(tile.errors, 2, "2 error terminals (OSC 7501 Error + unread_failures)");
+        assert_eq!(
+            tile.errors, 2,
+            "2 error terminals (OSC 7501 Error + unread_failures)"
+        );
         assert!(tile.running, "1 running terminal");
     }
 }

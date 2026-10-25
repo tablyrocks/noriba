@@ -66,7 +66,10 @@ fn test_osc_7501_overlength_sanitization_capped_at_2048_bytes() {
     let mut events = Vec::new();
     term.drain_program_status_events(&mut events);
     assert_eq!(events.len(), 1);
-    let msg = events[0].message.as_ref().expect("message should be present");
+    let msg = events[0]
+        .message
+        .as_ref()
+        .expect("message should be present");
     assert_eq!(msg.len(), 2048);
     assert_eq!(msg, &"A".repeat(2048));
 }

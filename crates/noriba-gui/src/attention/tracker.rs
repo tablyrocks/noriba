@@ -217,7 +217,11 @@ impl AttentionTracker {
 
     fn enter(&mut self, source: AttentionSource, kind: WaitKind, now: Instant) {
         if !self.state.is_waiting() {
-            self.state = Attention::Waiting { since: now, source, kind };
+            self.state = Attention::Waiting {
+                since: now,
+                source,
+                kind,
+            };
         }
     }
 
@@ -626,7 +630,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&done, t0), Some(AttentionChange::Entered));
+        assert_eq!(
+            tr.observe_program_status(&done, t0),
+            Some(AttentionChange::Entered)
+        );
         assert_eq!(
             tr.state(),
             Attention::Waiting {
@@ -651,7 +658,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&q, t0), Some(AttentionChange::Entered));
+        assert_eq!(
+            tr.observe_program_status(&q, t0),
+            Some(AttentionChange::Entered)
+        );
         assert_eq!(
             tr.state(),
             Attention::Waiting {
@@ -692,7 +702,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&err, t0), Some(AttentionChange::Entered));
+        assert_eq!(
+            tr.observe_program_status(&err, t0),
+            Some(AttentionChange::Entered)
+        );
         assert_eq!(
             tr.state(),
             Attention::Waiting {
@@ -726,7 +739,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&working, t0), Some(AttentionChange::Exited));
+        assert_eq!(
+            tr.observe_program_status(&working, t0),
+            Some(AttentionChange::Exited)
+        );
         assert_eq!(tr.state(), Attention::None);
         assert!(tr.is_osc7501_active());
 
@@ -740,7 +756,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&idle, t0), Some(AttentionChange::Exited));
+        assert_eq!(
+            tr.observe_program_status(&idle, t0),
+            Some(AttentionChange::Exited)
+        );
         assert_eq!(tr.state(), Attention::None);
         assert!(tr.is_osc7501_active());
 
@@ -754,7 +773,10 @@ mod tests {
             progress: None,
             id: None,
         };
-        assert_eq!(tr.observe_program_status(&clear, t0), Some(AttentionChange::Exited));
+        assert_eq!(
+            tr.observe_program_status(&clear, t0),
+            Some(AttentionChange::Exited)
+        );
         assert_eq!(tr.state(), Attention::None);
         assert!(!tr.is_osc7501_active());
     }

@@ -531,11 +531,7 @@ pub fn draw_widgets_page(
     y += CAPTION_HEIGHT;
     let card_w = (content_w - OSC7501_MAIN_GAP) / 2.0;
     for (i, (session, label_text, tone)) in [
-        (
-            "claude",
-            "✋ Action Required — 12s",
-            StatusTone::Waiting,
-        ),
+        ("claude", "✋ Action Required — 12s", StatusTone::Waiting),
         ("claude", "❓ Question — 1m", StatusTone::Waiting),
         ("agy", "✅ Turn complete — 5s", StatusTone::Success),
         ("claude", "❌ Error — 2s", StatusTone::Failed),
@@ -547,15 +543,12 @@ pub fn draw_widgets_page(
         let row = i / 2;
         let card_x = CANVAS_PAD_X + col as f32 * (card_w + OSC7501_MAIN_GAP);
         let card_y = y + row as f32 * (OSC7501_MAIN_H + OSC7501_MAIN_GAP);
-        MainTerminalContainer::new(
-            Rect::new(card_x, card_y, card_w, OSC7501_MAIN_H),
-            session,
-        )
-        .with_status_label(Some(StatusLabel {
-            text: label_text.to_string(),
-            tone,
-        }))
-        .draw(canvas, fonts, palette, glow);
+        MainTerminalContainer::new(Rect::new(card_x, card_y, card_w, OSC7501_MAIN_H), session)
+            .with_status_label(Some(StatusLabel {
+                text: label_text.to_string(),
+                tone,
+            }))
+            .draw(canvas, fonts, palette, glow);
     }
     y += OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP;
 

@@ -585,7 +585,10 @@ fn remote_card(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> Preview
         has_unread_failure: false,
         is_running: false,
         is_waiting: state.attention.contains_key(&remote.id),
-        attention: state.attention.get(&remote.id).and_then(Attention::wait_kind),
+        attention: state
+            .attention
+            .get(&remote.id)
+            .and_then(Attention::wait_kind),
         has_unseen_viewer: false,
         messaging_badge: None,
         remote: Some(remote_mark(remote)),

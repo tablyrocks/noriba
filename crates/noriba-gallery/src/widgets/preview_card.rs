@@ -742,7 +742,11 @@ mod tests {
         let waiting = resolve_border(InteractionState::Idle, Some(WaitKind::Permission), &palette);
         assert_eq!(waiting.color, palette.attention);
         assert_eq!(waiting.width_px, 2.0);
-        let active = resolve_border(InteractionState::Active, Some(WaitKind::Permission), &palette);
+        let active = resolve_border(
+            InteractionState::Active,
+            Some(WaitKind::Permission),
+            &palette,
+        );
         assert_eq!(active.color, palette.secondary);
     }
 

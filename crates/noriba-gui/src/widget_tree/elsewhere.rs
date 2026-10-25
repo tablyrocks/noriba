@@ -84,10 +84,7 @@ pub fn age_text(elapsed: Duration) -> String {
 /// The badges `collect_notables` classifies, from `AppState` alone. `running`
 /// and `messaging_badge` come from Session / messaging state and stay unset.
 pub fn state_badges(state: &AppState, tid: TerminalId) -> TerminalBadges {
-    let attention = state
-        .attention
-        .get(&tid)
-        .and_then(Attention::wait_kind);
+    let attention = state.attention.get(&tid).and_then(Attention::wait_kind);
     if let Some(spec) = state.find_terminal(tid) {
         return TerminalBadges {
             attention,

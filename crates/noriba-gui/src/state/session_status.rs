@@ -291,11 +291,11 @@ mod v0_4_6_main_terminal_tests {
 #[cfg(test)]
 mod osc7501_session_status_tests {
     use super::*;
-    use crate::session::Session;
-    use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
-    use noriba_terminal::ShellIntegrationEvent;
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     use crate::app::App;
+    use crate::session::Session;
+    use noriba_terminal::ShellIntegrationEvent;
+    use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
 
     #[test]
     fn session_with_active_osc7501_suppresses_exit_toast_and_derives_status() {
@@ -482,7 +482,9 @@ mod osc7501_session_status_tests {
         // Command finishes with error exit code (e.g. 130 SIGINT)
         app.push_shell_event_for_test(
             tid,
-            ShellIntegrationEvent::CommandFinish { exit_code: Some(130) },
+            ShellIntegrationEvent::CommandFinish {
+                exit_code: Some(130),
+            },
         );
         app.sync_shell_integration_events();
 
