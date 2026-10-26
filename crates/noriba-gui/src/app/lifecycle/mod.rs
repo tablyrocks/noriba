@@ -398,10 +398,6 @@ impl App {
         #[cfg(not(target_os = "windows"))]
         let _ = webview_data_dir;
 
-        if app.settings.profiles.is_empty() {
-            app.trigger_profile_detection(false);
-        }
-
         Ok(app)
     }
 
@@ -471,6 +467,10 @@ impl App {
             webview_data_dir: crate::viewer::webview_data_dir(),
             viewer_webview: false,
         })?;
+        // v0.5.22: first start with no profiles scans the machine on a
+        // worker thread (not in `from_parts`: a test app must never run
+        // `wsl.exe`; tests inject `MockDetectionProbe`).
+        app.start_profile_detection_if_unconfigured();
 
         // v0.4.7: baseline power probe + initial blink park decision.
         // WM_POWERBROADCAST only fires on transitions, so we sample the
@@ -532,6 +532,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: true,
         })?;
+        app.start_profile_detection_if_unconfigured();
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
         Ok(app)

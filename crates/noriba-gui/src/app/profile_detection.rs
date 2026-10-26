@@ -2,18 +2,38 @@
 
 use std::sync::mpsc;
 
+use crate::detect::{DetectionProbe, SystemDetectionProbe};
 use crate::state::modal::ModalForm;
 
 use super::App;
 
 impl App {
-    /// Triggers background profile auto-detection.
+    /// First start with no profiles configured: scan the machine (spec
+    /// §5.4). Called by the production constructors only.
+    pub(super) fn start_profile_detection_if_unconfigured(&mut self) {
+        if self.settings.profiles.is_empty() {
+            self.trigger_profile_detection(false);
+        }
+    }
+
+    /// Triggers background profile auto-detection with the real system
+    /// probe (PATH, `wsl.exe`). See `trigger_profile_detection_with`.
+    pub fn trigger_profile_detection(&mut self, is_redetect: bool) {
+        self.trigger_profile_detection_with(SystemDetectionProbe, is_redetect);
+    }
+
+    /// Triggers background profile auto-detection with `probe`.
     ///
     /// If detection is already in progress, this is a no-op.
     /// When triggered, sets `detecting_profiles = true`, spawns a background thread
     /// running probe detection, sends the results through an mpsc channel, and notifies
-    /// the UI via `wake_fn`.
-    pub fn trigger_profile_detection(&mut self, is_redetect: bool) {
+    /// the UI via `wake_fn`. Tests pass a `MockDetectionProbe` so no test
+    /// ever runs `wsl.exe` or reads the real PATH.
+    pub fn trigger_profile_detection_with<P: DetectionProbe + 'static>(
+        &mut self,
+        probe: P,
+        is_redetect: bool,
+    ) {
         if self.state.detecting_profiles {
             return;
         }
@@ -28,7 +48,7 @@ impl App {
         let wake = self.wake_fn.clone();
 
         std::thread::spawn(move || {
-            let profiles = crate::detect::detect_profiles();
+            let profiles = crate::detect::detect_profiles_with_probe(&probe);
             let _ = tx.send(profiles);
             if let Some(wake_fn) = wake {
                 wake_fn();
@@ -82,7 +102,7 @@ impl App {
     /// to the first row (the old ordinal named a row of a different list);
     /// otherwise focus is kept. A no-op when the top modal is not the picker.
     fn sync_open_shell_picker(&mut self, detecting: bool) {
-        let profiles = self.settings.profiles.clone();
+        let profiles = self.picker_profiles();
         let Some(top) = self.state.modal_stack.last_mut() else {
             return;
         };

@@ -6,7 +6,30 @@ use std::time::{Duration, Instant};
 
 use noriba_config::{PersistedShellChoice, Profile};
 use noriba_gui::app::App;
+use noriba_gui::detect::MockDetectionProbe;
 use noriba_gui::state::AppState;
+
+/// A machine with PowerShell 7 and Claude Code, as the mock probe sees it.
+fn pwsh7_with_claude() -> MockDetectionProbe {
+    MockDetectionProbe {
+        has_pwsh7: true,
+        installed_agents_win: vec!["claude".to_string()],
+        ..MockDetectionProbe::default()
+    }
+}
+
+/// Drain until the worker's result has been merged (bounded wait).
+fn wait_for_detection(app: &mut App) {
+    let start = Instant::now();
+    while app.state().detecting_profiles && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+        app.drain_profile_detection();
+    }
+    assert!(
+        !app.state().detecting_profiles,
+        "detection finished in time"
+    );
+}
 
 #[test]
 fn test_app_state_detection_flag_transitions() {
@@ -19,53 +42,46 @@ fn test_app_state_detection_flag_transitions() {
 }
 
 #[test]
+fn a_test_app_never_starts_a_scan_by_itself() {
+    // The startup scan runs the real `wsl.exe` probe: production
+    // constructors only, never `new_test_app` (hermetic test rule).
+    let app = App::new_test_app().expect("test app creation");
+    assert!(!app.state().detecting_profiles);
+    assert!(app.profile_detect_rx.is_none());
+}
+
+#[test]
 fn test_app_trigger_and_drain_profile_detection() {
     let mut app = App::new_test_app().expect("test app creation");
-
-    // Wait for initial background detection (if any) or drain it
-    let start = Instant::now();
-    while app.state().detecting_profiles && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(50));
-        app.drain_profile_detection();
-    }
-
     assert!(!app.state().detecting_profiles);
 
-    // Now trigger explicitly
     let wake_called = Arc::new(AtomicBool::new(false));
     let wake_flag = wake_called.clone();
     app.wake_fn = Some(Arc::new(move || {
         wake_flag.store(true, Ordering::SeqCst);
     }));
 
-    app.trigger_profile_detection(true);
+    app.trigger_profile_detection_with(pwsh7_with_claude(), true);
     assert!(app.state().detecting_profiles);
 
     // Multiple calls while detecting should be no-op (idempotent)
-    app.trigger_profile_detection(true);
+    app.trigger_profile_detection_with(pwsh7_with_claude(), true);
     assert!(app.state().detecting_profiles);
 
-    // Wait for worker to finish
-    let start = Instant::now();
-    while app.state().detecting_profiles && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(50));
-        app.drain_profile_detection();
-    }
-
-    assert!(!app.state().detecting_profiles);
+    wait_for_detection(&mut app);
     assert!(wake_called.load(Ordering::SeqCst));
+    let names: Vec<&str> = app
+        .settings
+        .profiles
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Claude Code (PowerShell 7)", "PowerShell 7"]);
 }
 
 #[test]
 fn test_drain_profile_detection_merges_with_existing() {
     let mut app = App::new_test_app().expect("test app creation");
-
-    // Drain initial detection
-    let start = Instant::now();
-    while app.state().detecting_profiles && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(50));
-        app.drain_profile_detection();
-    }
 
     // Add a custom profile
     let custom = Profile::new_agent(
