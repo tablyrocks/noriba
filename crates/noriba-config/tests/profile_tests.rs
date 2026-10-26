@@ -13,7 +13,17 @@ fn test_profile_deserialization_generates_uuid_if_missing() {
     assert_eq!(profile.shell, PersistedShellChoice::PowerShell7);
     assert_eq!(profile.command.as_deref(), Some("claude"));
     assert!(!profile.id.is_nil());
-    assert!(profile.args.is_empty());
+}
+
+#[test]
+fn a_command_line_with_arguments_is_one_command_string() {
+    let toml_str = r#"
+        name = "Claude Code (resume)"
+        shell = { kind = "power_shell7" }
+        command = "claude --resume"
+    "#;
+    let profile: Profile = toml::from_str(toml_str).expect("should deserialize profile");
+    assert_eq!(profile.command.as_deref(), Some("claude --resume"));
 }
 
 #[test]
@@ -22,7 +32,6 @@ fn test_profile_helpers() {
     assert_eq!(plain.name, "PowerShell 7");
     assert_eq!(plain.shell, PersistedShellChoice::PowerShell7);
     assert_eq!(plain.command, None);
-    assert!(plain.args.is_empty());
     assert!(!plain.id.is_nil());
 
     let agent = Profile::new_agent(
@@ -33,7 +42,6 @@ fn test_profile_helpers() {
     assert_eq!(agent.name, "Claude Code (PowerShell 7)");
     assert_eq!(agent.shell, PersistedShellChoice::PowerShell7);
     assert_eq!(agent.command.as_deref(), Some("claude"));
-    assert!(agent.args.is_empty());
     assert!(!agent.id.is_nil());
 }
 
@@ -47,7 +55,6 @@ fn test_settings_state_with_profiles_roundtrip() {
             distro: Some("Ubuntu".to_string()),
         },
         command: Some("agy".to_string()),
-        args: vec![],
     };
     settings.profiles.push(profile);
 

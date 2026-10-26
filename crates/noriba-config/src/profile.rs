@@ -4,6 +4,10 @@ use uuid::Uuid;
 use crate::workspace::PersistedShellChoice;
 
 /// A launch profile representing a shell or shell+agent command combination.
+///
+/// `command` is a whole command line (`"claude --resume"`): every launch
+/// path hands it to a shell as one string (PowerShell `-Command`, `wsl.exe
+/// -- …`, `$SHELL -l -c …`), so there is no separate argument list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(default = "Uuid::new_v4")]
@@ -12,8 +16,6 @@ pub struct Profile {
     pub shell: PersistedShellChoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub args: Vec<String>,
 }
 
 impl Profile {
@@ -24,7 +26,6 @@ impl Profile {
             name: name.into(),
             shell,
             command: None,
-            args: Vec::new(),
         }
     }
 
@@ -39,7 +40,6 @@ impl Profile {
             name: name.into(),
             shell,
             command: Some(command.into()),
-            args: Vec::new(),
         }
     }
 }
