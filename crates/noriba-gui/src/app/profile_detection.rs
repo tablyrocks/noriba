@@ -2,6 +2,8 @@
 
 use std::sync::mpsc;
 
+use crate::state::modal::ModalForm;
+
 use super::App;
 
 impl App {
@@ -18,6 +20,7 @@ impl App {
 
         tracing::info!(is_redetect, "triggering background profile auto-detection");
         self.state.detecting_profiles = true;
+        self.sync_open_shell_picker(true);
 
         let (tx, rx) = mpsc::channel();
         self.profile_detect_rx = Some(rx);
@@ -62,12 +65,46 @@ impl App {
             let merged = crate::detect::merge_detected_profiles(&self.settings.profiles, detected);
             self.settings.profiles = merged;
             self.save_settings();
+            self.sync_open_shell_picker(false);
             self.invalidate();
         } else if disconnected {
             self.state.detecting_profiles = false;
             self.profile_detect_rx = None;
+            self.sync_open_shell_picker(false);
             self.invalidate();
         }
+    }
+
+    /// Bring an open ShellPicker in step with detection (spec §3 #7, §6.2):
+    /// it shows the current `settings.profiles` and `detecting`. A list
+    /// whose length changed also changes the modal's size, so its native
+    /// surface is re-declared (`replace_top_modal_surface`) and focus moves
+    /// to the first row (the old ordinal named a row of a different list);
+    /// otherwise focus is kept. A no-op when the top modal is not the picker.
+    fn sync_open_shell_picker(&mut self, detecting: bool) {
+        let profiles = self.settings.profiles.clone();
+        let Some(top) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        let ModalForm::ShellPicker {
+            profiles: shown,
+            detecting: shown_detecting,
+            ..
+        } = &mut top.form
+        else {
+            return;
+        };
+        let resized = shown.len() != profiles.len();
+        *shown = profiles;
+        *shown_detecting = detecting;
+        if resized || top.focused_ordinal >= top.focusable_count() {
+            top.focused_ordinal = 0;
+        }
+        let focus = top.focused_widget_id();
+        if resized {
+            self.replace_top_modal_surface();
+        }
+        self.set_focused_widget(focus);
     }
 
     /// Persists settings to disk via `mark_settings_dirty`.
