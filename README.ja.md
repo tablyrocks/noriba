@@ -321,3 +321,5 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 ## ライセンス
 
 MIT OR Apache-2.0
+
+Windows 版には Windows Terminal のコンソールホスト (`conpty.dll` と `OpenConsole.exe`、MIT、Copyright (c) Microsoft Corporation、`crates/noriba-pty/conpty/LICENSE` 参照) を同梱しています。noriba は起動時にこれを `%LOCALAPPDATA%\noriba\conpty\<version>\` に書き出してセッションをその上で動かし、OSC 7501 の probe などへのターミナルの返事が実行中のプログラムに届くようにしています。

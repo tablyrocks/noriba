@@ -2880,3 +2880,37 @@ plan `docs/superpowers/plans/2026-10-24-noriba-issue110-themes-guide-and-retro-p
   - Dogfooding fixes before review: picker clicks resolved against the legacy shell list; profile launches bypassed `launch_spec`; a picker opened during a scan never updated.
 - Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-26-noriba-v0.5.22-agent-profiles-review.md`); zero blocking issues; six should-fix items fixed before `6268298f`; the first macOS Gate 1 then caught eight profile tests written for Windows shells (`d55cc33a`) and a pre-existing unix UNC regression from `87fde7c4` (#103) that `link_path_shape_ok` now refuses as written and before normalization (`5c071c79`, `55639caf`) (test apps ran the real `wsl.exe` probe, macOS never opened the picker, a Homebrew `pwsh` became a PowerShell profile, unused `Profile.args` dropped, probe timeout never killed the child, agent terminals restored as plain shells); nits deferred to a follow-up issue.
 - Gate 1: recorded after `qa bless` for the new gallery rows: Windows (record `66f8684f` on `55639caf`; 11/11 gates, 291 items, 3,615 passed / 0 failed / 10 ignored) and macOS (record `dd7bd004` on `55639caf`, asked through `noriba-cli msg`; 11/11 gates, 376 items, 3,538 passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 (`messaging_loopback` found no mDNS peer), which the Mac's Wi-Fi multicast makes flaky and this branch does not touch). `qa merge v0.5.22` / `qa status v0.5.22`: 0 automated problems. Completed 2026-10-26.
+
+## v0.5.23 bundled ConPTY console host (issue #124) (2026-10-26)
+
+Branch `feat/bundled-conpty`, spec `docs/superpowers/specs/2026-10-26-noriba-issue124-bundled-conpty-design.md`, plan
+`docs/superpowers/plans/2026-10-26-noriba-issue124-bundled-conpty.md`.
+
+- Background: on Windows, Claude Code never emitted OSC 7501 inside noriba (`programStatus=no`, `probe: no reply to
+  OSC 7501 ; ?` in its debug log), so the v0.5.21 badges and `msg=` text never appeared and noriba fell back to the
+  v0.4.23 title detection (✋ only). noriba's probe reply (`vt/osc.rs`) was correct.
+- Cause (measured 2026-10-26 with a `noriba-pty` spike on Node, PowerShell `ENABLE_VIRTUAL_TERMINAL_INPUT` and WSL
+  clients): the inbox console host (`conhost.exe` behind kernel32's `CreatePseudoConsole`) drops every
+  terminal-to-client OSC in its input state machine (`InputStateMachineEngine::ActionOscDispatch` returns `false`,
+  still so on microsoft/terminal main); DCS and CSI pass, DA1 is answered by conhost itself. Claude Code has no way
+  to skip the probe (anthropics/claude-code#103022). macOS (openpty) was never affected.
+- Design: `crates/noriba-pty/conpty/` vendors Windows Terminal's `conpty.dll` + `OpenConsole.exe` (NuGet
+  `Microsoft.Windows.Console.ConPTY` 1.25.260930003, MIT, hashes in `conpty/README.md`; x64 measured, arm64 vendored
+  untested since no arm64 Windows target is installed). `noriba_pty::conpty` embeds them with `include_bytes!`,
+  `write_files` writes them once (equal bytes are left alone, a damaged file is replaced, concurrent writers agree),
+  `load` pre-loads `conpty.dll` by full path once per process (a later `load` reports `AlreadyLoaded`), so
+  `portable-pty`'s `LoadLibraryW("conpty.dll")` resolves to the bundled host without any change to portable-pty;
+  `conpty.dll` starts the `OpenConsole.exe` next to itself. Windows `App::new` installs into
+  `%LOCALAPPDATA%\noriba\conpty\<version>\` before the first session and logs `ConPTY: bundled console host` (or a
+  warning and the inbox host on failure). Tests and examples install into `%TEMP%\noriba-conpty-tests\<version>\`
+  through the `#[doc(hidden)]` seam `ensure_for_tests`, so every real-ConPTY test (`conpty_*`,
+  `shell_integration_windows`) runs on the product's host; `conpty_sideload` proves the OSC 7501 round trip and fails
+  on the inbox host or with `OpenConsole.exe` missing (both measured).
+- Behaviour differences of the bundled host, all measured: it sends `CSI c` (DA1), `CSI ? 1004 h`, `CSI ? 9001 h` at
+  startup (noriba now answers DA1 with `CSI ? 62 ; 22 c`, VT-021); it passes client output through (no initial
+  clear, no injected `OSC 0;<exe>` title, no rewrite of trailing coloured spaces into EL, so VT-018 now proves
+  pass-through plus BCE); after win32-input-mode Unicode input it keeps raw ESC tails intact, but turns an Alt key
+  event with VK 0 / VK_PACKET into bare text (TerminalInput's synthesized path), so the Alt+introducer events of
+  `split_pending_tail` now carry VK 0xFF, which both hosts render as `ESC <char>` (VT-016 stays green).
+- QA: VT-019 / VT-020 / VT-021 (auto), ATTN-012 (manual: Claude Code shows the OSC 7501 badges on Windows),
+  VT-018 and SHELL-015 retitled. README (en / ja) names the embedded host and its MIT license.

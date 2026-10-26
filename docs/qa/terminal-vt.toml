@@ -245,3 +245,35 @@ introduced = "v0.5.12"
 os = ["windows"]
 kind = "auto"
 tests = ["noriba-pty[test:conpty_bce]::the_bundled_host_passes_coloured_spaces_through_and_bce_keeps_their_background"]
+
+[[item]]
+id = "VT-019"
+title = "Windows: the bundled console host files are written once (equal bytes are left alone, a damaged file is replaced, concurrent writers agree) and a second load reports the conpty.dll already loaded"
+introduced = "v0.5.23"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-pty[test:conpty_sideload]::write_files_writes_both_files_once_and_is_idempotent",
+  "noriba-pty[test:conpty_sideload]::write_files_replaces_a_damaged_file",
+  "noriba-pty[test:conpty_sideload]::write_files_tolerates_a_concurrent_writer",
+  "noriba-pty[test:conpty_sideload]::load_after_the_host_is_loaded_reports_already_loaded",
+]
+
+[[item]]
+id = "VT-020"
+title = "Windows: a VT-input client under the bundled console host receives the terminal's OSC 7501 probe reply (the inbox conhost drops it)"
+introduced = "v0.5.23"
+os = ["windows"]
+kind = "auto"
+tests = ["noriba-pty[test:conpty_sideload]::a_client_under_the_bundled_host_receives_the_terminal_osc_7501_reply"]
+
+[[item]]
+id = "VT-021"
+title = "DA1 (CSI c / CSI 0 c) is answered with CSI ? 62 ; 22 c and DA2 (CSI > c) gets no reply"
+introduced = "v0.5.23"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::csi::da1_request_gets_a_vt220_colour_reply",
+  "noriba-terminal[lib]::terminal::tests::csi::da2_request_gets_no_reply",
+]
