@@ -125,7 +125,6 @@ mod tests {
                 theme: crate::appearance::ThemeConcept::Ocean,
                 mode: crate::appearance::ThemeMode::Dark,
             },
-            profiles: Vec::new(),
         }
     }
 

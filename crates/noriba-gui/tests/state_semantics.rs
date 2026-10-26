@@ -19,8 +19,6 @@ fn terminal_spec(id: TerminalId) -> TerminalSpec {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
-        profile_id: None,
-        command: None,
     }
 }
 
@@ -463,8 +461,6 @@ fn setup_test_app_with_terminal(name: &str) -> (App, TerminalId) {
         name: name.to_string(),
         cwd: None,
         status: TerminalStatus::Alive,
-        profile_id: None,
-        command: None,
     };
     app.state_mut().projects[0].terminals.push(spec);
     app.state_mut().set_active_terminal(tid);

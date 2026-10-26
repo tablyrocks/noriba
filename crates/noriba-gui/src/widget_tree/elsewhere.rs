@@ -243,8 +243,6 @@ mod tests {
             name: "t".into(),
             cwd: None,
             status,
-            profile_id: None,
-            command: None,
         });
         id
     }

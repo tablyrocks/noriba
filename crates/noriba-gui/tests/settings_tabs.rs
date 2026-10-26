@@ -465,9 +465,10 @@ fn ctrl_tab_through_the_router_switches_tabs_and_types_nothing_mac_scheme() {
 
 fn appearance_state(theme: AppTheme) -> TerminalSettingsState {
     let mut modal = settings_modal().with_appearance(theme);
-    let ModalForm::TerminalSettings(s) =
-        std::mem::replace(&mut modal.form, Modal::shell_picker(None).form)
-    else {
+    let ModalForm::TerminalSettings(s) = std::mem::replace(
+        &mut modal.form,
+        ModalForm::ShellPicker { last_spawned: None },
+    ) else {
         unreachable!()
     };
     let mut s = *s;

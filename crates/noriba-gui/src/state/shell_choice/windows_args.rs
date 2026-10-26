@@ -29,30 +29,13 @@ pub fn powershell_args(integration_enabled: bool) -> Vec<OsString> {
     // be wrapped in `& { ... }` — that scriptblock creates a child scope,
     // so `function prompt { ... }` defined inside it is discarded when the
     // block returns and never overrides the interactive host's prompt.
-    let command = format!("{PS_UTF8_CONSOLE}; {ps_script}");
+    let command = format!(
+        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; {ps_script}"
+    );
     vec![
         "-NoLogo".into(),
         "-NoExit".into(),
         "-Command".into(),
         command.into(),
-    ]
-}
-
-/// The console-encoding statement every PowerShell launch runs first. It
-/// sets the console's code pages process-wide, so a child the shell then
-/// starts (an AI agent's `node.exe`) reads UTF-8 input too.
-pub const PS_UTF8_CONSOLE: &str =
-    "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8";
-
-/// Argument set for an AI agent profile on PowerShell 5 / 7: the same
-/// UTF-8 console setup as `powershell_args`, then `command`, and no
-/// `-NoExit` — when the agent exits the shell exits with it, which is
-/// what closes the tab (`exit_reap`). `$PROFILE` still loads, as for a
-/// plain shell. No integration hook: an agent session shows no prompt.
-pub fn powershell_agent_args(command: &str) -> Vec<OsString> {
-    vec![
-        "-NoLogo".into(),
-        "-Command".into(),
-        format!("{PS_UTF8_CONSOLE}; {command}").into(),
     ]
 }

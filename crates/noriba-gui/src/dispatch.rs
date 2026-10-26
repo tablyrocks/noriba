@@ -9,7 +9,7 @@ use noriba_gallery::primitives::Rect;
 use noriba_messaging::mirror::InputKey;
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{ToastActionKind, ToastKind, WidgetId};
+use crate::widget_id::{NewTerminalShell, ToastActionKind, ToastKind, WidgetId};
 
 /// Which mouse button produced a widget click. Mirrors
 /// `crate::window::MouseButton` (the Win32-facing enum) but lives here
@@ -95,12 +95,10 @@ pub enum WidgetAction {
     ModalFocusTextField,
     /// The topmost modal's passcode field was clicked — moves focus onto it.
     ModalFocusPasscodeField,
-    /// A ShellPicker row was clicked. Carries the row index so
-    /// `App::dispatch` can resolve it against the profiles the open modal
-    /// shows (or the legacy platform shell list when there are none).
-    /// Keyboard `1`..`9` / Enter never come here: they resolve inside
-    /// `handle_shell_picker_key`.
-    ShellPickerButton(u8),
+    /// Task 7 (v0.3.6): a ShellPicker button was activated (click or
+    /// keyboard `1`/`2`/`3`). Carries the chosen shell so `App::dispatch`
+    /// can call `spawn_terminal(shell)` after popping the modal.
+    ShellPickerConfirm(NewTerminalShell),
     /// Task 5 (v0.4.0): Open Terminal Settings modal.
     OpenTerminalSettings,
     /// v0.5.1: `«` / `»` — collapse or expand the sidebar.
@@ -281,10 +279,10 @@ pub fn widget_id_to_action(
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
         WidgetId::ModalPasscodeField => Some(WidgetAction::ModalFocusPasscodeField),
         WidgetId::ShellPickerButton(idx) => {
-            // The row count depends on the open modal (profiles or the
-            // legacy platform list), which this pure fn cannot see: pass
-            // the index through and let `App` resolve it.
-            Some(WidgetAction::ShellPickerButton(idx))
+            // Index into the platform's picker list (macOS has 1 entry,
+            // Windows 3); out-of-range ids are silently dropped.
+            let entry = crate::state::shell_choice::available_picker_shells().get(idx as usize)?;
+            Some(WidgetAction::ShellPickerConfirm(entry.shell))
         }
         WidgetId::ShellPickerCancelButton | WidgetId::TerminalSettingsCancel => {
             Some(WidgetAction::ModalCancel)
@@ -340,22 +338,60 @@ pub fn widget_id_to_action(
 mod tests {
     use super::*;
 
-    /// Picker rows pass their index through untouched: the row count is
-    /// the open modal's business (profiles, or the legacy platform list),
-    /// so even an index past the 3-entry legacy list must survive.
     #[test]
-    fn shell_picker_button_carries_row_index() {
+    #[cfg(target_os = "windows")]
+    fn shell_picker_button_maps_to_confirm_action() {
+        use crate::widget_id::NewTerminalShell;
+
         let ctx = ClickCtx {
             button: MouseButton::Left,
             click_count: 1,
             mods: 0,
         };
-        for idx in [0u8, 1, 2, 3, 11] {
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(0), 0.0, 0.0, None, &ctx);
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps5))
+        );
+
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(1), 0.0, 0.0, None, &ctx);
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps7))
+        );
+
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(2), 0.0, 0.0, None, &ctx);
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Wsl))
+        );
+    }
+
+    /// Review Focus #3: picker button N launches the platform list's Nth shell.
+    #[test]
+    fn shell_picker_button_index_follows_available_list() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let shells = crate::state::shell_choice::available_picker_shells();
+        for (i, e) in shells.iter().enumerate() {
             assert_eq!(
-                widget_id_to_action(WidgetId::ShellPickerButton(idx), 0.0, 0.0, None, &ctx),
-                Some(WidgetAction::ShellPickerButton(idx))
+                widget_id_to_action(WidgetId::ShellPickerButton(i as u8), 0.0, 0.0, None, &ctx),
+                Some(WidgetAction::ShellPickerConfirm(e.shell))
             );
         }
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ShellPickerButton(shells.len() as u8),
+                0.0,
+                0.0,
+                None,
+                &ctx
+            ),
+            None
+        );
     }
 
     #[test]

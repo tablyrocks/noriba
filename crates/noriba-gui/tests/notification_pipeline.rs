@@ -30,8 +30,6 @@ fn app_with_terminals(n: usize) -> (App, Vec<TerminalId>) {
             name: String::new(),
             cwd: None,
             status: TerminalStatus::Alive,
-            profile_id: None,
-            command: None,
         });
         tids.push(tid);
     }
@@ -70,8 +68,6 @@ fn osc_133_bytes_from_the_shell_take_a_session_from_running_to_finished() {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
-        profile_id: None,
-        command: None,
     });
     app.set_active_terminal(tid);
 
