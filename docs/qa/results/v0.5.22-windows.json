@@ -3,9 +3,9 @@
   "release": "v0.5.22",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "c9969966645a71bd430f01380035a6ebb4389063",
+  "commit": "5c071c791852cf3dfd801a94662d4f89849b17a6",
   "dirty": false,
-  "started_at": "2026-10-26T05:42:40Z",
+  "started_at": "2026-10-26T06:04:51Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2237,11 +2237,7 @@
     "PROF-009": {
       "status": "pass",
       "tests": {
-        "noriba-gui[test:profile_launch_tests]::agent_profile_launch_records_last_spawned_shell_and_command": "ok",
-        "noriba-gui[test:profile_launch_tests]::an_agent_terminal_is_restored_by_relaunching_its_command": "ok",
-        "noriba-gui[test:profile_launch_tests]::plain_shell_profile_launches_through_the_legacy_launch_spec": "ok",
-        "noriba-gui[test:profile_launch_tests]::plain_wsl_profile_keeps_its_distro": "ok",
-        "noriba-gui[test:profile_launch_tests]::test_persisted_terminal_spec_roundtrip_profile_fields": "ok"
+        "noriba-gui[test:profile_launch_tests]::plain_wsl_profile_keeps_its_distro": "ok"
       }
     },
     "PROF-010": {
