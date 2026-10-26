@@ -139,24 +139,102 @@ pub fn decode_utf16_or_utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Runs a command with CREATE_NO_WINDOW and waits up to `timeout`.
+/// Runs a command with CREATE_NO_WINDOW and waits up to `timeout`. A
+/// child still running at the deadline is killed, so a hung `wsl.exe`
+/// (first boot, a broken distro) never outlives the scan or leaks a
+/// thread; stdin is `null` so the child inherits no console handle.
+/// stdout is drained on a helper thread the whole time, so a chatty
+/// child cannot block on a full pipe before it is reaped.
 fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Option<std::process::Output> {
+    use std::io::Read;
+
     cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
 
-    let child = cmd.spawn().ok()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || {
-        let res = child.wait_with_output();
-        let _ = tx.send(res);
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
     });
 
-    match rx.recv_timeout(timeout) {
-        Ok(Ok(output)) => {
-            let _ = thread.join();
-            Some(output)
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let stdout = reader.join().unwrap_or_default();
+                return Some(std::process::Output {
+                    status,
+                    stdout,
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                // Not joined: a grandchild (wsl's relay, `cmd` → `ping`)
+                // may still hold the pipe, and the reader ends by itself
+                // once the last writer closes it.
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
         }
-        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fast_command_returns_its_output() {
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/c", "echo hello"]);
+        let out = run_command_with_timeout(cmd, Duration::from_secs(5)).expect("output");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hello");
+    }
+
+    #[test]
+    fn a_hung_command_is_killed_at_the_deadline() {
+        // `ping -n 6` sleeps about 5 s; the deadline is 300 ms.
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/c", "ping -n 6 127.0.0.1 > nul"]);
+        let started = std::time::Instant::now();
+        let out = run_command_with_timeout(cmd, Duration::from_millis(300));
+        assert!(out.is_none(), "a timed-out command yields no output");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the child was killed instead of being waited for: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn utf16le_with_bom_is_decoded() {
+        let mut bytes = vec![0xFF, 0xFE];
+        for u in "Ubuntu\r\n".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_utf16_or_utf8(&bytes), "Ubuntu\r\n");
+    }
+
+    #[test]
+    fn utf16le_without_bom_is_decoded() {
+        let mut bytes = Vec::new();
+        for u in "Ubuntu".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_utf16_or_utf8(&bytes), "Ubuntu");
+    }
+
+    #[test]
+    fn plain_utf8_is_passed_through() {
+        assert_eq!(decode_utf16_or_utf8("Ubuntu".as_bytes()), "Ubuntu");
     }
 }
