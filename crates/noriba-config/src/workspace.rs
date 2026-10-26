@@ -288,4 +288,37 @@ is_default = true
         let ws: WorkspaceState = toml::from_str(old).unwrap();
         assert_eq!(ws.projects[0].passcode, None);
     }
+
+    #[test]
+    fn v0_5_22_profile_terminal_loads_as_a_plain_shell_keeping_name_and_cwd() {
+        // v0.5.22 / v0.5.23 wrote `profile_id` and `command`; v0.5.24 ignores them (#127).
+        let text = r#"
+schema_version = 1
+sidebar_width = 288.0
+expanded_projects = []
+
+[[projects]]
+id = "01937a1b-3fe2-7000-8000-abcdef012345"
+name = "Remap"
+is_default = true
+
+[[projects.terminals]]
+id = "01937a1b-3fe2-7001-8000-000000000001"
+name = "Claude Code (PowerShell 7)"
+cwd = 'C:\work\remap\frontend'
+profile_id = "6d2c2c3e-8b7a-4c47-9a6e-0a3d1f2b5c7e"
+command = "claude --resume"
+
+[projects.terminals.shell]
+kind = "power_shell7"
+"#;
+        let ws: WorkspaceState = toml::from_str(text).expect("a v0.5.22 file loads");
+        let t = &ws.projects[0].terminals[0];
+        assert_eq!(t.name, "Claude Code (PowerShell 7)");
+        assert_eq!(
+            t.cwd.as_deref(),
+            Some(std::path::Path::new(r"C:\work\remap\frontend"))
+        );
+        assert!(matches!(t.shell, PersistedShellChoice::PowerShell7));
+    }
 }
