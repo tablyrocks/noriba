@@ -191,4 +191,4 @@ title = "NORIBA_INBOX_CONPTY=1 or true (any case) requests the inbox conhost; 0,
 introduced = "v0.5.23"
 os = ["windows", "macos"]
 kind = "auto"
-tests = ["noriba-gui[lib]::cli::tests::inbox_conpty_is_requested_by_1_or_true_only"]
+tests = ["noriba-gui[lib]::cli::v0_4_6_tests::inbox_conpty_is_requested_by_1_or_true_only"]
