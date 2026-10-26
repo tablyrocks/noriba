@@ -312,3 +312,45 @@ fn test_persisted_terminal_spec_roundtrip_profile_fields() {
     assert_eq!(restored_term.command, Some("claude".to_string()));
     assert_eq!(restored_term.name, "Agent Profile");
 }
+
+#[test]
+fn an_agent_terminal_is_restored_by_relaunching_its_command() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    let pid = app.state().active_project.expect("active project");
+    let profile = Profile::new_agent(
+        "Claude Code (PowerShell 7)",
+        PersistedShellChoice::PowerShell7,
+        "claude",
+    );
+    let tid = app
+        .spawn_terminal_with_profile(pid, &profile)
+        .expect("spawn");
+
+    let ws = snapshot(app.state());
+    let (restored, specs) = App::test_restore_specs(&ws, None);
+    let terminals: Vec<_> = restored
+        .projects
+        .iter()
+        .flat_map(|p| &p.terminals)
+        .collect();
+    let (idx, term) = terminals
+        .iter()
+        .enumerate()
+        .find(|(_, t)| t.id == tid)
+        .expect("the agent terminal is restored");
+    assert_eq!(term.command.as_deref(), Some("claude"));
+    assert_eq!(term.name, "Claude Code (PowerShell 7)");
+
+    let launch = &specs[idx];
+    assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
+    let args = args_of(launch);
+    assert!(
+        !args.contains(&"-NoExit".to_string()),
+        "relaunched as an agent: {args:?}"
+    );
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some(format!("{PS_UTF8}; claude").as_str())
+    );
+}
