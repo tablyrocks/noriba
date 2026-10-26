@@ -335,6 +335,25 @@ impl App {
         });
     }
 
+    /// A picker row was clicked: resolve `row` against what the open
+    /// ShellPicker shows. With profiles, row N is `profiles[N]`; without
+    /// (the legacy fallback view), row N is the platform shell list's Nth
+    /// entry. Out-of-range rows and a non-picker top modal are ignored.
+    pub fn confirm_shell_picker_row(&mut self, row: usize) {
+        let Some(ModalForm::ShellPicker { profiles, .. }) =
+            self.state.modal_stack.last().map(|m| &m.form)
+        else {
+            return;
+        };
+        if profiles.is_empty() {
+            if let Some(entry) = crate::state::shell_choice::available_picker_shells().get(row) {
+                self.confirm_shell_picker(entry.shell);
+            }
+        } else if let Some(profile) = profiles.get(row).cloned() {
+            self.confirm_profile_picker(profile);
+        }
+    }
+
     /// Confirms selection of a profile from the profile picker modal dialog.
     /// Closes the modal and spawns a terminal session using the selected profile.
     pub fn confirm_profile_picker(&mut self, profile: noriba_config::Profile) {
@@ -528,7 +547,7 @@ impl App {
             }
             ModalForm::About { .. } => self.close_top_modal_cancel(),
             // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
-            // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
+            // handled in route_key_to_modal, click → WidgetAction::ShellPickerButton
             // handled in App::dispatch) bypass this generic confirm_top_modal entirely
             // (Tasks 9 & 11). This arm exists only for exhaustive-match satisfaction;
             // reaching it means a routing bug in one of those paths, so panic loudly
@@ -956,8 +975,8 @@ impl App {
                 }
                 None
             }
-            WidgetAction::ShellPickerConfirm(shell) => {
-                self.confirm_shell_picker(shell);
+            WidgetAction::ShellPickerButton(idx) => {
+                self.confirm_shell_picker_row(idx as usize);
                 None
             }
             WidgetAction::OpenTerminalSettings => {
