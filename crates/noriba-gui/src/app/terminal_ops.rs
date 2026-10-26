@@ -3,7 +3,9 @@
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
 use noriba_config::crash_report::ActionKind;
-use std::path::Path;
+use noriba_config::{PersistedShellChoice, Profile};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use noriba_pty::{NativePty, Pty, PtySpec};
 
@@ -184,6 +186,73 @@ impl App {
         self.state.last_spawned_shell = Some(shell);
         self.mark_settings_dirty();
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
+        Ok(tid)
+    }
+
+    /// Spawn a new terminal session configured from a launch profile (spec §4).
+    ///
+    /// Allocates a new `TerminalSpec` with `profile.name`, `profile.id`, and
+    /// `profile.command`, launches the shell with wrapped command via
+    /// `build_pty_spec_for_profile`, and attaches the session to `project_id`.
+    pub fn spawn_terminal_with_profile(
+        &mut self,
+        project_id: ProjectId,
+        profile: &Profile,
+    ) -> Result<TerminalId, AppError> {
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        let tid = TerminalId::new();
+        let mut pty_spec = build_pty_spec_for_profile(profile, cols, rows, None);
+        let shell_choice = crate::state::persist::shell_from_persisted(&profile.shell);
+        self.session_env(&mut pty_spec, tid, &shell_choice);
+
+        let spec = TerminalSpec {
+            id: tid,
+            shell: shell_choice.clone(),
+            name: profile.name.clone(),
+            cwd: pty_spec.cwd.clone(),
+            status: TerminalStatus::Alive,
+            profile_id: Some(profile.id),
+            command: profile.command.clone(),
+        };
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
+        let wake = self
+            .wake_fn
+            .clone()
+            .unwrap_or_else(|| self.window().make_wake_fn());
+        let session = match self.fake_session(&pty_spec, cols, rows) {
+            Some(session) => session,
+            None => spawn_session(
+                pty_spec,
+                ShellInit::None,
+                Some(wake),
+                cols,
+                rows,
+                self.terminal_defaults,
+                self.settings.crash_diagnostics.include_pty_output,
+            )?,
+        };
+
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == project_id) {
+            project.terminals.push(spec);
+        } else if let Some(project) = self.state.projects.first_mut() {
+            project.terminals.push(spec);
+        }
+
+        self.sessions.insert(tid, session);
+        self.note_wsl_distro(tid, &shell_choice);
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+        self.refresh_blink_tick_awake();
         Ok(tid)
     }
 
@@ -544,5 +613,84 @@ impl App {
         self.active_session()
             .map(|s| s.is_scrolled())
             .unwrap_or(false)
+    }
+}
+
+/// Build a `PtySpec` to launch a profile (shell or wrapped command).
+pub fn build_pty_spec_for_profile(
+    profile: &noriba_config::Profile,
+    cols: u16,
+    rows: u16,
+    cwd: Option<PathBuf>,
+) -> PtySpec {
+    match &profile.shell {
+        PersistedShellChoice::PowerShell7 => {
+            let mut args = vec![OsString::from("-NoLogo")];
+            if let Some(cmd) = &profile.command {
+                args.push("-Command".into());
+                args.push(cmd.into());
+            }
+            PtySpec {
+                exe: PathBuf::from("pwsh.exe"),
+                args,
+                cols,
+                rows,
+                cwd,
+                env: Vec::new(),
+            }
+        }
+        PersistedShellChoice::PowerShell5 => {
+            let mut args = vec![OsString::from("-NoLogo")];
+            if let Some(cmd) = &profile.command {
+                args.push("-Command".into());
+                args.push(cmd.into());
+            }
+            PtySpec {
+                exe: PathBuf::from("powershell.exe"),
+                args,
+                cols,
+                rows,
+                cwd,
+                env: Vec::new(),
+            }
+        }
+        PersistedShellChoice::Wsl { distro } => {
+            let mut args = Vec::new();
+            if let Some(distro) = distro {
+                args.push("-d".into());
+                args.push(distro.into());
+            }
+            if let Some(cmd) = &profile.command {
+                args.push("--".into());
+                args.push(cmd.into());
+            }
+            PtySpec {
+                exe: PathBuf::from("wsl.exe"),
+                args,
+                cols,
+                rows,
+                cwd,
+                env: Vec::new(),
+            }
+        }
+        PersistedShellChoice::LoginShell => {
+            let exe = std::env::var_os("SHELL")
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
+            let mut args = vec![OsString::from("-l")];
+            if let Some(cmd) = &profile.command {
+                args.push("-c".into());
+                args.push(cmd.into());
+            }
+            PtySpec {
+                exe,
+                args,
+                cols,
+                rows,
+                cwd,
+                env: Vec::new(),
+            }
+        }
     }
 }

@@ -69,8 +69,8 @@ fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminal
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
-        profile_id: None,
-        command: None,
+        profile_id: t.profile_id,
+        command: t.command.clone(),
         viewer: viewer.persisted(t.id),
     }
 }
@@ -178,6 +178,8 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
         cwd: t.cwd.clone(),
         shell: shell_from_persisted(&t.shell),
         status: TerminalStatus::Alive,
+        profile_id: t.profile_id,
+        command: t.command.clone(),
     };
     // Repair legacy/empty or path-like persisted names (e.g. a v0.4.2 workspace.toml
     // entry written before the plant-on-spawn path or pathlike title filter landed)
@@ -188,7 +190,7 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
     spec
 }
 
-fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
+pub(crate) fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
     (match s {
         PersistedShellChoice::PowerShell5 => ShellChoice::PowerShell5,
         PersistedShellChoice::PowerShell7 => ShellChoice::PowerShell7,
@@ -395,6 +397,8 @@ mod tests {
             name: "wsl".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         };
         state
             .projects
@@ -542,6 +546,8 @@ mod tests {
                     name: (*name).to_string(),
                     cwd: Some(std::path::PathBuf::from(cwd)),
                     status: TerminalStatus::Alive,
+                    profile_id: None,
+                    command: None,
                 });
         }
         // A non-first terminal of the non-first project is active.

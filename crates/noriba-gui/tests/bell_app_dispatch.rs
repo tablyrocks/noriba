@@ -42,6 +42,8 @@ fn ring(
             name: String::new(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
     }
     app.state_mut().set_active_terminal(active);

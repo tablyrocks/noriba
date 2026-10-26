@@ -401,7 +401,7 @@ mod overlay;
 
 mod links;
 mod messaging;
-mod terminal_ops;
+pub mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;
 mod viewer_nav;

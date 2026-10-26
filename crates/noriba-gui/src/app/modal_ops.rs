@@ -336,10 +336,14 @@ impl App {
     }
 
     /// Confirms selection of a profile from the profile picker modal dialog.
-    /// Task 5 connects PtySpec launch; here we close the modal and log selection.
+    /// Closes the modal and spawns a terminal session using the selected profile.
     pub fn confirm_profile_picker(&mut self, profile: noriba_config::Profile) {
-        self.close_top_modal_confirm_with(move |_app| {
-            tracing::info!(profile = %profile.name, "confirmed profile from picker");
+        self.close_top_modal_confirm_with(move |app| {
+            if let Some(active_project) = app.state.active_project {
+                let _ = app.spawn_terminal_with_profile(active_project, &profile);
+            } else if let Some(pid) = app.state.projects.first().map(|p| p.id) {
+                let _ = app.spawn_terminal_with_profile(pid, &profile);
+            }
         });
     }
 

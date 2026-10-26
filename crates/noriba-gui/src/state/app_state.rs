@@ -664,6 +664,8 @@ mod tests {
             name: "sh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
         proj.terminals.push(TerminalSpec {
             id: tid2,
@@ -671,6 +673,8 @@ mod tests {
             name: "sh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
         let removed = state.delete_project_cascade(pid);
         assert_eq!(removed.len(), 2);
@@ -689,6 +693,8 @@ mod tests {
                 name: "sh".into(),
                 cwd: None,
                 status: TerminalStatus::Alive,
+                profile_id: None,
+                command: None,
             });
         }
         let _ = (pid_a, pid_b);
@@ -860,6 +866,8 @@ mod dispatch_shortcut_tests {
                 name: format!("terminal-{}", i),
                 cwd: None,
                 status: TerminalStatus::Alive,
+                profile_id: None,
+                command: None,
             });
             ids.push(tid);
         }

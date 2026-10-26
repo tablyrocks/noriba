@@ -25,6 +25,8 @@ fn state_with_n_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
             name: format!("terminal-{i}"),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
         ids.push(tid);
     }
@@ -45,6 +47,8 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
             name: format!("p1-t{i}"),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
         *slot = tid;
     }
@@ -63,6 +67,8 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
                 name: format!("p2-t{i}"),
                 cwd: None,
                 status: TerminalStatus::Alive,
+                profile_id: None,
+                command: None,
             });
         *slot = tid;
     }
