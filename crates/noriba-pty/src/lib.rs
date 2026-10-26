@@ -1,8 +1,11 @@
 //! Pseudo-terminal (PTY) abstraction.
 //! Provides a trait-based interface with an in-memory FakePty for tests
 //! and a NativePty backed by portable-pty (ConPTY on Windows, openpty on
-//! unix).
+//! unix). On Windows, [`conpty`] installs the bundled console host that
+//! portable-pty then uses (v0.5.23, #124).
 
+#[cfg(windows)]
+pub mod conpty;
 mod fake;
 mod native;
 mod traits;

@@ -321,8 +321,10 @@ fn conpty_unicode_input<'a>(
             encoded.extend_from_slice(b"\x1b[8;14;8;1;2;1_");
         }
         [0x1b, alt_char] if *alt_char != 0x1b => {
-            // LEFT_ALT_PRESSED (0x2): ConPTY emits `ESC <char>` to VT readers.
-            write!(&mut encoded, "\x1b[0;0;{alt_char};1;2;1_")
+            // LEFT_ALT_PRESSED (0x2) with an unassigned VK (0xFF): both console hosts emit
+            // `ESC <char>` to VT readers, while the bundled host treats VK 0 / VK_PACKET
+            // events as synthesized text and drops the Alt prefix.
+            write!(&mut encoded, "\x1b[255;0;{alt_char};1;2;1_")
                 .expect("writing to an in-memory buffer");
         }
         escapes => {
@@ -341,7 +343,7 @@ fn conpty_unicode_input<'a>(
 /// stays valid UTF-8.
 ///
 /// Console (`ReadConsoleInput`) readers see a few of these differently from
-/// a session without win32-input-mode: Alt+introducer keys carry VK 0, and
+/// a session without win32-input-mode: Alt+introducer keys carry VK 0xFF, and
 /// Alt+Escape arrives as two Escape keys (a single Alt+Escape event is
 /// dropped by the console). VT readers get the same bytes either way.
 #[cfg(target_os = "windows")]
@@ -547,9 +549,9 @@ mod tests {
         #[test]
         fn trailing_alt_introducers_and_escape_runs_become_key_events_after_unicode() {
             let mut sent = true;
-            assert_eq!(encode(b"\x1b]", &mut sent), b"\x1b[0;0;93;1;2;1_");
-            assert_eq!(encode(b"\x1b[", &mut sent), b"\x1b[0;0;91;1;2;1_");
-            assert_eq!(encode(b"\x1bO", &mut sent), b"\x1b[0;0;79;1;2;1_");
+            assert_eq!(encode(b"\x1b]", &mut sent), b"\x1b[255;0;93;1;2;1_");
+            assert_eq!(encode(b"\x1b[", &mut sent), b"\x1b[255;0;91;1;2;1_");
+            assert_eq!(encode(b"\x1bO", &mut sent), b"\x1b[255;0;79;1;2;1_");
             assert_eq!(encode(b"\x1b\x7f", &mut sent), b"\x1b[8;14;8;1;2;1_");
             assert_eq!(
                 encode(b"\x1b\x1b", &mut sent),

@@ -417,3 +417,5 @@ Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/
 ## License
 
 MIT OR Apache-2.0
+
+Windows builds embed Windows Terminal's console host (`conpty.dll` and `OpenConsole.exe`, MIT, Copyright (c) Microsoft Corporation; see `crates/noriba-pty/conpty/LICENSE`). noriba writes it to `%LOCALAPPDATA%\noriba\conpty\<version>\` on start and hosts its sessions on it, so terminal replies such as the OSC 7501 probe reach the programs you run. If that host cannot start on your machine (an AppLocker or antivirus rule on `%LOCALAPPDATA%`), set `NORIBA_INBOX_CONPTY=1` to use the inbox `conhost.exe` instead.

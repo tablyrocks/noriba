@@ -21,6 +21,7 @@ fn conpty_spawns_powershell_and_reads_some_output_within_timeout() {
         cwd: None,
         env: Vec::new(),
     };
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(spec).expect("spawn should succeed");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut accumulated = Vec::new();
@@ -54,6 +55,7 @@ fn conpty_captures_exit_code() {
         rows: 24,
         env: Vec::new(),
     };
+    noriba_pty::conpty::ensure_for_tests();
     let pty = NativePty::spawn(spec).expect("spawn cmd");
     // Wait for exit
     let start = std::time::Instant::now();
@@ -77,6 +79,7 @@ fn conpty_applies_spec_env() {
         cwd: None,
         env: vec![("NORIBA_PTY_ENV_TEST".into(), "hello-conpty".into())],
     };
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(spec).expect("spawn cmd");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut out = Vec::new();
@@ -110,6 +113,7 @@ fn spawn_ps(idx: usize) -> Result<NativePty, PtyError> {
         cwd: None,
         env: Vec::new(),
     };
+    noriba_pty::conpty::ensure_for_tests();
     let pty = NativePty::spawn(spec)?;
     eprintln!("[phase1] spawned session-{idx:02}");
     Ok(pty)
