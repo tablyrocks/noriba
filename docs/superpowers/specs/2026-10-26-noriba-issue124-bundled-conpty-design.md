@@ -16,14 +16,14 @@ Goals:
 
 - G1. A Windows build of noriba, run from anywhere (`cargo run`, `target/release/noriba.exe` copied elsewhere, `cargo install`), hosts its sessions on the bundled console host, so OSC replies reach the client and Claude Code enables OSC 7501.
 - G2. Every test and example in the workspace that opens a real ConPTY (`noriba-pty` integration tests, `noriba-gui`'s `shell_integration_windows.rs`, the `vt_record` / `bench_multi_conpty` examples) runs under the same bundled host the product uses, and one test proves the OSC 7501 round trip end to end.
-- G3. If anything about the bundled host fails (write error, load error), noriba keeps working on the stock host exactly as today, and says so in the log.
+- G3. If anything about the bundled host fails (write error, load error, `OpenConsole.exe` missing next to the DLL), noriba keeps working on the stock host exactly as today, and says so in the log. A machine that refuses to run `OpenConsole.exe` (AppLocker / antivirus execution rules; `CreatePseudoConsole` then fails and no session can open) has an escape hatch: `NORIBA_INBOX_CONPTY=1` skips the bundled host (Gate 2 finding).
 - G4. The MIT license of the bundled host is honoured and the provenance (package, version, hashes) is recorded in the repository.
 - G5. noriba answers DA1 (`CSI c`), which the modern host asks at startup.
 
 Non-goals:
 
 - Changing the OSC 7501 handling itself (#112) or the Antigravity env var (#114).
-- A setting or CLI flag to turn the bundled host off (nobody has asked; the fallback in G3 covers failures).
+- A settings.toml key or CLI flag for the host; the only switch is the `NORIBA_INBOX_CONPTY` environment variable (Gate 2 replaced the original non-goal "no switch at all": a host that exists but cannot start is not covered by the automatic fallback).
 - x86 (32-bit) builds; noriba has no such target.
 - Changing the macOS code path in any way.
 
@@ -66,10 +66,10 @@ New module `crates/noriba-pty/src/conpty.rs` (`#[cfg(windows)]`, re-exported as 
 - `pub const HOST_VERSION: &str = "1.25.260930003";`
 - The two files are embedded with `include_bytes!` selected by `cfg(target_arch = "x86_64")` / `cfg(target_arch = "aarch64")` (`compile_error!` on any other Windows arch).
 - `pub fn write_files(dir: &Path) -> io::Result<()>` — idempotent, callable any number of times: `create_dir_all(dir)`; for each of `conpty.dll`, `OpenConsole.exe`: read the target, and if its bytes equal the embedded ones do nothing; otherwise write `<name>.tmp-<pid>` and `rename` it over the target. If the rename fails (another process won the race, or the file is loaded) re-read the target and accept it when its bytes equal the embedded ones; otherwise return the rename error. Equal bytes on every start double as an integrity check.
-- `pub fn load(dir: &Path) -> Result<PathBuf, LoadError>` — once per process: if `GetModuleHandleW("conpty.dll")` already returns a module, `Err(LoadError::AlreadyLoaded(path of that module))`; otherwise `LoadLibraryW(<dir>\conpty.dll)` with the full path, keep the `HMODULE` for the life of the process (never `FreeLibrary`), and return `Ok(<dir>\conpty.dll)`. Windows resolves a later `LoadLibraryW("conpty.dll")` (portable-pty's call) to this already-loaded module regardless of directory, so portable-pty picks the bundled host without any change to it.
+- `pub fn load(dir: &Path) -> Result<PathBuf, LoadError>` — once per process: if `GetModuleHandleW("conpty.dll")` already returns a module, `Err(LoadError::AlreadyLoaded(path of that module))`; if `<dir>\OpenConsole.exe` is not a file, `Err(LoadError::HostMissing(that path))` (the DLL would silently start the inbox conhost); otherwise `LoadLibraryW(<dir>\conpty.dll)` with the full path, keep the `HMODULE` for the life of the process (never `FreeLibrary`), and return `Ok(<dir>\conpty.dll)`. Windows resolves a later `LoadLibraryW("conpty.dll")` (portable-pty's call) to this already-loaded module regardless of directory, so portable-pty picks the bundled host without any change to it.
 - `pub fn install(dir: &Path) -> Result<PathBuf, InstallError>` = `write_files` then `load`.
-- `pub enum LoadError { AlreadyLoaded(PathBuf), Load(u32 /* GetLastError */) }`, `pub enum InstallError { Io(io::Error), Load(LoadError) }`, both `Display` (`AlreadyLoaded` names the loaded module's path).
-- `pub fn active_host() -> Host` with `pub enum Host { Bundled(PathBuf), Inbox }`: `Bundled` when `GetModuleHandleW("conpty.dll")` returns a module (its `GetModuleFileNameW`), `Inbox` otherwise. Used by the GUI log line and by tests.
+- `pub enum LoadError { AlreadyLoaded(PathBuf), HostMissing(PathBuf), Load(u32 /* HRESULT */) }`, `pub enum InstallError { Io(io::Error), Load(LoadError) }`, both `Display` (`AlreadyLoaded` names the loaded module's path).
+- `pub fn active_host() -> Host` with `pub enum Host { Bundled(PathBuf), HostMissing(PathBuf), Inbox }`: `Bundled` when `GetModuleHandleW("conpty.dll")` returns a module (its `GetModuleFileNameW`) and `OpenConsole.exe` is next to it, `HostMissing` when the module is loaded but that file is gone (quarantined), `Inbox` otherwise. Used by the GUI log line, the restore spawn-failure log and by tests.
 - `#[doc(hidden)] pub fn ensure_for_tests() -> &'static Path` — the one test seam (hermetic rules allow `#[doc(hidden)]` seams that stay inert unless invoked): a `OnceLock` that calls `install` on `std::env::temp_dir().join("noriba-conpty-tests").join(HOST_VERSION)`, asserts `active_host()` is `Bundled` with that directory, and returns the directory; panics with the error otherwise (a test process without the bundled host must not pass). The directory is stable and shared by every test process (the content of a version-stamped directory never changes, and `write_files` tolerates concurrent writers), so nothing accumulates in `%TEMP%`.
 
 The product directory is version-stamped by the caller (4.3), so the contents of a directory never change between noriba versions, and two noriba builds with different hosts never fight over one file.
@@ -92,7 +92,7 @@ match conpty_dir.as_deref().map(noriba_pty::conpty::install) {
 }
 ```
 
-So the product directory is `%LOCALAPPDATA%\noriba\conpty\1.25.260930003\`. Failures never stop startup (G3). `App::new` is reached only from `main_windows.rs`; test apps (`new_test_app*`) never run it, so tests never touch `%LOCALAPPDATA%`. macOS has no call.
+`crate::cli::inbox_conpty_requested(std::env::var_os("NORIBA_INBOX_CONPTY"))` (`1` / `true`, any case, like `NORIBA_NO_SINGLE_INSTANCE`) skips the install with an info log. So the product directory is `%LOCALAPPDATA%\noriba\conpty\1.25.260930003\`. Failures never stop startup (G3). `restore_from_workspace` logs `console_host = active_host()` with every spawn failure so a refused `OpenConsole.exe` is visible. `App::new` is reached only from `main_windows.rs`; test apps (`new_test_app*`) never run it, so tests never touch `%LOCALAPPDATA%`. macOS has no call.
 
 ### 4.4 DA1 reply (D7)
 
@@ -136,7 +136,8 @@ Observed in the spike; Gate 1 and dogfooding must confirm nothing else depends o
 
 ## 6. Risks and how they are covered
 
-- Silent fallback to conhost when `OpenConsole.exe` is missing next to the DLL: the round-trip test (4.5) fails in that case, and `write_files` always writes both files.
+- Silent fallback to conhost when `OpenConsole.exe` is missing next to the DLL: `load` refuses the directory (`HostMissing`), `active_host()` reports `HostMissing` once the file disappears later, the round-trip test (4.5) fails in that case, and `write_files` always writes both files (`conpty_host_missing.rs`).
+- An `OpenConsole.exe` that exists but cannot start (AppLocker, antivirus): `CreatePseudoConsole` fails, every spawn fails and `restore_from_workspace` prunes the persisted terminals; the spawn-failure log names the host and `NORIBA_INBOX_CONPTY=1` restores the inbox conhost (Gate 2 finding; the pruning itself is unchanged).
 - The host is loaded once per process: the GUI installs before any session; tests go through one `OnceLock`; a late `load` is an explicit `AlreadyLoaded` error, not a silent no-op.
 - A user-writable directory holds an executable noriba runs: same trust level as the existing `%LOCALAPPDATA%\noriba\shell-integration\` scripts; the DLL is loaded by full path, and its bytes are compared with the embedded copy on every start.
 - Binary size grows by about 1.2 MB per Windows executable (including each test executable); accepted.

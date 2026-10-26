@@ -277,3 +277,11 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::csi::da1_request_gets_a_vt220_colour_reply",
   "noriba-terminal[lib]::terminal::tests::csi::da2_request_gets_no_reply",
 ]
+
+[[item]]
+id = "VT-022"
+title = "Windows: loading the bundled host from a directory without OpenConsole.exe is refused (HostMissing), and active_host reports HostMissing while the file is gone and Bundled once write_files restores it"
+introduced = "v0.5.23"
+os = ["windows"]
+kind = "auto"
+tests = ["noriba-pty[test:conpty_host_missing]::a_missing_openconsole_is_refused_by_load_and_reported_by_active_host"]

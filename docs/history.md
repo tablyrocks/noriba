@@ -2912,5 +2912,12 @@ Branch `feat/bundled-conpty`, spec `docs/superpowers/specs/2026-10-26-noriba-iss
   pass-through plus BCE); after win32-input-mode Unicode input it keeps raw ESC tails intact, but turns an Alt key
   event with VK 0 / VK_PACKET into bare text (TerminalInput's synthesized path), so the Alt+introducer events of
   `split_pending_tail` now carry VK 0xFF, which both hosts render as `ESC <char>` (VT-016 stays green).
-- QA: VT-019 / VT-020 / VT-021 (auto), ATTN-012 (manual: Claude Code shows the OSC 7501 badges on Windows),
-  VT-018 and SHELL-015 retitled. README (en / ja) names the embedded host and its MIT license.
+- QA: VT-019 / VT-020 / VT-021 / VT-022 / START-012 (auto), ATTN-012 (manual: Claude Code shows the OSC 7501
+  badges on Windows), VT-018 and SHELL-015 retitled. README (en / ja) names the embedded host, its MIT license and
+  the `NORIBA_INBOX_CONPTY=1` escape hatch.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-26-noriba-v0.5.23-bundled-conpty-review.md`); zero
+  critical, three important items fixed in one pass: `load` refuses a directory without `OpenConsole.exe` and
+  `active_host()` reports `HostMissing` instead of claiming `Bundled` (the DLL silently starts conhost without the
+  exe; VT-022), `NORIBA_INBOX_CONPTY=1` skips the bundled host for machines that refuse to run `OpenConsole.exe`
+  (START-012, spec G3 / non-goal amended, the restore spawn-failure log names the console host), and the invariant +
+  test seam are recorded in `.agents/rules/`. Seven minors deferred (ledger).

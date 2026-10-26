@@ -62,6 +62,7 @@ Tests must be fully isolated, deterministic, and sandboxed from user environment
   ```
 - Or point to a temporary, isolated `$env:HOME` / `ZDOTDIR` on POSIX environments.
 - **Never touch real user configuration directories**: Tests must never read from or write to actual `%APPDATA%`, `%LOCALAPPDATA%`, or `~/Library`.
+- **Real ConPTY tests run on the bundled console host**: every test or example that calls `NativePty::spawn` on Windows calls `noriba_pty::conpty::ensure_for_tests()` first (it installs the host once per process under `%TEMP%\noriba-conpty-tests\<version>\`, never `%LOCALAPPDATA%`, and panics unless the bundled host is active). A spawn before that call silently uses the inbox conhost and is not what the product runs.
 
 ### 2. Binary Execution Restrictions
 - **Never launch the installed or target `noriba` binary directly** from tests on Windows.
@@ -78,3 +79,4 @@ Tests must be fully isolated, deterministic, and sandboxed from user environment
 - Test windows (`create_test*`, `headless`) never interact with the Windows Registry, `%LOCALAPPDATA%`, or OS notification daemons.
 - macOS AppKit tests live under `crates/noriba-gui/tests/macos_events/` (`harness = false`, executed on the main thread via `MacHarness`).
 - Test seams are marked `#[doc(hidden)]` and remain completely inert unless explicitly invoked by test configurations.
+- `noriba_pty::conpty::ensure_for_tests()` is the console-host seam (v0.5.23): production uses `install` with the `%LOCALAPPDATA%` directory from `App::new` only.

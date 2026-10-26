@@ -146,6 +146,17 @@ pub fn compose_integration_enabled(settings_enabled: bool, cli_no: bool) -> bool
     settings_enabled && !cli_no
 }
 
+/// v0.5.23 (#124): `NORIBA_INBOX_CONPTY=1` (or `true`, any case) keeps the
+/// Windows sessions on the inbox conhost instead of the bundled console
+/// host, the escape hatch for a machine where `OpenConsole.exe` under
+/// `%LOCALAPPDATA%` cannot start (AppLocker, antivirus). Same spelling as
+/// `NORIBA_NO_SINGLE_INSTANCE`.
+pub fn inbox_conpty_requested(value: Option<&std::ffi::OsStr>) -> bool {
+    value
+        .and_then(|v| v.to_str())
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
 /// Reject a `--shell` choice this OS cannot run. Unlike config / persisted
 /// values (which silently fall back), an explicit CLI flag is a direct
 /// request, so it errors out instead of launching something else. The
@@ -438,5 +449,17 @@ mod v0_4_6_tests {
         assert!(!compose_integration_enabled(false, false));
         // Settings disabled + CLI --no-shell-integration → disabled
         assert!(!compose_integration_enabled(false, true));
+    }
+
+    #[test]
+    fn inbox_conpty_is_requested_by_1_or_true_only() {
+        use std::ffi::OsStr;
+        assert!(inbox_conpty_requested(Some(OsStr::new("1"))));
+        assert!(inbox_conpty_requested(Some(OsStr::new("true"))));
+        assert!(inbox_conpty_requested(Some(OsStr::new("TRUE"))));
+        assert!(!inbox_conpty_requested(Some(OsStr::new("0"))));
+        assert!(!inbox_conpty_requested(Some(OsStr::new("yes"))));
+        assert!(!inbox_conpty_requested(Some(OsStr::new(""))));
+        assert!(!inbox_conpty_requested(None));
     }
 }

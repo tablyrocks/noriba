@@ -185,3 +185,10 @@ steps = """
 """
 expect = "Steps 2-4: no second window or Dock / taskbar icon appears, the launch command returns at once without console output, and the running noriba comes to the front (restored from minimized in step 3, with the modal focused and typeable in step 4). Step 5: `--version` prints the version; the env var opens a second, independent window"
 
+[[item]]
+id = "START-012"
+title = "NORIBA_INBOX_CONPTY=1 or true (any case) requests the inbox conhost; 0, other words, empty and unset do not"
+introduced = "v0.5.23"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["noriba-gui[lib]::cli::tests::inbox_conpty_is_requested_by_1_or_true_only"]

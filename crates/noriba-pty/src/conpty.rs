@@ -46,6 +46,9 @@ pub enum LoadError {
     /// A `conpty.dll` is already loaded in this process (from this path);
     /// the host cannot change after the first load.
     AlreadyLoaded(PathBuf),
+    /// `OpenConsole.exe` is not next to the DLL (this path), so the DLL would
+    /// silently start the inbox conhost instead.
+    HostMissing(PathBuf),
     /// `LoadLibraryW` failed with this HRESULT.
     Load(u32),
 }
@@ -56,6 +59,7 @@ impl fmt::Display for LoadError {
             Self::AlreadyLoaded(p) => {
                 write!(f, "conpty.dll is already loaded from {}", p.display())
             }
+            Self::HostMissing(p) => write!(f, "{} is missing", p.display()),
             Self::Load(code) => write!(f, "LoadLibraryW(conpty.dll) failed with {code:#010x}"),
         }
     }
@@ -86,8 +90,13 @@ impl std::error::Error for InstallError {}
 /// Which console host `portable-pty` will use (or is using) in this process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Host {
-    /// The bundled host, loaded from this `conpty.dll`.
+    /// The bundled host, loaded from this `conpty.dll` with `OpenConsole.exe`
+    /// next to it.
     Bundled(PathBuf),
+    /// This `conpty.dll` is loaded but `OpenConsole.exe` next to it is gone
+    /// (quarantined or deleted), so new sessions silently start on the inbox
+    /// conhost until `write_files` restores it.
+    HostMissing(PathBuf),
     /// kernel32's `CreatePseudoConsole`, i.e. the inbox `conhost.exe`.
     Inbox,
 }
@@ -132,6 +141,10 @@ pub fn load(dir: &Path) -> Result<PathBuf, LoadError> {
     if let Some(loaded) = loaded_dll_path() {
         return Err(LoadError::AlreadyLoaded(loaded));
     }
+    let exe = dir.join(HOST_NAME);
+    if !exe.is_file() {
+        return Err(LoadError::HostMissing(exe));
+    }
     let path = dir.join(DLL_NAME);
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
@@ -152,10 +165,12 @@ pub fn install(dir: &Path) -> Result<PathBuf, InstallError> {
 }
 
 /// The host `portable-pty` resolves in this process: [`Host::Bundled`] once a
-/// `conpty.dll` is loaded, [`Host::Inbox`] otherwise.
+/// `conpty.dll` is loaded and its `OpenConsole.exe` is still next to it,
+/// [`Host::HostMissing`] when that file is gone, [`Host::Inbox`] otherwise.
 pub fn active_host() -> Host {
     match loaded_dll_path() {
-        Some(path) => Host::Bundled(path),
+        Some(path) if path.with_file_name(HOST_NAME).is_file() => Host::Bundled(path),
+        Some(path) => Host::HostMissing(path),
         None => Host::Inbox,
     }
 }
