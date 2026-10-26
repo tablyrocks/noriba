@@ -2921,3 +2921,8 @@ Branch `feat/bundled-conpty`, spec `docs/superpowers/specs/2026-10-26-noriba-iss
   exe; VT-022), `NORIBA_INBOX_CONPTY=1` skips the bundled host for machines that refuse to run `OpenConsole.exe`
   (START-012, spec G3 / non-goal amended, the restore spawn-failure log names the console host), and the invariant +
   test seam are recorded in `.agents/rules/`. Seven minors deferred (ledger).
+- Gate 1: Windows (record `fdfa8e44` on `3bab4744`; 11/11 gates, 296 items, 3,624 passed / 0 failed / 10 ignored; a
+  first record `ef86e930` predates the Gate 2 fixes, and a run on `d48b26b4` had one broken link, START-012 naming
+  `cli::tests` instead of `cli::v0_4_6_tests`, fixed in `3bab4744`) and macOS (record `21977efb` on `fdfa8e44`, asked
+  through `noriba-cli msg`; 11/11 gates, 378 items, 3,541 passed / 0 failed / 5 ignored). `qa merge v0.5.23` /
+  `qa status v0.5.23`: 0 automated problems. Completed 2026-10-26.
