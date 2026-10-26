@@ -334,6 +334,7 @@ pub enum ModalFormView {
         prompt: String,
         shell_buttons: Vec<ButtonView>,
         cancel_button: ButtonView,
+        footer_text: Option<String>,
     },
     /// Task 4 (v0.4.0): Terminal Settings modal dialog (spec §3.3).
     TerminalSettings(Box<TerminalSettingsView>),

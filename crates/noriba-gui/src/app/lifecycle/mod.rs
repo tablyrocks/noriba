@@ -329,6 +329,7 @@ impl App {
             next_modal_surface_id: 1,
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
+            profile_detect_rx: None,
         };
         if app.viewer_ipc.is_some() {
             let wake = app
@@ -466,6 +467,10 @@ impl App {
             webview_data_dir: crate::viewer::webview_data_dir(),
             viewer_webview: false,
         })?;
+        // v0.5.22: first start with no profiles scans the machine on a
+        // worker thread (not in `from_parts`: a test app must never run
+        // `wsl.exe`; tests inject `MockDetectionProbe`).
+        app.start_profile_detection_if_unconfigured();
 
         // v0.4.7: baseline power probe + initial blink park decision.
         // WM_POWERBROADCAST only fires on transitions, so we sample the
@@ -527,6 +532,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: true,
         })?;
+        app.start_profile_detection_if_unconfigured();
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
         Ok(app)

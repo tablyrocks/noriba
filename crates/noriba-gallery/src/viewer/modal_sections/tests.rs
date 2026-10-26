@@ -8,5 +8,8 @@ fn calculate_total_height_includes_terminal_settings() {
     // label and gap.
     let long = crate::target_wrap::confirm_height(7);
     assert!(long > 200.0);
-    assert_eq!(total, 2044.0 + (22.0 + 200.0 + 32.0) + (22.0 + long + 32.0));
+    assert_eq!(
+        total,
+        2044.0 + (22.0 + 200.0 + 32.0) + (22.0 + long + 32.0) + (22.0 + 320.0 + 32.0)
+    );
 }

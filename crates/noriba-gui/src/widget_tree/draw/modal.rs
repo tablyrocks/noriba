@@ -131,6 +131,7 @@ fn draw_modal_contents(
             prompt,
             shell_buttons,
             cancel_button,
+            footer_text,
             ..
         } => {
             draw_modal_body_lines(
@@ -146,6 +147,22 @@ fn draw_modal_contents(
                 draw_modal_button(canvas, fonts, palette, button);
             }
             draw_modal_button(canvas, fonts, palette, cancel_button);
+            if let Some(footer) = footer_text {
+                let footer_rect = frame.footer_rect();
+                Text::new(
+                    Rect::new(
+                        footer_rect.x + ModalFrame::BODY_PADDING_DIP,
+                        footer_rect.y + (ModalFrame::FOOTER_HEIGHT_DIP - 20.0) / 2.0,
+                        (footer_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                        20.0,
+                    ),
+                    footer.clone(),
+                    TextStyle::BodySm,
+                    palette.on_surface_variant,
+                )
+                .with_alpha(alpha)
+                .draw(canvas, fonts);
+            }
         }
         ModalFormView::TerminalSettings(view) => {
             draw_terminal_settings(canvas, fonts, palette, &frame, view, alpha);

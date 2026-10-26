@@ -1,0 +1,168 @@
+area = "agent-profiles"
+title = "AI agent profiles (#119, v0.5.22): profile schema, zero-config shell / agent detection, profile-driven picker, agent launch and exit lifecycle"
+
+[[item]]
+id = "PROF-001"
+title = "A profile deserializes without an id (a UUID is generated), its command is one command line including arguments, it round-trips through settings.toml with its shell / command, and PersistedTerminalSpec keeps profile_id / command while a spec without them still loads"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[test:profile_tests]::test_profile_deserialization_generates_uuid_if_missing",
+  "noriba-config[test:profile_tests]::a_command_line_with_arguments_is_one_command_string",
+  "noriba-config[test:profile_tests]::test_profile_helpers",
+  "noriba-config[test:profile_tests]::test_settings_state_with_profiles_roundtrip",
+  "noriba-config[test:profile_tests]::test_persisted_terminal_spec_profile_fields_roundtrip",
+  "noriba-config[test:profile_tests]::test_persisted_terminal_spec_backward_compatible",
+]
+
+[[item]]
+id = "PROF-002"
+title = "Detection synthesizes agent profiles first (Claude Code, Antigravity CLI, Codex CLI; PS 7, then each WSL distro, then PS 5, then the login shell) and plain shells last, only for shells and agents the probe reports"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:detect_tests]::test_detect_profiles_order_and_naming",
+  "noriba-gui[test:detect_tests]::test_detect_profiles_powershell5",
+  "noriba-gui[test:detect_tests]::test_detect_profiles_macos",
+]
+
+[[item]]
+id = "PROF-003"
+title = "Merging detected profiles keeps user-edited profiles in place and appends only shell + command combinations that are not configured yet"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:detect_tests]::test_merge_detected_profiles_preserves_custom_and_appends_new",
+  "noriba-gui[test:detect_tests]::test_merge_detected_profiles_deduplicates_by_shell_and_command",
+]
+
+[[item]]
+id = "PROF-004"
+title = "Detection runs on a background worker with an injectable probe: triggering sets detecting_profiles, a second trigger is a no-op, the worker wakes the UI, draining merges the result into settings.profiles and clears the flag, and a test app never starts the real scan"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:detect_worker_tests]::test_app_state_detection_flag_transitions",
+  "noriba-gui[test:detect_worker_tests]::a_test_app_never_starts_a_scan_by_itself",
+  "noriba-gui[test:detect_worker_tests]::test_app_trigger_and_drain_profile_detection",
+  "noriba-gui[test:detect_worker_tests]::test_drain_profile_detection_merges_with_existing",
+]
+
+[[item]]
+id = "PROF-005"
+title = "The picker lists profiles with mnemonics 1..9 (none from the 10th on); 1..9 and Enter confirm the profile, arrows / Tab move focus, R re-detects, Esc cancels, and the scanning state shows 'Detecting available shells & agents...' with the [R] / [Esc] footer"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:picker_profile_tests]::test_profile_picker_assigns_mnemonics_1_to_9",
+  "noriba-gui[test:picker_profile_tests]::test_handle_shell_picker_key_hotkeys_and_redetect",
+  "noriba-gui[test:picker_profile_tests]::test_handle_shell_picker_navigation_and_enter",
+  "noriba-gui[test:picker_profile_tests]::test_modal_view_scanning_state_and_footer",
+  "noriba-gui[test:picker_profile_tests]::test_empty_profiles_backward_compatibility",
+]
+
+[[item]]
+id = "PROF-006"
+title = "Clicking picker row N launches profile N of the open picker (an agent row with its command, a plain row without), an out-of-range row is ignored, and with no profiles configured the row maps to the legacy platform shell list"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:picker_click_tests]::picker_button_click_carries_its_row_index",
+  "noriba-gui[test:picker_click_tests]::clicking_fourth_profile_row_launches_that_profile",
+  "noriba-gui[test:picker_click_tests]::clicking_agent_profile_row_launches_its_command",
+  "noriba-gui[test:picker_click_tests]::clicking_out_of_range_row_is_ignored",
+  "noriba-gui[lib]::dispatch::tests::shell_picker_button_carries_row_index",
+]
+tests_windows = [
+  "noriba-gui[test:picker_click_tests]::clicking_with_no_profiles_falls_back_to_legacy_shell_list",
+]
+
+[[item]]
+id = "PROF-007"
+title = "A picker opened during a scan promotes to the detected profiles (new native surface, focus on the first row) when the scan completes, R puts the open picker into the scanning state until the scan completes, and a lost worker clears it"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:picker_refresh_tests]::picker_opened_during_detection_promotes_when_the_scan_completes",
+  "noriba-gui[test:picker_refresh_tests]::redetect_marks_the_open_picker_as_detecting_until_the_scan_completes",
+  "noriba-gui[test:picker_refresh_tests]::a_lost_worker_clears_the_scanning_state_of_the_open_picker",
+]
+
+[[item]]
+id = "PROF-008"
+title = "An agent profile launches its command inside the shell and exits with it: PS 7 / PS 5 run the UTF-8 console setup then the command without -NoExit, WSL runs `[--cd] [-d distro] -- command`, the login shell runs `-l -c command`"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:profile_launch_tests]::agent_on_pwsh7_runs_command_after_utf8_setup_and_exits_with_it",
+  "noriba-gui[test:profile_launch_tests]::agent_on_pwsh5_runs_command_after_utf8_setup_and_exits_with_it",
+  "noriba-gui[test:profile_launch_tests]::agent_on_wsl_distro_runs_command_directly",
+  "noriba-gui[test:profile_launch_tests]::agent_on_default_wsl_distro_runs_command_directly",
+  "noriba-gui[test:profile_launch_tests]::agent_on_wsl_with_cwd_passes_cd_before_the_distro",
+  "noriba-gui[test:profile_launch_tests]::agent_on_login_shell_runs_command_in_a_login_shell",
+  "noriba-gui[test:profile_launch_tests]::agent_spec_preserves_cwd_and_dimensions",
+]
+
+[[item]]
+id = "PROF-009"
+title = "A plain-shell profile is the legacy launch (UTF-8 console, -NoExit, the profile's WSL distro), every profile launch records last_spawned_shell and the terminal's profile_id / command, which survive a workspace snapshot and restore, and a restored agent terminal relaunches its command"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:profile_launch_tests]::an_agent_terminal_is_restored_by_relaunching_its_command",
+  "noriba-gui[test:profile_launch_tests]::plain_shell_profile_launches_through_the_legacy_launch_spec",
+  "noriba-gui[test:profile_launch_tests]::agent_profile_launch_records_last_spawned_shell_and_command",
+  "noriba-gui[test:profile_launch_tests]::test_persisted_terminal_spec_roundtrip_profile_fields",
+]
+tests_windows = [
+  "noriba-gui[test:profile_launch_tests]::plain_wsl_profile_keeps_its_distro",
+]
+
+[[item]]
+id = "PROF-010"
+title = "An agent session that exits with code 0 closes its terminal with no toast; a non-zero exit keeps the dead terminal with its exit code"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:profile_launch_tests]::test_profile_launch_exit_code_zero_closes_terminal",
+  "noriba-gui[test:profile_launch_tests]::test_profile_launch_abnormal_exit_keeps_dead_terminal",
+]
+
+[[item]]
+id = "PROF-011"
+title = "New Terminal with profiles on every OS: more than one profile or a running scan opens the picker, exactly one profile spawns it at once (refused under a modal), no profiles keeps the per-OS plan, and profiles whose shell this OS cannot run are not offered"
+introduced = "v0.5.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:new_terminal_profiles_tests]::several_profiles_open_the_picker_on_every_os",
+  "noriba-gui[test:new_terminal_profiles_tests]::a_single_profile_spawns_at_once",
+  "noriba-gui[test:new_terminal_profiles_tests]::a_single_profile_is_refused_while_a_modal_is_open",
+  "noriba-gui[test:new_terminal_profiles_tests]::a_running_scan_opens_the_picker_in_its_scanning_state",
+  "noriba-gui[test:new_terminal_profiles_tests]::no_profiles_keeps_the_per_os_legacy_plan",
+  "noriba-gui[test:new_terminal_profiles_tests]::profiles_for_another_os_are_not_offered",
+]
+
+[[item]]
+id = "PROF-012"
+title = "Windows probe commands: a finished command returns its output, a command still running at the deadline is killed instead of waited for, and wsl.exe output is decoded as UTF-16LE with or without a BOM or as UTF-8"
+introduced = "v0.5.22"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::detect::windows::tests::a_fast_command_returns_its_output",
+  "noriba-gui[lib]::detect::windows::tests::a_hung_command_is_killed_at_the_deadline",
+  "noriba-gui[lib]::detect::windows::tests::utf16le_with_bom_is_decoded",
+  "noriba-gui[lib]::detect::windows::tests::utf16le_without_bom_is_decoded",
+  "noriba-gui[lib]::detect::windows::tests::plain_utf8_is_passed_through",
+]

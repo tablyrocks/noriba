@@ -69,6 +69,8 @@ fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminal
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
+        profile_id: t.profile_id,
+        command: t.command.clone(),
         viewer: viewer.persisted(t.id),
     }
 }
@@ -119,6 +121,7 @@ impl AppState {
             remote: Default::default(), // #87: runtime-only, never persisted
             remote_input: None,
             next_reply_seq: 0,
+            detecting_profiles: false,
         };
         // #87: a remote active terminal is saved as `None`; select the
         // active project's first local terminal instead of nothing.
@@ -175,6 +178,8 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
         cwd: t.cwd.clone(),
         shell: shell_from_persisted(&t.shell),
         status: TerminalStatus::Alive,
+        profile_id: t.profile_id,
+        command: t.command.clone(),
     };
     // Repair legacy/empty or path-like persisted names (e.g. a v0.4.2 workspace.toml
     // entry written before the plant-on-spawn path or pathlike title filter landed)
@@ -185,8 +190,14 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
     spec
 }
 
-fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
-    (match s {
+pub(crate) fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
+    shell_from_persisted_unchecked(s).or_platform_default()
+}
+
+/// `shell_from_persisted` without the platform fallback: the shell exactly
+/// as written, which may be one this OS cannot run.
+pub(crate) fn shell_from_persisted_unchecked(s: &PersistedShellChoice) -> ShellChoice {
+    match s {
         PersistedShellChoice::PowerShell5 => ShellChoice::PowerShell5,
         PersistedShellChoice::PowerShell7 => ShellChoice::PowerShell7,
         // Field rename: config-side `distro` ↔ gui-side `distribution`.
@@ -194,8 +205,13 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
             distribution: distro.clone(),
         },
         PersistedShellChoice::LoginShell => ShellChoice::LoginShell,
-    })
-    .or_platform_default()
+    }
+}
+
+/// Whether this OS can launch the persisted shell (a `settings.toml`
+/// shared between a Windows and a macOS machine lists both kinds).
+pub(crate) fn persisted_shell_is_available(s: &PersistedShellChoice) -> bool {
+    shell_from_persisted_unchecked(s).is_available()
 }
 
 // ─── SettingsState ↔ last_spawned_shell ──────────────────────────────────
@@ -392,6 +408,8 @@ mod tests {
             name: "wsl".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         };
         state
             .projects
@@ -539,6 +557,8 @@ mod tests {
                     name: (*name).to_string(),
                     cwd: Some(std::path::PathBuf::from(cwd)),
                     status: TerminalStatus::Alive,
+                    profile_id: None,
+                    command: None,
                 });
         }
         // A non-first terminal of the non-first project is active.
@@ -709,6 +729,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            profiles: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -760,6 +781,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            profiles: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

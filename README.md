@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.21**: zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported.
+Currently at **v0.5.22**: AI agent launch profiles with zero-config shell / agent detection (#119), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -89,6 +89,12 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   with its state only: no screen, no notification text and no replies.
 
 ### AI agents and notifications
+- **Agent launch profiles** (v0.5.22): on first start noriba detects the shells (PowerShell 7 / 5, each WSL
+  distro, the macOS login shell) and the AI agent CLIs (Claude Code `claude`, Antigravity CLI `agy`,
+  Codex CLI `codex`) installed on the machine and writes `Claude Code (PowerShell 7)`-style profiles to
+  `settings.toml`. `Ctrl+Shift+T` / `+` lists them (agents first, plain shells last): `1`..`9`, Enter or a
+  click launches one, `R` re-detects. An agent that exits cleanly closes its tab. Edit `settings.toml` to
+  add any other command.
 - **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes and tracks execution state with detailed reasons (`✋` permission prompt, `❓` question prompt, `🔑` auth sign-in, `✅` turn complete, `❌` error) with full-color visual cues across the sidebar, preview cards, header labels and OS notifications.
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
   …) is at a permission prompt or done with its turn gets an amber ✋ badge and highlight,

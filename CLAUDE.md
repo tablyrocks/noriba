@@ -4,7 +4,7 @@ Guidance for Claude Code (`claude.ai/code`) when working with code in this repos
 
 ## Project Overview
 
-**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.5.21** (OSC 7501 Program Status Protocol support, #112).
+**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.5.22** (AI agent profiles: zero-config shell / agent detection and one-keystroke launch, #119).
 - Historical release notes: `docs/history.md`.
 - Authoritative rules: `.agents/rules/`. Always consult these rules before modifying code or architecture.
 

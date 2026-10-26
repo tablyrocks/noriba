@@ -2,8 +2,10 @@
 //! scrollback navigation, and the project/terminal cycling used by
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
+use noriba_config::Profile;
 use noriba_config::crash_report::ActionKind;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use noriba_pty::{NativePty, Pty, PtySpec};
 
@@ -184,6 +186,98 @@ impl App {
         self.state.last_spawned_shell = Some(shell);
         self.mark_settings_dirty();
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
+        Ok(tid)
+    }
+
+    /// The launch for `profile` (spec §7.1). A plain-shell profile
+    /// (`command == None`) is exactly the legacy launch, `launch_spec`: UTF-8
+    /// console, `-NoExit`, the shell integration hook (OSC 7 / 133), the
+    /// profile's WSL distro. An agent profile runs its command inside the
+    /// shell instead and exits with it (`agent_pty_spec`).
+    #[doc(hidden)]
+    pub fn profile_launch_spec(
+        &self,
+        profile: &Profile,
+        cols: u16,
+        rows: u16,
+    ) -> (ShellChoice, PtySpec, ShellInit) {
+        let shell = crate::state::persist::shell_from_persisted(&profile.shell);
+        let (spec, init) = match profile.command.as_deref() {
+            None => self.launch_spec(&shell, cols, rows, None),
+            Some(command) => (
+                agent_pty_spec(&shell, command, cols, rows, None),
+                ShellInit::None,
+            ),
+        };
+        (shell, spec, init)
+    }
+
+    /// Spawn a new terminal session configured from a launch profile (spec §4).
+    ///
+    /// Allocates a new `TerminalSpec` with `profile.name`, `profile.id`, and
+    /// `profile.command`, launches the shell via `profile_launch_spec`, and
+    /// attaches the session to `project_id`. Records the shell kind as
+    /// `last_spawned_shell` like `spawn_terminal` does.
+    pub fn spawn_terminal_with_profile(
+        &mut self,
+        project_id: ProjectId,
+        profile: &Profile,
+    ) -> Result<TerminalId, AppError> {
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        let tid = TerminalId::new();
+        let (shell_choice, mut pty_spec, init) = self.profile_launch_spec(profile, cols, rows);
+        self.session_env(&mut pty_spec, tid, &shell_choice);
+
+        let spec = TerminalSpec {
+            id: tid,
+            shell: shell_choice.clone(),
+            name: profile.name.clone(),
+            cwd: pty_spec.cwd.clone(),
+            status: TerminalStatus::Alive,
+            profile_id: Some(profile.id),
+            command: profile.command.clone(),
+        };
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
+        let wake = self
+            .wake_fn
+            .clone()
+            .unwrap_or_else(|| self.window().make_wake_fn());
+        let session = match self.fake_session(&pty_spec, cols, rows) {
+            Some(session) => session,
+            None => spawn_session(
+                pty_spec,
+                init,
+                Some(wake),
+                cols,
+                rows,
+                self.terminal_defaults,
+                self.settings.crash_diagnostics.include_pty_output,
+            )?,
+        };
+
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == project_id) {
+            project.terminals.push(spec);
+        } else if let Some(project) = self.state.projects.first_mut() {
+            project.terminals.push(spec);
+        }
+
+        self.sessions.insert(tid, session);
+        self.note_wsl_distro(tid, &shell_choice);
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+        self.state.last_spawned_shell = Some(shell_choice.to_new_shell());
+        self.mark_settings_dirty();
+        self.refresh_blink_tick_awake();
         Ok(tid)
     }
 
@@ -544,5 +638,69 @@ impl App {
         self.active_session()
             .map(|s| s.is_scrolled())
             .unwrap_or(false)
+    }
+}
+
+/// Build the `PtySpec` for an AI agent profile: run `command` inside
+/// `shell` and exit with it (spec §7.1), so a clean exit closes the tab via
+/// `exit_reap` and a failure leaves the dead tab with its output. No shell
+/// integration hook is installed: the agent owns the screen, there is no
+/// prompt to mark, and Claude Code reports its status over OSC 7501 by
+/// itself. `cwd` is where the command starts (`--cd` for WSL, whose
+/// `PtySpec.cwd` must stay `None` like the legacy launch).
+pub fn agent_pty_spec(
+    shell: &ShellChoice,
+    command: &str,
+    cols: u16,
+    rows: u16,
+    cwd: Option<PathBuf>,
+) -> PtySpec {
+    match shell {
+        ShellChoice::PowerShell7 => PtySpec {
+            exe: PathBuf::from("pwsh.exe"),
+            args: crate::state::shell_choice::powershell_agent_args(command),
+            cols,
+            rows,
+            cwd,
+            env: Vec::new(),
+        },
+        ShellChoice::PowerShell5 => PtySpec {
+            exe: PathBuf::from("powershell.exe"),
+            args: crate::state::shell_choice::powershell_agent_args(command),
+            cols,
+            rows,
+            cwd,
+            env: Vec::new(),
+        },
+        ShellChoice::Wsl { distribution } => {
+            let mut args: Vec<OsString> = Vec::new();
+            // `--cd` first, `-d` second: same ordering rule as `to_pty_spec`.
+            if let Some(p) = &cwd {
+                args.push("--cd".into());
+                args.push(p.as_os_str().to_os_string());
+            }
+            if let Some(d) = distribution {
+                args.push("-d".into());
+                args.push(d.into());
+            }
+            args.push("--".into());
+            args.push(command.into());
+            PtySpec {
+                exe: PathBuf::from("wsl.exe"),
+                args,
+                cols,
+                rows,
+                cwd: None,
+                env: Vec::new(),
+            }
+        }
+        ShellChoice::LoginShell => PtySpec {
+            exe: crate::state::login_shell::current_login_shell(),
+            args: vec!["-l".into(), "-c".into(), command.into()],
+            cols,
+            rows,
+            cwd,
+            env: Vec::new(),
+        },
     }
 }

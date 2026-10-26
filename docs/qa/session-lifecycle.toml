@@ -3,7 +3,7 @@ title = "New terminal, shell exit, DEAD toast, Reconnect"
 
 [[item]]
 id = "SESS-001"
-title = "Windows: Ctrl+Shift+T and the + button open the 3-entry shell picker with the last-spawned shell preselected"
+title = "Windows: Ctrl+Shift+T and the + button open the shell picker (the 3-entry legacy list, used when no profiles are configured) with the last-spawned shell preselected"
 introduced = "v0.5.0-mac.4"
 os = ["windows"]
 kind = "auto"

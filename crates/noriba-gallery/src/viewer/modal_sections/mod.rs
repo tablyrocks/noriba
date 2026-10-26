@@ -32,7 +32,10 @@ use noriba_render::{Bounds, Canvas, Color, Paint};
 mod showcase;
 mod terminal_settings;
 use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
-use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
+use showcase::{
+    ModalBody, ProfilePickerEntrySample, ShowcaseButton, confirm_buttons, draw_modal_showcase,
+    open_buttons,
+};
 use terminal_settings::draw_terminal_settings_mockup;
 
 const MODAL_GAP_X: f32 = 40.0;
@@ -74,6 +77,7 @@ pub fn calculate_total_height() -> f32 {
         + row(confirm_height(long_url_lines().len()))
         + row(200.0)
         + row(200.0)
+        + row(320.0)
         + row(600.0)
         + 40.0
 }
@@ -358,6 +362,72 @@ pub fn draw_modals_page(
         },
     );
     y += 200.0 + ROW_GAP;
+
+    // ── Row 5b: Profile Picker (AI Agent Profiles & Scanning State) ──
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 320.0),
+        "Profile Picker (AI Agent Profiles, Hotkeys 1-9)",
+        "New terminal",
+        1.0,
+        ModalBody::ProfilePicker {
+            prompt: "Choose a shell or agent profile:".to_string(),
+            items: vec![
+                ProfilePickerEntrySample {
+                    mnemonic: Some('1'),
+                    label: "Claude Code (PowerShell 7)".to_string(),
+                    focused: true,
+                },
+                ProfilePickerEntrySample {
+                    mnemonic: Some('2'),
+                    label: "Antigravity CLI (WSL: Ubuntu)".to_string(),
+                    focused: false,
+                },
+                ProfilePickerEntrySample {
+                    mnemonic: Some('3'),
+                    label: "PowerShell 7".to_string(),
+                    focused: false,
+                },
+            ],
+            cancel_button: ShowcaseButton {
+                label: "Cancel".into(),
+                kind: ModalButtonKind::Secondary,
+                enabled: true,
+                focused: false,
+            },
+            footer_text: "[R] Re-detect    [Esc] Cancel".to_string(),
+        },
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 320.0),
+        "Profile Picker (Detecting State)",
+        "New terminal",
+        1.0,
+        ModalBody::ProfilePicker {
+            prompt: "Detecting available shells & agents...".to_string(),
+            items: vec![ProfilePickerEntrySample {
+                mnemonic: Some('1'),
+                label: "PowerShell 7".to_string(),
+                focused: true,
+            }],
+            cancel_button: ShowcaseButton {
+                label: "Cancel".into(),
+                kind: ModalButtonKind::Secondary,
+                enabled: true,
+                focused: false,
+            },
+            footer_text: "[R] Re-detect    [Esc] Cancel".to_string(),
+        },
+    );
+    y += 320.0 + ROW_GAP;
 
     // ── Row 6: Settings Modal (v0.4.0, tabs since v0.5.3) ──
     y += LABEL_HEIGHT;

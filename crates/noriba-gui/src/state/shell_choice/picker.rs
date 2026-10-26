@@ -2,6 +2,31 @@
 
 use crate::widget_id::NewTerminalShell;
 
+/// Single option presented in the profile picker modal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfilePickerEntry {
+    pub profile: noriba_config::Profile,
+    pub label: String,
+    pub mnemonic_digit: Option<u32>, // 0x31..=0x39 ('1'..'9') for first 9, None for 10+
+}
+
+/// Dynamically builds profile picker entries from the configured profiles,
+/// assigning mnemonic digits '1' through '9' (0x31..=0x39) to the first 9 entries.
+pub fn profile_picker_entries(profiles: &[noriba_config::Profile]) -> Vec<ProfilePickerEntry> {
+    profiles
+        .iter()
+        .enumerate()
+        .map(|(i, profile)| {
+            let mnemonic_digit = if i < 9 { Some(0x31 + i as u32) } else { None };
+            ProfilePickerEntry {
+                profile: profile.clone(),
+                label: profile.name.clone(),
+                mnemonic_digit,
+            }
+        })
+        .collect()
+}
+
 /// Single option presented in the shell picker modal (`Ctrl+Shift+T` or "+").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PickerShellEntry {
@@ -57,12 +82,15 @@ pub fn available_picker_shells() -> &'static [PickerShellEntry] {
 /// ProjectHeaderBar "+" button / the Shell ▸ New Terminal menu item)
 /// should do. Decided by how many shells the picker would offer, not by
 /// the OS (v0.5.0-mac.4 spec §4-3, Q6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NewTerminalPlan {
     /// Exactly one candidate: spawn it without asking (macOS login shell).
     SpawnNow(NewTerminalShell),
-    /// Several candidates (Windows PS 5 / PS 7 / WSL) — or none on an
-    /// unsupported target: open the ShellPicker modal as before.
+    /// Exactly one configured profile: launch it without asking.
+    SpawnProfile(noriba_config::Profile),
+    /// Several candidates (Windows PS 5 / PS 7 / WSL, or more than one
+    /// profile on any OS, or a scan in progress) — or none on an
+    /// unsupported target: open the ShellPicker modal.
     OpenPicker,
 }
 
@@ -72,6 +100,25 @@ pub enum NewTerminalPlan {
 pub fn new_terminal_plan(shells: &[PickerShellEntry]) -> NewTerminalPlan {
     match shells {
         [only] => NewTerminalPlan::SpawnNow(only.shell),
+        _ => NewTerminalPlan::OpenPicker,
+    }
+}
+
+/// `new_terminal_plan` once profiles exist (v0.5.22, spec §6): a running
+/// scan or more than one profile opens the picker on every OS, a single
+/// profile launches at once, and no profiles at all falls back to the
+/// per-OS shell plan above.
+pub fn new_terminal_plan_with_profiles(
+    shells: &[PickerShellEntry],
+    profiles: &[noriba_config::Profile],
+    detecting: bool,
+) -> NewTerminalPlan {
+    if detecting {
+        return NewTerminalPlan::OpenPicker;
+    }
+    match profiles {
+        [] => new_terminal_plan(shells),
+        [only] => NewTerminalPlan::SpawnProfile(only.clone()),
         _ => NewTerminalPlan::OpenPicker,
     }
 }

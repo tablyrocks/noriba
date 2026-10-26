@@ -23,6 +23,8 @@ fn empty_name_falls_back_to_shell_display_name_powershell7() {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
+        profile_id: None,
+        command: None,
     };
     assert_eq!(resolve_close_name(&spec), "PowerShell 7");
 }
@@ -35,6 +37,8 @@ fn nonempty_name_wins_over_shell_fallback() {
         name: "my-task".to_string(),
         cwd: None,
         status: TerminalStatus::Alive,
+        profile_id: None,
+        command: None,
     };
     assert_eq!(resolve_close_name(&spec), "my-task");
 }
@@ -49,6 +53,8 @@ fn empty_name_falls_back_to_wsl_distribution_name() {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
+        profile_id: None,
+        command: None,
     };
     assert_eq!(resolve_close_name(&spec), "WSL (Kali)");
 }
@@ -61,6 +67,8 @@ fn modal_close_terminal_carries_resolved_name() {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
+        profile_id: None,
+        command: None,
     };
     let name = resolve_close_name(&spec);
     let m = Modal::close_terminal(spec.id, name.clone());

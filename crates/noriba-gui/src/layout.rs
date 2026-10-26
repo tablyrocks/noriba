@@ -383,6 +383,8 @@ mod tests {
             name: "t".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
         state.active_terminal = Some(tid);
         state

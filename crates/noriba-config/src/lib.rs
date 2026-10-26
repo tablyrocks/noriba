@@ -19,6 +19,7 @@ mod cli;
 mod color;
 pub mod crash_report;
 mod loader;
+pub mod profile;
 mod schema;
 pub mod workspace;
 pub mod workspace_io;
@@ -34,11 +35,13 @@ pub use cli::CliOverrides;
 pub use color::RgbColor;
 pub use color_scheme::{ColorSchemePreset, builtin_color_schemes, find_color_scheme};
 pub use loader::default_path;
+pub use profile::Profile;
 pub use schema::{
     CURRENT_SCHEMA_VERSION, Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig,
     SerdeCursorStyle, ShellConfig, ShellKind, ThemeConfig,
 };
 pub use settings::{
-    BellStyle, CursorSettings, FontSettings, KeyboardSettings, OptionAsMeta, TerminalSettings,
-    default_font_family,
+    BellStyle, CursorSettings, FontSettings, KeyboardSettings, OptionAsMeta, SettingsState,
+    TerminalSettings, default_font_family,
 };
+pub use workspace::PersistedShellChoice;

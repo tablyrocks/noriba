@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use uuid::Uuid;
 
 use crate::cwd_sync::{display_dir_name, is_pathlike_title};
 use crate::state::ids::{ProjectId, TerminalId};
@@ -40,6 +41,8 @@ pub struct TerminalSpec {
     pub name: String,
     pub cwd: Option<PathBuf>,
     pub status: TerminalStatus,
+    pub profile_id: Option<Uuid>,
+    pub command: Option<String>,
 }
 
 impl TerminalSpec {
@@ -65,6 +68,8 @@ impl TerminalSpec {
             name,
             cwd: pty_cwd,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         }
     }
 
@@ -137,6 +142,8 @@ mod tests {
             name: "shell".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         };
         let moved = spec;
         assert_eq!(moved.name, "shell");
@@ -150,6 +157,8 @@ mod tests {
             name: "test".into(),
             cwd: None,
             status: TerminalStatus::default(),
+            profile_id: None,
+            command: None,
         };
         assert_eq!(spec.status, TerminalStatus::Alive);
     }

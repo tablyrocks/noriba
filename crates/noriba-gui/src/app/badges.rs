@@ -183,6 +183,8 @@ mod tests {
             name: name.into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            profile_id: None,
+            command: None,
         });
     }
 
