@@ -8,8 +8,11 @@ use super::probe::DetectionProbe;
 pub struct MacosDetectionProbe;
 
 impl DetectionProbe for MacosDetectionProbe {
+    /// Always false: noriba launches only the login shell on macOS
+    /// (`ShellChoice::is_available`), so a Homebrew `pwsh` must not
+    /// produce a `PowerShell 7` profile that would open zsh instead.
     fn has_powershell7(&self) -> bool {
-        is_command_in_path("pwsh")
+        false
     }
 
     fn has_powershell5(&self) -> bool {

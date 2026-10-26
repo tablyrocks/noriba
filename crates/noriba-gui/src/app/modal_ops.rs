@@ -22,6 +22,7 @@ use crate::state::modal::{
 };
 use crate::state::shell_choice::{
     NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
+    new_terminal_plan_with_profiles,
 };
 use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
@@ -237,19 +238,40 @@ impl App {
     /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
-        let profiles = self.settings.profiles.clone();
+        let profiles = self.picker_profiles();
         let detecting = self.state.detecting_profiles;
         self.push_modal(Modal::shell_picker_with_profiles(last, profiles, detecting));
+    }
+
+    /// The configured profiles this OS can launch, in `settings.toml`
+    /// order. A `settings.toml` shared with the other OS also lists its
+    /// shells (PowerShell / WSL on a Mac, the login shell on Windows);
+    /// those are not offered rather than silently opening the platform
+    /// default shell under the profile's name.
+    pub(crate) fn picker_profiles(&self) -> Vec<noriba_config::Profile> {
+        self.settings
+            .profiles
+            .iter()
+            .filter(|p| crate::state::persist::persisted_shell_is_available(&p.shell))
+            .cloned()
+            .collect()
     }
 
     /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
     /// terminal" request — Cmd+T / Ctrl+Shift+T (`dispatch_shortcut`), the
     /// ProjectHeaderBar "+" button (`WidgetAction::OpenShellPicker`) and
-    /// the Shell ▸ New Terminal menu item (`dispatch_menu`). Windows offers
-    /// three shells and still opens the picker; macOS offers only the
-    /// login shell and spawns it straight away.
-    pub fn request_new_terminal(&mut self) {
-        self.request_new_terminal_from(available_picker_shells());
+    /// the Shell ▸ New Terminal menu item (`dispatch_menu`). v0.5.22: with
+    /// profiles the plan is `new_terminal_plan_with_profiles` on every OS;
+    /// without, Windows offers three shells and opens the picker while
+    /// macOS spawns its login shell straight away. Returns the plan acted
+    /// on, or `None` when a direct spawn was refused because a modal is open.
+    pub fn request_new_terminal(&mut self) -> Option<NewTerminalPlan> {
+        let plan = new_terminal_plan_with_profiles(
+            available_picker_shells(),
+            &self.picker_profiles(),
+            self.state.detecting_profiles,
+        );
+        self.act_on_new_terminal_plan(plan)
     }
 
     /// `request_new_terminal` with the candidate list injected, so tests
@@ -262,8 +284,11 @@ impl App {
         &mut self,
         shells: &[PickerShellEntry],
     ) -> Option<NewTerminalPlan> {
-        let plan = new_terminal_plan(shells);
-        match plan {
+        self.act_on_new_terminal_plan(new_terminal_plan(shells))
+    }
+
+    fn act_on_new_terminal_plan(&mut self, plan: NewTerminalPlan) -> Option<NewTerminalPlan> {
+        match &plan {
             NewTerminalPlan::OpenPicker => self.push_shell_picker_modal(),
             NewTerminalPlan::SpawnNow(shell) => {
                 // A spawn must never slip in underneath an open modal
@@ -271,8 +296,20 @@ impl App {
                 if !self.state.modal_stack.is_empty() {
                     return None;
                 }
-                if let Err(err) = self.spawn_terminal(shell) {
+                if let Err(err) = self.spawn_terminal(*shell) {
                     tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                }
+            }
+            NewTerminalPlan::SpawnProfile(profile) => {
+                if !self.state.modal_stack.is_empty() {
+                    return None;
+                }
+                let pid = self
+                    .state
+                    .active_project
+                    .or_else(|| self.state.projects.first().map(|p| p.id))?;
+                if let Err(err) = self.spawn_terminal_with_profile(pid, profile) {
+                    tracing::warn!(error = %err, profile = %profile.name, "profile spawn failed");
                 }
             }
         }

@@ -17,7 +17,7 @@ mod windows_args;
 pub use login_shell::{LoginShellFamily, login_shell_family, login_shell_pty_spec};
 pub use picker::{
     NewTerminalPlan, PickerShellEntry, ProfilePickerEntry, available_picker_shells,
-    new_terminal_plan, profile_picker_entries,
+    new_terminal_plan, new_terminal_plan_with_profiles, profile_picker_entries,
 };
 pub use windows_args::{PS_UTF8_CONSOLE, powershell_agent_args, powershell_args};
 

@@ -191,7 +191,13 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
 }
 
 pub(crate) fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
-    (match s {
+    shell_from_persisted_unchecked(s).or_platform_default()
+}
+
+/// `shell_from_persisted` without the platform fallback: the shell exactly
+/// as written, which may be one this OS cannot run.
+pub(crate) fn shell_from_persisted_unchecked(s: &PersistedShellChoice) -> ShellChoice {
+    match s {
         PersistedShellChoice::PowerShell5 => ShellChoice::PowerShell5,
         PersistedShellChoice::PowerShell7 => ShellChoice::PowerShell7,
         // Field rename: config-side `distro` ↔ gui-side `distribution`.
@@ -199,8 +205,13 @@ pub(crate) fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
             distribution: distro.clone(),
         },
         PersistedShellChoice::LoginShell => ShellChoice::LoginShell,
-    })
-    .or_platform_default()
+    }
+}
+
+/// Whether this OS can launch the persisted shell (a `settings.toml`
+/// shared between a Windows and a macOS machine lists both kinds).
+pub(crate) fn persisted_shell_is_available(s: &PersistedShellChoice) -> bool {
+    shell_from_persisted_unchecked(s).is_available()
 }
 
 // ─── SettingsState ↔ last_spawned_shell ──────────────────────────────────
