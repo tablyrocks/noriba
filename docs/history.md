@@ -2946,8 +2946,8 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md
   stay as history with a withdrawal note at the top.
 - Kept: the OSC 7501 status badges (v0.5.21, #112), the bundled ConPTY console host (v0.5.23, #124), and cwd
   tracking / restore from v0.5.21: a tab that was in `frontend/` restores as a plain shell in `frontend/`, which
-  is the behaviour the user asked for. On macOS `+` / `Ctrl+Shift+T` spawns the login shell directly again
-  (opening the picker on every OS was a v0.5.22 change).
+  is the behaviour the user asked for. On macOS `+` / `⌘T` (Ctrl+Shift+T on Windows) spawns the login shell
+  directly again (opening the picker on every OS was a v0.5.22 change).
 - Compatibility: `settings.toml` and `workspace.toml` written by v0.5.22 / v0.5.23 still load; `profiles`,
   `profile_id` and `command` are unknown keys and are ignored (no `deny_unknown_fields` anywhere), pinned by
   `workspace::tests::v0_5_22_profile_terminal_loads_as_a_plain_shell_keeping_name_and_cwd` and
@@ -2956,7 +2956,7 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md
   that one tab opens in noriba's cwd once.
 - QA: `docs/qa/agent-profiles.toml` deleted rather than retired (`retired = "<release>"` has never been used, and
   retiring would leave ~20 `tests` refs pointing at deleted test files); the AGP ids remain in the v0.5.22 result
-  records. The gallery loses its two Profile Picker showcase rows, so the pixel baselines were re-blessed on both
-  OSes before the Gate 1 records.
+  records. The gallery loses its two Profile Picker showcase rows, so the pixel baselines are re-blessed
+  (`cargo xtask qa bless`) on each OS before its Gate 1 record.
 - Issues: #121, #122, #123 and #126 closed as not planned; #119 stays done (it shipped). The image viewer (#47)
   moves from v0.5.24 to v0.5.25.
