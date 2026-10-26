@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.21** です。OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント稼働状態・待機状態のリアルタイム検知 (#112)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。
+現在のバージョンは **v0.5.24** です。Claude Code の OSC 7501 ステータスが Windows でも届くようにする同梱 ConPTY コンソールホスト (#124)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント稼働状態・待機状態のリアルタイム検知 (#112)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
