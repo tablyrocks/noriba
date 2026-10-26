@@ -1,10 +1,13 @@
 #![cfg(target_os = "windows")]
 
-//! BCE through a real ConPTY (v0.5.12, issue #6).
+//! BCE through a real ConPTY (v0.5.12, issue #6; bundled host since v0.5.23, issue #124).
 //!
-//! ConPTY rewrites a run of trailing coloured spaces into `ESC[K` and relies on the terminal
-//! filling the rest of the line with the current background. A terminal without BCE shows the
-//! default background there, which is how Claude Code's diff rows lost their colour.
+//! The inbox conhost rewrote a run of trailing coloured spaces into `ESC[K` (measured 2026-10-19)
+//! and relied on the terminal filling the rest of the line with the current background; a
+//! terminal without BCE showed the default background there, which is how Claude Code's diff
+//! rows lost their colour. The bundled console host passes the coloured spaces through unchanged
+//! (measured 2026-10-26); this test pins that, and that every painted cell keeps its background
+//! either way (BCE itself is proven by the terminal's own `bce` tests).
 
 use noriba_pty::{NativePty, Pty, PtySpec};
 use noriba_terminal::{Color, Terminal};
@@ -53,6 +56,7 @@ fn capture() -> Vec<u8> {
         cwd: None,
         env: Vec::new(),
     };
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(spec).expect("spawn powershell");
     let mut bytes = Vec::new();
     let mut buf = [0u8; 65536];
@@ -105,17 +109,17 @@ fn has_el_after_coloured_bg(bytes: &[u8]) -> bool {
 }
 
 #[test]
-fn conpty_rewrites_coloured_spaces_and_bce_keeps_their_background() {
+fn the_bundled_host_passes_coloured_spaces_through_and_bce_keeps_their_background() {
     let bytes = capture();
     assert!(
         !bytes.is_empty(),
         "nothing was captured from ConPTY (spawn failure or timeout)"
     );
-    // The rewrite was measured on Windows 11 (2026-10-19); an older inbox conhost (Windows 10 22H2)
-    // may not rewrite, in which case this guard fails rather than the BCE assertion.
+    // The bundled host does not rewrite (measured 2026-10-26); a host that rewrites again is a
+    // behaviour change worth noticing, so this guard fails rather than the BCE assertion.
     assert!(
-        has_el_after_coloured_bg(&bytes),
-        "ConPTY no longer rewrites trailing spaces to EL; the test lost its point"
+        !has_el_after_coloured_bg(&bytes),
+        "the console host rewrote trailing coloured spaces into EL; the test's premise changed"
     );
     let mut t = Terminal::new(COLS, ROWS);
     t.feed(&bytes);

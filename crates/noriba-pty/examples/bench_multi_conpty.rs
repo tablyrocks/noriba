@@ -418,6 +418,7 @@ mod imp {
             cwd: None,
             env: Vec::new(),
         };
+        noriba_pty::conpty::ensure_for_tests();
         let pty = NativePty::spawn(spec)?;
         Ok(BenchSession {
             pty,

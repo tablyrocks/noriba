@@ -240,8 +240,8 @@ tests = [
 
 [[item]]
 id = "VT-018"
-title = "Windows ConPTY's rewrite of trailing coloured spaces into EL keeps the background (Claude Code diff rows)"
+title = "Windows: the bundled console host passes trailing coloured spaces through unchanged (no EL rewrite) and every painted cell keeps its background (Claude Code diff rows)"
 introduced = "v0.5.12"
 os = ["windows"]
 kind = "auto"
-tests = ["noriba-pty[test:conpty_bce]::conpty_rewrites_coloured_spaces_and_bce_keeps_their_background"]
+tests = ["noriba-pty[test:conpty_bce]::the_bundled_host_passes_coloured_spaces_through_and_bce_keeps_their_background"]

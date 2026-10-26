@@ -26,6 +26,7 @@ fn wait_for(pty: &mut NativePty, out: &mut Vec<u8>, marker: &str) {
 #[test]
 fn enclosed_input_reaches_console_without_ctrl_or_alt() {
     let script = "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write('READY'); for($i=0;$i -lt 3;$i++){ $key=[Console]::ReadKey($true); [Console]::WriteLine(('KEY:{0}:{1}:{2}' -f [int]$key.KeyChar,[int]$key.Modifiers,[int]$key.Key)) }; [Console]::Write('DONE')";
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(PtySpec {
         exe: "powershell.exe".into(),
         args: vec![
@@ -64,6 +65,7 @@ fn unicode_paste_and_meta_text_round_trip_through_vt_console() {
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class VtReader { [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id); [DllImport("kernel32.dll")] static extern bool ReadFile(IntPtr handle, byte[] buffer, uint size, out uint count, IntPtr overlapped); [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr handle, uint mode); public static void Run() { if (!SetConsoleMode(GetStdHandle(-10), 0x0200)) throw new Exception("SetConsoleMode"); Console.Write("READY"); var buffer = new byte[4096]; uint count; int total=0; while(total<25) { if(!ReadFile(GetStdHandle(-10), buffer, 4096, out count, IntPtr.Zero)) throw new Exception("ReadFile"); for(int i=0;i<count;i++) Console.Write("{0:x2} ", buffer[i]); total+=(int)count; } Console.Write("DONE"); } }'
 [VtReader]::Run()
 "#;
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(PtySpec {
         exe: "powershell.exe".into(),
         args: vec![
@@ -97,6 +99,7 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
 #[test]
 #[ignore = "requires a configured WSL distribution"]
 fn unicode_paste_and_meta_text_round_trip_through_wsl() {
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(PtySpec {
         exe: "wsl.exe".into(),
         args: vec![
@@ -136,6 +139,7 @@ fn spawn_vt_byte_echo() -> (NativePty, Vec<u8>) {
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class VtEcho { [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id); [DllImport("kernel32.dll")] static extern bool ReadFile(IntPtr handle, byte[] buffer, uint size, out uint count, IntPtr overlapped); [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr handle, uint mode); public static void Run() { if (!SetConsoleMode(GetStdHandle(-10), 0x0200)) throw new Exception("SetConsoleMode"); Console.Write("READY"); var buffer = new byte[4096]; uint count; while(true) { if(!ReadFile(GetStdHandle(-10), buffer, 4096, out count, IntPtr.Zero)) throw new Exception("ReadFile"); for(int i=0;i<count;i++) Console.Write("<{0:x2}>", buffer[i]); } } }'
 [VtEcho]::Run()
 "#;
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(PtySpec {
         exe: "powershell.exe".into(),
         args: vec![
@@ -211,6 +215,7 @@ fn alt_introducers_and_alt_escape_after_unicode_input_reach_vt_console() {
 #[test]
 fn lone_escape_after_unicode_input_reaches_console_as_escape_key() {
     let script = "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write('READY'); while($true){ $key=[Console]::ReadKey($true); [Console]::WriteLine(('KEY:{0}:{1}:{2}' -f [int]$key.KeyChar,[int]$key.Modifiers,[int]$key.Key)) }";
+    noriba_pty::conpty::ensure_for_tests();
     let mut pty = NativePty::spawn(PtySpec {
         exe: "powershell.exe".into(),
         args: vec![
