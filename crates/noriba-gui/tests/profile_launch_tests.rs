@@ -1,201 +1,197 @@
+//! Profile launch: an agent profile runs its command inside the shell and
+//! exits with it; a plain-shell profile is exactly the legacy launch
+//! (`launch_spec`: UTF-8 console, `-NoExit`, shell integration hook).
+
 use std::path::PathBuf;
 
 use noriba_config::{PersistedShellChoice, Profile};
 use noriba_gui::app::App;
-use noriba_gui::app::terminal_ops::build_pty_spec_for_profile;
+use noriba_gui::app::terminal_ops::agent_pty_spec;
 use noriba_gui::state::persist::snapshot;
 use noriba_gui::state::project::TerminalStatus;
-use noriba_pty::ProcessExitStatus;
+use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_gui::widget_id::NewTerminalShell;
+use noriba_pty::{ProcessExitStatus, PtySpec};
 
-#[test]
-fn test_build_pty_spec_for_pwsh7_with_command() {
-    let profile = Profile::new_agent(
-        "Claude Code (PowerShell 7)",
-        PersistedShellChoice::PowerShell7,
-        "claude",
-    );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
+/// The console encoding prefix every PowerShell launch (plain or agent)
+/// runs first, so UTF-8 input round-trips into the child process.
+const PS_UTF8: &str = "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8";
 
-    assert_eq!(spec.exe, PathBuf::from("pwsh.exe"));
-    let args: Vec<String> = spec
-        .args
+fn args_of(spec: &PtySpec) -> Vec<String> {
+    spec.args
         .iter()
         .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-NoLogo", "-Command", "claude"]);
+        .collect()
+}
+
+#[test]
+fn agent_on_pwsh7_runs_command_after_utf8_setup_and_exits_with_it() {
+    let spec = agent_pty_spec(&ShellChoice::PowerShell7, "claude", 80, 24, None);
+
+    assert_eq!(spec.exe, PathBuf::from("pwsh.exe"));
+    assert_eq!(
+        args_of(&spec),
+        vec!["-NoLogo", "-Command", &format!("{PS_UTF8}; claude")]
+    );
     assert_eq!(spec.cols, 80);
     assert_eq!(spec.rows, 24);
 }
 
 #[test]
-fn test_build_pty_spec_for_pwsh7_without_command() {
-    let profile = Profile::new_plain_shell("PowerShell 7", PersistedShellChoice::PowerShell7);
-    let spec = build_pty_spec_for_profile(&profile, 100, 30, None);
+fn agent_on_pwsh5_runs_command_after_utf8_setup_and_exits_with_it() {
+    let spec = agent_pty_spec(&ShellChoice::PowerShell5, "claude", 80, 24, None);
 
-    assert_eq!(spec.exe, PathBuf::from("pwsh.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-NoLogo"]);
-    assert_eq!(spec.cols, 100);
-    assert_eq!(spec.rows, 30);
+    assert_eq!(spec.exe, PathBuf::from("powershell.exe"));
+    assert_eq!(
+        args_of(&spec),
+        vec!["-NoLogo", "-Command", &format!("{PS_UTF8}; claude")]
+    );
 }
 
 #[test]
-fn test_build_pty_spec_for_pwsh5_with_command() {
+fn agent_on_wsl_distro_runs_command_directly() {
+    let shell = ShellChoice::Wsl {
+        distribution: Some("Ubuntu".to_string()),
+    };
+    let spec = agent_pty_spec(&shell, "agy", 80, 24, None);
+
+    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
+    assert_eq!(args_of(&spec), vec!["-d", "Ubuntu", "--", "agy"]);
+    assert_eq!(spec.cwd, None, "wsl.exe's own cwd is never set");
+}
+
+#[test]
+fn agent_on_default_wsl_distro_runs_command_directly() {
+    let shell = ShellChoice::Wsl { distribution: None };
+    let spec = agent_pty_spec(&shell, "agy", 80, 24, None);
+
+    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
+    assert_eq!(args_of(&spec), vec!["--", "agy"]);
+}
+
+#[test]
+fn agent_on_wsl_with_cwd_passes_cd_before_the_distro() {
+    let shell = ShellChoice::Wsl {
+        distribution: Some("Ubuntu".to_string()),
+    };
+    let spec = agent_pty_spec(&shell, "agy", 80, 24, Some(PathBuf::from("/home/me/proj")));
+
+    assert_eq!(
+        args_of(&spec),
+        vec!["--cd", "/home/me/proj", "-d", "Ubuntu", "--", "agy"]
+    );
+    assert_eq!(spec.cwd, None);
+}
+
+#[test]
+fn agent_on_login_shell_runs_command_in_a_login_shell() {
+    let spec = agent_pty_spec(&ShellChoice::LoginShell, "claude", 80, 24, None);
+
+    assert_eq!(
+        spec.exe,
+        noriba_gui::state::login_shell::current_login_shell()
+    );
+    assert_eq!(args_of(&spec), vec!["-l", "-c", "claude"]);
+}
+
+#[test]
+fn agent_spec_preserves_cwd_and_dimensions() {
+    let cwd = PathBuf::from("/test/cwd/path");
+    let spec = agent_pty_spec(
+        &ShellChoice::PowerShell7,
+        "claude",
+        120,
+        42,
+        Some(cwd.clone()),
+    );
+
+    assert_eq!(spec.cols, 120);
+    assert_eq!(spec.rows, 42);
+    assert_eq!(spec.cwd, Some(cwd));
+}
+
+#[test]
+fn plain_shell_profile_launches_through_the_legacy_launch_spec() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    let pid = app.state().active_project.expect("active project");
+    let profile = Profile::new_plain_shell("PowerShell 7", PersistedShellChoice::PowerShell7);
+
+    let tid = app
+        .spawn_terminal_with_profile(pid, &profile)
+        .expect("spawn plain shell profile");
+
+    let launch = app.test_last_fake_spawn().expect("fake spawn recorded");
+    assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
+    let args = args_of(&launch);
+    assert!(
+        args.contains(&"-NoExit".to_string()),
+        "interactive shell stays open: {args:?}"
+    );
+    let payload = args.last().expect("-Command payload");
+    assert!(
+        payload.starts_with(PS_UTF8),
+        "UTF-8 console setup first: {payload}"
+    );
+    assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps7));
+    let spec = app.state().find_terminal(tid).expect("terminal spec");
+    assert_eq!(spec.profile_id, Some(profile.id));
+    assert_eq!(spec.command, None);
+}
+
+#[test]
+fn plain_wsl_profile_keeps_its_distro() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    let pid = app.state().active_project.expect("active project");
+    let profile = Profile::new_plain_shell(
+        "WSL: Ubuntu",
+        PersistedShellChoice::Wsl {
+            distro: Some("Ubuntu".to_string()),
+        },
+    );
+
+    app.spawn_terminal_with_profile(pid, &profile)
+        .expect("spawn plain wsl profile");
+
+    let launch = app.test_last_fake_spawn().expect("fake spawn recorded");
+    assert_eq!(launch.exe, PathBuf::from("wsl.exe"));
+    let args = args_of(&launch);
+    let d = args.iter().position(|a| a == "-d").expect("-d present");
+    assert_eq!(args.get(d + 1).map(String::as_str), Some("Ubuntu"));
+    assert!(
+        !args.contains(&"--".to_string()),
+        "no command separator: {args:?}"
+    );
+    assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Wsl));
+}
+
+#[test]
+fn agent_profile_launch_records_last_spawned_shell_and_command() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    let pid = app.state().active_project.expect("active project");
     let profile = Profile::new_agent(
         "Claude Code (PowerShell 5)",
         PersistedShellChoice::PowerShell5,
         "claude",
     );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
 
-    assert_eq!(spec.exe, PathBuf::from("powershell.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-NoLogo", "-Command", "claude"]);
-}
+    app.spawn_terminal_with_profile(pid, &profile)
+        .expect("spawn agent profile");
 
-#[test]
-fn test_build_pty_spec_for_pwsh5_without_command() {
-    let profile = Profile::new_plain_shell("PowerShell 5", PersistedShellChoice::PowerShell5);
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    assert_eq!(spec.exe, PathBuf::from("powershell.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-NoLogo"]);
-}
-
-#[test]
-fn test_build_pty_spec_for_wsl_with_command() {
-    let profile = Profile::new_agent(
-        "Antigravity CLI (WSL: Ubuntu)",
-        PersistedShellChoice::Wsl {
-            distro: Some("Ubuntu".to_string()),
-        },
-        "agy",
+    let launch = app.test_last_fake_spawn().expect("fake spawn recorded");
+    assert_eq!(launch.exe, PathBuf::from("powershell.exe"));
+    let args = args_of(&launch);
+    assert!(
+        !args.contains(&"-NoExit".to_string()),
+        "agent exit closes the shell: {args:?}"
     );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-d", "Ubuntu", "--", "agy"]);
-}
-
-#[test]
-fn test_build_pty_spec_for_wsl_without_command() {
-    let profile = Profile::new_plain_shell(
-        "Ubuntu",
-        PersistedShellChoice::Wsl {
-            distro: Some("Ubuntu".to_string()),
-        },
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some(format!("{PS_UTF8}; claude").as_str())
     );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-d", "Ubuntu"]);
-}
-
-#[test]
-fn test_build_pty_spec_for_wsl_default_distro_with_command() {
-    let profile = Profile::new_agent(
-        "AGY (Default WSL)",
-        PersistedShellChoice::Wsl { distro: None },
-        "agy",
-    );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["--", "agy"]);
-}
-
-#[test]
-fn test_build_pty_spec_for_wsl_default_distro_without_command() {
-    let profile =
-        Profile::new_plain_shell("Default WSL", PersistedShellChoice::Wsl { distro: None });
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    assert_eq!(spec.exe, PathBuf::from("wsl.exe"));
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert!(args.is_empty());
-}
-
-#[test]
-fn test_build_pty_spec_for_macos_with_command() {
-    let profile = Profile::new_agent(
-        "Claude Code (macOS)",
-        PersistedShellChoice::LoginShell,
-        "claude",
-    );
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    let expected_exe = std::env::var_os("SHELL")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
-    assert_eq!(spec.exe, expected_exe);
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-l", "-c", "claude"]);
-}
-
-#[test]
-fn test_build_pty_spec_for_macos_without_command() {
-    let profile = Profile::new_plain_shell("macOS Login Shell", PersistedShellChoice::LoginShell);
-    let spec = build_pty_spec_for_profile(&profile, 80, 24, None);
-
-    let expected_exe = std::env::var_os("SHELL")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
-    assert_eq!(spec.exe, expected_exe);
-    let args: Vec<String> = spec
-        .args
-        .iter()
-        .map(|s| s.to_string_lossy().to_string())
-        .collect();
-    assert_eq!(args, vec!["-l"]);
-}
-
-#[test]
-fn test_build_pty_spec_preserves_cwd_and_dimensions() {
-    let profile = Profile::new_agent("Agent", PersistedShellChoice::PowerShell7, "claude");
-    let cwd = PathBuf::from("/test/cwd/path");
-    let spec = build_pty_spec_for_profile(&profile, 120, 42, Some(cwd.clone()));
-
-    assert_eq!(spec.cols, 120);
-    assert_eq!(spec.rows, 42);
-    assert_eq!(spec.cwd, Some(cwd));
+    assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps5));
 }
 
 #[test]

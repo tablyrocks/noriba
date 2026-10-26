@@ -19,7 +19,7 @@ pub use picker::{
     NewTerminalPlan, PickerShellEntry, ProfilePickerEntry, available_picker_shells,
     new_terminal_plan, profile_picker_entries,
 };
-pub use windows_args::powershell_args;
+pub use windows_args::{PS_UTF8_CONSOLE, powershell_agent_args, powershell_args};
 
 /// Which shell App should spawn on startup. Derived from
 /// `Config::shell` — the config supplies the *what*, this enum supplies the
@@ -137,6 +137,17 @@ impl ShellChoice {
                 "shell is not available on this platform; using the platform default"
             );
             fallback
+        }
+    }
+
+    /// The picker-level kind of this shell (what `last_spawned_shell`
+    /// records): the distro name is dropped, see `from_new_shell`.
+    pub fn to_new_shell(&self) -> NewTerminalShell {
+        match self {
+            ShellChoice::PowerShell5 => NewTerminalShell::Ps5,
+            ShellChoice::PowerShell7 => NewTerminalShell::Ps7,
+            ShellChoice::Wsl { .. } => NewTerminalShell::Wsl,
+            ShellChoice::LoginShell => NewTerminalShell::LoginShell,
         }
     }
 
