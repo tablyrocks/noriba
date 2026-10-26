@@ -174,13 +174,14 @@ crates/noriba-gui/src/detect/
 - 操作:
   - `1`〜`9`: 対応するプロファイルを 1 打鍵で即座に起動。
   - `↑` / `↓` + `Enter`: ハイライト選択して起動。
+  - マウスクリック: 行番号 (`WidgetAction::ShellPickerButton(idx)`) をモーダルが持つ profiles で解決する (profiles が空のときだけ旧 PS 5 / PS 7 / WSL リスト)。
   - `R`: 環境の再検知（Re-detect）を実行。
   - `Esc`: ピッカーを閉じる。
 
 ### 6.2 スキャン中のローディング表示
 初回起動直後などで検知が進行中に `Ctrl+Shift+T` が押された場合:
 - ピッカーを開き、中央に `"Detecting available shells & agents..."` を表示する。
-- バックグラウンド検知が完了した瞬間に候補リストへスムーズに切り替わる。
+- バックグラウンド検知が完了した瞬間に候補リストへスムーズに切り替わる (`App::sync_open_shell_picker`: 開いているモーダルの profiles / detecting を差し替え、行数が変わればネイティブ窓も新しいサイズで作り直す)。`R` 押下時も同じ経路で "Detecting..." に切り替わる。
 - `Esc` でいつでもキャンセル可能。
 
 ---
@@ -188,17 +189,13 @@ crates/noriba-gui/src/detect/
 ## 7. PTY 起動とライフサイクル
 
 ### 7.1 PTY コマンドの組み立て
-エージェント終了時にターミナルを自動的に閉じるため、シェル経由でコマンドを実行する:
+(2026-10-26 ドッグフーディングで補正: 素のシェルは既存の起動経路と完全に同一でなければならない。独自に組むと UTF-8 コンソール設定 / shell integration (OSC 7・133) / `-NoExit` / WSL ディストロ指定が抜け落ちる。)
 
-- **PowerShell 7 / 5**:
-  - コマンドあり: `pwsh.exe -NoLogo -Command "<command>"`
-  - コマンドなし: `pwsh.exe -NoLogo`
-- **WSL**:
-  - コマンドあり: `wsl.exe -d <distro> -- <command>`
-  - コマンドなし: `wsl.exe -d <distro>`
-- **macOS Login Shell**:
-  - コマンドあり: `$SHELL -l -c "<command>"`
-  - コマンドなし: `$SHELL -l`
+- **コマンドなし (素のシェル)**: `App::launch_spec` (既存の `ShellChoice::to_pty_spec`) をそのまま使う。PowerShell の UTF-8 設定と `-NoExit`、shell integration hook、WSL の `-d <distro>` と `--exec sh -c <wrapper>` は従来通り。`last_spawned_shell` も記録する。
+- **コマンドあり (エージェント)**: `agent_pty_spec` でシェルの中でコマンドを実行し、コマンド終了と同時にシェルも終了させる (hook は入れない: エージェントがプロンプトを出さないため。Claude Code の状態は OSC 7501 で届く)。
+  - **PowerShell 7 / 5**: `pwsh.exe -NoLogo -Command "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; <command>"` (`-NoExit` なし。UTF-8 設定はコンソール単位なので子プロセスの node.exe にも効く)
+  - **WSL**: `wsl.exe [--cd <cwd>] [-d <distro>] -- <command>`
+  - **macOS Login Shell**: `$SHELL -l -c "<command>"`
 
 ### 7.2 終了ライフサイクル
 - エージェントが正常終了（exit code 0）した場合:
