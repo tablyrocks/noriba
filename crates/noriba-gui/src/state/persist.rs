@@ -69,6 +69,8 @@ fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminal
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
+        profile_id: None,
+        command: None,
         viewer: viewer.persisted(t.id),
     }
 }
@@ -709,6 +711,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            profiles: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -760,6 +763,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            profiles: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

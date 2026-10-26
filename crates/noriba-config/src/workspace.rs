@@ -48,6 +48,10 @@ pub struct PersistedTerminalSpec {
     #[serde(default)]
     pub cwd: Option<PathBuf>,
     pub shell: PersistedShellChoice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     /// v0.5.0: the file viewer this terminal had open (spec §3.6).
     /// Keep this the last field: TOML cannot place a value after a table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,6 +118,8 @@ mod tests {
                     shell: PersistedShellChoice::Wsl {
                         distro: Some("Ubuntu".into()),
                     },
+                    profile_id: None,
+                    command: None,
                     viewer: None,
                 }],
             }],

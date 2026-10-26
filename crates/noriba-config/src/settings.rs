@@ -33,6 +33,9 @@ pub struct SettingsState {
     /// v0.5.3: app theme (spec §2.2).
     #[serde(default)]
     pub appearance: crate::appearance::AppearanceSettings,
+    /// v0.6.0: AI agent launch profiles.
+    #[serde(default)]
+    pub profiles: Vec<crate::profile::Profile>,
 }
 
 impl Default for SettingsState {
@@ -51,6 +54,7 @@ impl Default for SettingsState {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            profiles: Vec::new(),
         }
     }
 }
@@ -428,6 +432,7 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            profiles: Vec::new(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -484,6 +489,7 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            profiles: Vec::new(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
