@@ -120,9 +120,11 @@ kind = "auto"
 tests = [
   "noriba-gui[test:profile_launch_tests]::an_agent_terminal_is_restored_by_relaunching_its_command",
   "noriba-gui[test:profile_launch_tests]::plain_shell_profile_launches_through_the_legacy_launch_spec",
-  "noriba-gui[test:profile_launch_tests]::plain_wsl_profile_keeps_its_distro",
   "noriba-gui[test:profile_launch_tests]::agent_profile_launch_records_last_spawned_shell_and_command",
   "noriba-gui[test:profile_launch_tests]::test_persisted_terminal_spec_roundtrip_profile_fields",
+]
+tests_windows = [
+  "noriba-gui[test:profile_launch_tests]::plain_wsl_profile_keeps_its_distro",
 ]
 
 [[item]]

@@ -17,6 +17,16 @@ use noriba_pty::{ProcessExitStatus, PtySpec};
 /// runs first, so UTF-8 input round-trips into the child process.
 const PS_UTF8: &str = "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8";
 
+/// A shell this OS can run (`or_platform_default` keeps it, the picker
+/// offers it): PowerShell 7 on Windows, the login shell on macOS.
+fn local_shell() -> PersistedShellChoice {
+    if cfg!(target_os = "windows") {
+        PersistedShellChoice::PowerShell7
+    } else {
+        PersistedShellChoice::LoginShell
+    }
+}
+
 fn args_of(spec: &PtySpec) -> Vec<String> {
     spec.args
         .iter()
@@ -115,30 +125,44 @@ fn plain_shell_profile_launches_through_the_legacy_launch_spec() {
     let mut app = App::new_test_app().expect("test app");
     app.enable_fake_spawn_for_test();
     let pid = app.state().active_project.expect("active project");
-    let profile = Profile::new_plain_shell("PowerShell 7", PersistedShellChoice::PowerShell7);
+    let profile = Profile::new_plain_shell("Plain shell", local_shell());
 
     let tid = app
         .spawn_terminal_with_profile(pid, &profile)
         .expect("spawn plain shell profile");
 
     let launch = app.test_last_fake_spawn().expect("fake spawn recorded");
-    assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
     let args = args_of(&launch);
-    assert!(
-        args.contains(&"-NoExit".to_string()),
-        "interactive shell stays open: {args:?}"
-    );
-    let payload = args.last().expect("-Command payload");
-    assert!(
-        payload.starts_with(PS_UTF8),
-        "UTF-8 console setup first: {payload}"
-    );
-    assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps7));
+    if cfg!(target_os = "windows") {
+        assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
+        assert!(
+            args.contains(&"-NoExit".to_string()),
+            "interactive shell stays open: {args:?}"
+        );
+        let payload = args.last().expect("-Command payload");
+        assert!(
+            payload.starts_with(PS_UTF8),
+            "UTF-8 console setup first: {payload}"
+        );
+        assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps7));
+    } else {
+        assert_eq!(
+            launch.exe,
+            noriba_gui::state::login_shell::current_login_shell()
+        );
+        assert!(args.contains(&"-l".to_string()), "login shell: {args:?}");
+        assert!(!args.contains(&"-c".to_string()), "no command: {args:?}");
+        assert_eq!(
+            app.state().last_spawned_shell,
+            Some(NewTerminalShell::LoginShell)
+        );
+    }
     let spec = app.state().find_terminal(tid).expect("terminal spec");
     assert_eq!(spec.profile_id, Some(profile.id));
     assert_eq!(spec.command, None);
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn plain_wsl_profile_keeps_its_distro() {
     let mut app = App::new_test_app().expect("test app");
@@ -171,27 +195,40 @@ fn agent_profile_launch_records_last_spawned_shell_and_command() {
     let mut app = App::new_test_app().expect("test app");
     app.enable_fake_spawn_for_test();
     let pid = app.state().active_project.expect("active project");
-    let profile = Profile::new_agent(
-        "Claude Code (PowerShell 5)",
-        PersistedShellChoice::PowerShell5,
-        "claude",
-    );
+    let shell = if cfg!(target_os = "windows") {
+        PersistedShellChoice::PowerShell5
+    } else {
+        PersistedShellChoice::LoginShell
+    };
+    let profile = Profile::new_agent("Claude Code", shell, "claude");
 
     app.spawn_terminal_with_profile(pid, &profile)
         .expect("spawn agent profile");
 
     let launch = app.test_last_fake_spawn().expect("fake spawn recorded");
-    assert_eq!(launch.exe, PathBuf::from("powershell.exe"));
     let args = args_of(&launch);
-    assert!(
-        !args.contains(&"-NoExit".to_string()),
-        "agent exit closes the shell: {args:?}"
-    );
-    assert_eq!(
-        args.last().map(String::as_str),
-        Some(format!("{PS_UTF8}; claude").as_str())
-    );
-    assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps5));
+    if cfg!(target_os = "windows") {
+        assert_eq!(launch.exe, PathBuf::from("powershell.exe"));
+        assert!(
+            !args.contains(&"-NoExit".to_string()),
+            "agent exit closes the shell: {args:?}"
+        );
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(format!("{PS_UTF8}; claude").as_str())
+        );
+        assert_eq!(app.state().last_spawned_shell, Some(NewTerminalShell::Ps5));
+    } else {
+        assert_eq!(
+            launch.exe,
+            noriba_gui::state::login_shell::current_login_shell()
+        );
+        assert_eq!(args, vec!["-l", "-c", "claude"]);
+        assert_eq!(
+            app.state().last_spawned_shell,
+            Some(NewTerminalShell::LoginShell)
+        );
+    }
 }
 
 #[test]
@@ -318,11 +355,7 @@ fn an_agent_terminal_is_restored_by_relaunching_its_command() {
     let mut app = App::new_test_app().expect("test app");
     app.enable_fake_spawn_for_test();
     let pid = app.state().active_project.expect("active project");
-    let profile = Profile::new_agent(
-        "Claude Code (PowerShell 7)",
-        PersistedShellChoice::PowerShell7,
-        "claude",
-    );
+    let profile = Profile::new_agent("Claude Code", local_shell(), "claude");
     let tid = app
         .spawn_terminal_with_profile(pid, &profile)
         .expect("spawn");
@@ -340,17 +373,25 @@ fn an_agent_terminal_is_restored_by_relaunching_its_command() {
         .find(|(_, t)| t.id == tid)
         .expect("the agent terminal is restored");
     assert_eq!(term.command.as_deref(), Some("claude"));
-    assert_eq!(term.name, "Claude Code (PowerShell 7)");
+    assert_eq!(term.name, "Claude Code");
 
     let launch = &specs[idx];
-    assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
     let args = args_of(launch);
-    assert!(
-        !args.contains(&"-NoExit".to_string()),
-        "relaunched as an agent: {args:?}"
-    );
-    assert_eq!(
-        args.last().map(String::as_str),
-        Some(format!("{PS_UTF8}; claude").as_str())
-    );
+    if cfg!(target_os = "windows") {
+        assert_eq!(launch.exe, PathBuf::from("pwsh.exe"));
+        assert!(
+            !args.contains(&"-NoExit".to_string()),
+            "relaunched as an agent: {args:?}"
+        );
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(format!("{PS_UTF8}; claude").as_str())
+        );
+    } else {
+        assert_eq!(
+            launch.exe,
+            noriba_gui::state::login_shell::current_login_shell()
+        );
+        assert_eq!(args, vec!["-l", "-c", "claude"]);
+    }
 }

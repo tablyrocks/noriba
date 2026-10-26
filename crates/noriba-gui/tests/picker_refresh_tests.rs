@@ -9,19 +9,22 @@ use noriba_gui::app::App;
 use noriba_gui::state::modal::ModalForm;
 use noriba_gui::widget_id::WidgetId;
 
+/// A shell this OS can run (`or_platform_default` keeps it, the picker
+/// offers it): PowerShell 7 on Windows, the login shell on macOS.
+fn local_shell() -> PersistedShellChoice {
+    if cfg!(target_os = "windows") {
+        PersistedShellChoice::PowerShell7
+    } else {
+        PersistedShellChoice::LoginShell
+    }
+}
+
+/// Three profiles on a shell this OS can run (so the picker offers them).
 fn detected() -> Vec<Profile> {
     vec![
-        Profile::new_agent(
-            "Claude Code (PowerShell 7)",
-            PersistedShellChoice::PowerShell7,
-            "claude",
-        ),
-        Profile::new_agent(
-            "Codex CLI (PowerShell 7)",
-            PersistedShellChoice::PowerShell7,
-            "codex",
-        ),
-        Profile::new_plain_shell("PowerShell 7", PersistedShellChoice::PowerShell7),
+        Profile::new_agent("Claude Code", local_shell(), "claude"),
+        Profile::new_agent("Codex CLI", local_shell(), "codex"),
+        Profile::new_plain_shell("Plain shell", local_shell()),
     ]
 }
 
@@ -58,11 +61,7 @@ fn picker_opened_during_detection_promotes_when_the_scan_completes() {
     let (shown, detecting) = picker_view(&app);
     assert_eq!(
         shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
-        vec![
-            "Claude Code (PowerShell 7)",
-            "Codex CLI (PowerShell 7)",
-            "PowerShell 7"
-        ]
+        vec!["Claude Code", "Codex CLI", "Plain shell"]
     );
     assert!(!detecting, "scanning state cleared");
     assert_eq!(app.modal_stack().len(), 1, "the same picker stays open");
@@ -88,7 +87,7 @@ fn redetect_marks_the_open_picker_as_detecting_until_the_scan_completes() {
     let mut app = App::new_test_app().expect("test app");
     app.state_mut().detecting_profiles = false;
     app.profile_detect_rx = None;
-    let existing = Profile::new_agent("My Agent", PersistedShellChoice::PowerShell7, "mine");
+    let existing = Profile::new_agent("My Agent", local_shell(), "mine");
     app.settings.profiles = vec![existing.clone()];
     app.push_shell_picker_modal();
     assert!(!picker_view(&app).1);

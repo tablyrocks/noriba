@@ -9,26 +9,23 @@ use noriba_gui::app::App;
 use noriba_gui::dispatch::{ClickCtx, MouseButton, WidgetAction, widget_id_to_action};
 use noriba_gui::widget_id::WidgetId;
 
+/// A shell this OS can run (`or_platform_default` keeps it, the picker
+/// offers it): PowerShell 7 on Windows, the login shell on macOS.
+fn local_shell() -> PersistedShellChoice {
+    if cfg!(target_os = "windows") {
+        PersistedShellChoice::PowerShell7
+    } else {
+        PersistedShellChoice::LoginShell
+    }
+}
+
+/// Four profiles on a shell this OS can run (so the picker offers them all).
 fn profiles() -> Vec<Profile> {
     vec![
-        Profile::new_agent(
-            "Claude Code (PowerShell 7)",
-            PersistedShellChoice::PowerShell7,
-            "claude",
-        ),
-        Profile::new_agent(
-            "Antigravity CLI (WSL: Ubuntu)",
-            PersistedShellChoice::Wsl {
-                distro: Some("Ubuntu".to_string()),
-            },
-            "agy",
-        ),
-        Profile::new_agent(
-            "Codex CLI (PowerShell 5)",
-            PersistedShellChoice::PowerShell5,
-            "codex",
-        ),
-        Profile::new_plain_shell("PowerShell 7", PersistedShellChoice::PowerShell7),
+        Profile::new_agent("Claude Code", local_shell(), "claude"),
+        Profile::new_agent("Antigravity CLI", local_shell(), "agy"),
+        Profile::new_agent("Codex CLI", local_shell(), "codex"),
+        Profile::new_plain_shell("Plain shell", local_shell()),
     ]
 }
 
@@ -83,7 +80,7 @@ fn clicking_fourth_profile_row_launches_that_profile() {
         .find(|p| p.id == pid)
         .expect("project");
     let spec = project.terminals.last().expect("spawned terminal spec");
-    assert_eq!(spec.name, "PowerShell 7");
+    assert_eq!(spec.name, "Plain shell");
     assert_eq!(spec.profile_id, Some(ps[3].id));
     assert_eq!(spec.command, None);
 }
@@ -108,7 +105,7 @@ fn clicking_agent_profile_row_launches_its_command() {
         .find(|p| p.id == pid)
         .expect("project");
     let spec = project.terminals.last().expect("spawned terminal spec");
-    assert_eq!(spec.name, "Codex CLI (PowerShell 5)");
+    assert_eq!(spec.name, "Codex CLI");
     assert_eq!(spec.command.as_deref(), Some("codex"));
 }
 
