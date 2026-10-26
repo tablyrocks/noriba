@@ -22,6 +22,12 @@ enum BodyKind {
     OpenExternal,
 }
 
+pub(super) struct ProfilePickerEntrySample {
+    pub(super) mnemonic: Option<char>,
+    pub(super) label: String,
+    pub(super) focused: bool,
+}
+
 pub(super) enum ModalBody {
     NameEntry {
         field: TextField,
@@ -36,6 +42,12 @@ pub(super) enum ModalBody {
     OpenExternal {
         lines: Vec<String>,
         buttons: [ShowcaseButton; 2],
+    },
+    ProfilePicker {
+        prompt: String,
+        items: Vec<ProfilePickerEntrySample>,
+        cancel_button: ShowcaseButton,
+        footer_text: String,
     },
 }
 
@@ -178,6 +190,80 @@ pub(super) fn draw_modal_showcase(
             }
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
+        }
+        ModalBody::ProfilePicker {
+            prompt,
+            items,
+            cancel_button,
+            footer_text,
+        } => {
+            let line_h = TextStyle::BodyMd.line_height_px();
+            Text::new(
+                Rect::new(
+                    body_rect.x + ModalFrame::BODY_PADDING_DIP,
+                    body_rect.y + 4.0,
+                    (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                    line_h,
+                ),
+                prompt,
+                TextStyle::BodyMd,
+                palette.on_surface,
+            )
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
+
+            let pad = ModalFrame::BODY_PADDING_DIP;
+            let btn_w = (body_rect.width - pad * 2.0).max(120.0);
+            let btn_h = 34.0;
+            let gap = 6.0;
+            let start_y = body_rect.y + 4.0 + line_h + 8.0;
+
+            for (idx, item) in items.iter().enumerate() {
+                let rect = Rect::new(
+                    body_rect.x + pad,
+                    start_y + (idx as f32) * (btn_h + gap),
+                    btn_w,
+                    btn_h,
+                );
+                let label = if let Some(m) = item.mnemonic {
+                    format!("{}. {}", m, item.label)
+                } else {
+                    item.label.clone()
+                };
+                let btn = ShowcaseButton {
+                    label,
+                    kind: ModalButtonKind::Primary,
+                    enabled: true,
+                    focused: item.focused,
+                };
+                draw_showcase_button(canvas, fonts, palette, &btn, rect);
+            }
+
+            let cancel_w = 96.0;
+            let cancel_h = 32.0;
+            let cancel_y = start_y + (items.len() as f32) * (btn_h + gap) + 8.0;
+            let cancel_rect = Rect::new(
+                body_rect.x + (body_rect.width - cancel_w) / 2.0,
+                cancel_y,
+                cancel_w,
+                cancel_h,
+            );
+            draw_showcase_button(canvas, fonts, palette, &cancel_button, cancel_rect);
+
+            let footer_rect = frame.footer_rect();
+            Text::new(
+                Rect::new(
+                    footer_rect.x + pad,
+                    footer_rect.y + (ModalFrame::FOOTER_HEIGHT_DIP - 20.0) / 2.0,
+                    (footer_rect.width - pad * 2.0).max(0.0),
+                    20.0,
+                ),
+                footer_text,
+                TextStyle::BodySm,
+                palette.on_surface_variant,
+            )
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
         }
     }
 }

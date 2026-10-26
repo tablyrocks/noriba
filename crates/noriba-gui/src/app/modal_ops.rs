@@ -106,6 +106,14 @@ impl App {
                 self.confirm_shell_picker(shell);
                 return;
             }
+            ModalKeyAction::ProfilePickerConfirm(profile) => {
+                self.confirm_profile_picker(profile);
+                return;
+            }
+            ModalKeyAction::RedetectProfiles => {
+                self.trigger_profile_detection(true);
+                return;
+            }
             ModalKeyAction::TerminalSettingsConfirm(settings, wsl) => {
                 self.confirm_terminal_settings(settings, wsl);
                 return;
@@ -176,6 +184,8 @@ impl App {
             ModalKeyAction::Cancel
             | ModalKeyAction::Confirm
             | ModalKeyAction::ShellPickerConfirm(_)
+            | ModalKeyAction::ProfilePickerConfirm(_)
+            | ModalKeyAction::RedetectProfiles
             | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
@@ -227,7 +237,9 @@ impl App {
     /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
-        self.push_modal(Modal::shell_picker(last));
+        let profiles = self.settings.profiles.clone();
+        let detecting = self.state.detecting_profiles;
+        self.push_modal(Modal::shell_picker_with_profiles(last, profiles, detecting));
     }
 
     /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
@@ -320,6 +332,14 @@ impl App {
         // `commit_primary_action` convention exactly.
         self.close_top_modal_confirm_with(move |app| {
             let _ = app.spawn_terminal(shell);
+        });
+    }
+
+    /// Confirms selection of a profile from the profile picker modal dialog.
+    /// Task 5 connects PtySpec launch; here we close the modal and log selection.
+    pub fn confirm_profile_picker(&mut self, profile: noriba_config::Profile) {
+        self.close_top_modal_confirm_with(move |_app| {
+            tracing::info!(profile = %profile.name, "confirmed profile from picker");
         });
     }
 

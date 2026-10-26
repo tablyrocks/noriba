@@ -2,6 +2,31 @@
 
 use crate::widget_id::NewTerminalShell;
 
+/// Single option presented in the profile picker modal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfilePickerEntry {
+    pub profile: noriba_config::Profile,
+    pub label: String,
+    pub mnemonic_digit: Option<u32>, // 0x31..=0x39 ('1'..'9') for first 9, None for 10+
+}
+
+/// Dynamically builds profile picker entries from the configured profiles,
+/// assigning mnemonic digits '1' through '9' (0x31..=0x39) to the first 9 entries.
+pub fn profile_picker_entries(profiles: &[noriba_config::Profile]) -> Vec<ProfilePickerEntry> {
+    profiles
+        .iter()
+        .enumerate()
+        .map(|(i, profile)| {
+            let mnemonic_digit = if i < 9 { Some(0x31 + i as u32) } else { None };
+            ProfilePickerEntry {
+                profile: profile.clone(),
+                label: profile.name.clone(),
+                mnemonic_digit,
+            }
+        })
+        .collect()
+}
+
 /// Single option presented in the shell picker modal (`Ctrl+Shift+T` or "+").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PickerShellEntry {

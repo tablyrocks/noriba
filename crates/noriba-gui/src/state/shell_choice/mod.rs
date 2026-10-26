@@ -11,11 +11,14 @@ use noriba_pty::PtySpec;
 use crate::widget_id::NewTerminalShell;
 
 mod login_shell;
-mod picker;
+pub mod picker;
 mod windows_args;
 
 pub use login_shell::{LoginShellFamily, login_shell_family, login_shell_pty_spec};
-pub use picker::{NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan};
+pub use picker::{
+    NewTerminalPlan, PickerShellEntry, ProfilePickerEntry, available_picker_shells,
+    new_terminal_plan, profile_picker_entries,
+};
 pub use windows_args::powershell_args;
 
 /// Which shell App should spawn on startup. Derived from
