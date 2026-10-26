@@ -10,6 +10,23 @@ fn drain_out_returns_empty_when_no_response_pending() {
     assert!(t.drain_out().is_empty()); // idempotent
 }
 
+// v0.5.23 (#124): DA1 — the bundled ConPTY host asks `CSI c` at startup.
+#[test]
+fn da1_request_gets_a_vt220_colour_reply() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b[c");
+    assert_eq!(t.drain_out(), b"\x1b[?62;22c".to_vec());
+    t.feed(b"\x1b[0c");
+    assert_eq!(t.drain_out(), b"\x1b[?62;22c".to_vec());
+}
+
+#[test]
+fn da2_request_gets_no_reply() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b[>c");
+    assert!(t.drain_out().is_empty());
+}
+
 #[test]
 fn cpr_at_origin_reports_1_1() {
     let mut t = Terminal::new(80, 24);
