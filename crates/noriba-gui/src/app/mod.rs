@@ -352,6 +352,8 @@ pub struct App {
     /// Test-only: draw modals inline even where native surfaces exist
     /// (`test_force_inline_modals`).
     force_inline_modals: bool,
+    /// Background worker receiver for auto-detected profiles.
+    pub profile_detect_rx: Option<std::sync::mpsc::Receiver<Vec<noriba_config::Profile>>>,
 }
 
 /// One launch the fake spawn seam intercepted (v0.4.18 C2b).
@@ -418,6 +420,7 @@ mod badges;
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;
+mod profile_detection;
 mod remote;
 mod render;
 mod sidebar;

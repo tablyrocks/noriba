@@ -329,6 +329,7 @@ impl App {
             next_modal_surface_id: 1,
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
+            profile_detect_rx: None,
         };
         if app.viewer_ipc.is_some() {
             let wake = app
@@ -396,6 +397,10 @@ impl App {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = webview_data_dir;
+
+        if app.settings.profiles.is_empty() {
+            app.trigger_profile_detection(false);
+        }
 
         Ok(app)
     }
