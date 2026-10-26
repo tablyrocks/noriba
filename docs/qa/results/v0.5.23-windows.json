@@ -3,9 +3,9 @@
   "release": "v0.5.23",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "4b0eef5552dae8b3bc9c758f3479a44afcb0aa07",
+  "commit": "3bab4744c1f1b81b8dca496f6ebee0f69d82b4b7",
   "dirty": false,
-  "started_at": "2026-10-26T11:13:55Z",
+  "started_at": "2026-10-26T11:44:12Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -3019,6 +3019,12 @@
       "status": "manual",
       "tests": {}
     },
+    "START-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::cli::v0_4_6_tests::inbox_conpty_is_requested_by_1_or_true_only": "ok"
+      }
+    },
     "VIEW-001": {
       "status": "pass",
       "tests": {
@@ -3902,6 +3908,12 @@
         "noriba-terminal[lib]::terminal::tests::csi::da2_request_gets_no_reply": "ok"
       }
     },
+    "VT-022": {
+      "status": "pass",
+      "tests": {
+        "noriba-pty[test:conpty_host_missing]::a_missing_openconsole_is_refused_by_load_and_reported_by_active_host": "ok"
+      }
+    },
     "WEV-001": {
       "status": "pass",
       "tests": {
@@ -4154,7 +4166,7 @@
     }
   },
   "test_totals": {
-    "passed": 3622,
+    "passed": 3624,
     "failed": 0,
     "ignored": 10
   }
