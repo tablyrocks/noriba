@@ -35,8 +35,13 @@ pub fn resolve_link_path(
     }
     let resolved = resolve_unchecked(text, cwd, wsl_distro, is_wsl)?;
     let normalized = normalize_lexically(&resolved);
-    (link_path_shape_ok(&normalized.to_string_lossy()) && rooted_on_this_os(&normalized))
-        .then_some(normalized)
+    // The joined path is judged before normalization as well: a UNC cwd
+    // (`//host/share` + `a.md`) would otherwise reach the check only after
+    // unix normalization folded its leading separators.
+    (link_path_shape_ok(&resolved.to_string_lossy())
+        && link_path_shape_ok(&normalized.to_string_lossy())
+        && rooted_on_this_os(&normalized))
+    .then_some(normalized)
 }
 
 /// Whether `s` contains a bidi control or an invisible format character
