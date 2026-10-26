@@ -85,12 +85,18 @@ pub fn normalize_lexically(path: &Path) -> PathBuf {
 /// no NT object-manager prefix (`\??\`), and nothing under the macOS
 /// automounter's `/net` / `/Network` (ASCII case-insensitive).
 pub fn link_path_shape_ok(s: &str) -> bool {
+    // Judge the text as written too: on unix `Path::components` folds the
+    // leading `//` of `//host/share` into one root, so the normalized form
+    // alone would let a UNC path through (v0.5.22, macOS Gate 1).
+    let raw = s.replace('/', "\\").to_ascii_lowercase();
     let normalized = normalize_lexically(Path::new(s));
     let norm = normalized
         .to_string_lossy()
         .replace('/', "\\")
         .to_ascii_lowercase();
-    let unc = norm.starts_with("\\\\") && !is_wsl_unc(&norm);
+    let unc = [&raw, &norm]
+        .iter()
+        .any(|p| p.starts_with("\\\\") && !is_wsl_unc(p));
     let nt = norm.starts_with("\\??\\");
     let autofs = ["\\net", "\\network"]
         .iter()
