@@ -82,13 +82,12 @@ pub struct Profile {
     /// ベースとなるシェル種別
     pub shell: PersistedShellChoice,
 
-    /// 実行するコマンド（None の場合は通常の対話シェル）
+    /// 実行するコマンドライン（None の場合は通常の対話シェル）。
+    /// 引数ごと 1 文字列で書く (例: "claude --resume")。3 つの起動経路
+    /// (PowerShell -Command / wsl.exe -- / $SHELL -l -c) はいずれも 1 文字列を
+    /// シェルに渡すので、別個の args リストは持たない (Gate 2 S4 で削除)。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-
-    /// 追加の起動引数
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub args: Vec<String>,
 }
 ```
 
@@ -107,6 +106,8 @@ pub struct SettingsState {
 
 ### 4.3 ワークスペース永続化との連携 (`PersistedTerminalSpec`)
 ターミナル復元時やセッション情報のために、`PersistedTerminalSpec` に `profile_id: Option<Uuid>` および `command: Option<String>` を追加し、ウィンドウ再起動後も同一のプロファイル状態を保持できるようにする。
+
+復元の挙動 (2026-10-26 Gate 2 S6 で決定): `command` を持つ端末は、復元時にそのコマンドを同じシェル・同じ cwd で再起動する (`boot_spawn::pty_spec_for` が `agent_pty_spec` を使う)。つまり終了時に Claude Code が動いていたタブは、再起動後も Claude Code が立ち上がった状態で戻る。会話そのものは再現されない (エージェント側の `--resume` 等を `command` に書けば継続できる)。
 
 ---
 
