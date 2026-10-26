@@ -712,6 +712,7 @@ version = "0.0.1"
 dependencies = [
  "noriba-terminal",
  "portable-pty",
+ "tempfile",
  "thiserror 1.0.69",
  "windows",
 ]
