@@ -2960,3 +2960,12 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md
   (`cargo xtask qa bless`) on each OS before its Gate 1 record.
 - Issues: #121, #122, #123 and #126 closed as not planned; #119 stays done (it shipped). The image viewer (#47)
   moves from v0.5.24 to v0.5.25.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-27-noriba-v0.5.24-remove-agent-profiles-review.md`),
+  run after the Windows Gate 1 and before the macOS one so a code fix would not have invalidated both records; zero
+  critical, zero important, three minors (two history wordings fixed in the review commit, one test-fixture nit
+  deferred: `v0_5_22_profiles_table_is_ignored` pins unknown-key tolerance, not that neighbouring values survive).
+- Gate 1: Windows (record `6e76622f` on `0141b587`, re-recorded on the final commit after the Gate 2 docs commit so
+  the two records differ only inside `docs/qa/results/`; 11/11 gates, 284 items, 3,574 passed / 0 failed / 10
+  ignored) and macOS (record `1dd2d750` on `6e76622f`, asked through `noriba-cli msg`; baselines re-blessed for the
+  four modals scenes that lost the Profile Picker; 11/11 gates, 367 items, 3,497 passed / 0 failed / 5 ignored).
+  `qa merge v0.5.24` / `qa status v0.5.24`: 0 automated problems. Completed 2026-10-27.
