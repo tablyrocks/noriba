@@ -9,14 +9,18 @@ use noriba_gui::viewer::watch::{LoadEvent, Loader, WatchKey};
 fn raw_of(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { raw, .. } => raw,
-        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+            panic!("expected Markdown content")
+        }
     }
 }
 
 fn html_of(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { html, .. } => html,
-        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+            panic!("expected Markdown content")
+        }
     }
 }
 
@@ -272,4 +276,46 @@ fn a_change_made_while_the_watch_registers_is_picked_up() {
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("during\n"));
+}
+
+#[test]
+fn an_image_is_loaded_as_bytes_with_its_mime_and_the_same_bytes_are_not_pushed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.png");
+    std::fs::write(&f, b"\x89PNG\r\n\x1a\nx").unwrap();
+    let (l, wakes) = loader();
+    let k = key();
+    l.watch(k, f.clone());
+    match next(&l, Duration::from_secs(5)).expect("loaded") {
+        LoadEvent::Loaded { key, content } => {
+            assert_eq!(key, k);
+            match &*content {
+                DocContent::Image { bytes, mime, .. } => {
+                    assert_eq!(bytes.as_slice(), b"\x89PNG\r\n\x1a\nx");
+                    assert_eq!(*mime, "image/png");
+                }
+                other => panic!("expected Image content, got {other:?}"),
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(wakes.load(Ordering::SeqCst) >= 1);
+    wait_registered(&l, 1);
+    std::fs::write(&f, b"\x89PNG\r\n\x1a\nx").unwrap();
+    assert!(
+        next(&l, Duration::from_millis(800)).is_none(),
+        "the same bytes are not pushed again"
+    );
+    std::fs::write(&f, b"\x89PNG\r\n\x1a\ny").unwrap();
+    let changed = std::iter::from_fn(|| next(&l, Duration::from_secs(5))).find_map(|e| match e {
+        LoadEvent::Loaded { content, .. } => match &*content {
+            DocContent::Image { bytes, .. } => Some(bytes.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert!(
+        changed.is_some_and(|b| b.ends_with(b"y")),
+        "the new bytes are pushed"
+    );
 }

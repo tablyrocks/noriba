@@ -121,11 +121,6 @@ fn open_external_titles_and_lines_per_kind() {
         ),
         (ExternalKind::Folder, "Open this folder?", folder_line),
         (
-            ExternalKind::Image,
-            "Open this file?",
-            "Your default app will open:",
-        ),
-        (
             ExternalKind::File,
             "Open this file?",
             "Your default app will open:",

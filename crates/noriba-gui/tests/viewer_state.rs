@@ -174,6 +174,62 @@ fn pdf_content_equality_is_by_digest_not_by_bytes() {
 }
 
 #[test]
+fn image_content_equality_is_by_digest_not_by_bytes() {
+    use noriba_gui::viewer::state::DocContent;
+    let a = DocContent::Image {
+        bytes: vec![1, 2, 3],
+        mime: "image/png",
+        digest: 7,
+    };
+    let b = DocContent::Image {
+        bytes: vec![9, 9, 9],
+        mime: "image/png",
+        digest: 7,
+    };
+    let c = DocContent::Image {
+        bytes: vec![1, 2, 3],
+        mime: "image/png",
+        digest: 8,
+    };
+    assert_eq!(
+        a, b,
+        "same digest and length: equal without comparing bytes"
+    );
+    assert_ne!(a, c);
+    assert!(a.has_bytes() && !a.is_pdf());
+    assert!(
+        DocContent::Pdf {
+            bytes: vec![],
+            digest: 0
+        }
+        .has_bytes()
+    );
+    assert!(
+        !DocContent::Markdown {
+            html: String::new(),
+            raw: String::new()
+        }
+        .has_bytes()
+    );
+}
+
+#[test]
+fn image_view_sanitized_falls_back_to_fit_and_clamps_the_ratios() {
+    use noriba_gui::viewer::state::ImageView;
+    let v = ImageView {
+        width: 10,
+        height: 5,
+        zoom: Some(f32::NAN),
+        x_ratio: 2.0,
+        y_ratio: -1.0,
+    }
+    .sanitized();
+    assert_eq!(v.zoom, None);
+    assert_eq!((v.x_ratio, v.y_ratio), (1.0, 0.0));
+    assert_eq!((v.width, v.height), (10, 5));
+}
+
+#[test]
 fn restore_sanitises_pdf_page_and_zoom() {
     use noriba_gui::viewer::state::PdfView;
     let mut hub = ViewerHub::default();

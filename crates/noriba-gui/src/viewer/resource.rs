@@ -32,7 +32,7 @@ impl ServedBytes {
             ServedBytes::Owned(v) => v,
             ServedBytes::Static(s) => s,
             ServedBytes::Pdf(c) => match &**c {
-                DocContent::Pdf { bytes, .. } => bytes,
+                DocContent::Pdf { bytes, .. } | DocContent::Image { bytes, .. } => bytes,
                 DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
             },
         }

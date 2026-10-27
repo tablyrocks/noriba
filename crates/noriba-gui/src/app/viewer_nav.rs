@@ -25,6 +25,7 @@ const NOT_ON_SCREEN: &str = "the PDF is not on screen (switch to this terminal a
 const NO_ANSWER: &str = "the viewer page did not answer";
 const PDF_BY_PAGE: &str = "a PDF is addressed by page (p.3), not by line";
 const TEXT_BY_LINE: &str = "a Markdown or source file is addressed by line (12), not by page";
+const IMAGE_NO_PLACE: &str = "an image has no lines or pages to address";
 const NO_PREVIOUS_FIND: &str = "no previous find";
 const BACKGROUND: &str = " (shown when this terminal is active)";
 /// How many characters of a line a `goto` reply quotes.
@@ -69,19 +70,17 @@ fn line_text(text: &str, line: u32) -> String {
         .collect()
 }
 
-/// The kind name `view status` shows: `Markdown`, `PDF` or the language.
+/// The kind name `view status` shows: `Markdown`, `PDF`, the language or
+/// the image format.
 fn kind_name(path: &Path, content: Option<&DocContent>) -> &'static str {
     let kind = match content {
         Some(DocContent::Markdown { .. }) => DocumentKind::Markdown,
         Some(DocContent::Pdf { .. }) => DocumentKind::Pdf,
         Some(DocContent::Code { .. }) => DocumentKind::Code,
-        None => document_kind(path).unwrap_or(DocumentKind::Code),
+        Some(DocContent::Image { .. }) => DocumentKind::Image,
+        None => document_kind(path),
     };
-    match kind {
-        DocumentKind::Markdown => "Markdown",
-        DocumentKind::Pdf => "PDF",
-        DocumentKind::Code => noriba_viewer::code::language_for(path).name,
-    }
+    kind.label(path)
 }
 
 /// The searchable text of a Markdown (its source) or source file.
@@ -89,7 +88,7 @@ fn source_text(content: &DocContent) -> Option<&str> {
     match content {
         DocContent::Markdown { raw, .. } => Some(raw),
         DocContent::Code { text, .. } => Some(text),
-        DocContent::Pdf { .. } => None,
+        DocContent::Pdf { .. } | DocContent::Image { .. } => None,
     }
 }
 
@@ -113,10 +112,11 @@ fn location_text(path: &str, loc: Location) -> String {
 /// Refuse a location whose unit does not fit the file's kind (by extension,
 /// so a file not loaded yet is refused too).
 fn check_unit(path: &Path, at: Location) -> Result<(), String> {
-    match (
-        document_kind(path) == Some(DocumentKind::Pdf),
-        at.is_pages(),
-    ) {
+    let kind = document_kind(path);
+    if kind == DocumentKind::Image {
+        return Err(IMAGE_NO_PLACE.into());
+    }
+    match (kind.has_pages(), at.is_pages()) {
         (true, false) => Err(PDF_BY_PAGE.into()),
         (false, true) => Err(TEXT_BY_LINE.into()),
         _ => Ok(()),
@@ -506,8 +506,11 @@ impl App {
             return IpcStep::Reply(IpcResponse::err(NO_FILE));
         };
         let reply = match (document_kind(&s.path), s.content.as_deref()) {
-            (_, Some(DocContent::Code { .. })) | (Some(DocumentKind::Code), None) => {
+            (_, Some(DocContent::Code { .. })) | (DocumentKind::Code, None) => {
                 IpcResponse::ok_with_data("no outline (source file)")
+            }
+            (_, Some(DocContent::Image { .. })) | (DocumentKind::Image, None) => {
+                IpcResponse::ok_with_data("no outline (image)")
             }
             (_, None) => IpcResponse::err(LOADING),
             (_, Some(DocContent::Markdown { raw, .. })) => {
@@ -534,10 +537,16 @@ impl App {
             return IpcResponse::ok_with_data(format!("{path} (loading)"));
         };
         let reply = match source_text(content) {
-            None => match s.pdf_view {
-                Some(v) if v.pages > 0 => format!("{path} p.{} of {} (PDF)", v.page, v.pages),
-                Some(v) => format!("{path} p.{} (PDF)", v.page),
-                None => format!("{path} (PDF; not shown yet)"),
+            None => match (content, s.pdf_view) {
+                (DocContent::Image { .. }, _) => format!(
+                    "{path} ({}; not shown yet)",
+                    kind_name(&s.path, Some(content))
+                ),
+                (_, Some(v)) if v.pages > 0 => {
+                    format!("{path} p.{} of {} (PDF)", v.page, v.pages)
+                }
+                (_, Some(v)) => format!("{path} p.{} (PDF)", v.page),
+                (_, None) => format!("{path} (PDF; not shown yet)"),
             },
             Some(text) => {
                 let kind = kind_name(&s.path, Some(content));

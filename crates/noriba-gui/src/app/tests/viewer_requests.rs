@@ -31,7 +31,7 @@ fn open_from_a_background_terminal_marks_it_unseen_and_does_not_switch() {
 }
 
 #[test]
-fn open_rejects_unknown_terminals_missing_files_and_images() {
+fn open_rejects_unknown_terminals_and_missing_files_and_opens_images() {
     let mut app = App::new_test_app().unwrap();
     let t = app.test_seed_active_terminal().into_uuid().to_string();
     let dir = tempfile::tempdir().unwrap();
@@ -64,16 +64,58 @@ fn open_rejects_unknown_terminals_missing_files_and_images() {
         path: png,
         at: None,
     });
-    assert!(
-        image
-            .error
-            .unwrap()
-            .starts_with("not a viewable file (images are not supported yet): ")
-    );
+    assert!(image.ok, "an image opens: {:?}", image.error);
+    assert!(app.state().viewer.get(tid).unwrap().path.ends_with("a.png"));
 }
 
 #[test]
-fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code() {
+fn an_image_refuses_a_line_or_page_and_has_no_outline() {
+    use noriba_viewer::location::Location;
+    let mut app = App::new_test_app().unwrap();
+    let t = app.test_seed_active_terminal().into_uuid().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("a.png");
+    std::fs::write(&png, "x").unwrap();
+    for at in [
+        Location::Lines {
+            first: 12,
+            last: 12,
+        },
+        Location::Pages { first: 1, last: 1 },
+    ] {
+        let r = app.handle_ipc_request(IpcRequest::Open {
+            terminal: t.clone(),
+            path: png.clone(),
+            at: Some(at),
+        });
+        assert_eq!(
+            r.error.as_deref(),
+            Some("an image has no lines or pages to address"),
+            "{at:?}"
+        );
+    }
+    let opened = app.handle_ipc_request(IpcRequest::Open {
+        terminal: t.clone(),
+        path: png,
+        at: None,
+    });
+    assert!(opened.ok, "{opened:?}");
+    let goto = app.handle_ipc_request(IpcRequest::Goto {
+        terminal: t.clone(),
+        at: Location::Lines { first: 1, last: 1 },
+    });
+    assert_eq!(
+        goto.error.as_deref(),
+        Some("an image has no lines or pages to address")
+    );
+    let outline = app.handle_ipc_request(IpcRequest::Outline { terminal: t });
+    assert!(outline.ok, "{outline:?}");
+    assert_eq!(outline.data.as_deref(), Some("no outline (image)"));
+}
+
+#[test]
+fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code_and_an_image_link_opens_the_image()
+ {
     let mut app = App::new_test_app().unwrap();
     let tid = app.test_seed_active_terminal();
     let t = tid.into_uuid().to_string();
@@ -104,14 +146,7 @@ fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code() {
     );
     open_doc(&mut app);
     app.on_viewer_message(r#"{"kind":"link","href":"x.png"}"#);
-    assert!(
-        app.state()
-            .viewer
-            .get(tid)
-            .unwrap()
-            .path
-            .ends_with("doc.md")
-    );
+    assert!(app.state().viewer.get(tid).unwrap().path.ends_with("x.png"));
 }
 
 #[test]

@@ -266,8 +266,7 @@ fn run(
                     }
                     *n += 1;
                 }
-                let kind =
-                    noriba_viewer::resolve::document_kind(&path).unwrap_or(DocumentKind::Markdown);
+                let kind = noriba_viewer::resolve::document_kind(&path);
                 entries.insert(
                     key,
                     Entry {
@@ -431,6 +430,24 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
             }
             DocContent::Pdf { bytes, digest }
         }
+        DocumentKind::Image => {
+            let digest = fnv1a64(&bytes);
+            if let Some(DocContent::Image {
+                digest: last,
+                bytes: last_bytes,
+                ..
+            }) = e.last.as_deref()
+                && *last == digest
+                && last_bytes.len() == bytes.len()
+            {
+                return None;
+            }
+            DocContent::Image {
+                bytes,
+                mime: crate::viewer::resource::image_mime(&e.path),
+                digest,
+            }
+        }
         DocumentKind::Markdown => {
             let raw = noriba_viewer::markdown::normalize_source(&bytes);
             if let Some(DocContent::Markdown { raw: last, .. }) = e.last.as_deref()
@@ -485,7 +502,7 @@ mod tests {
             path: path.to_path_buf(),
             dir: canonical_dir(path.parent().unwrap()),
             name: path.file_name().unwrap().to_os_string(),
-            kind: noriba_viewer::resolve::document_kind(path).unwrap_or(DocumentKind::Markdown),
+            kind: noriba_viewer::resolve::document_kind(path),
             last: None,
             due: None,
             retries: 0,

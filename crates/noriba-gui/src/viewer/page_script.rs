@@ -63,6 +63,19 @@ pub fn set_pdf_document(version: u64, position: Option<crate::viewer::state::Pdf
     format!("window.noriba.setDocument({arg});")
 }
 
+/// v0.5.26: an image document; `position` restores the zoom and scroll
+/// (terminal switch, restart), `None` keeps the page's own (a reload).
+pub fn set_image_document(
+    version: u64,
+    mime: &str,
+    position: Option<crate::viewer::state::ImageView>,
+) -> String {
+    let position =
+        position.map(|p| json!({ "x_ratio": p.x_ratio, "y_ratio": p.y_ratio, "zoom": p.zoom }));
+    let arg = json!({ "kind": "image", "mime": mime, "position": position, "scroll": null, "version": version });
+    format!("window.noriba.setDocument({arg});")
+}
+
 /// v0.5.13: a source file; `highlight` is false for files too large to
 /// colour. `scroll` follows the Markdown rule (`None` keeps the page's own).
 pub fn set_code_document(
@@ -133,6 +146,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn image_document_call_is_json() {
+        use crate::viewer::state::ImageView;
+        let v = ImageView {
+            width: 0,
+            height: 0,
+            zoom: None,
+            x_ratio: 0.0,
+            y_ratio: 0.0,
+        };
+        assert_eq!(
+            set_image_document(7, "image/png", Some(v)),
+            "window.noriba.setDocument({\"kind\":\"image\",\"mime\":\"image/png\",\"position\":{\"x_ratio\":0.0,\"y_ratio\":0.0,\"zoom\":null},\"scroll\":null,\"version\":7});"
+        );
+        assert_eq!(
+            set_image_document(7, "image/svg+xml", None),
+            "window.noriba.setDocument({\"kind\":\"image\",\"mime\":\"image/svg+xml\",\"position\":null,\"scroll\":null,\"version\":7});"
+        );
+    }
 
     #[test]
     fn code_document_call_is_json() {

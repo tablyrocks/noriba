@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::state::ids::TerminalId;
 use crate::viewer::page_script;
-use crate::viewer::state::{DocContent, PageRequestKind, PdfView, ViewMode};
+use crate::viewer::state::{DocContent, ImageView, PageRequestKind, PdfView, ViewMode};
 use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
 
 #[derive(Debug, Default)]
@@ -34,6 +34,15 @@ const PDF_START: PdfView = PdfView {
     pages: 0,
     y_ratio: 0.0,
     zoom: None,
+};
+
+/// The image twin of `PDF_START`: fit, scrolled to the top-left.
+const IMAGE_START: ImageView = ImageView {
+    width: 0,
+    height: 0,
+    zoom: None,
+    x_ratio: 0.0,
+    y_ratio: 0.0,
 };
 
 impl PageSync {
@@ -84,6 +93,14 @@ impl PageSync {
                             out.push(page_script::set_pdf_document(
                                 spec.doc_version,
                                 restore.then(|| spec.pdf_view.unwrap_or(PDF_START)),
+                            ));
+                        }
+                        // Same rule as a PDF: a position on a switch, null on a reload.
+                        DocContent::Image { mime, .. } => {
+                            out.push(page_script::set_image_document(
+                                spec.doc_version,
+                                mime,
+                                restore.then(|| spec.image_view.unwrap_or(IMAGE_START)),
                             ));
                         }
                     }
@@ -230,6 +247,7 @@ mod tests {
             doc_dir: None,
             pdf: None,
             pdf_view: None,
+            image_view: None,
             jump: None,
             page_request: None,
             scale: 1.0,
@@ -252,6 +270,52 @@ mod tests {
             }),
             ..spec(t, version, None)
         }
+    }
+
+    fn image_spec(t: TerminalId, version: u64) -> ViewerSurfaceSpec {
+        let content = Arc::new(DocContent::Image {
+            bytes: b"\x89PNG".to_vec(),
+            mime: "image/png",
+            digest: version,
+        });
+        ViewerSurfaceSpec {
+            content: Some(content.clone()),
+            pdf: Some(crate::viewer::surface::PdfBytes { version, content }),
+            image_view: None,
+            ..spec(t, version, None)
+        }
+    }
+
+    #[test]
+    fn an_image_is_pushed_with_a_start_view_on_a_switch_and_null_on_a_reload() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let mut s = PageSync::default();
+        let first = s.plan(&image_spec(a, 1));
+        assert!(
+            doc_call(&first).contains("\"kind\":\"image\"")
+                && doc_call(&first)
+                    .contains("\"position\":{\"x_ratio\":0.0,\"y_ratio\":0.0,\"zoom\":null}")
+        );
+        let reload = s.plan(&image_spec(a, 2));
+        assert!(doc_call(&reload).contains("\"position\":null"));
+        let mut b_spec = image_spec(b, 3);
+        b_spec.image_view = Some(ImageView {
+            width: 10,
+            height: 5,
+            zoom: Some(2.0),
+            x_ratio: 0.5,
+            y_ratio: 0.25,
+        });
+        assert!(
+            doc_call(&s.plan(&b_spec))
+                .contains("\"position\":{\"x_ratio\":0.5,\"y_ratio\":0.25,\"zoom\":2.0}")
+        );
+        let back = s.plan(&image_spec(a, 2));
+        assert!(
+            doc_call(&back)
+                .contains("\"position\":{\"x_ratio\":0.0,\"y_ratio\":0.0,\"zoom\":null}"),
+            "A gets its own start view, not B's"
+        );
     }
 
     fn code_spec(t: TerminalId, version: u64, text: &str) -> ViewerSurfaceSpec {
@@ -308,6 +372,8 @@ mod tests {
         assert!(s.pdf_shown);
         assert_eq!(count(&s.plan(&code_spec(a, 4, "fn b() {}"))), 1);
         assert!(!s.pdf_shown, "the code push replaced the PDF");
+        assert_eq!(count(&s.plan(&image_spec(a, 5))), 1);
+        assert_eq!(count(&s.plan(&spec(a, 6, Some("<p>n</p>")))), 1);
     }
 
     #[test]

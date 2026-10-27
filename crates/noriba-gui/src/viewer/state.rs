@@ -52,17 +52,29 @@ pub enum DocContent {
         language: &'static str,
         highlight: bool,
     },
+    /// v0.5.26: an image file's bytes, served to the page as `image/<version>`.
+    Image {
+        bytes: Vec<u8>,
+        mime: &'static str,
+        digest: u64,
+    },
 }
 
 impl DocContent {
     pub fn is_pdf(&self) -> bool {
         matches!(self, DocContent::Pdf { .. })
     }
+
+    /// Whether the page fetches the content as bytes (a PDF or an image).
+    pub fn has_bytes(&self) -> bool {
+        matches!(self, DocContent::Pdf { .. } | DocContent::Image { .. })
+    }
 }
 
 /// `Pdf` compares by digest and length only: the macOS host compares the
 /// whole declaration every frame, and a 50 MB byte compare there would
 /// cost more than the frame.
+/// `Image` follows the same rule.
 impl PartialEq for DocContent {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -92,6 +104,18 @@ impl PartialEq for DocContent {
                     highlight: f,
                 },
             ) => a == d && b == e && c == f,
+            (
+                DocContent::Image {
+                    bytes: a,
+                    digest: x,
+                    ..
+                },
+                DocContent::Image {
+                    bytes: b,
+                    digest: y,
+                    ..
+                },
+            ) => x == y && a.len() == b.len(),
             _ => false,
         }
     }
@@ -115,6 +139,8 @@ pub struct ViewerState {
     pub unseen_open: bool,
     /// v0.5.8: where this terminal is reading its PDF (`None` for Markdown).
     pub pdf_view: Option<PdfView>,
+    /// v0.5.26: how this terminal is viewing its image (`None` for other kinds).
+    pub image_view: Option<ImageView>,
     /// v0.5.14: the last `view goto` / `find` jump the page is asked to show.
     pub jump: Option<Jump>,
     /// v0.5.14: the line range the page reports on screen (code / Markdown).
@@ -192,6 +218,30 @@ impl PdfView {
             pages: self.pages,
             y_ratio: sanitize_ratio(self.y_ratio, 0.0),
             zoom: sanitize_zoom(self.zoom),
+        }
+    }
+}
+
+/// v0.5.26: how the page shows an image (spec ﾂｧ2.2): its natural size, the
+/// zoom (`None` = fit) and the scroll as a share of the scrollable range.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImageView {
+    pub width: u32,
+    pub height: u32,
+    pub zoom: Option<f32>,
+    pub x_ratio: f32,
+    pub y_ratio: f32,
+}
+
+impl ImageView {
+    /// A view from the page or a file made safe: zoom as for a PDF, ratios 0..=1.
+    pub fn sanitized(self) -> ImageView {
+        ImageView {
+            width: self.width,
+            height: self.height,
+            zoom: sanitize_zoom(self.zoom),
+            x_ratio: sanitize_ratio(self.x_ratio, 0.0),
+            y_ratio: sanitize_ratio(self.y_ratio, 0.0),
         }
     }
 }
@@ -320,6 +370,7 @@ impl ViewerHub {
                 updated_at: None,
                 unseen_open: !active,
                 pdf_view: None,
+                image_view: None,
                 jump: None,
                 lines_on_screen: None,
                 find: None,

@@ -71,11 +71,7 @@ fn open_external_open_button_opens_the_url() {
 #[test]
 fn open_external_open_button_opens_the_path() {
     let path = PathBuf::from(r"C:\work\docs");
-    for kind in [
-        ExternalKind::Folder,
-        ExternalKind::File,
-        ExternalKind::Image,
-    ] {
+    for kind in [ExternalKind::Folder, ExternalKind::File] {
         let mut app = App::new_test_app().unwrap();
         app.push_modal(Modal::open_external(kind, path.display().to_string()));
         app.state_mut().modal_stack.last_mut().unwrap().focus_next();

@@ -161,12 +161,6 @@ impl App {
                 if !path.is_file() {
                     return IpcResponse::err(format!("no such file: {}", path.display()));
                 }
-                if noriba_viewer::resolve::document_kind(&path).is_none() {
-                    return IpcResponse::err(format!(
-                        "not a viewable file (images are not supported yet): {}",
-                        path.display()
-                    ));
-                }
                 match at {
                     Some(at) => self.open_at(tid, path, at),
                     None => {
@@ -347,10 +341,7 @@ impl App {
                 };
             }
             LoadEvent::TooLarge { .. } => {
-                s.status = DocStatus::TooLarge(
-                    noriba_viewer::resolve::document_kind(&s.path)
-                        .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
-                )
+                s.status = DocStatus::TooLarge(noriba_viewer::resolve::document_kind(&s.path))
             }
             LoadEvent::Binary { .. } => s.status = DocStatus::Binary,
             LoadEvent::Failed { error, .. } => {
@@ -636,7 +627,7 @@ impl App {
             .ok()
             .zip(dir.canonicalize().ok())
             .is_some_and(|(t, d)| t.starts_with(d));
-        if inside && noriba_viewer::resolve::document_kind(&target).is_some() && target.is_file() {
+        if inside && target.is_file() {
             self.open_viewer(tid, target);
         }
     }
@@ -766,6 +757,7 @@ impl App {
                 }
             }),
             pdf_view: s.pdf_view,
+            image_view: s.image_view,
             jump: s.jump.clone(),
             page_request: s.page_request.clone(),
             scale: self.present_scale(),

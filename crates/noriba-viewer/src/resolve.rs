@@ -16,35 +16,64 @@ pub enum DocumentKind {
     Pdf,
     /// v0.5.13: any other text file (shown with line numbers).
     Code,
+    /// v0.5.26: a PNG / JPEG / GIF / WebP / SVG file (shown as an image).
+    Image,
 }
 
 impl DocumentKind {
     pub fn max_bytes(self) -> u64 {
         match self {
-            DocumentKind::Markdown | DocumentKind::Code => MAX_FILE_BYTES,
+            DocumentKind::Markdown | DocumentKind::Code | DocumentKind::Image => MAX_FILE_BYTES,
             DocumentKind::Pdf => MAX_PDF_BYTES,
+        }
+    }
+
+    /// Whether a place in the document is a line (Markdown / Code).
+    pub fn has_lines(self) -> bool {
+        matches!(self, DocumentKind::Markdown | DocumentKind::Code)
+    }
+
+    /// Whether a place in the document is a page (PDF).
+    pub fn has_pages(self) -> bool {
+        self == DocumentKind::Pdf
+    }
+
+    /// The name shown in the header and `view status`; an image is named by
+    /// its extension (case-insensitive), code by its language.
+    pub fn label(self, path: &Path) -> &'static str {
+        match self {
+            DocumentKind::Markdown => "Markdown",
+            DocumentKind::Pdf => "PDF",
+            DocumentKind::Code => crate::code::language_for(path).name,
+            DocumentKind::Image => {
+                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                match ext.to_ascii_lowercase().as_str() {
+                    "png" => "PNG",
+                    "jpg" | "jpeg" => "JPEG",
+                    "gif" => "GIF",
+                    "webp" => "WebP",
+                    _ => "SVG",
+                }
+            }
         }
     }
 }
 
 /// The kind from the extension (case-insensitive): `md` / `markdown` ->
-/// Markdown, `pdf` -> PDF, a raster image extension -> `None`, anything else
-/// (including no extension and `.svg`, whose markup is only ever shown as
-/// text, never handed to a default app that runs its script) -> Code.
-pub fn document_kind(path: &Path) -> Option<DocumentKind> {
+/// Markdown, `pdf` -> PDF, an image extension (including `.svg`, which the
+/// page shows as an image, never handing it to a default app) -> Image,
+/// anything else (including no extension) -> Code.
+pub fn document_kind(path: &Path) -> DocumentKind {
     let ext = path.extension().and_then(|e| e.to_str());
     match ext {
         Some(e) if e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown") => {
-            Some(DocumentKind::Markdown)
+            DocumentKind::Markdown
         }
-        Some(e) if e.eq_ignore_ascii_case("pdf") => Some(DocumentKind::Pdf),
-        Some(e)
-            if !e.eq_ignore_ascii_case("svg")
-                && IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) =>
-        {
-            None
+        Some(e) if e.eq_ignore_ascii_case("pdf") => DocumentKind::Pdf,
+        Some(e) if IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) => {
+            DocumentKind::Image
         }
-        _ => Some(DocumentKind::Code),
+        _ => DocumentKind::Code,
     }
 }
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -58,7 +87,7 @@ pub enum AssetError {
 }
 
 pub fn is_markdown(path: &Path) -> bool {
-    document_kind(path) == Some(DocumentKind::Markdown)
+    document_kind(path) == DocumentKind::Markdown
 }
 
 pub fn resolve_asset(doc_dir: &Path, url_path: &str) -> Result<PathBuf, AssetError> {
@@ -168,45 +197,51 @@ mod tests {
     }
 
     #[test]
-    fn source_and_unknown_files_are_code_and_images_are_not() {
+    fn source_and_unknown_files_are_code_and_images_are_images() {
+        for p in ["a.rs", "Cargo.toml", ".gitignore", "Makefile", "a.xyz"] {
+            assert_eq!(document_kind(Path::new(p)), DocumentKind::Code, "{p}");
+        }
         for p in [
-            "a.rs",
-            "A.RS",
-            "Cargo.toml",
-            "Makefile",
-            ".gitignore",
-            "x.xyz",
-            "notes.txt",
-            "c.svg",
+            "a.png", "a.PNG", "a.jpg", "a.JPEG", "a.gif", "a.webp", "a.svg", "a.SVG",
         ] {
-            assert_eq!(document_kind(Path::new(p)), Some(DocumentKind::Code), "{p}");
+            assert_eq!(document_kind(Path::new(p)), DocumentKind::Image, "{p}");
         }
-        for p in ["a.png", "b.JPG", "d.webp"] {
-            assert_eq!(document_kind(Path::new(p)), None, "{p}");
+        assert_eq!(DocumentKind::Image.max_bytes(), MAX_FILE_BYTES);
+    }
+
+    #[test]
+    fn image_kinds_have_no_lines_or_pages_and_a_label() {
+        assert!(!DocumentKind::Image.has_lines() && !DocumentKind::Image.has_pages());
+        assert!(DocumentKind::Markdown.has_lines() && DocumentKind::Code.has_lines());
+        assert!(DocumentKind::Pdf.has_pages() && !DocumentKind::Pdf.has_lines());
+        for (p, label) in [
+            ("a.png", "PNG"),
+            ("a.jpg", "JPEG"),
+            ("a.JPEG", "JPEG"),
+            ("a.gif", "GIF"),
+            ("a.webp", "WebP"),
+            ("a.svg", "SVG"),
+            ("a.md", "Markdown"),
+            ("a.pdf", "PDF"),
+            ("a.rs", "Rust"),
+        ] {
+            assert_eq!(
+                document_kind(Path::new(p)).label(Path::new(p)),
+                label,
+                "{p}"
+            );
         }
-        assert_eq!(
-            document_kind(Path::new("a.md")),
-            Some(DocumentKind::Markdown)
-        );
-        assert_eq!(document_kind(Path::new("a.pdf")), Some(DocumentKind::Pdf));
-        assert_eq!(DocumentKind::Code.max_bytes(), MAX_FILE_BYTES);
     }
 
     #[test]
     fn document_kind_comes_from_the_extension() {
-        assert_eq!(
-            document_kind(Path::new("a.md")),
-            Some(DocumentKind::Markdown)
-        );
+        assert_eq!(document_kind(Path::new("a.md")), DocumentKind::Markdown);
         assert_eq!(
             document_kind(Path::new("A.MarkDown")),
-            Some(DocumentKind::Markdown)
+            DocumentKind::Markdown
         );
-        assert_eq!(
-            document_kind(Path::new("report.PDF")),
-            Some(DocumentKind::Pdf)
-        );
-        assert_eq!(document_kind(Path::new("pdf")), Some(DocumentKind::Code));
+        assert_eq!(document_kind(Path::new("report.PDF")), DocumentKind::Pdf);
+        assert_eq!(document_kind(Path::new("pdf")), DocumentKind::Code);
         assert_eq!(MAX_PDF_BYTES, 50 * 1024 * 1024);
         assert_eq!(MAX_FILE_BYTES, 10 * 1024 * 1024);
     }

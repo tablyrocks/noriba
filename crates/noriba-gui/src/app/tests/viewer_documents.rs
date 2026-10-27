@@ -7,14 +7,18 @@ use crate::viewer::watch::{LoadEvent, WatchKey};
 fn markdown_raw(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { raw, .. } => raw,
-        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+            panic!("expected Markdown content")
+        }
     }
 }
 
 fn markdown_html(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { html, .. } => html,
-        DocContent::Pdf { .. } | DocContent::Code { .. } => panic!("expected Markdown content"),
+        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+            panic!("expected Markdown content")
+        }
     }
 }
 

@@ -45,7 +45,7 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
         .platform_error
         .clone()
         .or_else(|| crate::viewer::surface::status_text(&s.status));
-    let kind = noriba_viewer::resolve::document_kind(&s.path);
+    let kind = Some(noriba_viewer::resolve::document_kind(&s.path));
     Some(ViewerHeaderView {
         file_name,
         mode: s.mode,
@@ -53,8 +53,15 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
         updated_alpha: crate::viewer::state::updated_alpha(s.updated_at, std::time::Instant::now()),
         status_text,
         kind,
-        language: (kind == Some(noriba_viewer::resolve::DocumentKind::Code))
-            .then(|| noriba_viewer::code::language_for(&s.path).name.to_string()),
+        language: kind
+            .filter(|k| {
+                matches!(
+                    k,
+                    noriba_viewer::resolve::DocumentKind::Code
+                        | noriba_viewer::resolve::DocumentKind::Image
+                )
+            })
+            .map(|k| k.label(&s.path).to_string()),
         pdf_page: s.pdf_view.map(|v| (v.page, v.pages)),
     })
 }

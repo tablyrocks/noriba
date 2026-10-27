@@ -63,6 +63,20 @@ fn clicking_a_markdown_path_opens_the_viewer_at_its_line() {
 }
 
 #[test]
+fn clicking_an_image_path_opens_the_viewer_without_asking_and_drops_the_line() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.png"), b"\x89PNG").unwrap();
+    let (mut app, tid) = app_in(dir.path());
+    app.activate_link(tid, path("a.png", Some(12)));
+    app.test_wait_link_probes();
+    assert_eq!(open_external_count(&app), 0);
+    assert!(app.modal_stack().is_empty());
+    let v = app.state().viewer.get(tid).expect("the viewer opened");
+    assert_eq!(v.path, canonical(&dir.path().join("a.png")));
+    assert!(v.jump.is_none(), "an image has no line to jump to");
+}
+
+#[test]
 fn clicking_a_url_asks_first() {
     let mut app = App::new_test_app().unwrap();
     let (tid, _fake) = app.test_seed_fake_session();
