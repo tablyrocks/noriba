@@ -129,10 +129,10 @@ window.noriba.setDocument({ kind: "image", version, mime, position, scroll: null
 - `viewer.js` の `setDocument`: `kind === 'image'` なら `setImageDocument(args)` へ。`#doc` を `<div id="image"><img src="image/<version>"></div>` に置き換え、`#raw` を空に、`setMode` はコードと同じく無視 (`inCode()` と並べて `inImage()`)。`lineOf` / `selection` / `postScroll` の `first_line` / `last_line` は画像では `null`。
 - `window.noribaImage.open({ version, mime, position, host, post })`:
   - `img.onload` で `naturalWidth` / `naturalHeight` を読み、`fit` を計算して `post({ kind: 'image-info', version, width, height })`。
-  - fit = `min(paneW / w, paneH / h)` で、ラスタは `min(1, …)` (D5)。SVG で `naturalWidth` が 0 (寸法のない SVG) のときはペインの幅いっぱいに置く (倍率の表示は fit のまま)。
+  - fit = `min(paneW / w, paneH / h)` で、ラスタは `min(1, …)` (D5)。SVG の fit は最大倍率 (5.0) で頭打ちにする (ズームキーが fit より小さい倍率へ動かないようにするため)。SVG で `naturalWidth` が 0 (寸法のない SVG) のときはペインの幅いっぱいに置く (倍率の表示は fit のまま)。
   - 倍率の状態は `st.zoom` (`null` = fit) と `st.fit`。表示幅は `w * zoomFactor()`。ペインのリサイズは `ResizeObserver` で `fit` を計算し直し、`st.zoom == null` のときだけ描き直す (pdf-view.js:457 と同じ)。
   - 操作 (D6 / D7): `wheel` + Ctrl / ⌘ で ×1.1 (ポインタの下の点を固定して `scrollTo` を合わせる)、`keydown` の Ctrl / ⌘ + `+` `=` `-` `0`、`gesturestart` / `gesturechange` (macOS)、左ボタンの `mousedown` → `mousemove` で `scrollBy` (カーソルは `grab` / `grabbing`)。`+` と `-` は PDF と同じ ×1.25。倍率は `PDF_ZOOM_MIN` / `MAX` と同じ 0.25〜5.0 に丸める。
-  - 報告: スクロール (150 ms のデバウンス、`viewer.js` の `scroll` と同じ) と倍率の変化で `post({ kind: 'image-view', version, zoom, x_ratio, y_ratio })`。`x_ratio` / `y_ratio` はスクロール量 / スクロール可能量 (0..=1)。
+  - 報告: スクロール (150 ms のデバウンス、`viewer.js` の `scroll` と同じ) と倍率の変化で `post({ kind: 'image-view', version, zoom, x_ratio, y_ratio })`。デバウンスするのはスクロールの報告だけで、倍率の報告はすぐ送る。`x_ratio` / `y_ratio` はスクロール量 / スクロール可能量 (0..=1)。
   - `img.onerror` (解読できない: 中身がテキストの `.png` など) → `post({ kind: 'image-error', version })` と本文に `Cannot decode this image` の表示 (`#status` と同じ見た目)。
   - `close()`: 別の種類の文書が押されたときに `#image` とオブザーバを片付ける (`pdf.close()` と同じ役割)。
 - `viewer.js` の `keydown` (Escape → `focus-terminal`)、`contextmenu` / `dragover` / `drop` の抑止、`mouseup` → `select-done` は今のまま (画像で `select-done` が来ても選択がないので何も起きない)。
@@ -140,11 +140,14 @@ window.noriba.setDocument({ kind: "image", version, mime, position, scroll: null
 ### 3.2 `viewer.css`
 
 ```css
-#image { display:flex; justify-content:center; align-items:flex-start; min-height:calc(100vh - 56px); }
-#image img { display:block; max-width:none; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); image-orientation:from-image; cursor:grab; user-select:none; -webkit-user-drag:none; }
+#image { display:flex; align-items:flex-start; min-height:calc(100vh - 56px); }
+#image img { display:block; flex:none; margin:0 auto; max-width:none; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); image-orientation:from-image; cursor:grab; user-select:none; -webkit-user-drag:none; }
 #image.panning img { cursor:grabbing; }
+#image-error { color:var(--muted); padding:24px 0; }
+#doc:has(#image-error) ~ #status { display:none; }
 ```
 
+- 出荷した規則 (`viewer.css`): 初案の `justify-content:center` を `flex:none` + `margin:0 auto` に変えた。`flex-shrink` が拡大した画像をペインの幅に縮めて切り取り、flex の中央寄せは幅を超えた画像の左側にスクロールで届かなくしたため。解読できないときは、ホストが同じ文言を `#status` にも押すので、`#doc:has(#image-error) ~ #status` で重複を隠す。
 - 横は中央寄せ、縦は上寄せ (PDF のページと同じ)。`body` の `padding` は今のまま。倍率が 1 を超えて横にはみ出したら `body` が横スクロールする。**`viewer.css:15` の `img { max-width:100%; }` (Markdown 用) が効くと幅がペインに丸められて寄れなくなるので、`#image img` で `max-width:none` に戻す**。
 
 ### 3.3 セキュリティ (SVG)

@@ -48,7 +48,7 @@ noriba-cli view close              # ビューアを閉じる
 | ソースコードなどのテキスト | それ以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
 
 - 拡張子の大文字小文字は区別しません (`README.MD` も開けます)。
-- 画像 (`.png`、`.jpg` など) はまだ開けません (`not a viewable file (images are not supported yet)` と表示されます)。
+- 画像 (`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`。10 MB まで) は、ビューアの大きさに収めて単独で開きます。`Ctrl` / `⌘` + ホイール、ピンチ、`Ctrl` / `⌘` + `+` / `-` / `0` でズームし、ドラッグで動かせます。画像には行もページもないので、`x.png:12`、`goto`、`find` は断られ (`an image has no lines or pages to address`)、`outline` は `no outline (image)` と表示します。
 - 上限を超えるファイルも開くことはできますが、ビューアには `Too large (max 10 MB)` (PDF は `Too large (PDFs max 50 MB)`) と表示されます。
 - バイナリに見えるソースファイルやテキストファイル (先頭 8 KiB に NUL バイトがあるもの。UTF-16 のテキストも含みます) は、中身の代わりに `Not a text file` と表示されます。
 
@@ -101,8 +101,8 @@ noriba-cli view close              # ビューアを閉じる
 |---|---|
 | 脚注や見出しなど、同じ文書の中のアンカー (`#...`) | その場所までスクロールします。見出しへのリンク (`[概要](#概要)` など) は見出しが上端に来るようにスクロールします (v0.5.14) |
 | `http://` / `https://` | いつものブラウザで開きます |
-| 同じフォルダかその下にある Markdown、PDF、ソースファイル | このビューアで開きます (ソースファイルはコードとして。v0.5.13) |
-| それ以外 (画像、フォルダの外のファイル、`file:` など) | 何も起きません |
+| 同じフォルダかその下にある Markdown、PDF、画像、ソースファイル | このビューアで開きます (ソースファイルはコードとして。v0.5.13、画像は単独で。v0.5.26) |
+| それ以外 (フォルダの外のファイル、`file:` など) | 何も起きません |
 
 ### 3.4 自動で読み直す
 
@@ -263,7 +263,7 @@ PDF でも同じ流れが使えます。エージェントが PDF に注釈を�
 |---|---|
 | `run this inside a noriba terminal (...)` | noriba の外で実行しています。noriba のターミナルの中で実行してください |
 | `no such file: <パス>` | ファイルがありません (フォルダを指定した場合も同じです)。パスを確かめてください |
-| `not a viewable file (images are not supported yet): <パス>` | 画像はまだ開けません |
+| `an image has no lines or pages to address` | 画像に行やページを指定した (`x.png:12`)、または画像に `goto` / `find` した場合です。場所を付けずに開いてください |
 | `no file is open in the viewer` | `goto` / `find` / `outline` / `status` には、開いている文書が必要です。先に `view open` で開いてください |
 | `line 999 is beyond the end of the file (120 lines)` / `page 999 is beyond the last page (120)` | その場所はありません |
 | `a PDF is addressed by page (p.3), not by line` / `a Markdown or source file is addressed by line (12), not by page` | 場所の書き方をもう一方に変えてください |

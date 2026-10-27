@@ -444,7 +444,7 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_badge::activating_the_terminal_clears_the_badge_and_shows_the_viewer",
   "noriba-gui[lib]::app::tests::viewer_badge::a_viewer_opened_through_open_viewer_is_not_watched_again_on_activation",
   "noriba-gui[lib]::app::tests::viewer_requests::open_from_a_background_terminal_marks_it_unseen_and_does_not_switch",
-  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_and_missing_files_and_opens_images",
   "noriba-gui[lib]::app::tests::viewer_requests::close_removes_the_viewer_and_answers_ok_even_when_none_is_open",
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::viewer_badge_is_last_and_coexists_with_attention",
 ]
@@ -1118,12 +1118,12 @@ expect = "1: the clipboard holds `x.pdf p.3-4 \"...\"` with text from both pages
 
 [[item]]
 id = "VIEW-052"
-title = "A file's kind comes from its extension: Markdown and PDF as before, a raster image extension is refused (None), and every other file or file name (source, Cargo.toml, .gitignore, no extension, .svg) is Code; the language table maps extensions and file names to highlight.js ids and display names (Rust, TOML through the ini grammar, Text for an unknown one), every table id is in the bundled highlight.js, and the highlight (512 KiB) and binary (NUL in the first 8 KiB) thresholds hold"
+title = "A file's kind comes from its extension: Markdown and PDF as before, the six image extensions (png, jpg, jpeg, gif, webp, svg) are Image (v0.5.26, any letter case, with no lines or pages and a PNG / SVG label), and every other file or file name (source, Cargo.toml, .gitignore, no extension) is Code; the language table maps extensions and file names to highlight.js ids and display names (Rust, TOML through the ini grammar, Text for an unknown one), every table id is in the bundled highlight.js, and the highlight (512 KiB) and binary (NUL in the first 8 KiB) thresholds hold"
 introduced = "v0.5.13"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-viewer[lib]::resolve::tests::source_and_unknown_files_are_code_and_images_are_not",
+  "noriba-viewer[lib]::resolve::tests::source_and_unknown_files_are_code_and_images_are_images",
   "noriba-viewer[lib]::resolve::tests::document_kind_comes_from_the_extension",
   "noriba-viewer[lib]::code::tests::languages_come_from_the_extension_or_the_file_name",
   "noriba-viewer[lib]::code::tests::every_table_id_is_in_the_bundled_highlight_js",
@@ -1133,7 +1133,7 @@ tests = [
 
 [[item]]
 id = "VIEW-053"
-title = "Loading a source file: it becomes normalized text (BOM dropped, CRLF to LF) with its language and a highlight flag, an unchanged re-read is not republished, a file over the highlight limit loads without highlighting, a file with NUL bytes sets the Binary status (Not a text file) and keeps the last content and is loaded again once text is written over it, the 10 MB size limit applies to source files, an image is refused over IPC with `not a viewable file (images are not supported yet): <path>`, and a Markdown link to a source file inside the folder opens it as code"
+title = "Loading a source file: it becomes normalized text (BOM dropped, CRLF to LF) with its language and a highlight flag, an unchanged re-read is not republished, a file over the highlight limit loads without highlighting, a file with NUL bytes sets the Binary status (Not a text file) and keeps the last content and is loaded again once text is written over it, the 10 MB size limit applies to source files, an image opens over IPC, and a Markdown link to a source file inside the folder opens it as code and one to an image opens the image"
 introduced = "v0.5.13"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1144,8 +1144,8 @@ tests = [
   "noriba-gui[lib]::viewer::watch::tests::the_size_limit_depends_on_the_kind",
   "noriba-gui[lib]::viewer::surface::status_tests::too_large_names_the_limit_of_the_kind",
   "noriba-gui[lib]::app::tests::viewer_documents::a_binary_load_event_sets_the_binary_status_and_keeps_the_content",
-  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_images",
-  "noriba-gui[lib]::app::tests::viewer_requests::a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_and_missing_files_and_opens_images",
+  "noriba-gui[lib]::app::tests::viewer_requests::a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code_and_an_image_link_opens_the_image",
 ]
 
 [[item]]
@@ -1372,3 +1372,76 @@ steps = """
 3. `noriba-cli view find <a phrase from the body>`; if it reports `no matches`, retry with a shorter phrase
 """
 expect = "2: the bookmarks are listed as `p.<n>  <title>` rows (or `no outline (the PDF has no bookmarks)` when it has none); 3: the phrase is found and selected on its page, or `no matches` is reported (never a hang or `did not answer` on the second run)"
+
+[[item]]
+id = "VIEW-066"
+title = "An image file opens in the viewer (v0.5.26): the six extensions are Image with no lines or pages and a label, a clicked image path opens the viewer without asking and drops a line, the loader keeps the bytes with their MIME and does not push the same bytes again (equality is by digest), the page is pushed with a start view on a switch and null on a reload and an image hidden by another document is released once, the declared version is served with its MIME and any other is refused, the surface declares the bytes, `view open x.png:12` / `goto` / `find` answer `an image has no lines or pages to address` and `outline` answers `no outline (image)`, the page's image-info / image-view / image-error messages update the view and `view status` (`<path> (PNG 1200×800, 75%)`, `fit`, `not shown yet`, `cannot be decoded`) for the shown version only, a saved view is sanitised, and the header shows the label and the zoom instead of the mode segments. The real page is VIEW-067"
+introduced = "v0.5.26"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::resolve::tests::source_and_unknown_files_are_code_and_images_are_images",
+  "noriba-viewer[lib]::resolve::tests::image_kinds_have_no_lines_or_pages_and_a_label",
+  "noriba-viewer[lib]::link::tests::classify_images_open_in_the_viewer_without_a_line",
+  "noriba-viewer[lib]::protocol::tests::image_messages_decode",
+  "noriba-viewer[lib]::shell::tests::image_view_js_is_served_as_a_script",
+  "noriba-gui[lib]::viewer::page_script::tests::image_document_call_is_json",
+  "noriba-gui[lib]::viewer::page_sync::tests::an_image_is_pushed_with_a_start_view_on_a_switch_and_null_on_a_reload",
+  "noriba-gui[lib]::viewer::page_sync::tests::release_empties_an_image_page_once_and_the_next_plan_pushes_it_again",
+  "noriba-gui[lib]::viewer::resource::tests::classify_image_versions",
+  "noriba-gui[lib]::viewer::resource::tests::the_declared_image_version_is_served_with_its_mime_and_others_are_refused",
+  "noriba-gui[test:viewer_state]::image_content_equality_is_by_digest_not_by_bytes",
+  "noriba-gui[test:viewer_state]::image_view_sanitized_falls_back_to_fit_and_clamps_the_ratios",
+  "noriba-gui[test:viewer_watch]::an_image_is_loaded_as_bytes_with_its_mime_and_the_same_bytes_are_not_pushed_again",
+  "noriba-gui[lib]::app::tests::viewer_requests::viewer_surface_declares_the_bytes_of_an_image",
+  "noriba-gui[lib]::app::tests::viewer_requests::an_image_refuses_a_line_or_page_and_has_no_outline",
+  "noriba-gui[lib]::app::tests::viewer_requests::image_messages_update_the_view_and_the_status_for_the_shown_version_only",
+  "noriba-gui[lib]::app::tests::viewer_requests::an_image_not_yet_shown_reports_not_shown_yet",
+  "noriba-gui[lib]::app::tests::links::clicking_an_image_path_opens_the_viewer_without_asking_and_drops_the_line",
+  "noriba-gui[lib]::app::tests::viewer_header::an_image_header_shows_the_label_and_the_zoom_instead_of_the_mode_segments",
+]
+
+[[item]]
+id = "VIEW-067"
+title = "An image in the real WebView: a PNG opens fitted without upscaling and reports its size, zooming past the fit makes the image wider than the pane (a narrow image too, and the body scrolls), saving the image keeps the zoom and shows the new version, switching between image terminals restores each one's view, an SVG with a script is shown inert, a file that is not an image shows the decode notice, and switching from an image to Markdown and back restores each view (macOS: the Raw toggle)"
+introduced = "v0.5.26"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:viewer_image_windows]::a_png_opens_fitted_without_upscaling_and_reports_its_size",
+  "noriba-gui[test:viewer_image_windows]::zooming_past_fit_makes_the_image_wider_than_the_pane",
+  "noriba-gui[test:viewer_image_windows]::zooming_a_narrow_image_past_the_pane_makes_the_body_scroll",
+  "noriba-gui[test:viewer_image_windows]::saving_the_image_keeps_the_zoom_and_shows_the_new_version",
+  "noriba-gui[test:viewer_image_windows]::switching_between_image_terminals_restores_each_view",
+  "noriba-gui[test:viewer_image_windows]::an_svg_with_a_script_is_shown_inert",
+  "noriba-gui[test:viewer_image_windows]::a_file_that_is_not_an_image_shows_the_decode_notice",
+  "noriba-gui[test:viewer_image_windows]::switching_from_an_image_to_markdown_and_back_restores_each_view",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::viewer_image::view066_a_png_opens_fitted_and_reports_its_size",
+  "noriba-gui[test:macos_events]::viewer_image::view066_zooming_past_fit_widens_the_image",
+  "noriba-gui[test:macos_events]::viewer_image::view066_zooming_a_narrow_image_past_the_pane_makes_the_body_scroll",
+  "noriba-gui[test:macos_events]::viewer_image::view066_saving_the_image_keeps_the_zoom",
+  "noriba-gui[test:macos_events]::viewer_image::view066_switching_between_image_terminals_restores_each_view",
+  "noriba-gui[test:macos_events]::viewer_image::view066_an_svg_with_a_script_is_shown_inert",
+  "noriba-gui[test:macos_events]::viewer_image::view066_a_file_that_is_not_an_image_shows_the_decode_notice",
+  "noriba-gui[test:macos_events]::viewer_image::view066_switching_from_an_image_to_markdown_restores_the_raw_toggle",
+]
+
+[[item]]
+id = "VIEW-068"
+title = "Real pointer operation of the image viewer: a trackpad pinch and Ctrl / Cmd + wheel zoom around the point under the pointer, dragging pans a zoomed image, a transparent PNG is readable on the white paper in a dark theme, and the image opens fitted again after a restart (the zoom and position are not saved)"
+introduced = "v0.5.26"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/image-view.js", "crates/noriba-viewer/assets/viewer.js", "crates/noriba-viewer/assets/viewer.css"]
+steps = """
+1. Open a large PNG (`noriba-cli view open x.png`); it is fitted to the pane
+2. Ctrl / Cmd + wheel over a detail of the image, then (trackpad) pinch; move the pointer to another detail and repeat
+3. Zoom in, then drag the image with the left button in every direction, including back to its left edge
+4. Switch the app to a dark theme and open a transparent PNG (a logo with no background)
+5. Zoom and pan the image, quit noriba and start it again
+"""
+expect = "1: the whole image shows with no upscaling; 2: the detail under the pointer stays under it while the zoom changes (0.25x to 5x); 3: the cursor is a grabbing hand and the whole image stays reachable; 4: the transparent PNG sits on white paper and is readable; 5: the image opens fitted (the zoom and position are not saved)"

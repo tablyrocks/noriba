@@ -48,7 +48,7 @@ noriba-cli view close              # close the viewer
 | Source code and other text | anything else, or no extension (`.rs`, `.toml`, `.yml`, `Makefile`, `.gitignore`, …) | 10 MB |
 
 - The extension is matched in any letter case (`README.MD` opens too).
-- Images (`.png`, `.jpg` and so on) cannot be opened yet (`not a viewable file (images are not supported yet)` is printed).
+- Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, up to 10 MB) open on their own, fitted to the viewer; zoom with `Ctrl` / `⌘` + wheel, pinch or `Ctrl` / `⌘` + `+` / `-` / `0`, and drag to pan. An image has no lines or pages, so `x.png:12`, `goto` and `find` are refused (`an image has no lines or pages to address`) and `outline` prints `no outline (image)`.
 - A file over its limit still opens, but the viewer shows `Too large (max 10 MB)` (for a PDF, `Too large (PDFs max 50 MB)`) instead of the document.
 - A source or text file that looks binary (a NUL byte in its first 8 KiB, which includes UTF-16 text) opens with `Not a text file` instead of the content.
 
@@ -101,8 +101,8 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 |---|---|
 | An anchor in the same document (`#...`), such as a footnote or a heading | Scrolls there. A link to a heading (such as `[Overview](#overview)`) scrolls the heading to the top of the pane (v0.5.14) |
 | `http://` / `https://` | Opens in your usual browser |
-| A Markdown, PDF or source file in the same folder or below it | Opens in this viewer (a source file as code, v0.5.13) |
-| Anything else (images, files outside the folder, `file:` and so on) | Nothing happens |
+| A Markdown, PDF, image or source file in the same folder or below it | Opens in this viewer (a source file as code, v0.5.13; an image on its own, v0.5.26) |
+| Anything else (files outside the folder, `file:` and so on) | Nothing happens |
 
 ### 3.4 Automatic reload
 
@@ -263,7 +263,7 @@ The viewer is built so that opening a document does not put your computer at ris
 |---|---|
 | `run this inside a noriba terminal (...)` | You ran it outside noriba. Run it in a noriba terminal |
 | `no such file: <path>` | There is no such file (a folder gives this too). Check the path |
-| `not a viewable file (images are not supported yet): <path>` | Images cannot be opened yet |
+| `an image has no lines or pages to address` | You gave an image a line or page (`x.png:12`), or ran `goto` / `find` on one. Open it without a place |
 | `no file is open in the viewer` | `goto` / `find` / `outline` / `status` need an open document. Open it with `view open` first |
 | `line 999 is beyond the end of the file (120 lines)` / `page 999 is beyond the last page (120)` | That place does not exist |
 | `a PDF is addressed by page (p.3), not by line` / `a Markdown or source file is addressed by line (12), not by page` | Use the other form of the place |

@@ -3011,3 +3011,44 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue129-remote-wait-kind.md`.
   3,604 passed / 0 failed / 10 ignored) and macOS (record `542e580e`, asked through `noriba-cli msg`; 11/11 gates,
   369 items, 3,527 passed / 0 failed / 5 ignored; no bless needed). `qa merge v0.5.25` / `qa status v0.5.25`:
   0 automated problems. Completed 2026-10-27.
+
+## v0.5.26 image files in the viewer (issue #47) (2026-10-27)
+
+Branch `feat/image-viewer`, spec `docs/superpowers/specs/2026-10-26-noriba-issue47-image-viewer-design.md`,
+plan `docs/superpowers/plans/2026-10-26-noriba-issue47-image-viewer.md`.
+
+- Background: the viewer opened Markdown, PDF and source files but refused an image
+  (`not a viewable file (images are not supported yet)`), and a clicked image path asked to open an external
+  app. Claude's diagrams (PNG / SVG) are now read next to the conversation. The branch was rebased onto v0.5.25
+  and numbered v0.5.26.
+- Kind: `DocumentKind::Image` for the six extensions that already served as Markdown images (`png jpg jpeg gif webp
+  svg`, any letter case); it has no lines or pages and a label (`PNG`, `SVG`, ...). `DocContent::Image` keeps the
+  bytes with their MIME and a digest, so equality is by digest and the same bytes are never pushed twice. The Rust
+  side never decodes an image (no image crate): the page reports `naturalWidth` / `naturalHeight`.
+- Page: new classic script `image-view.js` shows `<img src="image/<version>">` on white paper (like a PDF page, so
+  a transparent PNG reads in a dark theme). Fit is the whole image in the pane; a raster is never upscaled past 1,
+  an SVG's fit is capped at the maximum zoom. Zoom is 0.25x to 5x, shared with the PDF (Ctrl / Cmd + wheel around
+  the pointer, `+` / `-` / `0`, pinch on macOS); a left drag pans. The bytes are served by version
+  (`image/<version>`, like a PDF), not through the document-asset path. `PageSync` pushes an image with a start view
+  on a switch and `null` on a reload, and `release()` empties a hidden image page once (D17).
+- Two fixes found while the page was reviewed: `flex:none` and `margin:0 auto` replace flex shrink and centring (a
+  zoomed image was clipped, and the left of an over-wide image could not be scrolled to), and the decode notice in
+  the body hides the duplicate in `#status`.
+- IPC / CLI: `view open x.png:12`, `goto` and `find` answer `an image has no lines or pages to address`; `outline`
+  answers `no outline (image)`; `view status` prints `<path> (PNG 1200×800, 75%)`, `(PNG 1200×800, fit)`,
+  `(PNG; not shown yet)` or `(PNG; cannot be decoded)`. The header shows the label and the zoom in place of the mode
+  segments.
+- Links: a clicked image path opens in the viewer without asking (a line is dropped), and a Markdown link to an
+  image opens the image. A folder and a `.docx` still ask. `.svg` is an image now, not text.
+- Not saved: the zoom and position are not written to `workspace.toml` (D16); an image opens fitted after a restart,
+  and a terminal switch restores them from memory.
+- Docs: `skills/noriba-viewer/SKILL.md` (synced to `~/.dotfiles/claude/skills/`), the English and Japanese viewer
+  guides, spec §3.1 / §3.2 rewritten to the shipped behaviour.
+- QA: VIEW-066 (pure and OS-common tests), VIEW-067 (WebView2 `viewer_image_windows` 8 tests, WKWebView
+  `macos_events::viewer_image` 8 tests) and VIEW-068 (manual: pinch, drag-pan, pointer-anchored wheel zoom,
+  transparent PNG in a dark theme, fit after a restart) added; VIEW-052 / 053, LINK-003 / 007 / 012 updated. The
+  gallery row is covered by the existing pixel gates (VIEW-019), not a per-item scene. Pixel baselines live under
+  the OS app-data dir (`%LOCALAPPDATA%\noriba-qa\baselines\windows`,
+  `~/Library/Application Support/noriba-qa/baselines/macos`) and `qa bless` runs after the commit.
+- Gate 2: pending.
+- Gate 1: pending.
