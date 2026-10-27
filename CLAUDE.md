@@ -26,7 +26,7 @@ Consult the modular rule files under `.agents/rules/` for authoritative guidelin
 
 | Domain / Task Scope | Rule File | Key Areas Covered |
 | :--- | :--- | :--- |
-| **Process & Quality Gates** | [`.agents/rules/process.md`](.agents/rules/process.md) | Spec & Plan First, QA manifests (`docs/qa/*.toml`), Dual-Gate release (Gate 1 & Gate 2), history in `docs/history.md`. |
+| **Process & Quality Gates** | [`.agents/rules/process.md`](.agents/rules/process.md) | Spec & Plan First, Issue tracking on the project board (ToDo at outline, In Progress at branch), QA manifests (`docs/qa/*.toml`), Dual-Gate release (Gate 1 & Gate 2), history in `docs/history.md`. |
 | **Crate Architecture & Concurrency** | [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 9 product crates hierarchy, downward-only dependency, UI thread `WakeFn`, geometry single source of truth, 1,000-line rule. |
 | **Cross-Platform & Toolchains** | [`.agents/rules/cross-platform.md`](.agents/rules/cross-platform.md) | Target OS (Win/Mac), pinned toolchain (Rust 1.98.1, `windows =0.62.2`), cross-target verification, hermetic test conventions. |
 | **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 16 subsystems: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, PDF, Sidebar, Notifications, Themes, Messaging, Remote view, Links, Crash diagnostics, Shell backends. |

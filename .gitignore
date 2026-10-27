@@ -6,3 +6,5 @@
 *.swp
 .superpowers/
 tmp/
+.claude/settings.local.json
+.claude/worktrees/

@@ -36,11 +36,16 @@ Before altering or adding to core architecture, review the foundational design d
 ### 4. Vision, Roadmap, and Tracking
 - **Vision**: Long-term conceptual direction lives in `docs/vision.md`.
 - **Roadmap**: Frozen roadmap lives in `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`.
-- **Issue Tracking**: Bugs, performance tasks, and backlog items are tracked on GitHub Issues (`tablyrocks/noriba`).
+- **Issue Tracking**: Bugs, performance tasks, and backlog items are tracked on GitHub Issues (`tablyrocks/noriba`) and on the project board (`orgs/tablyrocks/projects/3`; the order of the ToDo column is the priority order). Every development task passes through two transitions, carried out with the project-local skill `.claude/skills/noriba-issue-tracking/SKILL.md`:
+  1. **Outline known** (the task can be described with a title and a few lines, usually early in brainstorming and always before a spec, a plan or a branch): an Issue must exist. Search the open Issues first (ask when several are plausible); when none matches, draft the title and body, get approval, create the Issue and add it to the board. The Issue, new or existing, then sits at the **top of ToDo**; one already In Progress keeps its Status.
+  2. **Branch created** (the feature branch, `feature/<slug>` or `feat/<slug>`, exists and implementation starts): the Issue moves to **In Progress**.
+  - Done is never set by hand: the PR body starts with `Closes #N.`, the merge closes the Issue, and the board's "Item closed" workflow moves it.
+  - Issue titles and bodies are English (Directive 3), in the `<Area>: <what>` title form used by the existing Issues. Creating an Issue is outward-facing, so show the draft and wait for approval before `gh issue create`.
 
 ### 5. Agent Skills Synchronization
 - Agent skills are shipped in the `skills/` directory (one canonical folder per skill, never duplicate per-agent copies).
 - Any user-facing CLI command change (e.g., `noriba-cli view`, `noriba-cli msg`) must update its matching skill definition (`skills/<skill-name>/SKILL.md`) in the same release.
+- Project-only skills (process helpers for this repository, such as `noriba-issue-tracking`) live in `.claude/skills/<skill-name>/SKILL.md`; they are not shipped in `skills/` and are not installed as user-level skills.
 
 ---
 
