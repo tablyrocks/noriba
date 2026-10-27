@@ -271,9 +271,14 @@ pub struct App {
     >,
     mirror_last_screen:
         std::collections::HashMap<crate::state::ids::TerminalId, (u64, std::time::Instant)>,
-    /// The wait a terminal is in: (epoch, text captured when it began).
-    mirror_wait_epochs:
-        std::collections::HashMap<crate::state::ids::TerminalId, (u64, Option<String>)>,
+    /// The epoch of the wait a terminal is in; the text is not kept here, it
+    /// is read from `last_wait_text` each time the state is built.
+    mirror_wait_epochs: std::collections::HashMap<crate::state::ids::TerminalId, u64>,
+    /// The wait kind each terminal last published (only OSC 7501 waits have one).
+    mirror_last_kinds: std::collections::HashMap<
+        crate::state::ids::TerminalId,
+        noriba_messaging::mirror::WireWaitKind,
+    >,
     /// Source of the wait epochs; only grows.
     mirror_epoch_seq: u64,
     /// The last notification text of each terminal, for a wait's text.

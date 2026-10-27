@@ -2,8 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use noriba_gallery::widgets::WaitKind;
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::mirror::{MirrorFrame, WireRow};
+use noriba_messaging::mirror::{MirrorFrame, TerminalState, WaitKinds, WireRow, WireWaitKind};
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::{App, DeadlineKind, MIRROR_MIN_INTERVAL};
@@ -45,6 +46,13 @@ fn connect(app: &App) -> TestMirrorClient {
     TestMirrorClient::connect(host.listener_port(), &key, [7; 16])
 }
 
+/// A subscriber that announces 0.5.25, so it is sent `TerminalsV2`.
+fn connect_v2(app: &App) -> TestMirrorClient {
+    let host = app.messaging_hosts().values().next().expect("a host");
+    let key = MasterKey::derive(host.project_name(), PASS);
+    TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25")
+}
+
 fn wait_for_viewer(app: &App) {
     let host = app.messaging_hosts().values().next().unwrap();
     let end = Instant::now() + Duration::from_secs(3);
@@ -56,6 +64,10 @@ fn wait_for_viewer(app: &App) {
 
 fn is_terminals(f: &MirrorFrame) -> bool {
     matches!(f, MirrorFrame::Terminals { .. })
+}
+
+fn is_terminals_v2(f: &MirrorFrame) -> bool {
+    matches!(f, MirrorFrame::TerminalsV2 { .. })
 }
 
 fn is_screen(f: &MirrorFrame) -> bool {
@@ -301,4 +313,109 @@ fn a_viewer_that_reconnects_mid_wait_sees_the_same_epoch_and_text() {
         .expect("still waiting");
     assert_eq!(after.epoch, before.epoch, "no new epoch: no second toast");
     assert_eq!(after.text, before.text, "the agent's text is kept");
+}
+
+fn next_v2(c: &mut TestMirrorClient) -> (Vec<TerminalState>, WaitKinds) {
+    match c.wait_for(Duration::from_secs(3), is_terminals_v2) {
+        Some(MirrorFrame::TerminalsV2 { all, kinds }) => (all, kinds),
+        other => panic!("expected TerminalsV2, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_kind_change_republishes_with_the_same_epoch() {
+    let (mut app, tid, _fake) = fixture();
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    let _ = next_v2(&mut c);
+    let id = tid.into_uuid().into_bytes();
+
+    app.test_set_waiting_osc7501(tid, WaitKind::Permission, Some("Allow Bash?"));
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert_eq!(all[0].waiting.as_ref().unwrap().epoch, 1);
+    assert_eq!(kinds, vec![(id, WireWaitKind::Permission)]);
+
+    app.test_set_waiting_osc7501(tid, WaitKind::Done, None);
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert_eq!(
+        all[0].waiting.as_ref().unwrap().epoch,
+        1,
+        "a kind change is not a new wait"
+    );
+    assert_eq!(kinds, vec![(id, WireWaitKind::Done)]);
+
+    std::thread::sleep(Duration::from_millis(300));
+    app.sync_mirror_publish(Instant::now());
+    assert!(
+        c.wait_for(Duration::from_millis(500), is_terminals_v2)
+            .is_none(),
+        "age alone does not republish"
+    );
+}
+
+#[test]
+fn a_text_change_in_the_same_epoch_republishes_the_latest_text() {
+    let (mut app, tid, _fake) = fixture();
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    let _ = next_v2(&mut c);
+    let id = tid.into_uuid().into_bytes();
+
+    app.test_set_waiting_osc7501(tid, WaitKind::Permission, Some("Allow Bash?"));
+    app.sync_mirror_publish(Instant::now());
+    let (all, _) = next_v2(&mut c);
+    assert_eq!(
+        all[0].waiting.as_ref().unwrap().text.as_deref(),
+        Some("Allow Bash?")
+    );
+
+    // Same kind, new text: the epoch stays 1 and the new text goes out.
+    app.test_set_waiting_osc7501(tid, WaitKind::Permission, Some("Allow Edit?"));
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    let wait = all[0].waiting.as_ref().unwrap();
+    assert_eq!(wait.epoch, 1);
+    assert_eq!(wait.text.as_deref(), Some("Allow Edit?"));
+    assert_eq!(kinds, vec![(id, WireWaitKind::Permission)]);
+}
+
+#[test]
+fn a_legacy_wait_has_no_kind_on_the_wire() {
+    let (mut app, tid, _fake) = fixture();
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    let _ = next_v2(&mut c);
+
+    // A notification wait (source Notification) is not an OSC 7501 wait.
+    app.test_set_waiting(tid, Some("x"));
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert!(all[0].waiting.is_some());
+    assert!(kinds.is_empty(), "{kinds:?}");
+}
+
+#[test]
+fn a_no_screen_terminal_publishes_its_kind_but_no_text() {
+    let (mut app, tid, _fake) = fixture();
+    app.messaging
+        .values_mut()
+        .next()
+        .unwrap()
+        .join(tid, "dev", None, true, false, false)
+        .unwrap();
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
+    let id = tid.into_uuid().into_bytes();
+
+    app.test_set_waiting_osc7501(tid, WaitKind::Question, Some("secret"));
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert!(!all[0].shares_screen);
+    assert_eq!(kinds, vec![(id, WireWaitKind::Question)]);
+    assert_eq!(all[0].waiting.as_ref().unwrap().text, None);
 }
