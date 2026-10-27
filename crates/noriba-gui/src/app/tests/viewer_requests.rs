@@ -108,6 +108,39 @@ fn an_image_refuses_a_line_or_page_and_has_no_outline() {
         goto.error.as_deref(),
         Some("an image has no lines or pages to address")
     );
+    let find = app.handle_ipc_request(IpcRequest::Find {
+        terminal: t.clone(),
+        query: "x".into(),
+        list: false,
+        nth: None,
+    });
+    assert_eq!(
+        find.error.as_deref(),
+        Some("an image has no lines or pages to address"),
+        "an image is never searched as a PDF"
+    );
+    let tid = app.state().active_terminal.unwrap();
+    let generation = app.state().viewer.get(tid).unwrap().generation;
+    app.test_apply_load_event(crate::viewer::watch::LoadEvent::Loaded {
+        key: crate::viewer::watch::WatchKey { tid, generation },
+        content: std::sync::Arc::new(crate::viewer::state::DocContent::Image {
+            bytes: b"x".to_vec(),
+            mime: "image/png",
+            digest: 1,
+        }),
+    });
+    let loaded = app.handle_ipc_request(IpcRequest::Find {
+        terminal: t.clone(),
+        query: "x".into(),
+        list: false,
+        nth: None,
+    });
+    assert_eq!(
+        loaded.error.as_deref(),
+        Some("an image has no lines or pages to address"),
+        "a loaded image is refused too, not parked as a PDF search"
+    );
+    assert!(app.state().viewer.get(tid).unwrap().page_request.is_none());
     let outline = app.handle_ipc_request(IpcRequest::Outline { terminal: t });
     assert!(outline.ok, "{outline:?}");
     assert_eq!(outline.data.as_deref(), Some("no outline (image)"));

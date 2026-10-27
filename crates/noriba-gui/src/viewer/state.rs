@@ -222,7 +222,7 @@ impl PdfView {
     }
 }
 
-/// v0.5.26: how the page shows an image (spec ﾂｧ2.2): its natural size, the
+/// v0.5.26: how the page shows an image (spec §2.2): its natural size, the
 /// zoom (`None` = fit) and the scroll as a share of the scrollable range.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ImageView {

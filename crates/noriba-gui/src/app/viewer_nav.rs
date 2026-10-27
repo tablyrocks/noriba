@@ -340,6 +340,10 @@ impl App {
         let Some(s) = self.state.viewer.get(tid) else {
             return IpcStep::Reply(IpcResponse::err(NO_FILE));
         };
+        // An image has no text to search (by extension, like `check_unit`).
+        if document_kind(&s.path) == DocumentKind::Image {
+            return IpcStep::Reply(IpcResponse::err(IMAGE_NO_PLACE));
+        }
         let Some(content) = s.content.clone() else {
             return IpcStep::Reply(IpcResponse::err(LOADING));
         };
