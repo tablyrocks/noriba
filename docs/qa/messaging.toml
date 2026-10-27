@@ -702,3 +702,15 @@ steps = """
 5. Repeat with the roles of A and B swapped
 """
 expect = "Step 2: Claude Code on A moves to and confirms the chosen option. Step 3: the sentence arrives as one line in Claude Code's prompt and is submitted, the field empties and the panel shows it was delivered. Step 4: Claude Code on A stops. The wait mark (hand) disappears on both A and B after a delivered reply, in both directions"
+
+[[item]]
+id = "MSG-038"
+title = "Mirror TerminalsV2 (#129): the wait kinds frame round-trips as the last variant (tag 8), the v0.5.16 variants' bytes are unchanged (Terminals with an empty list is still [2, 0]), and supports_wait_kind accepts 0.5.25+ only"
+introduced = "v0.5.25"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::terminals_v2_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::existing_variants_keep_their_v0_5_16_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_wait_kind_accepts_0_5_25_and_up",
+]

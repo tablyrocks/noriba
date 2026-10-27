@@ -99,6 +99,9 @@ pub const MAX_INPUT_TEXT: usize = 4096;
 /// First app version whose host accepts `Input` frames.
 pub const INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 17);
 
+/// First app version that understands `TerminalsV2` (the wait kinds frame).
+pub const WAIT_KIND_MIN_VERSION: (u64, u64, u64) = (0, 5, 25);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
@@ -142,6 +145,15 @@ pub enum InputOutcome {
 /// True when `app_version` is at least `INPUT_MIN_VERSION`; only the leading
 /// numbers are compared ("0.5.17-rc1" counts, "test" and "0.5" do not).
 pub fn supports_input(app_version: &str) -> bool {
+    version_at_least(app_version, INPUT_MIN_VERSION)
+}
+
+/// True when `app_version` is at least `WAIT_KIND_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_wait_kind(app_version: &str) -> bool {
+    version_at_least(app_version, WAIT_KIND_MIN_VERSION)
+}
+
+fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
     let mut parts = app_version.splitn(3, '.');
     let mut next = |last: bool| -> Option<u64> {
         let part = parts.next()?;
@@ -156,7 +168,7 @@ pub fn supports_input(app_version: &str) -> bool {
         digits.parse().ok()
     };
     match (next(false), next(false), next(true)) {
-        (Some(a), Some(b), Some(c)) => (a, b, c) >= INPUT_MIN_VERSION,
+        (Some(a), Some(b), Some(c)) => (a, b, c) >= min,
         _ => false,
     }
 }
@@ -200,7 +212,25 @@ pub enum MirrorFrame {
         seq: u64,
         outcome: InputOutcome,
     },
+    /// `Terminals` plus the kind of each wait; only sent to viewers that pass `supports_wait_kind`.
+    TerminalsV2 {
+        all: Vec<TerminalState>,
+        kinds: WaitKinds,
+    },
 }
+
+/// The kind of an OSC 7501 wait, as carried on the mirror wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WireWaitKind {
+    Permission,
+    Question,
+    Auth,
+    Done,
+    Error,
+}
+
+/// The wait kind of each waiting terminal; terminals not listed have none.
+pub type WaitKinds = Vec<(TerminalUuid, WireWaitKind)>;
 
 impl MirrorFrame {
     pub fn encode(&self) -> Vec<u8> {
@@ -343,6 +373,8 @@ mod tests {
             1
         );
         assert_eq!(first(MirrorFrame::Terminals { all: vec![] }), 2);
+        // The whole payload is pinned, not just the tag: an empty list is [2, 0].
+        assert_eq!(MirrorFrame::Terminals { all: vec![] }.encode(), vec![2, 0]);
         assert_eq!(first(MirrorFrame::Gone { terminal: [9; 16] }), 3);
         assert_eq!(
             first(MirrorFrame::Screen {
@@ -385,6 +417,42 @@ mod tests {
         }
         for no in ["0.5.16", "test", "", "0.5"] {
             assert!(!supports_input(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn terminals_v2_round_trips_and_is_the_last_variant() {
+        let f = MirrorFrame::TerminalsV2 {
+            all: vec![state(10)],
+            kinds: vec![
+                ([7; 16], WireWaitKind::Done),
+                ([8; 16], WireWaitKind::Question),
+            ],
+        };
+        assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        assert_eq!(f.encode()[0], 8);
+        for k in [
+            WireWaitKind::Permission,
+            WireWaitKind::Question,
+            WireWaitKind::Auth,
+            WireWaitKind::Done,
+            WireWaitKind::Error,
+        ] {
+            let f = MirrorFrame::TerminalsV2 {
+                all: vec![],
+                kinds: vec![([1; 16], k)],
+            };
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        }
+    }
+
+    #[test]
+    fn supports_wait_kind_accepts_0_5_25_and_up() {
+        for yes in ["0.5.25", "0.6.0", "0.5.25-rc1", "1.0.0"] {
+            assert!(supports_wait_kind(yes), "{yes}");
+        }
+        for no in ["0.5.24", "0.5.17", "test", "", "0.5"] {
+            assert!(!supports_wait_kind(no), "{no}");
         }
     }
 }
