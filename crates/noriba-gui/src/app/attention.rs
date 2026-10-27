@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use super::App;
-use crate::attention::AttentionChange;
+use crate::attention::{Attention, AttentionChange};
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
@@ -91,6 +91,22 @@ impl App {
                 texts.push((tid, text));
             }
             let current_attention = session.attention_state();
+            let prev_kind = self
+                .state
+                .attention
+                .get(&tid)
+                .and_then(Attention::wait_kind);
+            // #129: a kind change inside one wait is a new cue; without a new
+            // text this frame the old wait text is stale and is dropped.
+            if prev_kind.is_some()
+                && current_attention.is_waiting()
+                && prev_kind != current_attention.wait_kind()
+            {
+                entered = true;
+                if !texts.iter().any(|(t, _)| *t == tid) {
+                    self.last_wait_text.remove(&tid);
+                }
+            }
             if current_attention.is_waiting()
                 && self.state.attention.get(&tid) != Some(&current_attention)
             {

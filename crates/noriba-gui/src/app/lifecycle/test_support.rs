@@ -922,6 +922,8 @@ impl App {
             status: WireStatus::Idle,
             waiting_since: None,
             wait_epoch: None,
+            wait_kind: None,
+            wait_text: None,
             shares_screen: true,
             rows,
             cursor: WireCursor {

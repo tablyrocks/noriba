@@ -9,11 +9,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use noriba_gallery::widgets::WaitKind;
 use noriba_messaging::mirror::{
-    TerminalState, TerminalUuid, Wait, WireCursor, WireStatus, cursor_style_to_wire,
+    TerminalState, TerminalUuid, Wait, WaitKinds, WireCursor, WireStatus, WireWaitKind,
+    cursor_style_to_wire,
 };
 
 use super::{App, DeadlineKind};
+use crate::attention::{Attention, AttentionSource};
 use crate::messaging::mirror_publish::ScreenSnapshot;
 use crate::session::Session;
 use crate::state::ids::{ProjectId, TerminalId};
@@ -54,6 +57,25 @@ fn wire_status(status: &SessionStatus) -> WireStatus {
         SessionStatus::Idle => WireStatus::Idle,
         SessionStatus::Running { .. } => WireStatus::Running,
         SessionStatus::Finished { .. } => WireStatus::Finished,
+    }
+}
+
+/// The kind a viewer sees for `attention`: only an OSC 7501 wait names its
+/// kind; every other wait (title, bell, notification) has none on the wire.
+pub(crate) fn wire_wait_kind(attention: &Attention) -> Option<WireWaitKind> {
+    match attention {
+        Attention::Waiting {
+            source: AttentionSource::Osc7501,
+            kind,
+            ..
+        } => Some(match kind {
+            WaitKind::Permission => WireWaitKind::Permission,
+            WaitKind::Question => WireWaitKind::Question,
+            WaitKind::Auth => WireWaitKind::Auth,
+            WaitKind::Done => WireWaitKind::Done,
+            WaitKind::Error => WireWaitKind::Error,
+        }),
+        _ => None,
     }
 }
 
@@ -98,45 +120,59 @@ impl App {
                 for (tid, _) in &joined {
                     self.mirror_last_state.remove(tid);
                     self.mirror_last_screen.remove(tid);
+                    self.mirror_last_kinds.remove(tid);
                 }
                 continue;
             }
             let wants = host.mirror_wants();
 
-            // Wait epochs: one per entry into the waiting state.
-            for (tid, share) in &joined {
+            // Wait epochs: one per entry into the waiting state. The text is
+            // not frozen with it: it is read fresh when the state is built.
+            for (tid, _) in &joined {
                 if waiting.contains(tid) && !self.mirror_wait_epochs.contains_key(tid) {
                     self.mirror_epoch_seq += 1;
-                    let text = share
-                        .then(|| self.last_wait_text.get(tid).cloned())
-                        .flatten();
-                    self.mirror_wait_epochs
-                        .insert(*tid, (self.mirror_epoch_seq, text));
+                    self.mirror_wait_epochs.insert(*tid, self.mirror_epoch_seq);
                 }
             }
 
             let mut all: Vec<(TerminalId, TerminalState)> = Vec::new();
+            let mut kinds: Vec<(TerminalId, WireWaitKind)> = Vec::new();
             let mut changed = false;
             for (tid, _) in &joined {
                 match self.terminal_state_of(*tid, now) {
                     Some(state) => {
+                        let kind = self.state.attention.get(tid).and_then(wire_wait_kind);
                         let same = self
                             .mirror_last_state
                             .get(tid)
-                            .is_some_and(|prev| prev.same_except_age(&state));
+                            .is_some_and(|prev| prev.same_except_age(&state))
+                            && kind == self.mirror_last_kinds.get(tid).copied();
                         changed |= !same;
+                        if let Some(kind) = kind {
+                            kinds.push((*tid, kind));
+                        }
                         all.push((*tid, state));
                     }
-                    None => changed |= self.mirror_last_state.remove(tid).is_some(),
+                    None => {
+                        changed |= self.mirror_last_state.remove(tid).is_some();
+                        self.mirror_last_kinds.remove(tid);
+                    }
                 }
             }
             if changed {
                 all.sort_by_key(|(_, s)| s.id);
+                kinds.sort_by_key(|(t, _)| uuid_of(*t));
                 for (tid, s) in &all {
                     self.mirror_last_state.insert(*tid, s.clone());
+                    self.mirror_last_kinds.remove(tid);
                 }
+                for (tid, kind) in &kinds {
+                    self.mirror_last_kinds.insert(*tid, *kind);
+                }
+                let wire_kinds: WaitKinds =
+                    kinds.into_iter().map(|(t, k)| (uuid_of(t), k)).collect();
                 if let Some(host) = self.messaging.get(&pid) {
-                    host.publish_terminals(all.into_iter().map(|(_, s)| s).collect());
+                    host.publish_terminals(all.into_iter().map(|(_, s)| s).collect(), wire_kinds);
                 }
             }
 
@@ -191,10 +227,13 @@ impl App {
             .get(&tid)
             .and_then(|a| a.waiting_since())
             .zip(self.mirror_wait_epochs.get(&tid))
-            .map(|(since, (epoch, text))| Wait {
+            .map(|(since, epoch)| Wait {
                 epoch: *epoch,
                 age_ms: now.saturating_duration_since(since).as_millis() as u64,
-                text: text.clone(),
+                text: info
+                    .share_screen
+                    .then(|| self.last_wait_text.get(&tid).cloned())
+                    .flatten(),
             });
         Some(TerminalState {
             id: uuid_of(tid),
@@ -213,6 +252,7 @@ impl App {
         self.mirror_last_state.remove(&tid);
         self.mirror_last_screen.remove(&tid);
         self.mirror_wait_epochs.remove(&tid);
+        self.mirror_last_kinds.remove(&tid);
         self.last_wait_text.remove(&tid);
     }
 
@@ -232,13 +272,40 @@ impl App {
     /// with `text` as the notification's text.
     #[doc(hidden)]
     pub fn test_set_waiting(&mut self, tid: TerminalId, text: Option<&str>) {
-        use crate::attention::{Attention, AttentionSource};
         self.state.attention.insert(
             tid,
             Attention::Waiting {
                 since: Instant::now(),
                 source: AttentionSource::Notification,
-                kind: noriba_gallery::widgets::WaitKind::Permission,
+                kind: WaitKind::Permission,
+            },
+        );
+        if let Some(t) = text {
+            self.last_wait_text.insert(tid, t.to_string());
+        }
+    }
+
+    /// Test-only: put `tid` into an OSC 7501 wait of `kind`, with `text` as
+    /// its text. A wait already in progress keeps its `since`, as the tracker does.
+    #[doc(hidden)]
+    pub fn test_set_waiting_osc7501(
+        &mut self,
+        tid: TerminalId,
+        kind: WaitKind,
+        text: Option<&str>,
+    ) {
+        let since = self
+            .state
+            .attention
+            .get(&tid)
+            .and_then(|a| a.waiting_since())
+            .unwrap_or_else(Instant::now);
+        self.state.attention.insert(
+            tid,
+            Attention::Waiting {
+                since,
+                source: AttentionSource::Osc7501,
+                kind,
             },
         );
         if let Some(t) = text {

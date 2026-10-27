@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use noriba_gallery::widgets::BadgeKind;
-use noriba_messaging::mirror::{HostOs, TerminalUuid, WireCursor, WireStatus};
+use noriba_gallery::widgets::{BadgeKind, WaitKind};
+use noriba_messaging::mirror::{HostOs, TerminalUuid, WireCursor, WireStatus, WireWaitKind};
 use noriba_terminal::Row;
 
 use crate::messaging::mirror_watch::PeerKey;
@@ -36,6 +36,17 @@ pub fn os_icon(os: HostOs) -> &'static str {
     badge_for_os(os).glyph()
 }
 
+/// The local wait kind a peer's wire kind stands for.
+pub fn wait_kind_from_wire(kind: WireWaitKind) -> WaitKind {
+    match kind {
+        WireWaitKind::Permission => WaitKind::Permission,
+        WireWaitKind::Question => WaitKind::Question,
+        WireWaitKind::Auth => WaitKind::Auth,
+        WireWaitKind::Done => WaitKind::Done,
+        WireWaitKind::Error => WaitKind::Error,
+    }
+}
+
 /// One terminal of another noriba process.
 #[derive(Clone, Debug)]
 pub struct RemoteTerminal {
@@ -56,6 +67,10 @@ pub struct RemoteTerminal {
     pub waiting_since: Option<Instant>,
     /// The peer's epoch of the current wait: `waiting_since` is computed once per epoch.
     pub wait_epoch: Option<u64>,
+    /// The kind the peer named for the current wait (`None`: a plain hand, e.g. a legacy wait).
+    pub wait_kind: Option<WaitKind>,
+    /// The wait text last handed to the notification, to tell a changed one from a repeat.
+    pub wait_text: Option<String>,
     pub shares_screen: bool,
     pub rows: Vec<Row>,
     pub cursor: WireCursor,
@@ -226,6 +241,8 @@ mod tests {
             status: WireStatus::Unknown,
             waiting_since: None,
             wait_epoch: None,
+            wait_kind: None,
+            wait_text: None,
             shares_screen: true,
             rows: Vec::new(),
             cursor: WireCursor {

@@ -4,11 +4,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use noriba_messaging::mirror::{HostOs, TerminalState, TerminalUuid, Wait, WireCursor, WireStatus};
+use noriba_gallery::widgets::{StatusTone, WaitKind};
+use noriba_messaging::mirror::{
+    HostOs, TerminalState, TerminalUuid, Wait, WaitKinds, WireCursor, WireStatus, WireWaitKind,
+};
 use noriba_terminal::Row;
 
 use crate::app::App;
 use crate::app::remote::REMOTE_FORGET_AFTER;
+use crate::attention::Attention;
+use crate::messaging::header::remote_status_label;
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
 use crate::os_notify::OsNotifyCommand;
 use crate::state::ids::ProjectId;
@@ -68,11 +73,21 @@ fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
 }
 
 fn terminals(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, all: Vec<TerminalState>) {
+    terminals_with_kinds(inbox, p, all, Vec::new());
+}
+
+fn terminals_with_kinds(
+    inbox: &Arc<Mutex<RemoteInbox>>,
+    p: &PeerKey,
+    all: Vec<TerminalState>,
+    kinds: WaitKinds,
+) {
     push(
         inbox,
         InboxEvent::Terminals {
             peer: p.clone(),
             all,
+            kinds,
         },
     );
 }
@@ -559,4 +574,210 @@ fn every_one_of_300_short_lived_peers_gets_its_wants() {
         assert_eq!(app.messaging_hosts()[&pid].test_mirror_desired_len(), 0);
         assert!(app.remote_last_wants.is_empty());
     }
+}
+
+/// One sync round with a single listed terminal `[1; 16]` waiting in epoch 1.
+fn wait_round(
+    app: &mut App,
+    inbox: &Arc<Mutex<RemoteInbox>>,
+    p: &PeerKey,
+    kind: Option<WireWaitKind>,
+    text: Option<&str>,
+    at: Instant,
+) -> Vec<String> {
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 1_000,
+        text: text.map(Into::into),
+    };
+    let kinds = kind.map(|k| ([1; 16], k)).into_iter().collect();
+    terminals_with_kinds(inbox, p, vec![state([1; 16], "claude", Some(wait))], kinds);
+    app.sync_remote_terminals(at);
+    app.test_run_notification_syncs();
+    posts(app)
+}
+
+fn first_attention(app: &App) -> Attention {
+    app.state().attention.values().next().cloned().unwrap()
+}
+
+#[test]
+fn a_wait_with_a_kind_enters_attention_with_that_kind_and_the_header_says_it() {
+    let (mut app, pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 120_000,
+        text: None,
+    };
+    terminals_with_kinds(
+        &inbox,
+        &p,
+        vec![state([1; 16], "claude", Some(wait))],
+        vec![([1; 16], WireWaitKind::Done)],
+    );
+    app.sync_remote_terminals(Instant::now());
+    app.test_run_notification_syncs();
+    let rt = app.state().remote.of_project(pid).next().unwrap();
+    assert_eq!(rt.wait_kind, Some(WaitKind::Done));
+    assert_eq!(
+        app.state()
+            .attention
+            .get(&rt.id)
+            .and_then(Attention::wait_kind),
+        Some(WaitKind::Done)
+    );
+    let label = remote_status_label(rt, true, Instant::now());
+    assert!(
+        label.text.starts_with("✅ Turn complete — 2m"),
+        "{}",
+        label.text
+    );
+    assert_eq!(label.tone, StatusTone::Success);
+    assert_eq!(posts(&app), vec!["Turn complete".to_string()]);
+}
+
+#[test]
+fn a_kind_change_in_the_same_epoch_replaces_the_kind_keeps_since_and_posts_again() {
+    let (mut app, _pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let t0 = Instant::now();
+    let first = wait_round(
+        &mut app,
+        &inbox,
+        &p,
+        Some(WireWaitKind::Permission),
+        Some("Allow Bash?"),
+        t0,
+    );
+    assert_eq!(first, vec!["Allow Bash?".to_string()]);
+    let s0 = first_attention(&app).waiting_since();
+    assert!(s0.is_some());
+
+    let second = wait_round(
+        &mut app,
+        &inbox,
+        &p,
+        Some(WireWaitKind::Done),
+        Some("Allow Bash?"),
+        t0 + Duration::from_millis(100),
+    );
+    // The text did not change, so it is not pushed again; the planner falls back to the kind.
+    assert_eq!(second, vec!["Turn complete".to_string()]);
+    let a = first_attention(&app);
+    assert_eq!(a.wait_kind(), Some(WaitKind::Done));
+    assert_eq!(a.waiting_since(), s0, "since must not move");
+
+    for i in 2..5u64 {
+        let more = wait_round(
+            &mut app,
+            &inbox,
+            &p,
+            Some(WireWaitKind::Done),
+            Some("Allow Bash?"),
+            t0 + Duration::from_millis(100 * i),
+        );
+        assert!(more.is_empty(), "{more:?}");
+        assert_eq!(first_attention(&app).waiting_since(), s0);
+    }
+}
+
+#[test]
+fn a_text_change_in_the_same_epoch_reaches_the_notification_once() {
+    let (mut app, _pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let t0 = Instant::now();
+    let k = Some(WireWaitKind::Permission);
+    let a = wait_round(&mut app, &inbox, &p, k, Some("Allow Bash?"), t0);
+    assert_eq!(a, vec!["Allow Bash?".to_string()]);
+    let b = wait_round(&mut app, &inbox, &p, k, Some("Allow Edit?"), t0);
+    assert_eq!(b, vec!["Allow Edit?".to_string()]);
+    for _ in 0..3 {
+        let more = wait_round(&mut app, &inbox, &p, k, Some("Allow Edit?"), t0);
+        assert!(more.is_empty(), "{more:?}");
+    }
+}
+
+#[test]
+fn the_same_epoch_with_the_same_kind_and_text_posts_once() {
+    let (mut app, _pid, inbox) = fixture();
+    app.set_window_active_for_test(false);
+    let _ = app.window().test_os_notify_commands();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let t0 = Instant::now();
+    let mut posted = Vec::new();
+    let mut since = None;
+    for i in 0..10u64 {
+        posted.extend(wait_round(
+            &mut app,
+            &inbox,
+            &p,
+            Some(WireWaitKind::Question),
+            Some("Allow edit?"),
+            t0 + Duration::from_millis(100 * i),
+        ));
+        let a = first_attention(&app);
+        assert_eq!(a.wait_kind(), Some(WaitKind::Question));
+        if let Some(prev) = since {
+            assert_eq!(a.waiting_since(), prev, "since must not move");
+        }
+        since = Some(a.waiting_since());
+    }
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert!(posted[0].contains("Allow edit?"), "{posted:?}");
+}
+
+#[test]
+fn a_wait_without_a_kind_is_a_plain_hand() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    wait_round(&mut app, &inbox, &p, None, None, Instant::now());
+    let rt = app.state().remote.of_project(pid).next().unwrap();
+    assert_eq!(rt.wait_kind, None);
+    assert_eq!(
+        first_attention(&app).wait_kind(),
+        Some(WaitKind::Permission)
+    );
+    let label = remote_status_label(rt, true, Instant::now());
+    assert!(
+        label.text.starts_with("✋ Waiting for input"),
+        "{}",
+        label.text
+    );
+}
+
+#[test]
+fn a_kind_for_an_unlisted_terminal_is_ignored() {
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: None,
+    };
+    terminals_with_kinds(
+        &inbox,
+        &p,
+        vec![state([1; 16], "claude", Some(wait))],
+        vec![([9; 16], WireWaitKind::Error)],
+    );
+    app.sync_remote_terminals(Instant::now());
+    let rt = app.state().remote.of_project(pid).next().unwrap();
+    assert_eq!(rt.wait_kind, None);
+    assert_eq!(
+        first_attention(&app).wait_kind(),
+        Some(WaitKind::Permission)
+    );
 }

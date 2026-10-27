@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.24** です。Claude Code の OSC 7501 ステータスが Windows でも届くようにする同梱 ConPTY コンソールホスト (#124)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント稼働状態・待機状態のリアルタイム検知 (#112)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
+現在のバージョンは **v0.5.25** です。リモートから見ている端末にも OSC 7501 の待ち種別が出て、通知が何を待っているかを言うようになりました (#129)。Claude Code の OSC 7501 ステータスが Windows でも届くようにする同梱 ConPTY コンソールホスト (#124)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント稼働状態・待機状態のリアルタイム検知 (#112)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -167,10 +167,10 @@ noriba-cli msg leave
 
 ### OS 通知
 
-- Terminal Settings の **OS notifications** でオン / オフを切り替えます (`[notification] os_notifications`)。**Hide Message** をオンにすると、エージェントの文章の代わりに `Waiting for input` だけを表示します (`os_notifications_hide_body`)。
+- Terminal Settings の **OS notifications** でオン / オフを切り替えます (`[notification] os_notifications`)。**Hide Message** をオンにすると、エージェントの文章の代わりに待ちの種類 (`Waiting for input`、`Question`、`Sign-in required`、`Turn complete`、`Error`) だけを表示します (`os_notifications_hide_body`)。
 - **macOS**: 通知は `noriba.app` から起動したときだけ動きます (`cargo run` では動きません)。最初に入力待ちになったときに noriba が許可を求めます。macOS 26 ではこの確認がバナーで出るので、**オプション > 許可** を選んでください。断ってしまった場合は、システム設定 > 通知 で noriba を許可してください。
 - **Windows**: noriba はユーザーごとにトースト通知の登録を自動で行います。
-- エージェントのメッセージの文章を通知に出すには、エージェント側でターミナル通知を有効にしてください。Claude Code は `"preferredNotifChannel": "iterm2"`、Codex は `[tui] notification_method = "osc9"`、Antigravity は `notifications: true` です。有効にしないと文章は `Waiting for input` になります。それでも Codex が通知しない場合は、`notification_condition = "always"` も設定してください。
+- OSC 7501 を話すエージェント (Claude Code 2.x) は文章を `msg=` で送るので、通知の設定は要りません。それ以外のエージェントのメッセージの文章を通知に出すには、エージェント側でターミナル通知を有効にしてください。Claude Code は `"preferredNotifChannel": "iterm2"`、Codex は `[tui] notification_method = "osc9"`、Antigravity は `notifications: true` です。有効にしないと文章は `Waiting for input` などの待ちの種類になります。それでも Codex が通知しない場合は、`notification_condition = "always"` も設定してください。
 - 既知の制限 (macOS): 同じバンドル ID `rocks.tably.noriba` の noriba が 2 つ同時に動いていると (たとえば `/Applications/noriba.app` と並べて `target/bundle/noriba.app` を起動した場合)、macOS が通知のクリックをもう一方のアプリに届け、そちらが前面に出ることがあります。どちらかを終了してください。
 
 ### 外観

@@ -595,6 +595,18 @@ impl Session {
         }
         self.sync_program_status();
         let events = std::mem::take(&mut self.pending_program_status_events);
+        // #129: only the frame's last OSC 7501 event names the text (never an earlier msg=), after OSC 9 / 777 / 99 so it wins.
+        if let Some(ev) = events.last().filter(|ev| {
+            matches!(
+                ev.state,
+                ProgramState::Blocked | ProgramState::Done | ProgramState::Error
+            ) && ev.message.is_some()
+        }) {
+            self.notification_text = Some(crate::os_notify::NotificationText {
+                title: ev.title.clone(),
+                body: ev.message.clone(),
+            });
+        }
         let obs = Observation {
             title: self.terminal.title(),
             notifications,
@@ -1062,6 +1074,65 @@ mod tests {
         assert_eq!(s.last_synced_title(), Some("my-title"));
         s.set_last_synced_title(None);
         assert_eq!(s.last_synced_title(), None);
+    }
+    #[test]
+    fn osc_7501_msg_becomes_the_notification_text() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock().unwrap().push_incoming(
+            b"]7501;state=blocked:kind=permission:title=Q2xhdWRlIENvZGU=:msg=QWxsb3cgQmFzaD8=",
+        );
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        let t = s.take_notification_text().expect("a text");
+        assert_eq!(t.title.as_deref(), Some("Claude Code"));
+        assert_eq!(t.body.as_deref(), Some("Allow Bash?"));
+        assert!(s.take_notification_text().is_none(), "taken once");
+    }
+
+    #[test]
+    fn osc_7501_working_msg_is_not_a_notification_text() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"]7501;state=working:msg=QWxsb3cgQmFzaD8=");
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        assert!(s.take_notification_text().is_none());
+    }
+
+    #[test]
+    fn osc_7501_msg_wins_over_osc_9_in_the_same_frame() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock().unwrap().push_incoming(b"]9;from osc 9");
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"]7501;state=blocked:kind=permission:msg=RWRpdGVkIG1haW4ucnM=");
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        let t = s.take_notification_text().expect("a text");
+        assert_eq!(t.body.as_deref(), Some("Edited main.rs"));
+    }
+
+    #[test]
+    fn osc_7501_only_the_last_event_of_a_frame_names_the_text() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock().unwrap().push_incoming(
+            b"]7501;state=blocked:kind=permission:msg=QWxsb3cgQmFzaD8=]7501;state=working]7501;state=done",
+        );
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        assert!(
+            s.take_notification_text().is_none(),
+            "an earlier event's msg is stale"
+        );
+
+        fake.lock().unwrap().push_incoming(
+            b"]7501;state=working]7501;state=blocked:kind=question:msg=QWxsb3cgQmFzaD8=",
+        );
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        let t = s.take_notification_text().expect("a text");
+        assert_eq!(t.body.as_deref(), Some("Allow Bash?"));
     }
 }
 

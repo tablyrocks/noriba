@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid};
+use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds};
 use noriba_messaging::net::{
     DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
@@ -779,8 +779,8 @@ impl MessagingHost {
         self.publishers.wants()
     }
 
-    pub fn publish_terminals(&self, all: Vec<TerminalState>) {
-        self.publishers.publish_terminals(all);
+    pub fn publish_terminals(&self, all: Vec<TerminalState>, kinds: WaitKinds) {
+        self.publishers.publish_terminals(all, kinds);
     }
 
     pub fn publish_gone(&self, id: TerminalUuid) {

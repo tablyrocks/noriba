@@ -1,10 +1,12 @@
 //! v0.5.2: title / body text of OS notifications (spec §3).
 
+use noriba_gallery::widgets::WaitKind;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::NotificationText;
 
-/// The body when the agent sent no text or the user hides messages.
+/// The body for a permission or legacy (kind-less) wait when the agent sent
+/// no text or the user hides messages; other kinds use `fallback_body`.
 pub const FALLBACK_BODY: &str = "Waiting for input";
 /// Longest title / body, in grapheme clusters.
 pub const MAX_GRAPHEMES: usize = 200;
@@ -46,18 +48,33 @@ pub fn title_for(project: &str, terminal: &str) -> String {
     sanitize(&format!("{project} / {terminal}"))
 }
 
-/// The agent's body, else its title, else `FALLBACK_BODY`; always the
+/// The body naming what the agent waits for when it sent no text.
+pub fn fallback_body(kind: Option<WaitKind>) -> &'static str {
+    match kind {
+        None | Some(WaitKind::Permission) => FALLBACK_BODY,
+        Some(WaitKind::Question) => "Question",
+        Some(WaitKind::Auth) => "Sign-in required",
+        Some(WaitKind::Done) => "Turn complete",
+        Some(WaitKind::Error) => "Error",
+    }
+}
+
+/// The agent's body, else its title, else the kind's fallback; always the
 /// fallback when `hide_body`.
-pub fn body_for(text: Option<&NotificationText>, hide_body: bool) -> String {
+pub fn body_for(
+    text: Option<&NotificationText>,
+    kind: Option<WaitKind>,
+    hide_body: bool,
+) -> String {
     if hide_body {
-        return FALLBACK_BODY.to_string();
+        return fallback_body(kind).to_string();
     }
     text.into_iter()
         .flat_map(|t| [t.body.as_deref(), t.title.as_deref()])
         .flatten()
         .map(sanitize)
         .find(|s| !s.is_empty())
-        .unwrap_or_else(|| FALLBACK_BODY.to_string())
+        .unwrap_or_else(|| fallback_body(kind).to_string())
 }
 
 #[cfg(test)]
@@ -111,17 +128,39 @@ mod tests {
 
     #[test]
     fn body_prefers_body_then_title_then_fallback() {
-        assert_eq!(body_for(Some(&nt(Some("T"), Some("B"))), false), "B");
-        assert_eq!(body_for(Some(&nt(Some("T"), Some(" \n "))), false), "T");
-        assert_eq!(body_for(Some(&nt(None, None)), false), FALLBACK_BODY);
-        assert_eq!(body_for(None, false), FALLBACK_BODY);
+        assert_eq!(body_for(Some(&nt(Some("T"), Some("B"))), None, false), "B");
+        assert_eq!(
+            body_for(Some(&nt(Some("T"), Some(" \n "))), None, false),
+            "T"
+        );
+        assert_eq!(body_for(Some(&nt(None, None)), None, false), FALLBACK_BODY);
+        assert_eq!(body_for(None, None, false), FALLBACK_BODY);
+    }
+
+    #[test]
+    fn the_fallback_names_the_kind() {
+        use noriba_gallery::widgets::WaitKind as K;
+        assert_eq!(fallback_body(None), "Waiting for input");
+        assert_eq!(fallback_body(Some(K::Permission)), "Waiting for input");
+        assert_eq!(fallback_body(Some(K::Question)), "Question");
+        assert_eq!(fallback_body(Some(K::Auth)), "Sign-in required");
+        assert_eq!(fallback_body(Some(K::Done)), "Turn complete");
+        assert_eq!(fallback_body(Some(K::Error)), "Error");
     }
 
     #[test]
     fn hide_body_always_uses_the_fallback() {
         assert_eq!(
-            body_for(Some(&nt(Some("T"), Some("secret"))), true),
+            body_for(Some(&nt(Some("T"), Some("secret"))), None, true),
             FALLBACK_BODY
+        );
+        assert_eq!(
+            body_for(
+                Some(&nt(None, Some("secret"))),
+                Some(noriba_gallery::widgets::WaitKind::Done),
+                true
+            ),
+            "Turn complete"
         );
     }
 }

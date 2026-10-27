@@ -8,8 +8,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use noriba_gallery::widgets::WaitKind;
 use noriba_gui::app::App;
 use noriba_gui::app::snapshot_of;
+use noriba_gui::attention::Attention;
+use noriba_gui::messaging::header::remote_status_label;
 use noriba_gui::messaging::{MessagingHost, gethostname};
 use noriba_gui::os_notify::OsNotifyCommand;
 use noriba_gui::session::{Session, session_with_fake};
@@ -17,7 +20,7 @@ use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::widget_tree::WidgetNode;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
-use noriba_messaging::mirror::{TerminalState, TerminalUuid, Wait, WireStatus};
+use noriba_messaging::mirror::{TerminalState, TerminalUuid, Wait, WireStatus, WireWaitKind};
 use noriba_messaging::peers::PeerEvent;
 use noriba_pty::{FakePty, WakeFn};
 use noriba_terminal::Row;
@@ -75,7 +78,14 @@ impl Publisher {
     }
 
     fn publish_state(&self, waiting: Option<Wait>) {
-        self.host.publish_terminals(vec![self.state(waiting)]);
+        self.publish_wait(waiting, None);
+    }
+
+    /// A state push whose wait carries the agent's `kind` (a `TerminalsV2` frame).
+    fn publish_wait(&self, waiting: Option<Wait>, kind: Option<WireWaitKind>) {
+        let kinds = kind.map(|k| (self.id, k)).into_iter().collect();
+        self.host
+            .publish_terminals(vec![self.state(waiting)], kinds);
     }
 
     /// The shell writes `bytes`; the screen goes out as `sync_mirror_publish` sends it.
@@ -90,7 +100,7 @@ impl Publisher {
     fn leave(&mut self) {
         self.host.publish_gone(self.id);
         self.host.leave(self.tid).expect("leave");
-        self.host.publish_terminals(vec![]);
+        self.host.publish_terminals(vec![], Vec::new());
     }
 }
 
@@ -291,6 +301,86 @@ fn a_remote_wait_raises_a_local_notification_and_leave_removes_the_row() {
     });
     assert!(b.state().remote.get(rid).is_none());
     assert!(!b.state().attention.contains_key(&rid));
+}
+
+/// #129: a wait the publisher marks Done shows its badge and header on the
+/// viewer and raises a second notification carrying the agent's text.
+#[test]
+fn a_remote_done_shows_the_badge_and_a_notification_with_the_agents_text() {
+    let a = Publisher::new("General");
+    let (mut b, pid) = viewer(&a);
+    b.set_window_active_for_test(false);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    let _ = posts(&b); // drain anything from boot
+
+    let wait = Wait {
+        epoch: 1,
+        age_ms: 0,
+        text: Some("Allow Bash?".into()),
+    };
+    a.publish_wait(Some(wait.clone()), Some(WireWaitKind::Permission));
+    let mut seen = Vec::new();
+    let end = Instant::now() + APPEAR_WITHIN;
+    while seen.is_empty() {
+        assert!(Instant::now() < end, "timed out waiting for the first post");
+        frame(&mut b);
+        seen.extend(posts(&b));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        seen[0].1.contains("Allow Bash?"),
+        "body was {:?}",
+        seen[0].1
+    );
+    assert_eq!(
+        b.state().attention.get(&rid).and_then(Attention::wait_kind),
+        Some(WaitKind::Permission)
+    );
+
+    // Same epoch, the kind turns Done with the agent's new text: a second cue.
+    a.publish_wait(
+        Some(Wait {
+            text: Some("Edited main.rs".into()),
+            ..wait.clone()
+        }),
+        Some(WireWaitKind::Done),
+    );
+    let end = Instant::now() + APPEAR_WITHIN;
+    while seen.len() < 2 {
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for the second post"
+        );
+        frame(&mut b);
+        seen.extend(posts(&b));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        seen[1].1.contains("Edited main.rs"),
+        "body was {:?}",
+        seen[1].1
+    );
+    assert_eq!(
+        b.state().attention.get(&rid).and_then(Attention::wait_kind),
+        Some(WaitKind::Done)
+    );
+    let rt = b.state().remote.get(rid).unwrap();
+    assert!(
+        remote_status_label(rt, true, Instant::now())
+            .text
+            .starts_with("✅ Turn complete")
+    );
+    // Keep pumping for a quiet window so a stray third post would be caught.
+    let settle = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < settle {
+        frame(&mut b);
+        seen.extend(posts(&b));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(seen.len(), 2, "{seen:?}");
 }
 
 /// Spec D11 / criterion 5: a clean quit of A (its host dropped) removes the

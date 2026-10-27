@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use noriba_messaging::mirror::{TerminalState, TerminalUuid, WireCursor};
+use noriba_gallery::widgets::WaitKind;
+use noriba_messaging::mirror::{TerminalState, TerminalUuid, WaitKinds, WireCursor};
 use noriba_messaging::txt_value;
 
 use super::App;
@@ -16,7 +17,7 @@ use crate::attention::{Attention, AttentionSource};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
 use crate::os_notify::NotificationText;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::remote::{LinkState, RemotePeer, RemoteTerminal};
+use crate::state::remote::{LinkState, RemotePeer, RemoteTerminal, wait_kind_from_wire};
 
 /// A peer whose connection was lost this long ago is forgotten with its rows:
 /// its mDNS record has outlived the SRV TTL (120 s) by then, so it is gone
@@ -34,6 +35,14 @@ fn clean_text(s: &str) -> String {
         .filter(|&c| !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
         .take(MAX_WAIT_TEXT_CHARS)
         .collect()
+}
+
+/// A peer's wait text as a notification body.
+fn wait_text(text: &str) -> NotificationText {
+    NotificationText {
+        title: None,
+        body: Some(clean_text(text)),
+    }
 }
 
 impl App {
@@ -226,7 +235,9 @@ impl App {
                 );
                 self.state.remote.set_peer_link(&peer, LinkState::Live);
             }
-            InboxEvent::Terminals { peer, all } => self.apply_terminals(pid, &peer, all, now),
+            InboxEvent::Terminals { peer, all, kinds } => {
+                self.apply_terminals(pid, &peer, all, &kinds, now);
+            }
             InboxEvent::Gone { peer, terminal } => {
                 if let Some(tid) = self.state.remote.known(&peer, terminal) {
                     self.state.remote.remove(tid);
@@ -264,6 +275,7 @@ impl App {
         pid: ProjectId,
         peer: &PeerKey,
         all: Vec<TerminalState>,
+        kinds: &WaitKinds,
         now: Instant,
     ) {
         if self.state.remote.peer(peer).is_none() {
@@ -320,6 +332,8 @@ impl App {
                     status: s.status,
                     waiting_since: None,
                     wait_epoch: None,
+                    wait_kind: None,
+                    wait_text: None,
                     shares_screen: s.shares_screen,
                     rows: Vec::new(),
                     cursor: WireCursor {
@@ -346,6 +360,12 @@ impl App {
             t.shares_screen = s.shares_screen;
             t.last_frame = now;
             t.link = info.link;
+            // The kind of this terminal's wait, if the peer named one; a kind
+            // for an id `all` does not list never gets here.
+            let kind = kinds
+                .iter()
+                .find(|(id, _)| *id == s.id)
+                .map(|(_, k)| wait_kind_from_wire(*k));
             match s.waiting {
                 Some(w) if t.wait_epoch != Some(w.epoch) => {
                     // Once per epoch, so `since` (the planner's "new wait"
@@ -355,28 +375,44 @@ impl App {
                         .unwrap_or(now);
                     t.waiting_since = Some(since);
                     t.wait_epoch = Some(w.epoch);
+                    t.wait_kind = kind;
+                    t.wait_text.clone_from(&w.text);
                     self.state.attention.insert(
                         tid,
                         Attention::Waiting {
                             since,
                             source: AttentionSource::Notification,
-                            kind: noriba_gallery::widgets::WaitKind::Permission,
+                            kind: kind.unwrap_or(WaitKind::Permission),
                         },
                     );
                     if let Some(text) = w.text {
-                        self.remote_texts.push((
-                            tid,
-                            NotificationText {
-                                title: None,
-                                body: Some(clean_text(&text)),
-                            },
-                        ));
+                        self.remote_texts.push((tid, wait_text(&text)));
                     }
                 }
-                Some(_) => {}
+                Some(w) => {
+                    // Same epoch: a changed kind replaces the attention's kind
+                    // in place (`since` and `source` stay, so the planner sees a
+                    // kind change, not a new wait); a changed text goes out once.
+                    if t.wait_kind != kind {
+                        t.wait_kind = kind;
+                        if let Some(Attention::Waiting { kind: k, .. }) =
+                            self.state.attention.get_mut(&tid)
+                        {
+                            *k = kind.unwrap_or(WaitKind::Permission);
+                        }
+                    }
+                    if t.wait_text != w.text {
+                        t.wait_text.clone_from(&w.text);
+                        if let Some(text) = w.text {
+                            self.remote_texts.push((tid, wait_text(&text)));
+                        }
+                    }
+                }
                 None => {
                     t.waiting_since = None;
                     t.wait_epoch = None;
+                    t.wait_kind = None;
+                    t.wait_text = None;
                     self.state.attention.remove(&tid);
                 }
             }
