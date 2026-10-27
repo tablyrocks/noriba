@@ -214,3 +214,17 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_select::a_remote_wait_notification_has_a_label_and_its_click_selects_it",
   "noriba-gui[lib]::app::tests::remote_sync::a_wait_enters_attention_once_per_epoch_and_posts_one_notification",
 ]
+
+[[item]]
+id = "OSNOTIFY-013"
+title = "OSC 7501 msg= is the notification text (#129, spec v0.5.21 D7): a blocked / done / error event's msg= (base64) becomes the body and its title= the title, a working event's msg= is ignored, a 7501 text wins over an OSC 9 text of the same frame, Hide Message shows only the kind's fallback; a kind change inside one wait flashes the taskbar and, without a new text, drops the old wait text so the next notification says the kind"
+introduced = "v0.5.25"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::session::tests::osc_7501_msg_becomes_the_notification_text",
+  "noriba-gui[lib]::session::tests::osc_7501_working_msg_is_not_a_notification_text",
+  "noriba-gui[lib]::session::tests::osc_7501_msg_wins_over_osc_9_in_the_same_frame",
+  "noriba-gui[test:attention_navigation]::a_kind_change_without_a_new_text_drops_the_old_wait_text_and_flashes",
+  "noriba-gui[test:attention_navigation]::osc_7501_msg_is_hidden_by_hide_body",
+]

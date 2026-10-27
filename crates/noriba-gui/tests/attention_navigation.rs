@@ -304,3 +304,58 @@ fn legacy_title_and_notification_acknowledge_on_activation() {
         "Legacy title wait must be cleared on activation"
     );
 }
+
+fn posted_bodies(f: &Fx) -> Vec<String> {
+    f.app
+        .window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            noriba_gui::os_notify::OsNotifyCommand::Post { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #129: a kind change inside one wait flashes and drops the stale wait text.
+#[test]
+fn a_kind_change_without_a_new_text_drops_the_old_wait_text_and_flashes() {
+    let mut f = fx();
+    let t = f.spawn_terminal();
+    f.app.set_window_active_for_test(false);
+    let _ = f.app.window().test_os_notify_commands();
+
+    let before = f.app.flash_taskbar_call_count();
+    f.feed(
+        &t,
+        b"]7501;state=blocked:kind=permission:msg=QWxsb3cgQmFzaD8=",
+    );
+    assert_eq!(posted_bodies(&f), vec!["Allow Bash?".to_string()]);
+    assert_eq!(f.app.flash_taskbar_call_count(), before + 1);
+
+    let before = f.app.flash_taskbar_call_count();
+    f.feed(&t, b"]7501;state=done");
+    assert_eq!(posted_bodies(&f), vec!["Turn complete".to_string()]);
+    assert_eq!(f.app.flash_taskbar_call_count(), before + 1);
+
+    f.feed(&t, b"]7501;state=error:msg=RWRpdGVkIG1haW4ucnM=");
+    assert_eq!(posted_bodies(&f), vec!["Edited main.rs".to_string()]);
+}
+
+/// #129: Hide Message shows only the kind's fallback, never the 7501 text.
+#[test]
+fn osc_7501_msg_is_hidden_by_hide_body() {
+    let mut f = fx();
+    let t = f.spawn_terminal();
+    f.app.settings.notification.os_notifications_hide_body = true;
+    f.app.set_window_active_for_test(false);
+    let _ = f.app.window().test_os_notify_commands();
+
+    f.feed(
+        &t,
+        b"]7501;state=blocked:kind=question:msg=QWxsb3cgQmFzaD8=",
+    );
+    let bodies = posted_bodies(&f);
+    assert_eq!(bodies, vec!["Question".to_string()]);
+    assert!(bodies.iter().all(|b| !b.contains("Allow Bash?")));
+}
