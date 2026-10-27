@@ -39,6 +39,8 @@ a.anchor { display: none; }
 /* v0.5.26: image mode (spec §3.2). The image sits on white paper like a PDF page (D8).
    Auto margins centre it but fall to 0 once it is wider than the pane, so its left part stays scrollable. */
 #image { display:flex; align-items:flex-start; min-height:calc(100vh - 56px); }
-#image img { display:block; margin:0 auto; max-width:none; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); image-orientation:from-image; cursor:grab; user-select:none; -webkit-user-drag:none; }
+#image img { display:block; flex:none; margin:0 auto; max-width:none; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.4); image-orientation:from-image; cursor:grab; user-select:none; -webkit-user-drag:none; }
 #image.panning img { cursor:grabbing; }
 #image-error { color:var(--muted); padding:24px 0; }
+/* The host shows the same words in the header and in #status: the in-body notice is enough. */
+#doc:has(#image-error) ~ #status { display:none; }
