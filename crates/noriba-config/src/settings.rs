@@ -33,6 +33,9 @@ pub struct SettingsState {
     /// v0.5.3: app theme (spec §2.2).
     #[serde(default)]
     pub appearance: crate::appearance::AppearanceSettings,
+    /// v0.5.27: sidebar behavior (#140 sidebar motion).
+    #[serde(default)]
+    pub sidebar: SidebarSettings,
 }
 
 impl Default for SettingsState {
@@ -51,7 +54,23 @@ impl Default for SettingsState {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            sidebar: SidebarSettings::default(),
         }
+    }
+}
+
+/// Sidebar settings (v0.5.27, #140). Persisted under `[sidebar]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarSettings {
+    /// When true, the sidebar animates its transitions. When false, the
+    /// sidebar changes state instantly. Default true.
+    pub motion: bool,
+}
+
+impl Default for SidebarSettings {
+    fn default() -> Self {
+        Self { motion: true }
     }
 }
 
@@ -428,6 +447,7 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            sidebar: SidebarSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -484,6 +504,7 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
+            sidebar: SidebarSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -964,5 +985,32 @@ copy_on_select = false
         assert!(text.contains("[clipboard]"), "{text}");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
         assert_eq!(parsed.clipboard, s.clipboard);
+    }
+}
+
+#[cfg(test)]
+mod v0_5_27_tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_settings_default_enables_motion() {
+        assert!(SidebarSettings::default().motion);
+        assert!(SettingsState::default().sidebar.motion);
+    }
+
+    #[test]
+    fn settings_toml_without_sidebar_section_loads_with_motion_on() {
+        let parsed: SettingsState = toml::from_str("[terminal]\ncolor_scheme = \"noriba-dark\"\n[terminal.font]\nfamily = \"Cascadia Mono\"\nsize = 14.0\n[terminal.cursor]\nstyle = \"block\"\nblinking = true\n[drag_drop]\nwsl_translate_paths = false\n[shell_integration]\nenabled = true\n[notification]\nlong_command_threshold_secs = 5\n").expect("parse");
+        assert!(parsed.sidebar.motion);
+    }
+
+    #[test]
+    fn sidebar_motion_false_round_trips() {
+        let mut s = SettingsState::default();
+        s.sidebar.motion = false;
+        let text = toml::to_string(&s).expect("serialize");
+        assert!(text.contains("[sidebar]") && text.contains("motion = false"));
+        let back: SettingsState = toml::from_str(&text).expect("parse");
+        assert!(!back.sidebar.motion);
     }
 }
