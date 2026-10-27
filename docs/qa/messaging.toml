@@ -546,7 +546,7 @@ tests_macos = [
 
 [[item]]
 id = "MSG-030"
-title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at updated 0-1s ago"
+title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at updated 0-1s ago; a wait the publisher marks Done shows ✅ on the viewer's row and header and raises a second notification with the agent's text"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -555,6 +555,7 @@ tests = [
   "noriba-gui[test:remote_view_e2e]::a_remote_wait_raises_a_local_notification_and_leave_removes_the_row",
   "noriba-gui[test:remote_view_e2e]::a_clean_quit_of_the_publisher_removes_the_row_within_seconds",
   "noriba-gui[test:remote_view_e2e]::a_heartbeat_only_publisher_keeps_the_header_age_near_zero",
+  "noriba-gui[test:remote_view_e2e]::a_remote_done_shows_the_badge_and_a_notification_with_the_agents_text",
 ]
 
 [[item]]
