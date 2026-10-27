@@ -3007,3 +3007,7 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue129-remote-wait-kind.md`.
   one frame kept an earlier event's `msg=`) fixed in `2900c5a2` with two comment fixes and two new tests
   (`a_kind_change_without_a_new_text_publishes_no_text`, `osc_7501_only_the_last_event_of_a_frame_names_the_text`);
   the remaining minors are deferred (ledger).
+- Gate 1: recorded on `7649781d` (the Gate 2 docs commit): Windows (record `32db30bd`; 11/11 gates, 286 items,
+  3,604 passed / 0 failed / 10 ignored) and macOS (record `542e580e`, asked through `noriba-cli msg`; 11/11 gates,
+  369 items, 3,527 passed / 0 failed / 5 ignored; no bless needed). `qa merge v0.5.25` / `qa status v0.5.25`:
+  0 automated problems. Completed 2026-10-27.
