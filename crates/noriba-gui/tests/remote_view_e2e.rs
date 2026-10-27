@@ -373,6 +373,13 @@ fn a_remote_done_shows_the_badge_and_a_notification_with_the_agents_text() {
             .text
             .starts_with("✅ Turn complete")
     );
+    // Keep pumping for a quiet window so a stray third post would be caught.
+    let settle = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < settle {
+        frame(&mut b);
+        seen.extend(posts(&b));
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(seen.len(), 2, "{seen:?}");
 }
 
