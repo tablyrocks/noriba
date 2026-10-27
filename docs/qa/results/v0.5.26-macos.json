@@ -3,9 +3,9 @@
   "release": "v0.5.26",
   "os": "macos",
   "os_version": "27.0.1",
-  "commit": "ef6c6eff0913e10bc8fcba1897c63930328ea29c",
+  "commit": "2de646d55cd3a2b4c2c995876f0c7e421edd2f9a",
   "dirty": false,
-  "started_at": "2026-10-27T07:26:11Z",
+  "started_at": "2026-10-27T07:57:07Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -17,7 +17,7 @@
     "lint": "pass",
     "pixel-gallery": "pass",
     "pixel-gui": "pass",
-    "test": "fail"
+    "test": "pass"
   },
   "items": {
     "APPEAR-001": {
@@ -1965,10 +1965,10 @@
       }
     },
     "MSG-018": {
-      "status": "fail",
+      "status": "pass",
       "tests": {
         "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to": "ok",
-        "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "FAILED"
+        "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "ok"
       }
     },
     "MSG-019": {
@@ -1986,7 +1986,7 @@
       }
     },
     "MSG-021": {
-      "status": "fail",
+      "status": "pass",
       "tests": {
         "noriba-gui[lib]::app::tests::messaging_hosts::a_send_names_the_role_the_sending_terminal_joined_with_or_none": "ok",
         "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join": "ok",
@@ -2004,7 +2004,7 @@
         "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app": "ok",
         "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates": "ok",
         "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send": "ok",
-        "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "FAILED",
+        "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp": "ok",
         "noriba-messaging[lib]::protocol::tests::sender_role_survives_the_frame_and_a_payload_without_it_reads_as_none": "ok"
       }
     },
@@ -2495,12 +2495,12 @@
       }
     },
     "QAT-003": {
-      "status": "fail",
+      "status": "pass",
       "tests": {
         "gate:check-cross": "pass",
         "gate:clippy": "pass",
         "gate:fmt": "pass",
-        "gate:test": "gate failed"
+        "gate:test": "pass"
       }
     },
     "QAT-004": {
@@ -4349,8 +4349,8 @@
     }
   },
   "test_totals": {
-    "passed": 3550,
-    "failed": 1,
+    "passed": 3551,
+    "failed": 0,
     "ignored": 5
   }
 }
