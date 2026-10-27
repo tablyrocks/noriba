@@ -136,7 +136,7 @@ impl App {
                     self.mirror_last_state.insert(*tid, s.clone());
                 }
                 if let Some(host) = self.messaging.get(&pid) {
-                    host.publish_terminals(all.into_iter().map(|(_, s)| s).collect());
+                    host.publish_terminals(all.into_iter().map(|(_, s)| s).collect(), Vec::new());
                 }
             }
 

@@ -110,7 +110,7 @@ fn publisher() -> (MessagingHost, [u8; 16]) {
     let tid = TerminalId::new();
     a.join(tid, "dev", None, true, false, true).unwrap();
     let id = *tid.into_uuid().as_bytes();
-    a.publish_terminals(vec![state(id)]);
+    a.publish_terminals(vec![state(id)], Vec::new());
     (a, id)
 }
 
@@ -377,7 +377,7 @@ fn a_screen_for_a_terminal_the_peer_never_listed_is_ignored() {
     a.join(tid, "dev", None, true, false, true).unwrap();
     let id = *tid.into_uuid().as_bytes();
     // The list A publishes does not name the terminal it sends a screen for.
-    a.publish_terminals(vec![]);
+    a.publish_terminals(vec![], Vec::new());
     let b = host();
     add(
         &b.peers(),
@@ -404,7 +404,7 @@ fn a_screen_for_a_terminal_the_peer_never_listed_is_ignored() {
     });
 
     // Once listed, the same terminal's screens are taken.
-    a.publish_terminals(vec![state(id)]);
+    a.publish_terminals(vec![state(id)], Vec::new());
     wait_until("the list", Duration::from_secs(3), || {
         with_inbox(&inbox, |i| {
             i.events

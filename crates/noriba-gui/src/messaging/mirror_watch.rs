@@ -429,7 +429,8 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
         };
         ctx.shared.heard(peer);
         match frame {
-            MirrorFrame::Terminals { mut all } => {
+            // v0.5.25: the kinds are dropped until the viewer reads them (Task 6).
+            MirrorFrame::Terminals { mut all } | MirrorFrame::TerminalsV2 { mut all, .. } => {
                 all.truncate(MAX_TERMINALS_PER_PEER);
                 known = all.iter().map(|t| t.id).collect();
                 current.retain(|id, _| known.contains(id));
@@ -490,9 +491,7 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
             MirrorFrame::Heartbeat
             | MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. }
-            // v0.5.25: handled once the viewer reads wait kinds (Task 6); ignored until then.
-            | MirrorFrame::TerminalsV2 { .. } => {}
+            | MirrorFrame::Input { .. } => {}
         }
     }
 }

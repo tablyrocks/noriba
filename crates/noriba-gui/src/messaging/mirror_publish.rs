@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid,
-    WireCursor, derive_direction_keys, diff_rows,
+    WaitKinds, WireCursor, derive_direction_keys, diff_rows, supports_wait_kind,
 };
 use noriba_messaging::mirror::{InputAction, InputOutcome};
 use noriba_pty::WakeFn;
@@ -65,7 +65,10 @@ pub struct ScreenSnapshot {
 }
 
 pub(crate) enum PublishCmd {
-    Terminals(Vec<TerminalState>),
+    Terminals {
+        all: Vec<TerminalState>,
+        kinds: WaitKinds,
+    },
     Gone(TerminalUuid),
     Screen(Arc<ScreenSnapshot>),
     /// The answer to one `Input` (a control frame: it never competes with the screen budget).
@@ -105,6 +108,8 @@ struct Shared {
     tx: SyncSender<PublishCmd>,
     /// `Screen` commands in `tx` not yet taken by the writer.
     screens_queued: AtomicUsize,
+    /// Whether the peer's `Hello` says it reads `TerminalsV2`; set before `register`.
+    wait_kinds: AtomicBool,
     _slot: MirrorSlot,
 }
 
@@ -161,7 +166,7 @@ struct Subscriber {
 struct Registry {
     subs: Vec<Subscriber>,
     /// The latest terminal list, so a new subscriber starts from it.
-    terminals: Option<Vec<TerminalState>>,
+    terminals: Option<(Vec<TerminalState>, WaitKinds)>,
     /// Bumped whenever `terminals` changes.
     version: u64,
 }
@@ -270,15 +275,18 @@ impl MirrorPublishers {
             .collect()
     }
 
-    pub(crate) fn publish_terminals(&self, all: Vec<TerminalState>) {
+    pub(crate) fn publish_terminals(&self, all: Vec<TerminalState>, kinds: WaitKinds) {
         let targets = {
             let mut reg = lock(&self.inner);
-            reg.terminals = Some(all.clone());
+            reg.terminals = Some((all.clone(), kinds.clone()));
             reg.version += 1;
             Self::targets(&reg)
         };
         for (sub, _) in targets {
-            sub.queue_control(PublishCmd::Terminals(all.clone()));
+            sub.queue_control(PublishCmd::Terminals {
+                all: all.clone(),
+                kinds: kinds.clone(),
+            });
         }
     }
 
@@ -286,8 +294,9 @@ impl MirrorPublishers {
         lock(&self.latest).remove(&id);
         let targets = {
             let mut reg = lock(&self.inner);
-            if let Some(t) = reg.terminals.as_mut() {
-                t.retain(|s| s.id != id);
+            if let Some((all, kinds)) = reg.terminals.as_mut() {
+                all.retain(|s| s.id != id);
+                kinds.retain(|(k, _)| *k != id);
             }
             reg.version += 1;
             Self::targets(&reg)
@@ -323,7 +332,10 @@ impl MirrorPublishers {
         instance: [u8; 16],
         shared: Arc<Shared>,
         wants: Arc<Mutex<HashSet<TerminalUuid>>>,
+        wait_kinds: bool,
     ) -> u64 {
+        // Stored before the list is queued so the writer frames the replay for this peer.
+        shared.wait_kinds.store(wait_kinds, Ordering::Release);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut seen = None;
         let replaced = loop {
@@ -332,8 +344,9 @@ impl MirrorPublishers {
                 (reg.version, reg.terminals.clone())
             };
             if seen != Some(version)
-                && let Some(t) = terminals
-                && let Err(TrySendError::Full(_)) = shared.tx.try_send(PublishCmd::Terminals(t))
+                && let Some((all, kinds)) = terminals
+                && let Err(TrySendError::Full(_)) =
+                    shared.tx.try_send(PublishCmd::Terminals { all, kinds })
             {
                 tracing::warn!("mirror: the terminal list was dropped, subscriber queue full");
             }
@@ -376,7 +389,10 @@ impl MirrorPublishers {
             let queued = s
                 .shared
                 .tx
-                .try_send(PublishCmd::Terminals(Vec::new()))
+                .try_send(PublishCmd::Terminals {
+                    all: Vec::new(),
+                    kinds: Vec::new(),
+                })
                 .and_then(|()| s.shared.tx.try_send(PublishCmd::Close));
             if queued.is_err() {
                 s.shared.signal_close();
@@ -476,6 +492,7 @@ pub(crate) fn serve_subscriber(
         ctl,
         tx,
         screens_queued: AtomicUsize::new(0),
+        wait_kinds: AtomicBool::new(false),
         _slot: slot,
     });
     let wants = Arc::new(Mutex::new(HashSet::new()));
@@ -556,17 +573,25 @@ fn read_loop(
             .ok()
             .and_then(|b| MirrorFrame::decode(&b).ok())
     };
-    let (instance, peer_host) = match read(stream, frames)? {
+    let (instance, peer_host, wait_kinds) = match read(stream, frames)? {
         MirrorFrame::Hello {
-            v, instance, host, ..
-        } if v == MIRROR_VERSION && instance != our_instance => (instance, clean_host(&host)),
+            v,
+            instance,
+            host,
+            app_version,
+            ..
+        } if v == MIRROR_VERSION && instance != our_instance => (
+            instance,
+            clean_host(&host),
+            supports_wait_kind(&app_version),
+        ),
         other => {
             tracing::debug!("mirror: peer refused, bad Hello ({other:?})");
             return None;
         }
     };
     stream.set_read_timeout(Some(MIRROR_STALE)).ok()?;
-    let id = publishers.register(instance, shared.clone(), wants.clone());
+    let id = publishers.register(instance, shared.clone(), wants.clone(), wait_kinds);
     let mut rate = InputRateLimit::new();
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
@@ -717,7 +742,13 @@ fn write_loop(
         for cmd in take_batch(first, rx, shared) {
             let frame = match cmd {
                 PublishCmd::Close => return,
-                PublishCmd::Terminals(all) => Some(MirrorFrame::Terminals { all }),
+                PublishCmd::Terminals { all, kinds } => {
+                    if shared.wait_kinds.load(Ordering::Acquire) {
+                        Some(MirrorFrame::TerminalsV2 { all, kinds })
+                    } else {
+                        Some(MirrorFrame::Terminals { all })
+                    }
+                }
                 PublishCmd::Gone(terminal) => {
                     last_sent.remove(&terminal);
                     Some(MirrorFrame::Gone { terminal })
@@ -813,7 +844,7 @@ mod tests {
         batch
             .iter()
             .map(|c| match c {
-                PublishCmd::Terminals(_) => "T".to_string(),
+                PublishCmd::Terminals { .. } => "T".to_string(),
                 PublishCmd::Gone(id) => format!("G{}", id[0]),
                 PublishCmd::Screen(s) => format!("S{}/{}", s.id[0], s.generation),
                 PublishCmd::InputResult { seq, .. } => format!("R{seq}"),
@@ -826,7 +857,10 @@ mod tests {
     fn coalescing_keeps_the_newest_screen_per_terminal_and_the_order_of_the_rest() {
         let batch = vec![
             snap(1, 1),
-            PublishCmd::Terminals(Vec::new()),
+            PublishCmd::Terminals {
+                all: Vec::new(),
+                kinds: Vec::new(),
+            },
             snap(2, 1),
             snap(1, 2),
             PublishCmd::Gone([3; 16]),

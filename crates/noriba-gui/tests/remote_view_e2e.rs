@@ -75,7 +75,8 @@ impl Publisher {
     }
 
     fn publish_state(&self, waiting: Option<Wait>) {
-        self.host.publish_terminals(vec![self.state(waiting)]);
+        self.host
+            .publish_terminals(vec![self.state(waiting)], Vec::new());
     }
 
     /// The shell writes `bytes`; the screen goes out as `sync_mirror_publish` sends it.
@@ -90,7 +91,7 @@ impl Publisher {
     fn leave(&mut self) {
         self.host.publish_gone(self.id);
         self.host.leave(self.tid).expect("leave");
-        self.host.publish_terminals(vec![]);
+        self.host.publish_terminals(vec![], Vec::new());
     }
 }
 

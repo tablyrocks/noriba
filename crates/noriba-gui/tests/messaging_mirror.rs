@@ -33,7 +33,7 @@ use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
 use noriba_gui::messaging::mirror_test_client::TestMirrorClient;
 use noriba_gui::state::ids::TerminalId;
 use noriba_messaging::mirror::{
-    MIRROR_VERSION, MirrorFrame, TerminalState, WireCursor, WireStatus,
+    MIRROR_VERSION, MirrorFrame, TerminalState, WireCursor, WireStatus, WireWaitKind,
 };
 use noriba_terminal::{Cell, Row};
 
@@ -94,7 +94,7 @@ fn a_mirror_client_gets_hello_then_terminals_and_counts_as_a_viewer() {
     let tid = TerminalId::new();
     host.join(tid, "dev", None, true, false, true).unwrap();
     let id = *tid.into_uuid().as_bytes();
-    host.publish_terminals(vec![state(id)]);
+    host.publish_terminals(vec![state(id)], Vec::new());
 
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     match c.recv_timeout(Duration::from_secs(3)) {
@@ -209,7 +209,7 @@ fn a_no_screen_terminal_never_reaches_a_subscriber_even_if_published() {
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
     let mut private = state(id);
     private.shares_screen = false;
-    host.publish_terminals(vec![private]);
+    host.publish_terminals(vec![private], Vec::new());
     c.send(&MirrorFrame::Wants {
         terminals: vec![id],
     });
@@ -424,7 +424,7 @@ fn a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes() {
 fn dropping_the_host_sends_an_empty_terminal_list_before_closing() {
     let (mut host, _) = host();
     let id = join_terminal(&mut host, true);
-    host.publish_terminals(vec![state(id)]);
+    host.publish_terminals(vec![state(id)], Vec::new());
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
     let is_terminals = |f: &MirrorFrame| matches!(f, MirrorFrame::Terminals { .. });
@@ -603,4 +603,79 @@ fn a_subscriber_that_sends_input_keeps_its_screen_stream() {
         "the Screen still arrives after an Input"
     );
     assert_eq!(host.viewers(), 1, "the connection is still open");
+}
+
+fn is_terminals_v2(f: &MirrorFrame) -> bool {
+    matches!(f, MirrorFrame::TerminalsV2 { .. })
+}
+
+#[test]
+fn a_subscriber_that_says_0_5_25_gets_terminals_v2_with_the_kinds() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    host.publish_terminals(vec![state(id)], vec![(id, WireWaitKind::Done)]);
+    let mut c =
+        TestMirrorClient::connect_with_version(host.listener_port(), &key(), [7; 16], "0.5.25");
+    match c.wait_for(Duration::from_secs(3), is_terminals_v2) {
+        Some(MirrorFrame::TerminalsV2 { all, kinds }) => {
+            assert_eq!(all.len(), 1);
+            assert_eq!(kinds, vec![(id, WireWaitKind::Done)]);
+        }
+        other => panic!("expected TerminalsV2, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_old_subscriber_never_gets_terminals_v2() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    host.publish_terminals(vec![state(id)], vec![(id, WireWaitKind::Done)]);
+    for version in ["test", "0.5.24"] {
+        let mut c =
+            TestMirrorClient::connect_with_version(host.listener_port(), &key(), [7; 16], version);
+        assert!(
+            c.wait_for(Duration::from_secs(3), |f| matches!(
+                f,
+                MirrorFrame::Terminals { .. }
+            ))
+            .is_some(),
+            "{version}"
+        );
+        host.publish_terminals(vec![state(id)], vec![(id, WireWaitKind::Error)]);
+        assert!(
+            c.wait_for(Duration::from_secs(3), |f| matches!(
+                f,
+                MirrorFrame::Terminals { .. }
+            ))
+            .is_some(),
+            "{version}"
+        );
+        // Every frame this subscriber ever saw: no TerminalsV2 among them.
+        let mut seen = Vec::new();
+        while let Some(f) = c.recv_timeout(Duration::from_millis(300)) {
+            seen.push(f);
+        }
+        assert!(!seen.iter().any(is_terminals_v2), "{version}: {seen:?}");
+    }
+}
+
+#[test]
+fn gone_drops_the_kind_from_the_replayed_list() {
+    let (mut host, _) = host();
+    let a = join_terminal(&mut host, true);
+    let b = join_terminal(&mut host, true);
+    host.publish_terminals(
+        vec![state(a), state(b)],
+        vec![(a, WireWaitKind::Done), (b, WireWaitKind::Question)],
+    );
+    host.publish_gone(a);
+    let mut c =
+        TestMirrorClient::connect_with_version(host.listener_port(), &key(), [8; 16], "0.5.25");
+    match c.wait_for(Duration::from_secs(3), is_terminals_v2) {
+        Some(MirrorFrame::TerminalsV2 { all, kinds }) => {
+            assert_eq!(all.iter().map(|s| s.id).collect::<Vec<_>>(), vec![b]);
+            assert_eq!(kinds, vec![(b, WireWaitKind::Question)]);
+        }
+        other => panic!("expected TerminalsV2, got {other:?}"),
+    }
 }
