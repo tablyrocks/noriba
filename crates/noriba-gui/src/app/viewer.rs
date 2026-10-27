@@ -566,6 +566,56 @@ impl App {
                     self.invalidate();
                 }
             }
+            PageMessage::ImageInfo {
+                version,
+                width,
+                height,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    let zoom = s.image_view.and_then(|v| v.zoom);
+                    s.image_view = Some(crate::viewer::state::ImageView {
+                        width,
+                        height,
+                        zoom,
+                        x_ratio: s.image_view.map_or(0.0, |v| v.x_ratio),
+                        y_ratio: s.image_view.map_or(0.0, |v| v.y_ratio),
+                    });
+                    self.invalidate(); // the header's zoom
+                }
+            }
+            PageMessage::ImageView {
+                version,
+                zoom,
+                x_ratio,
+                y_ratio,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    let (width, height) = s.image_view.map_or((0, 0), |v| (v.width, v.height));
+                    s.image_view = Some(
+                        crate::viewer::state::ImageView {
+                            width,
+                            height,
+                            zoom,
+                            x_ratio,
+                            y_ratio,
+                        }
+                        .sanitized(),
+                    );
+                    self.invalidate();
+                }
+            }
+            PageMessage::ImageError { version } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    s.status = DocStatus::NotImage;
+                    self.invalidate();
+                }
+            }
             PageMessage::PdfError {
                 version,
                 error,

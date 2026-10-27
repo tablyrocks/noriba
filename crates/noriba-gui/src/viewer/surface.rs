@@ -131,6 +131,7 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
             DocumentKind::Pdf => "Too large (PDFs max 50 MB)".to_string(),
         }),
         DocStatus::Binary => Some("Not a text file".to_string()),
+        DocStatus::NotImage => Some("Cannot decode this image".to_string()),
         DocStatus::Error(e) if e == PDF_UNSUPPORTED_TEXT => Some(e.clone()),
         DocStatus::Error(e) => Some(format!("Could not display: {e}")),
     }

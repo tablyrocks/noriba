@@ -61,7 +61,15 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
                         | noriba_viewer::resolve::DocumentKind::Image
                 )
             })
-            .map(|k| k.label(&s.path).to_string()),
+            .map(|k| {
+                let label = k.label(&s.path);
+                match s.image_view.and_then(|v| v.zoom) {
+                    Some(z) if k == noriba_viewer::resolve::DocumentKind::Image => {
+                        format!("{label} {}%", (z * 100.0).round())
+                    }
+                    _ => label.to_string(),
+                }
+            }),
         pdf_page: s.pdf_view.map(|v| (v.page, v.pages)),
     })
 }

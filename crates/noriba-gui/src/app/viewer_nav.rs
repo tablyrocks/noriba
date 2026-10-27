@@ -17,7 +17,7 @@ use super::viewer::tid_of;
 use super::{App, DeadlineKind};
 use crate::state::ids::TerminalId;
 use crate::viewer::ipc::PendingRequest;
-use crate::viewer::state::{DocContent, FindSession, FoundMatch, PageRequestKind};
+use crate::viewer::state::{DocContent, DocStatus, FindSession, FoundMatch, PageRequestKind};
 
 const NO_FILE: &str = "no file is open in the viewer";
 const LOADING: &str = "the document is still loading, retry";
@@ -542,10 +542,19 @@ impl App {
         };
         let reply = match source_text(content) {
             None => match (content, s.pdf_view) {
-                (DocContent::Image { .. }, _) => format!(
-                    "{path} ({}; not shown yet)",
-                    kind_name(&s.path, Some(content))
-                ),
+                (DocContent::Image { .. }, _) => {
+                    let kind = kind_name(&s.path, Some(content));
+                    match (&s.status, s.image_view) {
+                        (DocStatus::NotImage, _) => format!("{path} ({kind}; cannot be decoded)"),
+                        (_, None) => format!("{path} ({kind}; not shown yet)"),
+                        (_, Some(v)) => {
+                            let zoom = v
+                                .zoom
+                                .map_or("fit".to_string(), |z| format!("{}%", (z * 100.0).round()));
+                            format!("{path} ({kind} {}×{}, {zoom})", v.width, v.height)
+                        }
+                    }
+                }
                 (_, Some(v)) if v.pages > 0 => {
                     format!("{path} p.{} of {} (PDF)", v.page, v.pages)
                 }

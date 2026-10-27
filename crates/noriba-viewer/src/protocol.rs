@@ -280,6 +280,25 @@ pub enum PageMessage {
         error: PdfErrorKind,
         message: String,
     },
+    /// v0.5.26: the image decoded: its natural size in pixels.
+    ImageInfo {
+        version: u64,
+        width: u32,
+        height: u32,
+    },
+    /// v0.5.26: how the image is shown: the zoom (`None` = fit) and the
+    /// scroll as a share of the scrollable range on each axis.
+    ImageView {
+        version: u64,
+        #[serde(default)]
+        zoom: Option<f32>,
+        x_ratio: f32,
+        y_ratio: f32,
+    },
+    /// v0.5.26: the page could not decode the image.
+    ImageError {
+        version: u64,
+    },
     /// v0.5.14: the answer to a `find` request.
     FindResult {
         req: u64,
@@ -606,6 +625,40 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn image_messages_decode() {
+        assert_eq!(
+            decode_page_message(r#"{"kind":"image-info","version":7,"width":1200,"height":800}"#)
+                .unwrap(),
+            PageMessage::ImageInfo {
+                version: 7,
+                width: 1200,
+                height: 800
+            }
+        );
+        assert_eq!(
+            decode_page_message(
+                r#"{"kind":"image-view","version":7,"zoom":0.75,"x_ratio":0.5,"y_ratio":0.25}"#
+            )
+            .unwrap(),
+            PageMessage::ImageView {
+                version: 7,
+                zoom: Some(0.75),
+                x_ratio: 0.5,
+                y_ratio: 0.25
+            }
+        );
+        assert!(matches!(
+            decode_page_message(r#"{"kind":"image-view","version":7,"x_ratio":0,"y_ratio":0}"#)
+                .unwrap(),
+            PageMessage::ImageView { zoom: None, .. }
+        ));
+        assert_eq!(
+            decode_page_message(r#"{"kind":"image-error","version":7}"#).unwrap(),
+            PageMessage::ImageError { version: 7 }
+        );
     }
 
     #[test]

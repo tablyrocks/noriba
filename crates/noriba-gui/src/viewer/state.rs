@@ -30,6 +30,8 @@ pub enum DocStatus {
     TooLarge(DocumentKind),
     /// A source file that looks like binary data (NUL bytes).
     Binary,
+    /// v0.5.26: the page could not decode the image.
+    NotImage,
     Error(String),
 }
 

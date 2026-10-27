@@ -235,3 +235,100 @@ fn close_removes_the_viewer_and_answers_ok_even_when_none_is_open() {
     assert!(app.handle_ipc_request(IpcRequest::Close { terminal: t }).ok);
     assert!(app.state().viewer.get(tid).is_none());
 }
+
+fn image_app() -> (
+    App,
+    crate::state::ids::TerminalId,
+    String,
+    tempfile::TempDir,
+) {
+    use crate::viewer::state::DocContent;
+    use crate::viewer::watch::{LoadEvent, WatchKey};
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let t = tid.into_uuid().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    app.test_set_terminal_cwd(tid, dir.path().to_str().unwrap());
+    let png = dir.path().join("a.png");
+    std::fs::write(&png, "x").unwrap();
+    let r = app.handle_ipc_request(IpcRequest::Open {
+        terminal: t.clone(),
+        path: png,
+        at: None,
+    });
+    assert!(r.ok, "{r:?}");
+    let generation = app.state().viewer.get(tid).unwrap().generation;
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key: WatchKey { tid, generation },
+        content: std::sync::Arc::new(DocContent::Image {
+            bytes: vec![1],
+            mime: "image/png",
+            digest: 1,
+        }),
+    });
+    (app, tid, t, dir)
+}
+
+fn view_status_text(app: &mut App, t: &str) -> String {
+    app.handle_ipc_request(IpcRequest::ViewStatus {
+        terminal: t.to_string(),
+    })
+    .data
+    .expect("status data")
+}
+
+#[test]
+fn image_messages_update_the_view_and_the_status_for_the_shown_version_only() {
+    use crate::viewer::state::{DocStatus, ImageView};
+    let (mut app, tid, t, _dir) = image_app();
+    let v = app.state().viewer.get(tid).unwrap().version;
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"image-info","version":{v},"width":1200,"height":800}}"#
+    ));
+    assert!(view_status_text(&mut app, &t).ends_with("a.png (PNG 1200×800, fit)"));
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"image-view","version":{v},"zoom":0.75,"x_ratio":0.5,"y_ratio":0.25}}"#
+    ));
+    let expected = ImageView {
+        width: 1200,
+        height: 800,
+        zoom: Some(0.75),
+        x_ratio: 0.5,
+        y_ratio: 0.25,
+    };
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().image_view,
+        Some(expected)
+    );
+    assert!(view_status_text(&mut app, &t).ends_with("(PNG 1200×800, 75%)"));
+    let stale = v + 1;
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"image-view","version":{stale},"zoom":0.1,"x_ratio":0,"y_ratio":0}}"#
+    ));
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"image-info","version":{stale},"width":1,"height":1}}"#
+    ));
+    app.on_viewer_message(&format!(r#"{{"kind":"image-error","version":{stale}}}"#));
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().image_view,
+        Some(expected)
+    );
+    assert_eq!(
+        app.state().viewer.get(tid).unwrap().status,
+        DocStatus::Ready
+    );
+    app.on_viewer_message(&format!(r#"{{"kind":"image-error","version":{v}}}"#));
+    let s = app.state().viewer.get(tid).unwrap();
+    assert_eq!(s.status, DocStatus::NotImage);
+    assert_eq!(
+        crate::viewer::surface::status_text(&s.status).as_deref(),
+        Some("Cannot decode this image")
+    );
+    assert!(view_status_text(&mut app, &t).ends_with("a.png (PNG; cannot be decoded)"));
+}
+
+#[test]
+fn an_image_not_yet_shown_reports_not_shown_yet() {
+    let (mut app, _tid, t, _dir) = image_app();
+    assert!(view_status_text(&mut app, &t).ends_with("a.png (PNG; not shown yet)"));
+}
