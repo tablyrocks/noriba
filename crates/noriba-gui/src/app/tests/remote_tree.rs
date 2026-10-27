@@ -54,7 +54,11 @@ fn feed(app: &mut App, inbox: &Arc<Mutex<RemoteInbox>>, all: Vec<TerminalState>)
         os: HostOs::MacOs,
         app_version: "0.5.17".into(),
     });
-    inbox.events.push(InboxEvent::Terminals { peer, all });
+    inbox.events.push(InboxEvent::Terminals {
+        peer,
+        all,
+        kinds: Vec::new(),
+    });
     drop(inbox);
     app.sync_remote_terminals(Instant::now());
 }

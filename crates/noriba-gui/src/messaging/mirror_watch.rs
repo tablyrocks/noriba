@@ -20,7 +20,8 @@ use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
-    TerminalState, TerminalUuid, WireCursor, apply_screen, derive_direction_keys, supports_input,
+    TerminalState, TerminalUuid, WaitKinds, WireCursor, apply_screen, derive_direction_keys,
+    supports_input,
 };
 use noriba_messaging::net::{
     DEFAULT_CONNECT_TIMEOUT, DeadlineStream, HandshakeKind, client_handshake_kind,
@@ -86,6 +87,8 @@ pub enum InboxEvent {
     Terminals {
         peer: PeerKey,
         all: Vec<TerminalState>,
+        /// OSC 7501 kinds of the waits in `all` (empty for a plain `Terminals` frame).
+        kinds: WaitKinds,
     },
     Gone {
         peer: PeerKey,
@@ -406,6 +409,27 @@ fn end_session(shared: &Shared, peer: PeerKey, conn: &Arc<Conn>) {
     shared.push(InboxEvent::PeerLost { peer });
 }
 
+/// A peer's whole terminal list (with the kinds of its OSC 7501 waits): the
+/// ids it names become the screens this side accepts, the rest are dropped.
+fn apply_terminal_list(
+    ctx: &ClientCtx,
+    peer: &PeerKey,
+    mut all: Vec<TerminalState>,
+    mut kinds: WaitKinds,
+    known: &mut HashSet<TerminalUuid>,
+    current: &mut HashMap<TerminalUuid, Vec<Row>>,
+) {
+    all.truncate(MAX_TERMINALS_PER_PEER);
+    kinds.truncate(MAX_TERMINALS_PER_PEER);
+    *known = all.iter().map(|t| t.id).collect();
+    current.retain(|id, _| known.contains(id));
+    ctx.shared.push(InboxEvent::Terminals {
+        peer: peer.clone(),
+        all,
+        kinds,
+    });
+}
+
 /// Follows the peer's frames until anything fails, the peer goes silent for
 /// `MIRROR_STALE` or a stop flag is raised.
 ///
@@ -429,15 +453,11 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
         };
         ctx.shared.heard(peer);
         match frame {
-            // v0.5.25: the kinds are dropped until the viewer reads them (Task 6).
-            MirrorFrame::Terminals { mut all } | MirrorFrame::TerminalsV2 { mut all, .. } => {
-                all.truncate(MAX_TERMINALS_PER_PEER);
-                known = all.iter().map(|t| t.id).collect();
-                current.retain(|id, _| known.contains(id));
-                ctx.shared.push(InboxEvent::Terminals {
-                    peer: peer.clone(),
-                    all,
-                });
+            MirrorFrame::Terminals { all } => {
+                apply_terminal_list(ctx, peer, all, Vec::new(), &mut known, &mut current);
+            }
+            MirrorFrame::TerminalsV2 { all, kinds } => {
+                apply_terminal_list(ctx, peer, all, kinds, &mut known, &mut current);
             }
             MirrorFrame::Gone { terminal } => {
                 known.remove(&terminal);
@@ -962,6 +982,7 @@ mod tests {
             shared.push(InboxEvent::Terminals {
                 peer: peer.clone(),
                 all: Vec::new(),
+                kinds: Vec::new(),
             });
         }
         assert_eq!(lock(&shared.inbox).events.len(), 2);

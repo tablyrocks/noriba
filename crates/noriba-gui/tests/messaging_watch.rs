@@ -16,7 +16,7 @@ use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MIRROR_VERSION,
-    MirrorFrame, TerminalState, WireCursor, WireStatus, derive_direction_keys,
+    MirrorFrame, TerminalState, WireCursor, WireStatus, WireWaitKind, derive_direction_keys,
 };
 use noriba_messaging::net::{server_handshake, server_handshake_any};
 use noriba_messaging::peers::PeerEvent;
@@ -696,4 +696,41 @@ fn sending_without_a_connection_returns_false() {
     let b = host();
     let peer = PeerKey { instance: [9; 16] };
     assert!(!b.send_remote_input(&peer, 1, [3; 16], InputAction::Key(InputKey::Enter)));
+}
+
+#[test]
+fn terminals_v2_reaches_the_inbox_with_its_kinds() {
+    let fake = FakePublisher::start("0.5.25");
+    let (_b, inbox) = watch(&fake);
+    let id = [3; 16];
+    fake.send(MirrorFrame::TerminalsV2 {
+        all: vec![state(id)],
+        kinds: vec![(id, WireWaitKind::Auth)],
+    });
+    wait_until("TerminalsV2 in the inbox", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(|e| {
+                matches!(e, InboxEvent::Terminals { kinds, .. }
+                    if kinds == &vec![(id, WireWaitKind::Auth)])
+            })
+        })
+    });
+}
+
+#[test]
+fn a_plain_terminals_frame_has_no_kinds() {
+    let fake = FakePublisher::start("0.5.25");
+    let (_b, inbox) = watch(&fake);
+    let id = [3; 16];
+    fake.send(MirrorFrame::Terminals {
+        all: vec![state(id)],
+    });
+    wait_until("Terminals in the inbox", Duration::from_secs(3), || {
+        with_inbox(&inbox, |i| {
+            i.events.iter().any(|e| {
+                matches!(e, InboxEvent::Terminals { all, kinds, .. }
+                    if all.len() == 1 && kinds.is_empty())
+            })
+        })
+    });
 }

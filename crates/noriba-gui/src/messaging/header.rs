@@ -62,7 +62,12 @@ pub fn remote_status_label(
         remote.host,
         remote.name
     );
-    let wait = main_terminal_status_label(&SessionStatus::Idle, remote.waiting_since, None, now);
+    let wait = main_terminal_status_label(
+        &SessionStatus::Idle,
+        remote.waiting_since,
+        remote.wait_kind,
+        now,
+    );
     let mut tone = StatusTone::Running;
     if let Some(wait) = wait {
         text = format!("{} · {text}", wait.text);
@@ -78,7 +83,7 @@ pub fn remote_status_label(
 mod remote_tests {
     use std::time::{Duration, Instant};
 
-    use noriba_gallery::widgets::StatusTone;
+    use noriba_gallery::widgets::{StatusTone, WaitKind};
     use noriba_messaging::mirror::{HostOs, WireCursor, WireStatus};
 
     use super::remote_status_label;
@@ -101,6 +106,8 @@ mod remote_tests {
             status: WireStatus::Idle,
             waiting_since: None,
             wait_epoch: None,
+            wait_kind: None,
+            wait_text: None,
             shares_screen: true,
             rows: Vec::new(),
             cursor: WireCursor {
@@ -148,5 +155,22 @@ mod remote_tests {
             label.text
         );
         assert_eq!(label.tone, StatusTone::Waiting);
+    }
+
+    #[test]
+    fn a_remote_header_with_a_kind_uses_its_words_and_tone() {
+        let now = Instant::now();
+        let mut r = remote(now);
+        r.waiting_since = Some(now - Duration::from_secs(150));
+        r.wait_kind = Some(WaitKind::Done);
+        let label = remote_status_label(&r, true, now);
+        assert!(
+            label
+                .text
+                .starts_with("✅ Turn complete — 2m · 🍎 penkichi-2860"),
+            "{}",
+            label.text
+        );
+        assert_eq!(label.tone, StatusTone::Success);
     }
 }
