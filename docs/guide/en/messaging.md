@@ -275,7 +275,7 @@ Your side does not need to join; the project just needs the same name and passco
 - Keys, paste, drag and drop and the mouse do nothing in a remote terminal; only the reply panel below sends input.
 - When the other machine can no longer be reached, its terminals keep their last screen with 🔌 and disappear within about 2.5 minutes. A terminal that leaves, or a noriba that quits, disappears at once.
 - A remote terminal cannot be closed from your side, and it is not saved in your workspace.
-- A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait is notified only as `Waiting for input`, without the agent's text.
+- A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait still carries its kind, but the agent's text is not sent: the notification says only the kind of wait (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete` or `Error`).
 
 ### 8.2 Typing into a remote terminal (v0.5.17)
 
