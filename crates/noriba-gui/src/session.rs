@@ -595,9 +595,8 @@ impl Session {
         }
         self.sync_program_status();
         let events = std::mem::take(&mut self.pending_program_status_events);
-        // #129: the last wait-ending OSC 7501 event's msg= is the notification
-        // text; placed after OSC 9 / 777 / 99 so the 7501 text wins.
-        if let Some(ev) = events.iter().rev().find(|ev| {
+        // #129: only the frame's last OSC 7501 event names the text (never an earlier msg=), after OSC 9 / 777 / 99 so it wins.
+        if let Some(ev) = events.last().filter(|ev| {
             matches!(
                 ev.state,
                 ProgramState::Blocked | ProgramState::Done | ProgramState::Error
@@ -1112,6 +1111,28 @@ mod tests {
         s.observe_attention(0, false, Instant::now());
         let t = s.take_notification_text().expect("a text");
         assert_eq!(t.body.as_deref(), Some("Edited main.rs"));
+    }
+
+    #[test]
+    fn osc_7501_only_the_last_event_of_a_frame_names_the_text() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock().unwrap().push_incoming(
+            b"]7501;state=blocked:kind=permission:msg=QWxsb3cgQmFzaD8=]7501;state=working]7501;state=done",
+        );
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        assert!(
+            s.take_notification_text().is_none(),
+            "an earlier event's msg is stale"
+        );
+
+        fake.lock().unwrap().push_incoming(
+            b"]7501;state=working]7501;state=blocked:kind=question:msg=QWxsb3cgQmFzaD8=",
+        );
+        s.pump();
+        s.observe_attention(0, false, Instant::now());
+        let t = s.take_notification_text().expect("a text");
+        assert_eq!(t.body.as_deref(), Some("Allow Bash?"));
     }
 }
 

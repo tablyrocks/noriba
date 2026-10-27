@@ -108,7 +108,7 @@ struct Shared {
     tx: SyncSender<PublishCmd>,
     /// `Screen` commands in `tx` not yet taken by the writer.
     screens_queued: AtomicUsize,
-    /// Whether the peer's `Hello` says it reads `TerminalsV2`; set before `register`.
+    /// Whether the peer's `Hello` says it reads `TerminalsV2`; set at the top of `register`, before the replay is queued.
     wait_kinds: AtomicBool,
     _slot: MirrorSlot,
 }

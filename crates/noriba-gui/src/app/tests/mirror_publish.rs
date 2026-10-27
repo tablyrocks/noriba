@@ -357,6 +357,56 @@ fn a_kind_change_republishes_with_the_same_epoch() {
 }
 
 #[test]
+fn a_kind_change_without_a_new_text_publishes_no_text() {
+    let (mut app, tid, fake) = fixture();
+    app.set_window_active_for_test(false);
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    let _ = next_v2(&mut c);
+    let id = tid.into_uuid().into_bytes();
+
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"]7501;state=blocked:kind=permission:msg=QWxsb3cgQmFzaD8=");
+    app.test_pump_all_sessions();
+    app.test_run_notification_syncs();
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert_eq!(kinds, vec![(id, WireWaitKind::Permission)]);
+    let w = all[0].waiting.clone().expect("waiting");
+    assert_eq!(w.text.as_deref(), Some("Allow Bash?"));
+
+    fake.lock().unwrap().push_incoming(b"]7501;state=done");
+    app.test_pump_all_sessions();
+    app.test_run_notification_syncs();
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut c);
+    assert_eq!(kinds, vec![(id, WireWaitKind::Done)]);
+    let w2 = all[0].waiting.clone().expect("still waiting");
+    assert_eq!(w2.epoch, w.epoch, "a kind change is not a new wait");
+    assert_eq!(w2.text, None, "the old kind's text is not carried over");
+
+    // A viewer that connects later gets the replay without the stale text.
+    let host = app.messaging_hosts().values().next().expect("a host");
+    let key = MasterKey::derive(host.project_name(), PASS);
+    let mut late =
+        TestMirrorClient::connect_with_version(host.listener_port(), &key, [8; 16], "0.5.25");
+    let end = Instant::now() + Duration::from_secs(3);
+    while app.messaging_hosts().values().next().unwrap().viewers() < 2 {
+        assert!(
+            Instant::now() < end,
+            "the second subscriber never registered"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.sync_mirror_publish(Instant::now());
+    let (all, kinds) = next_v2(&mut late);
+    assert_eq!(kinds, vec![(id, WireWaitKind::Done)]);
+    assert_eq!(all[0].waiting.as_ref().unwrap().text, None);
+}
+
+#[test]
 fn a_text_change_in_the_same_epoch_republishes_the_latest_text() {
     let (mut app, tid, _fake) = fixture();
     let mut c = connect_v2(&app);

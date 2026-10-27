@@ -650,7 +650,7 @@ fn an_old_subscriber_never_gets_terminals_v2() {
             .is_some(),
             "{version}"
         );
-        // Every frame this subscriber ever saw: no TerminalsV2 among them.
+        // The frames received after the awaited Terminals contain no TerminalsV2 (a misread flag would also make that Terminals never arrive).
         let mut seen = Vec::new();
         while let Some(f) = c.recv_timeout(Duration::from_millis(300)) {
             seen.push(f);
