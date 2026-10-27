@@ -709,6 +709,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            sidebar: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -760,6 +761,7 @@ mod tests {
             clipboard: Default::default(),
             viewer: Default::default(),
             appearance: Default::default(),
+            sidebar: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 
