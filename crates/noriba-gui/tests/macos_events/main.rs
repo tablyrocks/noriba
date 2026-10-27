@@ -30,6 +30,8 @@ mod viewer;
 #[cfg(target_os = "macos")]
 mod viewer_code;
 #[cfg(target_os = "macos")]
+mod viewer_image;
+#[cfg(target_os = "macos")]
 mod viewer_nav;
 #[cfg(target_os = "macos")]
 mod viewer_pdf;
@@ -736,6 +738,63 @@ const TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle",
             viewer_code::view052_switching_from_code_to_markdown_restores_the_raw_toggle,
+        )
+    },
+    // v0.5.26: images in the real WKWebView.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_a_png_opens_fitted_and_reports_its_size",
+            viewer_image::view066_a_png_opens_fitted_and_reports_its_size,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_zooming_past_fit_widens_the_image",
+            viewer_image::view066_zooming_past_fit_widens_the_image,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..test_runner::test(
+            "viewer_image::view066_zooming_a_narrow_image_past_the_pane_makes_the_body_scroll",
+            viewer_image::view066_zooming_a_narrow_image_past_the_pane_makes_the_body_scroll,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..test_runner::test(
+            "viewer_image::view066_saving_the_image_keeps_the_zoom",
+            viewer_image::view066_saving_the_image_keeps_the_zoom,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_switching_between_image_terminals_restores_each_view",
+            viewer_image::view066_switching_between_image_terminals_restores_each_view,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_an_svg_with_a_script_is_shown_inert",
+            viewer_image::view066_an_svg_with_a_script_is_shown_inert,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_a_file_that_is_not_an_image_shows_the_decode_notice",
+            viewer_image::view066_a_file_that_is_not_an_image_shows_the_decode_notice,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer_image::view066_switching_from_an_image_to_markdown_restores_the_raw_toggle",
+            viewer_image::view066_switching_from_an_image_to_markdown_restores_the_raw_toggle,
         )
     },
     // v0.5.14: jumps, finds and the outline in the real WKWebView.
