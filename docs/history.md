@@ -2995,10 +2995,15 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue129-remote-wait-kind.md`.
   badge is not acknowledged locally.
 - Notifications: the planner keys a wait by `(since, kind)`, so a kind change inside one wait posts again. The body
   falls back to the kind's words (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete`, `Error`) and
-  Hide Message shows only that fallback. `observe_attention` turns the last Blocked / Done / Error OSC 7501 event
-  with `message` into the session's notification text (title from `title=`, body from `msg=`), over an OSC 9 / 777 /
-  99 text of the same frame. A kind change inside one wait flashes the taskbar and, with no new text that frame,
+  Hide Message shows only that fallback. `observe_attention` turns the frame's last OSC 7501 event, when it is
+  Blocked / Done / Error with `message`, into the session's notification text (title from `title=`, body from
+  `msg=`), over an OSC 9 / 777 / 99 text of the same frame; an earlier event's message is never used (Gate 2 fix). A kind change inside one wait flashes the taskbar and, with no new text that frame,
   drops the previous text.
 - QA: MSG-025 / 026 / 027 / 030 updated, MSG-038 added (wire), OSNOTIFY-002 / 003 updated and OSNOTIFY-013 added,
   ATTN-012 and MSG-031 (manual) extended; an end-to-end test proves a remote Done reaches the viewer's badge,
   header and a second notification carrying the agent's text (`crates/noriba-gui/tests/remote_view_e2e.rs`).
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-27-noriba-v0.5.25-remote-wait-kind-review.md`);
+  zero critical; one important (the D11 text drop had no wire-side test) and one minor (several OSC 7501 events in
+  one frame kept an earlier event's `msg=`) fixed in `2900c5a2` with two comment fixes and two new tests
+  (`a_kind_change_without_a_new_text_publishes_no_text`, `osc_7501_only_the_last_event_of_a_frame_names_the_text`);
+  the remaining minors are deferred (ledger).
