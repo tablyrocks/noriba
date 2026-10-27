@@ -1,4 +1,4 @@
-# noriba v0.5.23 設計: ファイルビューアの画像表示 (Issue #47)
+# noriba v0.5.26 設計: ファイルビューアの画像表示 (Issue #47)
 
 **作成日:** 2026-10-26
 **状態:** 2026-10-26 の brainstorming (洋一郎さん) の決定を反映。builder check (subagent) の指摘 (事実誤認 6 件、判断 3 件) を反映済み。洋一郎さんのレビュー待ち。
@@ -42,7 +42,7 @@
 | D11 | ヘッダー | PDF のページ表示 / コードの言語名の場所に、種類と倍率 (`PNG 75%`) を出す。倍率はページの報告で更新 | 私の判断 |
 | D12 | 行 / ページの指定 | 画像には行もページもない。`view open x.png:12`、`goto`、`find` は断り、`outline` は `no outline (image)` | 私の判断 |
 | D13 | 配信の仕方 | ファイルを `doc/<name>` の資産経路ではなく、PDF と同じ**版つきのバイト列** (`image/<version>`) で配信する。ページに出るのが読み込んだバイト列そのものになり、再読み込みのたびに URL が変わってキャッシュの問題がない | 私の判断 |
-| D14 | リリース | **v0.5.23** (v0.5.22 の次。他の Issue と枠が重なれば plan で見直す) | 私の仮置き |
+| D14 | リリース | **v0.5.26** (v0.5.25 の次。他の Issue と枠が重なれば plan で見直す) | 私の仮置き |
 | D15 | スキル | `skills/noriba-viewer/SKILL.md` を同じリリースで更新し、`~/.dotfiles/claude/skills/` にもコピーする | 既定のルール |
 | D16 | 再起動後の復元 | 画像の倍率と位置は `workspace.toml` に**保存しない**。再起動後は fit で開く。端末の切り替えでは (メモリ上の `ImageView` で) 倍率と位置が戻る。PDF がページを保存するのは「本を読み続ける」ためで、図にはその必要が薄い。`PersistedViewer` (`noriba-config/src/workspace.rs`) は触らない | 私の判断 (builder check の指摘) |
 | D17 | 閉じたあとのメモリ | ビューアを閉じて隠れたページに大きな画像を残さない。`PageSync::release()` の `pdf_shown` を「バイト列の文書を出している」に一般化し、画像も空にする | 私の判断 (builder check の指摘) |
@@ -79,10 +79,10 @@ impl DocumentKind {
 ```rust
 pub enum DocContent {
     Markdown { .. }, Pdf { .. }, Code { .. },
-    /// v0.5.23: an image file's bytes, served to the page as `image/<version>`.
+    /// v0.5.26: an image file's bytes, served to the page as `image/<version>`.
     Image { bytes: Vec<u8>, mime: &'static str, digest: u64 },
 }
-/// v0.5.23: how the page shows the image (spec §3.2); `None` zoom = fit.
+/// v0.5.26: how the page shows the image (spec §3.2); `None` zoom = fit.
 pub struct ImageView { pub width: u32, pub height: u32, pub zoom: Option<f32>, pub x_ratio: f32, pub y_ratio: f32 }
 pub struct ViewerState { .., pub image_view: Option<ImageView>, .. }
 ```
@@ -233,7 +233,7 @@ window.noriba.setDocument({ kind: "image", version, mime, position, scroll: null
 - `manual` (`reason` 付き): ピンチ、ドラッグのパン、Ctrl + ホイールでポインタの下の点が動かないこと (画像だけの振る舞い)、透過 PNG が白い紙の上で読めること、再起動後に fit で開くこと (ポインタ操作 / 見た目)。
 
 ### 9.5 ゲート
-Gate 1 (両 OS の `qa run --record v0.5.23` + `qa merge` / `qa status`) + Gate 2 (ブランチ全体レビュー)。
+Gate 1 (両 OS の `qa run --record v0.5.26` + `qa merge` / `qa status`) + Gate 2 (ブランチ全体レビュー)。
 
 ## 10. リスクと既知の制限
 
@@ -255,4 +255,4 @@ Gate 1 (両 OS の `qa run --record v0.5.23` + `qa merge` / `qa status`) + Gate 
 3. **platform 層**: Windows / macOS の `ImageBytes` の枝。
 4. **Windows**: `viewer_image_windows.rs`。
 5. **macOS**: `macos_events/viewer_image.rs`、gallery のシーンと `qa bless`。
-6. **スキルと QA と文書**: `SKILL.md` (+ dotfiles へコピー)、`docs/qa/viewer.toml` (VIEW-066〜) と `links.toml` (LINK-003 / 007 / 012 の画像の行)、`history.md`、`CLAUDE.md`、版を 0.5.23 に。Gate 1 / Gate 2。
+6. **スキルと QA と文書**: `SKILL.md` (+ dotfiles へコピー)、`docs/qa/viewer.toml` (VIEW-066〜) と `links.toml` (LINK-003 / 007 / 012 の画像の行)、`history.md`、`CLAUDE.md`、版を 0.5.26 に。Gate 1 / Gate 2。

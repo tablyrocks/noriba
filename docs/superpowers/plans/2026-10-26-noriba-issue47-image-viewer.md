@@ -373,7 +373,7 @@ Expected: FAIL (variants missing; status texts differ).
 
 - [ ] **Step 3: Implement**
 
-The three variants with doc comments (`v0.5.23`); `app/viewer.rs` arms modelled on `PdfPosition` / `PdfInfo` / `PdfError` (`mark_dirty` is not needed: nothing is persisted; `invalidate()` for the header); `DocStatus::NotImage` + `status_text`; `view_status` `None` arm for `DocContent::Image`; `build.rs` language string; gallery: a fourth `ViewerContainer` row captioned `ViewerContainer — image: label and zoom (v0.5.23)` with `.with_language(Some("PNG 75%".into()))` on `diagram.png`, and one more `CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (image)` in `calculate_total_height`.
+The three variants with doc comments (`v0.5.26`); `app/viewer.rs` arms modelled on `PdfPosition` / `PdfInfo` / `PdfError` (`mark_dirty` is not needed: nothing is persisted; `invalidate()` for the header); `DocStatus::NotImage` + `status_text`; `view_status` `None` arm for `DocContent::Image`; `build.rs` language string; gallery: a fourth `ViewerContainer` row captioned `ViewerContainer — image: label and zoom (v0.5.26)` with `.with_language(Some("PNG 75%".into()))` on `diagram.png`, and one more `CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (image)` in `calculate_total_height`.
 
 - [ ] **Step 4: Run the tests, then bless the Windows pixel baseline**
 
@@ -594,11 +594,11 @@ git commit -m "test(viewer): cover the image viewer in WKWebView and bless the g
 **Files:**
 - Modify: `skills/noriba-viewer/SKILL.md` (frontmatter `description` and `argument-hint` mention images; the "The viewer shows…" paragraph; the error table rows at `:131`; the status examples); copy to `~/.dotfiles/claude/skills/noriba-viewer/SKILL.md` and `diff` them
 - Modify: `docs/qa/viewer.toml` (VIEW-052 test names; new VIEW-066 … VIEW-069), `docs/qa/links.toml` (LINK-003 test name `classify_images_open_in_the_viewer_without_a_line` + the new `links::clicking_an_image_path_opens_the_viewer_without_asking_and_drops_the_line`; LINK-007 step 3 and title: an image opens in the viewer, folder / `.docx` ask; LINK-012 title and both test lists drop `classify_svg_is_text_for_the_viewer_not_an_image`)
-- Modify: `docs/history.md` (a `## v0.5.23 image files in the viewer (issue #47) (2026-10-26)` section in the v0.5.22 style), `CLAUDE.md:7` (version line), `crates/noriba-gui/Cargo.toml`, `crates/noriba-messaging/Cargo.toml`, `crates/noriba-viewer/Cargo.toml` (`0.5.23`), `Cargo.lock`
+- Modify: `docs/history.md` (a `## v0.5.26 image files in the viewer (issue #47) (2026-10-26)` section in the v0.5.25 style), `CLAUDE.md:7` (version line), `crates/noriba-gui/Cargo.toml`, `crates/noriba-messaging/Cargo.toml`, `crates/noriba-viewer/Cargo.toml` (`0.5.26`), `Cargo.lock`
 
 **Interfaces:**
 - Consumes: every test name of Tasks 1–6.
-- Produces QA items (`kind = "auto"`, `os = ["windows", "macos"]`, `introduced = "v0.5.23"`):
+- Produces QA items (`kind = "auto"`, `os = ["windows", "macos"]`, `introduced = "v0.5.26"`):
   - VIEW-066 kinds / links / loader / resource / sync / protocol (the pure and OS-common tests of Tasks 1–3)
   - VIEW-067 Windows WebView (`tests_windows` = Task 5 names as `noriba-gui[viewer_image_windows]::…`) and macOS (`tests_macos` = `noriba-gui[macos_events]::viewer_image::view066_…`), mirroring how VIEW-052's neighbours list the code viewer's WebView tests
   - VIEW-068 `kind = "manual"`, `reason = "other"`, `recheck = "when-touched"`, `paths` = the three assets: pinch, drag-pan, pointer-anchored Ctrl + wheel, a transparent PNG readable on the white paper in a dark theme, fit after a restart
@@ -616,21 +616,21 @@ Expected: `ok` (every listed test exists).
 
 - [ ] **Step 3: History, version, CLAUDE.md**
 
-Run: `cargo check-win` (the lock file updates) and `grep -rn "0.5.22" CLAUDE.md crates/*/Cargo.toml`
+Run: `cargo check-win` (the lock file updates) and `grep -rn "0.5.25" CLAUDE.md crates/*/Cargo.toml`
 Expected: no hit.
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add skills docs/qa docs/history.md CLAUDE.md Cargo.lock crates/noriba-gui/Cargo.toml crates/noriba-messaging/Cargo.toml crates/noriba-viewer/Cargo.toml
-git commit -m "docs: v0.5.23 image viewer skill, QA manifests, history and version (#47)"
+git commit -m "docs: v0.5.26 image viewer skill, QA manifests, history and version (#47)"
 ```
 
 ---
 
 ### Task 8: Gate 1 (both OSes) and Gate 2
 
-- [ ] **Step 1: Windows Gate 1** — check free space on `C:` first (`df -h /c`); then `cargo xtask qa run --record v0.5.23` on a clean tree; commit the record (`qa: record v0.5.23 windows gate 1 (#47)`).
-- [ ] **Step 2: macOS Gate 1** — ask the Mac terminal through `noriba-cli msg` (or run there): `cargo xtask qa run --record v0.5.23`, commit, and `cargo xtask qa merge v0.5.23 && cargo xtask qa status v0.5.23` → 0 problems.
-- [ ] **Step 3: Gate 2** — whole-branch review with `superpowers:requesting-code-review` into `docs/superpowers/reviews/2026-10-26-noriba-v0.5.23-image-viewer-review.md`; fix should-fix items; re-run Gate 1 if code changed.
+- [ ] **Step 1: Windows Gate 1** — check free space on `C:` first (`df -h /c`); then `cargo xtask qa run --record v0.5.26` on a clean tree; commit the record (`qa: record v0.5.26 windows gate 1 (#47)`).
+- [ ] **Step 2: macOS Gate 1** — ask the Mac terminal through `noriba-cli msg` (or run there): `cargo xtask qa run --record v0.5.26`, commit, and `cargo xtask qa merge v0.5.26 && cargo xtask qa status v0.5.26` → 0 problems.
+- [ ] **Step 3: Gate 2** — whole-branch review with `superpowers:requesting-code-review` into `docs/superpowers/reviews/2026-10-26-noriba-v0.5.26-image-viewer-review.md`; fix should-fix items; re-run Gate 1 if code changed.
 - [ ] **Step 4: Finish** — `superpowers:finishing-a-development-branch` (PR / merge / tag only on 洋一郎さん's instruction).
