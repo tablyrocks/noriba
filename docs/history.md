@@ -3050,5 +3050,11 @@ plan `docs/superpowers/plans/2026-10-26-noriba-issue47-image-viewer.md`.
   gallery row is covered by the existing pixel gates (VIEW-019), not a per-item scene. Pixel baselines live under
   the OS app-data dir (`%LOCALAPPDATA%\noriba-qa\baselines\windows`,
   `~/Library/Application Support/noriba-qa/baselines/macos`) and `qa bless` runs after the commit.
-- Gate 2: pending.
-- Gate 1: pending.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-27-noriba-v0.5.26-image-viewer-review.md`);
+  Ready to merge; zero critical, zero important, seven minors (one fixed in the guides, three proposed as
+  follow-up issues, three accepted as spec-documented limitations).
+- Gate 1: recorded on `ef6c6eff`: Windows (record `c7f2ac8d`; 11/11 gates, 288 items pass / 0 fail / 0 broken /
+  0 skipped, 3,628 passed / 0 failed / 10 ignored) and macOS (record `d5a5e9b2`; 11/11 gates, 371 items pass /
+  0 fail / 0 broken / 0 skipped, 3,551 passed / 0 failed / 5 ignored). One earlier macOS run (record `2de646d5`)
+  failed only on the pre-existing flaky `messaging_loopback` mDNS discovery test, which also fails on main and
+  gets a follow-up issue. `qa merge v0.5.26` / `qa status v0.5.26`: 0 automated problems. Completed 2026-10-27.
