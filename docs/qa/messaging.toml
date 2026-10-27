@@ -581,8 +581,9 @@ steps = """
 5. Make Claude Code ask for a permission on the Mac; on Windows check ✋ on the row and card and an OS notification with Claude Code's text
 6. Click the notification: noriba comes forward with the remote terminal selected and the question on screen
 7. Repeat 2-6 the other way round (a Windows terminal seen from the Mac, 🪟)
+8. Make Claude Code on the other machine ask for a permission, then let it finish
 """
-expect = "The remote terminal appears, follows within a second, and the wait toast click selects it on both machines"
+expect = "The remote terminal appears, follows within a second, and the wait toast click selects it on both machines; the viewer's row and header show ✋ then ✅ with `Turn complete` / the agent's text in the notification"
 
 [[item]]
 id = "MSG-032"

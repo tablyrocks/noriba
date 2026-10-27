@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.24**: bundled ConPTY console host so Claude Code's OSC 7501 status reaches Windows sessions (#124), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
+Currently at **v0.5.25**: remote viewers see the OSC 7501 wait kinds and notifications name what the agent waits for (#129), bundled ConPTY console host so Claude Code's OSC 7501 status reaches Windows sessions (#124), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -252,15 +252,16 @@ in your agent's user skills directory (`~/.claude/skills/`, `~/.agents/skills/` 
 ### OS notifications
 
 - Turn them on or off with **OS notifications** in Terminal Settings
-  (`[notification] os_notifications`). **Hide Message** shows only `Waiting for input`
-  instead of the agent's text (`os_notifications_hide_body`).
+  (`[notification] os_notifications`). **Hide Message** shows only the kind of wait (`Waiting for input`, `Question`, `Sign-in required`,
+  `Turn complete`, `Error`) instead of the agent's text (`os_notifications_hide_body`).
 - **macOS**: notifications work only from `noriba.app` (not `cargo run`). noriba asks for
   permission on the first wait. On macOS 26 the request appears as a banner: choose
   **Options > Allow**. If you declined, allow noriba in System Settings > Notifications.
 - **Windows**: noriba registers itself for toasts automatically, per user.
-- To get the agent's message text, enable its terminal notifications: Claude Code
+- An agent that speaks OSC 7501 (Claude Code 2.x) sends its text as `msg=` and needs no notification setting.
+  For other agents, to get the agent's message text, enable its terminal notifications: Claude Code
   `"preferredNotifChannel": "iterm2"`, Codex `[tui] notification_method = "osc9"`,
-  Antigravity `notifications: true`. Without them the text is `Waiting for input`.
+  Antigravity `notifications: true`. Without them the text is the kind of wait, such as `Waiting for input`.
   If Codex still does not notify, also set `notification_condition = "always"`.
 - Known limitation (macOS): if two noriba apps with the same bundle id `rocks.tably.noriba` run at
   once (for example `target/bundle/noriba.app` next to `/Applications/noriba.app`), macOS may deliver

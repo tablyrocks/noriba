@@ -213,4 +213,4 @@ steps = """
 2. Give Claude Code a task that needs a permission prompt, switch to another terminal, then answer it and let the task finish
 3. Open the debug file and search for `programStatus`
 """
-expect = "The sidebar shows the OSC 7501 badges (❓ at the question, 🔑 at the permission prompt, ✅ / ❌ at the end) and the msg= text, not only the legacy ✋; the debug file says programStatus=yes (no `probe: no reply to OSC 7501`)"
+expect = "The sidebar shows the OSC 7501 badges (❓ at the question, 🔑 at the permission prompt, ✅ / ❌ at the end) and the msg= text, not only the legacy ✋; the debug file says programStatus=yes (no `probe: no reply to OSC 7501`); a second noriba watching that terminal from another machine shows the same badges and its notifications carry the msg= text"

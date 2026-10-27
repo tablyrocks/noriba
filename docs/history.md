@@ -2969,3 +2969,36 @@ plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md
   ignored) and macOS (record `1dd2d750` on `6e76622f`, asked through `noriba-cli msg`; baselines re-blessed for the
   four modals scenes that lost the Profile Picker; 11/11 gates, 367 items, 3,497 passed / 0 failed / 5 ignored).
   `qa merge v0.5.24` / `qa status v0.5.24`: 0 automated problems. Completed 2026-10-27.
+
+## v0.5.25 remote wait kinds and OSC 7501 msg= notifications (issue #129) (2026-10-27)
+
+Branch `feat/remote-wait-kind`, spec `docs/superpowers/specs/2026-10-27-noriba-issue129-remote-wait-kind-design.md`,
+plan `docs/superpowers/plans/2026-10-27-noriba-issue129-remote-wait-kind.md`.
+
+- Background: a remote terminal that waited showed one plain hand on the viewer whatever the agent was waiting
+  for, although the publisher already knew the OSC 7501 kind (question, sign-in, done, error). Separately, the
+  `msg=` text of an OSC 7501 status never reached the OS notification: v0.5.21 parsed it but left it unwired
+  (spec v0.5.21 D7), so the notification said `Waiting for input` unless the agent also sent OSC 9 / 777 / 99. The
+  v0.5.21 section is not rewritten; that wiring is implemented here.
+- Wire: new `MirrorFrame::TerminalsV2 { all, kinds }` as the last variant (tag 8) carries the wait kinds of the
+  listed waits (`--no-screen` terminals included, legacy waits absent). The publisher stores the subscriber's
+  capability from `Hello.app_version` (`supports_wait_kind`, >= 0.5.25, sharing one version comparison with
+  `supports_input`) and writes `TerminalsV2` only to such a subscriber and plain `Terminals` to every other, in the
+  live path and in the replay to a new subscriber, so an old viewer never receives an unknown variant. The bytes of
+  `Terminals` and `Wait` are unchanged (MSG-038 pins this); `MIRROR_VERSION` stays 1.
+- Publisher: `wire_wait_kind` answers only for an OSC 7501 wait. `Wait.text` is the latest `last_wait_text`
+  (share_screen terminals only), not a snapshot. A kind or text change inside one wait epoch republishes with the
+  same epoch, so the viewer updates in place.
+- Viewer: `apply_terminals` keys a remote wait by its epoch. A new epoch sets since, kind and text. The same epoch
+  with a changed kind or text replaces the kind in place (since is kept) and pushes a changed text once. The same
+  everything does nothing, and `None` clears. An old publisher's wait stays a plain hand. A remote done / error
+  badge is not acknowledged locally.
+- Notifications: the planner keys a wait by `(since, kind)`, so a kind change inside one wait posts again. The body
+  falls back to the kind's words (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete`, `Error`) and
+  Hide Message shows only that fallback. `observe_attention` turns the last Blocked / Done / Error OSC 7501 event
+  with `message` into the session's notification text (title from `title=`, body from `msg=`), over an OSC 9 / 777 /
+  99 text of the same frame. A kind change inside one wait flashes the taskbar and, with no new text that frame,
+  drops the previous text.
+- QA: MSG-025 / 026 / 027 / 030 updated, MSG-038 added (wire), OSNOTIFY-002 / 003 updated and OSNOTIFY-013 added,
+  ATTN-012 and MSG-031 (manual) extended; an end-to-end test proves a remote Done reaches the viewer's badge,
+  header and a second notification carrying the agent's text (`crates/noriba-gui/tests/remote_view_e2e.rs`).
