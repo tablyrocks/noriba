@@ -11,7 +11,7 @@ mod fixture;
 mod image_fixtures;
 
 use fixture::Fixture;
-use image_fixtures::{PNG_1X1, PNG_2X1, PNG_40X10, PNG_WIDE, SVG_SCRIPTED};
+use image_fixtures::{PNG_1X1, PNG_2X1, PNG_40X10, PNG_200X10, PNG_WIDE, SVG_SCRIPTED};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::viewer::state::ViewMode;
 
@@ -84,16 +84,34 @@ fn zooming_past_fit_makes_the_image_wider_than_the_pane() {
 /// Task 4 review: an image narrower than the pane, zoomed past it, must
 /// grow past the pane (a flex item would be shrunk back to it). PNG_WIDE
 /// cannot show this: its natural width is already wider than the pane.
+/// The image is chosen from the measured pane so that fit keeps it 1:1
+/// (width <= innerWidth - 40, the body padding) and a zoom under the 5.0 cap
+/// can overflow it (innerWidth / 5 < width).
 #[test]
 fn zooming_a_narrow_image_past_the_pane_makes_the_body_scroll() {
+    // One fixture at a time (WEBVIEW_LOCK): open the 40 px image, measure the
+    // pane, and write the 200 px one over it when the pane is too wide.
     let mut f = Fixture::open_file("narrow.png", PNG_40X10);
     f.ready_page();
     f.until_eval(IMG_NATURAL_W, "40");
-    f.until_eval(IMG_W, "\"40px\"");
+    let inner: u32 = f.eval("innerWidth").parse().unwrap();
+    let w: u32 = if inner < 200 { 40 } else { 200 };
+    assert!(
+        inner / 5 < w && w + 40 <= inner,
+        "no narrow fixture fits innerWidth {inner}: need innerWidth / 5 < width <= innerWidth - 40"
+    );
+    if w == 200 {
+        std::fs::write(f.dir.path().join("doc").join("narrow.png"), PNG_200X10).unwrap();
+        f.until_eval(IMG_NATURAL_W, "200");
+    }
+    f.until_eval(IMG_W, &format!("\"{w}px\""));
     assert_eq!(f.eval(OVERFLOW), "false");
-    // 1.25^6 is about 3.8: some 152 px, wider than the test pane (118 CSS px wide at 150 % scaling), under the 5.0 cap.
-    for _ in 0..6 {
+    // Ctrl + '+' (1.25 each) until the body overflows, at most 12 presses.
+    for _ in 0..12 {
         f.eval(&CTRL_KEY.replace("KEY", "+"));
+        if f.eval(OVERFLOW) == "true" {
+            break;
+        }
     }
     f.until("overflow", |f| f.eval(OVERFLOW) == "true");
     let tid = f.tid;
