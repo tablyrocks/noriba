@@ -13,8 +13,7 @@ use crate::shortcut::ShortcutScheme;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
-pub use crate::widget_tree::node::ModalFormView;
-use crate::widget_tree::node::{ButtonView, TextFieldView};
+use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
@@ -27,7 +26,7 @@ pub mod terminal_settings;
 mod view_build;
 
 use project_crud::name_conflicts;
-pub use shell_picker::handle_shell_picker_key;
+use shell_picker::handle_shell_picker_key;
 use view_build::terminal_settings_view;
 
 /// Closure run once a `ModalAnimation::Closing` finishes
@@ -79,12 +78,10 @@ pub enum ModalForm {
     About {
         info: AboutInfo,
     },
-    /// Shell and AI agent profile selection modal opened by Ctrl+Shift+T.
-    /// Supports profile-driven entries, 1..=9 mnemonic hotkeys, and 'R' re-detection.
+    /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
+    /// Initial focus lands on `last_spawned` (or PS7 when None).
     ShellPicker {
         last_spawned: Option<NewTerminalShell>,
-        profiles: Vec<noriba_config::Profile>,
-        detecting: bool,
     },
     /// Task 4 (v0.4.0): Terminal settings modal dialog.
     TerminalSettings(Box<terminal_settings::TerminalSettingsState>),
@@ -332,13 +329,7 @@ impl Modal {
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
             | ModalForm::OpenExternal { .. } => 2,
-            ModalForm::ShellPicker { profiles, .. } => {
-                if profiles.is_empty() {
-                    crate::state::shell_choice::available_picker_shells().len() + 1
-                } else {
-                    profiles.len() + 1
-                }
-            }
+            ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
             ModalForm::About { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
         }
@@ -368,18 +359,13 @@ impl Modal {
                 _ => WidgetId::ModalSecondaryButton,
             },
             ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
-            ModalForm::ShellPicker { profiles, .. } => {
-                let count = if profiles.is_empty() {
-                    crate::state::shell_choice::available_picker_shells().len()
-                } else {
-                    profiles.len()
-                };
-                if self.focused_ordinal < count {
-                    WidgetId::ShellPickerButton(self.focused_ordinal as u8)
-                } else {
-                    WidgetId::ShellPickerCancelButton
-                }
-            }
+            ModalForm::ShellPicker { .. } => match self.focused_ordinal {
+                0 => WidgetId::ShellPickerButton(0),
+                1 => WidgetId::ShellPickerButton(1),
+                2 => WidgetId::ShellPickerButton(2),
+                3 => WidgetId::ShellPickerCancelButton,
+                _ => WidgetId::ShellPickerButton(1), // fallback = PS7
+            },
             ModalForm::TerminalSettings(state) => state.focused_widget_id(),
         }
     }
@@ -533,17 +519,54 @@ impl Modal {
                     ],
                 }
             }
-            ModalForm::ShellPicker {
-                profiles,
-                detecting,
-                ..
-            } => shell_picker::build_shell_picker_view(
-                title,
-                focused_ordinal,
-                &frame,
-                profiles,
-                *detecting,
-            ),
+            ModalForm::ShellPicker { .. } => {
+                let body = frame.body_rect();
+                let pad = ModalFrame::BODY_PADDING_DIP;
+                let button_width = 100.0;
+                let button_height = 40.0;
+                let gap = 12.0;
+                let row_width = 3.0 * button_width + 2.0 * gap;
+                let row_x = body.x + (body.width - row_width) / 2.0;
+                let row_y = body.y + pad + 24.0; // 24 = prompt line height
+                let cancel_width = 96.0;
+                let cancel_height = 32.0;
+                let cancel_x = body.x + (body.width - cancel_width) / 2.0;
+                let cancel_y = row_y + button_height + 20.0;
+
+                let mk_shell = |idx: u8, label: &str| ButtonView {
+                    rect: Rect::new(
+                        row_x + (idx as f32) * (button_width + gap),
+                        row_y,
+                        button_width,
+                        button_height,
+                    ),
+                    label: format!("{}. {}", idx + 1, label),
+                    kind: ModalButtonKind::Primary,
+                    enabled: true,
+                    focused: focused_ordinal == idx as usize,
+                    widget_id: WidgetId::ShellPickerButton(idx),
+                };
+                let shells = crate::state::shell_choice::available_picker_shells();
+                let cancel_button = ButtonView {
+                    rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
+                    label: "Cancel".into(),
+                    kind: ModalButtonKind::Secondary,
+                    enabled: true,
+                    focused: focused_ordinal == shells.len(),
+                    widget_id: WidgetId::ShellPickerCancelButton,
+                };
+                let shell_buttons: Vec<ButtonView> = shells
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
+                    .collect();
+                ModalFormView::ShellPicker {
+                    title,
+                    prompt: "Choose a shell:".into(),
+                    shell_buttons,
+                    cancel_button,
+                }
+            }
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
             ModalForm::OpenExternal { .. } => {
                 let btn_rects = frame.footer_button_rects(2);
@@ -624,11 +647,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-            ModalForm::ShellPicker {
-                profiles,
-                detecting,
-                ..
-            } => shell_picker::desired_size(profiles, *detecting),
+            ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::OpenExternal { kind, target } => (
                 ModalFrame::DEFAULT_WIDTH_DIP,
                 open_external::desired_height(*kind, target),
@@ -743,7 +762,7 @@ impl Modal {
 /// `App::route_key_to_modal` applies the variant; `handle_modal_key`
 /// below is the pure decision function so the mapping is unit-testable
 /// without an `App`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum ModalKeyAction {
     Cancel,
     Confirm,
@@ -761,10 +780,6 @@ pub enum ModalKeyAction {
     /// ShellPicker button was activated with Enter. Runner routes this
     /// through `App::confirm_shell_picker(shell)` (Task 11).
     ShellPickerConfirm(NewTerminalShell),
-    /// Trigger profile re-detection from the profile picker modal via 'R'.
-    RedetectProfiles,
-    /// ProfilePicker item was activated (hotkey 1..=9, Enter, or click).
-    ProfilePickerConfirm(noriba_config::Profile),
     /// Task 4 (v0.4.0): Terminal Settings confirmed with updated settings and WSL translation flag.
     TerminalSettingsConfirm(noriba_config::settings::TerminalSettings, bool),
     Ignore,
@@ -821,13 +836,8 @@ pub fn handle_modal_key_with(
     }
 
     // ShellPicker handling is standalone — no text field, no cursor.
-    if let ModalForm::ShellPicker {
-        profiles,
-        detecting,
-        ..
-    } = &modal.form
-    {
-        return handle_shell_picker_key(modal, vk, mods, profiles, *detecting);
+    if let ModalForm::ShellPicker { .. } = modal.form {
+        return handle_shell_picker_key(modal, vk, mods);
     }
 
     let focused_is_text_field = matches!(

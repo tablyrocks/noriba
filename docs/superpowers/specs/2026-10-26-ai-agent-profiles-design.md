@@ -1,5 +1,7 @@
 # AI エージェントプロファイル自動検知とターミナル即時起動 — 設計書 (Spec)
 
+> 2026-10-27: この機能は v0.5.24 (#127) で撤回された。設計書 [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](2026-10-27-noriba-issue127-remove-agent-profiles-design.md) を参照。
+
 - 日付: 2026-10-26
 - 関連仕様:
   - [`2026-09-16-noriba-roadmap-v2.md`](2026-09-16-noriba-roadmap-v2.md) §3.4（Unified shell launch）

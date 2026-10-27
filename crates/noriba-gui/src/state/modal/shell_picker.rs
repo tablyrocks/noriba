@@ -1,41 +1,19 @@
 //! Task 8 (v0.3.6): shell selection modal (`Ctrl+Shift+T`) — constructor,
 //! keyboard routing, and its own unit tests, split out of `modal/mod.rs`.
-//! Updated for AI agent profiles (hotkeys 1..=9, R re-detection, scanning state).
 
 use super::*;
-
-const VK_R: u32 = 0x52;
-const VK_UP: u32 = 0x26;
-const VK_DOWN: u32 = 0x28;
 
 impl Modal {
     /// Focus starts on `last_spawned`'s button, else PS7 when present
     /// (spec §3.8 default), else the first entry.
     pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
-        Self::shell_picker_with_profiles(last_spawned, Vec::new(), false)
-    }
-
-    /// Shell & AI agent profile picker constructor with injected profiles and detection state.
-    pub fn shell_picker_with_profiles(
-        last_spawned: Option<NewTerminalShell>,
-        profiles: Vec<noriba_config::Profile>,
-        detecting: bool,
-    ) -> Self {
-        let focused_ordinal = if profiles.is_empty() {
-            let shells = crate::state::shell_choice::available_picker_shells();
-            last_spawned
-                .and_then(|s| shells.iter().position(|e| e.shell == s))
-                .or_else(|| shells.iter().position(|e| e.shell == NewTerminalShell::Ps7))
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let shells = crate::state::shell_choice::available_picker_shells();
+        let focused_ordinal = last_spawned
+            .and_then(|s| shells.iter().position(|e| e.shell == s))
+            .or_else(|| shells.iter().position(|e| e.shell == NewTerminalShell::Ps7))
+            .unwrap_or(0);
         Self {
-            form: ModalForm::ShellPicker {
-                last_spawned,
-                profiles,
-                detecting,
-            },
+            form: ModalForm::ShellPicker { last_spawned },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },
@@ -45,222 +23,32 @@ impl Modal {
     }
 }
 
-/// Computes the desired size of the shell / profile picker modal dialog.
-pub(super) fn desired_size(profiles: &[noriba_config::Profile], _detecting: bool) -> (f32, f32) {
-    if profiles.is_empty() {
-        (ModalFrame::DEFAULT_WIDTH_DIP, 200.0)
-    } else {
-        let n = profiles.len();
-        let btn_h = 34.0;
-        let gap = 6.0;
-        let list_h = (n as f32) * (btn_h + gap);
-        let needed = ModalFrame::TITLE_HEIGHT_DIP
-            + ModalFrame::BODY_PADDING_DIP
-            + 28.0
-            + list_h
-            + 12.0
-            + 32.0
-            + ModalFrame::FOOTER_HEIGHT_DIP;
-        (ModalFrame::DEFAULT_WIDTH_DIP, needed.max(200.0))
-    }
-}
-
-/// Builds the render snapshot for the shell / profile picker modal dialog.
-pub(super) fn build_shell_picker_view(
-    title: String,
-    focused_ordinal: usize,
-    frame: &ModalFrame,
-    profiles: &[noriba_config::Profile],
-    detecting: bool,
-) -> ModalFormView {
-    let body = frame.body_rect();
-    let pad = ModalFrame::BODY_PADDING_DIP;
-    let is_fallback = profiles.is_empty();
-
-    if is_fallback {
-        let prompt = if detecting {
-            "Detecting available shells & agents...".to_string()
-        } else {
-            "Choose a shell:".to_string()
-        };
-        let button_width = 100.0;
-        let button_height = 40.0;
-        let gap = 12.0;
-        let row_width = 3.0 * button_width + 2.0 * gap;
-        let row_x = body.x + (body.width - row_width) / 2.0;
-        let row_y = body.y + pad + 24.0; // 24 = prompt line height
-        let cancel_width = 96.0;
-        let cancel_height = 32.0;
-        let cancel_x = body.x + (body.width - cancel_width) / 2.0;
-        let cancel_y = row_y + button_height + 20.0;
-
-        let mk_shell = |idx: u8, label: &str| ButtonView {
-            rect: Rect::new(
-                row_x + (idx as f32) * (button_width + gap),
-                row_y,
-                button_width,
-                button_height,
-            ),
-            label: format!("{}. {}", idx + 1, label),
-            kind: ModalButtonKind::Primary,
-            enabled: true,
-            focused: focused_ordinal == idx as usize,
-            widget_id: WidgetId::ShellPickerButton(idx),
-        };
-        let shells = crate::state::shell_choice::available_picker_shells();
-        let cancel_button = ButtonView {
-            rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
-            label: "Cancel".into(),
-            kind: ModalButtonKind::Secondary,
-            enabled: true,
-            focused: focused_ordinal == shells.len(),
-            widget_id: WidgetId::ShellPickerCancelButton,
-        };
-        let shell_buttons: Vec<ButtonView> = shells
-            .iter()
-            .enumerate()
-            .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
-            .collect();
-        ModalFormView::ShellPicker {
-            title,
-            prompt,
-            shell_buttons,
-            cancel_button,
-            footer_text: Some("[R] Re-detect    [Esc] Cancel".into()),
-        }
-    } else {
-        let prompt = if detecting {
-            "Detecting available shells & agents...".to_string()
-        } else {
-            "Choose a shell or agent profile:".to_string()
-        };
-        let entries = crate::state::shell_choice::profile_picker_entries(profiles);
-        let button_width = (body.width - pad * 2.0).max(120.0);
-        let button_height = 34.0;
-        let gap = 6.0;
-        let start_y = body.y + pad + 24.0;
-
-        let shell_buttons: Vec<ButtonView> = entries
-            .iter()
-            .enumerate()
-            .map(|(idx, entry)| {
-                let label = if let Some(m) = entry.mnemonic_digit {
-                    format!("{}. {}", (m as u8 as char), entry.label)
-                } else {
-                    entry.label.clone()
-                };
-                ButtonView {
-                    rect: Rect::new(
-                        body.x + pad,
-                        start_y + (idx as f32) * (button_height + gap),
-                        button_width,
-                        button_height,
-                    ),
-                    label,
-                    kind: ModalButtonKind::Primary,
-                    enabled: true,
-                    focused: focused_ordinal == idx,
-                    widget_id: WidgetId::ShellPickerButton(idx as u8),
-                }
-            })
-            .collect();
-
-        let cancel_width = 96.0;
-        let cancel_height = 32.0;
-        let cancel_y = if shell_buttons.is_empty() {
-            start_y + 20.0
-        } else {
-            start_y + (shell_buttons.len() as f32) * (button_height + gap) + 12.0
-        };
-        let cancel_button = ButtonView {
-            rect: Rect::new(
-                body.x + (body.width - cancel_width) / 2.0,
-                cancel_y,
-                cancel_width,
-                cancel_height,
-            ),
-            label: "Cancel".into(),
-            kind: ModalButtonKind::Secondary,
-            enabled: true,
-            focused: focused_ordinal == entries.len(),
-            widget_id: WidgetId::ShellPickerCancelButton,
-        };
-
-        ModalFormView::ShellPicker {
-            title,
-            prompt,
-            shell_buttons,
-            cancel_button,
-            footer_text: Some("[R] Re-detect    [Esc] Cancel".into()),
-        }
-    }
-}
-
 /// Decide what a keypress should do to a `ShellPicker` modal. Mnemonic digits
-/// confirm immediately regardless of current focus; 'R' triggers profile
-/// re-detection; Enter confirms whichever button is currently focused;
-/// Cancel/Escape maps to `Cancel`.
-pub fn handle_shell_picker_key(
-    modal: &Modal,
-    vk: u32,
-    mods: KeyMods,
-    profiles: &[noriba_config::Profile],
-    _detecting: bool,
-) -> ModalKeyAction {
-    if vk == VK_R && !mods.ctrl && !mods.alt && !mods.cmd {
-        return ModalKeyAction::RedetectProfiles;
+/// confirm immediately regardless of current focus (spec §3.8 keyboard UX
+/// — numeric shortcuts bypass Tab-focus entirely); Enter confirms whichever
+/// button is currently focused (Cancel maps to `Cancel`, not a confirm).
+pub(super) fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> ModalKeyAction {
+    for entry in crate::state::shell_choice::available_picker_shells() {
+        if vk == entry.mnemonic_digit {
+            return ModalKeyAction::ShellPickerConfirm(entry.shell);
+        }
     }
 
-    if profiles.is_empty() {
-        // Fallback backward compatibility mode: available_picker_shells
-        for entry in crate::state::shell_choice::available_picker_shells() {
-            if vk == entry.mnemonic_digit {
-                return ModalKeyAction::ShellPickerConfirm(entry.shell);
+    match vk {
+        VK_ESCAPE => ModalKeyAction::Cancel,
+        VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
+        VK_TAB => ModalKeyAction::FocusNext,
+        VK_RETURN => {
+            let shells = crate::state::shell_choice::available_picker_shells();
+            if let Some(entry) = shells.get(modal.focused_ordinal) {
+                ModalKeyAction::ShellPickerConfirm(entry.shell)
+            } else if modal.focused_ordinal == shells.len() {
+                ModalKeyAction::Cancel
+            } else {
+                ModalKeyAction::Ignore
             }
         }
-
-        match vk {
-            VK_ESCAPE => ModalKeyAction::Cancel,
-            VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
-            VK_TAB | VK_DOWN => ModalKeyAction::FocusNext,
-            VK_UP => ModalKeyAction::FocusPrev,
-            VK_RETURN => {
-                let shells = crate::state::shell_choice::available_picker_shells();
-                if let Some(entry) = shells.get(modal.focused_ordinal) {
-                    ModalKeyAction::ShellPickerConfirm(entry.shell)
-                } else if modal.focused_ordinal == shells.len() {
-                    ModalKeyAction::Cancel
-                } else {
-                    ModalKeyAction::Ignore
-                }
-            }
-            _ => ModalKeyAction::Ignore,
-        }
-    } else {
-        // Profile-driven mode
-        let entries = crate::state::shell_choice::profile_picker_entries(profiles);
-        for entry in &entries {
-            if entry.mnemonic_digit == Some(vk) {
-                return ModalKeyAction::ProfilePickerConfirm(entry.profile.clone());
-            }
-        }
-
-        match vk {
-            VK_ESCAPE => ModalKeyAction::Cancel,
-            VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
-            VK_TAB | VK_DOWN => ModalKeyAction::FocusNext,
-            VK_UP => ModalKeyAction::FocusPrev,
-            VK_RETURN => {
-                if let Some(entry) = entries.get(modal.focused_ordinal) {
-                    ModalKeyAction::ProfilePickerConfirm(entry.profile.clone())
-                } else if modal.focused_ordinal == entries.len() {
-                    ModalKeyAction::Cancel
-                } else {
-                    ModalKeyAction::Ignore
-                }
-            }
-            _ => ModalKeyAction::Ignore,
-        }
+        _ => ModalKeyAction::Ignore,
     }
 }
 

@@ -390,7 +390,6 @@ impl App {
         self.sync_viewer_activation();
         self.sync_viewer_documents();
         self.sync_link_probes();
-        self.drain_profile_detection();
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion

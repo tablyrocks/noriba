@@ -33,9 +33,6 @@ pub struct SettingsState {
     /// v0.5.3: app theme (spec §2.2).
     #[serde(default)]
     pub appearance: crate::appearance::AppearanceSettings,
-    /// v0.6.0: AI agent launch profiles.
-    #[serde(default)]
-    pub profiles: Vec<crate::profile::Profile>,
 }
 
 impl Default for SettingsState {
@@ -54,7 +51,6 @@ impl Default for SettingsState {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
-            profiles: Vec::new(),
         }
     }
 }
@@ -432,7 +428,6 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
-            profiles: Vec::new(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -489,7 +484,6 @@ mod tests {
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
-            profiles: Vec::new(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -705,6 +699,22 @@ notify_on_startup = false
             assert!(!s.crash_diagnostics.generate_minidump);
             assert!(!s.crash_diagnostics.notify_on_startup);
         }
+    }
+
+    #[test]
+    fn v0_5_22_profiles_table_is_ignored() {
+        // v0.5.22 wrote `[[profiles]]`; v0.5.24 has no such field and must still load the rest (#127).
+        let text = r#"
+[[profiles]]
+id = "6d2c2c3e-8b7a-4c47-9a6e-0a3d1f2b5c7e"
+name = "Claude Code (PowerShell 7)"
+command = "claude"
+
+[profiles.shell]
+kind = "power_shell7"
+"#;
+        let s: SettingsState = toml::from_str(text).expect("a v0.5.22 settings file loads");
+        assert_eq!(s, SettingsState::default());
     }
 }
 

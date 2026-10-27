@@ -40,18 +40,6 @@ impl App {
         self.sync_modal_surfaces();
     }
 
-    /// The top modal changed size in place (the ShellPicker promoted from
-    /// its scanning state to the detected list): a native window keeps its
-    /// creation size, so declare the surface under a fresh id and the OS
-    /// side destroys the old window and creates one of the new size.
-    pub(super) fn replace_top_modal_surface(&mut self) {
-        if self.modal_surface_ids.len() != self.state.modal_stack.len() {
-            return;
-        }
-        self.modal_surface_ids.pop();
-        self.push_modal_surface();
-    }
-
     /// Declare one native window per modal (bottom to top). A stack holding
     /// a modal pushed without `push_modal` (test helpers), or a test that
     /// forced inline modals, asks for none and is drawn inline.

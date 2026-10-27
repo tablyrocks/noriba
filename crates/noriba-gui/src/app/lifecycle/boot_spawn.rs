@@ -24,10 +24,7 @@ use super::super::AppError;
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
 /// `restore_from_workspace` and `first_run` share it too. v0.5.0: the
 /// terminal's own id and the viewer environment are added here
-/// (`env_base` is `None` without an IPC server). v0.5.22: a terminal that
-/// was running an agent profile (`command`) is restored by relaunching
-/// that command in its shell and cwd (spec §4.3), the same launch the
-/// picker makes (`agent_pty_spec`).
+/// (`env_base` is `None` without an IPC server).
 pub(super) fn pty_spec_for(
     spec: &TerminalSpec,
     cols: u16,
@@ -37,26 +34,14 @@ pub(super) fn pty_spec_for(
     lang: Option<&str>,
     env_base: Option<&SessionEnvBase>,
 ) -> (PtySpec, ShellInit) {
-    let (mut pty_spec, init) = match spec.command.as_deref() {
-        Some(command) => (
-            crate::app::terminal_ops::agent_pty_spec(
-                &spec.shell,
-                command,
-                cols,
-                rows,
-                spec.cwd.clone(),
-            ),
-            ShellInit::None,
-        ),
-        None => spec.shell.to_pty_spec(
-            cols,
-            rows,
-            spec.cwd.as_deref(),
-            integration_enabled,
-            hook_dir,
-            lang,
-        ),
-    };
+    let (mut pty_spec, init) = spec.shell.to_pty_spec(
+        cols,
+        rows,
+        spec.cwd.as_deref(),
+        integration_enabled,
+        hook_dir,
+        lang,
+    );
     apply_for_shell(&mut pty_spec, spec.id, &spec.shell, env_base);
     (pty_spec, init)
 }
@@ -338,8 +323,6 @@ mod tests {
                 name: "100%".into(),
                 cwd: Some(cwd.clone()),
                 status: TerminalStatus::Alive,
-                profile_id: None,
-                command: None,
             });
         state.active_terminal = Some(tid);
 

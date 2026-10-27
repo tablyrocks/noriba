@@ -14,8 +14,6 @@ fn terminal_spec(id: TerminalId) -> TerminalSpec {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
-        profile_id: None,
-        command: None,
     }
 }
 

@@ -381,8 +381,6 @@ mod tests {
                     name: "shell".into(),
                     cwd: None,
                     shell: unavailable_persisted_shell(),
-                    profile_id: None,
-                    command: None,
                     viewer: None,
                 }],
             }],

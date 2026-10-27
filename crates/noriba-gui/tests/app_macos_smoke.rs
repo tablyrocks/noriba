@@ -211,8 +211,6 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
             name: "zsh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
-            profile_id: None,
-            command: None,
         }],
     });
     app.insert_test_session(tid, session_with_fake(80, 24).0);

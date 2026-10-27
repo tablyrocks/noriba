@@ -2926,3 +2926,46 @@ Branch `feat/bundled-conpty`, spec `docs/superpowers/specs/2026-10-26-noriba-iss
   `cli::tests` instead of `cli::v0_4_6_tests`, fixed in `3bab4744`) and macOS (record `21977efb` on `fdfa8e44`, asked
   through `noriba-cli msg`; 11/11 gates, 378 items, 3,541 passed / 0 failed / 5 ignored). `qa merge v0.5.23` /
   `qa status v0.5.23`: 0 automated problems. Completed 2026-10-26.
+
+## v0.5.24 remove the AI agent profiles (issue #127) (2026-10-27)
+
+Branch `feat/remove-agent-profiles`, spec `docs/superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md`,
+plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md`.
+
+- Why: dogfooding the v0.5.22 profile picker (#119, PR #120) showed that an agent profile starts in noriba's own cwd,
+  usually the home directory (#126); coding agents draw their trust boundary at the current directory, so `.ssh`,
+  `.aws` and every other checkout landed inside it. Fixing that properly needs a directory step on every launch,
+  because the directory is a property of each launch, not of a project or a profile: one noriba project (e.g.
+  Remap) spans several components in different directories, each with its own Claude Code, so a project root does
+  not fit and a cwd on the profile would multiply profiles. At that point "open a plain shell, `cd`, type `claude`"
+  is simpler than the picker, so the feature was removed rather than fixed.
+- How: `git revert -m 1 8b8d0f2f` (the PR #120 merge) as one commit, with the six conflicts (CLAUDE.md, Cargo.lock,
+  the three crate Cargo.toml, history.md) resolved to the v0.5.23 side, and these files restored from v0.5.23 because
+  they are not profile work: `crates/noriba-viewer/src/link.rs` (the #103 UNC fixes `5c071c79` / `55639caf` only
+  existed on the PR #120 branch), `docs/qa/results/v0.5.22-*.json`, and the v0.5.22 spec / plan / review, which
+  stay as history with a withdrawal note at the top.
+- Kept: the OSC 7501 status badges (v0.5.21, #112), the bundled ConPTY console host (v0.5.23, #124), and cwd
+  tracking / restore from v0.5.21: a tab that was in `frontend/` restores as a plain shell in `frontend/`, which
+  is the behaviour the user asked for. On macOS `+` / `⌘T` (Ctrl+Shift+T on Windows) spawns the login shell
+  directly again (opening the picker on every OS was a v0.5.22 change).
+- Compatibility: `settings.toml` and `workspace.toml` written by v0.5.22 / v0.5.23 still load; `profiles`,
+  `profile_id` and `command` are unknown keys and are ignored (no `deny_unknown_fields` anywhere), pinned by
+  `workspace::tests::v0_5_22_profile_terminal_loads_as_a_plain_shell_keeping_name_and_cwd` and
+  `settings::tests::v0_5_22_profiles_table_is_ignored`. No migration. A terminal that was an agent-profile tab
+  restores as a plain shell keeping its name; it has no recorded cwd (`agent_pty_spec` installed no OSC 7 hook), so
+  that one tab opens in noriba's cwd once.
+- QA: `docs/qa/agent-profiles.toml` deleted rather than retired (`retired = "<release>"` has never been used, and
+  retiring would leave ~20 `tests` refs pointing at deleted test files); the AGP ids remain in the v0.5.22 result
+  records. The gallery loses its two Profile Picker showcase rows, so the pixel baselines are re-blessed
+  (`cargo xtask qa bless`) on each OS before its Gate 1 record.
+- Issues: #121, #122, #123 and #126 closed as not planned; #119 stays done (it shipped). The image viewer (#47)
+  moves from v0.5.24 to v0.5.25.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-27-noriba-v0.5.24-remove-agent-profiles-review.md`),
+  run after the Windows Gate 1 and before the macOS one so a code fix would not have invalidated both records; zero
+  critical, zero important, three minors (two history wordings fixed in the review commit, one test-fixture nit
+  deferred: `v0_5_22_profiles_table_is_ignored` pins unknown-key tolerance, not that neighbouring values survive).
+- Gate 1: Windows (record `6e76622f` on `0141b587`, re-recorded on the final commit after the Gate 2 docs commit so
+  the two records differ only inside `docs/qa/results/`; 11/11 gates, 284 items, 3,574 passed / 0 failed / 10
+  ignored) and macOS (record `1dd2d750` on `6e76622f`, asked through `noriba-cli msg`; baselines re-blessed for the
+  four modals scenes that lost the Profile Picker; 11/11 gates, 367 items, 3,497 passed / 0 failed / 5 ignored).
+  `qa merge v0.5.24` / `qa status v0.5.24`: 0 automated problems. Completed 2026-10-27.

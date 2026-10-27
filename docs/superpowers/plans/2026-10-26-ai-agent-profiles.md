@@ -1,5 +1,7 @@
 # AI Agent Profiles & Auto-Detection Implementation Plan
 
+> 2026-10-27: この機能は v0.5.24 (#127) で撤回された。設計書 [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) を参照。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Transform noriba into an AI-native terminal by auto-detecting installed shells and AI agents (Claude Code, Antigravity CLI, Codex CLI), generating combination profiles (e.g. `Claude Code (PowerShell 7)`), and enabling 1-keystroke launch from the new terminal picker.

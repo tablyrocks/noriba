@@ -22,7 +22,6 @@ use crate::state::modal::{
 };
 use crate::state::shell_choice::{
     NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
-    new_terminal_plan_with_profiles,
 };
 use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
@@ -107,14 +106,6 @@ impl App {
                 self.confirm_shell_picker(shell);
                 return;
             }
-            ModalKeyAction::ProfilePickerConfirm(profile) => {
-                self.confirm_profile_picker(profile);
-                return;
-            }
-            ModalKeyAction::RedetectProfiles => {
-                self.trigger_profile_detection(true);
-                return;
-            }
             ModalKeyAction::TerminalSettingsConfirm(settings, wsl) => {
                 self.confirm_terminal_settings(settings, wsl);
                 return;
@@ -185,8 +176,6 @@ impl App {
             ModalKeyAction::Cancel
             | ModalKeyAction::Confirm
             | ModalKeyAction::ShellPickerConfirm(_)
-            | ModalKeyAction::ProfilePickerConfirm(_)
-            | ModalKeyAction::RedetectProfiles
             | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
@@ -238,40 +227,17 @@ impl App {
     /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
-        let profiles = self.picker_profiles();
-        let detecting = self.state.detecting_profiles;
-        self.push_modal(Modal::shell_picker_with_profiles(last, profiles, detecting));
-    }
-
-    /// The configured profiles this OS can launch, in `settings.toml`
-    /// order. A `settings.toml` shared with the other OS also lists its
-    /// shells (PowerShell / WSL on a Mac, the login shell on Windows);
-    /// those are not offered rather than silently opening the platform
-    /// default shell under the profile's name.
-    pub(crate) fn picker_profiles(&self) -> Vec<noriba_config::Profile> {
-        self.settings
-            .profiles
-            .iter()
-            .filter(|p| crate::state::persist::persisted_shell_is_available(&p.shell))
-            .cloned()
-            .collect()
+        self.push_modal(Modal::shell_picker(last));
     }
 
     /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
     /// terminal" request — Cmd+T / Ctrl+Shift+T (`dispatch_shortcut`), the
     /// ProjectHeaderBar "+" button (`WidgetAction::OpenShellPicker`) and
-    /// the Shell ▸ New Terminal menu item (`dispatch_menu`). v0.5.22: with
-    /// profiles the plan is `new_terminal_plan_with_profiles` on every OS;
-    /// without, Windows offers three shells and opens the picker while
-    /// macOS spawns its login shell straight away. Returns the plan acted
-    /// on, or `None` when a direct spawn was refused because a modal is open.
-    pub fn request_new_terminal(&mut self) -> Option<NewTerminalPlan> {
-        let plan = new_terminal_plan_with_profiles(
-            available_picker_shells(),
-            &self.picker_profiles(),
-            self.state.detecting_profiles,
-        );
-        self.act_on_new_terminal_plan(plan)
+    /// the Shell ▸ New Terminal menu item (`dispatch_menu`). Windows offers
+    /// three shells and still opens the picker; macOS offers only the
+    /// login shell and spawns it straight away.
+    pub fn request_new_terminal(&mut self) {
+        self.request_new_terminal_from(available_picker_shells());
     }
 
     /// `request_new_terminal` with the candidate list injected, so tests
@@ -284,11 +250,8 @@ impl App {
         &mut self,
         shells: &[PickerShellEntry],
     ) -> Option<NewTerminalPlan> {
-        self.act_on_new_terminal_plan(new_terminal_plan(shells))
-    }
-
-    fn act_on_new_terminal_plan(&mut self, plan: NewTerminalPlan) -> Option<NewTerminalPlan> {
-        match &plan {
+        let plan = new_terminal_plan(shells);
+        match plan {
             NewTerminalPlan::OpenPicker => self.push_shell_picker_modal(),
             NewTerminalPlan::SpawnNow(shell) => {
                 // A spawn must never slip in underneath an open modal
@@ -296,20 +259,8 @@ impl App {
                 if !self.state.modal_stack.is_empty() {
                     return None;
                 }
-                if let Err(err) = self.spawn_terminal(*shell) {
+                if let Err(err) = self.spawn_terminal(shell) {
                     tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
-                }
-            }
-            NewTerminalPlan::SpawnProfile(profile) => {
-                if !self.state.modal_stack.is_empty() {
-                    return None;
-                }
-                let pid = self
-                    .state
-                    .active_project
-                    .or_else(|| self.state.projects.first().map(|p| p.id))?;
-                if let Err(err) = self.spawn_terminal_with_profile(pid, profile) {
-                    tracing::warn!(error = %err, profile = %profile.name, "profile spawn failed");
                 }
             }
         }
@@ -369,37 +320,6 @@ impl App {
         // `commit_primary_action` convention exactly.
         self.close_top_modal_confirm_with(move |app| {
             let _ = app.spawn_terminal(shell);
-        });
-    }
-
-    /// A picker row was clicked: resolve `row` against what the open
-    /// ShellPicker shows. With profiles, row N is `profiles[N]`; without
-    /// (the legacy fallback view), row N is the platform shell list's Nth
-    /// entry. Out-of-range rows and a non-picker top modal are ignored.
-    pub fn confirm_shell_picker_row(&mut self, row: usize) {
-        let Some(ModalForm::ShellPicker { profiles, .. }) =
-            self.state.modal_stack.last().map(|m| &m.form)
-        else {
-            return;
-        };
-        if profiles.is_empty() {
-            if let Some(entry) = crate::state::shell_choice::available_picker_shells().get(row) {
-                self.confirm_shell_picker(entry.shell);
-            }
-        } else if let Some(profile) = profiles.get(row).cloned() {
-            self.confirm_profile_picker(profile);
-        }
-    }
-
-    /// Confirms selection of a profile from the profile picker modal dialog.
-    /// Closes the modal and spawns a terminal session using the selected profile.
-    pub fn confirm_profile_picker(&mut self, profile: noriba_config::Profile) {
-        self.close_top_modal_confirm_with(move |app| {
-            if let Some(active_project) = app.state.active_project {
-                let _ = app.spawn_terminal_with_profile(active_project, &profile);
-            } else if let Some(pid) = app.state.projects.first().map(|p| p.id) {
-                let _ = app.spawn_terminal_with_profile(pid, &profile);
-            }
         });
     }
 
@@ -584,7 +504,7 @@ impl App {
             }
             ModalForm::About { .. } => self.close_top_modal_cancel(),
             // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
-            // handled in route_key_to_modal, click → WidgetAction::ShellPickerButton
+            // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
             // handled in App::dispatch) bypass this generic confirm_top_modal entirely
             // (Tasks 9 & 11). This arm exists only for exhaustive-match satisfaction;
             // reaching it means a routing bug in one of those paths, so panic loudly
@@ -1012,8 +932,8 @@ impl App {
                 }
                 None
             }
-            WidgetAction::ShellPickerButton(idx) => {
-                self.confirm_shell_picker_row(idx as usize);
+            WidgetAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
                 None
             }
             WidgetAction::OpenTerminalSettings => {

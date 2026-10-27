@@ -287,8 +287,6 @@ mod tests {
             name: String::new(),
             cwd: None,
             status: TerminalStatus::Alive,
-            profile_id: None,
-            command: None,
         });
         p
     }

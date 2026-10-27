@@ -100,8 +100,6 @@ pub struct AppState {
     pub remote_input: Option<crate::state::remote_input::RemoteInputPanel>,
     /// The last seq given to a reply (the viewer numbers its sends; never reused).
     pub next_reply_seq: u64,
-    /// Whether profile auto-detection is currently running in the background.
-    pub detecting_profiles: bool,
 }
 
 impl Default for AppState {
@@ -178,7 +176,6 @@ impl AppState {
             remote: Default::default(),
             remote_input: None,
             next_reply_seq: 0,
-            detecting_profiles: false,
         }
     }
 
@@ -191,10 +188,36 @@ impl AppState {
     pub fn seeded() -> (Self, ProjectId) {
         let project = Project::default_seed();
         let pid = project.id;
-        let mut state = Self::empty();
-        state.projects = vec![project];
-        state.active_project = Some(pid);
-        state.project_mru = vec![pid];
+        let state = Self {
+            projects: vec![project],
+            active_project: Some(pid),
+            active_terminal: None,
+            sidebar_width: Self::SIDEBAR_INITIAL_PX,
+            sidebar_collapsed: false,
+            project_mru: vec![pid],
+            last_active_terminal: HashMap::new(),
+            sidebar_reveal_pending: false,
+            rail_scroll_y: 0.0,
+            panel_scroll_y: 0.0,
+            preview_scroll_offset: 0,
+            preview_visible_count: 0,
+            hover_widget: None,
+            focused_widget: WidgetId::MainTerminal,
+            modal_stack: Vec::new(),
+            modal_presentation: ModalPresentation::Inline,
+            focus_before_modal: Vec::new(),
+            last_spawned_shell: None,
+            toasts: Vec::new(),
+            unread_bells: HashSet::new(),
+            unread_failures: HashMap::new(),
+            attention: HashMap::new(),
+            completion_toasts: Vec::new(),
+            window_state: WindowState::boot(),
+            viewer: Default::default(),
+            remote: Default::default(),
+            remote_input: None,
+            next_reply_seq: 0,
+        };
         (state, pid)
     }
 
@@ -664,8 +687,6 @@ mod tests {
             name: "sh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
-            profile_id: None,
-            command: None,
         });
         proj.terminals.push(TerminalSpec {
             id: tid2,
@@ -673,8 +694,6 @@ mod tests {
             name: "sh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
-            profile_id: None,
-            command: None,
         });
         let removed = state.delete_project_cascade(pid);
         assert_eq!(removed.len(), 2);
@@ -693,8 +712,6 @@ mod tests {
                 name: "sh".into(),
                 cwd: None,
                 status: TerminalStatus::Alive,
-                profile_id: None,
-                command: None,
             });
         }
         let _ = (pid_a, pid_b);
@@ -866,8 +883,6 @@ mod dispatch_shortcut_tests {
                 name: format!("terminal-{}", i),
                 cwd: None,
                 status: TerminalStatus::Alive,
-                profile_id: None,
-                command: None,
             });
             ids.push(tid);
         }

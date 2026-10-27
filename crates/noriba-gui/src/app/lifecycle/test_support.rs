@@ -325,14 +325,6 @@ impl App {
         super::boot_spawn::restore_specs_for_test(ws, base)
     }
 
-    /// Test-only: the native surface id declared for each open modal
-    /// (bottom to top). A changed top id means the top modal's window was
-    /// re-declared, e.g. to take a new size.
-    #[doc(hidden)]
-    pub fn test_modal_surface_ids(&self) -> Vec<u64> {
-        self.modal_surface_ids.clone()
-    }
-
     /// Test-only: how many sessions (live or dead) the app holds.
     #[doc(hidden)]
     pub fn test_session_count(&self) -> usize {
