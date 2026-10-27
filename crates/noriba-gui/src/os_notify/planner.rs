@@ -11,6 +11,7 @@ use super::text::{body_for, title_for};
 use super::{Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
 use crate::attention::Attention;
 use crate::state::ids::TerminalId;
+use noriba_gallery::widgets::WaitKind;
 
 /// One frame's view of the world (spec §2.1).
 pub struct FrameInput<'a> {
@@ -35,8 +36,9 @@ pub struct FrameInput<'a> {
 
 #[derive(Debug, Default)]
 pub struct OsNotifyPlanner {
-    /// Waits seen last frame: terminal -> when the wait began.
-    seen: HashMap<TerminalId, Instant>,
+    /// Waits seen last frame: terminal -> when the wait began and its kind;
+    /// a change of either is a new wait.
+    seen: HashMap<TerminalId, (Instant, Option<WaitKind>)>,
     /// Notifications on screen: terminal -> the body last posted.
     posted: HashMap<TerminalId, String>,
 }
@@ -65,15 +67,15 @@ impl OsNotifyPlanner {
             out.push(OsNotifyCommand::Remove { tid });
         }
 
-        let now_seen: HashMap<TerminalId, Instant> = input
+        let now_seen: HashMap<TerminalId, (Instant, Option<WaitKind>)> = input
             .waiting
             .iter()
-            .filter_map(|(t, a)| a.waiting_since().map(|s| (*t, s)))
+            .filter_map(|(t, a)| a.waiting_since().map(|s| (*t, (s, a.wait_kind()))))
             .collect();
         let mut new_waits: Vec<(Instant, TerminalId)> = now_seen
             .iter()
             .filter(|(t, s)| self.seen.get(t) != Some(s))
-            .map(|(t, s)| (*s, *t))
+            .map(|(t, (since, _))| (*since, *t))
             .collect();
         new_waits.sort();
         self.seen = now_seen;
@@ -97,7 +99,8 @@ impl OsNotifyPlanner {
             if !eligible(tid) {
                 continue;
             }
-            let body = body_for(last_text(tid), input.hide_body);
+            let kind = input.waiting.get(&tid).and_then(Attention::wait_kind);
+            let body = body_for(last_text(tid), kind, input.hide_body);
             self.post(&mut out, input, tid, body);
         }
 
@@ -114,7 +117,8 @@ impl OsNotifyPlanner {
             if !eligible(tid) {
                 continue;
             }
-            let body = body_for(last_text(tid), input.hide_body);
+            let kind = input.waiting.get(&tid).and_then(Attention::wait_kind);
+            let body = body_for(last_text(tid), kind, input.hide_body);
             if self.posted.get(&tid) == Some(&body) {
                 continue;
             }
@@ -163,6 +167,7 @@ mod tests {
         Label, NotificationText, OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason,
     };
     use crate::state::ids::TerminalId;
+    use noriba_gallery::widgets::WaitKind;
 
     struct World {
         waiting: HashMap<TerminalId, Attention>,
@@ -193,6 +198,16 @@ mod tests {
                     since,
                     source: AttentionSource::Title,
                     kind: noriba_gallery::widgets::WaitKind::Permission,
+                },
+            );
+        }
+        fn wait_kind(&mut self, tid: TerminalId, since: Instant, kind: WaitKind) {
+            self.waiting.insert(
+                tid,
+                Attention::Waiting {
+                    since,
+                    source: AttentionSource::Osc7501,
+                    kind,
                 },
             );
         }
@@ -353,6 +368,44 @@ mod tests {
         assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
         w.text(t, "another secret");
         assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_kind_change_in_the_same_wait_posts_again_with_the_kinds_fallback() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        let since = Instant::now();
+        w.wait_kind(t, since, WaitKind::Permission);
+        assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
+        w.wait_kind(t, since, WaitKind::Done);
+        assert_eq!(w.frame(&mut p), vec![post(t, "Turn complete")]);
+        assert!(
+            w.frame(&mut p).is_empty(),
+            "same since, kind and body: nothing"
+        );
+    }
+
+    #[test]
+    fn a_kind_change_with_a_text_in_the_same_frame_posts_the_text() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        let since = Instant::now();
+        w.wait_kind(t, since, WaitKind::Permission);
+        assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
+        w.wait_kind(t, since, WaitKind::Done);
+        w.text(t, "Edited main.rs");
+        assert_eq!(w.frame(&mut p), vec![post(t, "Edited main.rs")]);
+    }
+
+    #[test]
+    fn hide_body_posts_the_kinds_fallback_never_the_text() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.hide_body = true;
+        let since = Instant::now();
+        w.wait_kind(t, since, WaitKind::Question);
+        w.text(t, "secret");
+        assert_eq!(w.frame(&mut p), vec![post(t, "Question")]);
+        w.wait_kind(t, since, WaitKind::Error);
+        w.text(t, "secret2");
+        assert_eq!(w.frame(&mut p), vec![post(t, "Error")]);
     }
 
     #[test]

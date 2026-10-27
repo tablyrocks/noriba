@@ -21,7 +21,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-002"
-title = "Notification text rules: the title is `<project> / <terminal>`, the body prefers the OSC body, then the OSC title, then `Waiting for input`, Hide Message always uses the fallback, and text is sanitized (control characters, U+FFFE / U+FFFF and whitespace runs become one space, trimmed) and capped at 200 grapheme clusters"
+title = "Notification text rules: the title is `<project> / <terminal>`, the body prefers the OSC body, then the OSC title, then the kind's fallback (`Waiting for input` for a permission or legacy wait, `Question`, `Sign-in required`, `Turn complete`, `Error`), Hide Message always uses the kind's fallback, and text is sanitized (control characters, U+FFFE / U+FFFF and whitespace runs become one space, trimmed) and capped at 200 grapheme clusters"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
@@ -30,12 +30,13 @@ tests = [
   "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters",
   "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal",
   "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback",
+  "noriba-gui[lib]::os_notify::text::tests::the_fallback_names_the_kind",
   "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback",
 ]
 
 [[item]]
 id = "OSNOTIFY-003"
-title = "Planner rules: a new wait posts in the background or in an inactive terminal but not in the active terminal of a focused window, a later body replaces and the same body does not, a wait that ends removes only posted notifications, a re-entered wait posts again, a disabled or unavailable platform posts nothing (but a not-determined one does), Hide Message ignores later texts, disabling removes all once, a terminal without a label is skipped, new waits post oldest first"
+title = "Planner rules: a new wait posts in the background or in an inactive terminal but not in the active terminal of a focused window, a later body replaces and the same body does not, a wait that ends removes only posted notifications, a re-entered wait posts again, a disabled or unavailable platform posts nothing (but a not-determined one does), Hide Message ignores later texts, disabling removes all once, a terminal without a label is skipped, new waits post oldest first, a kind change inside one wait posts again with the kind's fallback (or that frame's text), Hide Message posts only the kind's fallback"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
@@ -53,6 +54,9 @@ tests = [
   "noriba-gui[lib]::os_notify::planner::tests::disable_removes_all_once",
   "noriba-gui[lib]::os_notify::planner::tests::a_terminal_without_a_label_is_skipped",
   "noriba-gui[lib]::os_notify::planner::tests::new_waits_post_oldest_first",
+  "noriba-gui[lib]::os_notify::planner::tests::a_kind_change_in_the_same_wait_posts_again_with_the_kinds_fallback",
+  "noriba-gui[lib]::os_notify::planner::tests::a_kind_change_with_a_text_in_the_same_frame_posts_the_text",
+  "noriba-gui[lib]::os_notify::planner::tests::hide_body_posts_the_kinds_fallback_never_the_text",
 ]
 
 [[item]]
