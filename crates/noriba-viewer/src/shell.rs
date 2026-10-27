@@ -9,6 +9,7 @@ const INDEX: &str = include_str!("../assets/index.html");
 const CSS: &[u8] = include_bytes!("../assets/viewer.css");
 const JS: &[u8] = include_bytes!("../assets/viewer.js");
 const CODE_VIEW_JS: &[u8] = include_bytes!("../assets/code-view.js");
+const IMAGE_VIEW_JS: &[u8] = include_bytes!("../assets/image-view.js");
 const NAV_JS: &[u8] = include_bytes!("../assets/nav.js");
 const HLJS: &[u8] = include_bytes!("../assets/highlight.min.js");
 
@@ -55,6 +56,7 @@ pub fn shell_asset(path: &str, origin: &str) -> Option<(Vec<u8>, &'static str)> 
         "viewer.js" => Some((JS.to_vec(), "text/javascript; charset=utf-8")),
         "highlight.min.js" => Some((HLJS.to_vec(), "text/javascript; charset=utf-8")),
         "code-view.js" => Some((CODE_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
+        "image-view.js" => Some((IMAGE_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         "nav.js" => Some((NAV_JS.to_vec(), "text/javascript; charset=utf-8")),
         "pdf-view.js" => Some((PDF_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         _ => None,
@@ -156,5 +158,19 @@ mod tests {
         assert!(shell_asset("highlight.min.js", WINDOWS_ORIGIN).is_some());
         assert!(shell_asset("../Cargo.toml", WINDOWS_ORIGIN).is_none());
         assert!(shell_asset("LICENSE-highlightjs", WINDOWS_ORIGIN).is_none());
+    }
+
+    #[test]
+    fn image_view_js_is_served_as_a_script() {
+        assert_eq!(
+            shell_asset("image-view.js", WINDOWS_ORIGIN).unwrap().1,
+            "text/javascript; charset=utf-8"
+        );
+        assert!(
+            shell_asset("index.html", WINDOWS_ORIGIN)
+                .map(|(b, _)| String::from_utf8(b).unwrap())
+                .unwrap()
+                .contains("<script src=\"image-view.js\">")
+        );
     }
 }
