@@ -45,7 +45,8 @@ noriba-cli view close              # ビューアを閉じる
 |---|---|---|
 | Markdown | `.md`、`.markdown` | 10 MB |
 | PDF | `.pdf` | 50 MB |
-| ソースコードなどのテキスト | それ以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
+| 画像 | `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg` | 10 MB |
+| ソースコードなどのテキスト | 画像以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
 
 - 拡張子の大文字小文字は区別しません (`README.MD` も開けます)。
 - 画像 (`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`。10 MB まで) は、ビューアの大きさに収めて単独で開きます。`Ctrl` / `⌘` + ホイール、ピンチ、`Ctrl` / `⌘` + `+` / `-` / `0` でズームし、ドラッグで動かせます。画像には行もページもないので、`x.png:12`、`goto`、`find` は断られ (`an image has no lines or pages to address`)、`outline` は `no outline (image)` と表示します。

@@ -45,7 +45,8 @@ noriba-cli view close              # close the viewer
 |---|---|---|
 | Markdown | `.md`, `.markdown` | 10 MB |
 | PDF | `.pdf` | 50 MB |
-| Source code and other text | anything else, or no extension (`.rs`, `.toml`, `.yml`, `Makefile`, `.gitignore`, …) | 10 MB |
+| Image | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg` | 10 MB |
+| Source code and other text | anything else that is not an image, or no extension (`.rs`, `.toml`, `.yml`, `Makefile`, `.gitignore`, …) | 10 MB |
 
 - The extension is matched in any letter case (`README.MD` opens too).
 - Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, up to 10 MB) open on their own, fitted to the viewer; zoom with `Ctrl` / `⌘` + wheel, pinch or `Ctrl` / `⌘` + `+` / `-` / `0`, and drag to pan. An image has no lines or pages, so `x.png:12`, `goto` and `find` are refused (`an image has no lines or pages to address`) and `outline` prints `no outline (image)`.
