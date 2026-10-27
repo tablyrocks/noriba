@@ -35,10 +35,13 @@ Consult the modular rule files under `.agents/rules/` for authoritative guidelin
 
 ## Common Commands Cheat Sheet
 
-```powershell
+Shell-neutral (developers use both Windows and macOS hosts).
+
+```sh
 # Run app / gallery
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]
 cargo run -p noriba-gallery
+cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg); needs a running noriba
 
 # Type checking & linting
 cargo check-win                                     # Windows clippy (-D warnings)
@@ -49,7 +52,8 @@ cargo fmt --all --check
 # Testing
 cargo test --workspace                              # all unit & integration tests
 cargo test -p <crate-name>
-cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored
+cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit + leak checks (Windows)
+cargo test -p noriba-gui --test macos_events -- keys::  # AppKit main-thread tests (macOS; libtest-style filters)
 
 # Quality Assurance & Release (xtask)
 cargo xtask qa lint                                 # validate docs/qa/*.toml
