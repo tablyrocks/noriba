@@ -2,7 +2,7 @@
 // script like code-view.js. The image is only ever shown through <img>, so an
 // SVG's scripts never run and its external references are never fetched.
 (() => {
-  // The same range as a PDF's zoom (PDF_ZOOM_MIN / MAX); fit itself is not clamped.
+  // The same range as a PDF's zoom (PDF_ZOOM_MIN / MAX); fit is never clamped below ZOOM_MIN, and an SVG's fit is capped at ZOOM_MAX.
   const ZOOM_MIN = 0.25, ZOOM_MAX = 5;
   let st = null; // the shown (or loading) image, see open()
   let post = () => {};
@@ -32,7 +32,7 @@
     if (p.w > 0) f.push(p.w / st.w);
     if (p.h > 0 && st.h > 0) f.push(p.h / st.h);
     const fit = f.length ? Math.min(...f) : 1;
-    st.fit = st.vector ? fit : Math.min(1, fit);
+    st.fit = st.vector ? Math.min(ZOOM_MAX, fit) : Math.min(1, fit);
   };
 
   const layout = () => {
