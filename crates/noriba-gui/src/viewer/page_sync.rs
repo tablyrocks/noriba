@@ -18,8 +18,8 @@ pub struct PageSync {
     /// An empty document was sent for a terminal still loading; its real
     /// content opens at the saved scroll instead of the page's position.
     scroll_pending: bool,
-    /// The last document pushed was a PDF (`release` empties the page).
-    pdf_shown: bool,
+    /// The last document pushed was a PDF or an image (`release` empties the page).
+    bytes_shown: bool,
     /// v0.5.14: the last jump seq / page-request req pushed per terminal.
     jumps: HashMap<TerminalId, u64>,
     page_requests: HashMap<TerminalId, u64>,
@@ -105,7 +105,7 @@ impl PageSync {
                         }
                     }
                     self.scroll_pending = false;
-                    self.pdf_shown = c.is_pdf();
+                    self.bytes_shown = c.has_bytes();
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
@@ -120,7 +120,7 @@ impl PageSync {
                         None,
                     ));
                     self.scroll_pending = true;
-                    self.pdf_shown = false;
+                    self.bytes_shown = false;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
@@ -171,15 +171,15 @@ impl PageSync {
     }
 
     /// Nothing is declared (the viewer closed, or the active terminal has
-    /// none) while the hidden page may still hold a PDF: push the empty
+    /// none) while the hidden page may still hold a PDF or an image: push the empty
     /// document so pdf.js lets go of it (worker data, canvases, text
     /// layers). The next declaration pushes its document again, as after a
     /// switch. Markdown is left alone (nothing heavy to release).
     pub fn release(&mut self) -> Vec<String> {
-        if !self.pdf_shown {
+        if !self.bytes_shown {
             return Vec::new();
         }
-        self.pdf_shown = false;
+        self.bytes_shown = false;
         self.doc = None;
         self.scroll_pending = false;
         self.mode = Some(ViewMode::Preview);
@@ -365,13 +365,13 @@ mod tests {
                 .count()
         };
         assert_eq!(count(&s.plan(&spec(a, 1, Some("<p>m</p>")))), 1);
-        assert!(!s.pdf_shown);
+        assert!(!s.bytes_shown);
         assert_eq!(count(&s.plan(&code_spec(a, 2, "fn a() {}"))), 1);
-        assert!(!s.pdf_shown);
+        assert!(!s.bytes_shown);
         assert_eq!(count(&s.plan(&pdf_spec(a, 3))), 1);
-        assert!(s.pdf_shown);
+        assert!(s.bytes_shown);
         assert_eq!(count(&s.plan(&code_spec(a, 4, "fn b() {}"))), 1);
-        assert!(!s.pdf_shown, "the code push replaced the PDF");
+        assert!(!s.bytes_shown, "the code push replaced the PDF");
         assert_eq!(count(&s.plan(&image_spec(a, 5))), 1);
         assert_eq!(count(&s.plan(&spec(a, 6, Some("<p>n</p>")))), 1);
     }
@@ -479,6 +479,27 @@ mod tests {
             .find(|c| c.contains("\"kind\":\"pdf\""))
             .expect("the same version is pushed again");
         assert!(doc.contains("\"position\":{\"page\":2"), "{doc}");
+    }
+
+    #[test]
+    fn release_empties_an_image_page_once_and_the_next_plan_pushes_it_again() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        s.plan(&image_spec(t, 1));
+        let released = s.release();
+        assert_eq!(released.len(), 1, "{released:?}");
+        assert!(
+            released[0].starts_with("window.noriba.setDocument(")
+                && released[0].contains("\"html\":\"\"")
+                && !released[0].contains("\"kind\":\"image\""),
+            "{released:?}"
+        );
+        assert!(s.release().is_empty(), "once");
+        let again = s.plan(&image_spec(t, 1));
+        assert!(
+            again.iter().any(|c| c.contains("\"kind\":\"image\"")),
+            "the same version is pushed again"
+        );
     }
 
     #[test]

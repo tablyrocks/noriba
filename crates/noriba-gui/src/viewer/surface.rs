@@ -25,7 +25,7 @@ pub struct PageTheme {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfBytes {
     pub version: u64,
-    /// Always `DocContent::Pdf`; shared with `ViewerState.content`.
+    /// The bytes of a PDF or an image (`Pdf` or `Image`); shared with `ViewerState.content`.
     pub content: Arc<DocContent>,
 }
 

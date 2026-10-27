@@ -750,7 +750,7 @@ impl App {
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,
             doc_dir: s.path.parent().map(std::path::Path::to_path_buf),
-            pdf: s.content.as_ref().filter(|c| c.is_pdf()).map(|c| {
+            pdf: s.content.as_ref().filter(|c| c.has_bytes()).map(|c| {
                 crate::viewer::surface::PdfBytes {
                     version: s.version,
                     content: c.clone(),

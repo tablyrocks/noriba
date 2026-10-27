@@ -183,6 +183,39 @@ fn a_markdown_link_to_a_source_file_inside_the_folder_opens_it_as_code_and_an_im
 }
 
 #[test]
+fn viewer_surface_declares_the_bytes_of_an_image() {
+    use crate::viewer::state::DocContent;
+    use crate::viewer::watch::{LoadEvent, WatchKey};
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("a.png");
+    std::fs::write(&png, b"\x89PNG").unwrap();
+    let r = app.handle_ipc_request(IpcRequest::Open {
+        terminal: tid.into_uuid().to_string(),
+        path: png,
+        at: None,
+    });
+    assert!(r.ok, "{:?}", r.error);
+    let generation = app.state().viewer.get(tid).unwrap().generation;
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key: WatchKey { tid, generation },
+        content: std::sync::Arc::new(DocContent::Image {
+            bytes: b"\x89PNG".to_vec(),
+            mime: "image/png",
+            digest: 1,
+        }),
+    });
+    app.resize(1600, 900);
+    app.render().expect("render");
+    let spec = app.viewer_surface().expect("surface");
+    assert_eq!(
+        spec.pdf.as_ref().map(|b| (b.version, b.bytes())),
+        Some((spec.doc_version, &b"\x89PNG"[..]))
+    );
+}
+
+#[test]
 fn close_removes_the_viewer_and_answers_ok_even_when_none_is_open() {
     let mut app = App::new_test_app().unwrap();
     let tid = app.test_seed_active_terminal();

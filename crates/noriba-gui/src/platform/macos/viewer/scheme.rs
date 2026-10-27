@@ -176,6 +176,16 @@ impl NoribaSchemeHandler {
                     Err(_) => refuse(task),
                 }
             }
+            PageResource::ImageBytes(version) => {
+                let r = crate::viewer::resource::serve_image(
+                    self.ivars().pdf.borrow().as_ref(),
+                    version,
+                );
+                match r {
+                    Ok(served) => respond(task, &url, &served),
+                    Err(_) => refuse(task),
+                }
+            }
             PageResource::Unknown => refuse(task),
         }
     }
