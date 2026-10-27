@@ -490,7 +490,9 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
             MirrorFrame::Heartbeat
             | MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. } => {}
+            | MirrorFrame::Input { .. }
+            // v0.5.25: handled once the viewer reads wait kinds (Task 6); ignored until then.
+            | MirrorFrame::TerminalsV2 { .. } => {}
         }
     }
 }
