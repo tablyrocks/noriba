@@ -123,6 +123,12 @@ pub(super) fn on_request(
             });
             respond(env, args, r);
         }
+        PageResource::ImageBytes(version) => {
+            let r = PDF_BYTES.with(|m| {
+                crate::viewer::resource::serve_image(m.borrow().get(&(hwnd.0 as isize)), version)
+            });
+            respond(env, args, r);
+        }
         PageResource::Unknown => respond(env, args, Err(404)),
     }
 }

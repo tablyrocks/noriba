@@ -24,7 +24,7 @@ fn open_target(kind: ExternalKind) -> OpenTarget {
     match kind {
         ExternalKind::Url => OpenTarget::Url,
         ExternalKind::Folder => OpenTarget::Folder,
-        ExternalKind::Image | ExternalKind::File => OpenTarget::File,
+        ExternalKind::File => OpenTarget::File,
     }
 }
 

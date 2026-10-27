@@ -11,7 +11,7 @@ use noriba_viewer::link::{
     ExternalKind, LinkAction, Probed, RefuseReason, classify, probe, resolve_link_path,
 };
 use noriba_viewer::location::Location;
-use noriba_viewer::resolve::{DocumentKind, document_kind};
+use noriba_viewer::resolve::document_kind;
 
 use super::App;
 use crate::state::ids::TerminalId;
@@ -133,7 +133,7 @@ impl App {
         match classify(&found.path, &found.probe, line) {
             LinkAction::Viewer { path, line } => match line {
                 // A PDF has pages, not lines: open it without a jump.
-                Some(n) if document_kind(&path) != Some(DocumentKind::Pdf) => {
+                Some(n) if document_kind(&path).has_lines() => {
                     let _ = self.open_at(tid, path, Location::Lines { first: n, last: n });
                 }
                 _ => self.open_viewer(tid, path),

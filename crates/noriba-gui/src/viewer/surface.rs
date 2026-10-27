@@ -25,14 +25,14 @@ pub struct PageTheme {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfBytes {
     pub version: u64,
-    /// Always `DocContent::Pdf`; shared with `ViewerState.content`.
+    /// The bytes of a PDF or an image (`Pdf` or `Image`); shared with `ViewerState.content`.
     pub content: Arc<DocContent>,
 }
 
 impl PdfBytes {
     pub fn bytes(&self) -> &[u8] {
         match &*self.content {
-            DocContent::Pdf { bytes, .. } => bytes,
+            DocContent::Pdf { bytes, .. } | DocContent::Image { bytes, .. } => bytes,
             DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
         }
     }
@@ -58,6 +58,8 @@ pub struct ViewerSurfaceSpec {
     pub pdf: Option<PdfBytes>,
     /// v0.5.8: where the terminal was reading its PDF (sent on a switch / restore).
     pub pdf_view: Option<crate::viewer::state::PdfView>,
+    /// v0.5.26: how the terminal was viewing its image (sent on a switch / restore).
+    pub image_view: Option<crate::viewer::state::ImageView>,
     /// v0.5.14: a jump the page is asked to show (pushed once per seq).
     pub jump: Option<crate::viewer::state::Jump>,
     /// v0.5.14: a question for the page (pushed once per req).
@@ -123,10 +125,13 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
         DocStatus::NotFound => Some("Not found".to_string()),
         DocStatus::Deleted => Some("Deleted".to_string()),
         DocStatus::TooLarge(kind) => Some(match kind {
-            DocumentKind::Markdown | DocumentKind::Code => "Too large (max 10 MB)".to_string(),
+            DocumentKind::Markdown | DocumentKind::Code | DocumentKind::Image => {
+                "Too large (max 10 MB)".to_string()
+            }
             DocumentKind::Pdf => "Too large (PDFs max 50 MB)".to_string(),
         }),
         DocStatus::Binary => Some("Not a text file".to_string()),
+        DocStatus::NotImage => Some("Cannot decode this image".to_string()),
         DocStatus::Error(e) if e == PDF_UNSUPPORTED_TEXT => Some(e.clone()),
         DocStatus::Error(e) => Some(format!("Could not display: {e}")),
     }
@@ -474,6 +479,10 @@ mod status_tests {
         );
         assert_eq!(
             status_text(&DocStatus::TooLarge(DocumentKind::Code)).as_deref(),
+            Some("Too large (max 10 MB)")
+        );
+        assert_eq!(
+            status_text(&DocStatus::TooLarge(DocumentKind::Image)).as_deref(),
             Some("Too large (max 10 MB)")
         );
         assert_eq!(

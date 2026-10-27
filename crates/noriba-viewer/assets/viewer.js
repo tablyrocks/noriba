@@ -14,7 +14,9 @@
   let pdfReq = 0;         // bumped by every setDocument: a PDF push superseded while importing gives up
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const inCode = () => !!document.getElementById('code');
-  let docKind = null;     // the pushed document's kind ('pdf', 'code' or Markdown)
+  // v0.5.26: an image (or its decode notice) is shown; it has no text or lines.
+  const inImage = () => docKind === 'image';
+  let docKind = null;     // the pushed document's kind ('pdf', 'code', 'image' or Markdown)
   // v0.5.14: PDF-bound jumps and requests wait here (with their version)
   // until the module is imported and shows that version (spec §3.1).
   let pendingPdfJump = null;
@@ -40,6 +42,7 @@
   // The element whose lines a jump or a scroll report counts.
   const navRoot = () => (inCode() ? $('code') : mode === 'raw' ? $('raw') : $('doc'));
   const lineOf = (node, edge) => {
+    if (inImage()) return null;
     if (isPdf()) return pdf.pageOf(node);
     for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
       if ((mode === 'raw' || inCode()) && n.dataset && n.dataset.line) return +n.dataset.line;
@@ -51,6 +54,7 @@
     return 0;
   };
   const selection = () => {
+    if (inImage()) return null;
     const s = window.getSelection();
     if (!s || s.isCollapsed) return null;
     const r = s.getRangeAt(0);
@@ -75,10 +79,13 @@
       if (pendingPdfJump && !same(pendingPdfJump)) pendingPdfJump = null;
       pendingPdfFind = pendingPdfFind.filter(same);
       pendingPdfOutline = pendingPdfOutline.filter(same);
+      // Any other kind of document leaves image mode (a PDF included).
+      if (args.kind !== 'image' && window.noribaImage.shown()) noribaImage.close();
       if (args.kind === 'pdf') { this.setPdfDocument(args, pdfReq); return; }
       if (pdf) pdf.close();
       pdfOpened = null;
       if (args.kind === 'code') { this.setCodeDocument(args); return; }
+      if (args.kind === 'image') { this.setImageDocument(args); return; }
       const { html, raw, mode: m, scroll, version } = args;
       const keep = scroll ?? scrollRatio();
       docVersion = version ?? null;
@@ -104,6 +111,15 @@
       $('doc').hidden = false; $('raw').hidden = true;
       $('status').hidden = true;
       setScrollRatio(keep);
+      postScroll();
+    },
+    /// v0.5.26 (spec §3.1): `position` null = a reload of the shown image.
+    setImageDocument({ version, mime, position }) {
+      docVersion = version ?? null;
+      $('raw').innerHTML = '';
+      $('doc').hidden = false; $('raw').hidden = true;
+      $('status').hidden = true;
+      noribaImage.open({ version, mime, position: position || null, host: $('doc'), post });
       postScroll();
     },
     async setPdfDocument({ version, position }, req) {
@@ -162,16 +178,16 @@
     /// Test seam (inert until called): hidden test windows get no animation
     /// frames, which stalls pdf.js's rendering; a timer stands in for them.
     testPolyfillRaf() { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); },
-    setMode(m) { if (inCode()) return; mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
+    setMode(m) { if (inCode() || inImage()) return; mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
     setTheme(vars) { for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v); },
     setStatus(text) { $('status').textContent = text; $('status').hidden = !text; },
     requestCopy() { sendCopy(); },
   };
   const scrollRatio = () => { const h = document.documentElement.scrollHeight - innerHeight; return h > 0 ? scrollY / h : 0; };
   const setScrollRatio = (r) => { const h = document.documentElement.scrollHeight - innerHeight; scrollTo(0, Math.max(0, h) * r); };
-  // A scroll report, with the source lines on screen (none for a PDF).
+  // A scroll report, with the source lines on screen (none for a PDF or an image).
   const postScroll = () => {
-    const l = docKind === 'pdf' ? null : noribaNav.linesOnScreen(navRoot());
+    const l = docKind === 'pdf' || inImage() ? null : noribaNav.linesOnScreen(navRoot());
     post({ kind: 'scroll', ratio: scrollRatio(), version: docVersion, first_line: l ? l[0] : null, last_line: l ? l[1] : null });
   };
   let scrollTimer = 0;

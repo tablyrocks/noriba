@@ -74,7 +74,8 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification (notice)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
-        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (code)
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (code)
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (image)
     header + v0516 + remote_input_section::MAX_HEIGHT + buttons + sidebar + right + 80.0
 }
 
@@ -704,6 +705,22 @@ pub fn draw_widgets_page(
         "main.rs",
     )
     .with_language(Some("Rust".into()))
+    .draw(canvas, fonts, palette, glow);
+    y += VIEWER_SAMPLE_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "ViewerContainer — image: label and zoom (v0.5.26)",
+    );
+    y += CAPTION_HEIGHT;
+    ViewerContainer::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, VIEWER_SAMPLE_H),
+        "diagram.png",
+    )
+    .with_language(Some("PNG 75%".into()))
     .draw(canvas, fonts, palette, glow);
 }
 

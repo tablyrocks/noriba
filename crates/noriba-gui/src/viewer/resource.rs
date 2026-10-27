@@ -14,6 +14,8 @@ pub enum PageResource {
     DocAsset(String),
     /// v0.5.8: `pdf/<version>`, the declared PDF's bytes.
     PdfBytes(u64),
+    /// v0.5.26: `image/<version>`, the declared image's bytes.
+    ImageBytes(u64),
     Unknown,
 }
 
@@ -32,7 +34,7 @@ impl ServedBytes {
             ServedBytes::Owned(v) => v,
             ServedBytes::Static(s) => s,
             ServedBytes::Pdf(c) => match &**c {
-                DocContent::Pdf { bytes, .. } => bytes,
+                DocContent::Pdf { bytes, .. } | DocContent::Image { bytes, .. } => bytes,
                 DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
             },
         }
@@ -65,6 +67,12 @@ pub fn classify(uri: &str, origin: &str) -> PageResource {
             Err(_) => PageResource::Unknown,
         };
     }
+    if let Some(v) = path.strip_prefix("image/") {
+        return match v.parse::<u64>() {
+            Ok(v) => PageResource::ImageBytes(v),
+            Err(_) => PageResource::Unknown,
+        };
+    }
     match path.strip_prefix("doc/") {
         Some(rel) if !rel.is_empty() => PageResource::DocAsset(rel.to_string()),
         Some(_) => PageResource::Unknown,
@@ -89,10 +97,24 @@ pub fn serve_shell(path: &str, origin: &str) -> Option<Served> {
 /// `pdf/<version>` (spec §2.2): only the declared version, from memory.
 pub fn serve_pdf(declared: Option<&PdfBytes>, version: u64) -> Result<Served, u16> {
     match declared {
-        Some(d) if d.version == version => Ok(Served {
+        Some(d) if d.version == version && d.content.is_pdf() => Ok(Served {
             bytes: ServedBytes::Pdf(d.content.clone()),
             mime: "application/pdf",
         }),
+        _ => Err(404),
+    }
+}
+
+/// `image/<version>` (spec §2.4): only the declared version of an image, from memory.
+pub fn serve_image(declared: Option<&PdfBytes>, version: u64) -> Result<Served, u16> {
+    match declared {
+        Some(d) if d.version == version => match &*d.content {
+            DocContent::Image { mime, .. } => Ok(Served {
+                bytes: ServedBytes::Pdf(d.content.clone()),
+                mime,
+            }),
+            _ => Err(404),
+        },
         _ => Err(404),
     }
 }
@@ -231,6 +253,57 @@ mod tests {
         );
         assert_eq!(serve_pdf(Some(&declared), 5).unwrap_err(), 404);
         assert_eq!(serve_pdf(None, 4).unwrap_err(), 404);
+    }
+
+    #[test]
+    fn classify_image_versions() {
+        assert_eq!(
+            classify("https://noriba.viewer/image/12", O),
+            PageResource::ImageBytes(12)
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/image/", O),
+            PageResource::Unknown
+        );
+        assert_eq!(
+            classify("https://noriba.viewer/image/x", O),
+            PageResource::Unknown
+        );
+    }
+
+    #[test]
+    fn the_declared_image_version_is_served_with_its_mime_and_others_are_refused() {
+        use crate::viewer::state::DocContent;
+        use crate::viewer::surface::PdfBytes;
+        let content = std::sync::Arc::new(DocContent::Image {
+            bytes: b"<svg/>".to_vec(),
+            mime: "image/svg+xml",
+            digest: 1,
+        });
+        let declared = PdfBytes {
+            version: 4,
+            content: content.clone(),
+        };
+        let ok = serve_image(Some(&declared), 4).unwrap();
+        assert_eq!(
+            (ok.bytes.as_slice(), ok.mime),
+            (&b"<svg/>"[..], "image/svg+xml")
+        );
+        assert!(
+            matches!(ok.bytes, ServedBytes::Pdf(ref c) if std::sync::Arc::ptr_eq(c, &content)),
+            "no copy"
+        );
+        assert_eq!(serve_image(Some(&declared), 5).unwrap_err(), 404);
+        assert_eq!(serve_image(None, 4).unwrap_err(), 404);
+        assert_eq!(serve_pdf(Some(&declared), 4).unwrap_err(), 404);
+        let pdf = PdfBytes {
+            version: 4,
+            content: std::sync::Arc::new(DocContent::Pdf {
+                bytes: b"%PDF".to_vec(),
+                digest: 1,
+            }),
+        };
+        assert_eq!(serve_image(Some(&pdf), 4).unwrap_err(), 404);
     }
 
     #[test]

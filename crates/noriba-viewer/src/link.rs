@@ -333,7 +333,6 @@ fn probe_canonical(path: &Path, is_package: fn(&Path) -> bool) -> Probe {
 pub enum ExternalKind {
     Url,
     Folder,
-    Image,
     File,
 }
 
@@ -395,27 +394,27 @@ pub fn classify(path: &Path, probe: &Probe, line: Option<u32>) -> LinkAction {
     };
     match document_kind(path) {
         // 4. Markdown / PDF
-        Some(DocumentKind::Markdown | DocumentKind::Pdf) => LinkAction::Viewer {
+        DocumentKind::Markdown | DocumentKind::Pdf => LinkAction::Viewer {
             path: path.to_path_buf(),
             line,
         },
-        // 5. raster image (`.svg` is Code: shown as text, never opened)
-        None => LinkAction::Confirm {
-            kind: ExternalKind::Image,
-            target: shown,
+        // 5. image (including `.svg`): an image has no lines, so the line is dropped
+        DocumentKind::Image => LinkAction::Viewer {
+            path: path.to_path_buf(),
+            line: None,
         },
         // 6. text source (scripts are only shown, never run)
-        Some(DocumentKind::Code) if !binary => LinkAction::Viewer {
+        DocumentKind::Code if !binary => LinkAction::Viewer {
             path: path.to_path_buf(),
             line,
         },
         // 7. allowlisted binary
-        Some(DocumentKind::Code) if allowlisted(path) => LinkAction::Confirm {
+        DocumentKind::Code if allowlisted(path) => LinkAction::Confirm {
             kind: ExternalKind::File,
             target: shown,
         },
         // 8. everything else
-        Some(DocumentKind::Code) => LinkAction::Refuse {
+        DocumentKind::Code => LinkAction::Refuse {
             reason: RefuseReason::Unsupported,
             shown,
         },
@@ -608,21 +607,22 @@ mod tests {
     }
 
     #[test]
-    fn classify_svg_is_text_for_the_viewer_not_an_image() {
-        assert_eq!(
-            classify(Path::new("a.svg"), &Probe::File { binary: false }, None),
-            LinkAction::Viewer {
-                path: PathBuf::from("a.svg"),
-                line: None
-            }
-        );
-        assert_eq!(
-            classify(Path::new("a.SVG"), &Probe::File { binary: true }, None),
-            LinkAction::Refuse {
-                reason: RefuseReason::Unsupported,
-                shown: "a.SVG".into()
-            }
-        );
+    fn classify_images_open_in_the_viewer_without_a_line() {
+        for (name, binary) in [
+            ("a.png", true),
+            ("a.svg", false),
+            ("a.SVG", true),
+            ("a.webp", true),
+        ] {
+            assert_eq!(
+                classify(Path::new(name), &Probe::File { binary }, Some(3)),
+                LinkAction::Viewer {
+                    path: PathBuf::from(name),
+                    line: None
+                },
+                "{name}"
+            );
+        }
     }
 
     /// Makes `link -> target`; `false` when this host does not allow it
@@ -810,17 +810,6 @@ mod tests {
                 }
             );
         }
-    }
-
-    #[test]
-    fn classify_image_asks_to_open() {
-        assert_eq!(
-            classify(Path::new("a.png"), &Probe::File { binary: true }, None),
-            LinkAction::Confirm {
-                kind: ExternalKind::Image,
-                target: "a.png".into()
-            }
-        );
     }
 
     #[test]

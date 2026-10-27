@@ -120,3 +120,34 @@ fn a_code_header_has_the_copy_segments_and_no_mode_segments() {
     assert_eq!(view.language.as_deref(), Some("Rust"));
     assert_eq!(view.kind, Some(noriba_viewer::resolve::DocumentKind::Code));
 }
+
+#[test]
+fn an_image_header_shows_the_label_and_the_zoom_instead_of_the_mode_segments() {
+    use crate::viewer::state::ImageView;
+    use noriba_viewer::resolve::DocumentKind;
+    let (mut app, tid) = app_with_viewer_on("/w/diagram.png");
+    assert!(
+        app.test_widget_rect(&WidgetId::ViewerModeSegment(tid, 0))
+            .is_none()
+    );
+    let view = app.test_viewer_header_view(tid).expect("header");
+    assert_eq!(
+        (view.kind, view.language.as_deref()),
+        (Some(DocumentKind::Image), Some("PNG"))
+    );
+    app.test_state_mut().viewer.get_mut(tid).unwrap().image_view = Some(ImageView {
+        width: 10,
+        height: 5,
+        zoom: Some(0.75),
+        x_ratio: 0.0,
+        y_ratio: 0.0,
+    });
+    app.render().expect("render");
+    assert_eq!(
+        app.test_viewer_header_view(tid)
+            .unwrap()
+            .language
+            .as_deref(),
+        Some("PNG 75%")
+    );
+}

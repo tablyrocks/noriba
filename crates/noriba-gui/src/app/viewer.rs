@@ -161,12 +161,6 @@ impl App {
                 if !path.is_file() {
                     return IpcResponse::err(format!("no such file: {}", path.display()));
                 }
-                if noriba_viewer::resolve::document_kind(&path).is_none() {
-                    return IpcResponse::err(format!(
-                        "not a viewable file (images are not supported yet): {}",
-                        path.display()
-                    ));
-                }
                 match at {
                     Some(at) => self.open_at(tid, path, at),
                     None => {
@@ -347,10 +341,7 @@ impl App {
                 };
             }
             LoadEvent::TooLarge { .. } => {
-                s.status = DocStatus::TooLarge(
-                    noriba_viewer::resolve::document_kind(&s.path)
-                        .unwrap_or(noriba_viewer::resolve::DocumentKind::Markdown),
-                )
+                s.status = DocStatus::TooLarge(noriba_viewer::resolve::document_kind(&s.path))
             }
             LoadEvent::Binary { .. } => s.status = DocStatus::Binary,
             LoadEvent::Failed { error, .. } => {
@@ -575,6 +566,56 @@ impl App {
                     self.invalidate();
                 }
             }
+            PageMessage::ImageInfo {
+                version,
+                width,
+                height,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    let zoom = s.image_view.and_then(|v| v.zoom);
+                    s.image_view = Some(crate::viewer::state::ImageView {
+                        width,
+                        height,
+                        zoom,
+                        x_ratio: s.image_view.map_or(0.0, |v| v.x_ratio),
+                        y_ratio: s.image_view.map_or(0.0, |v| v.y_ratio),
+                    });
+                    self.invalidate(); // the header's zoom
+                }
+            }
+            PageMessage::ImageView {
+                version,
+                zoom,
+                x_ratio,
+                y_ratio,
+            } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    let (width, height) = s.image_view.map_or((0, 0), |v| (v.width, v.height));
+                    s.image_view = Some(
+                        crate::viewer::state::ImageView {
+                            width,
+                            height,
+                            zoom,
+                            x_ratio,
+                            y_ratio,
+                        }
+                        .sanitized(),
+                    );
+                    self.invalidate();
+                }
+            }
+            PageMessage::ImageError { version } => {
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == s.version
+                {
+                    s.status = DocStatus::NotImage;
+                    self.invalidate();
+                }
+            }
             PageMessage::PdfError {
                 version,
                 error,
@@ -636,7 +677,7 @@ impl App {
             .ok()
             .zip(dir.canonicalize().ok())
             .is_some_and(|(t, d)| t.starts_with(d));
-        if inside && noriba_viewer::resolve::document_kind(&target).is_some() && target.is_file() {
+        if inside && target.is_file() {
             self.open_viewer(tid, target);
         }
     }
@@ -759,13 +800,14 @@ impl App {
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,
             doc_dir: s.path.parent().map(std::path::Path::to_path_buf),
-            pdf: s.content.as_ref().filter(|c| c.is_pdf()).map(|c| {
+            pdf: s.content.as_ref().filter(|c| c.has_bytes()).map(|c| {
                 crate::viewer::surface::PdfBytes {
                     version: s.version,
                     content: c.clone(),
                 }
             }),
             pdf_view: s.pdf_view,
+            image_view: s.image_view,
             jump: s.jump.clone(),
             page_request: s.page_request.clone(),
             scale: self.present_scale(),

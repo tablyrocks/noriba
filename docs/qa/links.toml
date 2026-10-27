@@ -45,7 +45,7 @@ tests = [
 
 [[item]]
 id = "LINK-003"
-title = "Clicked paths are classified in the spec order: missing / bundle / folder / viewer / image / text / allowlisted binary / refused; control characters and UNC / device paths (except the WSL prefixes) are never resolved"
+title = "Clicked paths are classified in the spec order: missing / bundle / folder / viewer (Markdown, PDF, image, text) / allowlisted binary / refused; control characters and UNC / device paths (except the WSL prefixes) are never resolved"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -60,13 +60,14 @@ tests = [
   "noriba-viewer[lib]::link::tests::classify_package_dir_is_refused",
   "noriba-viewer[lib]::link::tests::classify_plain_dir_asks_to_open_a_folder",
   "noriba-viewer[lib]::link::tests::classify_markdown_and_pdf_go_to_the_viewer",
-  "noriba-viewer[lib]::link::tests::classify_image_asks_to_open",
+  "noriba-viewer[lib]::link::tests::classify_images_open_in_the_viewer_without_a_line",
   "noriba-viewer[lib]::link::tests::classify_text_source_goes_to_the_viewer",
   "noriba-viewer[lib]::link::tests::classify_allowlisted_binary_asks_to_open",
   "noriba-viewer[lib]::link::tests::classify_other_binaries_are_refused",
   "noriba-viewer[lib]::link::tests::probe_reports_missing_dir_and_binary",
   "noriba-viewer[lib]::link::tests::probe_reads_only_the_first_8_kib",
   "noriba-gui[lib]::app::tests::links::clicking_a_markdown_path_opens_the_viewer_at_its_line",
+  "noriba-gui[lib]::app::tests::links::clicking_an_image_path_opens_the_viewer_without_asking_and_drops_the_line",
   "noriba-gui[lib]::app::tests::links::clicking_a_missing_path_shows_a_notice",
   "noriba-gui[lib]::app::tests::links::clicking_an_exe_shows_unsupported_and_opens_nothing",
   "noriba-gui[lib]::app::tests::links::a_probe_result_for_a_closed_terminal_is_dropped",
@@ -155,7 +156,7 @@ tests_macos = [
 
 [[item]]
 id = "LINK-007"
-title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image / folder / .docx asks and opens the default app, an .exe / .app shows a toast, and it also works in a mouse-tracking Claude Code on macOS"
+title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a toast, and it also works in a mouse-tracking Claude Code on macOS"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "manual"
@@ -170,7 +171,7 @@ paths = [
 steps = """
 1. In Claude Code, edit a file so it prints `Update(<path>)`, then Ctrl+click (Cmd+click on macOS) the path: a Markdown / source file opens in the viewer, and `path:12` opens at line 12
 2. Ctrl+click an `https://` URL: the confirmation modal appears (Enter / Esc cancel), and Open launches the default browser
-3. Ctrl+click an image path, a folder path and a `.docx` path: each asks first, and Open launches the default app (Explorer / Finder for the folder). On Windows the `.docx` goes through ShellExecuteW without COM, so check it opens
+3. Ctrl+click an image path: it opens in the viewer at once, fitted, with no confirmation. Ctrl+click a folder path and a `.docx` path: each asks first, and Open launches the default app (Explorer / Finder for the folder). On Windows the `.docx` goes through ShellExecuteW without COM, so check it opens
 4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a one-line notice toast, nothing launches
 5. On macOS run Claude Code (it turns on mouse tracking): Cmd+click an existing path still opens it, while Cmd+click on a missing path reaches Claude Code as an ordinary click
 6. Hold Ctrl / Cmd over a link: hand cursor and an underline on every row of a wrapped link; release it: both go away
@@ -245,7 +246,7 @@ expect = "Hand cursor and underline follow Cmd and the pointer as written"
 
 [[item]]
 id = "LINK-012"
-title = "A clicked path is judged by its canonical target: symlinks to UNC, autofs or loops are refused, a symlink to a program behind an allowlisted name is refused, a symlink to a package directory is refused, and an allowlisted target is confirmed with its real path; NT prefixes, bidi / format characters, macOS /net and /Network (including relative / dot forms), verbatim canonical forms that are not a drive or UNC, and (Windows) drive-less results are never resolved; .svg is shown as text"
+title = "A clicked path is judged by its canonical target: symlinks to UNC, autofs or loops are refused, a symlink to a program behind an allowlisted name is refused, a symlink to a package directory is refused, and an allowlisted target is confirmed with its real path; NT prefixes, bidi / format characters, macOS /net and /Network (including relative / dot forms), verbatim canonical forms that are not a drive or UNC, and (Windows) drive-less results are never resolved"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -260,7 +261,6 @@ tests = [
   "noriba-viewer[lib]::link::tests::a_drive_less_cwd_is_unknown_on_windows",
   "noriba-viewer[lib]::link::tests::text_with_bidi_or_format_characters_is_not_resolved",
   "noriba-viewer[lib]::link::tests::macos_autofs_paths_are_not_resolved",
-  "noriba-viewer[lib]::link::tests::classify_svg_is_text_for_the_viewer_not_an_image",
   "noriba-gui[lib]::app::tests::links::a_symlink_is_confirmed_and_opened_as_its_target",
 ]
 tests_macos = [
@@ -273,7 +273,6 @@ tests_macos = [
   "noriba-viewer[lib]::link::tests::nt_object_manager_prefixes_are_not_resolved",
   "noriba-viewer[lib]::link::tests::text_with_bidi_or_format_characters_is_not_resolved",
   "noriba-viewer[lib]::link::tests::macos_autofs_paths_are_not_resolved",
-  "noriba-viewer[lib]::link::tests::classify_svg_is_text_for_the_viewer_not_an_image",
   "noriba-gui[lib]::app::tests::links::a_symlink_is_confirmed_and_opened_as_its_target",
 ]
 
