@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "noriba-gui"
-version = "0.5.21"
+version = "0.5.24"
 dependencies = [
  "anyhow",
  "block2",
@@ -688,7 +688,7 @@ version = "0.0.1"
 
 [[package]]
 name = "noriba-messaging"
-version = "0.5.21"
+version = "0.5.24"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -712,6 +712,7 @@ version = "0.0.1"
 dependencies = [
  "noriba-terminal",
  "portable-pty",
+ "tempfile",
  "thiserror 1.0.69",
  "windows",
 ]
@@ -749,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "noriba-viewer"
-version = "0.5.21"
+version = "0.5.24"
 dependencies = [
  "comrak",
  "serde",

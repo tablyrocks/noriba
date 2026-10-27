@@ -19,3 +19,7 @@ crates/noriba-viewer/assets/pdfjs/**/*.pfb binary
 crates/noriba-viewer/assets/pdfjs/**/*.ttf binary
 crates/noriba-viewer/assets/pdfjs/**/*.icc binary
 crates/noriba-gui/tests/fixtures/*.pdf binary
+
+# v0.5.23 (#124): Windows Terminal console host bundled into noriba-pty.
+crates/noriba-pty/conpty/**/*.dll binary
+crates/noriba-pty/conpty/**/*.exe binary

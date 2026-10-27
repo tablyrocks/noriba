@@ -194,3 +194,23 @@ steps = """
 1. Start Claude Code in a terminal, give it a task, switch to another application before it finishes
 """
 expect = "When it starts waiting the taskbar button flashes (Windows) / the Dock icon bounces once (macOS)"
+
+[[item]]
+id = "ATTN-012"
+title = "Windows: Claude Code in noriba enables OSC 7501 through the bundled console host (badges and msg= text beyond the legacy title ✋)"
+introduced = "v0.5.23"
+os = ["windows"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-pty/src/conpty.rs",
+  "crates/noriba-gui/src/app/lifecycle/mod.rs",
+  "crates/noriba-terminal/src/terminal/vt/osc.rs",
+]
+steps = """
+1. Start noriba (a fresh start: the host is installed before the first session), open a PowerShell terminal and run `claude --debug-file <path>`
+2. Give Claude Code a task that needs a permission prompt, switch to another terminal, then answer it and let the task finish
+3. Open the debug file and search for `programStatus`
+"""
+expect = "The sidebar shows the OSC 7501 badges (❓ at the question, 🔑 at the permission prompt, ✅ / ❌ at the end) and the msg= text, not only the legacy ✋; the debug file says programStatus=yes (no `probe: no reply to OSC 7501`)"

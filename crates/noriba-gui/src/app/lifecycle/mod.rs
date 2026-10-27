@@ -447,6 +447,41 @@ impl App {
         // the no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
         let hook_dir = crate::shell_integration::install_hook_files(integration_enabled);
 
+        // v0.5.23 (#124): host sessions on the bundled console host so terminal
+        // to client OSC replies (Claude Code's OSC 7501 probe) reach the client.
+        // Must run before `from_parts` spawns the first session; a failure
+        // keeps the inbox conhost and only logs, and NORIBA_INBOX_CONPTY=1 is
+        // the escape hatch for a machine that refuses to run OpenConsole.exe.
+        let inbox_requested =
+            crate::cli::inbox_conpty_requested(std::env::var_os("NORIBA_INBOX_CONPTY").as_deref());
+        let conpty_dir = dirs::data_local_dir().map(|d| {
+            d.join("noriba")
+                .join("conpty")
+                .join(noriba_pty::conpty::HOST_VERSION)
+        });
+        if inbox_requested {
+            tracing::info!(
+                target: "noriba",
+                "ConPTY: NORIBA_INBOX_CONPTY is set, using the inbox conhost"
+            );
+        } else {
+            match conpty_dir.as_deref().map(noriba_pty::conpty::install) {
+                Some(Ok(path)) => tracing::info!(
+                    target: "noriba",
+                    path = %path.display(),
+                    "ConPTY: bundled console host"
+                ),
+                Some(Err(e)) => tracing::warn!(
+                    target: "noriba",
+                    "ConPTY: bundled console host unavailable, using the inbox conhost: {e}"
+                ),
+                None => tracing::warn!(
+                    target: "noriba",
+                    "ConPTY: no local data dir, using the inbox conhost"
+                ),
+            }
+        }
+
         let mut app = Self::from_parts(AppParts {
             backend,
             window,

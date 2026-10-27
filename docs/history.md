@@ -2868,3 +2868,104 @@ plan `docs/superpowers/plans/2026-10-24-noriba-issue110-themes-guide-and-retro-p
   - OS notifications: background waiting terminals trigger native OS notifications with detailed agent message text (`msg=`), masked to `Waiting for input` when `os_notifications_hide_body` is enabled.
 - Gate 2: whole-branch review (`39a108ec-0ff1-4cc5-8141-c451b058a708`); zero blocking issues.
 - Gate 1: recorded on `ce980f0d`: macOS (record `dbc46be3`, asked through `noriba-cli msg`; 11/11 gates, 365 items, 3,490 passed / 0 failed / 5 ignored) and Windows (record `e006448c`; 11/11 gates, 279 items, 3,561 passed / 0 failed / 10 ignored). `qa merge v0.5.21` / `qa status v0.5.21`: 0 automated problems. Completed 2026-10-25.
+
+## v0.5.22 AI agent profiles and auto-detection (issue #119) (2026-10-26)
+
+- Zero-config "Agent (Shell)" launch profiles (`docs/superpowers/specs/2026-10-26-ai-agent-profiles-design.md`, plan `docs/superpowers/plans/2026-10-26-ai-agent-profiles.md`, branch `feat/agent-profiles`).
+  - `noriba-config::Profile` (id, name, shell, optional `command` = one command line) in `SettingsState.profiles`; `PersistedTerminalSpec.profile_id` / `command`.
+  - `noriba-gui::detect`: probe-seamed detection (`DetectionProbe` + `MockDetectionProbe`) of PowerShell 7 / 5 and each WSL distro on Windows, the login shell on macOS, and `claude` / `agy` / `codex` on the host and inside each distro. Agent profiles first (Claude Code, Antigravity CLI, Codex CLI × PS 7, WSL, PS 5, login shell), plain shells last; merge keeps user-edited profiles. Runs on a worker thread started by the production constructors only, wakes the UI through `WakeFn`, drained in the render frame.
+  - Profile-driven picker: `1`..`9` / Enter / click launch a row, `R` re-detects, "Detecting available shells & agents..." while a scan runs; the open picker promotes to the list when the scan completes and re-declares its native window at the new size. With profiles the picker opens on every OS (one profile spawns at once); profiles whose shell this OS cannot run are not offered.
+  - Launch: a plain-shell profile is the legacy `launch_spec` (UTF-8 console, `-NoExit`, shell integration hook, WSL distro); an agent profile is `agent_pty_spec` (PS: UTF-8 setup then the command without `-NoExit`; `wsl [--cd] [-d] -- cmd`; `$SHELL -l -c cmd`), so `exit_reap` closes the tab on exit 0 and keeps a dead tab otherwise. A restored agent terminal relaunches its command. `last_spawned_shell` is recorded for every profile launch.
+  - Gallery: two "Profile Picker" showcase rows (list and Detecting state); pixel baselines re-blessed on both OSes.
+  - Dogfooding fixes before review: picker clicks resolved against the legacy shell list; profile launches bypassed `launch_spec`; a picker opened during a scan never updated.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-26-noriba-v0.5.22-agent-profiles-review.md`); zero blocking issues; six should-fix items fixed before `6268298f`; the first macOS Gate 1 then caught eight profile tests written for Windows shells (`d55cc33a`) and a pre-existing unix UNC regression from `87fde7c4` (#103) that `link_path_shape_ok` now refuses as written and before normalization (`5c071c79`, `55639caf`) (test apps ran the real `wsl.exe` probe, macOS never opened the picker, a Homebrew `pwsh` became a PowerShell profile, unused `Profile.args` dropped, probe timeout never killed the child, agent terminals restored as plain shells); nits deferred to a follow-up issue.
+- Gate 1: recorded after `qa bless` for the new gallery rows: Windows (record `66f8684f` on `55639caf`; 11/11 gates, 291 items, 3,615 passed / 0 failed / 10 ignored) and macOS (record `dd7bd004` on `55639caf`, asked through `noriba-cli msg`; 11/11 gates, 376 items, 3,538 passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 (`messaging_loopback` found no mDNS peer), which the Mac's Wi-Fi multicast makes flaky and this branch does not touch). `qa merge v0.5.22` / `qa status v0.5.22`: 0 automated problems. Completed 2026-10-26.
+
+## v0.5.23 bundled ConPTY console host (issue #124) (2026-10-26)
+
+Branch `feat/bundled-conpty`, spec `docs/superpowers/specs/2026-10-26-noriba-issue124-bundled-conpty-design.md`, plan
+`docs/superpowers/plans/2026-10-26-noriba-issue124-bundled-conpty.md`.
+
+- Background: on Windows, Claude Code never emitted OSC 7501 inside noriba (`programStatus=no`, `probe: no reply to
+  OSC 7501 ; ?` in its debug log), so the v0.5.21 badges and `msg=` text never appeared and noriba fell back to the
+  v0.4.23 title detection (✋ only). noriba's probe reply (`vt/osc.rs`) was correct.
+- Cause (measured 2026-10-26 with a `noriba-pty` spike on Node, PowerShell `ENABLE_VIRTUAL_TERMINAL_INPUT` and WSL
+  clients): the inbox console host (`conhost.exe` behind kernel32's `CreatePseudoConsole`) drops every
+  terminal-to-client OSC in its input state machine (`InputStateMachineEngine::ActionOscDispatch` returns `false`,
+  still so on microsoft/terminal main); DCS and CSI pass, DA1 is answered by conhost itself. Claude Code has no way
+  to skip the probe (anthropics/claude-code#103022). macOS (openpty) was never affected.
+- Design: `crates/noriba-pty/conpty/` vendors Windows Terminal's `conpty.dll` + `OpenConsole.exe` (NuGet
+  `Microsoft.Windows.Console.ConPTY` 1.25.260930003, MIT, hashes in `conpty/README.md`; x64 measured, arm64 vendored
+  untested since no arm64 Windows target is installed). `noriba_pty::conpty` embeds them with `include_bytes!`,
+  `write_files` writes them once (equal bytes are left alone, a damaged file is replaced, concurrent writers agree),
+  `load` pre-loads `conpty.dll` by full path once per process (a later `load` reports `AlreadyLoaded`), so
+  `portable-pty`'s `LoadLibraryW("conpty.dll")` resolves to the bundled host without any change to portable-pty;
+  `conpty.dll` starts the `OpenConsole.exe` next to itself. Windows `App::new` installs into
+  `%LOCALAPPDATA%\noriba\conpty\<version>\` before the first session and logs `ConPTY: bundled console host` (or a
+  warning and the inbox host on failure). Tests and examples install into `%TEMP%\noriba-conpty-tests\<version>\`
+  through the `#[doc(hidden)]` seam `ensure_for_tests`, so every real-ConPTY test (`conpty_*`,
+  `shell_integration_windows`) runs on the product's host; `conpty_sideload` proves the OSC 7501 round trip and fails
+  on the inbox host or with `OpenConsole.exe` missing (both measured).
+- Behaviour differences of the bundled host, all measured: it sends `CSI c` (DA1), `CSI ? 1004 h`, `CSI ? 9001 h` at
+  startup (noriba now answers DA1 with `CSI ? 62 ; 22 c`, VT-021); it passes client output through (no initial
+  clear, no injected `OSC 0;<exe>` title, no rewrite of trailing coloured spaces into EL, so VT-018 now proves
+  pass-through plus BCE); after win32-input-mode Unicode input it keeps raw ESC tails intact, but turns an Alt key
+  event with VK 0 / VK_PACKET into bare text (TerminalInput's synthesized path), so the Alt+introducer events of
+  `split_pending_tail` now carry VK 0xFF, which both hosts render as `ESC <char>` (VT-016 stays green).
+- QA: VT-019 / VT-020 / VT-021 / VT-022 / START-012 (auto), ATTN-012 (manual: Claude Code shows the OSC 7501
+  badges on Windows), VT-018 and SHELL-015 retitled. README (en / ja) names the embedded host, its MIT license and
+  the `NORIBA_INBOX_CONPTY=1` escape hatch.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-26-noriba-v0.5.23-bundled-conpty-review.md`); zero
+  critical, three important items fixed in one pass: `load` refuses a directory without `OpenConsole.exe` and
+  `active_host()` reports `HostMissing` instead of claiming `Bundled` (the DLL silently starts conhost without the
+  exe; VT-022), `NORIBA_INBOX_CONPTY=1` skips the bundled host for machines that refuse to run `OpenConsole.exe`
+  (START-012, spec G3 / non-goal amended, the restore spawn-failure log names the console host), and the invariant +
+  test seam are recorded in `.agents/rules/`. Seven minors deferred (ledger).
+- Gate 1: Windows (record `fdfa8e44` on `3bab4744`; 11/11 gates, 296 items, 3,624 passed / 0 failed / 10 ignored; a
+  first record `ef86e930` predates the Gate 2 fixes, and a run on `d48b26b4` had one broken link, START-012 naming
+  `cli::tests` instead of `cli::v0_4_6_tests`, fixed in `3bab4744`) and macOS (record `21977efb` on `fdfa8e44`, asked
+  through `noriba-cli msg`; 11/11 gates, 378 items, 3,541 passed / 0 failed / 5 ignored). `qa merge v0.5.23` /
+  `qa status v0.5.23`: 0 automated problems. Completed 2026-10-26.
+
+## v0.5.24 remove the AI agent profiles (issue #127) (2026-10-27)
+
+Branch `feat/remove-agent-profiles`, spec `docs/superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md`,
+plan `docs/superpowers/plans/2026-10-27-noriba-issue127-remove-agent-profiles.md`.
+
+- Why: dogfooding the v0.5.22 profile picker (#119, PR #120) showed that an agent profile starts in noriba's own cwd,
+  usually the home directory (#126); coding agents draw their trust boundary at the current directory, so `.ssh`,
+  `.aws` and every other checkout landed inside it. Fixing that properly needs a directory step on every launch,
+  because the directory is a property of each launch, not of a project or a profile: one noriba project (e.g.
+  Remap) spans several components in different directories, each with its own Claude Code, so a project root does
+  not fit and a cwd on the profile would multiply profiles. At that point "open a plain shell, `cd`, type `claude`"
+  is simpler than the picker, so the feature was removed rather than fixed.
+- How: `git revert -m 1 8b8d0f2f` (the PR #120 merge) as one commit, with the six conflicts (CLAUDE.md, Cargo.lock,
+  the three crate Cargo.toml, history.md) resolved to the v0.5.23 side, and these files restored from v0.5.23 because
+  they are not profile work: `crates/noriba-viewer/src/link.rs` (the #103 UNC fixes `5c071c79` / `55639caf` only
+  existed on the PR #120 branch), `docs/qa/results/v0.5.22-*.json`, and the v0.5.22 spec / plan / review, which
+  stay as history with a withdrawal note at the top.
+- Kept: the OSC 7501 status badges (v0.5.21, #112), the bundled ConPTY console host (v0.5.23, #124), and cwd
+  tracking / restore from v0.5.21: a tab that was in `frontend/` restores as a plain shell in `frontend/`, which
+  is the behaviour the user asked for. On macOS `+` / `⌘T` (Ctrl+Shift+T on Windows) spawns the login shell
+  directly again (opening the picker on every OS was a v0.5.22 change).
+- Compatibility: `settings.toml` and `workspace.toml` written by v0.5.22 / v0.5.23 still load; `profiles`,
+  `profile_id` and `command` are unknown keys and are ignored (no `deny_unknown_fields` anywhere), pinned by
+  `workspace::tests::v0_5_22_profile_terminal_loads_as_a_plain_shell_keeping_name_and_cwd` and
+  `settings::tests::v0_5_22_profiles_table_is_ignored`. No migration. A terminal that was an agent-profile tab
+  restores as a plain shell keeping its name; it has no recorded cwd (`agent_pty_spec` installed no OSC 7 hook), so
+  that one tab opens in noriba's cwd once.
+- QA: `docs/qa/agent-profiles.toml` deleted rather than retired (`retired = "<release>"` has never been used, and
+  retiring would leave ~20 `tests` refs pointing at deleted test files); the AGP ids remain in the v0.5.22 result
+  records. The gallery loses its two Profile Picker showcase rows, so the pixel baselines are re-blessed
+  (`cargo xtask qa bless`) on each OS before its Gate 1 record.
+- Issues: #121, #122, #123 and #126 closed as not planned; #119 stays done (it shipped). The image viewer (#47)
+  moves from v0.5.24 to v0.5.25.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-27-noriba-v0.5.24-remove-agent-profiles-review.md`),
+  run after the Windows Gate 1 and before the macOS one so a code fix would not have invalidated both records; zero
+  critical, zero important, three minors (two history wordings fixed in the review commit, one test-fixture nit
+  deferred: `v0_5_22_profiles_table_is_ignored` pins unknown-key tolerance, not that neighbouring values survive).
+- Gate 1: Windows (record `6e76622f` on `0141b587`, re-recorded on the final commit after the Gate 2 docs commit so
+  the two records differ only inside `docs/qa/results/`; 11/11 gates, 284 items, 3,574 passed / 0 failed / 10
+  ignored) and macOS (record `1dd2d750` on `6e76622f`, asked through `noriba-cli msg`; baselines re-blessed for the
+  four modals scenes that lost the Profile Picker; 11/11 gates, 367 items, 3,497 passed / 0 failed / 5 ignored).
+  `qa merge v0.5.24` / `qa status v0.5.24`: 0 automated problems. Completed 2026-10-27.

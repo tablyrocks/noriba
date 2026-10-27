@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.21**: zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported.
+Currently at **v0.5.24**: bundled ConPTY console host so Claude Code's OSC 7501 status reaches Windows sessions (#124), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -411,3 +411,5 @@ Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/
 ## License
 
 MIT OR Apache-2.0
+
+Windows builds embed Windows Terminal's console host (`conpty.dll` and `OpenConsole.exe`, MIT, Copyright (c) Microsoft Corporation; see `crates/noriba-pty/conpty/LICENSE`). noriba writes it to `%LOCALAPPDATA%\noriba\conpty\<version>\` on start and hosts its sessions on it, so terminal replies such as the OSC 7501 probe reach the programs you run. If that host cannot start on your machine (an AppLocker or antivirus rule on `%LOCALAPPDATA%`), set `NORIBA_INBOX_CONPTY=1` to use the inbox `conhost.exe` instead.

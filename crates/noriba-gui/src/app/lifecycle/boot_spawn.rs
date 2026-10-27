@@ -184,10 +184,18 @@ pub(super) fn restore_from_workspace(
                     sessions.insert(spec.id, session);
                 }
                 Err(e) => {
+                    // v0.5.23 (#124): name the console host so a machine that
+                    // refuses to run the bundled OpenConsole.exe can be told
+                    // apart (NORIBA_INBOX_CONPTY=1 is the way out).
+                    #[cfg(windows)]
+                    let console_host = format!("{:?}", noriba_pty::conpty::active_host());
+                    #[cfg(not(windows))]
+                    let console_host = String::from("openpty");
                     tracing::warn!(
                         terminal_id = %spec.id.into_uuid(),
                         shell = ?spec.shell,
                         error = %e,
+                        console_host = %console_host,
                         "restore: failed to spawn shell for persisted terminal; skipping"
                     );
                     failed.push(spec.id);

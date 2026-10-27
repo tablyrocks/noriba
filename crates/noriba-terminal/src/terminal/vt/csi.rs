@@ -152,6 +152,12 @@ impl Terminal {
                 self.erase_characters(n);
             }
             b'm' => self.apply_sgr(params),
+            // DA1 (`CSI c` / `CSI 0 c`): VT220 level with ANSI colour. The
+            // bundled ConPTY host asks at startup (v0.5.23, #124); DA2
+            // (`CSI > c`) stays unsupported.
+            b'c' if plain && Self::param_or_default(params, 0, 0) == 0 => {
+                self.push_response(b"\x1b[?62;22c");
+            }
             b'n' => {
                 // DSR — Device Status Report. Public (no intermediates)
                 // variants we answer today:
