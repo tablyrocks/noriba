@@ -13,7 +13,7 @@ pub const SPIN_PERIOD: Duration = Duration::from_millis(1000);
 /// One breath of the Running project tile.
 pub const BREATHE_PERIOD: Duration = Duration::from_millis(1400);
 /// One expanding ripple of a waiting terminal.
-pub const RIPPLE_PERIOD: Duration = Duration::from_millis(1600);
+pub const RIPPLE_PERIOD: Duration = Duration::from_millis(1400);
 
 pub const RING_RADIUS_PX: f32 = 6.0;
 pub const RING_STROKE_PX: f32 = 1.5;
@@ -155,6 +155,13 @@ mod tests {
                 .abs()
                 < 1e-6
         );
+    }
+
+    #[test]
+    fn periods_match_the_spec() {
+        assert_eq!(SPIN_PERIOD, Duration::from_millis(1000));
+        assert_eq!(BREATHE_PERIOD, Duration::from_millis(1400));
+        assert_eq!(RIPPLE_PERIOD, Duration::from_millis(1400));
     }
 
     #[test]
