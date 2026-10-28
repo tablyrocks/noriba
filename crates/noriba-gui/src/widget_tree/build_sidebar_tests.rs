@@ -102,6 +102,7 @@ fn rail_tile(name: &str) -> RailTile {
         running: false,
         done: 0,
         errors: 0,
+        appeal: false,
     }
 }
 

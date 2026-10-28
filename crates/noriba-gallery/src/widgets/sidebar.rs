@@ -194,6 +194,7 @@ mod tests {
             errors: 0,
             done: 0,
             running: false,
+            appeal: false,
         }
     }
 

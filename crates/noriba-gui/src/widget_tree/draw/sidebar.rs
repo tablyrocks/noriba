@@ -50,6 +50,7 @@ pub(super) fn draw_sidebar(
                     running: t.running,
                     done: t.done,
                     errors: t.errors,
+                    appeal: false,
                 })
                 .collect(),
         )

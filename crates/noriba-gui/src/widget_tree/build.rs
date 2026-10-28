@@ -384,6 +384,7 @@ fn build_sidebar_node(
                 running: false,
                 done,
                 errors,
+                appeal: false,
             }
         })
         .collect();

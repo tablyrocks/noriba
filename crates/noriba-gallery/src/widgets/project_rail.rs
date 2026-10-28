@@ -10,7 +10,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::primitives::{IconName, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use crate::widgets::{
+    IconButton, IconButtonSize, IconButtonVariant, MotionPhase, RailMotion, TILE_RIPPLE_SCALE,
+    breathe, draw_ripple_circle, draw_ripple_rounded,
+};
 use noriba_render::{Bounds, Canvas, ClipShape};
 
 /// One project tile.
@@ -26,6 +29,8 @@ pub struct RailTile {
     pub done: usize,
     /// Any terminal of this project runs a command (waiting ones excluded).
     pub running: bool,
+    /// A terminal of this project asks for attention (#140).
+    pub appeal: bool,
 }
 
 /// The status indicator presented by a project rail tile, ordered by priority:
@@ -94,6 +99,8 @@ pub struct ProjectRail {
     pub tiles: Vec<RailTile>,
     pub scroll_y: f32,
     pub collapsed: bool,
+    /// #140: the motion phases to draw this frame.
+    pub motion: Option<RailMotion>,
 }
 
 impl ProjectRail {
@@ -117,6 +124,7 @@ impl ProjectRail {
             tiles: Vec::new(),
             scroll_y: 0.0,
             collapsed: false,
+            motion: None,
         }
     }
 
@@ -136,6 +144,12 @@ impl ProjectRail {
     /// Picks `«` (expanded) or `»` (collapsed) for the toggle button.
     pub fn with_collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+
+    /// #140: the motion phases to draw this frame.
+    pub fn with_motion(mut self, motion: Option<RailMotion>) -> Self {
+        self.motion = motion;
         self
     }
 
@@ -313,11 +327,11 @@ impl ProjectRail {
             if rect.bottom() <= list.y || rect.y >= list.bottom() {
                 continue;
             }
-            draw_tile(canvas, fonts, palette, rect, tile);
+            draw_tile(canvas, fonts, palette, rect, tile, self.motion);
         }
         canvas.pop_clip();
 
-        disc(canvas, self.separator(), palette.outline_variant);
+        disc(canvas, self.separator(), palette.outline_variant, 1.0);
         self.new_project_button().draw(canvas, fonts, palette);
         self.settings_button().draw(canvas, fonts, palette);
         self.toggle_button().draw(canvas, fonts, palette);
@@ -367,14 +381,37 @@ fn centered_text(
 }
 
 /// A filled `Radius::Full` shape: a circle, or a plain line when 1px tall.
-fn disc(canvas: &mut dyn Canvas, rect: Rect, color: Rgb) {
+fn disc(canvas: &mut dyn Canvas, rect: Rect, color: Rgb, alpha: f32) {
     RoundedRect {
         rect,
         radius: Radius::Full,
-        fill: Some((color, 1.0)),
+        fill: Some((color, alpha)),
         stroke: None,
     }
     .draw(canvas);
+}
+
+/// The ripple of a done / error dot; a running dot never ripples.
+fn ripple_indicator(
+    canvas: &mut dyn Canvas,
+    palette: &Palette,
+    indicator: RailStatusIndicator,
+    center: (f32, f32),
+    phase: MotionPhase,
+) {
+    if matches!(
+        indicator,
+        RailStatusIndicator::Done | RailStatusIndicator::Error
+    ) {
+        draw_ripple_circle(
+            canvas,
+            center,
+            ProjectRail::RUN_DOT_PX / 2.0,
+            TILE_RIPPLE_SCALE,
+            phase,
+            indicator.color(palette),
+        );
+    }
 }
 
 fn draw_tile(
@@ -383,6 +420,7 @@ fn draw_tile(
     palette: &Palette,
     rect: Rect,
     tile: &RailTile,
+    motion: Option<RailMotion>,
 ) {
     let (fill, border, color) = if tile.active {
         (
@@ -416,7 +454,7 @@ fn draw_tile(
     match tile.status_indicator() {
         Some(RailStatusIndicator::Waiting(count)) => {
             let dot = ProjectRail::wait_dot_rect(rect);
-            disc(canvas, dot, palette.attention);
+            disc(canvas, dot, palette.attention, 1.0);
             centered_text(
                 canvas,
                 fonts,
@@ -434,16 +472,45 @@ fn draw_tile(
                 canvas,
                 Rect::new(cx - halo / 2.0, cy - halo / 2.0, halo, halo),
                 palette.surface,
+                1.0,
             );
-            disc(canvas, dot, indicator.color(palette));
+            let mut dot_rect = dot;
+            let mut alpha = 1.0;
+            if let (RailStatusIndicator::Running, Some(phase)) =
+                (indicator, motion.and_then(|m| m.breathe))
+            {
+                let (scale, a) = breathe(phase);
+                let s = dot.width * scale;
+                dot_rect = Rect::new(cx - s / 2.0, cy - s / 2.0, s, s);
+                alpha = a;
+            }
+            disc(canvas, dot_rect, indicator.color(palette), alpha);
+            if let (true, Some(phase)) = (tile.appeal, motion.and_then(|m| m.ripple)) {
+                ripple_indicator(canvas, palette, indicator, (cx, cy), phase);
+            }
         }
         None => {}
+    }
+    if let (Some(RailStatusIndicator::Waiting(_)), true, Some(phase)) = (
+        tile.status_indicator(),
+        tile.appeal,
+        motion.and_then(|m| m.ripple),
+    ) {
+        draw_ripple_rounded(
+            canvas,
+            ProjectRail::wait_dot_rect(rect),
+            ProjectRail::WAIT_DOT_PX / 2.0,
+            phase,
+            palette.attention,
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
 
     fn rail(n: usize, height: f32) -> ProjectRail {
         ProjectRail::new(Rect::new(0.0, 0.0, 48.0, height)).with_tiles(
@@ -455,6 +522,7 @@ mod tests {
                     errors: 0,
                     done: 0,
                     running: false,
+                    appeal: false,
                 })
                 .collect(),
         )
@@ -628,6 +696,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                appeal: false,
             },
             RailTile {
                 name: "tably-api".into(),
@@ -636,6 +705,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                appeal: false,
             },
         ]);
         assert_eq!(tile_label(&r.tiles[0].name), tile_label(&r.tiles[1].name));
@@ -655,5 +725,105 @@ mod tests {
             r.hit_test((24.0, last.y + 16.0)),
             Some(ProjectRailHit::Project(19))
         );
+    }
+
+    fn draw_rail(r: &ProjectRail) -> Vec<DrawCmd> {
+        let mut canvas = RecordingCanvas::new(1.0);
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        r.draw(&mut canvas, &fonts, &Palette::cool_dark());
+        canvas.cmds
+    }
+
+    fn topmost_round_rect_near(cmds: &[DrawCmd], near: Rect) -> Rect {
+        let (cx, cy) = (near.x + near.width / 2.0, near.y + near.height / 2.0);
+        cmds.iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect { bounds, .. }
+                    if ((bounds.left + bounds.right) / 2.0 - cx).abs() <= 1.0
+                        && ((bounds.top + bounds.bottom) / 2.0 - cy).abs() <= 1.0 =>
+                {
+                    Some(Rect::new(
+                        bounds.left,
+                        bounds.top,
+                        bounds.right - bounds.left,
+                        bounds.bottom - bounds.top,
+                    ))
+                }
+                _ => None,
+            })
+            .next_back()
+            .expect("a disc near the rect")
+    }
+
+    fn count_strokes(cmds: &[DrawCmd], rounded: bool) -> usize {
+        cmds.iter()
+            .filter(|c| {
+                if rounded {
+                    matches!(c, DrawCmd::StrokeRoundedRect { .. })
+                } else {
+                    matches!(c, DrawCmd::StrokeArc { .. })
+                }
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_running_tile_breathes_when_motion_is_on() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].running = true;
+        let r = r.with_motion(Some(RailMotion {
+            breathe: Some(MotionPhase(0.5)),
+            ripple: None,
+        }));
+        let cmds = draw_rail(&r);
+        let dot = topmost_round_rect_near(&cmds, ProjectRail::run_dot_rect(r.tile_rects()[0]));
+        assert!(dot.width > 10.7 && dot.width < 10.9, "8 px * 1.35");
+    }
+
+    #[test]
+    fn an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].waiting = 2;
+        // The tile's own border is one stroked rounded rect; the ripple adds a second.
+        let quiet = count_strokes(&draw_rail(&r), true);
+        r.tiles[0].appeal = true;
+        let r = r.with_motion(Some(RailMotion {
+            breathe: None,
+            ripple: Some(MotionPhase(0.999)),
+        }));
+        let cmds = draw_rail(&r);
+        assert_eq!(count_strokes(&cmds, true), quiet + 1);
+        let DrawCmd::StrokeRoundedRect { bounds, .. } = cmds
+            .iter()
+            .rfind(|c| matches!(c, DrawCmd::StrokeRoundedRect { .. }))
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        assert!(bounds.left >= 0.0 && bounds.right <= ProjectRail::WIDTH_PX && bounds.top >= 0.0);
+    }
+
+    #[test]
+    fn an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring() {
+        let mut r = rail(2, 600.0);
+        r.tiles[0].done = 1;
+        r.tiles[0].appeal = true;
+        r.tiles[1].done = 1;
+        let r = r.with_motion(Some(RailMotion {
+            breathe: None,
+            ripple: Some(MotionPhase(0.0)),
+        }));
+        let arcs = count_strokes(&draw_rail(&r), false);
+        assert_eq!(arcs, 1, "only the appealing tile rings");
+    }
+
+    #[test]
+    fn motion_none_draws_exactly_what_v0_5_26_drew() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].running = true;
+        r.tiles[0].appeal = true;
+        let plain = draw_rail(&r.clone().with_motion(None));
+        assert_eq!(count_strokes(&plain, false), 0);
+        assert_eq!(count_strokes(&plain, true), 1, "only the tile border");
     }
 }
