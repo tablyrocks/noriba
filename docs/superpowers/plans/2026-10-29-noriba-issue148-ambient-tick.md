@@ -70,7 +70,7 @@
   - `pub(crate) struct FrameCauseFlags { wake: AtomicBool, explicit: AtomicBool }` behind `Arc`, with `note_wake(&self)` (any thread; called by the `WakeFn` before it posts / requests), `note_explicit(&self)` (UI thread), `take(&self) -> FrameCause` (swap both to false).
   - `Window::take_frame_cause(&self) -> FrameCause` and `Window::end_render(&self)` on both OSes. Windows `end_render` clears `explicit` (an `invalidate` made inside `render` is wiped by the post-paint `ValidateRect`; a `request_frame_after_render` re-marks it when its `WM_NORIBA_WAKE` with `wparam == 1` is dispatched). macOS `end_render` is a no-op (`RedrawScheduler` keeps requests made during render).
   - Test seams: `#[doc(hidden)] pub fn test_note_wake(&self)` on `Window` (both OSes, also for test / headless windows).
-- Rule: `invalidate`, `invalidate_body_rect`, `request_frame_at`'s deadline wake (`on_deadline` calls `invalidate`, so it is covered) and `request_frame_after_render` mark `explicit`; only the `WakeFn` marks `wake`. Callers of `invalidate` are not touched (~120 sites).
+- Rule: `invalidate`, `invalidate_body_rect`, `request_frame_at`'s deadline wake (`on_deadline` calls `invalidate`, so it is covered) and `request_frame_after_render` mark `explicit`; only the `WakeFn` marks `wake`. Callers of `invalidate` are not touched (~120 sites). `os_notify.rs:335` (`wake_reader`) also posts `WM_NORIBA_WAKE` with `WPARAM(0)` but not through the `WakeFn`: it sets neither flag, so its frame has `wake == false` and draws at once; leave it so.
 
 - [ ] **Step 1: Write the failing tests:**
   - unit `take_reads_and_clears_both_flags` (`note_wake` → `take() == FrameCause { wake: true, explicit: false }` → `take() == FrameCause::default()`).
