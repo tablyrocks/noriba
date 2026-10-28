@@ -195,6 +195,75 @@ fn activating_a_vanished_terminal_only_closes_the_popup() {
 }
 
 #[test]
+fn selection_and_hover_follow_their_terminal_when_the_rows_shift() {
+    let (mut app, _, other, _) = two_project_app();
+    let (b, _) = app.test_seed_fake_session_inactive();
+    let (c, _) = app.test_seed_fake_session_inactive();
+    let ago = |secs| {
+        Instant::now()
+            .checked_sub(Duration::from_secs(secs))
+            .expect("clock")
+    };
+    wait_since(&mut app, other, ago(300));
+    wait_since(&mut app, b, ago(120));
+    app.render().unwrap();
+    app.on_status_item_input(StatusItemInput::IconClicked);
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    let (x, y) = centre_of(&app, PopupItem::Row(1));
+    app.on_status_item_input(StatusItemInput::Hover { x, y });
+    assert_eq!(
+        app.status_popup.map(|ui| (ui.selected, ui.hover)),
+        Some((Some(PopupItem::Row(1)), Some(PopupItem::Row(1))))
+    );
+
+    // An older wait arrives at the top: both now point one row further down, still at `b`.
+    wait_since(&mut app, c, ago(600));
+    app.render().unwrap();
+    assert_eq!(
+        app.status_popup.map(|ui| (ui.selected, ui.hover)),
+        Some((Some(PopupItem::Row(2)), Some(PopupItem::Row(2))))
+    );
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Enter));
+    assert_eq!(app.state().active_terminal, Some(b));
+}
+
+#[test]
+fn a_selected_terminal_that_leaves_the_popup_drops_the_selection() {
+    let (mut app, _, other, _) = two_project_app();
+    let (b, _) = app.test_seed_fake_session_inactive();
+    let ago = |secs| {
+        Instant::now()
+            .checked_sub(Duration::from_secs(secs))
+            .expect("clock")
+    };
+    wait_since(&mut app, other, ago(300));
+    wait_since(&mut app, b, ago(120));
+    app.render().unwrap();
+    app.on_status_item_input(StatusItemInput::IconClicked);
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    app.state_mut().attention.remove(&b);
+    app.render().unwrap();
+    assert_eq!(app.status_popup.and_then(|ui| ui.selected), None);
+
+    // The footer has no terminal and stays selected.
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Up));
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    app.on_status_item_input(StatusItemInput::Key(PopupKey::Down));
+    assert_eq!(
+        app.status_popup.and_then(|ui| ui.selected),
+        Some(PopupItem::OpenNoriba)
+    );
+    wait_since(&mut app, b, ago(60));
+    app.render().unwrap();
+    assert_eq!(
+        app.status_popup.and_then(|ui| ui.selected),
+        Some(PopupItem::OpenNoriba)
+    );
+}
+
+#[test]
 fn opening_the_popup_does_not_end_a_wait() {
     let (mut app, _, other, fake) = two_project_app();
     ask(&mut app, &fake);

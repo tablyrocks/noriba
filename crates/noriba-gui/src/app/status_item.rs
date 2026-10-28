@@ -30,12 +30,18 @@ impl App {
             now,
         );
         // Kept every frame: a row may name another terminal while the view stays equal.
-        self.status_item_tids = summary.rows().map(|r| r.tid).collect();
+        let tids: Vec<TerminalId> = summary.rows().map(|r| r.tid).collect();
+        let old_tids = std::mem::replace(&mut self.status_item_tids, tids);
+        let followed =
+            old_tids != self.status_item_tids && self.follow_status_popup_rows(&old_tids);
         let waiting: Vec<TerminalId> = summary.needs_you.iter().map(|r| r.tid).collect();
         self.sync_status_item_age_deadline(&waiting, now);
 
         let view = StatusItemView::from_summary(&summary);
         if self.status_item_last.as_ref() == Some(&view) {
+            if followed {
+                self.render_status_popup();
+            }
             return;
         }
         self.window().set_status_item(Some(view.clone()));
@@ -174,26 +180,39 @@ impl App {
         self.window().hide_status_popup();
     }
 
-    /// The view changed while the popup is open: resize it and keep hover, selection and
-    /// scroll within the new content.
+    /// The rows changed while the popup is open: point the selected and hovered rows at the same
+    /// terminals as before (`old_tids` names the previous rows), dropping one whose terminal is
+    /// no longer listed. `true` when either moved.
+    fn follow_status_popup_rows(&mut self, old_tids: &[TerminalId]) -> bool {
+        let Some(mut ui) = self.status_popup else {
+            return false;
+        };
+        let tids = &self.status_item_tids;
+        let follow = |item: Option<PopupItem>| match item {
+            Some(PopupItem::Row(i)) => old_tids
+                .get(i)
+                .and_then(|tid| tids.iter().position(|t| t == tid))
+                .map(PopupItem::Row),
+            other => other,
+        };
+        let before = ui;
+        ui.selected = follow(ui.selected);
+        ui.hover = follow(ui.hover);
+        self.status_popup = Some(ui);
+        ui != before
+    }
+
+    /// The view changed while the popup is open: resize it and keep the scroll within the new
+    /// content (hover and selection already follow their terminals).
     fn reshow_status_popup(&mut self) {
         let Some(mut ui) = self.status_popup else {
             return;
         };
         let popup = self.status_popup_content();
         let content = popup.content_height();
-        let rows = popup.row_count();
         let viewport = self
             .status_popup_size
             .map_or(content, |(_, h)| h.min(content));
-        if matches!(ui.hover, Some(PopupItem::Row(i)) if i >= rows) {
-            ui.hover = None;
-        }
-        if let Some(PopupItem::Row(i)) = ui.selected
-            && i >= rows
-        {
-            ui.selected = move_selection(ui.selected, rows, 0);
-        }
         ui.scroll = clamp_scroll(&popup, viewport, ui.scroll);
         self.status_popup = Some(ui);
         self.window().show_status_popup(content);

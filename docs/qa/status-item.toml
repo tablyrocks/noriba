@@ -84,7 +84,7 @@ tests = [
 
 [[item]]
 id = "STATUS-007"
-title = "App pushes the tray view only when it changes and even while the window is hidden; the icon click toggles the popup, Esc and dismissal close it, Up / Down / Enter and a click activate that terminal across projects, Open noriba only brings noriba forward, and opening the popup does not end a wait"
+title = "App pushes the tray view only when it changes and even while the window is hidden; the icon click toggles the popup, Esc and dismissal close it, Up / Down / Enter and a click activate that terminal across projects, Open noriba only brings noriba forward, the selected and hovered rows follow their terminal when the rows change (and drop when it leaves), and opening the popup does not end a wait"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
@@ -99,6 +99,8 @@ tests = [
   "noriba-gui[lib]::app::tests::status_item::hover_follows_the_pointer_and_leave_clears_it",
   "noriba-gui[lib]::app::tests::status_item::a_row_click_with_a_modal_open_only_brings_noriba_forward",
   "noriba-gui[lib]::app::tests::status_item::activating_a_vanished_terminal_only_closes_the_popup",
+  "noriba-gui[lib]::app::tests::status_item::selection_and_hover_follow_their_terminal_when_the_rows_shift",
+  "noriba-gui[lib]::app::tests::status_item::a_selected_terminal_that_leaves_the_popup_drops_the_selection",
   "noriba-gui[lib]::app::tests::status_item::opening_the_popup_does_not_end_a_wait",
   "noriba-gui[lib]::app::tests::status_item::os_notification_click_still_activates",
 ]
