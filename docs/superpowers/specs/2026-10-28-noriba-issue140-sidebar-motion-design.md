@@ -66,7 +66,7 @@ noriba-gallery
 - `pub fn spin_start_rad(phase) -> f32`: リングの開始角 (`phase * 2π`)。描画は既存の `Spinner` (270° の弧、幅 ~1.5 px) をそのまま使い、半径は 16 px スロットに収まる **6 px** (直径 12 px)、色は `palette.status_running`。
 - `pub fn breathe(phase) -> (scale: f32, alpha: f32)`: 正弦で 1.0 → 1.35 → 1.0、alpha 1.0 → 0.6 → 1.0。タイルの右下の点 (`RUN_DOT_PX` 8 px) に掛ける。最大 10.8 px で、下敷きの halo (12 px) の中に収まる。
 - `pub fn ripple(phase) -> (expand_px: f32, alpha: f32)`: 広がり 0 → 7 px (ease-out)、alpha 0.8 → 0.0。描画は 2 つ:
-  - `draw_ripple_circle(canvas, center, base_radius, phase, color)`: 行のバッジ用。基準半径 7 px (16 px スロットの中心から) に `expand_px` を足した円を `stroke_arc` の全周 (sweep 2π)、幅 1.5 px で描く。最大直径 28 px で行の高さ 34 px に収まる。隣のスロット (4 px 間隔) に薄くかかるのは許容する。
+  - `draw_ripple_circle(canvas, center, base_radius, phase, color)`: 行のバッジ用。基準半径 7 px (16 px スロットの中心から) に `expand_px` を足した円を `stroke_rounded_rect` の全半径の角丸矩形 (半径 = 円の半径)、幅 1.5 px で描く (`stroke_arc` の全周 2π ではない: Direct2D の AddArc は始点と終点が同じ全周を描けず、実描画で判明した)。最大直径 28 px で行の高さ 34 px に収まる。隣のスロット (4 px 間隔) に薄くかかるのは許容する。
   - `draw_ripple_rounded(canvas, rect, radius, phase, color)`: タイルの右上の数字バッジ用。待ち数の円盤 (`WAIT_DOT_PX` 14 px) を `expand_px * TILE_RIPPLE_SCALE` だけ外へ広げた角丸 (`stroke_rounded_rect`) を描く。タイルの指標は**最大 3 px** しか広げない (`TILE_RIPPLE_SCALE = 3 / 7`): 円盤はもともとタイルの角から 4 px はみ出していて、タイルと rail の縁の余白は 8 px、タイル同士の間隔は 6 px なので、3 px なら縁にも隣のタイルにも届かない。7 px では rail の clip で平らに切れる (builder check の指摘)。
 - 色: 待ち (✋ ❓ 🔑) は `palette.attention`、✅ は `palette.status_success`、❌ は `palette.status_failed`。16 テーマすべてに既にあるトークンなので、テーマごとの追加はない。
 - すべて `Canvas` の既存メソッド (`stroke_arc` / `stroke_rounded_rect` / `fill_*`) だけで描く。両バックエンド (Direct2D / Metal) に追加はない。

@@ -415,7 +415,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::ripple_expands_and_fades",
   "noriba-gallery[lib]::widgets::status_motion::tests::ripple_colors_follow_the_wait_kind",
   "noriba-gallery[lib]::widgets::status_motion::tests::spin_badge_is_one_arc_centred_in_the_slot",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_circle_is_a_full_turn_at_the_expanded_radius",
+  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_circle_is_a_full_radius_rounded_rect_at_the_expanded_radius",
   "noriba-gallery[lib]::widgets::status_motion::tests::ripple_rounded_grows_at_most_three_px_on_a_tile",
   "noriba-gui[lib]::animation::tests::motion_phase_runs_from_the_origin",
 ]

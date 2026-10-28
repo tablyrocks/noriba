@@ -3088,7 +3088,8 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
   doubled the frames); the tile ripple grows 3 px instead of 7 so it stays inside the rail; `WindowState::focused`
   is already the app-level focus, so no new predicate was added.
 - Task-review fixes: `RIPPLE_PERIOD` 1.6 s to 1.4 s to match the spec; `SettingsState` literals in two tests gained
-  the new field; a displaced doc comment went back to its function.
+  the new field; a displaced doc comment went back to its function. The pixel render then showed that a full-turn
+  `stroke_arc` (start == end) draws nothing on Direct2D, so the ripple circle strokes a full-radius rounded rect.
 - QA: SIDEBAR-021 to SIDEBAR-025 (auto) and SIDEBAR-026 (manual, real Claude Code); SIDEBAR-011 now names the running
   row and the ripples in `sidebar-expanded`, which is rendered with the motion clock pinned at phase 0.
 - Gate 1 / Gate 2: pending, filled in by the release.
