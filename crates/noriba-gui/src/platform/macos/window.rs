@@ -38,7 +38,7 @@ use crate::platform::macos::side_effects::{self, SideEffect};
 use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
-use super::os_notify::OsNotifyHost;
+use super::os_notify::{HeadlessOsNotify, OsNotifyHost};
 use super::redraw::RedrawScheduler;
 use super::viewer::{ViewerHost, apply_viewer};
 
@@ -147,14 +147,6 @@ pub(super) enum Inner {
         /// #144: the recorded status item and popup (`platform/macos/status_item.rs`).
         status_item: Mutex<super::status_item::HeadlessStatusItem>,
     },
-}
-
-/// v0.5.2: what a headless window records for OS notifications.
-#[derive(Default)]
-pub(super) struct HeadlessOsNotify {
-    commands: Vec<crate::os_notify::OsNotifyCommand>,
-    availability: Option<crate::os_notify::OsNotifyAvailability>,
-    bring_to_front: u32,
 }
 
 impl Window {
