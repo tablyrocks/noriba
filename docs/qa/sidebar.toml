@@ -247,7 +247,7 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::sidebar_tests::a_remote_row_without_a_role_shows_the_host_alone",
   "noriba-gui[lib]::widget_tree::elsewhere::tests::collect_notables_skips_the_active_project_and_includes_remote_terminals",
   "noriba-gui[lib]::app::tests::remote_tree::a_waiting_remote_terminal_shows_attention_and_its_os_icon",
-  "noriba-gui[lib]::app::tests::remote_tree::a_running_remote_terminal_shows_running_and_a_dead_one_dead",
+  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_spins",
   "noriba-gui[lib]::app::tests::remote_tree::a_stale_remote_terminal_shows_the_unplugged_badge",
   "noriba-gui[lib]::app::tests::remote_tree::a_remote_card_has_no_close_button",
   "noriba-gui[lib]::state::remote::tests::each_host_os_has_its_own_icon",
@@ -506,3 +506,55 @@ steps = """
 4. Set `[sidebar] motion = false` in settings.toml and restart; check again at 150% and 200% DPI
 """
 expect = "While it works the row's ring turns about once a second and the project tile's dot breathes; a question ripples on the row and on the tile; activating that terminal with noriba focused makes it quiet; a ✅ finished while noriba was in the background ripples until you come back; with motion = false the sidebar looks as in v0.5.26; the rings stay inside the row and the rail at every DPI"
+
+[[item]]
+id = "SIDEBAR-027"
+title = "An OSC 7501 working agent is Running by an agent, a plain OSC 133 command is Running by a process, and an agent's idle report inside a shell command is Idle rather than a process"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_working_is_running_by_agent",
+  "noriba-gui[lib]::session::v0_4_6_tests::osc133_command_is_running_by_process",
+  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_working_inside_a_shell_command_is_agent",
+  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_idle_inside_a_shell_command_is_idle_not_process",
+  "noriba-gui[lib]::state::run_kind::tests::local_agent_and_process_and_idle",
+  "noriba-gui[lib]::state::run_kind::tests::unknown_terminal_is_none",
+]
+
+[[item]]
+id = "SIDEBAR-028"
+title = "A plain running process shows a static gear badge on its row and card and a grey tile dot that never breathes and never arms the sidebar motion deadline, while an agent keeps the turning ring and the breathing dot and arms it; the process badge hides while the terminal waits and the tile dot ranks below an agent's"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::process_badge_is_a_gear",
+  "noriba-gallery[lib]::widgets::status_badges::tests::stack_puts_process_where_running_would_be_and_hides_it_while_waiting",
+  "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_breathes",
+  "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_gear_and_does_not_arm_motion",
+  "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_still_spins_and_arms_motion",
+]
+
+[[item]]
+id = "SIDEBAR-029"
+title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row shows a still gear and its project tile a grey dot, and only Claude Code's row turns and its tile breathes"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/state/run_kind.rs",
+  "crates/noriba-gui/src/session.rs",
+  "crates/noriba-gui/src/app/badges.rs",
+  "crates/noriba-gallery/src/widgets/status_badges.rs",
+  "crates/noriba-gallery/src/widgets/project_rail.rs",
+]
+steps = """
+1. In one terminal run `python -m http.server`
+2. In another terminal run Claude Code and give it a task that takes a while
+3. Look at the sidebar rows and the project tiles; try `[sidebar] motion = false` too
+"""
+expect = "The server's row shows a still gear and its project tile a grey dot that does not breathe, in either motion setting; Claude Code's row turns (motion on) and its tile breathes; neither confuses the other"

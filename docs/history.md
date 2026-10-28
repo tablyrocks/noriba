@@ -3105,3 +3105,38 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
   baselines blessed on `a236acc2`, only `sidebar-expanded` changed, the tile ripple visible in Metal). An earlier
   Windows run was stopped because the macOS pixel check found the `with_rail` defect first. `qa merge v0.5.27` /
   `qa status v0.5.27`: 0 automated problems. Completed 2026-10-28.
+
+## v0.5.28 tray / menu bar status and agent vs process (issue #144) (2026-10-28)
+
+Branch `feat/tray-status`, spec `docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md`,
+plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
+`docs/superpowers/spikes/2026-10-28-tray-status-spike.md`.
+
+- Background: with noriba on another virtual desktop or Space, nothing told you that an agent was waiting for you,
+  and v0.5.27 made every long-running command (a dev server, `vim`, `ssh`) look like agent work in the sidebar.
+- Agent vs process: `SessionStatus::Running` now carries `RunBy` (`Agent` from OSC 7501, `Process` from a plain
+  OSC 133 command; an agent's Idle report wins over a shell command), and `WireStatus::AgentWorking` is appended as
+  the last wire variant (`MIRROR_VERSION` stays 1). Only an agent spins the ring, breathes the tile dot and arms the
+  motion deadline; a process is a static gear badge and a grey tile dot. Every other reader of `Running` keeps its
+  meaning. This settles the known limitation recorded under v0.5.27.
+- Tray / menu bar: an always-on notification-area icon (Windows) and menu bar item (macOS) show calm, working (a
+  dot) or needs-you (an amber count, `9+` from ten), with a tooltip. A click opens a popup drawn with the gallery
+  `StatusPopup` widget: Needs you (every wait of every project and remote, oldest first), Agent working, Other
+  (failed, dead, bell, stale, then processes), `All quiet` when empty. Up / Down / Enter, Esc, click outside and a
+  second icon click work; a row activates its terminal through `App::activate_from_outside`.
+- Design points: the item is built and pushed in Phase A so it stays current while the main window is hidden, and
+  only when the view changes; the popup is unowned and never counts as noriba focus; the Windows tray GUID is
+  derived from the exe path (one icon per path, stale registration cleared on a failed add, GUID-less fallback);
+  test windows never touch the shell. macOS draws the panel through a second Metal surface sharing App's fonts.
+- Changes: `noriba-gui` new `status_item` (summary, icon, menu_bar), `app/status_item.rs`, `state/run_kind.rs`,
+  `platform/windows/{status_item,status_popup,status_icon}.rs`, `platform/macos/{status_item,status_popup,
+  status_popup_view}.rs`; `noriba-gallery` `widgets/status_popup.rs`, `BadgeKind::Process`, the grey rail dot;
+  `noriba-messaging` `WireStatus::AgentWorking`.
+- QA: STATUS-001 to STATUS-018 (new `docs/qa/status-item.toml`; 013 and the macOS rows run through
+  `macos_events`; 014 to 018 manual), SIDEBAR-027 to SIDEBAR-029, MSG-039; SIDEBAR-013 now names the renamed remote
+  running test.
+- Follow-up candidates: (a) an OSC 7501 and an OSC 133 report arriving in the same batch can classify an agent as a
+  Process for one turn (pre-existing ordering, accepted in Ruling 5); (b) on an iconic (minimized) Windows window the
+  Phase A gap that the tray age deadline now covers also applies to the `PageRequest` / Mirror deadlines (pre-existing).
+- Gate 2: pending.
+- Gate 1: pending (Windows and macOS runs follow the Mac run and the final review).

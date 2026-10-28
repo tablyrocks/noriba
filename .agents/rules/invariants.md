@@ -127,6 +127,7 @@
 - **Status Badges**: OS badges are drawn only through `status_badges::draw_badge`.
 - **ELSEWHERE Priority**: ELSEWHERE classifies ✋ → 🔺 → 👻 → 🔊 → 🔌 (`notable_kind`), not in `stack()` order. `DeadlineKind::SidebarAge` is armed only while ELSEWHERE shows an age; its frame is full.
 - **Sidebar Motion (#140)**: the ring / breathe / ripple are pure functions of `AnimationState::motion_origin` and the tree's `is_running` / `appeal` flags, driven only by `DeadlineKind::SidebarMotion` (a full frame; never an `invalidate` inside `render`); while it is armed the v0.4.6 spinner invalidate is skipped.
+- **Running Splits into Agent and Process (#144)**: `SessionStatus::Running` carries `by: RunBy` (`Agent` = OSC 7501 working, `Process` = a plain OSC 133 command; an agent's Idle report wins over a shell command) and `WireStatus::AgentWorking` is the remote agent form. Only an agent spins the ring, breathes the tile dot and arms `DeadlineKind::SidebarMotion`; a process is the static ⚙️ badge (`BadgeKind::Process`) and the grey tile dot (`RailStatusIndicator::Process`, ranked below an agent's), regardless of `[sidebar] motion`. Every other reader of `Running` (OS completion toasts, main terminal header, spinner tick, shared state, jump) ignores `by`.
 
 ---
 
@@ -145,6 +146,13 @@
 - **macOS User Notifications**: Never touch `UNUserNotificationCenter` without a bundle id; UN / AppKit calls (and `bring_app_forward`) run on their own main-queue turn, never while `App` is borrowed; remove only identifiers / `userInfo.instance` of this instance. UN calls skip `platform/macos/side_effects` (manual OSNOTIFY-010) and the UN delegate selectors have no MEV rows.
 - **Settings Hint Refresh**: An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 - **Wait Kind in the Planner (v0.5.25)**: a new wait is keyed by `(since, kind)`, so a kind change inside one wait posts again; the body falls back to the kind's words (`fallback_body`) and Hide Message shows only that fallback; OSC 7501 `msg=` enters as the session's `NotificationText` (Blocked / Done / Error only) and beats an OSC 9 text of the same frame; a kind change without a new text drops `last_wait_text`.
+
+### Status Item (#144)
+- **Built in Phase A**: the tray icon / menu bar item view comes from `StatusSummary` and is built and pushed in Phase A (before the hidden gate in `render.rs`), so it stays current while the main window is hidden or minimized; the popup draws whether or not the main window is hidden. `DeadlineKind::StatusItemAge` wakes a hidden window while something waits.
+- **Pushed Only on Change**: `App::sync_status_item` hands the platform a `StatusItemView` only when it differs from the last pushed one; an unchanged frame touches neither the shell nor AppKit.
+- **Unowned Popup**: the status popup window / panel has no owner and is never counted as noriba focus (`WindowState::focused`, `is_own_window`); opening it never acknowledges a wait. A row activates through `App::activate_from_outside`, which never calls `SetForegroundWindow` while `App` is borrowed.
+- **One Icon per Exe Path**: the Windows tray `guidItem` derives from `instance_key_for_exe`; on `NIM_ADD` failure the stale registration of this GUID is deleted and the add retried with the GUID, then without it, then the app continues without a tray (logged).
+- **Test Windows Never Touch the Shell**: `Window::create_test*` and macOS headless windows never create a real tray icon, status item or panel; they record the calls (`test_status_item*`).
 
 ---
 

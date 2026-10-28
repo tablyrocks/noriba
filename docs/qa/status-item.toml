@@ -1,0 +1,289 @@
+area = "status-item"
+title = "Tray icon (Windows) / menu bar item (macOS) and status popup (#144): what needs you, which agents work, and the other things running"
+
+[[item]]
+id = "STATUS-001"
+title = "The status summary lists every wait of every project and remote (including finished and error ones) under Needs you, oldest first, and lists each terminal once"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::summary::tests::waits_from_all_projects_and_remotes_are_needs_you_oldest_first",
+  "noriba-gui[lib]::status_item::summary::tests::done_and_error_waits_count_as_needs_you",
+  "noriba-gui[lib]::status_item::summary::tests::each_terminal_appears_once",
+]
+
+[[item]]
+id = "STATUS-002"
+title = "Agent working holds only agent runs that are not waiting; Other lists failed, dead, bell and stale terminals then plain processes and never an idle shell; processes alone leave the tray calm"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::summary::tests::agent_working_excludes_processes_and_waiting_terminals",
+  "noriba-gui[lib]::status_item::summary::tests::other_lists_failed_dead_bell_stale_then_processes_and_never_idle_shells",
+  "noriba-gui[lib]::status_item::summary::tests::processes_alone_are_calm",
+]
+
+[[item]]
+id = "STATUS-003"
+title = "A row's second line is the wait text (the fallback text when the body is hidden, the remote terminal's own text for a remote wait) or the exit code of a failed terminal"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::summary::tests::hide_body_uses_the_fallback_text",
+  "noriba-gui[lib]::status_item::summary::tests::a_remote_wait_uses_the_text_of_the_remote_terminal",
+  "noriba-gui[lib]::status_item::summary::tests::failed_detail_names_the_exit_code",
+]
+
+[[item]]
+id = "STATUS-004"
+title = "The tray state is Working for agents only, the tooltip names what needs you and what works (omitting a zero part), and the count label is 1 to 9 then 9+; the popup copy names its sections with counts, omits empty ones and is empty when nothing is listed"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::summary::tests::tooltip_and_count_label",
+  "noriba-gui[lib]::status_item::tests::to_popup_names_the_sections_and_omits_empty_ones",
+  "noriba-gui[lib]::status_item::tests::an_empty_summary_is_an_all_quiet_popup",
+]
+
+[[item]]
+id = "STATUS-005"
+title = "The tray icon is composed from the app icon: calm is the base icon, working paints a bottom-right dot only, needs-you paints the count digits and 10 or more shows 9+, at 32 px too"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::icon::tests::calm_returns_the_base",
+  "noriba-gui[lib]::status_item::icon::tests::working_paints_the_bottom_right_disc_only",
+  "noriba-gui[lib]::status_item::icon::tests::needs_you_paints_count_digits",
+  "noriba-gui[lib]::status_item::icon::tests::ten_or_more_shows_nine_plus",
+  "noriba-gui[lib]::status_item::icon::tests::scales_to_32px",
+  "noriba-gui[lib]::status_item::icon::tests::default_colors_come_from_the_default_theme",
+]
+
+[[item]]
+id = "STATUS-006"
+title = "The status popup lays out its section headers and two-line rows, shows All quiet with Open noriba when empty, scrolls once taller than its cap, hit-tests rows, the footer and outside, moves the selection through rows then the footer and clamps, and draws with theme tokens and truncation"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_popup::tests::empty_popup_shows_all_quiet_and_open_noriba",
+  "noriba-gallery[lib]::widgets::status_popup::tests::sections_stack_with_headers_and_two_line_rows",
+  "noriba-gallery[lib]::widgets::status_popup::tests::hit_test_finds_rows_footer_and_outside",
+  "noriba-gallery[lib]::widgets::status_popup::tests::move_selection_walks_rows_then_footer_and_clamps",
+  "noriba-gallery[lib]::widgets::status_popup::tests::content_taller_than_the_cap_scrolls",
+  "noriba-gallery[lib]::widgets::status_popup::tests::selection_moves_scroll_to_reveal",
+  "noriba-gallery[lib]::widgets::status_popup::tests::draw_uses_theme_tokens_and_truncates",
+]
+
+[[item]]
+id = "STATUS-007"
+title = "App pushes the tray view only when it changes and even while the window is hidden; the icon click toggles the popup, Esc and dismissal close it, Up / Down / Enter and a click activate that terminal across projects, Open noriba only brings noriba forward, and opening the popup does not end a wait"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::status_item::status_item_pushes_only_when_the_view_changes",
+  "noriba-gui[lib]::app::tests::status_item::status_item_updates_while_the_window_is_hidden",
+  "noriba-gui[lib]::app::tests::status_item::icon_click_toggles_the_popup",
+  "noriba-gui[lib]::app::tests::status_item::escape_and_dismiss_close_it",
+  "noriba-gui[lib]::app::tests::status_item::clicking_a_row_activates_that_terminal_across_projects",
+  "noriba-gui[lib]::app::tests::status_item::keyboard_selection_and_enter_activate_a_row",
+  "noriba-gui[lib]::app::tests::status_item::open_noriba_only_brings_noriba_forward",
+  "noriba-gui[lib]::app::tests::status_item::hover_follows_the_pointer_and_leave_clears_it",
+  "noriba-gui[lib]::app::tests::status_item::a_row_click_with_a_modal_open_only_brings_noriba_forward",
+  "noriba-gui[lib]::app::tests::status_item::activating_a_vanished_terminal_only_closes_the_popup",
+  "noriba-gui[lib]::app::tests::status_item::opening_the_popup_does_not_end_a_wait",
+  "noriba-gui[lib]::app::tests::status_item::os_notification_click_still_activates",
+]
+
+[[item]]
+id = "STATUS-008"
+title = "The tray ages tick while something waits, and a due tick wakes a minimized window and is re-armed by its frame"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::status_item::status_item_age_deadline_is_armed_while_something_waits",
+  "noriba-gui[lib]::app::tests::status_item::a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame",
+]
+
+[[item]]
+id = "STATUS-009"
+title = "Windows: the tray GUID is stable per exe path and differs across paths, a failed add clears a stale registration before retrying with the GUID and then without it, and a click callback toggles the popup once in either callback version"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::windows::status_item::tests::tray_guid_is_stable_per_instance_and_differs_across_paths",
+  "noriba-gui[lib]::platform::windows::status_item::tests::add_sequence_clears_a_stale_guid_then_falls_back_without_it",
+  "noriba-gui[lib]::platform::windows::status_item::tests::callbacks_toggle_once_per_click_in_either_version",
+]
+
+[[item]]
+id = "STATUS-010"
+title = "Windows: the popup is placed beside the tray icon inside the work area for a bottom, top, left and right taskbar, is capped at 70% of the work area, treats only a click right after a dismissal as the icon's echo, and maps its keys to navigation"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_origin_sits_above_a_bottom_taskbar_and_clamps",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_origin_sits_below_a_top_taskbar",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_origin_sits_right_of_a_left_taskbar",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_origin_sits_left_of_a_right_taskbar",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_origin_inside_the_work_area_prefers_above_then_below",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::the_height_is_capped_at_seventy_percent_of_the_work_area",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::only_a_click_right_after_a_dismissal_is_its_echo",
+  "noriba-gui[lib]::platform::windows::status_popup::tests::popup_keys_map_to_navigation",
+]
+
+[[item]]
+id = "STATUS-011"
+title = "Windows: the tray callback reaches App through the real window procedure and opens the popup, the popup window has no owner and is a tool window, paints through App, closes on deactivation, Esc and close, and test windows never call the shell"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:status_item_windows]::tray_callback_opens_the_popup",
+  "noriba-gui[test:status_item_windows]::test_windows_never_touch_the_shell",
+  "noriba-gui[test:status_item_windows]::popup_window_has_no_owner_and_is_a_tool_window",
+  "noriba-gui[test:status_item_windows]::popup_paint_draws_through_app",
+  "noriba-gui[test:status_item_windows]::popup_deactivation_dismisses",
+  "noriba-gui[test:status_item_windows]::popup_escape_and_close_close_it",
+]
+
+[[item]]
+id = "STATUS-012"
+title = "macOS: the panel sits under the status item left-aligned and is moved inside the screen edges, is capped at 70% of the visible frame, key codes and wheel deltas map to navigation and scrolling, titles follow the tray state, and only a click right after a dismissal is the item's echo"
+introduced = "v0.5.28"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::menu_bar::tests::titles_follow_the_tray_state_in_its_colours",
+  "noriba-gui[lib]::status_item::menu_bar::tests::the_panel_sits_under_the_item_left_aligned",
+  "noriba-gui[lib]::status_item::menu_bar::tests::the_panel_is_moved_inside_the_right_edge",
+  "noriba-gui[lib]::status_item::menu_bar::tests::the_panel_is_moved_inside_the_left_edge_of_another_screen",
+  "noriba-gui[lib]::status_item::menu_bar::tests::a_tall_panel_stays_under_the_top_and_above_the_bottom_margin",
+  "noriba-gui[lib]::status_item::menu_bar::tests::a_cursor_anchor_gets_the_panel_below_it",
+  "noriba-gui[lib]::status_item::menu_bar::tests::the_height_is_capped_at_seventy_percent_of_the_visible_frame",
+  "noriba-gui[lib]::status_item::menu_bar::tests::popup_keys_map_from_key_codes",
+  "noriba-gui[lib]::status_item::menu_bar::tests::wheel_deltas_reveal_rows_below_when_scrolling_down",
+  "noriba-gui[lib]::status_item::menu_bar::tests::only_a_click_right_after_a_dismissal_is_its_echo",
+]
+
+[[item]]
+id = "STATUS-013"
+title = "macOS: the status item's title shows the count, its click target toggles the popup, popup input reaches App through the pending input queue, and the popup panel draws through App"
+introduced = "v0.5.28"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::status_item::status_item_title_shows_the_count",
+  "noriba-gui[test:macos_events]::status_item::item_click_target_toggles_the_popup",
+  "noriba-gui[test:macos_events]::status_item::popup_input_reaches_app_through_pending_input",
+  "noriba-gui[test:macos_events]::status_item::popup_panel_draws_through_app",
+]
+
+[[item]]
+id = "STATUS-014"
+title = "On Windows, with the work on another virtual desktop, a question in noriba turns the tray icon amber with a count, the click opens the list on the current desktop, the keys work, and a row switches to its desktop and activates that terminal; the popup closes on Esc, click outside, icon click and Alt+F4, and looks right at 150% and 200% with a taskbar at the bottom or top, light and dark"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/status_item.rs",
+  "crates/noriba-gui/src/platform/windows/status_popup.rs",
+  "crates/noriba-gui/src/platform/windows/status_icon.rs",
+]
+steps = """
+1. Run noriba on virtual desktop 1 with a Claude Code terminal; work in a browser on virtual desktop 2
+2. Make Claude Code ask a question; look at the tray icon (pin it out of the ^ overflow first) and its tooltip
+3. Click the icon: the list opens on desktop 2; press Up / Down, then Enter on the row
+4. Open the list again and close it with Esc, a click outside, a second icon click and Alt+F4
+5. Repeat at 150% and 200% scale, with the taskbar at the top, and in light and dark mode
+"""
+expect = "The icon shows an amber count of 1 and the tooltip reads `noriba — 1 need you`; the list opens on the current desktop beside the icon inside the work area and takes the keys; Enter switches to desktop 1 and the terminal is active; every close path closes the list (a second icon click does not reopen it); the icon pixels and the list are sharp and readable at every scale and theme"
+
+[[item]]
+id = "STATUS-015"
+title = "On Windows the tray icon stays pinned after a restart, comes back after Explorer restarts, and leaves no ghost icon after a normal quit"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/status_item.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+]
+steps = """
+1. Start noriba and pin its tray icon out of the ^ overflow in Settings, Personalization, Taskbar
+2. Quit noriba normally and start it again
+3. Restart Explorer (Task Manager, Windows Explorer, Restart)
+4. Quit noriba normally and hover over where the icon was
+"""
+expect = "The icon is still pinned after the restart; it is added again after Explorer restarts; no ghost icon stays after a normal quit"
+
+[[item]]
+id = "STATUS-016"
+title = "On macOS, with noriba on another Space, a question in noriba shows an amber count in the menu bar, the click opens the list under the item, Enter switches Space and activates that terminal, and the list closes on Esc, click outside, another app and a second item click"
+introduced = "v0.5.28"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/status_item.rs",
+  "crates/noriba-gui/src/platform/macos/status_popup.rs",
+  "crates/noriba-gui/src/platform/macos/status_popup_view.rs",
+]
+steps = """
+1. Run noriba on Space 2 with a Claude Code terminal and a browser on Space 1
+2. Make Claude Code ask a question; look at the menu bar item and its tooltip; then let an agent work with nothing waiting
+3. Click the item; press Up / Down and Enter; scroll with the wheel when many rows are listed
+4. Close the list with Esc, a click outside, another app and a second item click
+5. Check the light and dark menu bar, a Retina and a non-Retina screen, and the list with the main window minimized
+6. Quit noriba
+"""
+expect = "The menu bar shows the icon with an amber count for a question, a teal dot while an agent works and the icon alone when calm; the list opens under the item inside the screen and takes the keys; Enter switches Space and the terminal is active; every close path closes it with no reopen flicker on the second item click; the list also opens and draws while the main window is minimized; the item disappears on quit"
+
+[[item]]
+id = "STATUS-017"
+title = "On macOS, when the menu bar is crowded and the item hides behind the notch, noriba keeps working and the item shows again once room is made"
+introduced = "v0.5.28"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/status_item.rs",
+]
+steps = """
+1. On a Mac with a notch, fill the right side of the menu bar with other items until noriba's item is hidden
+2. Use noriba normally, then remove other items
+"""
+expect = "noriba keeps working while the item is hidden (OS limit) and the item shows again when room is available"
+
+[[item]]
+id = "STATUS-018"
+title = "With a resident process such as `python -m http.server` running, the tray icon stays calm and the sidebar shows a still gear for it"
+introduced = "v0.5.28"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/status_item/summary.rs",
+  "crates/noriba-gui/src/app/status_item.rs",
+]
+steps = """
+1. In a terminal run `python -m http.server`
+2. Look at the tray icon / menu bar item and open the popup
+"""
+expect = "The icon stays calm (no dot, no count); the popup lists the server under Other with a gear and no age; the sidebar shows a still gear"
