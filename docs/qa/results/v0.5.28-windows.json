@@ -3,9 +3,9 @@
   "release": "v0.5.28",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "ba3be94c650ee23a9a78f48ba8047aa3b5fde56c",
+  "commit": "138deaec9caa7ec987b7df397efb72790cbf2bc7",
   "dirty": false,
-  "started_at": "2026-10-28T10:51:23Z",
+  "started_at": "2026-10-28T11:35:27Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -3099,10 +3099,12 @@
       "tests": {
         "noriba-gui[lib]::status_item::icon::tests::calm_returns_the_base": "ok",
         "noriba-gui[lib]::status_item::icon::tests::default_colors_come_from_the_default_theme": "ok",
-        "noriba-gui[lib]::status_item::icon::tests::needs_you_paints_count_digits": "ok",
-        "noriba-gui[lib]::status_item::icon::tests::scales_to_32px": "ok",
-        "noriba-gui[lib]::status_item::icon::tests::ten_or_more_shows_nine_plus": "ok",
-        "noriba-gui[lib]::status_item::icon::tests::working_paints_the_bottom_right_disc_only": "ok"
+        "noriba-gui[lib]::status_item::icon::tests::edges_are_anti_aliased": "ok",
+        "noriba-gui[lib]::status_item::icon::tests::needs_you_looks_the_same_for_any_count": "ok",
+        "noriba-gui[lib]::status_item::icon::tests::needs_you_paints_a_bigger_red_orange_dot_without_digits": "ok",
+        "noriba-gui[lib]::status_item::icon::tests::scales_to_16_20_24_32": "ok",
+        "noriba-gui[lib]::status_item::icon::tests::tray_colours_are_fixed": "ok",
+        "noriba-gui[lib]::status_item::icon::tests::working_paints_a_blue_bottom_right_dot": "ok"
       }
     },
     "STATUS-006": {
@@ -4391,7 +4393,7 @@
     }
   },
   "test_totals": {
-    "passed": 3753,
+    "passed": 3755,
     "failed": 0,
     "ignored": 10
   }
