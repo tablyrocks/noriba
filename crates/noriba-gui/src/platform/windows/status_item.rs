@@ -315,38 +315,71 @@ fn apply(host: &mut Host, re_add: bool) {
     host.shown = ok.then_some((state, tooltip));
 }
 
-/// `NIM_ADD` + `NIM_SETVERSION` with `guid`, then once more without it (spike: the add fails
-/// with `E_FAIL` while another live process holds the GUID).
-fn add(hwnd: isize, guid: Option<GUID>, icon: Option<HICON>, tooltip: &str) -> Option<TrayRecord> {
-    let forms = if guid.is_some() {
-        vec![guid, None]
-    } else {
-        vec![None]
-    };
-    for guid in forms {
-        let record = TrayRecord {
-            hwnd,
-            uid: TRAY_UID,
-            guid,
-        };
-        let mut data = data_of(&record);
-        data.uFlags |= NIF_MESSAGE;
-        data.uCallbackMessage = WM_NORIBA_TRAY;
-        set_icon_and_tip(&mut data, icon, tooltip);
-        if notify(NIM_ADD, &data) {
-            let mut version = data_of(&record);
-            version.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-            if !notify(NIM_SETVERSION, &version) {
-                tracing::debug!("tray: NIM_SETVERSION failed");
-            }
-            return Some(record);
-        }
-        // Always E_FAIL (spike), so it is only logged, never branched on.
-        let error = windows::core::Error::from_thread();
-        tracing::debug!(with_guid = guid.is_some(), %error, "tray: NIM_ADD failed");
+/// One shell call of the add sequence.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AddStep {
+    /// `NIM_ADD` (+ `NIM_SETVERSION` on success), with `NIF_GUID` when `Some`.
+    Add(Option<GUID>),
+    /// `NIM_DELETE` of a stale registration of the GUID.
+    Delete(GUID),
+}
+
+/// The add sequence (pure): `run` performs a step and reports whether the shell accepted it.
+/// With a GUID: add; on failure delete the stale GUID, add with it again, then once without
+/// it. Returns the form the icon was added in (`Some(guid)`), or `None` when every add failed.
+fn add_sequence(guid: Option<GUID>, mut run: impl FnMut(AddStep) -> bool) -> Option<Option<GUID>> {
+    if run(AddStep::Add(guid)) {
+        return Some(guid);
     }
-    tracing::warn!("tray: the notification-area icon could not be added; continuing without it");
+    if let Some(g) = guid {
+        // The GUID comes from the exe path and single-instance is per exe path, so its only
+        // other holder is a ghost / dying instance of this exe: deleting it removes no live icon.
+        run(AddStep::Delete(g));
+        if run(AddStep::Add(guid)) {
+            return Some(guid);
+        }
+        if run(AddStep::Add(None)) {
+            return Some(None);
+        }
+    }
     None
+}
+
+/// Add the icon (see `add_sequence`); `None` when it could not be added at all.
+fn add(hwnd: isize, guid: Option<GUID>, icon: Option<HICON>, tooltip: &str) -> Option<TrayRecord> {
+    let record_of = |guid| TrayRecord {
+        hwnd,
+        uid: TRAY_UID,
+        guid,
+    };
+    let added = add_sequence(guid, |step| match step {
+        AddStep::Delete(g) => notify(NIM_DELETE, &data_of(&record_of(Some(g)))),
+        AddStep::Add(guid) => {
+            let record = record_of(guid);
+            let mut data = data_of(&record);
+            data.uFlags |= NIF_MESSAGE;
+            data.uCallbackMessage = WM_NORIBA_TRAY;
+            set_icon_and_tip(&mut data, icon, tooltip);
+            if notify(NIM_ADD, &data) {
+                let mut version = data_of(&record);
+                version.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+                if !notify(NIM_SETVERSION, &version) {
+                    tracing::debug!("tray: NIM_SETVERSION failed");
+                }
+                return true;
+            }
+            // Always E_FAIL (spike), so it is only logged, never branched on.
+            let error = windows::core::Error::from_thread();
+            tracing::debug!(with_guid = guid.is_some(), %error, "tray: NIM_ADD failed");
+            false
+        }
+    });
+    if added.is_none() {
+        tracing::warn!(
+            "tray: the notification-area icon could not be added; continuing without it"
+        );
+    }
+    added.map(record_of)
 }
 
 fn modify(record: &TrayRecord, icon: Option<HICON>, tooltip: &str) -> bool {
@@ -418,5 +451,50 @@ mod tests {
         let (ga, gb) = (tray_guid(&a).to_u128(), tray_guid(&b).to_u128());
         assert_eq!(ga >> 64, gb >> 64);
         assert_eq!(ga as u64, u64::from_str_radix(&a, 16).unwrap());
+    }
+
+    /// Run `add_sequence` against scripted shell answers; returns the steps and the result.
+    fn script(guid: Option<GUID>, answers: &[bool]) -> (Vec<AddStep>, Option<Option<GUID>>) {
+        let mut steps = Vec::new();
+        let mut answers = answers.iter().copied();
+        let result = add_sequence(guid, |step| {
+            steps.push(step);
+            answers.next().expect("a scripted answer")
+        });
+        (steps, result)
+    }
+
+    #[test]
+    fn add_sequence_clears_a_stale_guid_then_falls_back_without_it() {
+        let g = tray_guid("0123456789abcdef");
+        use AddStep::{Add, Delete};
+
+        assert_eq!(
+            script(Some(g), &[true]),
+            (vec![Add(Some(g))], Some(Some(g)))
+        );
+        assert_eq!(
+            script(Some(g), &[false, true, true]),
+            (vec![Add(Some(g)), Delete(g), Add(Some(g))], Some(Some(g))),
+            "a ghost holding the GUID is deleted and the pin kept"
+        );
+        assert_eq!(
+            script(Some(g), &[false, false, false, true]),
+            (
+                vec![Add(Some(g)), Delete(g), Add(Some(g)), Add(None)],
+                Some(None)
+            ),
+            "then once without the GUID"
+        );
+        assert_eq!(
+            script(Some(g), &[false, false, false, false]),
+            (vec![Add(Some(g)), Delete(g), Add(Some(g)), Add(None)], None),
+            "then give up"
+        );
+        assert_eq!(
+            script(None, &[false]),
+            (vec![Add(None)], None),
+            "a GUID-less icon is added once"
+        );
     }
 }
