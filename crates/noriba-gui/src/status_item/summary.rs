@@ -151,10 +151,14 @@ pub fn build_status_summary(input: &SummaryInput<'_>, now: Instant) -> StatusSum
                 ));
                 continue;
             }
-            let badges = state_badges(state, tid);
-            let mut listed = false;
+            // Each terminal is listed once: needs you > agent working > other.
+            let run = run_kind(input.sessions, &state.remote, tid);
+            if run == Some(RunBy::Agent) {
+                agent_working.push(row(BadgeKind::Running, None, None));
+                continue;
+            }
             // Waiting was handled above, so a notable kind here is failed / dead / bell / stale.
-            if let Some(kind) = notable_kind(&badges) {
+            if let Some(kind) = notable_kind(&state_badges(state, tid)) {
                 let (badge, detail) = match kind {
                     NotableKind::Failed => (
                         BadgeKind::Failed,
@@ -168,15 +172,8 @@ pub fn build_status_summary(input: &SummaryInput<'_>, now: Instant) -> StatusSum
                     NotableKind::Stale | NotableKind::Waiting => (BadgeKind::RemoteStale, None),
                 };
                 failed_etc.push((kind, order, row(badge, detail, None)));
-                listed = true;
-            }
-            match run_kind(input.sessions, &state.remote, tid) {
-                Some(RunBy::Agent) => agent_working.push(row(BadgeKind::Running, None, None)),
-                // A process already listed as failed / dead / bell / stale is not listed twice.
-                Some(RunBy::Process) if !listed => {
-                    processes.push(row(BadgeKind::Process, None, None));
-                }
-                _ => {}
+            } else if run == Some(RunBy::Process) {
+                processes.push(row(BadgeKind::Process, None, None));
             }
         }
     }

@@ -323,3 +323,28 @@ fn tooltip_and_count_label() {
     assert_eq!(count_label(10), "9+");
     assert_eq!(count_label(1), "1");
 }
+
+#[test]
+fn each_terminal_appears_once() {
+    let mut state = two_projects();
+    let agent = local(&mut state, 0, "agent", TerminalStatus::Alive);
+    let waiting = local(&mut state, 0, "waiting", TerminalStatus::Alive);
+    let process = local(&mut state, 1, "make", TerminalStatus::Alive);
+    state.unread_bells.insert(agent);
+    state.unread_bells.insert(waiting);
+    state.unread_bells.insert(process);
+    wait(&mut state, waiting, Instant::now(), WaitKind::Permission);
+    let mut sessions = HashMap::new();
+    sessions.insert(agent, running_session(RunBy::Agent));
+    sessions.insert(waiting, running_session(RunBy::Agent));
+    sessions.insert(process, running_session(RunBy::Process));
+    let summary = summarize(&state, &sessions, &HashMap::new(), false, Instant::now());
+    assert_eq!(summary.agent_working.len(), 1);
+    assert_eq!(summary.agent_working[0].tid, agent);
+    assert_eq!(summary.needs_you.len(), 1);
+    assert_eq!(summary.other.len(), 1);
+    assert_eq!(summary.other[0].badge, BadgeKind::Bell);
+    let tids: Vec<_> = summary.rows().map(|r| r.tid).collect();
+    let unique: std::collections::HashSet<_> = tids.iter().collect();
+    assert_eq!(tids.len(), unique.len());
+}
