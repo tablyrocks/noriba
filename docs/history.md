@@ -3138,5 +3138,11 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
 - Follow-up candidates: (a) an OSC 7501 and an OSC 133 report arriving in the same batch can classify an agent as a
   Process for one turn (pre-existing ordering, accepted in Ruling 5); (b) on an iconic (minimized) Windows window the
   Phase A gap that the tray age deadline now covers also applies to the `PageRequest` / Mirror deadlines (pre-existing).
-- Gate 2: pending.
-- Gate 1: pending (Windows and macOS runs follow the Mac run and the final review).
+- Gate 2: per-task spec + quality reviews (subagent-driven), then a whole-branch review (no Critical; 2 Important —
+  a CoreText font leak from the popup's bold title and a stale remote agent keeping the tray "working" — plus docs and
+  minors, all fixed in one wave and re-reviewed clean). macOS hand check by the maintainer through `noriba-cli msg`: all
+  steps passed (menu bar states, panel open / close, Enter across Spaces, a plain process stays calm, quit removes it).
+- Gate 1: Windows (record `951daf2f`; 11/11 gates, 308 items, 3,753 passed / 0 failed / 10 ignored, after blessing the
+  gallery `widgets-t1..t6` pages that the popup showcase shifted) and macOS (record `efd04317`, asked through
+  `noriba-cli msg`; 11/11 gates, 389 items, 3,662 passed / 0 failed / 5 ignored, from a clean target directory).
+  `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems. Completed 2026-10-28.
