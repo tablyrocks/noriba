@@ -558,7 +558,7 @@ impl App {
             || tree_has_status_label(&tree)
             || viewer_flash;
         if let Some(at) = self.plan_preview_cards(&tree, now) {
-            self.arm_frame_deadline(super::DeadlineKind::PreviewRefresh, at);
+            self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);
         }
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
