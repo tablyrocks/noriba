@@ -315,7 +315,7 @@ pub(super) fn flush() {
                             // takes the keyboard (spec §5.1).
                             let _ = ShowWindow(hwnd, SW_SHOW);
                             if !SetForegroundWindow(hwnd).as_bool() {
-                                tracing::debug!("status popup: SetForegroundWindow was refused");
+                                tracing::warn!("status popup: SetForegroundWindow was refused");
                             }
                         },
                     }

@@ -286,7 +286,6 @@ impl WindowHandler for Runner {
     }
     fn on_status_item_input(&mut self, input: crate::status_item::StatusItemInput) {
         self.app.on_status_item_input(input);
-        self.invalidate();
     }
     fn on_status_popup_paint(&mut self) {
         self.app.render_status_popup();
