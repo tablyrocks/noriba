@@ -312,3 +312,98 @@ fn due_deadline_draws_at_once() {
     render_on_wake(&mut app);
     assert_eq!(app.test_presented_frames(), before + 1);
 }
+
+const BLOCKED: &[u8] = b"\x1b]7501;state=blocked:kind=question\x07";
+
+#[test]
+fn background_attention_change_waits_for_the_tick() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&background_pty, BLOCKED);
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert!(
+        app.state.attention.contains_key(&background),
+        "Phase A took the attention change in"
+    );
+    assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::AmbientOutput)
+            .is_some()
+    );
+}
+
+#[test]
+fn active_attention_change_draws_at_once() {
+    let Shown {
+        mut app,
+        active,
+        active_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&active_pty, BLOCKED);
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert!(app.state.attention.contains_key(&active));
+    assert_eq!(app.test_presented_frames(), before + 1);
+}
+
+#[test]
+fn background_backlog_rearms_the_tick_not_a_wake() {
+    let Shown {
+        mut app,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    // More than one pump's budget (8 reads of 8 KiB) is queued.
+    push(&background_pty, &vec![b'x'; 8 * 8192 * 2]);
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::AmbientOutput)
+            .is_some(),
+        "the backlog drains on the tick"
+    );
+    // Weak on Windows: the WPARAM(1) wake is not dispatched inside a unit test.
+    assert!(
+        !app.window().take_frame_cause().explicit,
+        "no explicit request is left behind"
+    );
+}
+
+#[test]
+fn active_backlog_requests_a_frame_at_once() {
+    let Shown {
+        mut app,
+        active_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&active_pty, &vec![b'x'; 8 * 8192 * 2]);
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1);
+}
+
+#[test]
+fn active_bell_flashes_at_once() {
+    let Shown {
+        mut app,
+        active_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&active_pty, b"\x07");
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1);
+}

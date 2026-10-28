@@ -314,6 +314,8 @@ impl App {
 
     pub fn render(&mut self) -> Result<(), AppError> {
         // === Phase A: state updates (always runs, even while minimized) ===
+        // #148: sampled before Phase A, which may arm the ambient tick itself.
+        let deadline_due = self.frame_deadlines.due(Instant::now());
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
         // (below) shapes `WidgetNode::Modal`'s alpha/scale from
@@ -344,6 +346,7 @@ impl App {
         // Windows' post-paint `ValidateRect`).
         let mut fed = false;
         let mut backlog = false;
+        let mut background_backlog = false;
         let mut change = noriba_terminal::FedChange::Nothing;
         // #148: whether the active terminal or only background ones changed.
         let mut fed_summary = super::ambient::FedSummary::default();
@@ -351,7 +354,12 @@ impl App {
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
-            backlog |= pumped.hit_budget;
+            // #148: a backlog of a background session drains on the tick.
+            if Some(*tid) == active {
+                backlog |= pumped.hit_budget;
+            } else {
+                background_backlog |= pumped.hit_budget;
+            }
             change = change.max(pumped.change);
             fed_summary.note_local(Some(*tid) == active, pumped.change);
             let response = session.drain_terminal_out();
@@ -366,6 +374,9 @@ impl App {
         // not repaint a native modal window (v0.4.19).
         if backlog {
             self.window().request_frame_after_render();
+        }
+        if background_backlog {
+            self.request_ambient_frame();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -475,7 +486,7 @@ impl App {
             return Ok(());
         }
         // #148: a frame only a wake asked for, with nothing new in the active terminal, waits for the ambient tick.
-        if self.defer_ambient_frame(fed_summary, now) {
+        if self.defer_ambient_frame(fed_summary, deadline_due, now) {
             return Ok(());
         }
 

@@ -65,14 +65,26 @@ impl App {
     /// (the caller returns without drawing). The tick is armed on every
     /// deferral, even with no background output, so a Phase A change that
     /// relied on this frame still reaches the screen within one interval.
-    pub(super) fn defer_ambient_frame(&mut self, fed: FedSummary, now: Instant) -> bool {
+    pub(super) fn defer_ambient_frame(
+        &mut self,
+        fed: FedSummary,
+        deadline_due: bool,
+        now: Instant,
+    ) -> bool {
         let cause = self.window().take_frame_cause();
-        if !may_defer_frame(cause, fed, self.frame_deadlines.due(now)) {
+        if !may_defer_frame(cause, fed, deadline_due) {
             return false;
         }
         self.arm_ambient_deadline(DeadlineKind::AmbientOutput, now);
         self.note_frame(FrameKind::SkippedAmbient, now);
         self.window().end_render();
         true
+    }
+
+    /// Phase A saw a change that only background terminals show (a backlog,
+    /// an attention change, an unread badge): draw it on the next ambient
+    /// tick instead of marking the next frame explicit (spec §2.3).
+    pub(super) fn request_ambient_frame(&mut self) {
+        self.arm_ambient_deadline(DeadlineKind::AmbientOutput, Instant::now());
     }
 }

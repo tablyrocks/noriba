@@ -68,7 +68,9 @@ impl App {
         let now = Instant::now();
         let window_active = self.window_active_for_notify();
         let mut entered = false;
+        // #148: a change of a background terminal waits for the ambient tick.
         let mut changed = false;
+        let mut changed_background = false;
         let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
         for tid in tids {
             let alive = self
@@ -111,16 +113,28 @@ impl App {
                 && self.state.attention.get(&tid) != Some(&current_attention)
             {
                 self.state.attention.insert(tid, current_attention);
-                changed = true;
+                if Some(tid) == self.state.active_terminal {
+                    changed = true;
+                } else {
+                    changed_background = true;
+                }
             }
             match change {
                 Some(AttentionChange::Entered) => {
                     entered = true;
-                    changed = true;
+                    if Some(tid) == self.state.active_terminal {
+                        changed = true;
+                    } else {
+                        changed_background = true;
+                    }
                 }
                 Some(AttentionChange::Exited) => {
                     self.state.attention.remove(&tid);
-                    changed = true;
+                    if Some(tid) == self.state.active_terminal {
+                        changed = true;
+                    } else {
+                        changed_background = true;
+                    }
                 }
                 None => {}
             }
@@ -135,6 +149,8 @@ impl App {
         }
         if changed {
             self.invalidate();
+        } else if changed_background {
+            self.request_ambient_frame();
         }
         texts
     }
