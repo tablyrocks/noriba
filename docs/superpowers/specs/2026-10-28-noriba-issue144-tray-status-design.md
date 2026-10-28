@@ -230,7 +230,7 @@ StatusRow {
 
 ### 7.3 pixel
 - `sidebar-expanded`: ただのプロセスの行 (⚙️) と、灰色の点のタイルを足す。両 OS で bless。
-- ポップアップの scene (Needs you / Agent working / Other がそろったもの、`All quiet`)。両 OS で bless。
+- ポップアップ専用の pixel scene は作らない (Ruling 10)。描画は gallery の `StatusPopup` の RecordingCanvas テスト (STATUS-006) で確かめ、見た目は gallery showcase の Widgets ページの baseline (`widgets-t0`〜`widgets-t5`、3 区分がそろったものと `All quiet`) で見る。
 
 ### 7.4 OS 固有の自動テスト (できる範囲で)
 - Windows: アイコンの追加 / 更新 / 削除が成功を返す、ポップアップ窓が所有者なしで作られる、位置の計算 (アイコンの rect と作業領域から) を純粋関数にしてテスト。

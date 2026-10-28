@@ -3132,7 +3132,7 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
   `platform/windows/{status_item,status_popup,status_icon}.rs`, `platform/macos/{status_item,status_popup,
   status_popup_view}.rs`; `noriba-gallery` `widgets/status_popup.rs`, `BadgeKind::Process`, the grey rail dot;
   `noriba-messaging` `WireStatus::AgentWorking`.
-- QA: STATUS-001 to STATUS-018 (new `docs/qa/status-item.toml`; 013 and the macOS rows run through
+- QA: STATUS-001 to STATUS-019 (new `docs/qa/status-item.toml`; 013 and the macOS rows run through
   `macos_events`; 014 to 018 manual), SIDEBAR-027 to SIDEBAR-029, MSG-039; SIDEBAR-013 now names the renamed remote
   running test.
 - Follow-up candidates: (a) an OSC 7501 and an OSC 133 report arriving in the same batch can classify an agent as a

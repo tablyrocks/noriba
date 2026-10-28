@@ -15,7 +15,7 @@ tests = [
 
 [[item]]
 id = "STATUS-002"
-title = "Agent working holds only agent runs that are not waiting; Other lists failed, dead, bell and stale terminals then plain processes and never an idle shell; processes alone leave the tray calm"
+title = "Agent working holds only agent runs that are not waiting; Other lists failed, dead, bell and stale terminals then plain processes and never an idle shell; processes alone leave the tray calm; a stale remote agent is listed under Other, not as working"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
@@ -23,6 +23,7 @@ tests = [
   "noriba-gui[lib]::status_item::summary::tests::agent_working_excludes_processes_and_waiting_terminals",
   "noriba-gui[lib]::status_item::summary::tests::other_lists_failed_dead_bell_stale_then_processes_and_never_idle_shells",
   "noriba-gui[lib]::status_item::summary::tests::processes_alone_are_calm",
+  "noriba-gui[lib]::status_item::summary::tests::a_stale_remote_agent_is_other_and_calm",
 ]
 
 [[item]]
@@ -66,7 +67,7 @@ tests = [
 
 [[item]]
 id = "STATUS-006"
-title = "The status popup lays out its section headers and two-line rows, shows All quiet with Open noriba when empty, scrolls once taller than its cap, hit-tests rows, the footer and outside, moves the selection through rows then the footer and clamps, and draws with theme tokens and truncation"
+title = "The status popup lays out its section headers and two-line rows, shows All quiet with Open noriba when empty, scrolls once taller than its cap, hit-tests rows, the footer and outside, moves the selection through rows then the footer and clamps, draws with theme tokens and truncation, and resolves no new fonts when drawn again"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
@@ -78,6 +79,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_popup::tests::content_taller_than_the_cap_scrolls",
   "noriba-gallery[lib]::widgets::status_popup::tests::selection_moves_scroll_to_reveal",
   "noriba-gallery[lib]::widgets::status_popup::tests::draw_uses_theme_tokens_and_truncates",
+  "noriba-gallery[lib]::widgets::status_popup::tests::drawing_again_resolves_no_new_fonts",
 ]
 
 [[item]]
@@ -176,7 +178,7 @@ tests = [
 
 [[item]]
 id = "STATUS-013"
-title = "macOS: the status item's title shows the count, its click target toggles the popup, popup input reaches App through the pending input queue, and the popup panel draws through App"
+title = "macOS: App pushes the counted view to a test window whose menu bar title text is the count, without adding a real item to the menu bar; its click target toggles the popup, popup input reaches App through the pending input queue, and the popup panel draws through App"
 introduced = "v0.5.28"
 os = ["macos"]
 kind = "auto"
