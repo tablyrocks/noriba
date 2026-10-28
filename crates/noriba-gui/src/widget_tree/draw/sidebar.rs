@@ -60,6 +60,7 @@ pub(super) fn draw_sidebar(
                     active: t.active,
                     waiting: t.waiting,
                     running: t.running,
+                    process: false,
                     done: t.done,
                     errors: t.errors,
                     appeal: t.appeal,
@@ -249,6 +250,7 @@ pub(super) fn terminal_row_to_item(
 fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
     TerminalBadges {
         running: row.is_running,
+        process: false,
         attention: row.attention,
         bell: row.has_unread_bell,
         failed: row.has_unread_failure,

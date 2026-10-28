@@ -36,6 +36,8 @@ pub enum WaitKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub running: bool,
+    /// #144: a plain running process (⚙️), shown only when nothing else runs or waits.
+    pub process: bool,
     pub attention: Option<WaitKind>,
     pub bell: bool,
     pub failed: bool,
@@ -91,6 +93,9 @@ impl TerminalBadges {
         }
         if self.running && self.attention.is_none() {
             out.push(BadgeKind::Running);
+        }
+        if self.process && self.attention.is_none() && !self.running {
+            out.push(BadgeKind::Process);
         }
         if self.viewer_unseen {
             out.push(BadgeKind::ViewerOpened);
@@ -669,6 +674,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -680,6 +686,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -691,6 +698,7 @@ mod v0_4_6_badge_tests {
         let three = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: true,
             failed: true,
@@ -708,6 +716,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -726,6 +735,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -738,6 +748,7 @@ mod v0_4_6_badge_tests {
         let two = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: true,
             failed: false,
@@ -755,6 +766,7 @@ mod v0_4_6_badge_tests {
             .with_badges(TerminalBadges {
                 viewer_unseen: false,
                 running: false,
+                process: false,
                 attention: None,
                 bell: true,
                 failed: false,
@@ -772,6 +784,7 @@ mod v0_4_6_badge_tests {
         let all = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: Some(WaitKind::Permission),
             bell: true,
             failed: true,

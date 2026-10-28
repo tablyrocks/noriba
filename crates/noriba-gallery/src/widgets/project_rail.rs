@@ -29,6 +29,8 @@ pub struct RailTile {
     pub done: usize,
     /// Any terminal of this project runs a command (waiting ones excluded).
     pub running: bool,
+    /// #144: a terminal of this project runs a plain process (not an agent).
+    pub process: bool,
     /// A terminal of this project asks for attention (#140).
     pub appeal: bool,
 }
@@ -38,12 +40,14 @@ pub struct RailTile {
 /// 2. `Error`: red dot (`palette.status_failed`)
 /// 3. `Done`: green dot (`palette.status_success`)
 /// 4. `Running`: teal running dot (`palette.status_running`)
+/// 5. `Process`: static grey dot (`palette.on_surface_variant`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RailStatusIndicator {
     Waiting(usize),
     Error,
     Done,
     Running,
+    Process,
 }
 
 impl RailStatusIndicator {
@@ -53,6 +57,7 @@ impl RailStatusIndicator {
             RailStatusIndicator::Error => palette.status_failed,
             RailStatusIndicator::Done => palette.status_success,
             RailStatusIndicator::Running => palette.status_running,
+            RailStatusIndicator::Process => palette.on_surface_variant,
         }
     }
 }
@@ -70,6 +75,7 @@ impl RailTile {
     /// 2. `errors > 0`: red dot
     /// 3. `done > 0`: green dot
     /// 4. `running`: teal running dot
+    /// 5. `process`: static grey dot
     pub fn status_indicator(&self) -> Option<RailStatusIndicator> {
         if self.waiting > 0 {
             Some(RailStatusIndicator::Waiting(self.waiting))
@@ -79,6 +85,8 @@ impl RailTile {
             Some(RailStatusIndicator::Done)
         } else if self.running {
             Some(RailStatusIndicator::Running)
+        } else if self.process {
+            Some(RailStatusIndicator::Process)
         } else {
             None
         }
@@ -522,6 +530,7 @@ mod tests {
                     errors: 0,
                     done: 0,
                     running: false,
+                    process: false,
                     appeal: false,
                 })
                 .collect(),
@@ -696,6 +705,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                process: false,
                 appeal: false,
             },
             RailTile {
@@ -705,6 +715,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                process: false,
                 appeal: false,
             },
         ]);
@@ -832,5 +843,42 @@ mod tests {
         let plain = draw_rail(&r.clone().with_motion(None));
         assert_eq!(count_strokes(&plain, false), 0);
         assert_eq!(count_strokes(&plain, true), 1, "only the tile border");
+    }
+
+    #[test]
+    fn process_dot_ranks_below_running_and_never_breathes() {
+        let t = RailTile {
+            process: true,
+            ..Default::default()
+        };
+        assert_eq!(t.status_indicator(), Some(RailStatusIndicator::Process));
+        let both = RailTile {
+            process: true,
+            running: true,
+            ..Default::default()
+        };
+        assert_eq!(both.status_indicator(), Some(RailStatusIndicator::Running));
+        let waiting = RailTile {
+            process: true,
+            waiting: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            waiting.status_indicator(),
+            Some(RailStatusIndicator::Waiting(1))
+        );
+
+        let mut r = rail(1, 600.0);
+        r.tiles[0].process = true;
+        let r = r.with_motion(Some(RailMotion {
+            breathe: Some(MotionPhase(0.5)),
+            ripple: None,
+        }));
+        let cmds = draw_rail(&r);
+        let dot = topmost_round_rect_near(&cmds, ProjectRail::run_dot_rect(r.tile_rects()[0]));
+        assert!(
+            (dot.width - ProjectRail::RUN_DOT_PX).abs() < 0.01,
+            "a process dot keeps its resting size"
+        );
     }
 }

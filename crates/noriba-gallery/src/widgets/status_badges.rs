@@ -14,6 +14,8 @@ pub enum BadgeKind {
     Attention,
     Bell,
     Running,
+    /// #144: a plain running process (not an agent); static, never animated.
+    Process,
     ViewerOpened,
     MsgAutoEnter,
     MsgManual,
@@ -39,6 +41,7 @@ impl BadgeKind {
             BadgeKind::Attention => "✋",
             BadgeKind::Bell => "🔊",
             BadgeKind::Running => "⏳",
+            BadgeKind::Process => "⚙️",
             BadgeKind::ViewerOpened => "📄",
             BadgeKind::MsgAutoEnter => "⚡",
             BadgeKind::MsgManual => "⏸️",
@@ -151,6 +154,7 @@ mod tests {
         assert_eq!(BadgeKind::Attention.glyph(), "✋");
         assert_eq!(BadgeKind::Bell.glyph(), "🔊");
         assert_eq!(BadgeKind::Running.glyph(), "⏳");
+        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
         assert_eq!(BadgeKind::ViewerOpened.glyph(), "📄");
         assert_eq!(BadgeKind::MsgAutoEnter.glyph(), "⚡");
         assert_eq!(BadgeKind::MsgManual.glyph(), "⏸️");
@@ -177,6 +181,7 @@ mod tests {
             BadgeKind::Attention,
             BadgeKind::Bell,
             BadgeKind::Running,
+            BadgeKind::Process,
             BadgeKind::ViewerOpened,
             BadgeKind::MsgAutoEnter,
             BadgeKind::MsgManual,
@@ -251,5 +256,33 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].0, "🐧");
         assert_ne!(t[0].1, fonts.brands_font(BRAND_GLYPH_PX));
+    }
+
+    #[test]
+    fn process_badge_is_a_gear() {
+        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
+        assert_eq!(brand_glyph(BadgeKind::Process), None);
+    }
+
+    #[test]
+    fn stack_puts_process_where_running_would_be_and_hides_it_while_waiting() {
+        use crate::widgets::terminal_list_item::{TerminalBadges, WaitKind};
+        let b = TerminalBadges {
+            process: true,
+            ..Default::default()
+        };
+        assert_eq!(b.stack(), vec![BadgeKind::Process]);
+        let w = TerminalBadges {
+            process: true,
+            attention: Some(WaitKind::Question),
+            ..Default::default()
+        };
+        assert_eq!(w.stack(), vec![BadgeKind::AttentionQuestion]);
+        let r = TerminalBadges {
+            process: true,
+            running: true,
+            ..Default::default()
+        };
+        assert_eq!(r.stack(), vec![BadgeKind::Running]);
     }
 }

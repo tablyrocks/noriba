@@ -829,6 +829,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: true,
             failed: false,
@@ -848,6 +849,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: false,
             failed: true,
@@ -866,6 +868,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: true,
             failed: false,

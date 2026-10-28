@@ -789,10 +789,11 @@ fn draw_sidebar_v0516_section(
         errors: 0,
         done: 0,
         running,
+        process: false,
         appeal: false,
     };
     let tiles = || {
-        vec![
+        let mut tiles = vec![
             tile("noriba", true, 1, true),
             tile("tsukune", false, 1, false),
             tile("dotfiles", false, 0, false),
@@ -802,7 +803,10 @@ fn draw_sidebar_v0516_section(
             tile("experiments", false, 0, false),
             tile("slides", false, 0, false),
             tile("scratch", false, 0, false),
-        ]
+        ];
+        // #144: a plain running process shows the static grey dot.
+        tiles[5].process = true;
+        tiles
     };
 
     let current = PanelSection {
@@ -825,7 +829,16 @@ fn draw_sidebar_v0516_section(
                 None,
                 false,
             ),
-            v0516_item("pwsh", Some(("~", TruncateMode::Start)), none, None, false),
+            v0516_item(
+                "cargo build (process)",
+                Some(("~", TruncateMode::Start)),
+                TerminalBadges {
+                    process: true,
+                    ..none
+                },
+                None,
+                false,
+            ),
             v0516_item(
                 "fmv",
                 Some(("AKICHI · fmv", TruncateMode::Middle)),

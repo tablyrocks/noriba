@@ -145,6 +145,7 @@ fn draw_preview_card(
     let gradient_alpha = animations.gradient_value(card.tid, now);
     let badges = TerminalBadges {
         running: card.is_running,
+        process: false,
         attention: card.attention,
         bell: card.has_unread_bell,
         failed: card.has_unread_failure,

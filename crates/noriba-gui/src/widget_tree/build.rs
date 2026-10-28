@@ -382,6 +382,7 @@ fn build_sidebar_node(
                 active: state.active_project == Some(project.id),
                 waiting,
                 running: false,
+                process: false,
                 done,
                 errors,
                 appeal: false,
