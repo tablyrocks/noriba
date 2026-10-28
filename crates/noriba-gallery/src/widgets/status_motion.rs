@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::primitives::{Rect, Spinner};
 use crate::tokens::{Palette, Rgb};
 use crate::widgets::WaitKind;
-use noriba_render::{Bounds, Canvas, Point};
+use noriba_render::{Bounds, Canvas};
 
 /// One full turn of the Running ring.
 pub const SPIN_PERIOD: Duration = Duration::from_millis(1000);
@@ -91,6 +91,7 @@ pub fn draw_spin_badge(canvas: &mut dyn Canvas, palette: &Palette, slot: Rect, p
 }
 
 /// Draw a full-circle ripple; rows pass `1.0` as `expand_scale`, tiles `TILE_RIPPLE_SCALE`.
+/// It strokes a full-radius rounded rect because a 2π `stroke_arc` has start == end and Direct2D's `AddArc` draws nothing.
 pub fn draw_ripple_circle(
     canvas: &mut dyn Canvas,
     center: (f32, f32),
@@ -100,11 +101,15 @@ pub fn draw_ripple_circle(
     color: Rgb,
 ) {
     let (expand, alpha) = ripple(phase);
-    canvas.stroke_arc(
-        Point::new(center.0, center.1),
-        base_radius + expand * expand_scale,
-        0.0,
-        TAU,
+    let r = base_radius + expand * expand_scale;
+    canvas.stroke_rounded_rect(
+        Bounds {
+            left: center.0 - r,
+            top: center.1 - r,
+            right: center.0 + r,
+            bottom: center.1 + r,
+        },
+        r,
         color.with_alpha(alpha),
         RIPPLE_STROKE_PX,
     );
@@ -269,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn ripple_circle_is_a_full_turn_at_the_expanded_radius() {
+    fn ripple_circle_is_a_full_radius_rounded_rect_at_the_expanded_radius() {
         let mut c = RecordingCanvas::new(1.0);
         draw_ripple_circle(
             &mut c,
@@ -279,17 +284,22 @@ mod tests {
             MotionPhase(0.0),
             Rgb::new(255, 0, 0),
         );
-        let DrawCmd::StrokeArc {
+        let DrawCmd::StrokeRoundedRect {
+            bounds,
             radius,
-            sweep_rad,
             color,
-            ..
+            width,
         } = &c.cmds[0]
         else {
-            panic!("arc")
+            panic!("rounded rect")
         };
+        assert_eq!(c.cmds.len(), 1);
         assert_eq!(*radius, 7.0);
-        assert!((sweep_rad - std::f32::consts::TAU).abs() < 1e-5);
+        assert_eq!(*width, RIPPLE_STROKE_PX);
+        assert_eq!(
+            (bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (43.0, 10.0, 57.0, 24.0)
+        );
         assert!((color.a - 0.8).abs() < 1e-5);
     }
 
@@ -348,16 +358,22 @@ mod tests {
             .find(|(k, _)| *k == BadgeKind::AttentionQuestion)
             .map(|(_, r)| *r)
             .expect("slot");
-        let arcs: Vec<_> = draw(&row)
+        let ripples: Vec<_> = draw(&row)
             .into_iter()
-            .filter(|c| matches!(c, DrawCmd::StrokeArc { .. }))
+            .filter_map(|c| match c {
+                DrawCmd::StrokeRoundedRect { bounds, .. }
+                    if (
+                        (bounds.left + bounds.right) / 2.0,
+                        (bounds.top + bounds.bottom) / 2.0,
+                    ) == (slot.x + 8.0, slot.y + 8.0) =>
+                {
+                    Some(bounds)
+                }
+                _ => None,
+            })
             .collect();
-        assert_eq!(arcs.len(), 1);
-        let DrawCmd::StrokeArc { center, radius, .. } = &arcs[0] else {
-            unreachable!()
-        };
-        assert_eq!((center.x, center.y), (slot.x + 8.0, slot.y + 8.0));
-        assert!(*radius * 2.0 <= TerminalListItem::HEIGHT_PX);
+        assert_eq!(ripples.len(), 1);
+        assert!(ripples[0].right - ripples[0].left <= TerminalListItem::HEIGHT_PX);
     }
 
     #[test]

@@ -807,14 +807,21 @@ mod tests {
     fn an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring() {
         let mut r = rail(2, 600.0);
         r.tiles[0].done = 1;
-        r.tiles[0].appeal = true;
         r.tiles[1].done = 1;
-        let r = r.with_motion(Some(RailMotion {
+        let motion = Some(RailMotion {
             breathe: None,
             ripple: Some(MotionPhase(0.0)),
-        }));
-        let arcs = count_strokes(&draw_rail(&r), false);
-        assert_eq!(arcs, 1, "only the appealing tile rings");
+        });
+        let quiet = count_strokes(&draw_rail(&r.clone().with_motion(motion)), true);
+        r.tiles[0].appeal = true;
+        let r = r.with_motion(motion);
+        let cmds = draw_rail(&r);
+        assert_eq!(
+            count_strokes(&cmds, true),
+            quiet + 1,
+            "only the appealing tile rings"
+        );
+        assert_eq!(count_strokes(&cmds, false), 0);
     }
 
     #[test]
