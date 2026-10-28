@@ -57,6 +57,8 @@ pub struct UiFonts {
     loader: Rc<dyn FontLoader>,
     /// Resolved handle per text style (lazy).
     text_fonts: RefCell<HashMap<TextStyle, FontHandle>>,
+    /// Resolved handle per text style at an explicit weight (lazy).
+    weighted_text_fonts: RefCell<HashMap<(TextStyle, u16), FontHandle>>,
     /// Resolved Material Symbols handle per size, keyed by `f32::to_bits`
     /// of the requested (unclamped) size.
     symbol_fonts: RefCell<HashMap<u32, FontHandle>>,
@@ -89,6 +91,7 @@ impl UiFonts {
         Ok(Self {
             loader,
             text_fonts: RefCell::new(HashMap::new()),
+            weighted_text_fonts: RefCell::new(HashMap::new()),
             symbol_fonts: RefCell::new(HashMap::new()),
             brand_fonts: RefCell::new(HashMap::new()),
             measure_cache: RefCell::new(HashMap::new()),
@@ -128,6 +131,34 @@ impl UiFonts {
                         tracing::warn!("fallback font {FALLBACK_FAMILY} unavailable: {e}");
                         INVALID_HANDLE
                     })
+            }
+        }
+    }
+
+    /// Font handle for `style` at `weight` instead of the style's own weight (size clamped to
+    /// at least 1 DIP). Stable per (style, weight); falls back to `text_font(style)`.
+    pub fn weighted_text_font(&self, style: TextStyle, weight: u16) -> FontHandle {
+        if let Some(h) = self.weighted_text_fonts.borrow().get(&(style, weight)) {
+            return *h;
+        }
+        let desc = FontDescriptor {
+            source: FontSource::Bundled(family_name(style.family())),
+            weight,
+            size_dip: style.size_px().max(1.0),
+        };
+        match self.loader.font(&desc) {
+            Ok(handle) => {
+                self.weighted_text_fonts
+                    .borrow_mut()
+                    .insert((style, weight), handle);
+                handle
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "font {:?} at weight {weight} unavailable, using the style weight: {e}",
+                    desc.source
+                );
+                self.text_font(style)
             }
         }
     }
@@ -247,6 +278,15 @@ mod tests {
             f.text_font(TextStyle::BodyMd),
             f.text_font(TextStyle::HeadlineSm)
         );
+    }
+
+    #[test]
+    fn weighted_text_font_is_stable_per_style_and_weight() {
+        let f = fonts();
+        let bold = f.weighted_text_font(TextStyle::BodyMd, 700);
+        assert_eq!(bold, f.weighted_text_font(TextStyle::BodyMd, 700));
+        assert_ne!(bold, f.weighted_text_font(TextStyle::BodyMd, 600));
+        assert_ne!(bold, f.text_font(TextStyle::BodyMd));
     }
 
     #[test]

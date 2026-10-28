@@ -5,12 +5,10 @@
 
 use crate::primitives::{Rect, RoundedRect, StrokeSpec, Text, TextAlign, TruncateMode};
 use crate::text_layout::{TextMeasure, end_truncate};
-use crate::tokens::{FontFamily, Palette, Radius, TextStyle};
-use crate::ui_fonts::{UiFonts, family_name};
+use crate::tokens::{Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
-use noriba_render::{
-    Bounds, Canvas, ClipShape, FontDescriptor, FontHandle, FontSource, HAlign, TextRun, VAlign,
-};
+use noriba_render::{Bounds, Canvas, ClipShape, HAlign, TextRun, VAlign};
 
 /// Width of the popup (DIP).
 pub const POPUP_WIDTH_DIP: f32 = 360.0;
@@ -325,19 +323,6 @@ fn draw_item_background(
     .draw(canvas);
 }
 
-/// The bold body font of a title (the bundled sans at `TITLE_WEIGHT`).
-fn title_font(fonts: &UiFonts) -> FontHandle {
-    let desc = FontDescriptor {
-        source: FontSource::Bundled(family_name(FontFamily::PlusJakartaSans)),
-        weight: TITLE_WEIGHT,
-        size_dip: TextStyle::BodyMd.size_px(),
-    };
-    fonts
-        .loader()
-        .font(&desc)
-        .unwrap_or_else(|_| fonts.text_font(TextStyle::BodyMd))
-}
-
 fn draw_row(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -384,7 +369,8 @@ fn draw_row(
     });
     let pill_room = pill.map_or(0.0, |(_, w)| w + HOST_PILL_PAD * 2.0 + HOST_GAP);
     let title_w_max = (title_right - text_x - pill_room).max(0.0);
-    let font = title_font(fonts);
+    // A hand-built run because no `TextStyle` is bold; the weighted handle is cached in `UiFonts`.
+    let font = fonts.weighted_text_font(TextStyle::BodyMd, TITLE_WEIGHT);
     let measure = |s: &str| {
         fonts
             .loader()
@@ -706,6 +692,70 @@ mod tests {
             scroll_to_reveal(&p, size, 0.0, PopupItem::OpenNoriba),
             701.0
         );
+    }
+
+    /// Counts `font` calls: a real backend (CoreText) creates a new font object per call.
+    struct CountingLoader {
+        inner: FakeFontLoader,
+        font_calls: std::cell::Cell<usize>,
+    }
+
+    impl noriba_render::FontLoader for CountingLoader {
+        fn register_bundled(&self, ttf: &[&'static [u8]]) -> Result<(), noriba_render::FontError> {
+            self.inner.register_bundled(ttf)
+        }
+        fn font(
+            &self,
+            desc: &noriba_render::FontDescriptor,
+        ) -> Result<noriba_render::FontHandle, noriba_render::FontError> {
+            self.font_calls.set(self.font_calls.get() + 1);
+            self.inner.font(desc)
+        }
+        fn terminal_font(
+            &self,
+            family: &str,
+            size_dip: f32,
+        ) -> Result<noriba_render::FontHandle, noriba_render::FontError> {
+            self.inner.terminal_font(family, size_dip)
+        }
+        fn metrics(&self, font: noriba_render::FontHandle) -> noriba_render::FontMetrics {
+            self.inner.metrics(font)
+        }
+        fn measure(
+            &self,
+            font: noriba_render::FontHandle,
+            text: &str,
+        ) -> Result<f32, noriba_render::FontError> {
+            self.inner.measure(font, text)
+        }
+        fn system_families(&self) -> Result<Vec<String>, noriba_render::FontError> {
+            self.inner.system_families()
+        }
+    }
+
+    #[test]
+    fn drawing_again_resolves_no_new_fonts() {
+        let loader = Rc::new(CountingLoader {
+            inner: FakeFontLoader::new(),
+            font_calls: std::cell::Cell::new(0),
+        });
+        let fonts = UiFonts::new(loader.clone()).expect("ui fonts");
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let p = popup_2_1_2();
+        let draw = || {
+            let mut c = RecordingCanvas::new(1.0);
+            p.draw(
+                &mut c,
+                &fonts,
+                &palette,
+                (360.0, p.content_height()),
+                &PopupInteraction::default(),
+            );
+        };
+        draw();
+        let after_first = loader.font_calls.get();
+        draw();
+        assert_eq!(loader.font_calls.get(), after_first);
     }
 
     #[test]
