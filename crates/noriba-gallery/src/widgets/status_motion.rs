@@ -137,7 +137,43 @@ pub fn draw_ripple_rounded(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_render::{DrawCmd, RecordingCanvas};
+    use crate::ui_fonts::UiFonts;
+    use crate::widgets::status_badges::BadgeKind;
+    use crate::widgets::{TerminalBadges, TerminalListItem};
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
+
+    fn running_row() -> TerminalListItem {
+        TerminalListItem::new(
+            Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX),
+            "noriba",
+        )
+        .with_badges(TerminalBadges {
+            running: true,
+            ..Default::default()
+        })
+    }
+
+    fn waiting_row(kind: WaitKind) -> TerminalListItem {
+        TerminalListItem::new(
+            Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX),
+            "noriba",
+        )
+        .with_badges(TerminalBadges {
+            attention: Some(kind),
+            ..Default::default()
+        })
+    }
+
+    fn draw(row: &TerminalListItem) -> Vec<DrawCmd> {
+        let mut canvas = RecordingCanvas::new(1.0);
+        row.draw(
+            &mut canvas,
+            &UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts"),
+            &Palette::cool_dark(),
+        );
+        canvas.cmds
+    }
 
     #[test]
     fn phase_wraps_within_the_period() {
@@ -273,5 +309,64 @@ mod tests {
         assert!(
             bounds.left >= 27.0 - 0.05 && bounds.right <= 47.0 + 0.05 && bounds.top >= 1.0 - 0.05
         );
+    }
+
+    #[test]
+    fn a_running_row_with_spin_draws_an_arc_instead_of_the_hourglass() {
+        let row = running_row().with_motion(Some(RowMotion {
+            spin: Some(MotionPhase(0.0)),
+            ripple: None,
+        }));
+        let cmds = draw(&row);
+        assert!(cmds.iter().any(|c| matches!(c, DrawCmd::StrokeArc { .. })));
+        assert!(
+            !cmds
+                .iter()
+                .any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "⏳"))
+        );
+    }
+
+    #[test]
+    fn a_running_row_without_motion_keeps_the_hourglass() {
+        let cmds = draw(&running_row());
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "⏳"))
+        );
+        assert!(!cmds.iter().any(|c| matches!(c, DrawCmd::StrokeArc { .. })));
+    }
+
+    #[test]
+    fn a_waiting_row_with_ripple_draws_one_full_circle_around_the_attention_slot() {
+        let row = waiting_row(WaitKind::Question).with_motion(Some(RowMotion {
+            spin: None,
+            ripple: Some(MotionPhase(0.0)),
+        }));
+        let slot = row
+            .badge_rects()
+            .iter()
+            .find(|(k, _)| *k == BadgeKind::AttentionQuestion)
+            .map(|(_, r)| *r)
+            .expect("slot");
+        let arcs: Vec<_> = draw(&row)
+            .into_iter()
+            .filter(|c| matches!(c, DrawCmd::StrokeArc { .. }))
+            .collect();
+        assert_eq!(arcs.len(), 1);
+        let DrawCmd::StrokeArc { center, radius, .. } = &arcs[0] else {
+            unreachable!()
+        };
+        assert_eq!((center.x, center.y), (slot.x + 8.0, slot.y + 8.0));
+        assert!(*radius * 2.0 <= TerminalListItem::HEIGHT_PX);
+    }
+
+    #[test]
+    fn motion_does_not_move_the_badge_geometry() {
+        let a = waiting_row(WaitKind::Done);
+        let b = a.clone().with_motion(Some(RowMotion {
+            spin: Some(MotionPhase(0.3)),
+            ripple: Some(MotionPhase(0.7)),
+        }));
+        assert_eq!(a.badge_rects(), b.badge_rects());
     }
 }
