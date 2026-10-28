@@ -21,6 +21,7 @@ fn fixture_tree() -> WidgetTree {
                     running: false,
                     done: 0,
                     errors: 0,
+                    appeal: false,
                 }],
                 rail_scroll_y: 0.0,
                 current: vec![TerminalRow {
@@ -40,6 +41,7 @@ fn fixture_tree() -> WidgetTree {
                     has_unseen_viewer: false,
                     messaging_badge: None,
                     remote: None,
+                    appeal: false,
                 }],
                 elsewhere: Vec::new(),
                 panel_scroll_y: 0.0,
@@ -123,7 +125,7 @@ fn terminal_row_to_item_carries_the_secondary_and_trailing_text() {
     let WidgetNode::Sidebar { current, .. } = &tree.nodes[0] else {
         unreachable!("fixture's first node is Sidebar");
     };
-    let item = terminal_row_to_item(&current[0]);
+    let item = terminal_row_to_item(&current[0], None);
     assert_eq!(item.name, "PowerShell");
     assert_eq!(item.secondary.as_deref(), Some("~/projects/noriba"));
     assert_eq!(item.secondary_truncate, TruncateMode::Start);

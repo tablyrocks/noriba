@@ -3058,3 +3058,50 @@ plan `docs/superpowers/plans/2026-10-26-noriba-issue47-image-viewer.md`.
   0 fail / 0 broken / 0 skipped, 3,551 passed / 0 failed / 5 ignored). One earlier macOS run (record `2de646d5`)
   failed only on the pre-existing flaky `messaging_loopback` mDNS discovery test, which also fails on main and
   gets a follow-up issue. `qa merge v0.5.26` / `qa status v0.5.26`: 0 automated problems. Completed 2026-10-27.
+
+## v0.5.27 sidebar motion (issue #140) (2026-10-28)
+
+Branch `feat/sidebar-motion`, spec `docs/superpowers/specs/2026-10-28-noriba-issue140-sidebar-motion-design.md`,
+plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
+
+- Background: the sidebar was too quiet. A running terminal showed a still hourglass, and a question or a finished
+  task showed one static badge, so the row that needs a look did not draw the eye. The badges and tiles now move
+  while an agent works and until the wait is seen.
+- D3 / D4 (the look): a running row draws a thin teal ring (the v0.4.6 `Spinner` primitive, back) that turns once a
+  second in place of the hourglass, and the tile's running dot breathes (1.35x, 1.4 s). A waiting row rings its
+  attention badge with a ripple (7 px at rest, fading as it grows), and the project tile rings its indicator with a
+  rounded ripple that grows 3 px at most so it stays inside the rail.
+- D6 (when a wait appeals): a wait ripples until it is seen. A wait on the active terminal is quiet only while noriba
+  holds the focus (`WindowState::focused`, which already covers noriba's own modals); with another app in front the
+  active terminal ripples too. ELSEWHERE and remote rows always ripple. The ring and the breathe ignore focus.
+- D8 / D9 (the driver): `DeadlineKind::SidebarMotion` asks for a full frame every 100 ms while a row or tile moves
+  and is disarmed the frame nothing moves; in the background on battery it runs at 250 ms (the spinner tick's own
+  rule). The phase is a pure function of `AnimationState::motion_origin`, never a thread or an `invalidate` in
+  `render`. While the deadline is armed the v0.4.6 spinner invalidate is skipped.
+- D10 (the switch): `[sidebar] motion = true` in `settings.toml`; `false` restores the v0.5.26 sidebar exactly. No
+  settings modal control.
+- Changes: `noriba-config` the `[sidebar]` section; `noriba-gallery` new `status_motion` (phase, geometry, spin and
+  ripple drawing), `ProjectRail` / `TerminalListItem` take an optional motion; `noriba-gui` the motion clock in
+  `AnimationState`, `appeal` flags from `app/badges.rs`, the deadline in `app/sidebar.rs` and
+  `app/frame_deadlines.rs`, `WindowState::motion_frame_interval_ms`, and the sidebar draw path.
+- Builder-check corrections: the macOS 66 ms spinner invalidate is gated while the motion deadline is armed (it
+  doubled the frames); the tile ripple grows 3 px instead of 7 so it stays inside the rail; `WindowState::focused`
+  is already the app-level focus, so no new predicate was added.
+- Task-review fixes: `RIPPLE_PERIOD` 1.6 s to 1.4 s to match the spec; `SettingsState` literals in two tests gained
+  the new field; a displaced doc comment went back to its function. The pixel render then showed that a full-turn
+  `stroke_arc` (start == end) draws nothing on Direct2D, so the ripple circle strokes a full-radius rounded rect.
+  During Gate 1 the macOS pixel check showed the tiles never breathed or rippled in the app: `Sidebar::with_rail`
+  rebuilt the rail without its `motion` (the gallery tests drew `ProjectRail` directly). It now carries it, pinned
+  by `with_rail_keeps_the_motion_so_the_tiles_animate`, and `sidebar-expanded` shows the waiting tile's ripple.
+- QA: SIDEBAR-021 to SIDEBAR-025 (auto) and SIDEBAR-026 (manual, real Claude Code); SIDEBAR-011 now names the running
+  row and the ripples in `sidebar-expanded`, which is rendered with the motion clock pinned at phase 0.
+- Known limitation (Gate 2 review): "running" is the shell's OSC 133 C to D span, so a long non-agent command such as `vim`, `ssh`, a REPL, `npm run dev` or `tail -f` keeps the ring spinning and, on Windows, repaints the whole window at 10 fps for as long as it runs (about 4 % of a core, 4.17 ms per frame). The trigger stays equal to the old hourglass (D7) and `[sidebar] motion = false` switches it off; a follow-up Issue will pick between spinning only for OSC 7501 Working, stopping after N minutes, or using the deferred interval whenever unfocused.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-28-noriba-v0.5.27-sidebar-motion-review.md`);
+  Ready to merge after one fix wave; zero critical, one important (the long-running command cost, documented as a
+  known limitation with a follow-up issue), six minors (five fixed in `4a25be22` / `4eedca9b`, one kept).
+- Gate 1: recorded on `a236acc2`: Windows (record `d1d74225`; 11/11 gates, 293 items pass / 0 fail / 0 broken /
+  0 skipped, 3,663 passed / 0 failed / 10 ignored) and macOS (record `fb5fb023`, asked through `noriba-cli msg`;
+  11/11 gates, 376 items pass / 0 fail / 0 broken / 0 skipped, 3,586 passed / 0 failed / 5 ignored; macOS
+  baselines blessed on `a236acc2`, only `sidebar-expanded` changed, the tile ripple visible in Metal). An earlier
+  Windows run was stopped because the macOS pixel check found the `with_rail` defect first. `qa merge v0.5.27` /
+  `qa status v0.5.27`: 0 automated problems. Completed 2026-10-28.

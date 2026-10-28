@@ -1,5 +1,8 @@
 use super::*;
 use crate::state::remote::badge_for_os;
+use noriba_gallery::widgets::{
+    BREATHE_PERIOD, MotionPhase, RIPPLE_PERIOD, RailMotion, RowMotion, SPIN_PERIOD,
+};
 
 /// v0.5.16: rebuilds the gallery `Sidebar` (rail + panel) from the tree's
 /// `WidgetNode::Sidebar`, pushes its hit targets and draws it, then the hover
@@ -39,6 +42,15 @@ pub(super) fn draw_sidebar(
     };
     let rect = *rect;
 
+    // #140: one phase per cycle, read once so every badge of the frame
+    // moves together; with motion off nothing is computed or passed on.
+    let motion_on = animations.sidebar_motion;
+    let spin = motion_on.then(|| animations.motion_phase(now, SPIN_PERIOD));
+    let breathe = motion_on.then(|| animations.motion_phase(now, BREATHE_PERIOD));
+    let ripple = motion_on.then(|| animations.motion_phase(now, RIPPLE_PERIOD));
+    let rail_motion = motion_on.then_some(RailMotion { breathe, ripple });
+    let row_motion = motion_on.then_some((spin, ripple));
+
     let rail = ProjectRail::new(Rect::default())
         .with_tiles(
             tiles
@@ -50,16 +62,18 @@ pub(super) fn draw_sidebar(
                     running: t.running,
                     done: t.done,
                     errors: t.errors,
+                    appeal: t.appeal,
                 })
                 .collect(),
         )
-        .with_scroll_y(*rail_scroll_y);
+        .with_scroll_y(*rail_scroll_y)
+        .with_motion(rail_motion);
     let mut panel = SidebarPanel::new(Rect::default());
     if let Some(heading) = current_heading {
-        panel = panel.with_current(section(heading, current));
+        panel = panel.with_current(section(heading, current, row_motion));
     }
     if let Some(heading) = elsewhere_heading {
-        panel = panel.with_elsewhere(section(heading, elsewhere));
+        panel = panel.with_elsewhere(section(heading, elsewhere, row_motion));
     }
     let sidebar = Sidebar::new(rect, *collapsed)
         .with_rail(rail)
@@ -188,14 +202,31 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (right > x && bottom > y).then(|| Rect::new(x, y, right - x, bottom - y))
 }
 
-fn section(heading: &str, rows: &[TerminalRow]) -> PanelSection {
+fn section(
+    heading: &str,
+    rows: &[TerminalRow],
+    phases: Option<(Option<MotionPhase>, Option<MotionPhase>)>,
+) -> PanelSection {
     PanelSection {
         heading: heading.to_string(),
-        items: rows.iter().map(terminal_row_to_item).collect(),
+        items: rows
+            .iter()
+            .map(|row| {
+                // #140: a quiet row carries `None`s and draws as before.
+                let motion = phases.map(|(spin, ripple)| RowMotion {
+                    spin: row.is_running.then_some(spin).flatten(),
+                    ripple: row.appeal.then_some(ripple).flatten(),
+                });
+                terminal_row_to_item(row, motion)
+            })
+            .collect(),
     }
 }
 
-pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem {
+pub(super) fn terminal_row_to_item(
+    row: &TerminalRow,
+    motion: Option<RowMotion>,
+) -> GalleryTerminalListItem {
     use noriba_gallery::primitives::InteractionState;
     let state = if row.active {
         InteractionState::Active
@@ -204,7 +235,8 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
     };
     let mut item = GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
         .with_state(state)
-        .with_badges(terminal_row_badges(row));
+        .with_badges(terminal_row_badges(row))
+        .with_motion(motion);
     if let Some(text) = &row.secondary {
         item = item.with_secondary(text.clone(), row.secondary_truncate);
     }

@@ -477,6 +477,7 @@ impl App {
             clipboard: self.settings.clipboard,
             viewer: self.settings.viewer,
             appearance: self.settings.appearance,
+            sidebar: self.settings.sidebar,
         });
     }
 

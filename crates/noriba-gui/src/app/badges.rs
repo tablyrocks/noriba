@@ -27,6 +27,15 @@ fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: Ter
     }
 }
 
+/// #140: a wait appeals unless it sits on the active terminal while noriba has focus (spec §3.3).
+pub(crate) fn row_appeals(
+    is_waiting: bool,
+    is_active_terminal: bool,
+    window_focused: bool,
+) -> bool {
+    is_waiting && !(is_active_terminal && window_focused)
+}
+
 /// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
 /// the rail tiles' running dot (v0.5.16, from `state.terminal_rows`)
 /// and `MainTerminalContainer::status_label` from live `Session::status()`.
@@ -57,6 +66,7 @@ pub(super) fn apply_session_badges(
                     let mut errors = 0;
                     let mut done = 0;
                     let mut is_running = false;
+                    let mut appeal = false;
                     for tid in state.terminal_rows(tile.pid) {
                         let attn = attention.get(&tid);
                         if let Some(kind) = attn.and_then(Attention::wait_kind) {
@@ -76,17 +86,28 @@ pub(super) fn apply_session_badges(
                         if attn.is_none() && running(sessions, remote, tid) {
                             is_running = true;
                         }
+                        appeal |= row_appeals(
+                            attn.and_then(Attention::wait_kind).is_some(),
+                            state.active_terminal == Some(tid),
+                            state.window_state.focused,
+                        );
                     }
                     tile.waiting = waiting;
                     tile.errors = errors;
                     tile.done = done;
                     tile.running = is_running;
+                    tile.appeal = appeal;
                 }
                 for terminal in current.iter_mut().chain(elsewhere.iter_mut()) {
                     let attn = attention.get(&terminal.tid);
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     terminal.attention = wait_kind;
                     terminal.is_waiting = wait_kind.is_some();
+                    terminal.appeal = row_appeals(
+                        wait_kind.is_some(),
+                        state.active_terminal == Some(terminal.tid),
+                        state.window_state.focused,
+                    );
                     terminal.is_running = !attention.contains_key(&terminal.tid)
                         && running(sessions, remote, terminal.tid);
                     terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
@@ -200,6 +221,7 @@ mod tests {
             running: false,
             done: 0,
             errors: 0,
+            appeal: false,
         }];
         let current_rows: Vec<TerminalRow> = terminals
             .iter()
@@ -220,6 +242,7 @@ mod tests {
                 has_unseen_viewer: false,
                 messaging_badge: None,
                 remote: None,
+                appeal: false,
             })
             .collect();
         let preview_cards: Vec<PreviewCardLayout> = terminals
@@ -626,5 +649,178 @@ mod tests {
             "2 error terminals (OSC 7501 Error + unread_failures)"
         );
         assert!(tile.running, "1 running terminal");
+    }
+
+    fn one_project_with_active_terminal() -> (AppState, ProjectId, TerminalId) {
+        let (mut state, _) = AppState::seeded();
+        let pid = state.projects[0].id;
+        let tid = TerminalId::new();
+        add_test_terminal(&mut state, pid, tid, "active");
+        state.active_project = Some(pid);
+        state.active_terminal = Some(tid);
+        (state, pid, tid)
+    }
+
+    fn waiting(tid: TerminalId, kind: WaitKind) -> HashMap<TerminalId, Attention> {
+        let since = Instant::now() - Duration::from_secs(5);
+        let wait = Attention::Waiting {
+            since,
+            source: AttentionSource::Osc7501,
+            kind,
+        };
+        HashMap::from([(tid, wait)])
+    }
+
+    /// Runs the post-pass over `tree`; returns the row appeal by tid and the tile appeal by pid.
+    fn appeal_after_badges(
+        mut tree: WidgetTree,
+        state: &AppState,
+        attention: &HashMap<TerminalId, Attention>,
+        remote: &RemoteHub,
+    ) -> (HashMap<TerminalId, bool>, HashMap<ProjectId, bool>) {
+        let sessions = HashMap::new();
+        let messaging = HashMap::new();
+        apply_session_badges(&mut tree, state, &sessions, attention, &messaging, remote);
+        let mut rows = HashMap::new();
+        let mut tiles_out = HashMap::new();
+        for node in &tree.nodes {
+            if let WidgetNode::Sidebar {
+                tiles,
+                current,
+                elsewhere,
+                ..
+            } = node
+            {
+                rows.extend(current.iter().chain(elsewhere).map(|r| (r.tid, r.appeal)));
+                tiles_out.extend(tiles.iter().map(|t| (t.pid, t.appeal)));
+            }
+        }
+        (rows, tiles_out)
+    }
+
+    #[test]
+    fn row_appeals_truth_table() {
+        assert!(!row_appeals(false, true, true));
+        assert!(!row_appeals(false, false, false));
+        assert!(
+            !row_appeals(true, true, true),
+            "looked at: active and focused"
+        );
+        assert!(
+            row_appeals(true, true, false),
+            "active but noriba is in the background"
+        );
+        assert!(row_appeals(true, false, true));
+        assert!(row_appeals(true, false, false));
+    }
+
+    #[test]
+    fn appeal_follows_focus_for_a_wait_on_the_active_terminal() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let attention = waiting(tid, WaitKind::Question);
+        let remote = RemoteHub::default();
+        state.window_state.focused = true;
+        let tree = make_test_tree(pid, tid, &[(tid, "active")]);
+        let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
+        assert!(!rows[&tid] && !tiles[&pid], "looked at: active and focused");
+        state.window_state.focused = false;
+        let tree = make_test_tree(pid, tid, &[(tid, "active")]);
+        let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
+        assert!(
+            rows[&tid] && tiles[&pid],
+            "noriba in the background: the active row appeals"
+        );
+    }
+
+    #[test]
+    fn elsewhere_rows_always_appeal() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let other = state.add_project("other".into());
+        let elsewhere_tid = TerminalId::new();
+        add_test_terminal(&mut state, other, elsewhere_tid, "far");
+        let attention = waiting(elsewhere_tid, WaitKind::Permission);
+        let remote = RemoteHub::default();
+        for focused in [true, false] {
+            state.window_state.focused = focused;
+            let mut tree = make_test_tree(pid, tid, &[(tid, "active")]);
+            let mut far = make_test_tree(other, tid, &[(elsewhere_tid, "far")]);
+            if let (
+                WidgetNode::Sidebar {
+                    tiles, elsewhere, ..
+                },
+                WidgetNode::Sidebar {
+                    tiles: far_tiles,
+                    current: far_rows,
+                    ..
+                },
+            ) = (&mut tree.nodes[0], &mut far.nodes[0])
+            {
+                far_tiles[0].active = false;
+                tiles.append(far_tiles);
+                elsewhere.append(far_rows);
+            }
+            let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
+            assert!(rows[&elsewhere_tid] && tiles[&other], "focused={focused}");
+            assert!(!tiles[&pid], "the active project's tile has no wait");
+        }
+    }
+
+    #[test]
+    fn remote_rows_spin_and_ripple_like_local_ones() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        state.window_state.focused = true;
+        let rtid = TerminalId::new();
+        let mut remote = RemoteHub::default();
+        remote.insert(crate::state::remote::RemoteTerminal {
+            id: rtid,
+            remote_id: [2; 16],
+            project: pid,
+            peer: crate::messaging::mirror_watch::PeerKey { instance: [1; 16] },
+            host: "penkichi".into(),
+            os: noriba_messaging::mirror::HostOs::MacOs,
+            role: String::new(),
+            name: "remote".into(),
+            cols: 80,
+            lines: 24,
+            status: WireStatus::Running,
+            waiting_since: None,
+            wait_epoch: None,
+            wait_kind: None,
+            wait_text: None,
+            shares_screen: true,
+            rows: Vec::new(),
+            cursor: noriba_messaging::mirror::WireCursor {
+                col: 0,
+                row: 0,
+                visible: false,
+                style: 0,
+            },
+            generation: 0,
+            last_frame: Instant::now(),
+            link: crate::state::remote::LinkState::Live,
+        });
+        let rows_of = |attention: &HashMap<TerminalId, Attention>| {
+            let mut tree = make_test_tree(pid, tid, &[(tid, "active"), (rtid, "remote")]);
+            let sessions = HashMap::new();
+            apply_session_badges(
+                &mut tree,
+                &state,
+                &sessions,
+                attention,
+                &HashMap::new(),
+                &remote,
+            );
+            let WidgetNode::Sidebar { current, .. } = &tree.nodes[0] else {
+                panic!("no sidebar");
+            };
+            let row = current.iter().find(|r| r.tid == rtid).unwrap();
+            (row.is_running, row.appeal)
+        };
+        assert!(
+            rows_of(&HashMap::new()).0,
+            "a running remote terminal spins"
+        );
+        let done = waiting(rtid, WaitKind::Done);
+        assert!(rows_of(&done).1, "a remote wait ripples");
     }
 }

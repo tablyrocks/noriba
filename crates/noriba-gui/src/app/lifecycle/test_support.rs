@@ -110,6 +110,12 @@ impl App {
         Ok(app)
     }
 
+    /// Test-only (#140): pin the motion clock so a frame at origin draws phase 0.
+    #[doc(hidden)]
+    pub fn test_set_motion_origin(&mut self, origin: Instant) {
+        self.animations.motion_origin = origin;
+    }
+
     /// Test-only: push the current workspace and settings snapshots and
     /// write both files now instead of after the 500 ms debounce.
     #[doc(hidden)]
@@ -731,6 +737,25 @@ impl App {
     #[doc(hidden)]
     pub fn test_backend_dpi_scale(&self) -> f32 {
         self.backend.dpi_scale()
+    }
+
+    /// Test-only (#140): when the next sidebar motion frame is due, if armed.
+    #[doc(hidden)]
+    pub fn test_motion_deadline(&self) -> Option<Instant> {
+        self.frame_deadlines
+            .deadline_of(crate::app::frame_deadlines::DeadlineKind::SidebarMotion)
+    }
+
+    /// Test-only (#140): when the v0.4.6 spinner tick last invalidated.
+    #[doc(hidden)]
+    pub fn test_last_spinner_tick(&self) -> Instant {
+        self.last_spinner_tick
+    }
+
+    /// Test-only (#140): whether the next frame must be drawn in full.
+    #[doc(hidden)]
+    pub fn test_frame_policy_must_be_full(&self) -> bool {
+        self.frame_policy.must_be_full()
     }
 
     /// Test-only (v0.5.10): frames presented (full or partial) so far.

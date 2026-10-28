@@ -38,6 +38,8 @@ pub enum DeadlineKind {
     /// #90: refresh the wait age (`✋ 3m`) shown in the sidebar's
     /// ELSEWHERE section, once a minute.
     SidebarAge,
+    /// #140: the next frame of the sidebar's spinner / breathe / ripple.
+    SidebarMotion,
 }
 
 /// The pending deadline of each kind (pure).
@@ -48,6 +50,7 @@ pub struct FrameDeadlines {
     page_request: Option<Instant>,
     mirror: Option<Instant>,
     sidebar_age: Option<Instant>,
+    sidebar_motion: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -66,6 +69,7 @@ impl FrameDeadlines {
             DeadlineKind::PageRequest => &mut self.page_request,
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
+            DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -85,6 +89,7 @@ impl FrameDeadlines {
             DeadlineKind::PageRequest => &mut self.page_request,
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
+            DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
         };
         *slot = None;
     }
@@ -99,6 +104,7 @@ impl FrameDeadlines {
             &mut self.page_request,
             &mut self.mirror,
             &mut self.sidebar_age,
+            &mut self.sidebar_motion,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -139,6 +145,7 @@ impl FrameDeadlines {
             DeadlineKind::PageRequest => self.page_request,
             DeadlineKind::Mirror => self.mirror,
             DeadlineKind::SidebarAge => self.sidebar_age,
+            DeadlineKind::SidebarMotion => self.sidebar_motion,
         }
     }
 
@@ -150,6 +157,7 @@ impl FrameDeadlines {
             self.page_request,
             self.mirror,
             self.sidebar_age,
+            self.sidebar_motion,
         ]
         .into_iter()
         .flatten()
@@ -180,9 +188,10 @@ impl App {
 impl InputRouter {
     /// The window's deadline wake-up fired: repaint when a deadline is due,
     /// otherwise re-arm the earliest one (a frame in between cleared the
-    /// deadline this wake-up was for). Never repaints for nothing. Both
-    /// deadline kinds concern the main window (the echo of a key the shell
-    /// got, a preview card), so native modal windows are not repainted.
+    /// deadline this wake-up was for). Never repaints for nothing. Every
+    /// deadline kind concerns the main window (the echo of a key the shell
+    /// got, a preview card, the #140 sidebar motion frame), so native modal
+    /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
         if app.frame_deadlines.due(Instant::now()) {
             app.window().invalidate();
@@ -229,6 +238,35 @@ mod tests {
             d.arm(DeadlineKind::EchoFallback, t0 + ms(10), t0),
             Some(t0 + ms(10))
         );
+    }
+
+    #[test]
+    fn sidebar_motion_is_its_own_slot() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(
+            d.arm(DeadlineKind::SidebarMotion, t0 + ms(100), t0),
+            Some(t0 + ms(100))
+        );
+        assert_eq!(
+            d.deadline_of(DeadlineKind::SidebarMotion),
+            Some(t0 + ms(100))
+        );
+        d.rendered(t0 + ms(50));
+        assert_eq!(
+            d.deadline_of(DeadlineKind::SidebarMotion),
+            Some(t0 + ms(100)),
+            "not due yet, kept"
+        );
+        d.rendered(t0 + ms(100));
+        assert_eq!(
+            d.deadline_of(DeadlineKind::SidebarMotion),
+            None,
+            "a due deadline is cleared by the frame"
+        );
+        d.arm(DeadlineKind::SidebarMotion, t0 + ms(300), t0 + ms(100));
+        d.disarm(DeadlineKind::SidebarMotion);
+        assert_eq!(d.earliest(), None);
     }
 
     #[test]

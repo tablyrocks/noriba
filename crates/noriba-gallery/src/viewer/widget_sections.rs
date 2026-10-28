@@ -789,6 +789,7 @@ fn draw_sidebar_v0516_section(
         errors: 0,
         done: 0,
         running,
+        appeal: false,
     };
     let tiles = || {
         vec![

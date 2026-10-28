@@ -15,9 +15,10 @@
 //! differs (100ms hover per spec §6.5, 200ms gradient bar).
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::{FadeDir, HoverFade};
+use noriba_gallery::widgets::status_motion::MotionPhase;
 
 use crate::state::ids::TerminalId;
 use crate::widget_id::WidgetId;
@@ -45,7 +46,7 @@ pub struct ViewerSplitterDrag {
     pub area: noriba_gallery::primitives::Rect,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AnimationState {
     /// `Some` while the user is dragging the terminal/viewer splitter.
     pub viewer_splitter_drag: Option<ViewerSplitterDrag>,
@@ -63,11 +64,37 @@ pub struct AnimationState {
     /// previous active terminal and an `In` on the new one so the bar
     /// visibly hands off rather than jump-cutting.
     pub gradient_bars: HashMap<TerminalId, HoverFade>,
+    /// #140: the instant the sidebar's spinner / breathe / ripple clock
+    /// started; every motion phase is the time elapsed since it.
+    pub motion_origin: Instant,
+    /// #140: `[sidebar] motion` — whether the sidebar's status indicators
+    /// move at all (copied from the settings once at boot, so a restart
+    /// applies a change).
+    pub sidebar_motion: bool,
+}
+
+impl Default for AnimationState {
+    fn default() -> Self {
+        Self {
+            viewer_splitter_drag: None,
+            splitter_drag: None,
+            hovers: HashMap::new(),
+            gradient_bars: HashMap::new(),
+            motion_origin: Instant::now(),
+            sidebar_motion: true,
+        }
+    }
 }
 
 impl AnimationState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// #140: the phase of a motion of length `period` at `now`, counted
+    /// from `motion_origin` (a `now` before the origin reads as phase 0).
+    pub fn motion_phase(&self, now: Instant, period: Duration) -> MotionPhase {
+        MotionPhase::from_elapsed(now.saturating_duration_since(self.motion_origin), period)
     }
 
     /// True while any animation needs periodic ticks. The tick thread
@@ -152,7 +179,27 @@ impl AnimationState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use noriba_gallery::widgets::status_motion::SPIN_PERIOD;
+
+    #[test]
+    fn motion_phase_runs_from_the_origin() {
+        let mut s = AnimationState::new();
+        let t0 = Instant::now();
+        s.motion_origin = t0;
+        assert_eq!(s.motion_phase(t0, SPIN_PERIOD).0, 0.0);
+        assert!(
+            (s.motion_phase(t0 + Duration::from_millis(250), SPIN_PERIOD)
+                .0
+                - 0.25)
+                .abs()
+                < 1e-6
+        );
+        assert_eq!(
+            s.motion_phase(t0 - Duration::from_millis(5), SPIN_PERIOD).0,
+            0.0,
+            "before the origin reads as zero"
+        );
+    }
 
     #[test]
     fn new_animation_state_is_inactive() {

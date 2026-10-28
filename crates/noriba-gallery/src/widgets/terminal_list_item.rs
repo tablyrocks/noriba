@@ -13,6 +13,9 @@ use crate::text_layout::{ELLIPSIS, TextMeasure};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
+use crate::widgets::status_motion::{
+    RIPPLE_BASE_RADIUS_PX, RowMotion, draw_ripple_circle, draw_spin_badge, ripple_color,
+};
 use noriba_render::Canvas;
 
 /// The kind of attention/waiting state reported by a terminal or process (OSC 7501).
@@ -126,6 +129,8 @@ pub struct TerminalListItem {
     pub secondary_truncate: TruncateMode,
     /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
     pub trailing: Option<String>,
+    /// #140: spin / ripple phases of this frame; None = static badges.
+    pub motion: Option<RowMotion>,
 }
 
 impl TerminalListItem {
@@ -150,6 +155,7 @@ impl TerminalListItem {
             secondary: None,
             secondary_truncate: TruncateMode::Middle,
             trailing: None,
+            motion: None,
         }
     }
 
@@ -234,6 +240,12 @@ impl TerminalListItem {
     pub fn with_badges(mut self, badges: TerminalBadges) -> Self {
         self.badges = badges;
         self.has_unread_bell = badges.bell;
+        self
+    }
+
+    /// #140: the motion phases to draw this frame.
+    pub fn with_motion(mut self, motion: Option<RowMotion>) -> Self {
+        self.motion = motion;
         self
     }
 
@@ -464,8 +476,34 @@ impl TerminalListItem {
     /// Right-to-left badge stack (see `TerminalBadges::stack`),
     /// one 16px slot + 4px gap each, matching `elision_margin_for`.
     fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-        for (kind, rect) in self.badge_rects() {
-            draw_badge(canvas, fonts, palette, rect, kind);
+        use BadgeKind::*;
+        let motion = self.motion.unwrap_or_default();
+        let rects = self.badge_rects();
+        for &(kind, rect) in &rects {
+            match (kind, motion.spin) {
+                (Running, Some(phase)) => draw_spin_badge(canvas, palette, rect, phase),
+                _ => draw_badge(canvas, fonts, palette, rect, kind),
+            }
+        }
+        let (Some(phase), Some(wait)) = (motion.ripple, self.badges.attention) else {
+            return;
+        };
+        let is_att = |k: &BadgeKind| {
+            matches!(
+                k,
+                Attention | AttentionQuestion | AttentionAuth | AttentionDone | AttentionError
+            )
+        };
+        if let Some((_, r)) = rects.iter().find(|(k, _)| is_att(k)) {
+            let c = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+            draw_ripple_circle(
+                canvas,
+                c,
+                RIPPLE_BASE_RADIUS_PX,
+                1.0,
+                phase,
+                ripple_color(wait, palette),
+            );
         }
     }
 }

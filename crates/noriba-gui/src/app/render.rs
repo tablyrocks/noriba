@@ -413,7 +413,12 @@ impl App {
             .values()
             .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
         let interval_ms = self.spinner_tick_interval_ms();
+        // #140: while the sidebar motion deadline runs (10 fps), it repaints the label too; a second invalidate here would double macOS frames.
         if any_running
+            && self
+                .frame_deadlines
+                .deadline_of(super::DeadlineKind::SidebarMotion)
+                .is_none()
             && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(interval_ms)
         {
             self.last_spinner_tick = Instant::now();
@@ -536,6 +541,7 @@ impl App {
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
         self.sync_sidebar_age_deadline(&tree, now);
+        self.sync_sidebar_motion_deadline(&tree, now);
         // v0.5.0-mac.5b final review: the dirt above is still taken (so it
         // cannot leak into a later frame), but a frame whose Phase A or
         // predecessor changed something no request covered is full. Only

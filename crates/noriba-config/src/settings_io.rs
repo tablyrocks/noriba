@@ -125,6 +125,7 @@ mod tests {
                 theme: crate::appearance::ThemeConcept::Ocean,
                 mode: crate::appearance::ThemeMode::Dark,
             },
+            sidebar: crate::settings::SidebarSettings::default(),
         }
     }
 
