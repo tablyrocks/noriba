@@ -143,17 +143,19 @@ fn scene_badges(app: &mut App) {
 /// the current section lists its local rows plus one remote row; ELSEWHERE
 /// shows a terminal that has waited two minutes (`2m`) and one whose shell
 /// exited non-zero with the exit unseen (the failure marker).
-/// v0.5.27 (#140): the active terminal is running, so its row draws the ring
-/// in place of the hourglass, and the waiting ELSEWHERE row and its tile
-/// ripple; the motion clock is pinned so every frame draws phase 0.
+/// v0.5.27 (#140): a non-active terminal of the active project is running,
+/// so its row draws the ring in place of the hourglass and the tile's dot
+/// breathes, and the waiting ELSEWHERE row and its tile ripple; the active
+/// terminal stays idle so the header shows no elapsed seconds, and the motion
+/// clock is pinned so every frame draws phase 0.
 fn scene_sidebar_expanded(app: &mut App) {
-    app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
     let (_, running_fake) = app.test_seed_fake_session();
     {
         let mut fake = running_fake.lock().expect("fake pty lock");
-        fake.push_incoming(SAMPLE);
+        fake.push_incoming(b"second\r\n");
         fake.push_incoming(b"\x1b]133;C\x1b\\");
     }
+    app.test_seed_fake_session_with_pending_bytes(SAMPLE);
     // The status derives from the OSC 133 events the sync step drains after a pump.
     app.test_pump_all_sessions();
     app.sync_shell_integration_events();

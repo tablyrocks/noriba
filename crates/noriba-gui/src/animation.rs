@@ -68,7 +68,8 @@ pub struct AnimationState {
     /// started; every motion phase is the time elapsed since it.
     pub motion_origin: Instant,
     /// #140: `[sidebar] motion` — whether the sidebar's status indicators
-    /// move at all (copied from the settings, refreshed when they change).
+    /// move at all (copied from the settings once at boot, so a restart
+    /// applies a change).
     pub sidebar_motion: bool,
 }
 

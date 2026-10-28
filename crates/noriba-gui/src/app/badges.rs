@@ -87,7 +87,7 @@ pub(super) fn apply_session_badges(
                             is_running = true;
                         }
                         appeal |= row_appeals(
-                            attn.is_some(),
+                            attn.and_then(Attention::wait_kind).is_some(),
                             state.active_terminal == Some(tid),
                             state.window_state.focused,
                         );

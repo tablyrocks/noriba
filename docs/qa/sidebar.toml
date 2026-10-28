@@ -476,7 +476,7 @@ tests = [
   "noriba-config[lib]::settings::v0_5_27_tests::sidebar_settings_default_enables_motion",
   "noriba-config[lib]::settings::v0_5_27_tests::settings_toml_without_sidebar_section_loads_with_motion_on",
   "noriba-config[lib]::settings::v0_5_27_tests::sidebar_motion_false_round_trips",
-  "noriba-gui[lib]::app::tests::sidebar_motion::motion_off_keeps_the_hourglass_and_arms_nothing",
+  "noriba-gui[lib]::app::tests::sidebar_motion::motion_off_arms_no_deadline",
 ]
 
 [[item]]

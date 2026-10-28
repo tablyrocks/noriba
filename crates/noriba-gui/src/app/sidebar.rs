@@ -136,7 +136,9 @@ impl App {
 }
 
 /// #140: whether any sidebar row or rail tile shows moving ornament, that is
-/// a running or an attention-appealing terminal or project.
+/// a running or an attention-appealing terminal or project. A tile moves only
+/// when its drawn indicator does: the rail's priority is Waiting > Error >
+/// Done > Running, so a running tile outranked by a count draws a static dot.
 pub(crate) fn tree_has_sidebar_motion(tree: &crate::widget_tree::WidgetTree) -> bool {
     tree.nodes.iter().any(|n| match n {
         WidgetNode::Sidebar {
@@ -145,7 +147,9 @@ pub(crate) fn tree_has_sidebar_motion(tree: &crate::widget_tree::WidgetTree) -> 
             elsewhere,
             ..
         } => {
-            tiles.iter().any(|t| t.running || t.appeal)
+            tiles
+                .iter()
+                .any(|t| t.appeal || (t.running && t.waiting == 0 && t.errors == 0 && t.done == 0))
                 || current
                     .iter()
                     .chain(elsewhere)

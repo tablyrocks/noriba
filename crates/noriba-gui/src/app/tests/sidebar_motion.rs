@@ -104,7 +104,7 @@ fn a_due_motion_frame_is_full_and_skips_the_spinner_invalidate() {
 }
 
 #[test]
-fn motion_off_keeps_the_hourglass_and_arms_nothing() {
+fn motion_off_arms_no_deadline() {
     let mut settings = SettingsState::default();
     settings.sidebar.motion = false;
     let mut app = App::new_test_app_with_settings(settings).unwrap();
@@ -126,4 +126,43 @@ fn deferred_interval_applies_in_the_background_on_battery() {
         "{:?}",
         app.test_motion_deadline()
     );
+}
+
+/// A tree holding one tile and no rows, to isolate what the tile arms.
+fn tile_only_tree(running: bool, waiting: usize, appeal: bool) -> crate::widget_tree::WidgetTree {
+    use crate::state::ids::ProjectId;
+    use crate::widget_tree::node::RailTileRow;
+    use crate::widget_tree::{WidgetNode, WidgetTree};
+    use noriba_gallery::primitives::Rect;
+    WidgetTree {
+        root_rect: Rect::default(),
+        nodes: vec![WidgetNode::Sidebar {
+            rect: Rect::default(),
+            collapsed: true,
+            tiles: vec![RailTileRow {
+                pid: ProjectId::new(),
+                rect: Rect::default(),
+                name: "p".into(),
+                active: false,
+                waiting,
+                running,
+                errors: 0,
+                done: 0,
+                appeal,
+            }],
+            rail_scroll_y: 0.0,
+            current: Vec::new(),
+            elsewhere: Vec::new(),
+            panel_scroll_y: 0.0,
+            current_heading: None,
+            elsewhere_heading: None,
+        }],
+    }
+}
+
+#[test]
+fn a_running_tile_outranked_by_a_wait_count_does_not_arm_motion() {
+    use crate::app::sidebar::tree_has_sidebar_motion;
+    assert!(!tree_has_sidebar_motion(&tile_only_tree(true, 1, false)));
+    assert!(tree_has_sidebar_motion(&tile_only_tree(true, 0, false)));
 }
