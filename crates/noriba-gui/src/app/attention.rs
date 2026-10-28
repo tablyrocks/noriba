@@ -69,8 +69,7 @@ impl App {
         let window_active = self.window_active_for_notify();
         let mut entered = false;
         // #148: a change of a background terminal waits for the ambient tick.
-        let mut changed = false;
-        let mut changed_background = false;
+        let mut changed = super::ambient::FedSummary::default();
         let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
         for tid in tids {
             let alive = self
@@ -113,28 +112,16 @@ impl App {
                 && self.state.attention.get(&tid) != Some(&current_attention)
             {
                 self.state.attention.insert(tid, current_attention);
-                if Some(tid) == self.state.active_terminal {
-                    changed = true;
-                } else {
-                    changed_background = true;
-                }
+                changed.note(Some(tid) == self.state.active_terminal);
             }
             match change {
                 Some(AttentionChange::Entered) => {
                     entered = true;
-                    if Some(tid) == self.state.active_terminal {
-                        changed = true;
-                    } else {
-                        changed_background = true;
-                    }
+                    changed.note(Some(tid) == self.state.active_terminal);
                 }
                 Some(AttentionChange::Exited) => {
                     self.state.attention.remove(&tid);
-                    if Some(tid) == self.state.active_terminal {
-                        changed = true;
-                    } else {
-                        changed_background = true;
-                    }
+                    changed.note(Some(tid) == self.state.active_terminal);
                 }
                 None => {}
             }
@@ -147,9 +134,9 @@ impl App {
         if entered && !window_active {
             self.flash_taskbar_for_notify();
         }
-        if changed {
+        if changed.active {
             self.invalidate();
-        } else if changed_background {
+        } else if changed.background {
             self.request_ambient_frame();
         }
         texts

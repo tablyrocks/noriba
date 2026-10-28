@@ -654,6 +654,12 @@ impl Window {
         }
     }
 
+    /// #148: mark the next frame explicit without queueing a redraw, for a
+    /// caller that renders synchronously right after (resize, DPI change).
+    pub fn note_explicit_frame(&self) {
+        self.frame_cause.note_explicit();
+    }
+
     /// Ask for one more frame after the current render (v0.5.10). The same
     /// as `invalidate`: `RedrawScheduler` takes a request made during render.
     pub fn request_frame_after_render(&self) {

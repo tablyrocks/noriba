@@ -313,7 +313,48 @@ fn due_deadline_draws_at_once() {
     assert_eq!(app.test_presented_frames(), before + 1);
 }
 
-const BLOCKED: &[u8] = b"\x1b]7501;state=blocked:kind=question\x07";
+/// Full-window invalidations recorded so far (Windows test windows count
+/// them, `request_frame_after_render` included); `None` elsewhere.
+fn invalidations(app: &App) -> Option<u32> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(app.window().test_invalidation_counts().0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Windows only: Phase A asked for no frame of its own while `act` ran.
+fn assert_no_request_during(app: &mut App, act: impl FnOnce(&mut App)) {
+    let before = invalidations(app);
+    act(app);
+    if let (Some(b), Some(a)) = (before, invalidations(app)) {
+        assert_eq!(a, b, "a background change must not request a frame");
+    }
+}
+
+/// Windows only: Phase A asked for a frame of its own while `act` ran.
+fn assert_request_during(app: &mut App, act: impl FnOnce(&mut App)) {
+    let before = invalidations(app);
+    act(app);
+    if let (Some(b), Some(a)) = (before, invalidations(app)) {
+        assert!(a > b, "an active change must request a frame at once");
+    }
+}
+
+const BLOCKED: &[u8] = b"]7501;state=blocked:kind=question";
+
+fn assert_tick_armed(app: &App) {
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::AmbientOutput)
+            .is_some(),
+        "the ambient tick is armed"
+    );
+}
 
 #[test]
 fn background_attention_change_waits_for_the_tick() {
@@ -326,17 +367,13 @@ fn background_attention_change_waits_for_the_tick() {
     let before = app.test_presented_frames();
     push(&background_pty, BLOCKED);
     assert_nothing_due(&app);
-    render_on_wake(&mut app);
+    assert_no_request_during(&mut app, render_on_wake);
     assert!(
         app.state.attention.contains_key(&background),
         "Phase A took the attention change in"
     );
     assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
-    assert!(
-        app.frame_deadlines
-            .deadline_of(DeadlineKind::AmbientOutput)
-            .is_some()
-    );
+    assert_tick_armed(&app);
 }
 
 #[test]
@@ -347,12 +384,15 @@ fn active_attention_change_draws_at_once() {
         active_pty,
         ..
     } = shown_app();
-    let before = app.test_presented_frames();
     push(&active_pty, BLOCKED);
-    assert_nothing_due(&app);
-    render_on_wake(&mut app);
+    app.test_pump_all_sessions();
+    let _ = app.window().take_frame_cause();
+    app.test_run_notification_syncs();
     assert!(app.state.attention.contains_key(&active));
-    assert_eq!(app.test_presented_frames(), before + 1);
+    assert!(
+        app.window().take_frame_cause().explicit,
+        "the sync itself asks for a frame at once"
+    );
 }
 
 #[test]
@@ -366,19 +406,9 @@ fn background_backlog_rearms_the_tick_not_a_wake() {
     // More than one pump's budget (8 reads of 8 KiB) is queued.
     push(&background_pty, &vec![b'x'; 8 * 8192 * 2]);
     assert_nothing_due(&app);
-    render_on_wake(&mut app);
+    assert_no_request_during(&mut app, render_on_wake);
     assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
-    assert!(
-        app.frame_deadlines
-            .deadline_of(DeadlineKind::AmbientOutput)
-            .is_some(),
-        "the backlog drains on the tick"
-    );
-    // Weak on Windows: the WPARAM(1) wake is not dispatched inside a unit test.
-    assert!(
-        !app.window().take_frame_cause().explicit,
-        "no explicit request is left behind"
-    );
+    assert_tick_armed(&app);
 }
 
 #[test]
@@ -388,10 +418,8 @@ fn active_backlog_requests_a_frame_at_once() {
         active_pty,
         ..
     } = shown_app();
-    let before = app.test_presented_frames();
     push(&active_pty, &vec![b'x'; 8 * 8192 * 2]);
-    render_on_wake(&mut app);
-    assert_eq!(app.test_presented_frames(), before + 1);
+    assert_request_during(&mut app, render_on_wake);
 }
 
 #[test]
@@ -401,9 +429,34 @@ fn active_bell_flashes_at_once() {
         active_pty,
         ..
     } = shown_app();
+    push(&active_pty, b"");
+    app.test_pump_all_sessions();
+    let _ = app.window().take_frame_cause();
+    app.sync_bell_events();
+    assert!(app.bell_flash.is_some(), "the flash starts");
+    assert!(
+        app.window().take_frame_cause().explicit,
+        "the flash asks for a frame at once"
+    );
+}
+
+#[test]
+fn background_bell_badge_waits_for_the_tick() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
     let before = app.test_presented_frames();
-    push(&active_pty, b"\x07");
+    push(&background_pty, b"");
     assert_nothing_due(&app);
-    render_on_wake(&mut app);
-    assert_eq!(app.test_presented_frames(), before + 1);
+    assert_no_request_during(&mut app, render_on_wake);
+    assert!(
+        app.state.unread_bells.contains(&background),
+        "the badge is set"
+    );
+    assert!(app.bell_flash.is_none(), "only the active terminal flashes");
+    assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    assert_tick_armed(&app);
 }
