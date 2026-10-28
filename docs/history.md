@@ -3090,6 +3090,9 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
 - Task-review fixes: `RIPPLE_PERIOD` 1.6 s to 1.4 s to match the spec; `SettingsState` literals in two tests gained
   the new field; a displaced doc comment went back to its function. The pixel render then showed that a full-turn
   `stroke_arc` (start == end) draws nothing on Direct2D, so the ripple circle strokes a full-radius rounded rect.
+  During Gate 1 the macOS pixel check showed the tiles never breathed or rippled in the app: `Sidebar::with_rail`
+  rebuilt the rail without its `motion` (the gallery tests drew `ProjectRail` directly). It now carries it, pinned
+  by `with_rail_keeps_the_motion_so_the_tiles_animate`, and `sidebar-expanded` shows the waiting tile's ripple.
 - QA: SIDEBAR-021 to SIDEBAR-025 (auto) and SIDEBAR-026 (manual, real Claude Code); SIDEBAR-011 now names the running
   row and the ripples in `sidebar-expanded`, which is rendered with the motion clock pinned at phase 0.
 - Known limitation (Gate 2 review): "running" is the shell's OSC 133 C to D span, so a long non-agent command such as `vim`, `ssh`, a REPL, `npm run dev` or `tail -f` keeps the ring spinning and, on Windows, repaints the whole window at 10 fps for as long as it runs (about 4 % of a core, 4.17 ms per frame). The trigger stays equal to the old hourglass (D7) and `[sidebar] motion = false` switches it off; a follow-up Issue will pick between spinning only for OSC 7501 Working, stopping after N minutes, or using the deferred interval whenever unfocused.

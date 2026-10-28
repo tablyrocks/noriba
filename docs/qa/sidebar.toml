@@ -435,6 +435,7 @@ tests = [
   "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail",
   "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring",
   "noriba-gallery[lib]::widgets::project_rail::tests::motion_none_draws_exactly_what_v0_5_26_drew",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_rail_keeps_the_motion_so_the_tiles_animate",
 ]
 
 [[item]]
