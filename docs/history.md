@@ -3143,8 +3143,12 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
   a CoreText font leak from the popup's bold title and a stale remote agent keeping the tray "working" — plus docs and
   minors, all fixed in one wave and re-reviewed clean). Hand checks by the maintainer passed on both OSes: macOS
   through `noriba-cli msg` (menu bar states, panel open / close, Enter across Spaces, a plain process stays calm, quit
-  removes it) and Windows on this machine.
-- Gate 1: Windows (record `951daf2f`; 11/11 gates, 308 items, 3,753 passed / 0 failed / 10 ignored, after blessing the
-  gallery `widgets-t1..t6` pages that the popup showcase shifted) and macOS (record `efd04317`, asked through
-  `noriba-cli msg`; 11/11 gates, 389 items, 3,662 passed / 0 failed / 5 ignored, from a clean target directory).
-  `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems. Completed 2026-10-28.
+  removes it) and Windows on this machine. The first Windows hand check found the tray's small dots and 3×5 digits
+  unnoticeable and unreadable; after comparing four real-size mockups the tray icon became a big dot without a number
+  (spec D20), and the second Windows hand check passed.
+- Gate 1 (re-recorded after the dot-only tray icon): Windows (record `193cd31b`; 11/11 gates, 308 items, 3,755 passed /
+  0 failed / 10 ignored; the gallery `widgets-t1..t6` pages that the popup showcase shifted were blessed before the
+  first record `951daf2f`) and macOS (record `39e9b007`, asked through `noriba-cli msg`; 11/11 gates, 389 items, 3,664
+  passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 / QAT-003 through the
+  known `messaging_loopback` mDNS flake, #132). `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems.
+  Completed 2026-10-28.
