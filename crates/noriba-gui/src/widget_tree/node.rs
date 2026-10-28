@@ -28,6 +28,9 @@ pub struct RailTileRow {
     pub waiting: usize,
     /// Filled by `apply_session_badges` (Session state); `false` at build.
     pub running: bool,
+    /// #144: a plain process (no agent) runs in a terminal of this project.
+    /// Filled by `apply_session_badges`; `false` at build.
+    pub process: bool,
     /// Terminals of the project that finished with errors.
     pub errors: usize,
     /// Terminals of the project that finished successfully.
@@ -68,6 +71,9 @@ pub struct TerminalRow {
     /// tree is built (see `apply_session_badges`). Drives the static
     /// Hourglass badge in the sidebar row.
     pub is_running: bool,
+    /// #144: a plain process (not an agent) runs; draws the static gear.
+    /// `is_running` is now agent work only.
+    pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
     /// OSC 7501 wait kind (if waiting).
@@ -102,6 +108,8 @@ pub struct PreviewCardLayout {
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
+    /// #144: a plain process (not an agent) runs; draws the static gear.
+    pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
     /// OSC 7501 wait kind (if waiting).

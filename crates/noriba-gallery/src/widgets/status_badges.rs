@@ -6,7 +6,7 @@ use crate::tokens::{BRAND_WINDOWS, Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
 
-/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄.
+/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄 (⚙️, a plain process, takes the ⏳ slot and is hidden while waiting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
     Dead,

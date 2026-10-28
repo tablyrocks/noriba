@@ -31,8 +31,8 @@ pub enum WaitKind {
 /// Which status badges a terminal shows, at the right edge of a
 /// `TerminalListItem` and in a `PreviewCard` header. Since v0.4.23 they
 /// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋ (waiting for input),
-/// 🔊 (unread bell), ⏳ (running). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
-/// While a terminal waits, ⏳ and 🔊 are hidden (spec §3.2).
+/// 🔊 (unread bell), ⏳ (running), ⚙️ (a plain process, in the ⏳ slot). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
+/// While a terminal waits, ⏳, ⚙️ and 🔊 are hidden (spec §3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub running: bool,

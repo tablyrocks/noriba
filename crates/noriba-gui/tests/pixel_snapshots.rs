@@ -145,7 +145,8 @@ fn scene_badges(app: &mut App) {
 /// exited non-zero with the exit unseen (the failure marker).
 /// v0.5.27 (#140): a non-active terminal of the active project is running,
 /// so its row draws the ring in place of the hourglass and the tile's dot
-/// breathes, and the waiting ELSEWHERE row and its tile ripple; the active
+/// breathes (#144: an agent, OSC 7501 working; a third terminal runs a plain
+/// command and draws the gear), and the waiting ELSEWHERE row and its tile ripple; the active
 /// terminal stays idle so the header shows no elapsed seconds, and the motion
 /// clock is pinned so every frame draws phase 0.
 fn scene_sidebar_expanded(app: &mut App) {
@@ -155,8 +156,22 @@ fn scene_sidebar_expanded(app: &mut App) {
         fake.push_incoming(b"second\r\n");
         fake.push_incoming(b"\x1b]133;C\x1b\\");
     }
+    // #144: a third terminal runs a plain command (OSC 133 C only): the gear.
+    let (_, process_fake) = app.test_seed_fake_session();
+    {
+        let mut fake = process_fake.lock().expect("fake pty lock");
+        fake.push_incoming(b"third\r\n");
+        fake.push_incoming(b"\x1b]133;C\x1b\\");
+    }
     app.test_seed_fake_session_with_pending_bytes(SAMPLE);
     // The status derives from the OSC 133 events the sync step drains after a pump.
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+    // #144: the second terminal's agent then reports it works (OSC 7501), after its command started.
+    running_fake
+        .lock()
+        .expect("fake pty lock")
+        .push_incoming(b"\x1b]7501;state=working\x07");
     app.test_pump_all_sessions();
     app.sync_shell_integration_events();
     let active = app.test_state_mut().active_project.expect("project");

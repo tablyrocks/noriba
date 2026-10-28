@@ -8,15 +8,26 @@ use noriba_config::settings::SettingsState;
 use crate::app::{App, DeadlineKind};
 use crate::state::window_state::PowerSource;
 
-const RUN: &[u8] = b"\x1b]133;C\x1b\\";
+const COMMAND: &[u8] = b"\x1b]133;C\x1b\\";
+const WORKING: &[u8] = b"\x1b]7501;state=working\x07";
 const DONE: &[u8] = b"\x1b]133;D;0\x1b\\";
 
-/// An app whose active terminal is running a command.
+/// A shell command starts (OSC 133 C), then the agent says it works (OSC 7501), as
+/// in real use: one sync step applies all 7501 events before the 133 ones.
+fn start_agent(app: &mut App, fake: &std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>) {
+    fake.lock().unwrap().push_incoming(COMMAND);
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+    fake.lock().unwrap().push_incoming(WORKING);
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+}
+
+/// An app whose active terminal is running a command as an agent (#144: OSC 7501 working).
 fn running_app() -> (App, std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>) {
     let mut app = App::new_test_app().unwrap();
     let (_, fake) = app.test_seed_fake_session();
-    fake.lock().unwrap().push_incoming(RUN);
-    app.test_pump_all_sessions();
+    start_agent(&mut app, &fake);
     (app, fake)
 }
 
@@ -51,6 +62,7 @@ fn motion_deadline_is_disarmed_when_nothing_moves() {
     assert!(app.test_motion_deadline().is_some());
     fake.lock().unwrap().push_incoming(DONE);
     app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
     frame(&mut app);
     assert_eq!(app.test_motion_deadline(), None);
 }
@@ -109,8 +121,7 @@ fn motion_off_arms_no_deadline() {
     settings.sidebar.motion = false;
     let mut app = App::new_test_app_with_settings(settings).unwrap();
     let (_, fake) = app.test_seed_fake_session();
-    fake.lock().unwrap().push_incoming(RUN);
-    app.test_pump_all_sessions();
+    start_agent(&mut app, &fake);
     frame(&mut app);
     assert_eq!(app.test_motion_deadline(), None);
 }
@@ -146,6 +157,7 @@ fn tile_only_tree(running: bool, waiting: usize, appeal: bool) -> crate::widget_
                 active: false,
                 waiting,
                 running,
+                process: false,
                 errors: 0,
                 done: 0,
                 appeal,
@@ -165,4 +177,52 @@ fn a_running_tile_outranked_by_a_wait_count_does_not_arm_motion() {
     use crate::app::sidebar::tree_has_sidebar_motion;
     assert!(!tree_has_sidebar_motion(&tile_only_tree(true, 1, false)));
     assert!(tree_has_sidebar_motion(&tile_only_tree(true, 0, false)));
+}
+
+#[test]
+fn a_plain_process_shows_a_gear_and_does_not_arm_motion() {
+    use crate::widget_tree::WidgetNode;
+    let mut app = App::new_test_app().unwrap();
+    let (tid, fake) = app.test_seed_fake_session();
+    fake.lock().unwrap().push_incoming(COMMAND);
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+    frame(&mut app);
+    assert_eq!(app.test_motion_deadline(), None, "a process never moves");
+    let tree = app.test_build_widget_tree();
+    let (row_process, row_running, tile_process, tile_running) = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::Sidebar { current, tiles, .. } => {
+                let row = current.iter().find(|r| r.tid == tid)?;
+                Some((
+                    row.is_process,
+                    row.is_running,
+                    tiles.iter().any(|t| t.process),
+                    tiles.iter().any(|t| t.running),
+                ))
+            }
+            _ => None,
+        })
+        .expect("a sidebar row for the terminal");
+    assert!(row_process && !row_running, "the row is a process");
+    assert!(tile_process && !tile_running, "the tile is a process");
+}
+
+#[test]
+fn an_agent_still_spins_and_arms_motion() {
+    use crate::widget_tree::WidgetNode;
+    let (mut app, _fake) = running_app();
+    frame(&mut app);
+    assert!(app.test_motion_deadline().is_some());
+    let tree = app.test_build_widget_tree();
+    let any = tree.nodes.iter().any(|n| match n {
+        WidgetNode::Sidebar { current, tiles, .. } => {
+            current.iter().any(|r| r.is_running && !r.is_process)
+                && tiles.iter().any(|t| t.running && !t.process)
+        }
+        _ => false,
+    });
+    assert!(any, "agent row and tile run, neither is a process");
 }

@@ -111,23 +111,27 @@ fn a_waiting_remote_terminal_shows_attention_and_its_os_icon() {
 }
 
 #[test]
-fn a_running_remote_terminal_shows_running_and_a_dead_one_dead() {
+fn remote_running_is_a_process_and_agent_working_spins() {
     let (mut app, pid, inbox) = fixture();
     let mut running = state([1; 16], "build", None);
     running.status = WireStatus::Running;
+    let mut agent = state([3; 16], "claude", None);
+    agent.status = WireStatus::AgentWorking;
     let mut dead = state([2; 16], "old", None);
     dead.status = WireStatus::Dead;
-    feed(&mut app, &inbox, vec![running, dead]);
+    feed(&mut app, &inbox, vec![running, agent, dead]);
     let ids: Vec<_> = app.state().remote.of_project(pid).map(|t| t.id).collect();
-    let (build, old) = (ids[0], ids[1]); // sorted by name
+    let (build, claude, old) = (ids[0], ids[1], ids[2]); // sorted by name
 
     let tree = app.test_build_widget_tree();
     let r = |tid| rows(&tree).iter().find(|r| r.tid == tid).unwrap();
-    assert!(r(build).is_running && !r(build).is_dead);
-    assert!(r(old).is_dead && !r(old).is_running);
+    assert!(r(build).is_process && !r(build).is_running && !r(build).is_dead);
+    assert!(r(claude).is_running && !r(claude).is_process);
+    assert!(r(old).is_dead && !r(old).is_running && !r(old).is_process);
     let c = |tid| cards(&tree).iter().find(|c| c.tid == tid).unwrap();
-    assert!(c(build).is_running && !c(build).is_dead);
-    assert!(c(old).is_dead && !c(old).is_running);
+    assert!(c(build).is_process && !c(build).is_running && !c(build).is_dead);
+    assert!(c(claude).is_running && !c(claude).is_process);
+    assert!(c(old).is_dead && !c(old).is_running && !c(old).is_process);
 }
 
 #[test]
