@@ -251,6 +251,7 @@ mod deadline;
 mod open_path;
 pub use open_path::platform_is_package;
 mod os_notify;
+mod status_item;
 mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
@@ -856,6 +857,7 @@ impl Window {
         test_urls::register(hwnd);
         open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
+        status_item::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
@@ -930,6 +932,7 @@ impl Window {
         test_urls::register(hwnd);
         open_path::register(hwnd);
         os_notify::register_test_window(hwnd);
+        status_item::register_test_window(hwnd);
         appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);

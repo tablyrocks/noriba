@@ -331,6 +331,10 @@ impl App {
             next_modal_surface_id: 1,
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
+            status_item_last: None,
+            status_item_tids: Vec::new(),
+            status_popup: None,
+            status_popup_size: None,
         };
         if app.viewer_ipc.is_some() {
             let wake = app

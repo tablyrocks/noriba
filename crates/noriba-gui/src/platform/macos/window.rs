@@ -144,6 +144,8 @@ pub(super) enum Inner {
         os_notify: Mutex<HeadlessOsNotify>,
         /// v0.5.3: recorded `set_dark_chrome` requests.
         dark_chrome: Mutex<Vec<bool>>,
+        /// #144: the recorded status item and popup (`platform/macos/status_item.rs`).
+        status_item: Mutex<super::status_item::HeadlessStatusItem>,
     },
 }
 
@@ -189,6 +191,7 @@ impl Window {
                 modals: Mutex::new(HeadlessModals::default()),
                 os_notify: Mutex::default(),
                 dark_chrome: Mutex::default(),
+                status_item: Mutex::default(),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),

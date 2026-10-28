@@ -40,6 +40,9 @@ pub enum DeadlineKind {
     SidebarAge,
     /// #140: the next frame of the sidebar's spinner / breathe / ripple.
     SidebarMotion,
+    /// #144: refresh the wait age the tray popup shows; its frame only
+    /// needs Phase A, which runs whether or not the window is hidden.
+    StatusItemAge,
 }
 
 /// The pending deadline of each kind (pure).
@@ -51,6 +54,7 @@ pub struct FrameDeadlines {
     mirror: Option<Instant>,
     sidebar_age: Option<Instant>,
     sidebar_motion: Option<Instant>,
+    status_item_age: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -70,6 +74,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
+            DeadlineKind::StatusItemAge => &mut self.status_item_age,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -90,6 +95,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
+            DeadlineKind::StatusItemAge => &mut self.status_item_age,
         };
         *slot = None;
     }
@@ -105,6 +111,7 @@ impl FrameDeadlines {
             &mut self.mirror,
             &mut self.sidebar_age,
             &mut self.sidebar_motion,
+            &mut self.status_item_age,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -146,6 +153,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => self.mirror,
             DeadlineKind::SidebarAge => self.sidebar_age,
             DeadlineKind::SidebarMotion => self.sidebar_motion,
+            DeadlineKind::StatusItemAge => self.status_item_age,
         }
     }
 
@@ -158,6 +166,7 @@ impl FrameDeadlines {
             self.mirror,
             self.sidebar_age,
             self.sidebar_motion,
+            self.status_item_age,
         ]
         .into_iter()
         .flatten()
@@ -193,6 +202,11 @@ impl InputRouter {
     /// got, a preview card, the #140 sidebar motion frame), so native modal
     /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
+        // #144: a hidden window presents no frame; the tray age still needs Phase A.
+        if app.state.window_state.is_hidden() && app.wake_hidden_for_status_item_age(Instant::now())
+        {
+            return;
+        }
         if app.frame_deadlines.due(Instant::now()) {
             app.window().invalidate();
         } else if let Some(at) = app.frame_deadlines.earliest() {

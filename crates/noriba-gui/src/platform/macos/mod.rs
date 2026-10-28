@@ -25,6 +25,7 @@ pub mod power;
 pub mod redraw;
 pub mod side_effects;
 pub mod single_instance;
+mod status_item;
 #[doc(hidden)]
 pub mod test_synth;
 pub mod timer;

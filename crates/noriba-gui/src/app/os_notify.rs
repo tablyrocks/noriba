@@ -66,6 +66,13 @@ impl App {
 
     /// A click on one of our OS notifications (spec §6).
     pub fn on_os_notification_clicked(&mut self, tid: TerminalId) {
+        self.activate_from_outside(tid);
+    }
+
+    /// #144: a click from outside the window (an OS notification, a tray
+    /// popup row) on terminal `tid`: bring noriba forward, then make `tid`
+    /// active unless a modal is open. A terminal that is gone does nothing.
+    pub fn activate_from_outside(&mut self, tid: TerminalId) {
         if self.state.project_of_any(tid).is_none() {
             return;
         }
