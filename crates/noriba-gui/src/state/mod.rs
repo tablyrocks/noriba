@@ -9,6 +9,7 @@ pub mod persist;
 pub mod project;
 pub mod remote;
 pub mod remote_input;
+pub mod run_kind;
 pub mod session_status;
 pub mod shell_choice;
 pub mod window_state;

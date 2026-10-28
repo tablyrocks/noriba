@@ -22,6 +22,8 @@ pub enum WireStatus {
     Running,
     Finished,
     Dead,
+    /// An AI agent reports work (OSC 7501); appended last to keep postcard indices.
+    AgentWorking,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,6 +265,14 @@ mod tests {
             }),
             shares_screen: true,
         }
+    }
+
+    #[test]
+    fn agent_working_round_trips() {
+        let mut s = state(1);
+        s.status = WireStatus::AgentWorking;
+        let frame = MirrorFrame::Terminals { all: vec![s] };
+        assert_eq!(MirrorFrame::decode(&frame.encode()).unwrap(), frame);
     }
 
     #[test]

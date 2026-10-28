@@ -11,21 +11,10 @@ use crate::session::Session;
 use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::remote::{RemoteHub, RemotePeer};
+use crate::state::run_kind::run_kind;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_gallery::widgets::WaitKind;
-use noriba_messaging::mirror::WireStatus;
-
-/// Whether `tid` runs a command: a live session's status, or a remote
-/// terminal's last reported one (#87). Neither: not running.
-fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: TerminalId) -> bool {
-    match sessions.get(&tid) {
-        Some(session) => matches!(session.status(), SessionStatus::Running { .. }),
-        None => remote
-            .get(tid)
-            .is_some_and(|r| matches!(r.status, WireStatus::Running)),
-    }
-}
 
 /// #140: a wait appeals unless it sits on the active terminal while noriba has focus (spec §3.3).
 pub(crate) fn row_appeals(
@@ -83,7 +72,7 @@ pub(super) fn apply_session_badges(
                         {
                             errors += 1;
                         }
-                        if attn.is_none() && running(sessions, remote, tid) {
+                        if attn.is_none() && run_kind(sessions, remote, tid).is_some() {
                             is_running = true;
                         }
                         appeal |= row_appeals(
@@ -109,7 +98,7 @@ pub(super) fn apply_session_badges(
                         state.window_state.focused,
                     );
                     terminal.is_running = !attention.contains_key(&terminal.tid)
-                        && running(sessions, remote, terminal.tid);
+                        && run_kind(sessions, remote, terminal.tid).is_some();
                     terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                 }
@@ -122,8 +111,8 @@ pub(super) fn apply_session_badges(
                     card.is_waiting = wait_kind.is_some();
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
-                    card.is_running =
-                        !attention.contains_key(&card.tid) && running(sessions, remote, card.tid);
+                    card.is_running = !attention.contains_key(&card.tid)
+                        && run_kind(sessions, remote, card.tid).is_some();
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -194,6 +183,7 @@ mod tests {
     use crate::widget_tree::{WidgetNode, WidgetTree};
     use noriba_gallery::primitives::{Rect, TruncateMode};
     use noriba_gallery::widgets::{HeaderAction, StatusTone, WaitKind};
+    use noriba_messaging::mirror::WireStatus;
     use std::time::Duration;
 
     fn add_test_terminal(state: &mut AppState, pid: ProjectId, id: TerminalId, name: &str) {

@@ -21,7 +21,7 @@ use crate::messaging::mirror_publish::ScreenSnapshot;
 use crate::session::Session;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
-use crate::state::session_status::SessionStatus;
+use crate::state::session_status::{RunBy, SessionStatus};
 
 /// A screen goes out at most this often per terminal.
 pub const MIRROR_MIN_INTERVAL: Duration = Duration::from_millis(100);
@@ -55,7 +55,12 @@ fn wire_status(status: &SessionStatus) -> WireStatus {
     match status {
         SessionStatus::Unknown => WireStatus::Unknown,
         SessionStatus::Idle => WireStatus::Idle,
-        SessionStatus::Running { .. } => WireStatus::Running,
+        SessionStatus::Running {
+            by: RunBy::Agent, ..
+        } => WireStatus::AgentWorking,
+        SessionStatus::Running {
+            by: RunBy::Process, ..
+        } => WireStatus::Running,
         SessionStatus::Finished { .. } => WireStatus::Finished,
     }
 }
@@ -311,5 +316,24 @@ impl App {
         if let Some(t) = text {
             self.last_wait_text.insert(tid, t.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_status_maps_agent_to_agent_working() {
+        let running = |by| SessionStatus::Running {
+            command: None,
+            start: Instant::now(),
+            by,
+        };
+        assert_eq!(
+            wire_status(&running(RunBy::Agent)),
+            WireStatus::AgentWorking
+        );
+        assert_eq!(wire_status(&running(RunBy::Process)), WireStatus::Running);
     }
 }

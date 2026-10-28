@@ -5,9 +5,6 @@ use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::{StatusLabel, StatusTone, WaitKind};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Session state derived from OSC 133 event stream. `Unknown` is the
-/// pre-integration state (no A/B/C/D observed yet — either the shell
-/// hasn't emitted its first prompt or shell integration is disabled).
 /// Who is behind a `Running` status: an AI agent reporting via OSC 7501, or a
 /// plain foreground process seen through OSC 133.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +13,9 @@ pub enum RunBy {
     Process,
 }
 
+/// Session state derived from OSC 133 event stream. `Unknown` is the
+/// pre-integration state (no A/B/C/D observed yet — either the shell
+/// hasn't emitted its first prompt or shell integration is disabled).
 #[derive(Clone, Debug, Default)]
 pub enum SessionStatus {
     #[default]
