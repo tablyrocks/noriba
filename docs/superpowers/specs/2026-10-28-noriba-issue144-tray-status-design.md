@@ -130,9 +130,11 @@ StatusRow {
 
 | 状態 | 条件 | 見た目 (Windows) | 見た目 (macOS) |
 |---|---|---|---|
-| Calm | needs_you も agent_working も空 | noriba のマーク、落ち着いた色 | noriba のマーク (template 画像、メニューバーの色に従う) |
-| Working | needs_you が空で agent_working が 1 つ以上 | マークを `status_running` (ティール) 系に | マークの横に小さなティールの点 (template にしない部分) |
-| NeedsYou | needs_you が 1 つ以上 | マークを `attention` (琥珀) 系にし、右上に件数バッジ (10 以上は `9+`) | マーク + 件数の文字 (`NSStatusItem` の title、例えば `2`) と琥珀の点 |
+| Calm | needs_you も agent_working も空 | noriba のアプリアイコンそのまま | noriba のアプリアイコン (18 pt、template にしない)、title なし |
+| Working | needs_you が空で agent_working が 1 つ以上 | アイコンの右下にティール (`status_running`) の円 | title に `●` (ティール) |
+| NeedsYou | needs_you が 1 つ以上 | アイコンの右上に琥珀 (`attention`) の円と件数 (10 以上は `9+`、小さな数字のピクセルフォント) | title に `● 2` (琥珀) |
+
+(色は塗り替えではなく重ねる: マークが状態によらず noriba だと分かるように。plan で決めた。)
 
 - ⚙️ / 🔺 / 👻 / 🔊 / 🔌 (Other) はアイコンの状態を変えない (D7、成功の基準 4)。
 - アイコンは静止画。アニメーションしない (トレイで動き続けるのは邪魔、という判断。私の判断)。
