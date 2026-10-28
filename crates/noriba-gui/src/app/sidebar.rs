@@ -101,4 +101,56 @@ impl App {
             self.frame_deadlines.disarm(DeadlineKind::SidebarAge);
         }
     }
+
+    /// #140 (spec §4): while a sidebar badge moves (a running spinner, a
+    /// breathing dot, an attention ripple) and the motion setting is on, ask
+    /// for a frame one motion interval from now (100 ms, 250 ms deferred in
+    /// the background on battery); a frame run because that deadline is due
+    /// must be full (the phase is a time-driven visual no request covers).
+    /// Nothing moving, or motion off, disarms it.
+    pub(super) fn sync_sidebar_motion_deadline(
+        &mut self,
+        tree: &crate::widget_tree::WidgetTree,
+        now: Instant,
+    ) {
+        if self
+            .frame_deadlines
+            .deadline_of(DeadlineKind::SidebarMotion)
+            .is_some_and(|at| at <= now)
+        {
+            self.frame_policy.note_external_change();
+        }
+        if self.animations.sidebar_motion && tree_has_sidebar_motion(tree) {
+            let interval_ms = self
+                .state
+                .window_state
+                .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+            self.arm_frame_deadline(
+                DeadlineKind::SidebarMotion,
+                now + Duration::from_millis(interval_ms),
+            );
+        } else {
+            self.frame_deadlines.disarm(DeadlineKind::SidebarMotion);
+        }
+    }
+}
+
+/// #140: whether any sidebar row or rail tile shows moving ornament, that is
+/// a running or an attention-appealing terminal or project.
+pub(crate) fn tree_has_sidebar_motion(tree: &crate::widget_tree::WidgetTree) -> bool {
+    tree.nodes.iter().any(|n| match n {
+        WidgetNode::Sidebar {
+            tiles,
+            current,
+            elsewhere,
+            ..
+        } => {
+            tiles.iter().any(|t| t.running || t.appeal)
+                || current
+                    .iter()
+                    .chain(elsewhere)
+                    .any(|r| r.is_running || r.appeal)
+        }
+        _ => false,
+    })
 }

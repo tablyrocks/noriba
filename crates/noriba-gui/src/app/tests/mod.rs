@@ -18,6 +18,7 @@ mod remote_select;
 mod remote_sync;
 mod remote_tree;
 mod sidebar_elsewhere;
+mod sidebar_motion;
 mod sidebar_scroll;
 mod splitter_drag;
 mod sync_gate;

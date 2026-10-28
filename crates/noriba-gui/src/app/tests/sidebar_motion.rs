@@ -1,0 +1,129 @@
+//! #140 (spec §4): the sidebar motion runs on its own `SidebarMotion`
+//! deadline, only while something moves, and its frames are full.
+
+use std::time::{Duration, Instant};
+
+use noriba_config::settings::SettingsState;
+
+use crate::app::{App, DeadlineKind};
+use crate::state::window_state::PowerSource;
+
+const RUN: &[u8] = b"\x1b]133;C\x1b\\";
+const DONE: &[u8] = b"\x1b]133;D;0\x1b\\";
+
+/// An app whose active terminal is running a command.
+fn running_app() -> (App, std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>) {
+    let mut app = App::new_test_app().unwrap();
+    let (_, fake) = app.test_seed_fake_session();
+    fake.lock().unwrap().push_incoming(RUN);
+    app.test_pump_all_sessions();
+    (app, fake)
+}
+
+/// Renders one frame and returns the window the frame's `now` lies in.
+fn frame(app: &mut App) -> (Instant, Instant) {
+    let before = Instant::now();
+    app.render().unwrap();
+    (before, Instant::now())
+}
+
+fn within(at: Option<Instant>, window: (Instant, Instant), interval_ms: u64) -> bool {
+    let interval = Duration::from_millis(interval_ms);
+    at.is_some_and(|at| at >= window.0 + interval && at <= window.1 + interval)
+}
+
+#[test]
+fn a_running_terminal_arms_the_motion_deadline_one_interval_ahead() {
+    let (mut app, _fake) = running_app();
+    assert_eq!(app.test_motion_deadline(), None, "nothing rendered yet");
+    let window = frame(&mut app);
+    assert!(
+        within(app.test_motion_deadline(), window, 100),
+        "{:?}",
+        app.test_motion_deadline()
+    );
+}
+
+#[test]
+fn motion_deadline_is_disarmed_when_nothing_moves() {
+    let (mut app, fake) = running_app();
+    frame(&mut app);
+    assert!(app.test_motion_deadline().is_some());
+    fake.lock().unwrap().push_incoming(DONE);
+    app.test_pump_all_sessions();
+    frame(&mut app);
+    assert_eq!(app.test_motion_deadline(), None);
+}
+
+#[test]
+fn motion_deadline_is_rearmed_by_the_first_frame_after_a_hidden_stretch() {
+    let (mut app, _fake) = running_app();
+    frame(&mut app);
+    assert!(app.test_motion_deadline().is_some());
+    app.test_state_mut().window_state.minimized = true;
+    frame(&mut app);
+    // The wake-up fired while hidden and the frame was skipped: the deadline
+    // is left in the past (a not-yet-due one would simply be kept).
+    let past = Instant::now() - Duration::from_secs(1);
+    app.frame_deadlines
+        .arm(DeadlineKind::SidebarMotion, past, Instant::now());
+    assert_eq!(app.test_motion_deadline(), Some(past));
+    app.test_state_mut().window_state.minimized = false;
+    let window = frame(&mut app);
+    assert!(
+        within(app.test_motion_deadline(), window, 100),
+        "{:?}",
+        app.test_motion_deadline()
+    );
+}
+
+#[test]
+fn a_due_motion_frame_is_full_and_skips_the_spinner_invalidate() {
+    let (mut app, _fake) = running_app();
+    frame(&mut app);
+    let armed = app
+        .test_motion_deadline()
+        .expect("armed by the first frame");
+    app.frame_policy.frame_presented(false, false);
+    assert!(!app.test_frame_policy_must_be_full());
+
+    // The deadline is due: the sync marks the next frame full.
+    let tree = app.last_tree.take().unwrap();
+    app.sync_sidebar_motion_deadline(&tree, armed);
+    assert!(
+        app.test_frame_policy_must_be_full(),
+        "motion is time-driven"
+    );
+    app.last_tree = Some(tree);
+
+    // A frame while the deadline runs leaves the v0.4.6 spinner tick alone.
+    let stale = Instant::now() - Duration::from_secs(5);
+    app.last_spinner_tick = stale;
+    frame(&mut app);
+    assert_eq!(app.test_last_spinner_tick(), stale);
+}
+
+#[test]
+fn motion_off_keeps_the_hourglass_and_arms_nothing() {
+    let mut settings = SettingsState::default();
+    settings.sidebar.motion = false;
+    let mut app = App::new_test_app_with_settings(settings).unwrap();
+    let (_, fake) = app.test_seed_fake_session();
+    fake.lock().unwrap().push_incoming(RUN);
+    app.test_pump_all_sessions();
+    frame(&mut app);
+    assert_eq!(app.test_motion_deadline(), None);
+}
+
+#[test]
+fn deferred_interval_applies_in_the_background_on_battery() {
+    let (mut app, _fake) = running_app();
+    app.set_window_focus(false);
+    app.test_state_mut().window_state.power_source = PowerSource::Battery;
+    let window = frame(&mut app);
+    assert!(
+        within(app.test_motion_deadline(), window, 250),
+        "{:?}",
+        app.test_motion_deadline()
+    );
+}
