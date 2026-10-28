@@ -458,6 +458,7 @@ fn build_sidebar_node(
             running: false,
             done: tile.done,
             errors: tile.errors,
+            appeal: false,
         })
         .collect();
 
@@ -577,6 +578,7 @@ fn terminal_row(
         has_unseen_viewer: badges.viewer_unseen,
         messaging_badge: None,
         remote: state.remote.get(tid).map(remote_mark),
+        appeal: false,
     }
 }
 

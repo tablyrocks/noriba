@@ -32,6 +32,8 @@ pub struct RailTileRow {
     pub errors: usize,
     /// Terminals of the project that finished successfully.
     pub done: usize,
+    /// #140: a terminal of this project asks for attention (spec §3.3).
+    pub appeal: bool,
 }
 
 /// #87: what marks a row or card as a remote terminal.
@@ -76,6 +78,8 @@ pub struct TerminalRow {
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
+    /// #140: this row's wait asks for attention (spec §3.3).
+    pub appeal: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card

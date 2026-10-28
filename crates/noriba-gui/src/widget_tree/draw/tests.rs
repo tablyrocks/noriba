@@ -21,6 +21,7 @@ fn fixture_tree() -> WidgetTree {
                     running: false,
                     done: 0,
                     errors: 0,
+                    appeal: false,
                 }],
                 rail_scroll_y: 0.0,
                 current: vec![TerminalRow {
@@ -40,6 +41,7 @@ fn fixture_tree() -> WidgetTree {
                     has_unseen_viewer: false,
                     messaging_badge: None,
                     remote: None,
+                    appeal: false,
                 }],
                 elsewhere: Vec::new(),
                 panel_scroll_y: 0.0,
