@@ -360,6 +360,9 @@ impl App {
         #[cfg(target_os = "windows")]
         app.window()
             .set_status_popup_fonts(app.backend.dwrite_font_loader());
+        #[cfg(target_os = "macos")]
+        app.window()
+            .set_status_popup_fonts(app.backend.coretext_font_loader());
 
         // v0.4.8: enable the action-history ring only when opted into —
         // `push` no-ops behind an atomic check otherwise, but this keeps

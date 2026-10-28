@@ -197,6 +197,24 @@ impl TerminalView {
         self.drain_pending_inputs();
     }
 
+    /// #144: render the status popup panel (`platform/macos/status_popup.rs`): one `App` call
+    /// under the host borrow, whether or not the main window is hidden. A busy host retries on
+    /// `redraw`.
+    pub(crate) fn render_status_popup_now(&self, redraw: &RedrawScheduler) {
+        match self.ivars().host.try_borrow_mut() {
+            Ok(mut guard) => {
+                if let Some(host) = guard.as_mut() {
+                    host.app.render_status_popup();
+                }
+            }
+            Err(_) => {
+                redraw.request();
+                return;
+            }
+        }
+        self.drain_pending_inputs();
+    }
+
     /// `keyDown:` (spec §4.2 steps 0-4) for `client`, the view whose input
     /// context gets `interpretKeyEvents:`: this view, or a modal sheet's
     /// `ModalView` (v0.4.20 spec §4.1). The router decision always runs

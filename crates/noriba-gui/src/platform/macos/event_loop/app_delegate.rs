@@ -89,6 +89,8 @@ define_class!(
                 // v0.5.2: remove this instance's notifications (spec §5.5).
                 os_notify::remove_own_on_terminate(&window);
                 crate::platform::macos::viewer::shutdown_on_terminate(&window);
+                // #144: the menu bar item goes with the process.
+                crate::platform::macos::status_item::remove_on_terminate(&window);
             }
             // AppKit calls `exit()` next, so the App (and its IPC server) is
             // never dropped: remove the `noriba-cli` socket here.

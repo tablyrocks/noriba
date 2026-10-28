@@ -132,6 +132,8 @@ pub(super) enum Inner {
         /// (`platform/macos/os_notify.rs`). Never borrowed across a UN call.
         /// Boxed for the same reason as `viewer`.
         os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
+        /// #144: the menu bar item and its popup panel (`platform/macos/status_item.rs`).
+        status_item: MainThreadBound<Box<RefCell<super::status_item::StatusItemHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -161,6 +163,7 @@ impl Window {
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
                 viewer: MainThreadBound::new(Box::default(), mtm),
                 os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
+                status_item: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),

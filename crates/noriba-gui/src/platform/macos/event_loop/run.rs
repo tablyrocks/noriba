@@ -14,6 +14,7 @@ use crate::cli::Cli;
 use crate::platform::macos::geometry::{launch_restore_plan, ns_rect};
 use crate::platform::macos::menu::{MenuTarget, install_main_menu};
 use crate::platform::macos::redraw::RedrawScheduler;
+use crate::platform::macos::status_item::StatusItemTarget;
 
 use super::app_delegate::AppDelegate;
 use super::offscreen_window::OffscreenWindow;
@@ -66,6 +67,8 @@ pub struct WindowOpts {
     pub activation: NSApplicationActivationPolicy,
     pub show: ShowMode,
     pub window_class: WindowClass,
+    /// #144: add the menu bar item; test windows only record what App asks for.
+    pub status_item: bool,
 }
 
 impl WindowOpts {
@@ -75,6 +78,7 @@ impl WindowOpts {
             activation: NSApplicationActivationPolicy::Regular,
             show: ShowMode::KeyAndFront,
             window_class: WindowClass::Plain,
+            status_item: true,
         }
     }
 
@@ -89,6 +93,7 @@ impl WindowOpts {
                 origin: NSPoint::new(-20000.0, -20000.0),
             },
             window_class: WindowClass::Offscreen,
+            status_item: false,
         }
     }
 }
@@ -102,6 +107,9 @@ pub struct MainWindow {
     /// The window's content view, holding `view` (v0.5.0).
     pub container: Retained<ContainerView>,
     pub menu_target: Retained<MenuTarget>,
+    /// #144: the menu bar item's click target (`None` on test windows);
+    /// its button holds it weakly.
+    pub status_item: Option<Retained<StatusItemTarget>>,
     /// `NSApp` holds its delegate weakly; this keeps it alive.
     #[doc(hidden)]
     pub delegate: Retained<AppDelegate>,
@@ -258,6 +266,14 @@ pub fn build_main_window(
         crate::platform::macos::window::set_ns_appearance(&window, dark);
     }
     view.boot_with(mtm, boot)?;
+    // #144: the product's menu bar item, shown on a later main-queue turn.
+    let status_item = opts.status_item.then(|| {
+        let target = StatusItemTarget::new(mtm, &view);
+        if let Some(window) = view.window_services() {
+            window.enable_status_item(target.clone());
+        }
+        target
+    });
 
     window.makeFirstResponder(Some(view.as_super()));
     // Centre a window that has no restored frame (the first-run default
@@ -300,6 +316,7 @@ pub fn build_main_window(
         view,
         container,
         menu_target,
+        status_item,
         delegate,
     })
 }

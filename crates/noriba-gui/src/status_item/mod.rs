@@ -1,6 +1,7 @@
 //! #144: the tray status item (Windows notification area / macOS menu bar).
 
 pub mod icon;
+pub mod menu_bar;
 pub mod summary;
 
 use noriba_gallery::widgets::status_popup::{StatusPopup, StatusPopupRow, StatusPopupSection};
