@@ -237,3 +237,31 @@ fn os_notification_click_still_activates() {
     assert_eq!(app.state().active_terminal, Some(other));
     assert_eq!(app.window().test_bring_to_front_requests(), 1);
 }
+
+/// While the window is minimized a due tray age gets a wake-up instead of a paint (no
+/// `WM_PAINT` reaches a minimized window), and the frame it brings re-arms the next age.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame() {
+    let (mut app, _, other, _) = two_project_app();
+    let since = Instant::now()
+        .checked_sub(Duration::from_secs(90))
+        .expect("the clock is past 90 s");
+    wait_since(&mut app, other, since);
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines
+        .arm(DeadlineKind::StatusItemAge, past, now);
+    let (full_before, _) = app.window().test_invalidation_counts();
+
+    let mut router = crate::app::InputRouter::new();
+    router.on_deadline(&mut app);
+    let (full_after, _) = app.window().test_invalidation_counts();
+    assert_eq!(full_after, full_before + 1, "one wake-up was requested");
+
+    app.render().unwrap();
+    let next = age_deadline(&app).expect("re-armed by the hidden frame");
+    assert!(next > Instant::now(), "the next age is ahead: {next:?}");
+    assert_eq!(next, since + Duration::from_secs(120));
+}

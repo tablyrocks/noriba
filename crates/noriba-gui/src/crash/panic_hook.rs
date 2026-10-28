@@ -59,6 +59,10 @@ pub fn install_panic_hook_early() {
         // 3) Standard stderr dump, same as before v0.4.8.
         default_hook(info);
 
+        // #144: remove the tray icon before the dialog (exit(1) below leaves a ghost icon).
+        #[cfg(target_os = "windows")]
+        crate::platform::windows::remove_status_item_for_crash();
+
         // 4) User-facing dialog, now including the report path when available.
         #[cfg(target_os = "windows")]
         show_message_box_with_report_path(info, get_last_report_path());

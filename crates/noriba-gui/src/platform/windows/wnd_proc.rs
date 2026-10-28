@@ -38,7 +38,8 @@ use super::input::{
 };
 use super::timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
-    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY, WM_NORIBA_VIEWER, WM_NORIBA_WAKE,
+    anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -219,6 +220,8 @@ pub(super) enum DispatchOp {
     Viewer(super::viewer::ViewerEvent),
     /// v0.5.2: a toast of this terminal was clicked.
     OsNotificationClicked(crate::state::ids::TerminalId),
+    /// #144: the tray icon or its popup reported an input.
+    StatusItem(crate::status_item::StatusItemInput),
 }
 
 thread_local! {
@@ -414,6 +417,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_os_notification_clicked(tid);
                 None
             }
+            DispatchOp::StatusItem(input) => {
+                h.on_status_item_input(input);
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -495,6 +502,8 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
         // v0.5.2: WinRT toast calls can pump messages and re-enter App, so
         // they run here, outside any `&mut App`.
         super::os_notify::flush();
+        // #144: `Shell_NotifyIconW` waits on Explorer, so it runs outside the borrow too.
+        super::status_item::flush();
     }
     result
 }
@@ -668,6 +677,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             m if m == WM_NORIBA_DEADLINE => {
                 call_handler(DispatchOp::Deadline);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_TRAY => {
+                if let Some(input) = super::status_item::input_for_callback(lparam) {
+                    call_handler(DispatchOp::StatusItem(input));
+                }
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
@@ -1065,6 +1080,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
             // `RegisterWindowMessageW` returns 0 on failure; never match WM_NULL.
             m if m != 0 && m == super::single_instance::activate_message() => {
                 super::single_instance::bring_to_front(hwnd);
+                LRESULT(0)
+            }
+            // #144: Explorer restarted; the notification-area icon must be added again.
+            m if m != 0 && m == super::status_item::taskbar_created_message() => {
+                super::status_item::recreate();
                 LRESULT(0)
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),

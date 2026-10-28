@@ -66,7 +66,7 @@ fn normalized_exe_path(exe_path: &Path) -> String {
 
 /// 64-bit FNV-1a: stable across Rust releases (unlike `DefaultHasher`), so
 /// a binary rebuilt with another toolchain at the same path keeps its key.
-fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
         hash ^= u64::from(b);

@@ -244,6 +244,8 @@ pub trait WindowHandler {
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
     /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
     fn on_deadline(&mut self) {}
+    /// #144: the tray icon or its popup reported an input.
+    fn on_status_item_input(&mut self, _input: crate::status_item::StatusItemInput) {}
 }
 
 mod appearance;
@@ -251,7 +253,11 @@ mod deadline;
 mod open_path;
 pub use open_path::platform_is_package;
 mod os_notify;
+mod status_icon;
 mod status_item;
+pub use status_item::{
+    remove_status_item_for_crash, shutdown_status_item, test_status_item_shell_calls, tray_guid,
+};
 mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
@@ -259,7 +265,7 @@ pub use os_notify::{
 mod timer;
 pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
-    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
     cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
 };
 
