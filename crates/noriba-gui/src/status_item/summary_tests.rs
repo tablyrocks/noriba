@@ -254,6 +254,29 @@ fn other_lists_failed_dead_bell_stale_then_processes_and_never_idle_shells() {
 }
 
 #[test]
+fn a_stale_remote_agent_is_other_and_calm() {
+    let mut state = two_projects();
+    let r = remote(
+        &mut state,
+        0,
+        "far",
+        WireStatus::AgentWorking,
+        LinkState::Stale,
+    );
+    let summary = plain(&state);
+    assert!(summary.agent_working.is_empty());
+    assert_eq!(
+        summary
+            .other
+            .iter()
+            .map(|r| (r.tid, r.badge))
+            .collect::<Vec<_>>(),
+        [(r, BadgeKind::RemoteStale)]
+    );
+    assert_eq!(summary.tray_state(), TrayState::Calm);
+}
+
+#[test]
 fn hide_body_uses_the_fallback_text() {
     let mut state = two_projects();
     let a = local(&mut state, 0, "a", TerminalStatus::Alive);

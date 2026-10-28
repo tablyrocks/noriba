@@ -7,11 +7,12 @@ use noriba_messaging::mirror::WireStatus;
 use crate::session::Session;
 use crate::state::RunBy;
 use crate::state::ids::TerminalId;
-use crate::state::remote::RemoteHub;
+use crate::state::remote::{LinkState, RemoteHub};
 use crate::state::session_status::SessionStatus;
 
 /// What runs in `tid`: a live session's status, or a remote terminal's last
-/// reported one (#87). `None` when nothing runs or the terminal is unknown.
+/// reported one (#87). `None` when nothing runs or the terminal is unknown; a
+/// stale remote runs nothing, since its last report can no longer be trusted.
 pub fn run_kind(
     sessions: &HashMap<TerminalId, Session>,
     remote: &RemoteHub,
@@ -23,6 +24,7 @@ pub fn run_kind(
             _ => None,
         },
         None => remote.get(tid).and_then(|r| match r.status {
+            _ if r.link == LinkState::Stale => None,
             WireStatus::AgentWorking => Some(RunBy::Agent),
             WireStatus::Running => Some(RunBy::Process),
             _ => None,
@@ -34,7 +36,7 @@ pub fn run_kind(
 mod tests {
     use super::*;
     use crate::messaging::mirror_watch::PeerKey;
-    use crate::state::remote::{LinkState, RemoteTerminal};
+    use crate::state::remote::RemoteTerminal;
     use noriba_messaging::mirror::{HostOs, WireCursor};
     use std::time::Instant;
 
@@ -115,6 +117,16 @@ mod tests {
         ] {
             let (hub, id) = remote_with(status);
             assert_eq!(run_kind(&sessions, &hub, id), want, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn a_stale_remote_runs_nothing() {
+        let sessions = HashMap::new();
+        for status in [WireStatus::AgentWorking, WireStatus::Running] {
+            let (mut hub, id) = remote_with(status);
+            hub.get_mut(id).expect("remote").link = LinkState::Stale;
+            assert_eq!(run_kind(&sessions, &hub, id), None, "{status:?}");
         }
     }
 
