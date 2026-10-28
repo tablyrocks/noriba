@@ -188,9 +188,10 @@ impl App {
 impl InputRouter {
     /// The window's deadline wake-up fired: repaint when a deadline is due,
     /// otherwise re-arm the earliest one (a frame in between cleared the
-    /// deadline this wake-up was for). Never repaints for nothing. Both
-    /// deadline kinds concern the main window (the echo of a key the shell
-    /// got, a preview card, the #140 sidebar motion frame), so native modal windows are not repainted.
+    /// deadline this wake-up was for). Never repaints for nothing. Every
+    /// deadline kind concerns the main window (the echo of a key the shell
+    /// got, a preview card, the #140 sidebar motion frame), so native modal
+    /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
         if app.frame_deadlines.due(Instant::now()) {
             app.window().invalidate();

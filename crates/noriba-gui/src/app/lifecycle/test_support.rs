@@ -110,13 +110,14 @@ impl App {
         Ok(app)
     }
 
-    /// Test-only: push the current workspace and settings snapshots and
-    /// write both files now instead of after the 500 ms debounce.
+    /// Test-only (#140): pin the motion clock so a frame at origin draws phase 0.
     #[doc(hidden)]
     pub fn test_set_motion_origin(&mut self, origin: Instant) {
         self.animations.motion_origin = origin;
     }
 
+    /// Test-only: push the current workspace and settings snapshots and
+    /// write both files now instead of after the 500 ms debounce.
     #[doc(hidden)]
     pub fn test_flush_saves(&self) {
         self.mark_dirty();

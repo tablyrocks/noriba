@@ -11,7 +11,7 @@ pub const SPINNER_TICK_MS: u64 = 66;
 /// v0.4.7 deferred cadence (ms) while in the background and power-saving.
 pub const SPINNER_TICK_DEFERRED_MS: u64 = 500;
 /// #140: frame cadence (ms) of the sidebar's spinner / breathe / ripple;
-/// one frame measured 4.17 ms (Task 1), so 100 ms stays cheap.
+/// one frame measured 4.17 ms (full frame, 2026-10-28, spec §4), so 100 ms stays cheap.
 pub const MOTION_FRAME_MS: u64 = 100;
 /// #140: deferred motion cadence (ms) while in the background and
 /// power-saving, under the same condition as [`SPINNER_TICK_DEFERRED_MS`].
