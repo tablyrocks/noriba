@@ -79,14 +79,7 @@ impl TerminalBadges {
             out.push(BadgeKind::Failed);
         }
         if let Some(kind) = self.attention {
-            let badge = match kind {
-                WaitKind::Permission => BadgeKind::Attention,
-                WaitKind::Question => BadgeKind::AttentionQuestion,
-                WaitKind::Auth => BadgeKind::AttentionAuth,
-                WaitKind::Done => BadgeKind::AttentionDone,
-                WaitKind::Error => BadgeKind::AttentionError,
-            };
-            out.push(badge);
+            out.push(BadgeKind::for_wait(kind));
         }
         if self.bell && self.attention.is_none() {
             out.push(BadgeKind::Bell);

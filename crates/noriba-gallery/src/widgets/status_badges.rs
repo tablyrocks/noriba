@@ -34,6 +34,18 @@ pub enum BadgeKind {
 }
 
 impl BadgeKind {
+    /// The attention badge of one wait kind (the single mapping, #144).
+    pub fn for_wait(kind: super::WaitKind) -> BadgeKind {
+        use super::WaitKind;
+        match kind {
+            WaitKind::Permission => BadgeKind::Attention,
+            WaitKind::Question => BadgeKind::AttentionQuestion,
+            WaitKind::Auth => BadgeKind::AttentionAuth,
+            WaitKind::Done => BadgeKind::AttentionDone,
+            WaitKind::Error => BadgeKind::AttentionError,
+        }
+    }
+
     pub fn glyph(self) -> &'static str {
         match self {
             BadgeKind::Dead => "👻",
@@ -158,6 +170,31 @@ mod tests {
         assert_eq!(BadgeKind::ViewerOpened.glyph(), "📄");
         assert_eq!(BadgeKind::MsgAutoEnter.glyph(), "⚡");
         assert_eq!(BadgeKind::MsgManual.glyph(), "⏸️");
+    }
+
+    #[test]
+    fn for_wait_maps_every_wait_kind_to_its_attention_badge() {
+        use super::super::WaitKind;
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Permission),
+            BadgeKind::Attention
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Question),
+            BadgeKind::AttentionQuestion
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Auth),
+            BadgeKind::AttentionAuth
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Done),
+            BadgeKind::AttentionDone
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Error),
+            BadgeKind::AttentionError
+        );
     }
 
     #[test]
