@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use noriba_config::settings::SettingsState;
 
+use crate::app::frame_deadlines::AMBIENT_SNAP_SLACK;
 use crate::app::{App, DeadlineKind};
 use crate::state::window_state::PowerSource;
 
@@ -82,12 +83,12 @@ fn motion_deadline_is_rearmed_by_the_first_frame_after_a_hidden_stretch() {
     assert_eq!(app.test_motion_deadline(), Some(past));
     app.test_state_mut().window_state.minimized = false;
     let window = frame(&mut app);
-    // #148: the deadline is snapped up to the shared grid, so at most one
-    // interval later than `now + interval`.
+    // #148: snapped to the shared grid, so within [now + interval - slack, now + 2 * interval - slack).
     let interval = Duration::from_millis(100);
     assert!(
         app.test_motion_deadline()
-            .is_some_and(|at| at >= window.0 + interval && at < window.1 + interval * 2),
+            .is_some_and(|at| at + AMBIENT_SNAP_SLACK >= window.0 + interval
+                && at + AMBIENT_SNAP_SLACK < window.1 + interval * 2),
         "{:?}",
         app.test_motion_deadline()
     );

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use noriba_render::{LayerRequest, RenderBackend};
 
 use super::App;
+use super::frame_deadlines::AMBIENT_SNAP_SLACK;
 use crate::state::ids::TerminalId;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::WidgetNode;
@@ -62,7 +63,7 @@ impl PreviewCardCache {
                 return reuse(None);
             }
             let due = entry.last_refresh + PREVIEW_REFRESH_MIN;
-            if now < due {
+            if now + AMBIENT_SNAP_SLACK < due {
                 return reuse(Some(due));
             }
         }
@@ -205,7 +206,7 @@ mod tests {
         assert_eq!(plan.request.version, 8);
         assert_eq!(plan.refresh_due, Some(t0 + PREVIEW_REFRESH_MIN));
         // Still waiting a little later, with the same deadline.
-        let plan = cache.plan(tid, 9, t0 + ms(90));
+        let plan = cache.plan(tid, 9, t0 + ms(70));
         assert!(plan.request.allow_stale);
         assert_eq!(plan.refresh_due, Some(t0 + ms(100)));
     }
@@ -223,6 +224,21 @@ mod tests {
         let plan = cache.plan(tid, 9, t0 + ms(150));
         assert!(plan.request.allow_stale);
         assert_eq!(plan.refresh_due, Some(t0 + ms(200)));
+    }
+
+    #[test]
+    fn a_wake_up_a_few_ms_early_of_the_throttle_still_refreshes() {
+        let mut cache = PreviewCardCache::default();
+        let (tid, t0) = (TerminalId::new(), Instant::now());
+        cache.plan(tid, 7, t0);
+        let plan = cache.plan(tid, 8, t0 + ms(50));
+        assert!(plan.request.allow_stale, "50 ms is too soon");
+        let plan = cache.plan(tid, 8, t0 + ms(100) - ms(10));
+        assert!(
+            !plan.request.allow_stale,
+            "within the slack of the due time"
+        );
+        assert_eq!(plan.refresh_due, None);
     }
 
     #[test]

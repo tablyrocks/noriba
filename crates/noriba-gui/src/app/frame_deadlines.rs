@@ -23,6 +23,10 @@ use super::{App, InputRouter};
 /// max).
 pub const ECHO_FALLBACK: Duration = Duration::from_millis(32);
 
+/// Wake-ups run a few ms late; a grid point this close before the asked
+/// time still counts when snapping an ambient deadline.
+pub const AMBIENT_SNAP_SLACK: Duration = Duration::from_millis(20);
+
 /// Why a frame is wanted at a given time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeadlineKind {
@@ -105,7 +109,7 @@ impl FrameDeadlines {
             .then_some(after)
     }
 
-    /// #148: the first point `>= at` of the grid `origin + k * interval`
+    /// #148: the first point `>= at - AMBIENT_SNAP_SLACK` of the grid `origin + k * interval`
     /// shared by every ambient deadline; the first call sets the origin.
     pub fn snap_ambient(&mut self, at: Instant, interval: Duration) -> Instant {
         let origin = match self.ambient_origin {
@@ -119,7 +123,8 @@ impl FrameDeadlines {
         if step == 0 {
             return at;
         }
-        let k = at.duration_since(origin).as_nanos().div_ceil(step);
+        let from = at.checked_sub(AMBIENT_SNAP_SLACK).unwrap_or(at).max(origin);
+        let k = from.duration_since(origin).as_nanos().div_ceil(step);
         origin + Duration::from_nanos((k * step) as u64)
     }
 
@@ -139,8 +144,8 @@ impl FrameDeadlines {
     }
 
     /// A frame was presented at `now`: it shows whatever output arrived, so
-    /// the echo fallback is satisfied; a preview refresh or a page-request
-    /// deadline only once due.
+    /// the echo fallback and the #148 ambient output are satisfied; a
+    /// preview refresh, sidebar motion or page-request deadline only once due.
     pub fn rendered(&mut self, now: Instant) {
         self.echo_fallback = None;
         // #148: any presented frame shows the background output too.
@@ -277,7 +282,7 @@ mod tests {
 
     use noriba_terminal::FedChange;
 
-    use super::{DeadlineKind, FrameDeadlines};
+    use super::{AMBIENT_SNAP_SLACK, DeadlineKind, FrameDeadlines};
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -432,6 +437,8 @@ mod tests {
         assert_eq!(d.snap_ambient(t0, ms(100)), t0);
         assert_eq!(d.snap_ambient(t0 + ms(30), ms(100)), t0 + ms(100));
         assert_eq!(d.snap_ambient(t0 + ms(100), ms(100)), t0 + ms(100));
+        assert_eq!(d.snap_ambient(t0 + ms(115), ms(100)), t0 + ms(100));
+        assert_eq!(d.snap_ambient(t0 + ms(125), ms(100)), t0 + ms(200));
         assert_eq!(d.snap_ambient(t0 + ms(170), ms(100)), t0 + ms(200));
     }
 
@@ -443,9 +450,36 @@ mod tests {
         for step in 0..=85u64 {
             let t = t0 + ms(1 + step * 7);
             let s = d.snap_ambient(t, ms(250));
-            assert!(s >= t, "never before the asked time");
+            assert!(s + AMBIENT_SNAP_SLACK >= t, "at most the slack early");
             assert!(s < t + ms(250), "less than one interval late");
         }
+    }
+
+    #[test]
+    fn motion_rearm_after_a_late_frame_stays_one_interval() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient(g, ms(100)), g);
+        for k in 1..=5u64 {
+            for delta in [1, 5, 19] {
+                let now = g + ms(k * 100 + delta);
+                assert_eq!(
+                    d.snap_ambient(now + ms(100), ms(100)),
+                    g + ms((k + 1) * 100)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn snap_keeps_the_origin() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.snap_ambient(g, ms(100));
+        d.snap_ambient(g + ms(333), ms(100));
+        d.snap_ambient(g + ms(1234), ms(100));
+        assert_eq!(d.snap_ambient(g + ms(40), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient(g + ms(990), ms(100)), g + ms(1000));
     }
 
     #[test]
