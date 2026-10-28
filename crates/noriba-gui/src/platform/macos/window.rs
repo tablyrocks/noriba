@@ -33,6 +33,7 @@ use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
+use crate::platform::frame_cause::{FrameCause, FrameCauseFlags};
 use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::event_loop::{ContainerView, TerminalView};
@@ -110,6 +111,8 @@ pub struct Window {
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
     deadline: Arc<Mutex<Option<Instant>>>,
+    /// #148: why the next frame was asked for (shared with the `WakeFn`).
+    frame_cause: Arc<FrameCauseFlags>,
 }
 
 pub(super) enum Inner {
@@ -167,6 +170,7 @@ impl Window {
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
+            frame_cause: Arc::default(),
         }
     }
 
@@ -190,6 +194,7 @@ impl Window {
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
+            frame_cause: Arc::default(),
         }
     }
 
@@ -642,6 +647,7 @@ impl Window {
     /// Queue one coalesced full render on the main queue (D11). Headless
     /// windows only record the dirt.
     pub fn invalidate(&self) {
+        self.frame_cause.note_explicit();
         match &*self.inner {
             Inner::AppKit { redraw, .. } => redraw.request(),
             Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Full),
@@ -669,6 +675,7 @@ impl Window {
 
     /// Queue a render that only needs `rect_dip` (v0.5.0-mac.5b spec §2-4).
     pub fn invalidate_body_rect(&self, rect_dip: Rect, _dpi: f32) {
+        self.frame_cause.note_explicit();
         match &*self.inner {
             Inner::AppKit { redraw, .. } => redraw.request_partial(rect_dip),
             Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Partial(rect_dip)),
@@ -956,13 +963,32 @@ impl Window {
     /// holds only a weak requester, so a PTY reader thread outliving the
     /// view never drops main-thread state.
     pub fn make_wake_fn(&self) -> WakeFn {
+        let flags = Arc::clone(&self.frame_cause);
         match &*self.inner {
             Inner::AppKit { redraw, .. } => {
                 let requester = redraw.requester();
-                Arc::new(move || requester.request())
+                Arc::new(move || {
+                    flags.note_wake();
+                    requester.request()
+                })
             }
-            Inner::Headless { .. } => Arc::new(|| {}),
+            Inner::Headless { .. } => Arc::new(move || flags.note_wake()),
         }
+    }
+
+    /// #148: read and clear why the frame being rendered was asked for.
+    pub fn take_frame_cause(&self) -> FrameCause {
+        self.frame_cause.take()
+    }
+
+    /// #148: call at every exit of a render. A no-op here: `RedrawScheduler`
+    /// keeps a request made during render, so no mark needs forgetting.
+    pub fn end_render(&self) {}
+
+    /// Test seam: record a wake as the `WakeFn` would, without requesting.
+    #[doc(hidden)]
+    pub fn test_note_wake(&self) {
+        self.frame_cause.note_wake();
     }
 }
 

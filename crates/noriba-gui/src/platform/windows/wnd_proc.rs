@@ -627,6 +627,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             m if m == WM_NORIBA_WAKE => {
+                // #148: `request_frame_after_render` posts wparam 1 (an
+                // explicit request); the `WakeFn` and `wake_reader` post 0.
+                if wparam.0 == 1 {
+                    super::frame_flags::of(hwnd).note_explicit();
+                }
                 // Fresh PTY output landed on a background thread. Normally we
                 // just mark the client area dirty and let Windows dispatch a
                 // WM_PAINT; App::render's Phase A then pumps the pending
@@ -995,6 +1000,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
             WM_NCDESTROY => {
                 super::viewer::shutdown(hwnd);
                 super::viewer_slots::remove(hwnd);
+                super::frame_flags::remove(hwnd);
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_DESTROY => {

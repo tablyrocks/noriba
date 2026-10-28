@@ -1,4 +1,5 @@
 //! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
+mod ambient_frames;
 mod cursor_hide_frames;
 mod handle_mouse_drag;
 mod key_frames;

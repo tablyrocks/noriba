@@ -358,3 +358,97 @@ fn a_cursor_hide_chunk_without_echo_paints_at_the_deadline() {
     pump_for(&mut h, Duration::from_millis(100));
     assert_eq!(presented(&h), before + 1, "exactly one frame");
 }
+
+/// Paints that run `on_paint` actions for the frame-cause tests (#148).
+struct CauseHandler {
+    window: Window,
+    /// Run inside the next paint, in order: request-after-render, invalidate.
+    request_after_render: bool,
+    invalidate: bool,
+}
+
+impl WindowHandler for CauseHandler {
+    fn on_paint(&mut self) {
+        if std::mem::take(&mut self.request_after_render) {
+            self.window.request_frame_after_render();
+        }
+        if std::mem::take(&mut self.invalidate) {
+            self.window.invalidate();
+        }
+        self.window.end_render();
+    }
+    fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+    fn on_char(&mut self, _ch: u16, _repeat: u16) {}
+    fn on_resize(&mut self, _w: u32, _h: u32) {}
+    fn on_close_request(&mut self) {}
+}
+
+fn cause_harness() -> HandlerHarness<CauseHandler> {
+    let window = Window::create_test_with_real_proc_shown().expect("shown test window");
+    let mut h = install_handler_for_test(
+        window,
+        CauseHandler {
+            window,
+            request_after_render: false,
+            invalidate: false,
+        },
+    );
+    h.send(WM_PAINT, 0, 0);
+    h.pump();
+    let _ = window.take_frame_cause();
+    h
+}
+
+#[test]
+fn wake_fn_marks_a_wake_and_invalidate_marks_explicit() {
+    let mut h = cause_harness();
+    let window = h.window();
+    (window.make_wake_fn())();
+    h.pump();
+    let cause = window.take_frame_cause();
+    assert!(cause.wake, "the WakeFn marks a wake");
+    assert!(!cause.explicit, "a wake alone is not an explicit request");
+
+    window.invalidate();
+    let cause = window.take_frame_cause();
+    assert!(cause.explicit, "invalidate marks explicit");
+    assert!(!cause.wake);
+}
+
+#[test]
+fn request_after_render_is_explicit_after_end_render() {
+    let mut h = cause_harness();
+    h.handler_mut().request_after_render = true;
+    h.send(WM_PAINT, 0, 0);
+    // Dispatch only the posted wparam-1 wake: a full pump would also run the
+    // paint it invalidates, whose `take` + `end_render` consume the cause.
+    let mut msg = MSG::default();
+    // SAFETY: a plain message loop on this thread for its own window.
+    unsafe {
+        while PeekMessageW(
+            &mut msg,
+            Some(h.hwnd()),
+            WM_NORIBA_WAKE,
+            WM_NORIBA_WAKE,
+            PM_REMOVE,
+        )
+        .as_bool()
+        {
+            DispatchMessageW(&msg);
+        }
+    }
+    let cause = h.window().take_frame_cause();
+    assert!(cause.explicit, "the requested frame is explicit");
+    assert!(!cause.wake);
+}
+
+#[test]
+fn invalidate_inside_render_does_not_leak_into_the_next_frame() {
+    let mut h = cause_harness();
+    h.handler_mut().invalidate = true;
+    h.send(WM_PAINT, 0, 0);
+    assert!(
+        !h.window().take_frame_cause().explicit,
+        "end_render forgets an invalidate the ValidateRect wipes"
+    );
+}
