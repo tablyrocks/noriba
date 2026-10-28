@@ -113,6 +113,11 @@ impl App {
     /// Test-only: push the current workspace and settings snapshots and
     /// write both files now instead of after the 500 ms debounce.
     #[doc(hidden)]
+    pub fn test_set_motion_origin(&mut self, origin: Instant) {
+        self.animations.motion_origin = origin;
+    }
+
+    #[doc(hidden)]
     pub fn test_flush_saves(&self) {
         self.mark_dirty();
         self.mark_settings_dirty();

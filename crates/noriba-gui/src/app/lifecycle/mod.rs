@@ -228,6 +228,7 @@ impl App {
         // until the user switched terminals once, since `gradient_value`
         // defaults to 0.0 for an id that has never been animated.
         let mut animations = AnimationState::new();
+        animations.sidebar_motion = settings.sidebar.motion;
         if let Some(tid) = state.active_terminal {
             animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
         }
