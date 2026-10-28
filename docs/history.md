@@ -3119,8 +3119,9 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
   the last wire variant (`MIRROR_VERSION` stays 1). Only an agent spins the ring, breathes the tile dot and arms the
   motion deadline; a process is a static gear badge and a grey tile dot. Every other reader of `Running` keeps its
   meaning. This settles the known limitation recorded under v0.5.27.
-- Tray / menu bar: an always-on notification-area icon (Windows) and menu bar item (macOS) show calm, working (a
-  dot) or needs-you (an amber count, `9+` from ten), with a tooltip. A click opens a popup drawn with the gallery
+- Tray / menu bar: an always-on notification-area icon (Windows) and menu bar item (macOS) show calm, working or needs-you
+  with a tooltip: the Windows icon shows a big blue (working) / red-orange (needs you) dot without a number (the
+  count is in the tooltip and popup), the macOS item shows the `●` / `● n` title. A click opens a popup drawn with the gallery
   `StatusPopup` widget: Needs you (every wait of every project and remote, oldest first), Agent working, Other
   (failed, dead, bell, stale, then processes), `All quiet` when empty. Up / Down / Enter, Esc, click outside and a
   second icon click work; a row activates its terminal through `App::activate_from_outside`.

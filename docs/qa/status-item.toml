@@ -52,16 +52,18 @@ tests = [
 
 [[item]]
 id = "STATUS-005"
-title = "The tray icon is composed from the app icon: calm is the base icon, working paints a bottom-right dot only, needs-you paints the count digits and 10 or more shows 9+, at 32 px too"
+title = "The tray icon is composed from the app icon: calm is the base icon, working paints a blue bottom-right dot and needs-you a bigger red-orange one with no digits for any count, anti-aliased with a transparent ring, at 16, 20, 24 and 32 px, in fixed tray colours"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::status_item::icon::tests::calm_returns_the_base",
-  "noriba-gui[lib]::status_item::icon::tests::working_paints_the_bottom_right_disc_only",
-  "noriba-gui[lib]::status_item::icon::tests::needs_you_paints_count_digits",
-  "noriba-gui[lib]::status_item::icon::tests::ten_or_more_shows_nine_plus",
-  "noriba-gui[lib]::status_item::icon::tests::scales_to_32px",
+  "noriba-gui[lib]::status_item::icon::tests::working_paints_a_blue_bottom_right_dot",
+  "noriba-gui[lib]::status_item::icon::tests::needs_you_paints_a_bigger_red_orange_dot_without_digits",
+  "noriba-gui[lib]::status_item::icon::tests::needs_you_looks_the_same_for_any_count",
+  "noriba-gui[lib]::status_item::icon::tests::scales_to_16_20_24_32",
+  "noriba-gui[lib]::status_item::icon::tests::edges_are_anti_aliased",
+  "noriba-gui[lib]::status_item::icon::tests::tray_colours_are_fixed",
   "noriba-gui[lib]::status_item::icon::tests::default_colors_come_from_the_default_theme",
 ]
 
