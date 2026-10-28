@@ -202,7 +202,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-011"
-title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
+title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows, the running row's ring and the waiting row's and tile's ripple at motion phase 0 (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -211,8 +211,8 @@ tests = [
   "gate:pixel-gallery",
 ]
 
-# Hover fades are time-driven and the snapshot frames have no pointer; no
-# pixel scene has a running terminal.
+# Hover fades are time-driven and the snapshot frames have no pointer; only
+# the sidebar-expanded scene has a running terminal (frozen at motion phase 0).
 [[item]]
 id = "SIDEBAR-012"
 title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the ✋ count dot, the running dot, the separator and the row texts look right at 100% and 150%"
@@ -400,3 +400,107 @@ tests_macos = [
   "noriba-gui[lib]::state::app_state_nav::tests::a_closed_background_last_seen_terminal_falls_back_to_the_first",
   "noriba-gui[lib]::state::app_state_nav::tests::closing_the_active_terminal_remembers_its_replacement_as_last_seen",
 ]
+
+[[item]]
+id = "SIDEBAR-021"
+title = "Motion phase, ring, breathe and ripple geometry follow the spec values (1 s / 1.4 s periods, 6 px ring, 1.35× breathe, 7 px row ripple, 3 px tile ripple) and the ripple colour follows the wait kind"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_motion::tests::phase_wraps_within_the_period",
+  "noriba-gallery[lib]::widgets::status_motion::tests::periods_match_the_spec",
+  "noriba-gallery[lib]::widgets::status_motion::tests::spin_turns_once_per_period",
+  "noriba-gallery[lib]::widgets::status_motion::tests::breathe_peaks_mid_period",
+  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_expands_and_fades",
+  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_colors_follow_the_wait_kind",
+  "noriba-gallery[lib]::widgets::status_motion::tests::spin_badge_is_one_arc_centred_in_the_slot",
+  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_circle_is_a_full_turn_at_the_expanded_radius",
+  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_rounded_grows_at_most_three_px_on_a_tile",
+  "noriba-gui[lib]::animation::tests::motion_phase_runs_from_the_origin",
+]
+
+[[item]]
+id = "SIDEBAR-022"
+title = "A running row draws the ring in place of ⏳ and a waiting row rings its attention badge inside the row height; a running tile breathes and an appealing tile rings its indicator inside the rail; without motion both draw as v0.5.26"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_with_spin_draws_an_arc_instead_of_the_hourglass",
+  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_without_motion_keeps_the_hourglass",
+  "noriba-gallery[lib]::widgets::status_motion::tests::a_waiting_row_with_ripple_draws_one_full_circle_around_the_attention_slot",
+  "noriba-gallery[lib]::widgets::status_motion::tests::motion_does_not_move_the_badge_geometry",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_breathes_when_motion_is_on",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring",
+  "noriba-gallery[lib]::widgets::project_rail::tests::motion_none_draws_exactly_what_v0_5_26_drew",
+]
+
+[[item]]
+id = "SIDEBAR-023"
+title = "A wait appeals unless its terminal is active while noriba is focused; ELSEWHERE and remote rows follow the same rule"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::badges::tests::row_appeals_truth_table",
+  "noriba-gui[lib]::app::badges::tests::appeal_follows_focus_for_a_wait_on_the_active_terminal",
+  "noriba-gui[lib]::app::badges::tests::elsewhere_rows_always_appeal",
+  "noriba-gui[lib]::app::badges::tests::remote_rows_spin_and_ripple_like_local_ones",
+]
+
+[[item]]
+id = "SIDEBAR-024"
+title = "The SidebarMotion deadline is armed one interval ahead while a row or tile moves, disarmed the frame nothing moves, re-armed after a hidden stretch, full when due, 250 ms in the background on battery, and silences the v0.4.6 spinner invalidate"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_arms_the_motion_deadline_one_interval_ahead",
+  "noriba-gui[lib]::app::tests::sidebar_motion::motion_deadline_is_disarmed_when_nothing_moves",
+  "noriba-gui[lib]::app::tests::sidebar_motion::motion_deadline_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_motion_frame_is_full_and_skips_the_spinner_invalidate",
+  "noriba-gui[lib]::app::tests::sidebar_motion::deferred_interval_applies_in_the_background_on_battery",
+  "noriba-gui[lib]::app::frame_deadlines::tests::sidebar_motion_is_its_own_slot",
+  "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_defers_exactly_like_the_spinner_tick",
+]
+
+[[item]]
+id = "SIDEBAR-025"
+title = "`[sidebar] motion` defaults to true, round-trips, and false keeps the v0.5.26 sidebar"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::settings::v0_5_27_tests::sidebar_settings_default_enables_motion",
+  "noriba-config[lib]::settings::v0_5_27_tests::settings_toml_without_sidebar_section_loads_with_motion_on",
+  "noriba-config[lib]::settings::v0_5_27_tests::sidebar_motion_false_round_trips",
+  "noriba-gui[lib]::app::tests::sidebar_motion::motion_off_keeps_the_hourglass_and_arms_nothing",
+]
+
+[[item]]
+id = "SIDEBAR-026"
+title = "With real Claude Code the sidebar's ring turns while it works and the badges and tiles ripple while it waits, and `[sidebar] motion = false` restores the v0.5.26 look"
+introduced = "v0.5.27"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/widgets/status_motion.rs",
+  "crates/noriba-gallery/src/widgets/project_rail.rs",
+  "crates/noriba-gallery/src/widgets/terminal_list_item.rs",
+  "crates/noriba-gui/src/animation.rs",
+  "crates/noriba-gui/src/app/badges.rs",
+  "crates/noriba-gui/src/app/frame_deadlines.rs",
+  "crates/noriba-gui/src/app/sidebar.rs",
+  "crates/noriba-gui/src/widget_tree/draw/sidebar.rs",
+]
+steps = """
+1. Run Claude Code in a terminal and start a task that takes a while
+2. Ask it something that needs an answer, then activate that terminal with noriba focused
+3. Start another task, switch away with Alt+Tab / Cmd+Tab and let it finish, then come back
+4. Set `[sidebar] motion = false` in settings.toml and restart; check again at 150% and 200% DPI
+"""
+expect = "While it works the row's ring turns about once a second and the project tile's dot breathes; a question ripples on the row and on the tile; activating that terminal with noriba focused makes it quiet; a ✅ finished while noriba was in the background ripples until you come back; with motion = false the sidebar looks as in v0.5.26; the rings stay inside the row and the rail at every DPI"

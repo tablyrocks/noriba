@@ -143,8 +143,20 @@ fn scene_badges(app: &mut App) {
 /// the current section lists its local rows plus one remote row; ELSEWHERE
 /// shows a terminal that has waited two minutes (`2m`) and one whose shell
 /// exited non-zero with the exit unseen (the failure marker).
+/// v0.5.27 (#140): the active terminal is running, so its row draws the ring
+/// in place of the hourglass, and the waiting ELSEWHERE row and its tile
+/// ripple; the motion clock is pinned so every frame draws phase 0.
 fn scene_sidebar_expanded(app: &mut App) {
-    scene_base(app);
+    app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
+    let (_, running_fake) = app.test_seed_fake_session();
+    {
+        let mut fake = running_fake.lock().expect("fake pty lock");
+        fake.push_incoming(SAMPLE);
+        fake.push_incoming(b"\x1b]133;C\x1b\\");
+    }
+    // The status derives from the OSC 133 events the sync step drains after a pump.
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
     let active = app.test_state_mut().active_project.expect("project");
     let (_, waiting_tid, _waiting_fake) = app.test_add_project_with_fake_terminal();
     let (_, failed_tid, _failed_fake) = app.test_add_project_with_fake_terminal();
@@ -320,8 +332,10 @@ fn gui_pixel_snapshots() {
             setup(&mut app);
             app.test_pump_all_sessions();
             let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            let now = Instant::now();
+            app.test_set_motion_origin(now);
             let (bgra, median) = app
-                .test_render_offscreen(w, h, scale, Instant::now(), *clip)
+                .test_render_offscreen(w, h, scale, now, *clip)
                 .expect("render");
             let image = Image {
                 width: w,
@@ -341,11 +355,13 @@ fn gui_pixel_snapshots() {
             scene_base(&mut app);
             app.test_pump_all_sessions();
             let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            let now = Instant::now();
+            app.test_set_motion_origin(now);
             let (first, _) = app
-                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .test_render_offscreen(w, h, scale, now, None)
                 .expect("render first frame");
             let (second, median) = app
-                .test_render_offscreen(w, h, scale, Instant::now(), None)
+                .test_render_offscreen(w, h, scale, now, None)
                 .expect("render second frame");
             assert!(
                 first == second,

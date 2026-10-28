@@ -126,6 +126,7 @@
 - **Width Limits**: Widths are constrained to 256..=500 DIP (`AppState::SIDEBAR_{MIN,MAX}_PX`; a restored width is clamped, non-finite -> default); collapsing never changes `sidebar_width`.
 - **Status Badges**: OS badges are drawn only through `status_badges::draw_badge`.
 - **ELSEWHERE Priority**: ELSEWHERE classifies ✋ → 🔺 → 👻 → 🔊 → 🔌 (`notable_kind`), not in `stack()` order. `DeadlineKind::SidebarAge` is armed only while ELSEWHERE shows an age; its frame is full.
+- **Sidebar Motion (#140)**: the ring / breathe / ripple are pure functions of `AnimationState::motion_origin` and the tree's `is_running` / `appeal` flags, driven only by `DeadlineKind::SidebarMotion` (a full frame; never an `invalidate` inside `render`); while it is armed the v0.4.6 spinner invalidate is skipped.
 
 ---
 
