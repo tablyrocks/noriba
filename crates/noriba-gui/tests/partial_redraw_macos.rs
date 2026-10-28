@@ -6,7 +6,7 @@
 //! unless `NORIBA_REQUIRE_METAL=1`.
 
 use noriba_gui::app::App;
-use noriba_gui::state::session_status::SessionStatus;
+use noriba_gui::state::session_status::{RunBy, SessionStatus};
 use noriba_terminal::ShellIntegrationEvent;
 use std::time::{Duration, Instant};
 
@@ -285,6 +285,7 @@ fn queue_long_command_finish(app: &mut App) {
         SessionStatus::Running {
             command: Some("sleep 6; echo done".into()),
             start: Instant::now() - Duration::from_secs(6),
+            by: RunBy::Process,
         },
     );
     app.push_shell_event_for_test(

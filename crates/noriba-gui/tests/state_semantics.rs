@@ -6,7 +6,7 @@ use noriba_gui::session::session_with_fake;
 use noriba_gui::state::app_state::{AppState, ToastItem};
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
-use noriba_gui::state::session_status::{CommandRecord, ExitInfo, SessionStatus};
+use noriba_gui::state::session_status::{CommandRecord, ExitInfo, RunBy, SessionStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_pty::FakePty;
 use noriba_terminal::ShellIntegrationEvent;
@@ -716,6 +716,7 @@ impl TestApp {
             SessionStatus::Running {
                 command: Some(cmd.to_string()),
                 start,
+                by: RunBy::Process,
             },
         );
     }

@@ -12,6 +12,6 @@ pub mod remote_input;
 pub mod session_status;
 pub mod shell_choice;
 pub mod window_state;
-pub use session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
+pub use session_status::{CommandRecord, CompletionToast, ExitInfo, RunBy, SessionStatus};
 #[cfg(target_os = "windows")]
 pub mod window_snapshot;

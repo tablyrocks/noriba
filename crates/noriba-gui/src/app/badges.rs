@@ -188,7 +188,7 @@ mod tests {
     use crate::state::ids::{ProjectId, TerminalId};
     use crate::state::project::{TerminalSpec, TerminalStatus};
     use crate::state::remote::RemoteHub;
-    use crate::state::session_status::SessionStatus;
+    use crate::state::session_status::{RunBy, SessionStatus};
     use crate::state::shell_choice::ShellChoice;
     use crate::widget_tree::node::{PreviewCardLayout, RailTileRow, TerminalRow};
     use crate::widget_tree::{WidgetNode, WidgetTree};
@@ -483,6 +483,7 @@ mod tests {
         session_work.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(45),
+            by: RunBy::Process,
         });
         sessions.insert(t_work, session_work);
 
@@ -610,6 +611,7 @@ mod tests {
         session_run.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(10),
+            by: RunBy::Process,
         });
         sessions.insert(t_run, session_run);
 

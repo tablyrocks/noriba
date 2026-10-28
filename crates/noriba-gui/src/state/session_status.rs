@@ -8,6 +8,14 @@ use std::time::{Duration, Instant, SystemTime};
 /// Session state derived from OSC 133 event stream. `Unknown` is the
 /// pre-integration state (no A/B/C/D observed yet — either the shell
 /// hasn't emitted its first prompt or shell integration is disabled).
+/// Who is behind a `Running` status: an AI agent reporting via OSC 7501, or a
+/// plain foreground process seen through OSC 133.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunBy {
+    Agent,
+    Process,
+}
+
 #[derive(Clone, Debug, Default)]
 pub enum SessionStatus {
     #[default]
@@ -16,6 +24,7 @@ pub enum SessionStatus {
     Running {
         command: Option<String>,
         start: Instant,
+        by: RunBy,
     },
     Finished {
         exit_code: Option<i32>,
@@ -215,6 +224,7 @@ mod v0_4_6_main_terminal_tests {
             &SessionStatus::Running {
                 command: Some("ignored".into()),
                 start: Instant::now() - Duration::from_secs(5),
+                by: RunBy::Process,
             },
             None,
             None,
@@ -264,6 +274,7 @@ mod v0_4_6_main_terminal_tests {
         let running = SessionStatus::Running {
             command: None,
             start: now,
+            by: RunBy::Process,
         };
         let label = main_terminal_status_label(&running, Some(now), None, now).unwrap();
         assert_eq!(label.text, "✋ Waiting for input — <1m");
@@ -303,6 +314,7 @@ mod osc7501_session_status_tests {
         s.set_status(SessionStatus::Running {
             command: Some("agent-cli".into()),
             start: Instant::now(),
+            by: RunBy::Process,
         });
         assert!(matches!(s.status(), SessionStatus::Running { .. }));
 
@@ -399,6 +411,7 @@ mod osc7501_session_status_tests {
                 SessionStatus::Running {
                     command: Some("agent-cli".into()),
                     start: Instant::now() - Duration::from_secs(10),
+                    by: RunBy::Process,
                 },
             );
             if let Some(session) = app.session_mut(tid) {
@@ -455,6 +468,7 @@ mod osc7501_session_status_tests {
             SessionStatus::Running {
                 command: Some("claude".into()),
                 start: Instant::now() - Duration::from_secs(20),
+                by: RunBy::Process,
             },
         );
 
@@ -519,6 +533,7 @@ mod osc7501_session_status_tests {
             SessionStatus::Running {
                 command: Some("agent".into()),
                 start: Instant::now() - Duration::from_secs(10),
+                by: RunBy::Process,
             },
         );
         if let Some(session) = app.session_mut(tid) {
@@ -550,6 +565,7 @@ mod osc7501_session_status_tests {
         s.set_status(SessionStatus::Running {
             command: Some("test-command".into()),
             start: t0,
+            by: RunBy::Process,
         });
 
         // While Working, command and start time are preserved
@@ -562,7 +578,7 @@ mod osc7501_session_status_tests {
             id: None,
         });
         match s.status() {
-            SessionStatus::Running { command, start } => {
+            SessionStatus::Running { command, start, .. } => {
                 assert_eq!(command.as_deref(), Some("test-command"));
                 assert_eq!(*start, t0);
             }
@@ -603,7 +619,7 @@ mod osc7501_session_status_tests {
             id: None,
         });
         match s.status() {
-            SessionStatus::Running { command, start } => {
+            SessionStatus::Running { command, start, .. } => {
                 assert_eq!(command.as_deref(), Some("test-command"));
                 assert_eq!(*start, t0);
             }

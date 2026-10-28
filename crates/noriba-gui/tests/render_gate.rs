@@ -4,7 +4,7 @@
 //! Uses FakePty so no real shell spawns; drives App::render directly.
 
 use noriba_gui::app::App;
-use noriba_gui::state::session_status::SessionStatus;
+use noriba_gui::state::session_status::{RunBy, SessionStatus};
 use noriba_terminal::ShellIntegrationEvent;
 use std::time::{Duration, Instant};
 
@@ -91,6 +91,7 @@ fn render_minimized_processes_completion_event_and_fires_taskbar_flash() {
         SessionStatus::Running {
             command: Some("sleep 6; echo done".into()),
             start: Instant::now() - Duration::from_secs(6),
+            by: RunBy::Process,
         },
     );
     app.push_shell_event_for_test(
