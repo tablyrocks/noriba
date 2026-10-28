@@ -467,3 +467,49 @@ tests = [
   "noriba-gui[lib]::widget_tree::draw::remote::tests::remote_scale_never_exceeds_one_and_fits_the_larger_grid",
   "gate:pixel-gui",
 ]
+
+[[item]]
+id = "RENDER-034"
+title = "Ambient frames (#148): background output, background attention changes, background unread-bell badges, background backlog, preview refreshes and sidebar motion draw on one shared 100 ms-grid tick (a frame asked for only by a wake, with nothing in the active terminal and no deadline due, is deferred and always arms the ambient deadline); active output, an echo, a newly active terminal, an active attention change, an active bell, an explicit request and a due deadline draw at once"
+introduced = "v0.5.29"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::frame_deadlines::tests::snap_puts_ambient_deadlines_on_one_grid",
+  "noriba-gui[lib]::app::frame_deadlines::tests::snap_never_waits_more_than_one_interval_after_an_interval_change",
+  "noriba-gui[lib]::app::frame_deadlines::tests::snap_keeps_the_origin",
+  "noriba-gui[lib]::app::frame_deadlines::tests::ambient_output_is_cleared_by_any_presented_frame",
+  "noriba-gui[lib]::app::frame_deadlines::tests::is_ambient_covers_exactly_three_kinds",
+  "noriba-gui[lib]::app::preview_cache::tests::a_wake_up_a_few_ms_early_of_the_throttle_still_refreshes",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_arms_the_motion_deadline_one_interval_ahead",
+  "noriba-gui[lib]::app::tests::ambient_frames::may_defer_only_a_wake_with_nothing_active_and_nothing_due",
+  "noriba-gui[lib]::app::tests::ambient_frames::fed_summary_splits_the_active_terminal_from_background_ones",
+  "noriba-gui[lib]::app::tests::ambient_frames::background_output_on_a_wake_is_deferred_and_drawn_on_the_tick",
+  "noriba-gui[lib]::app::tests::ambient_frames::deferred_frame_always_arms_the_ambient_deadline",
+  "noriba-gui[lib]::app::tests::ambient_frames::render_without_a_wake_draws_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::explicit_request_draws_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::active_output_draws_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::echo_draws_at_once_during_background_output",
+  "noriba-gui[lib]::app::tests::ambient_frames::output_of_a_newly_active_terminal_is_not_deferred",
+  "noriba-gui[lib]::app::tests::ambient_frames::due_deadline_draws_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::background_attention_change_waits_for_the_tick",
+  "noriba-gui[lib]::app::tests::ambient_frames::active_attention_change_draws_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::background_backlog_rearms_the_tick_not_a_wake",
+  "noriba-gui[lib]::app::tests::ambient_frames::active_backlog_requests_a_frame_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::active_bell_flashes_at_once",
+  "noriba-gui[lib]::app::tests::ambient_frames::background_bell_badge_waits_for_the_tick",
+]
+
+[[item]]
+id = "RENDER-035"
+title = "Ambient frames (#148, Windows): the window tells a wake from an explicit frame request (WM_NORIBA_WAKE marks a wake, an invalidate marks explicit, request_frame_after_render is explicit after end_render), and an invalidate made inside render does not leak into the next frame as an explicit request"
+introduced = "v0.5.29"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::frame_cause::tests::take_reads_and_clears_both_flags",
+  "noriba-gui[lib]::app::tests::ambient_frames::test_window_records_wake_and_explicit",
+  "noriba-gui[test:windows_frame_requests]::wake_fn_marks_a_wake_and_invalidate_marks_explicit",
+  "noriba-gui[test:windows_frame_requests]::request_after_render_is_explicit_after_end_render",
+  "noriba-gui[test:windows_frame_requests]::invalidate_inside_render_does_not_leak_into_the_next_frame",
+]

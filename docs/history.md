@@ -3152,3 +3152,33 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
   passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 / QAT-003 through the
   known `messaging_loopback` mDNS flake, #132). `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems.
   Completed 2026-10-28.
+
+## v0.5.29 ambient tick (issue #148) (2026-10-29)
+
+Branch `feat/ambient-tick`, spec `docs/superpowers/specs/2026-10-29-noriba-issue148-ambient-tick-design.md`,
+plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measurements
+`docs/superpowers/spikes/2026-10-29-windows-power-frames.md` ("#148 のあと").
+
+- Background: with several agents working, every background output chunk, attention change and bell badge woke the
+  window and drew a full frame (a 7 to 8 ms repaint each), so the process sat at about 22 % of a core even when the
+  active terminal was idle.
+- Ambient tick: a frame asked for only by a wake, with nothing fed to the active terminal and no deadline due, is
+  deferred (`FrameKind::SkippedAmbient`, counted in the `NORIBA_FRAME_STATS=1` log) and always arms
+  `DeadlineKind::AmbientOutput`. `PreviewRefresh`, `SidebarMotion` and `AmbientOutput` share one grid
+  (`FrameDeadlines::snap_ambient`, `AMBIENT_SNAP_SLACK` 20 ms), so they land in one frame. Active output, an echo, a
+  newly active terminal, an active attention change or bell, every explicit request and any due deadline still draw at
+  once. Background backlog, background attention changes and background unread-bell badges wait for the tick.
+- Frame cause: `FrameCause { wake, explicit }` (`platform/frame_cause.rs`) via `Window::take_frame_cause` /
+  `end_render`. Windows keeps the flags in an HWND-keyed registry (`platform/windows/frame_flags.rs`, removed on `WM_NCDESTROY`); `request_frame_after_render` posts
+  `WM_NORIBA_WAKE` with WPARAM(1), which re-marks explicit; Windows `end_render` clears explicit because
+  `ValidateRect` wipes an invalidate made inside render; macOS marks `resize_to_view` frames with
+  `note_explicit_frame`. The decision logic lives in `app/ambient.rs` (`FedSummary`, `may_defer_frame`,
+  `defer_ambient_frame`); `sync_remote_terminals` reports active vs background output.
+- Measurement (Windows, release, controlled A/B with 4 background fake agents and a busy active terminal, 120 s
+  each, A B A B): CPU 22.6 % to 12.2 % (-46 %), render busy 18.0 % to 9.7 %, fps 22.4 to 11.4. Success criterion 2
+  (ambient updates at about 10 fps or less) is met; criterion 1 (halve the cost) is nearly met at -46 %.
+- Known limits: the remote mirror's own deadlines are unchanged (#149: publish the shared screen without repainting
+  the window); what remains is a full repaint at 10 fps (7 to 8 ms each), reducible only by cheaper frames (#70,
+  partial frames).
+- QA: RENDER-034 (both OSes) and RENDER-035 (Windows frame-cause bookkeeping).
+- Gate 1 / Gate 2: pending at the time of this entry.
