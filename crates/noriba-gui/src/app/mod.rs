@@ -417,6 +417,7 @@ mod viewer;
 pub use viewer::ClipboardChord;
 mod viewer_nav;
 
+mod ambient;
 mod blink;
 pub use blink::BLINK_INTERVAL;
 mod blink_rect;

@@ -781,3 +781,62 @@ fn a_kind_for_an_unlisted_terminal_is_ignored() {
         Some(WaitKind::Permission)
     );
 }
+
+#[test]
+fn sync_tells_the_active_remote_terminal_from_background_ones() {
+    use crate::app::ambient::FedSummary;
+    let (mut app, pid, inbox) = fixture();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(
+        &inbox,
+        &p,
+        vec![
+            state([1; 16], "claude", None),
+            state([2; 16], "build", None),
+        ],
+    );
+    app.sync_remote_terminals(Instant::now());
+    let active = app.state().remote.known(&p, [1; 16]).expect("row");
+    app.set_active_terminal(active);
+    assert_eq!(app.state().remote.of_project(pid).count(), 2);
+
+    inbox
+        .lock()
+        .unwrap()
+        .screens
+        .insert((p.clone(), [2; 16]), screen(80, 24, 1));
+    assert_eq!(
+        app.sync_remote_terminals(Instant::now()),
+        FedSummary {
+            active: false,
+            background: true
+        },
+        "a background screen"
+    );
+
+    inbox
+        .lock()
+        .unwrap()
+        .screens
+        .insert((p.clone(), [1; 16]), screen(80, 24, 2));
+    assert!(
+        app.sync_remote_terminals(Instant::now()).active,
+        "the active terminal's screen"
+    );
+
+    // An event of the active terminal's peer may change its header.
+    push(
+        &inbox,
+        InboxEvent::PeerStale {
+            peer: p.clone(),
+            stale: true,
+        },
+    );
+    assert!(app.sync_remote_terminals(Instant::now()).active);
+    assert_eq!(
+        app.sync_remote_terminals(Instant::now()),
+        FedSummary::default(),
+        "nothing arrived"
+    );
+}

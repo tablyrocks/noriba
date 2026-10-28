@@ -1,8 +1,14 @@
 //! #148: frames whose only cause is background output are deferred to the
-//! ambient tick; this file holds the window-side cause bookkeeping tests.
+//! ambient tick; this file holds the window-side cause bookkeeping tests
+//! and the `render` tests of which frames are deferred.
 
-use crate::app::App;
+use std::time::{Duration, Instant};
+
+use crate::app::ambient::{FedSummary, may_defer_frame};
+use crate::app::{App, DeadlineKind, InputRouter};
 use crate::platform::FrameCause;
+use crate::shortcut::ShortcutScheme;
+use crate::state::ids::TerminalId;
 
 #[test]
 fn test_window_records_wake_and_explicit() {
@@ -29,4 +35,280 @@ fn test_window_records_wake_and_explicit() {
             explicit: true
         }
     );
+}
+
+#[test]
+fn may_defer_only_a_wake_with_nothing_active_and_nothing_due() {
+    for wake in [false, true] {
+        for explicit in [false, true] {
+            for active in [false, true] {
+                for due in [false, true] {
+                    let cause = FrameCause { wake, explicit };
+                    let fed = FedSummary {
+                        active,
+                        background: true,
+                    };
+                    let expected = wake && !explicit && !active && !due;
+                    assert_eq!(
+                        may_defer_frame(cause, fed, due),
+                        expected,
+                        "wake={wake} explicit={explicit} active={active} due={due}"
+                    );
+                }
+            }
+        }
+    }
+    // The background flag alone never decides: a bare wake defers too.
+    let wake_only = FrameCause {
+        wake: true,
+        explicit: false,
+    };
+    assert!(may_defer_frame(wake_only, FedSummary::default(), false));
+}
+
+#[test]
+fn fed_summary_splits_the_active_terminal_from_background_ones() {
+    use noriba_terminal::FedChange;
+    let mut fed = FedSummary::default();
+    fed.note_local(true, FedChange::Nothing);
+    fed.note_local(false, FedChange::Nothing);
+    assert_eq!(fed, FedSummary::default(), "nothing visible changed");
+    fed.note_local(false, FedChange::Content);
+    assert_eq!(
+        fed,
+        FedSummary {
+            active: false,
+            background: true
+        }
+    );
+    fed.note_local(true, FedChange::CursorVisibility);
+    assert!(
+        fed.active,
+        "a cursor show / hide of the active terminal shows"
+    );
+    assert_eq!(
+        FedSummary {
+            active: true,
+            background: false
+        }
+        .merge(FedSummary {
+            active: false,
+            background: true
+        }),
+        FedSummary {
+            active: true,
+            background: true
+        }
+    );
+}
+
+type FakeHandle = std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>;
+
+struct Shown {
+    app: App,
+    active: TerminalId,
+    active_pty: FakeHandle,
+    background: TerminalId,
+    background_pty: FakeHandle,
+}
+
+/// An app with an active and a background session whose first frame is
+/// presented and whose frame cause that frame left behind is consumed.
+fn shown_app() -> Shown {
+    let mut app = App::new_test_app().unwrap();
+    let (active, active_pty) = app.test_seed_fake_session();
+    let (background, background_pty) = app.test_seed_fake_session_inactive();
+    app.render().unwrap();
+    // A request made while drawing the first frame asks for a frame of its own (macOS); treat it as served.
+    let _ = app.window().take_frame_cause();
+    Shown {
+        app,
+        active,
+        active_pty,
+        background,
+        background_pty,
+    }
+}
+
+fn push(fake: &FakeHandle, bytes: &[u8]) {
+    fake.lock().unwrap().push_incoming(bytes);
+}
+
+/// Render the frame a PTY wake asks for.
+fn render_on_wake(app: &mut App) {
+    app.window().test_note_wake();
+    app.render().unwrap();
+}
+
+/// A frame that draws "at once" must not be explained by a due deadline.
+fn assert_nothing_due(app: &App) {
+    assert!(
+        !app.frame_deadlines.due(Instant::now()),
+        "no deadline is due before the frame"
+    );
+}
+
+#[test]
+fn background_output_on_a_wake_is_deferred_and_drawn_on_the_tick() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+
+    push(&background_pty, b"hello");
+    let now = Instant::now();
+    render_on_wake(&mut app);
+    assert!(
+        app.test_session_visible_text(background).contains("hello"),
+        "Phase A took the output in"
+    );
+    assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    let at = app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::AmbientOutput)
+        .expect("the ambient deadline is armed");
+    assert!(at <= Instant::now() + Duration::from_millis(100), "{at:?}");
+    assert!(at + Duration::from_millis(100) >= now, "{at:?}");
+
+    // The tick comes: the frame is drawn and the deadline is satisfied.
+    app.test_force_deadline_due(DeadlineKind::AmbientOutput);
+    push(&background_pty, b" again");
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1, "drawn on the tick");
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::AmbientOutput),
+        None
+    );
+}
+
+#[test]
+fn deferred_frame_always_arms_the_ambient_deadline() {
+    let Shown { mut app, .. } = shown_app();
+    let before = app.test_presented_frames();
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before, "nothing to show yet");
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::AmbientOutput)
+            .is_some(),
+        "a deferred frame never leaves the screen without a tick"
+    );
+}
+
+#[test]
+fn render_without_a_wake_draws_at_once() {
+    let Shown {
+        mut app,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&background_pty, b"hello");
+    assert_nothing_due(&app);
+    app.render().unwrap();
+    assert_eq!(app.test_presented_frames(), before + 1);
+}
+
+#[test]
+fn explicit_request_draws_at_once() {
+    let Shown {
+        mut app,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&background_pty, b"hello");
+    app.window().test_note_wake();
+    app.invalidate();
+    assert_nothing_due(&app);
+    app.render().unwrap();
+    assert_eq!(app.test_presented_frames(), before + 1);
+}
+
+#[test]
+fn active_output_draws_at_once() {
+    let Shown {
+        mut app,
+        active,
+        active_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&active_pty, b"hello");
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1);
+    assert!(app.test_session_visible_text(active).contains("hello"));
+}
+
+#[test]
+fn echo_draws_at_once_during_background_output() {
+    let Shown {
+        mut app,
+        active,
+        active_pty,
+        background_pty,
+        ..
+    } = shown_app();
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    push(&background_pty, b"busy");
+    render_on_wake(&mut app);
+    let before = app.test_presented_frames();
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::AmbientOutput)
+            .is_some(),
+        "the background output was deferred"
+    );
+
+    r.on_scalar(&mut app, 'a');
+    assert!(app.frame_deadlines.awaits_echo(), "the echo is awaited");
+    push(&active_pty, b"a");
+    push(&background_pty, b" more");
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1, "the echo draws");
+    assert!(app.test_session_visible_text(active).contains('a'));
+    assert!(!app.frame_deadlines.awaits_echo());
+}
+
+#[test]
+fn output_of_a_newly_active_terminal_is_not_deferred() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    app.activate_from_outside(background);
+    assert_eq!(app.state.active_terminal, Some(background));
+    app.render().unwrap();
+    assert_eq!(app.test_presented_frames(), before + 1, "the switch draws");
+    let _ = app.window().take_frame_cause();
+
+    push(&background_pty, b"hello");
+    assert_nothing_due(&app);
+    render_on_wake(&mut app);
+    assert_eq!(
+        app.test_presented_frames(),
+        before + 2,
+        "the newly active terminal's output draws at once"
+    );
+}
+
+#[test]
+fn due_deadline_draws_at_once() {
+    let Shown {
+        mut app,
+        background_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    app.test_force_deadline_due(DeadlineKind::EchoFallback);
+    push(&background_pty, b"hello");
+    render_on_wake(&mut app);
+    assert_eq!(app.test_presented_frames(), before + 1);
 }
