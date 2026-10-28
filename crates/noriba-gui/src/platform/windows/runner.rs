@@ -288,6 +288,9 @@ impl WindowHandler for Runner {
         self.app.on_status_item_input(input);
         self.invalidate();
     }
+    fn on_status_popup_paint(&mut self) {
+        self.app.render_status_popup();
+    }
     fn on_viewer_event(&mut self, ev: ViewerEvent) {
         match ev {
             ViewerEvent::Created => self.app.on_viewer_webview_created(),

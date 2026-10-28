@@ -222,6 +222,8 @@ pub(super) enum DispatchOp {
     OsNotificationClicked(crate::state::ids::TerminalId),
     /// #144: the tray icon or its popup reported an input.
     StatusItem(crate::status_item::StatusItemInput),
+    /// #144: `WM_PAINT` on the tray popup window.
+    StatusPopupPaint,
 }
 
 thread_local! {
@@ -419,6 +421,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::StatusItem(input) => {
                 h.on_status_item_input(input);
+                None
+            }
+            DispatchOp::StatusPopupPaint => {
+                h.on_status_popup_paint();
                 None
             }
         }
@@ -680,7 +686,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             m if m == WM_NORIBA_TRAY => {
-                if let Some(input) = super::status_item::input_for_callback(lparam) {
+                if let Some(input) = super::status_item::tray_input(lparam) {
                     call_handler(DispatchOp::StatusItem(input));
                 }
                 LRESULT(0)

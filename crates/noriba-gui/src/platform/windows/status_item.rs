@@ -1,6 +1,7 @@
 //! #144: the tray status item (notification area icon) and its popup on Windows (spec §5.1).
 //! This file starts with the `Window` contract and the test-window recorder; the notify icon
 //! of real windows (`Shell_NotifyIconW`, applied by `flush` outside the App borrow) follows.
+//! The popup window of real windows lives in `status_popup.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,18 +10,20 @@ use std::sync::{Mutex, OnceLock, PoisonError, TryLockError};
 
 use noriba_gallery::widgets::status_popup::POPUP_WIDTH_DIP;
 use noriba_render::{Canvas, RecordingCanvas};
-use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::Shell::{
     NIF_GUID, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NIM_SETVERSION, NIN_SELECT, NINF_KEY, NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{HICON, RegisterWindowMessageW, WM_CONTEXTMENU};
+use windows::Win32::UI::WindowsAndMessaging::{
+    HICON, RegisterWindowMessageW, WM_CONTEXTMENU, WM_LBUTTONUP, WM_RBUTTONUP,
+};
 use windows::core::{GUID, w};
 
 use super::Window;
-use super::status_icon;
 use super::timer::WM_NORIBA_TRAY;
+use super::{status_icon, status_popup};
 use crate::status_item::{StatusItemInput, StatusItemView, TrayState};
 
 /// The height cap of a test window's popup (the stand-in for 70% of the work area).
@@ -73,16 +76,25 @@ impl Window {
     /// Open the popup, or resize it when open, for content `content_height_dip` tall; the height
     /// is capped by the work area.
     pub fn show_status_popup(&self, content_height_dip: f32) {
-        let _ = recorder::with(self.hwnd(), |s| s.popup_height = Some(content_height_dip));
+        let recorded = recorder::with(self.hwnd(), |s| s.popup_height = Some(content_height_dip));
+        if recorded.is_none() {
+            status_popup::request(self.hwnd(), Some(content_height_dip));
+        }
     }
 
     pub fn hide_status_popup(&self) {
-        let _ = recorder::with(self.hwnd(), |s| s.popup_height = None);
+        if recorder::with(self.hwnd(), |s| s.popup_height = None).is_none() {
+            status_popup::request(self.hwnd(), None);
+        }
     }
 
     /// Draw one frame of the open popup: `f` gets its canvas and size in DIPs. `false` when
     /// there is no popup surface.
     pub fn draw_status_popup(&self, f: impl FnOnce(&mut dyn Canvas, (f32, f32))) -> bool {
+        // A real popup window (on a test window only from `test_create_status_popup_hidden`).
+        if status_popup::is_live(self.hwnd()) {
+            return status_popup::draw(self.hwnd(), f);
+        }
         // Read the height first: `f` must not run under the recorder lock.
         let Some(Some(height)) = recorder::with(self.hwnd(), |s| s.popup_height) else {
             return false;
@@ -144,12 +156,39 @@ pub(super) fn taskbar_created_message() -> u32 {
     *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
 }
 
-/// The App input of a `WM_NORIBA_TRAY` callback (`NOTIFYICON_VERSION_4`: the event is
-/// `LOWORD(lParam)`): a click, a keyboard selection or the context-menu key toggles the popup.
-pub(super) fn input_for_callback(lparam: LPARAM) -> Option<StatusItemInput> {
+/// The App input of a `WM_NORIBA_TRAY` callback (the event is `LOWORD(lParam)`). Under
+/// `NOTIFYICON_VERSION_4` a click, a keyboard selection or the context-menu key toggles the
+/// popup; the mouse messages sent before them are ignored, so one click toggles once. When
+/// `NIM_SETVERSION` failed (`legacy`) the shell sends only the old-style mouse messages, and a
+/// left or right button release toggles it.
+pub(super) fn input_for_callback(lparam: LPARAM, legacy: bool) -> Option<StatusItemInput> {
     let event = (lparam.0 & 0xFFFF) as u32;
-    (event == NIN_SELECT || event == NIN_SELECT | NINF_KEY || event == WM_CONTEXTMENU)
-        .then_some(StatusItemInput::IconClicked)
+    let toggles = if legacy {
+        event == WM_LBUTTONUP || event == WM_RBUTTONUP
+    } else {
+        event == NIN_SELECT || event == NIN_SELECT | NINF_KEY || event == WM_CONTEXTMENU
+    };
+    toggles.then_some(StatusItemInput::IconClicked)
+}
+
+/// `wnd_proc`'s `WM_NORIBA_TRAY`: the App input of the callback, except the icon click that
+/// follows the popup closing on its deactivation (that click meant "close").
+pub(super) fn tray_input(lparam: LPARAM) -> Option<StatusItemInput> {
+    input_for_callback(lparam, LEGACY_CALLBACKS.get())
+        .filter(|&i| !status_popup::is_dismiss_echo(i))
+}
+
+/// The screen rect of the icon this process shows, to place the popup by.
+pub(super) fn icon_rect() -> Option<RECT> {
+    let record = (*TRAY.lock().unwrap_or_else(PoisonError::into_inner))?;
+    let id = NOTIFYICONIDENTIFIER {
+        cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+        hWnd: HWND(record.hwnd as _),
+        uID: record.uid,
+        guidItem: record.guid.unwrap_or_default(),
+    };
+    // SAFETY: `id` is a fully initialised `NOTIFYICONIDENTIFIER` with `cbSize` set.
+    unsafe { Shell_NotifyIconGetRect(&id) }.ok()
 }
 
 /// How an added icon is identified; every later call uses the same form.
@@ -232,6 +271,8 @@ thread_local! {
     static HOST: RefCell<Host> = RefCell::new(Host::default());
     /// `flush` is running (a shell call may let a nested `flush` run, which then returns).
     static FLUSHING: Cell<bool> = const { Cell::new(false) };
+    /// `NIM_SETVERSION` failed: callbacks arrive in the old style (`input_for_callback`).
+    static LEGACY_CALLBACKS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// `wnd_proc` got `TaskbarCreated`: add the icon again, now unless a handler is running.
@@ -266,6 +307,7 @@ pub(super) fn flush() {
         });
     }
     FLUSHING.set(false);
+    status_popup::flush();
 }
 
 fn apply(host: &mut Host, re_add: bool) {
@@ -363,9 +405,11 @@ fn add(hwnd: isize, guid: Option<GUID>, icon: Option<HICON>, tooltip: &str) -> O
             if notify(NIM_ADD, &data) {
                 let mut version = data_of(&record);
                 version.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-                if !notify(NIM_SETVERSION, &version) {
-                    tracing::debug!("tray: NIM_SETVERSION failed");
+                let legacy = !notify(NIM_SETVERSION, &version);
+                if legacy {
+                    tracing::warn!("tray: NIM_SETVERSION failed; using old-style callbacks");
                 }
+                LEGACY_CALLBACKS.set(legacy);
                 return true;
             }
             // Always E_FAIL (spike), so it is only logged, never branched on.
@@ -405,6 +449,7 @@ fn remove_icon(host: &mut Host) {
 
 /// After the event loop: remove the icon this instance shows.
 pub fn shutdown_status_item() {
+    status_popup::shutdown();
     PENDING.with(|p| p.borrow_mut().take());
     RECREATE.set(false);
     HOST.with(|h| {
@@ -429,6 +474,10 @@ pub fn remove_status_item_for_crash() {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    use windows::Win32::UI::WindowsAndMessaging::{
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    };
 
     use super::*;
     use crate::platform::instance_key_for_exe;
@@ -462,6 +511,27 @@ mod tests {
             answers.next().expect("a scripted answer")
         });
         (steps, result)
+    }
+
+    #[test]
+    fn callbacks_toggle_once_per_click_in_either_version() {
+        let input = |event: u32, legacy| input_for_callback(LPARAM(event as isize), legacy);
+        let clicked = Some(StatusItemInput::IconClicked);
+        // Version 4: the shell sends the mouse messages and then NIN_SELECT / WM_CONTEXTMENU;
+        // only the latter toggle, so one click toggles once.
+        for event in [NIN_SELECT, NIN_SELECT | NINF_KEY, WM_CONTEXTMENU] {
+            assert_eq!(input(event, false), clicked, "v4 event {event:#x}");
+        }
+        for event in [WM_LBUTTONUP, WM_RBUTTONUP, WM_LBUTTONDOWN, WM_MOUSEMOVE] {
+            assert_eq!(input(event, false), None, "v4 event {event:#x}");
+        }
+        // NIM_SETVERSION failed: only the old-style button releases arrive.
+        for event in [WM_LBUTTONUP, WM_RBUTTONUP] {
+            assert_eq!(input(event, true), clicked, "legacy event {event:#x}");
+        }
+        for event in [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MOUSEMOVE, NIN_SELECT] {
+            assert_eq!(input(event, true), None, "legacy event {event:#x}");
+        }
     }
 
     #[test]

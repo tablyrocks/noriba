@@ -246,6 +246,8 @@ pub trait WindowHandler {
     fn on_deadline(&mut self) {}
     /// #144: the tray icon or its popup reported an input.
     fn on_status_item_input(&mut self, _input: crate::status_item::StatusItemInput) {}
+    /// #144: the tray popup window needs painting (`App::render_status_popup`).
+    fn on_status_popup_paint(&mut self) {}
 }
 
 mod appearance;
@@ -255,9 +257,11 @@ pub use open_path::platform_is_package;
 mod os_notify;
 mod status_icon;
 mod status_item;
+mod status_popup;
 pub use status_item::{
     remove_status_item_for_crash, shutdown_status_item, test_status_item_shell_calls, tray_guid,
 };
+pub use status_popup::{RectPx, popup_origin};
 mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
