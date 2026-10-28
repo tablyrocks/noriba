@@ -289,6 +289,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // exception at teardown that the SEH filter records as a crash.
     noriba_gui::window::shutdown_viewers();
     noriba_gui::window::shutdown_os_notifications();
+    noriba_gui::window::shutdown_status_item();
     drop(runner);
     Ok(())
 }

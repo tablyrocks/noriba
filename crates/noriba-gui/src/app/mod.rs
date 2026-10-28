@@ -357,6 +357,14 @@ pub struct App {
     /// Test-only: draw modals inline even where native surfaces exist
     /// (`test_force_inline_modals`).
     force_inline_modals: bool,
+    /// #144: the tray view last pushed to the window (`None` before the first frame).
+    status_item_last: Option<crate::status_item::StatusItemView>,
+    /// #144: the terminal of each popup row, in row order, as of the last Phase A.
+    status_item_tids: Vec<TerminalId>,
+    /// #144: the open tray popup's hover / selection / scroll; `None` while closed.
+    status_popup: Option<noriba_gallery::widgets::status_popup::PopupInteraction>,
+    /// #144: the popup's viewport (DIPs) as last drawn, for hit tests and scrolling.
+    status_popup_size: Option<(f32, f32)>,
 }
 
 /// One launch the fake spawn seam intercepted (v0.4.18 C2b).
@@ -426,6 +434,7 @@ mod preview_cache;
 mod remote;
 mod render;
 mod sidebar;
+mod status_item;
 
 impl App {
     /// Push the current `AppState` snapshot to the background save thread,

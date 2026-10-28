@@ -48,6 +48,10 @@ pub const WM_NORIBA_OS_NOTIFY: u32 = WM_APP + 5;
 /// `WindowHandler::on_deadline`.
 pub const WM_NORIBA_DEADLINE: u32 = WM_APP + 6;
 
+/// #144: the notification-area icon's callback (`uCallbackMessage`); `wnd_proc` turns a click
+/// into `WindowHandler::on_status_item_input`.
+pub const WM_NORIBA_TRAY: u32 = WM_APP + 7;
+
 /// Wake state for the animation tick thread. The thread spawned by
 /// `run_event_loop` sleeps on the condvar until `awake` becomes true;
 /// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.

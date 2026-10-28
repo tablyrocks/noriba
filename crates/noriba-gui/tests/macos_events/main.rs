@@ -26,6 +26,8 @@ mod remote_input;
 #[cfg(target_os = "macos")]
 mod smoke;
 #[cfg(target_os = "macos")]
+mod status_item;
+#[cfg(target_os = "macos")]
 mod viewer;
 #[cfg(target_os = "macos")]
 mod viewer_code;
@@ -461,6 +463,22 @@ const TESTS_AFTER_WEBVIEW: &[MainThreadTest] = &[
     test_runner::test(
         "appearance::mev043_set_dark_chrome_applies_on_the_next_main_queue_turn",
         appearance::mev043_set_dark_chrome_applies_on_the_next_main_queue_turn,
+    ),
+    test_runner::test(
+        "status_item::status_item_title_shows_the_count",
+        status_item::status_item_title_shows_the_count,
+    ),
+    test_runner::test(
+        "status_item::popup_input_reaches_app_through_pending_input",
+        status_item::popup_input_reaches_app_through_pending_input,
+    ),
+    test_runner::test(
+        "status_item::item_click_target_toggles_the_popup",
+        status_item::item_click_target_toggles_the_popup,
+    ),
+    test_runner::test(
+        "status_item::popup_panel_draws_through_app",
+        status_item::popup_panel_draws_through_app,
     ),
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",

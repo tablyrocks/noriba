@@ -2,7 +2,7 @@
 //! `UiFonts` resolves for a given TextStyle.
 
 use crate::primitives::Rect;
-use crate::text_layout::{TextMeasure, middle_truncate, start_truncate};
+use crate::text_layout::{TextMeasure, end_truncate, middle_truncate, start_truncate};
 use crate::tokens::{Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
@@ -27,6 +27,8 @@ pub enum TruncateMode {
     Middle,
     /// Keep the tail (`…` + the last graphemes that fit); for paths.
     Start,
+    /// Keep the head (`first graphemes…`); for titles and details (#144).
+    End,
     None,
 }
 
@@ -89,6 +91,9 @@ impl Text {
                 fonts.measure(self.style, candidate)
             }),
             TruncateMode::Start => start_truncate(&self.content, self.rect.width, |candidate| {
+                fonts.measure(self.style, candidate)
+            }),
+            TruncateMode::End => end_truncate(&self.content, self.rect.width, |candidate| {
                 fonts.measure(self.style, candidate)
             }),
             TruncateMode::None => self.content.clone(),

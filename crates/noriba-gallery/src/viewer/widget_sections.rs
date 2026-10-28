@@ -10,6 +10,7 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
+use crate::viewer::status_popup_section;
 use crate::widgets::{
     Badge, BadgeKind, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
     PanelSection, PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
@@ -76,7 +77,14 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (code)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (image)
-    header + v0516 + remote_input_section::MAX_HEIGHT + buttons + sidebar + right + 80.0
+    header
+        + v0516
+        + remote_input_section::MAX_HEIGHT
+        + status_popup_section::HEIGHT
+        + buttons
+        + sidebar
+        + right
+        + 80.0
 }
 
 /// `elevation_shadows` is the `Viewer`'s pre-baked array, indexed
@@ -124,6 +132,9 @@ pub fn draw_widgets_page(
         canvas_width,
         y,
     );
+
+    // ── #144 tray status popup ──
+    y += status_popup_section::draw_status_popup_section(canvas, fonts, palette, y);
 
     // ── buttons & badges ──
     // The Active column looks identical to Idle on purpose: spec §6.5
@@ -789,10 +800,11 @@ fn draw_sidebar_v0516_section(
         errors: 0,
         done: 0,
         running,
+        process: false,
         appeal: false,
     };
     let tiles = || {
-        vec![
+        let mut tiles = vec![
             tile("noriba", true, 1, true),
             tile("tsukune", false, 1, false),
             tile("dotfiles", false, 0, false),
@@ -802,7 +814,10 @@ fn draw_sidebar_v0516_section(
             tile("experiments", false, 0, false),
             tile("slides", false, 0, false),
             tile("scratch", false, 0, false),
-        ]
+        ];
+        // #144: a plain running process shows the static grey dot.
+        tiles[5].process = true;
+        tiles
     };
 
     let current = PanelSection {
@@ -825,7 +840,16 @@ fn draw_sidebar_v0516_section(
                 None,
                 false,
             ),
-            v0516_item("pwsh", Some(("~", TruncateMode::Start)), none, None, false),
+            v0516_item(
+                "cargo build (process)",
+                Some(("~", TruncateMode::Start)),
+                TerminalBadges {
+                    process: true,
+                    ..none
+                },
+                None,
+                false,
+            ),
             v0516_item(
                 "fmv",
                 Some(("AKICHI · fmv", TruncateMode::Middle)),

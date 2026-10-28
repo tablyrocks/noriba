@@ -138,6 +138,42 @@ pub fn start_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> 
     compose_tail(lo)
 }
 
+/// Shorten `text` from the end, keeping its head: the first graphemes that
+/// still measure at most `max_w` (with the marker), then `…` (#144, the tray
+/// popup's long titles and details).
+///
+/// Same contract as `middle_truncate`: a box too small for the marker yields
+/// an empty string, and `measure` must be monotonic in the grapheme count.
+pub fn end_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    if fits(measure(text), max_w) {
+        return text.to_string();
+    }
+    if !fits(measure(ELLIPSIS), max_w) {
+        return String::new();
+    }
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    let compose_head = |k: usize| -> String {
+        let mut out: String = graphemes[..k].concat();
+        out.push_str(ELLIPSIS);
+        out
+    };
+    // Invariant: `lo` heads fit, `hi` never does.
+    let mut lo = 0usize;
+    let mut hi = graphemes.len();
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if fits(measure(&compose_head(mid)), max_w) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    compose_head(lo)
+}
+
 /// Keep `k` graphemes, `ceil(k/2)` from the front and the rest from the
 /// back, with the ellipsis between them.
 fn compose(graphemes: &[&str], k: usize) -> String {
@@ -193,6 +229,15 @@ mod tests {
     fn text_that_fits_is_returned_unchanged() {
         let out = middle_truncate("abcdef", 6.0, fake);
         assert_eq!(out, "abcdef");
+    }
+
+    #[test]
+    fn end_truncate_keeps_the_head_and_ends_with_the_marker() {
+        assert_eq!(end_truncate("abcdef", 6.0, fake), "abcdef");
+        assert_eq!(end_truncate("abcdef", 4.0, fake), "abc…");
+        assert_eq!(end_truncate("abcdef", 1.0, fake), "…");
+        assert_eq!(end_truncate("abcdef", 0.5, fake), "");
+        assert_eq!(end_truncate("", 4.0, fake), "");
     }
 
     #[test]

@@ -27,6 +27,7 @@ pub mod sidebar_panel;
 pub mod splitter;
 pub mod status_badges;
 pub mod status_motion;
+pub mod status_popup;
 pub mod terminal_backdrop;
 pub mod terminal_list_item;
 pub mod toast;

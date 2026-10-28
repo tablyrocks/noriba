@@ -204,6 +204,9 @@ pub enum PendingInput {
     OsNotificationClicked(crate::state::ids::TerminalId),
     /// v0.5.2: the notification authorization changed; repaint.
     OsNotifyStatusChanged,
+    /// #144: the menu bar item was clicked or the popup panel got input
+    /// (`App::on_status_item_input`).
+    StatusItem(crate::status_item::StatusItemInput),
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or

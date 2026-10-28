@@ -31,11 +31,13 @@ pub enum WaitKind {
 /// Which status badges a terminal shows, at the right edge of a
 /// `TerminalListItem` and in a `PreviewCard` header. Since v0.4.23 they
 /// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋ (waiting for input),
-/// 🔊 (unread bell), ⏳ (running). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
-/// While a terminal waits, ⏳ and 🔊 are hidden (spec §3.2).
+/// 🔊 (unread bell), ⏳ (running), ⚙️ (a plain process, in the ⏳ slot). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
+/// While a terminal waits, ⏳, ⚙️ and 🔊 are hidden (spec §3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub running: bool,
+    /// #144: a plain running process (⚙️), shown only when nothing else runs or waits.
+    pub process: bool,
     pub attention: Option<WaitKind>,
     pub bell: bool,
     pub failed: bool,
@@ -77,20 +79,16 @@ impl TerminalBadges {
             out.push(BadgeKind::Failed);
         }
         if let Some(kind) = self.attention {
-            let badge = match kind {
-                WaitKind::Permission => BadgeKind::Attention,
-                WaitKind::Question => BadgeKind::AttentionQuestion,
-                WaitKind::Auth => BadgeKind::AttentionAuth,
-                WaitKind::Done => BadgeKind::AttentionDone,
-                WaitKind::Error => BadgeKind::AttentionError,
-            };
-            out.push(badge);
+            out.push(BadgeKind::for_wait(kind));
         }
         if self.bell && self.attention.is_none() {
             out.push(BadgeKind::Bell);
         }
         if self.running && self.attention.is_none() {
             out.push(BadgeKind::Running);
+        }
+        if self.process && self.attention.is_none() && !self.running {
+            out.push(BadgeKind::Process);
         }
         if self.viewer_unseen {
             out.push(BadgeKind::ViewerOpened);
@@ -669,6 +667,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -680,6 +679,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -691,6 +691,7 @@ mod v0_4_6_badge_tests {
         let three = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: true,
             failed: true,
@@ -708,6 +709,7 @@ mod v0_4_6_badge_tests {
         let none = TerminalBadges {
             viewer_unseen: false,
             running: false,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -726,6 +728,7 @@ mod v0_4_6_badge_tests {
         let one = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: false,
             failed: false,
@@ -738,6 +741,7 @@ mod v0_4_6_badge_tests {
         let two = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: None,
             bell: true,
             failed: false,
@@ -755,6 +759,7 @@ mod v0_4_6_badge_tests {
             .with_badges(TerminalBadges {
                 viewer_unseen: false,
                 running: false,
+                process: false,
                 attention: None,
                 bell: true,
                 failed: false,
@@ -772,6 +777,7 @@ mod v0_4_6_badge_tests {
         let all = TerminalBadges {
             viewer_unseen: false,
             running: true,
+            process: false,
             attention: Some(WaitKind::Permission),
             bell: true,
             failed: true,

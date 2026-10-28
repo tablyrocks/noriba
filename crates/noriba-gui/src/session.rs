@@ -22,7 +22,7 @@
 //! before it is handed here — `Session` itself never touches Win32.
 
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
-use crate::state::session_status::{CommandRecord, SessionStatus};
+use crate::state::session_status::{CommandRecord, RunBy, SessionStatus};
 use generation::ContentGeneration;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{
@@ -464,15 +464,17 @@ impl Session {
     fn recompute_status(&mut self) {
         if self.osc7501_active {
             if matches!(self.osc7501_state, Some(ProgramState::Working)) {
-                if let SessionStatus::Running { command, start } = &self.shell_status {
+                if let SessionStatus::Running { command, start, .. } = &self.shell_status {
                     self.status = SessionStatus::Running {
                         command: command.clone(),
                         start: *start,
+                        by: RunBy::Agent,
                     };
                 } else {
                     self.status = SessionStatus::Running {
                         command: None,
                         start: self.osc7501_working_start.unwrap_or_else(Instant::now),
+                        by: RunBy::Agent,
                     };
                 }
             } else {
@@ -1139,7 +1141,7 @@ mod tests {
 #[cfg(test)]
 mod v0_4_6_tests {
     use super::*;
-    use crate::state::session_status::SessionStatus;
+    use crate::state::session_status::{RunBy, SessionStatus};
 
     #[test]
     fn new_session_starts_with_status_unknown() {
@@ -1174,6 +1176,7 @@ mod v0_4_6_tests {
         s.set_status(SessionStatus::Running {
             command: Some("agent-cli".into()),
             start: Instant::now(),
+            by: RunBy::Process,
         });
         assert!(matches!(s.status(), SessionStatus::Running { .. }));
         assert!(!s.is_osc7501_active());
@@ -1211,5 +1214,75 @@ mod v0_4_6_tests {
         assert_eq!(s.osc7501_state(), None);
         // Returns to Running because shell_status was Running
         assert!(matches!(s.status(), SessionStatus::Running { .. }));
+    }
+
+    fn running_by_process() -> SessionStatus {
+        SessionStatus::Running {
+            command: Some("python".into()),
+            start: Instant::now(),
+            by: RunBy::Process,
+        }
+    }
+
+    fn push_7501(
+        s: &mut Session,
+        fake: &std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+        state: &[u8],
+    ) {
+        let mut seq = b"]7501;state=".to_vec();
+        seq.extend_from_slice(state);
+        seq.push(0x07);
+        fake.lock().unwrap().push_incoming(&seq);
+        s.pump();
+        s.sync_program_status();
+    }
+
+    #[test]
+    fn osc7501_working_is_running_by_agent() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        push_7501(&mut s, &fake, b"working");
+        assert!(matches!(
+            s.status(),
+            SessionStatus::Running {
+                by: RunBy::Agent,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn osc133_command_is_running_by_process() {
+        let mut s = Session::new_for_test();
+        s.set_status(running_by_process());
+        assert!(matches!(
+            s.status(),
+            SessionStatus::Running {
+                by: RunBy::Process,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn osc7501_working_inside_a_shell_command_is_agent() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        s.set_status(running_by_process());
+        push_7501(&mut s, &fake, b"working");
+        assert!(matches!(
+            s.status(),
+            SessionStatus::Running {
+                by: RunBy::Agent,
+                command: Some(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn osc7501_idle_inside_a_shell_command_is_idle_not_process() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        s.set_status(running_by_process());
+        push_7501(&mut s, &fake, b"idle");
+        assert!(matches!(s.status(), SessionStatus::Idle));
     }
 }

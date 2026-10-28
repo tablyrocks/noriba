@@ -8,7 +8,7 @@ use noriba_gui::app::App;
 use noriba_gui::session::session_with_fake;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
-use noriba_gui::state::session_status::SessionStatus;
+use noriba_gui::state::session_status::{RunBy, SessionStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_terminal::ShellIntegrationEvent;
 use std::time::{Duration, Instant};
@@ -45,6 +45,7 @@ fn finish_command(app: &mut App, tid: TerminalId, elapsed_ms: u64, exit_code: i3
         SessionStatus::Running {
             command: Some("sleep 10".to_string()),
             start: Instant::now() - Duration::from_millis(elapsed_ms),
+            by: RunBy::Process,
         },
     );
     app.push_shell_event_for_test(

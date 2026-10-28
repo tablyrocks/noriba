@@ -8,24 +8,14 @@ use std::time::Instant;
 use crate::attention::{Attention, AttentionSource};
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
+use crate::state::RunBy;
 use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::remote::{RemoteHub, RemotePeer};
+use crate::state::run_kind::run_kind;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_gallery::widgets::WaitKind;
-use noriba_messaging::mirror::WireStatus;
-
-/// Whether `tid` runs a command: a live session's status, or a remote
-/// terminal's last reported one (#87). Neither: not running.
-fn running(sessions: &HashMap<TerminalId, Session>, remote: &RemoteHub, tid: TerminalId) -> bool {
-    match sessions.get(&tid) {
-        Some(session) => matches!(session.status(), SessionStatus::Running { .. }),
-        None => remote
-            .get(tid)
-            .is_some_and(|r| matches!(r.status, WireStatus::Running)),
-    }
-}
 
 /// #140: a wait appeals unless it sits on the active terminal while noriba has focus (spec §3.3).
 pub(crate) fn row_appeals(
@@ -36,8 +26,21 @@ pub(crate) fn row_appeals(
     is_waiting && !(is_active_terminal && window_focused)
 }
 
+/// #144: who runs in `tid`, unless it waits for the user (a wait hides the running badge).
+fn run_kind_without_attention(
+    attention: &HashMap<TerminalId, Attention>,
+    sessions: &HashMap<TerminalId, Session>,
+    remote: &RemoteHub,
+    tid: TerminalId,
+) -> Option<RunBy> {
+    if attention.contains_key(&tid) {
+        return None;
+    }
+    run_kind(sessions, remote, tid)
+}
+
 /// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
-/// the rail tiles' running dot (v0.5.16, from `state.terminal_rows`)
+/// `is_process` (#144: `is_running` is agent work only), the rail tiles' running dot (v0.5.16, from `state.terminal_rows`)
 /// and `MainTerminalContainer::status_label` from live `Session::status()`.
 /// `build_widget_tree` only sees `AppState` (see its module docs), and
 /// `SessionStatus` lives on `Session` instead — owned separately by `App` —
@@ -66,6 +69,7 @@ pub(super) fn apply_session_badges(
                     let mut errors = 0;
                     let mut done = 0;
                     let mut is_running = false;
+                    let mut is_process = false;
                     let mut appeal = false;
                     for tid in state.terminal_rows(tile.pid) {
                         let attn = attention.get(&tid);
@@ -83,8 +87,12 @@ pub(super) fn apply_session_badges(
                         {
                             errors += 1;
                         }
-                        if attn.is_none() && running(sessions, remote, tid) {
-                            is_running = true;
+                        if attn.is_none() {
+                            match run_kind(sessions, remote, tid) {
+                                Some(RunBy::Agent) => is_running = true,
+                                Some(RunBy::Process) => is_process = true,
+                                None => {}
+                            }
                         }
                         appeal |= row_appeals(
                             attn.and_then(Attention::wait_kind).is_some(),
@@ -96,6 +104,7 @@ pub(super) fn apply_session_badges(
                     tile.errors = errors;
                     tile.done = done;
                     tile.running = is_running;
+                    tile.process = is_process;
                     tile.appeal = appeal;
                 }
                 for terminal in current.iter_mut().chain(elsewhere.iter_mut()) {
@@ -108,8 +117,9 @@ pub(super) fn apply_session_badges(
                         state.active_terminal == Some(terminal.tid),
                         state.window_state.focused,
                     );
-                    terminal.is_running = !attention.contains_key(&terminal.tid)
-                        && running(sessions, remote, terminal.tid);
+                    let by = run_kind_without_attention(attention, sessions, remote, terminal.tid);
+                    terminal.is_running = by == Some(RunBy::Agent);
+                    terminal.is_process = by == Some(RunBy::Process);
                     terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                 }
@@ -122,8 +132,9 @@ pub(super) fn apply_session_badges(
                     card.is_waiting = wait_kind.is_some();
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
-                    card.is_running =
-                        !attention.contains_key(&card.tid) && running(sessions, remote, card.tid);
+                    let by = run_kind_without_attention(attention, sessions, remote, card.tid);
+                    card.is_running = by == Some(RunBy::Agent);
+                    card.is_process = by == Some(RunBy::Process);
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -188,12 +199,13 @@ mod tests {
     use crate::state::ids::{ProjectId, TerminalId};
     use crate::state::project::{TerminalSpec, TerminalStatus};
     use crate::state::remote::RemoteHub;
-    use crate::state::session_status::SessionStatus;
+    use crate::state::session_status::{RunBy, SessionStatus};
     use crate::state::shell_choice::ShellChoice;
     use crate::widget_tree::node::{PreviewCardLayout, RailTileRow, TerminalRow};
     use crate::widget_tree::{WidgetNode, WidgetTree};
     use noriba_gallery::primitives::{Rect, TruncateMode};
     use noriba_gallery::widgets::{HeaderAction, StatusTone, WaitKind};
+    use noriba_messaging::mirror::WireStatus;
     use std::time::Duration;
 
     fn add_test_terminal(state: &mut AppState, pid: ProjectId, id: TerminalId, name: &str) {
@@ -219,6 +231,7 @@ mod tests {
             active: true,
             waiting: 0,
             running: false,
+            process: false,
             done: 0,
             errors: 0,
             appeal: false,
@@ -237,6 +250,7 @@ mod tests {
                 has_unread_failure: false,
                 is_dead: false,
                 is_running: false,
+                is_process: false,
                 is_waiting: false,
                 attention: None,
                 has_unseen_viewer: false,
@@ -256,6 +270,7 @@ mod tests {
                 has_unread_bell: false,
                 has_unread_failure: false,
                 is_running: false,
+                is_process: false,
                 is_waiting: false,
                 attention: None,
                 has_unseen_viewer: false,
@@ -483,6 +498,7 @@ mod tests {
         session_work.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(45),
+            by: RunBy::Process,
         });
         sessions.insert(t_work, session_work);
 
@@ -610,6 +626,7 @@ mod tests {
         session_run.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(10),
+            by: RunBy::Agent,
         });
         sessions.insert(t_run, session_run);
 
@@ -649,6 +666,72 @@ mod tests {
             "2 error terminals (OSC 7501 Error + unread_failures)"
         );
         assert!(tile.running, "1 running terminal");
+        assert!(!tile.process, "an agent is not a process");
+    }
+
+    #[test]
+    fn preview_card_marks_process_and_agent_apart() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let (agent, process, waiting_process) =
+            (TerminalId::new(), TerminalId::new(), TerminalId::new());
+        for (t, n) in [(agent, "a"), (process, "p"), (waiting_process, "w")] {
+            add_test_terminal(&mut state, pid, t, n);
+        }
+        let mut sessions = HashMap::new();
+        for (t, by) in [
+            (agent, RunBy::Agent),
+            (process, RunBy::Process),
+            (waiting_process, RunBy::Process),
+        ] {
+            let mut s = Session::new_for_test();
+            s.set_status(SessionStatus::Running {
+                command: None,
+                start: Instant::now(),
+                by,
+            });
+            sessions.insert(t, s);
+        }
+        let attention = waiting(waiting_process, WaitKind::Question);
+        let all = [
+            (tid, "i"),
+            (agent, "a"),
+            (process, "p"),
+            (waiting_process, "w"),
+        ];
+        let mut tree = make_test_tree(pid, tid, &all);
+        apply_session_badges(
+            &mut tree,
+            &state,
+            &sessions,
+            &attention,
+            &HashMap::new(),
+            &RemoteHub::default(),
+        );
+        let flags = |id| {
+            let (mut card, mut row) = (None, None);
+            for node in &tree.nodes {
+                match node {
+                    WidgetNode::PreviewCarousel { cards, .. } => {
+                        card = cards
+                            .iter()
+                            .find(|c| c.tid == id)
+                            .map(|c| (c.is_running, c.is_process));
+                    }
+                    WidgetNode::Sidebar { current, .. } => {
+                        row = current
+                            .iter()
+                            .find(|r| r.tid == id)
+                            .map(|r| (r.is_running, r.is_process));
+                    }
+                    _ => {}
+                }
+            }
+            (card.expect("card"), row.expect("row"))
+        };
+        assert_eq!(flags(agent), ((true, false), (true, false)));
+        assert_eq!(flags(process), ((false, true), (false, true)));
+        assert_eq!(flags(waiting_process), ((false, false), (false, false)));
+        assert_eq!(flags(tid), ((false, false), (false, false)));
     }
 
     fn one_project_with_active_terminal() -> (AppState, ProjectId, TerminalId) {
@@ -782,7 +865,7 @@ mod tests {
             name: "remote".into(),
             cols: 80,
             lines: 24,
-            status: WireStatus::Running,
+            status: WireStatus::AgentWorking,
             waiting_since: None,
             wait_epoch: None,
             wait_kind: None,
@@ -816,10 +899,7 @@ mod tests {
             let row = current.iter().find(|r| r.tid == rtid).unwrap();
             (row.is_running, row.appeal)
         };
-        assert!(
-            rows_of(&HashMap::new()).0,
-            "a running remote terminal spins"
-        );
+        assert!(rows_of(&HashMap::new()).0, "a remote agent spins");
         let done = waiting(rtid, WaitKind::Done);
         assert!(rows_of(&done).1, "a remote wait ripples");
     }

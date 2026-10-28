@@ -6,7 +6,7 @@ use crate::tokens::{BRAND_WINDOWS, Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
 
-/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄.
+/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄 (⚙️, a plain process, takes the ⏳ slot and is hidden while waiting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
     Dead,
@@ -14,6 +14,8 @@ pub enum BadgeKind {
     Attention,
     Bell,
     Running,
+    /// #144: a plain running process (not an agent); static, never animated.
+    Process,
     ViewerOpened,
     MsgAutoEnter,
     MsgManual,
@@ -32,6 +34,18 @@ pub enum BadgeKind {
 }
 
 impl BadgeKind {
+    /// The attention badge of one wait kind (the single mapping, #144).
+    pub fn for_wait(kind: super::WaitKind) -> BadgeKind {
+        use super::WaitKind;
+        match kind {
+            WaitKind::Permission => BadgeKind::Attention,
+            WaitKind::Question => BadgeKind::AttentionQuestion,
+            WaitKind::Auth => BadgeKind::AttentionAuth,
+            WaitKind::Done => BadgeKind::AttentionDone,
+            WaitKind::Error => BadgeKind::AttentionError,
+        }
+    }
+
     pub fn glyph(self) -> &'static str {
         match self {
             BadgeKind::Dead => "👻",
@@ -39,6 +53,7 @@ impl BadgeKind {
             BadgeKind::Attention => "✋",
             BadgeKind::Bell => "🔊",
             BadgeKind::Running => "⏳",
+            BadgeKind::Process => "⚙️",
             BadgeKind::ViewerOpened => "📄",
             BadgeKind::MsgAutoEnter => "⚡",
             BadgeKind::MsgManual => "⏸️",
@@ -151,9 +166,35 @@ mod tests {
         assert_eq!(BadgeKind::Attention.glyph(), "✋");
         assert_eq!(BadgeKind::Bell.glyph(), "🔊");
         assert_eq!(BadgeKind::Running.glyph(), "⏳");
+        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
         assert_eq!(BadgeKind::ViewerOpened.glyph(), "📄");
         assert_eq!(BadgeKind::MsgAutoEnter.glyph(), "⚡");
         assert_eq!(BadgeKind::MsgManual.glyph(), "⏸️");
+    }
+
+    #[test]
+    fn for_wait_maps_every_wait_kind_to_its_attention_badge() {
+        use super::super::WaitKind;
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Permission),
+            BadgeKind::Attention
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Question),
+            BadgeKind::AttentionQuestion
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Auth),
+            BadgeKind::AttentionAuth
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Done),
+            BadgeKind::AttentionDone
+        );
+        assert_eq!(
+            BadgeKind::for_wait(WaitKind::Error),
+            BadgeKind::AttentionError
+        );
     }
 
     #[test]
@@ -177,6 +218,7 @@ mod tests {
             BadgeKind::Attention,
             BadgeKind::Bell,
             BadgeKind::Running,
+            BadgeKind::Process,
             BadgeKind::ViewerOpened,
             BadgeKind::MsgAutoEnter,
             BadgeKind::MsgManual,
@@ -251,5 +293,33 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].0, "🐧");
         assert_ne!(t[0].1, fonts.brands_font(BRAND_GLYPH_PX));
+    }
+
+    #[test]
+    fn process_badge_is_a_gear() {
+        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
+        assert_eq!(brand_glyph(BadgeKind::Process), None);
+    }
+
+    #[test]
+    fn stack_puts_process_where_running_would_be_and_hides_it_while_waiting() {
+        use crate::widgets::terminal_list_item::{TerminalBadges, WaitKind};
+        let b = TerminalBadges {
+            process: true,
+            ..Default::default()
+        };
+        assert_eq!(b.stack(), vec![BadgeKind::Process]);
+        let w = TerminalBadges {
+            process: true,
+            attention: Some(WaitKind::Question),
+            ..Default::default()
+        };
+        assert_eq!(w.stack(), vec![BadgeKind::AttentionQuestion]);
+        let r = TerminalBadges {
+            process: true,
+            running: true,
+            ..Default::default()
+        };
+        assert_eq!(r.stack(), vec![BadgeKind::Running]);
     }
 }

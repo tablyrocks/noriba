@@ -11,7 +11,9 @@ use noriba_terminal::{SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent};
 use crate::platform::Window;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
-use crate::state::session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
+use crate::state::session_status::{
+    CommandRecord, CompletionToast, ExitInfo, RunBy, SessionStatus,
+};
 
 use super::{App, BellFlashAnim, BellStyle, evaluate_bell_dispatch};
 
@@ -264,6 +266,7 @@ impl App {
                 session.set_status(SessionStatus::Running {
                     command,
                     start: Instant::now(),
+                    by: RunBy::Process,
                 });
             }
             ShellIntegrationEvent::CommandFinish { exit_code } => {
@@ -271,7 +274,7 @@ impl App {
                 // prior C) is an abnormal transition — reset to Idle
                 // without recording history or notifying.
                 let (start, command) = match session.shell_status() {
-                    SessionStatus::Running { start, command } => (*start, command.clone()),
+                    SessionStatus::Running { start, command, .. } => (*start, command.clone()),
                     _ => {
                         session.set_status(SessionStatus::Idle);
                         return;

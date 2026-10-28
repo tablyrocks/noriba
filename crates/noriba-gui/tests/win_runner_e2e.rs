@@ -11,7 +11,7 @@ use noriba_gui::app::{App, MAX_KEY_REPEAT};
 use noriba_gui::crash::PreviousCrash;
 use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::session_status::SessionStatus;
+use noriba_gui::state::session_status::{RunBy, SessionStatus};
 use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::test_synth::{FakeImeReader, KeyState};
 use noriba_gui::window::test_synth::{HandlerHarness, install_handler_for_test};
@@ -160,6 +160,7 @@ fn minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes() {
         SessionStatus::Running {
             command: Some("Start-Sleep 6; echo done".into()),
             start: Instant::now() - Duration::from_secs(6),
+            by: RunBy::Process,
         },
     );
     e.app_mut().push_shell_event_for_test(

@@ -331,6 +331,10 @@ impl App {
             next_modal_surface_id: 1,
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
+            status_item_last: None,
+            status_item_tids: Vec::new(),
+            status_popup: None,
+            status_popup_size: None,
         };
         if app.viewer_ipc.is_some() {
             let wake = app
@@ -352,6 +356,13 @@ impl App {
         // harmless there and is what test windows and macOS act on.
         app.window()
             .set_dark_chrome(app_theme.mode == noriba_config::ThemeMode::Dark);
+        // #144: the tray popup's render target shares App's fonts, like the native modals.
+        #[cfg(target_os = "windows")]
+        app.window()
+            .set_status_popup_fonts(app.backend.dwrite_font_loader());
+        #[cfg(target_os = "macos")]
+        app.window()
+            .set_status_popup_fonts(app.backend.coretext_font_loader());
 
         // v0.4.8: enable the action-history ring only when opted into —
         // `push` no-ops behind an atomic check otherwise, but this keeps

@@ -130,6 +130,7 @@ impl MacHost {
             PendingInput::OsNotificationClicked(tid) => self.app.on_os_notification_clicked(tid),
             // A frame re-reads the availability (the planner, Phase A).
             PendingInput::OsNotifyStatusChanged => self.app.window().invalidate(),
+            PendingInput::StatusItem(input) => self.app.on_status_item_input(input),
         }
     }
 

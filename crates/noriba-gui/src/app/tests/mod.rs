@@ -21,6 +21,7 @@ mod sidebar_elsewhere;
 mod sidebar_motion;
 mod sidebar_scroll;
 mod splitter_drag;
+mod status_item;
 mod sync_gate;
 #[allow(clippy::module_inception)]
 mod tests;

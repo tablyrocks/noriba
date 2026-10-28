@@ -26,8 +26,12 @@ pub struct RailTileRow {
     pub active: bool,
     /// Terminals of the project in `AppState::attention` (local + remote).
     pub waiting: usize,
-    /// Filled by `apply_session_badges` (Session state); `false` at build.
+    /// #144: an agent works (not waiting) in a terminal of this project; a plain process is
+    /// `process`. Filled by `apply_session_badges` (Session state); `false` at build.
     pub running: bool,
+    /// #144: a plain process (no agent) runs in a terminal of this project.
+    /// Filled by `apply_session_badges`; `false` at build.
+    pub process: bool,
     /// Terminals of the project that finished with errors.
     pub errors: usize,
     /// Terminals of the project that finished successfully.
@@ -62,12 +66,16 @@ pub struct TerminalRow {
     pub has_unread_failure: bool,
     /// v0.4.6: mirrors `PreviewCardLayout::is_dead` (`TerminalStatus::Dead`).
     pub is_dead: bool,
-    /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
+    /// v0.4.6: `SessionStatus::Running`; #144: agent work only (`Running { by: Agent }` or a
+    /// remote `AgentWorking`), a plain process is `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
     /// tree is built (see `apply_session_badges`). Drives the static
     /// Hourglass badge in the sidebar row.
     pub is_running: bool,
+    /// #144: a plain process (`Running { by: Process }` or a remote `Running`, not an agent)
+    /// runs; draws the static gear.
+    pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
     /// OSC 7501 wait kind (if waiting).
@@ -94,7 +102,8 @@ pub struct PreviewCardLayout {
     pub has_unread_bell: bool,
     /// v0.4.6: mirrors `AppState.unread_failures.contains_key(tid)`.
     pub has_unread_failure: bool,
-    /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
+    /// v0.4.6: `SessionStatus::Running`; #144: agent work only, a plain process is
+    /// `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
     /// tree is built (see `apply_session_badges`). Drives the static
@@ -102,6 +111,8 @@ pub struct PreviewCardLayout {
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
+    /// #144: a plain process (not an agent) runs; draws the static gear.
+    pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
     /// OSC 7501 wait kind (if waiting).

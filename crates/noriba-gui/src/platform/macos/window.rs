@@ -38,7 +38,7 @@ use crate::platform::macos::side_effects::{self, SideEffect};
 use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
-use super::os_notify::OsNotifyHost;
+use super::os_notify::{HeadlessOsNotify, OsNotifyHost};
 use super::redraw::RedrawScheduler;
 use super::viewer::{ViewerHost, apply_viewer};
 
@@ -132,6 +132,8 @@ pub(super) enum Inner {
         /// (`platform/macos/os_notify.rs`). Never borrowed across a UN call.
         /// Boxed for the same reason as `viewer`.
         os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
+        /// #144: the menu bar item and its popup panel (`platform/macos/status_item.rs`).
+        status_item: MainThreadBound<Box<RefCell<super::status_item::StatusItemHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -144,15 +146,9 @@ pub(super) enum Inner {
         os_notify: Mutex<HeadlessOsNotify>,
         /// v0.5.3: recorded `set_dark_chrome` requests.
         dark_chrome: Mutex<Vec<bool>>,
+        /// #144: the recorded status item and popup (`platform/macos/status_item.rs`).
+        status_item: Mutex<super::status_item::HeadlessStatusItem>,
     },
-}
-
-/// v0.5.2: what a headless window records for OS notifications.
-#[derive(Default)]
-pub(super) struct HeadlessOsNotify {
-    commands: Vec<crate::os_notify::OsNotifyCommand>,
-    availability: Option<crate::os_notify::OsNotifyAvailability>,
-    bring_to_front: u32,
 }
 
 impl Window {
@@ -167,6 +163,7 @@ impl Window {
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
                 viewer: MainThreadBound::new(Box::default(), mtm),
                 os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
+                status_item: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
@@ -189,6 +186,7 @@ impl Window {
                 modals: Mutex::new(HeadlessModals::default()),
                 os_notify: Mutex::default(),
                 dark_chrome: Mutex::default(),
+                status_item: Mutex::default(),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),

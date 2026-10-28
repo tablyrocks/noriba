@@ -126,6 +126,14 @@ pub(crate) fn clicked_terminal(
         .map(TerminalId::from_uuid)
 }
 
+/// v0.5.2: what a headless window records for OS notifications.
+#[derive(Default)]
+pub(super) struct HeadlessOsNotify {
+    pub(super) commands: Vec<OsNotifyCommand>,
+    pub(super) availability: Option<OsNotifyAvailability>,
+    pub(super) bring_to_front: u32,
+}
+
 /// Posts declared while authorization is being requested (spec §5.2).
 #[derive(Debug, Default)]
 pub(crate) struct PendingPosts(Vec<OsNotifyCommand>);

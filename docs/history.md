@@ -3105,3 +3105,50 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
   baselines blessed on `a236acc2`, only `sidebar-expanded` changed, the tile ripple visible in Metal). An earlier
   Windows run was stopped because the macOS pixel check found the `with_rail` defect first. `qa merge v0.5.27` /
   `qa status v0.5.27`: 0 automated problems. Completed 2026-10-28.
+
+## v0.5.28 tray / menu bar status and agent vs process (issue #144) (2026-10-28)
+
+Branch `feat/tray-status`, spec `docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md`,
+plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
+`docs/superpowers/spikes/2026-10-28-tray-status-spike.md`.
+
+- Background: with noriba on another virtual desktop or Space, nothing told you that an agent was waiting for you,
+  and v0.5.27 made every long-running command (a dev server, `vim`, `ssh`) look like agent work in the sidebar.
+- Agent vs process: `SessionStatus::Running` now carries `RunBy` (`Agent` from OSC 7501, `Process` from a plain
+  OSC 133 command; an agent's Idle report wins over a shell command), and `WireStatus::AgentWorking` is appended as
+  the last wire variant (`MIRROR_VERSION` stays 1). Only an agent spins the ring, breathes the tile dot and arms the
+  motion deadline; a process is a static gear badge and a grey tile dot. Every other reader of `Running` keeps its
+  meaning. This settles the known limitation recorded under v0.5.27.
+- Tray / menu bar: an always-on notification-area icon (Windows) and menu bar item (macOS) show calm, working or needs-you
+  with a tooltip: the Windows icon shows a big blue (working) / red-orange (needs you) dot without a number (the
+  count is in the tooltip and popup), the macOS item shows the `●` / `● n` title. A click opens a popup drawn with the gallery
+  `StatusPopup` widget: Needs you (every wait of every project and remote, oldest first), Agent working, Other
+  (failed, dead, bell, stale, then processes), `All quiet` when empty. Up / Down / Enter, Esc, click outside and a
+  second icon click work; a row activates its terminal through `App::activate_from_outside`.
+- Design points: the item is built and pushed in Phase A so it stays current while the main window is hidden, and
+  only when the view changes; the popup is unowned and never counts as noriba focus; the Windows tray GUID is
+  derived from the exe path (one icon per path, stale registration cleared on a failed add, GUID-less fallback);
+  test windows never touch the shell. macOS draws the panel through a second Metal surface sharing App's fonts.
+- Changes: `noriba-gui` new `status_item` (summary, icon, menu_bar), `app/status_item.rs`, `state/run_kind.rs`,
+  `platform/windows/{status_item,status_popup,status_icon}.rs`, `platform/macos/{status_item,status_popup,
+  status_popup_view}.rs`; `noriba-gallery` `widgets/status_popup.rs`, `BadgeKind::Process`, the grey rail dot;
+  `noriba-messaging` `WireStatus::AgentWorking`.
+- QA: STATUS-001 to STATUS-019 (new `docs/qa/status-item.toml`; 013 and the macOS rows run through
+  `macos_events`; 014 to 018 manual), SIDEBAR-027 to SIDEBAR-029, MSG-039; SIDEBAR-013 now names the renamed remote
+  running test.
+- Follow-up candidates: (a) an OSC 7501 and an OSC 133 report arriving in the same batch can classify an agent as a
+  Process for one turn (pre-existing ordering, accepted in Ruling 5); (b) on an iconic (minimized) Windows window the
+  Phase A gap that the tray age deadline now covers also applies to the `PageRequest` / Mirror deadlines (pre-existing).
+- Gate 2: per-task spec + quality reviews (subagent-driven), then a whole-branch review (no Critical; 2 Important —
+  a CoreText font leak from the popup's bold title and a stale remote agent keeping the tray "working" — plus docs and
+  minors, all fixed in one wave and re-reviewed clean). Hand checks by the maintainer passed on both OSes: macOS
+  through `noriba-cli msg` (menu bar states, panel open / close, Enter across Spaces, a plain process stays calm, quit
+  removes it) and Windows on this machine. The first Windows hand check found the tray's small dots and 3×5 digits
+  unnoticeable and unreadable; after comparing four real-size mockups the tray icon became a big dot without a number
+  (spec D20), and the second Windows hand check passed.
+- Gate 1 (re-recorded after the dot-only tray icon): Windows (record `193cd31b`; 11/11 gates, 308 items, 3,755 passed /
+  0 failed / 10 ignored; the gallery `widgets-t1..t6` pages that the popup showcase shifted were blessed before the
+  first record `951daf2f`) and macOS (record `39e9b007`, asked through `noriba-cli msg`; 11/11 gates, 389 items, 3,664
+  passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 / QAT-003 through the
+  known `messaging_loopback` mDNS flake, #132). `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems.
+  Completed 2026-10-28.
