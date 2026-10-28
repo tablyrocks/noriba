@@ -3093,4 +3093,7 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
 - QA: SIDEBAR-021 to SIDEBAR-025 (auto) and SIDEBAR-026 (manual, real Claude Code); SIDEBAR-011 now names the running
   row and the ripples in `sidebar-expanded`, which is rendered with the motion clock pinned at phase 0.
 - Known limitation (Gate 2 review): "running" is the shell's OSC 133 C to D span, so a long non-agent command such as `vim`, `ssh`, a REPL, `npm run dev` or `tail -f` keeps the ring spinning and, on Windows, repaints the whole window at 10 fps for as long as it runs (about 4 % of a core, 4.17 ms per frame). The trigger stays equal to the old hourglass (D7) and `[sidebar] motion = false` switches it off; a follow-up Issue will pick between spinning only for OSC 7501 Working, stopping after N minutes, or using the deferred interval whenever unfocused.
-- Gate 1 / Gate 2: pending, filled in by the release.
+- Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-28-noriba-v0.5.27-sidebar-motion-review.md`);
+  Ready to merge after one fix wave; zero critical, one important (the long-running command cost, documented as a
+  known limitation with a follow-up issue), six minors (five fixed in `4a25be22` / `4eedca9b`, one kept).
+- Gate 1: pending.
