@@ -452,7 +452,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-024"
-title = "The SidebarMotion deadline is armed one interval ahead while a row or tile moves, disarmed the frame nothing moves, re-armed after a hidden stretch, full when due, 250 ms in the background on battery, and silences the v0.4.6 spinner invalidate"
+title = "The SidebarMotion deadline is armed one interval ahead while a row or tile moves (a tile only when the indicator it shows moves), disarmed the frame nothing moves, re-armed after a hidden stretch, full when due, 250 ms in the background on battery, and silences the v0.4.6 spinner invalidate"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
@@ -462,6 +462,7 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::motion_deadline_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_motion_frame_is_full_and_skips_the_spinner_invalidate",
   "noriba-gui[lib]::app::tests::sidebar_motion::deferred_interval_applies_in_the_background_on_battery",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_tile_outranked_by_a_wait_count_does_not_arm_motion",
   "noriba-gui[lib]::app::frame_deadlines::tests::sidebar_motion_is_its_own_slot",
   "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_defers_exactly_like_the_spinner_tick",
 ]
