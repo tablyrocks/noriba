@@ -103,13 +103,12 @@ tests = [
 
 [[item]]
 id = "STATUS-008"
-title = "The tray ages tick while something waits, and a due tick wakes a minimized window and is re-armed by its frame"
+title = "The tray age deadline is armed for the next whole minute of the oldest wait while something waits and disarmed when the wait ends"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::status_item::status_item_age_deadline_is_armed_while_something_waits",
-  "noriba-gui[lib]::app::tests::status_item::a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame",
 ]
 
 [[item]]
@@ -190,7 +189,7 @@ tests = [
 
 [[item]]
 id = "STATUS-014"
-title = "On Windows, with the work on another virtual desktop, a question in noriba turns the tray icon amber with a count, the click opens the list on the current desktop, the keys work, and a row switches to its desktop and activates that terminal; the popup closes on Esc, click outside, icon click and Alt+F4, and looks right at 150% and 200% with a taskbar at the bottom or top, light and dark"
+title = "On Windows, with the work on another virtual desktop, a question in noriba turns the tray icon amber with a count, the click opens the list on the current desktop, the keys work, and a row switches to its desktop and activates that terminal; the popup closes on Esc, click outside, icon click and Alt+F4, and looks right at 100% to 200% with a taskbar at the bottom or top, on a monitor of another DPI and from the ^ overflow, light and dark"
 introduced = "v0.5.28"
 os = ["windows"]
 kind = "manual"
@@ -206,9 +205,9 @@ steps = """
 2. Make Claude Code ask a question; look at the tray icon (pin it out of the ^ overflow first) and its tooltip
 3. Click the icon: the list opens on desktop 2; press Up / Down, then Enter on the row
 4. Open the list again and close it with Esc, a click outside, a second icon click and Alt+F4
-5. Repeat at 150% and 200% scale, with the taskbar at the top, and in light and dark mode
+5. Repeat at 100%, 125%, 150% and 200% scale, with the taskbar at the top, on a taskbar whose monitor DPI differs from the main window's, with the icon left in the ^ overflow flyout, and in light and dark mode
 """
-expect = "The icon shows an amber count of 1 and the tooltip reads `noriba — 1 need you`; the list opens on the current desktop beside the icon inside the work area and takes the keys; Enter switches to desktop 1 and the terminal is active; every close path closes the list (a second icon click does not reopen it); the icon pixels and the list are sharp and readable at every scale and theme"
+expect = "The icon shows an amber count of 1 and the tooltip reads `noriba — 1 need you`; the list opens on the current desktop beside the icon inside the work area and takes the keys; Enter switches to desktop 1 and the terminal is active; every close path closes the list (a second icon click does not reopen it); the icon pixels and alpha are sharp and readable at every scale and theme, also on a taskbar monitor with another DPI; with the icon in the ^ overflow flyout the list opens beside the flyout inside the work area"
 
 [[item]]
 id = "STATUS-015"
@@ -287,3 +286,13 @@ steps = """
 2. Look at the tray icon / menu bar item and open the popup
 """
 expect = "The icon stays calm (no dot, no count); the popup lists the server under Other with a gear and no age; the sidebar shows a still gear"
+
+[[item]]
+id = "STATUS-019"
+title = "Windows: a due tray age tick wakes a minimized window and is re-armed by its frame"
+introduced = "v0.5.28"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::status_item::a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame",
+]

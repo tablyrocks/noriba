@@ -319,6 +319,8 @@ fn tooltip_and_count_label() {
     wait(&mut state, b, now, WaitKind::Error);
     let both = summarize(&state, &sessions, &HashMap::new(), false, now);
     assert_eq!(both.tooltip(), "noriba — 2 need you · 1 agent working");
+    let needs_only = summarize(&state, &HashMap::new(), &HashMap::new(), false, now);
+    assert_eq!(needs_only.tooltip(), "noriba — 2 need you");
     assert_eq!(count_label(9), "9");
     assert_eq!(count_label(10), "9+");
     assert_eq!(count_label(1), "1");
