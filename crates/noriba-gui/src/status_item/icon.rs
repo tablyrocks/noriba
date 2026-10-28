@@ -1,13 +1,14 @@
-//! #144: the tray icon image, composed from the app icon and a state overlay (spec §4.2).
+//! #144: the tray icon image, composed from the app icon and a state dot (spec §4.2).
 //!
 //! Pure pixel work with no OS calls: the platform supplies the app icon at the tray size and
-//! turns the result into an `HICON` / `NSImage`. The tray is not themed, so the overlay colours
-//! come from the default theme.
+//! turns the result into an `HICON` / `NSImage`. The tray is not themed, so the dot colours are
+//! fixed. The dot carries no number: at tray size digits are unreadable (the count is in the
+//! tooltip and the popup).
 
 use noriba_config::AppTheme;
 use noriba_gallery::tokens::{Palette, Rgb};
 
-use super::summary::{TrayState, count_label};
+use super::summary::TrayState;
 
 /// A square BGRA image, straight (non-premultiplied) alpha, row-major, `size * size * 4` bytes.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,7 +22,6 @@ pub struct IconImage {
 pub struct IconColors {
     pub working: Rgb,
     pub needs_you: Rgb,
-    pub on_needs_you: Rgb,
 }
 
 impl IconColors {
@@ -29,134 +29,107 @@ impl IconColors {
         Self {
             working: palette.status_running,
             needs_you: palette.attention,
-            on_needs_you: palette.on_primary,
         }
     }
 
-    /// The colours of the default theme (the tray is not themed).
+    /// The colours of the default theme (the macOS menu bar title).
     pub fn default_colors() -> Self {
         Self::from_palette(&Palette::for_theme(AppTheme::default()))
     }
-}
 
-/// 3x5 glyphs, one entry per row; the low 3 bits are the columns (bit 2 = left).
-const GLYPH_ROWS: usize = 5;
-const GLYPH_COLS: u32 = 3;
-const DIGITS: [[u8; GLYPH_ROWS]; 10] = [
-    [0b111, 0b101, 0b101, 0b101, 0b111], // 0
-    [0b010, 0b110, 0b010, 0b010, 0b111], // 1
-    [0b111, 0b001, 0b111, 0b100, 0b111], // 2
-    [0b111, 0b001, 0b011, 0b001, 0b111], // 3
-    [0b101, 0b101, 0b111, 0b001, 0b001], // 4
-    [0b111, 0b100, 0b111, 0b001, 0b111], // 5
-    [0b111, 0b100, 0b111, 0b101, 0b111], // 6
-    [0b111, 0b001, 0b001, 0b010, 0b010], // 7
-    [0b111, 0b101, 0b111, 0b101, 0b111], // 8
-    [0b111, 0b101, 0b111, 0b001, 0b111], // 9
-];
-const PLUS: [u8; GLYPH_ROWS] = [0b000, 0b010, 0b111, 0b010, 0b000];
-
-fn glyph(c: char) -> Option<&'static [u8; GLYPH_ROWS]> {
-    match c {
-        '0'..='9' => Some(&DIGITS[c as usize - '0' as usize]),
-        '+' => Some(&PLUS),
-        _ => None,
+    /// The fixed colours of the Windows tray dots (blue working, red-orange needs you).
+    pub fn tray() -> Self {
+        Self {
+            working: Rgb::new(0x2F, 0x80, 0xED),
+            needs_you: Rgb::new(0xF2, 0x54, 0x2D),
+        }
     }
 }
 
-/// `base` with the overlay of `state` on top; `Calm` returns the base unchanged.
+/// Dot radius as a fraction of the icon size: working / needs you.
+const WORKING_RADIUS: f32 = 0.26;
+const NEEDS_YOU_RADIUS: f32 = 0.30;
+/// Supersampling grid per edge pixel (`SUBSAMPLES` x `SUBSAMPLES` samples).
+const SUBSAMPLES: u32 = 4;
+
+/// `base` with the dot of `state` on top; `Calm` returns the base unchanged.
 pub fn compose_tray_icon(base: &IconImage, state: TrayState, colors: &IconColors) -> IconImage {
     let mut out = base.clone();
-    let size = base.size;
+    let size = base.size as f32;
     match state {
         TrayState::Calm => {}
-        TrayState::Working => {
-            let d = disc_diameter(size, 0.44);
-            let (x0, y0) = (size.saturating_sub(d), size.saturating_sub(d));
-            let ring = (size / 16).max(1);
-            cut_ring(&mut out, x0, y0, d, ring);
-            fill_disc(&mut out, x0, y0, d, colors.working);
-        }
-        TrayState::NeedsYou(n) => {
-            let d = disc_diameter(size, 0.62);
-            let x0 = size.saturating_sub(d);
-            fill_disc(&mut out, x0, 0, d, colors.needs_you);
-            draw_label(&mut out, &count_label(n), x0, 0, d, colors.on_needs_you);
-        }
+        TrayState::Working => paint_dot(&mut out, size * WORKING_RADIUS, colors.working),
+        TrayState::NeedsYou(_) => paint_dot(&mut out, size * NEEDS_YOU_RADIUS, colors.needs_you),
     }
     out
 }
 
-fn disc_diameter(size: u32, ratio: f32) -> u32 {
-    (size as f32 * ratio).round() as u32
-}
-
-fn set_px(img: &mut IconImage, x: u32, y: u32, bgra: [u8; 4]) {
-    if x >= img.size || y >= img.size {
-        return;
-    }
-    let i = ((y * img.size + x) * 4) as usize;
-    img.bgra[i..i + 4].copy_from_slice(&bgra);
-}
-
-/// Pixels whose centre lies within `radius` of the centre of the disc box at (`x0`,`y0`) of
-/// diameter `d`; may include pixels outside the image (callers clip through `set_px`).
-fn disc_pixels(x0: u32, y0: u32, d: u32, radius: f32) -> impl Iterator<Item = (u32, u32)> {
-    let c = d as f32 / 2.0;
-    let (cx, cy) = (x0 as f32 + c, y0 as f32 + c);
-    let reach = radius.ceil() as i64 + 1;
-    let lo_x = (cx as i64 - reach).max(0);
-    let lo_y = (cy as i64 - reach).max(0);
-    (lo_y..cy as i64 + reach + 1).flat_map(move |y| {
-        (lo_x..cx as i64 + reach + 1).filter_map(move |x| {
-            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
-            (dx * dx + dy * dy <= radius * radius).then_some((x as u32, y as u32))
-        })
-    })
-}
-
-fn fill_disc(img: &mut IconImage, x0: u32, y0: u32, d: u32, color: Rgb) {
-    for (x, y) in disc_pixels(x0, y0, d, d as f32 / 2.0) {
-        set_px(img, x, y, [color.b, color.g, color.r, 255]);
-    }
-}
-
-/// Clears the pixels within `ring` px outside the disc so it separates from the base.
-fn cut_ring(img: &mut IconImage, x0: u32, y0: u32, d: u32, ring: u32) {
-    for (x, y) in disc_pixels(x0, y0, d, d as f32 / 2.0 + ring as f32) {
-        set_px(img, x, y, [0, 0, 0, 0]);
-    }
-}
-
-/// Draws `label` centred in the disc box, each glyph pixel a `max(1, size / 16)` square.
-fn draw_label(img: &mut IconImage, label: &str, x0: u32, y0: u32, d: u32, color: Rgb) {
-    let scale = (img.size / 16).max(1);
-    let glyphs: Vec<_> = label.chars().filter_map(glyph).collect();
-    if glyphs.is_empty() {
-        return;
-    }
-    let n = glyphs.len() as u32;
-    let width = n * GLYPH_COLS * scale + (n - 1) * scale;
-    let height = GLYPH_ROWS as u32 * scale;
-    let left = x0 + d.saturating_sub(width) / 2;
-    let top = y0 + d.saturating_sub(height) / 2;
-    for (i, g) in glyphs.iter().enumerate() {
-        let gx = left + i as u32 * (GLYPH_COLS + 1) * scale;
-        for (row, bits) in g.iter().enumerate() {
-            for col in 0..GLYPH_COLS {
-                if bits & (1 << (GLYPH_COLS - 1 - col)) == 0 {
-                    continue;
-                }
-                for sy in 0..scale {
-                    for sx in 0..scale {
-                        let px = gx + col * scale + sx;
-                        let py = top + row as u32 * scale + sy;
-                        set_px(img, px, py, [color.b, color.g, color.r, 255]);
-                    }
-                }
+/// Fraction of the pixel (`x`,`y`) covered by the disc at (`cx`,`cy`) of `radius`.
+fn coverage(x: u32, y: u32, cx: f32, cy: f32, radius: f32) -> f32 {
+    let n = SUBSAMPLES;
+    let mut inside = 0;
+    for sy in 0..n {
+        for sx in 0..n {
+            let px = x as f32 + (sx as f32 + 0.5) / n as f32 - cx;
+            let py = y as f32 + (sy as f32 + 0.5) / n as f32 - cy;
+            if px * px + py * py <= radius * radius {
+                inside += 1;
             }
         }
     }
+    inside as f32 / (n * n) as f32
+}
+
+/// Cuts a transparent ring around a bottom-right disc of `radius`, then paints the disc, both
+/// anti-aliased, so the dot stands off any taskbar colour.
+fn paint_dot(img: &mut IconImage, radius: f32, color: Rgb) {
+    let size = img.size;
+    let centre = size as f32 - radius;
+    let ring = ((size as f32 / 16.0).round() as u32).max(1) as f32;
+    let reach = (radius + ring).ceil() as u32 + 1;
+    let lo = size.saturating_sub(2 * reach);
+    for y in lo..size {
+        for x in lo..size {
+            let knock = coverage(x, y, centre, centre, radius + ring);
+            if knock == 0.0 {
+                continue;
+            }
+            let disc = coverage(x, y, centre, centre, radius);
+            let i = ((y * size + x) * 4) as usize;
+            let under = [
+                img.bgra[i],
+                img.bgra[i + 1],
+                img.bgra[i + 2],
+                img.bgra[i + 3],
+            ];
+            let px = if disc >= 1.0 {
+                [color.b, color.g, color.r, 255]
+            } else {
+                blend(under, knock, [color.b, color.g, color.r], disc)
+            };
+            img.bgra[i..i + 4].copy_from_slice(&px);
+        }
+    }
+}
+
+/// `under` faded by the knockout `knock`, then the disc colour at `disc` coverage over it
+/// (straight alpha); fully transparent results are stored as all zeros.
+fn blend(under: [u8; 4], knock: f32, disc_bgr: [u8; 3], disc: f32) -> [u8; 4] {
+    let under_a = under[3] as f32 / 255.0 * (1.0 - knock);
+    let out_a = disc + under_a * (1.0 - disc);
+    if out_a <= 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let mix = |d: u8, u: u8| {
+        let v = (d as f32 * disc + u as f32 * under_a * (1.0 - disc)) / out_a;
+        v.round().clamp(0.0, 255.0) as u8
+    };
+    [
+        mix(disc_bgr[0], under[0]),
+        mix(disc_bgr[1], under[1]),
+        mix(disc_bgr[2], under[2]),
+        (out_a * 255.0).round().clamp(0.0, 255.0) as u8,
+    ]
 }
 
 #[cfg(test)]
@@ -172,14 +145,6 @@ mod tests {
         }
     }
 
-    fn colors() -> IconColors {
-        IconColors {
-            working: Rgb::new(0x11, 0x22, 0x33),
-            needs_you: Rgb::new(0xAA, 0x44, 0x00),
-            on_needs_you: Rgb::new(0xFF, 0xFF, 0xFF),
-        }
-    }
-
     fn px(img: &IconImage, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * img.size + x) * 4) as usize;
         img.bgra[i..i + 4].try_into().unwrap()
@@ -189,7 +154,7 @@ mod tests {
         [c.b, c.g, c.r, 255]
     }
 
-    /// How many pixels of row `y` are `colour`.
+    /// How many pixels of row `y` are exactly `colour`.
     fn run_in_row(img: &IconImage, y: u32, colour: [u8; 4]) -> u32 {
         (0..img.size).filter(|&x| px(img, x, y) == colour).count() as u32
     }
@@ -197,86 +162,102 @@ mod tests {
     #[test]
     fn calm_returns_the_base() {
         let b = base(16);
-        assert_eq!(compose_tray_icon(&b, TrayState::Calm, &colors()), b);
+        assert_eq!(
+            compose_tray_icon(&b, TrayState::Calm, &IconColors::tray()),
+            b
+        );
     }
 
     #[test]
-    fn working_paints_the_bottom_right_disc_only() {
-        let c = colors();
-        let img = compose_tray_icon(&base(16), TrayState::Working, &c);
-        // d = round(16 * 0.44) = 7, so the disc box is x,y 9..16 and its centre is (12.5, 12.5).
-        assert_eq!(px(&img, 12, 12), bgra(c.working));
-        assert_eq!(px(&img, 15, 12), bgra(c.working));
-        assert_eq!(px(&img, 15, 0), BASE_PX);
+    fn working_paints_a_blue_bottom_right_dot() {
+        let c = IconColors::tray();
+        let img = compose_tray_icon(&base(32), TrayState::Working, &c);
+        // r = 0.26 * 32 = 8.32, centre (23.68, 23.68), ring = 2.
+        assert_eq!(px(&img, 23, 23), [0xED, 0x80, 0x2F, 255]);
+        assert_eq!(px(&img, 31, 0), BASE_PX);
         assert_eq!(px(&img, 0, 0), BASE_PX);
-        assert_eq!(px(&img, 0, 15), BASE_PX);
-        // The 1 px ring around the disc is cut transparent.
-        assert_eq!(px(&img, 8, 12), [0, 0, 0, 0]);
-        assert_eq!(px(&img, 7, 12), BASE_PX);
+        assert_eq!(px(&img, 0, 31), BASE_PX);
+        // Pixel 14 on row 23 lies wholly in the transparent ring around the disc.
+        assert_eq!(px(&img, 14, 23), [0, 0, 0, 0]);
     }
 
     #[test]
-    fn needs_you_paints_count_digits() {
-        let c = colors();
-        let img = compose_tray_icon(&base(16), TrayState::NeedsYou(3), &c);
-        // d = round(16 * 0.62) = 10, disc box x 6..16, y 0..10; "3" at x 9..12, y 2..7.
-        let on = bgra(c.on_needs_you);
-        let disc = bgra(c.needs_you);
-        let rows = ["111", "001", "011", "001", "111"];
-        for (r, pattern) in rows.iter().enumerate() {
-            for (col, ch) in pattern.chars().enumerate() {
-                let want = if ch == '1' { on } else { disc };
-                assert_eq!(
-                    px(&img, 9 + col as u32, 2 + r as u32),
-                    want,
-                    "row {r} col {col}"
-                );
+    fn needs_you_paints_a_bigger_red_orange_dot_without_digits() {
+        let c = IconColors::tray();
+        let size = 32u32;
+        let working = compose_tray_icon(&base(size), TrayState::Working, &c);
+        for n in [3usize, 12] {
+            let img = compose_tray_icon(&base(size), TrayState::NeedsYou(n), &c);
+            assert_eq!(px(&img, 22, 22), [0x2D, 0x54, 0xF2, 255]);
+            // r = 0.30 * 32 = 9.6, centre (22.4, 22.4); every pixel well inside is the colour.
+            let (cx, r) = (size as f32 - 9.6, 9.6f32);
+            for y in 0..size {
+                for x in 0..size {
+                    let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cx);
+                    if (dx * dx + dy * dy).sqrt() <= r - 1.0 {
+                        assert_eq!(px(&img, x, y), [0x2D, 0x54, 0xF2, 255], "({x},{y})");
+                    }
+                }
+            }
+            let big = run_in_row(&img, 22, bgra(c.needs_you));
+            let small = run_in_row(&working, 23, bgra(c.working));
+            assert!(big > small, "{big} vs {small}");
+        }
+    }
+
+    #[test]
+    fn needs_you_looks_the_same_for_any_count() {
+        let c = IconColors::tray();
+        let one = compose_tray_icon(&base(16), TrayState::NeedsYou(1), &c);
+        assert_eq!(
+            one,
+            compose_tray_icon(&base(16), TrayState::NeedsYou(3), &c)
+        );
+        assert_eq!(
+            one,
+            compose_tray_icon(&base(16), TrayState::NeedsYou(12), &c)
+        );
+    }
+
+    #[test]
+    fn scales_to_16_20_24_32() {
+        let c = IconColors::tray();
+        for size in [16u32, 20, 24, 32] {
+            for (state, ratio, colour) in [
+                (TrayState::Working, 0.52f32, c.working),
+                (TrayState::NeedsYou(2), 0.60, c.needs_you),
+            ] {
+                let img = compose_tray_icon(&base(size), state, &c);
+                let d = (size as f32 * ratio).round() as i64;
+                let row = (size as f32 - d as f32 / 2.0) as u32;
+                let got = run_in_row(&img, row, bgra(colour)) as i64;
+                assert!((got - d).abs() <= 1, "size {size} {state:?}: {got} vs {d}");
+                assert_eq!(px(&img, 0, 0), BASE_PX);
             }
         }
-        assert_eq!(px(&img, 15, 15), BASE_PX);
-        assert_eq!(px(&img, 0, 0), BASE_PX);
     }
 
     #[test]
-    fn ten_or_more_shows_nine_plus() {
-        let c = colors();
-        let ten = compose_tray_icon(&base(32), TrayState::NeedsYou(10), &c);
-        assert_eq!(
-            ten,
-            compose_tray_icon(&base(32), TrayState::NeedsYou(99), &c)
-        );
-        assert_ne!(
-            ten,
-            compose_tray_icon(&base(32), TrayState::NeedsYou(9), &c)
-        );
-        // 32 px: scale 2, "9+" is 14 x 10 px; the plus bar (glyph row 2) spans its 3 columns.
-        let on = bgra(c.on_needs_you);
-        let (d, x0) = (20, 12);
-        let left = x0 + (d - 14) / 2;
-        let top = (d - 10) / 2;
-        let plus_x = left + 8;
-        let bar_y = top + 2 * 2;
-        for dx in 0..6 {
-            assert_eq!(px(&ten, plus_x + dx, bar_y), on);
+    fn edges_are_anti_aliased() {
+        let c = IconColors::tray();
+        for state in [TrayState::Working, TrayState::NeedsYou(1)] {
+            let img = compose_tray_icon(&base(32), state, &c);
+            let soft = img
+                .bgra
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .filter(|&&a| a > 0 && a < 255)
+                .count();
+            assert!(soft > 0, "{state:?} has no partially transparent pixel");
         }
     }
 
     #[test]
-    fn scales_to_32px() {
-        let c = colors();
-        let w = compose_tray_icon(&base(32), TrayState::Working, &c);
-        // d = round(32 * 0.44) = 14: the widest row of the disc is 14 px.
-        assert_eq!(run_in_row(&w, 25, bgra(c.working)), 14);
-        assert_eq!(px(&w, 31, 0), BASE_PX);
-        let n = compose_tray_icon(&base(32), TrayState::NeedsYou(1), &c);
-        // d = round(32 * 0.62) = 20; row 10 is the disc centre, clear of the digit rows only
-        // outside the glyph, so count the disc colour plus the glyph pixels: 20 in total.
-        let on = bgra(c.on_needs_you);
-        assert_eq!(
-            run_in_row(&n, 10, bgra(c.needs_you)) + run_in_row(&n, 10, on),
-            20
-        );
-        assert_eq!(px(&n, 0, 0), BASE_PX);
+    fn tray_colours_are_fixed() {
+        let c = IconColors::tray();
+        assert_eq!(c.working, Rgb::new(0x2F, 0x80, 0xED));
+        assert_eq!(c.needs_you, Rgb::new(0xF2, 0x54, 0x2D));
     }
 
     #[test]
@@ -285,6 +266,5 @@ mod tests {
         let c = IconColors::default_colors();
         assert_eq!(c.working, p.status_running);
         assert_eq!(c.needs_you, p.attention);
-        assert_eq!(c.on_needs_you, p.on_primary);
     }
 }

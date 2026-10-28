@@ -28,7 +28,7 @@ pub(super) fn tray_hicon(state: TrayState) -> Option<HICON> {
             bgra: vec![0; (size * size * 4) as usize],
         }
     });
-    let image = compose_tray_icon(&base, state, &IconColors::default_colors());
+    let image = compose_tray_icon(&base, state, &IconColors::tray());
     create_hicon(&image)
 }
 
