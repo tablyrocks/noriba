@@ -3099,4 +3099,9 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue140-sidebar-motion.md`.
 - Gate 2: whole-branch review (`docs/superpowers/reviews/2026-10-28-noriba-v0.5.27-sidebar-motion-review.md`);
   Ready to merge after one fix wave; zero critical, one important (the long-running command cost, documented as a
   known limitation with a follow-up issue), six minors (five fixed in `4a25be22` / `4eedca9b`, one kept).
-- Gate 1: pending.
+- Gate 1: recorded on `a236acc2`: Windows (record `d1d74225`; 11/11 gates, 293 items pass / 0 fail / 0 broken /
+  0 skipped, 3,663 passed / 0 failed / 10 ignored) and macOS (record `fb5fb023`, asked through `noriba-cli msg`;
+  11/11 gates, 376 items pass / 0 fail / 0 broken / 0 skipped, 3,586 passed / 0 failed / 5 ignored; macOS
+  baselines blessed on `a236acc2`, only `sidebar-expanded` changed, the tile ripple visible in Metal). An earlier
+  Windows run was stopped because the macOS pixel check found the `with_rail` defect first. `qa merge v0.5.27` /
+  `qa status v0.5.27`: 0 automated problems. Completed 2026-10-28.
