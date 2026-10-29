@@ -77,6 +77,9 @@ fn a_peer_blip_keeps_previews_hidden() {
         .unwrap()
         .events
         .push(InboxEvent::PeerLost { peer: peer() });
+    // The frames during the blip: the peer's rows are gone but the hide stays.
+    app.sync_remote_terminals(Instant::now());
+    assert!(!has_carousel(&app.test_build_widget_tree()));
     feed(&mut app, &inbox, vec![state([1; 16], "claude")]);
     assert!(!has_carousel(&app.test_build_widget_tree()));
 }

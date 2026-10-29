@@ -769,7 +769,7 @@ title = "With a remote peer in the project, hiding the previews and then losing 
 introduced = "v0.5.30"
 os = ["windows", "macos"]
 kind = "manual"
-reason = "other"
+reason = "os-event"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/state/app_state_previews.rs",

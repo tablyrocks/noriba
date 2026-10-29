@@ -19,7 +19,7 @@ impl App {
         }
         self.mark_dirty();
         self.push_wants();
-        self.invalidate();
+        self.window().invalidate();
     }
 
     /// Drop a hide that no longer matches the active project's rows, just before

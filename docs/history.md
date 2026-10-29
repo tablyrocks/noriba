@@ -3223,9 +3223,9 @@ Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issu
 - Remote: while the carousel is hidden no remote screens are wanted from the project's peers (each peer keeps an empty
   Wants entry, the active remote terminal is still wanted), and toggling pushes the wants at once.
 - QA: KEY-018, MENU-015, PERSIST-006, WIN-013 to WIN-016 (WIN-016 manual, `tput lines` and Claude Code), MSG-040 and
-  MSG-041 (manual, a real Wi-Fi blip, `reason = "other"` because the schema has no hardware reason). New pixel scene
+  MSG-041 (manual, a real Wi-Fi blip, `reason = "os-event"`). New pixel scene
   `main-previews-hidden`; every other scene gains only the up-arrow button (a 10 x 10 px change, checked against a copy
   of the v0.5.29 baseline before blessing on Windows).
-- Known limits: background output still draws ambient frames while the carousel is hidden, and the carousel is not
-  restored for a project with remote peers across a restart (see Saved).
+- Known limits: background output still draws ambient frames while the carousel is hidden, and a hide is not kept
+  across a restart for a project with remote peers (their rows arriving count as a change; see Saved).
 - Gate 1 / Gate 2: pending at the time of writing.
