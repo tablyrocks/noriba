@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::cwd_sync::{display_dir_name, is_pathlike_title};
@@ -14,7 +15,22 @@ pub struct Project {
     pub is_default: bool,
     /// v0.5.4: optional passcode for cross-machine terminal messaging.
     pub passcode: Option<String>,
+    /// #139: `Some` while the user has hidden the preview carousel; it holds
+    /// the row set at hide time, so a different set (a row added, closed or
+    /// swapped) shows the carousel again.
+    pub previews_hidden: Option<HiddenRows>,
     pub terminals: Vec<TerminalSpec>,
+}
+
+/// #139: the set of terminal rows that were on screen when the previews were
+/// hidden. Order does not matter, only which terminals the project has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HiddenRows(BTreeSet<TerminalId>);
+
+impl HiddenRows {
+    pub fn of(rows: &[TerminalId]) -> Self {
+        Self(rows.iter().copied().collect())
+    }
 }
 
 /// Lifecycle of a terminal's shell. `Dead` keeps the scrollback and offers
@@ -103,6 +119,7 @@ impl Project {
             name: DEFAULT_PROJECT_NAME.into(),
             is_default: true,
             passcode: None,
+            previews_hidden: None,
             terminals: vec![],
         }
     }

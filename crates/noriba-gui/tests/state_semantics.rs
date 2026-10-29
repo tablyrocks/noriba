@@ -41,6 +41,7 @@ fn find_project_of_returns_the_owner() {
         name: "Second".into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -112,6 +113,7 @@ fn set_active_terminal_updates_both_ids_and_mrus_the_owner_project() {
         name: "Second".into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -157,6 +159,7 @@ fn set_active_project_leaves_terminal_active_if_still_owned() {
         name: "Second".into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     };
     s.projects.push(second);
@@ -179,6 +182,7 @@ fn set_active_project_activates_first_terminal_of_new_project() {
         name: "Second".into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     };
     let second_pid = second.id;
@@ -208,6 +212,7 @@ fn set_active_project_clears_terminal_if_new_project_has_no_terminals() {
         name: "Second".into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     };
     let second_pid = second.id;
