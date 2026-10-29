@@ -3174,9 +3174,16 @@ plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measur
   `ValidateRect` wipes an invalidate made inside render; macOS marks `resize_to_view` frames with
   `note_explicit_frame`. The decision logic lives in `app/ambient.rs` (`FedSummary`, `may_defer_frame`,
   `defer_ambient_frame`); `sync_remote_terminals` reports active vs background output.
+- Final review fixes: a background backlog asks for a wake-only frame (`Window::request_wake_frame`, WPARAM
+  `WAKE_WPARAM_DEFERRED_WAKE`, the wake marked on dispatch) instead of only arming the tick, so it keeps draining after
+  a presented frame and while minimized; `AmbientOutput` armed at now snaps strictly after now
+  (`snap_ambient_after`), so a deferred frame is no longer drawn at once when the wake lands just after a grid
+  point; the macOS frame-cause methods moved to `platform/macos/frame_cause_window.rs`.
 - Measurement (Windows, release, controlled A/B with 4 background fake agents and a busy active terminal, 120 s
   each, A B A B): CPU 22.6 % to 12.2 % (-46 %), render busy 18.0 % to 9.7 %, fps 22.4 to 11.4. Success criterion 2
   (ambient updates at about 10 fps or less) is met; criterion 1 (halve the cost) is nearly met at -46 %.
+- The real Claude Code run (S0 to S3: render busy 17 to 28 % against 31 to 43 %, process CPU not comparable) was
+  inconclusive, so the "nearly met" claim above holds for the controlled A/B only.
 - Known limits: the remote mirror's own deadlines are unchanged (#149: publish the shared screen without repainting
   the window); what remains is a full repaint at 10 fps (7 to 8 ms each), reducible only by cheaper frames (#70,
   partial frames).
