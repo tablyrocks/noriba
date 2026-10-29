@@ -21,6 +21,9 @@ pub(crate) enum FrameKind {
     /// v0.5.10: left undrawn in a key's echo wait (only a cursor show /
     /// hide was taken in, `FrameDeadlines::may_skip_frame`).
     SkippedEchoWait,
+    /// #148: left undrawn because only a wake asked for it and nothing in
+    /// the active terminal changed; the ambient tick draws it.
+    SkippedAmbient,
 }
 
 impl FrameKind {
@@ -36,6 +39,7 @@ pub(crate) struct FrameCounts {
     pub partial: u64,
     pub skipped_hidden: u64,
     pub skipped_echo_wait: u64,
+    pub skipped_ambient: u64,
 }
 
 #[derive(Debug)]
@@ -72,6 +76,7 @@ impl FrameStats {
             FrameKind::Partial => self.counts.partial += 1,
             FrameKind::SkippedHidden => self.counts.skipped_hidden += 1,
             FrameKind::SkippedEchoWait => self.counts.skipped_echo_wait += 1,
+            FrameKind::SkippedAmbient => self.counts.skipped_ambient += 1,
         }
     }
 
@@ -118,6 +123,26 @@ mod tests {
                 partial: 2,
                 skipped_hidden: 1,
                 skipped_echo_wait: 2,
+                skipped_ambient: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn frame_stats_counts_skipped_ambient() {
+        let t0 = Instant::now();
+        let mut s = FrameStats::with_enabled(t0, true);
+        s.record(FrameKind::SkippedAmbient);
+        s.record(FrameKind::SkippedAmbient);
+        s.record(FrameKind::Full);
+        assert_eq!(s.presented_total(), 1, "a deferred frame presents nothing");
+        let c = s.take_if_due(t0 + LOG_INTERVAL).expect("due");
+        assert_eq!(
+            c,
+            FrameCounts {
+                full: 1,
+                skipped_ambient: 2,
+                ..FrameCounts::default()
             }
         );
     }

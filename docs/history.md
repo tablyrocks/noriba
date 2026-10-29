@@ -3152,3 +3152,48 @@ plan `docs/superpowers/plans/2026-10-28-noriba-issue144-tray-status.md`, spike
   passed / 0 failed / 5 ignored; a first run on the same commit failed only MSG-018 / MSG-021 / QAT-003 through the
   known `messaging_loopback` mDNS flake, #132). `qa merge v0.5.28` / `qa status v0.5.28`: 0 automated problems.
   Completed 2026-10-28.
+
+## v0.5.29 ambient tick (issue #148) (2026-10-29)
+
+Branch `feat/ambient-tick`, spec `docs/superpowers/specs/2026-10-29-noriba-issue148-ambient-tick-design.md`,
+plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measurements
+`docs/superpowers/spikes/2026-10-29-windows-power-frames.md` ("#148 のあと").
+
+- Background: with several agents working, every background output chunk, attention change and bell badge woke the
+  window and drew a full frame (7 to 15 ms each), so in the bench the process sat at 32 to 42 % of a core even when
+  the active terminal was idle.
+- Ambient tick: a frame asked for only by a wake, with nothing fed to the active terminal and no deadline due, is
+  deferred (`FrameKind::SkippedAmbient`, counted in the `NORIBA_FRAME_STATS=1` log) and always arms
+  `DeadlineKind::AmbientOutput`. `PreviewRefresh`, `SidebarMotion` and `AmbientOutput` share one grid
+  (`FrameDeadlines::snap_ambient`, `AMBIENT_SNAP_SLACK` 20 ms), so they land in one frame. Active output, an echo, a
+  newly active terminal, an active attention change or bell, every explicit request and any due deadline still draw at
+  once. Background backlog, background attention changes and background unread-bell badges wait for the tick.
+- Frame cause: `FrameCause { wake, explicit }` (`platform/frame_cause.rs`) via `Window::take_frame_cause` /
+  `end_render`. Windows keeps the flags in an HWND-keyed registry (`platform/windows/frame_flags.rs`, removed on `WM_NCDESTROY`); `request_frame_after_render` posts
+  `WM_NORIBA_WAKE` with WPARAM(1), which re-marks explicit; Windows `end_render` clears explicit because
+  `ValidateRect` wipes an invalidate made inside render; macOS marks `resize_to_view` frames with
+  `note_explicit_frame`. The decision logic lives in `app/ambient.rs` (`FedSummary`, `may_defer_frame`,
+  `defer_ambient_frame`); `sync_remote_terminals` reports active vs background output.
+- Final review fixes: a background backlog asks for a wake-only frame (`Window::request_wake_frame`, WPARAM
+  `WAKE_WPARAM_DEFERRED_WAKE`, the wake marked on dispatch) instead of only arming the tick, so it keeps draining after
+  a presented frame and while minimized; `AmbientOutput` armed at now snaps strictly after now
+  (`snap_ambient_after`), so a deferred frame is no longer drawn at once when the wake lands just after a grid
+  point; the macOS frame-cause methods moved to `platform/macos/frame_cause_window.rs`.
+- Measurement (Windows, release, controlled A/B, A B A B, 120 s each): 5 PowerShell terminals in a bench-only
+  config dir, 4 background fake agents and an active terminal full of text. CPU 37.1 % to 19.1 % (-49 %), render busy
+  32.1 % to 15.7 % (-51 %), fps 24.3 to 10.8. Success criteria 1 (halve the cost) and 2 (ambient updates at about
+  10 fps or less) are met. A first A/B was invalid: `dirs::config_dir()` ignores the `APPDATA` env var, so it ran on
+  the user's real workspace and left bench commands in the PowerShell history (removed from a backup); the bench now
+  uses a measurement-only config override and non-interactive shells.
+- The real Claude Code run (S0 to S3: render busy 17 to 28 % against 31 to 43 %, process CPU not comparable) was
+  inconclusive; the figures above come from the controlled A/B only.
+- Known limits: the remote mirror's own deadlines are unchanged (#149: publish the shared screen without repainting
+  the window); what remains is a full repaint at 10 fps (14 to 15 ms each in the bench), reducible only by cheaper frames (#70,
+  partial frames).
+- QA: RENDER-034 (both OSes) and RENDER-035 (Windows frame-cause bookkeeping).
+- Gate 1: Windows `qa run --record v0.5.29` (gates 11/11, items 310 pass / 0 fail, tests 3794 passed / 0 failed /
+  10 ignored, `94d31889`) and macOS (gates 11/11, items 390 pass / 0 fail, tests 3698 passed / 0 failed / 5 ignored,
+  `9460c897`, run on the Mac through `msg`); `qa merge` / `qa status v0.5.29`: 0 automated problems.
+- Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that found a background backlog
+  stall (Windows), an ambient deadline armed in the past and `macos/window.rs` over 1,000 lines; all fixed and
+  re-reviewed clean.

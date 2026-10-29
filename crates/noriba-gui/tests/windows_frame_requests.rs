@@ -358,3 +358,154 @@ fn a_cursor_hide_chunk_without_echo_paints_at_the_deadline() {
     pump_for(&mut h, Duration::from_millis(100));
     assert_eq!(presented(&h), before + 1, "exactly one frame");
 }
+
+/// Paints that run `on_paint` actions for the frame-cause tests (#148).
+struct CauseHandler {
+    window: Window,
+    /// Run inside the next paint, in order: request-after-render, invalidate.
+    request_after_render: bool,
+    invalidate: bool,
+}
+
+impl WindowHandler for CauseHandler {
+    fn on_paint(&mut self) {
+        if std::mem::take(&mut self.request_after_render) {
+            self.window.request_frame_after_render();
+        }
+        if std::mem::take(&mut self.invalidate) {
+            self.window.invalidate();
+        }
+        self.window.end_render();
+    }
+    fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+    fn on_char(&mut self, _ch: u16, _repeat: u16) {}
+    fn on_resize(&mut self, _w: u32, _h: u32) {}
+    fn on_close_request(&mut self) {}
+}
+
+fn cause_harness() -> HandlerHarness<CauseHandler> {
+    let window = Window::create_test_with_real_proc_shown().expect("shown test window");
+    let mut h = install_handler_for_test(
+        window,
+        CauseHandler {
+            window,
+            request_after_render: false,
+            invalidate: false,
+        },
+    );
+    h.send(WM_PAINT, 0, 0);
+    h.pump();
+    let _ = window.take_frame_cause();
+    h
+}
+
+#[test]
+fn wake_fn_marks_a_wake_and_invalidate_marks_explicit() {
+    let mut h = cause_harness();
+    let window = h.window();
+    (window.make_wake_fn())();
+    h.pump();
+    let cause = window.take_frame_cause();
+    assert!(cause.wake, "the WakeFn marks a wake");
+    assert!(!cause.explicit, "a wake alone is not an explicit request");
+
+    window.invalidate();
+    let cause = window.take_frame_cause();
+    assert!(cause.explicit, "invalidate marks explicit");
+    assert!(!cause.wake);
+}
+
+#[test]
+fn request_after_render_is_explicit_after_end_render() {
+    let mut h = cause_harness();
+    h.handler_mut().request_after_render = true;
+    h.send(WM_PAINT, 0, 0);
+    // Dispatch only the posted wparam-1 wake: a full pump would also run the
+    // paint it invalidates, whose `take` + `end_render` consume the cause.
+    let mut msg = MSG::default();
+    // SAFETY: a plain message loop on this thread for its own window.
+    unsafe {
+        while PeekMessageW(
+            &mut msg,
+            Some(h.hwnd()),
+            WM_NORIBA_WAKE,
+            WM_NORIBA_WAKE,
+            PM_REMOVE,
+        )
+        .as_bool()
+        {
+            DispatchMessageW(&msg);
+        }
+    }
+    let cause = h.window().take_frame_cause();
+    assert!(cause.explicit, "the requested frame is explicit");
+    assert!(!cause.wake);
+}
+
+#[test]
+fn invalidate_inside_render_does_not_leak_into_the_next_frame() {
+    let mut h = cause_harness();
+    h.handler_mut().invalidate = true;
+    h.send(WM_PAINT, 0, 0);
+    assert!(
+        !h.window().take_frame_cause().explicit,
+        "end_render forgets an invalidate the ValidateRect wipes"
+    );
+}
+
+/// #148: a background session's backlog keeps draining while the window is
+/// minimized, where an invalidate (or a deadline frame) gets no `WM_PAINT`.
+#[test]
+fn background_backlog_keeps_draining_while_minimized() {
+    let window = Window::create_test_with_real_proc_shown().expect("shown test window");
+    let mut app = App::new_test_app_on(window, SettingsState::default(), Vec::new()).expect("app");
+    let (_active, _active_pty) = app.test_seed_fake_session();
+    let (background, fake) = app.test_seed_fake_session_inactive();
+    let mut h = install_handler_for_test(window, Runner::new(app));
+    h.send(WM_PAINT, 0, 0);
+    h.pump();
+    h.minimize_no_activate();
+    h.pump();
+
+    let mut burst = b"y\r\n".repeat(116 * 1024 / 3);
+    burst.extend_from_slice(b"PROMPT$ ");
+    fake.lock().unwrap().push_incoming(&burst);
+    // The reader thread's wake: the WakeFn marks it, then posts wparam 0.
+    (window.make_wake_fn())();
+    // Only what is queued now, no deadline wake-up: each frame's own request
+    // must reach Phase A of the next one (this test window gets WM_PAINT
+    // even when iconic, so a later deadline frame would hide the stall).
+    for _ in 0..4 {
+        h.pump();
+    }
+    assert!(
+        h.handler()
+            .app()
+            .test_session_visible_text(background)
+            .contains("PROMPT$ "),
+        "the minimized window keeps taking the background backlog in"
+    );
+}
+
+/// #148: `request_wake_frame` marks the frame a wake when `wnd_proc`
+/// dispatches it, and an iconic window paints it directly (v0.4.7 QA-6).
+#[test]
+fn wake_frame_request_paints_an_iconic_window_as_a_wake() {
+    let window = Window::create_test_with_real_proc().expect("real-proc test window");
+    let mut h = install_handler_for_test(window, RecordingHandler::default());
+    h.minimize_no_activate();
+    h.pump();
+    h.handler_mut().take();
+    let _ = window.take_frame_cause();
+    window.request_wake_frame();
+    assert_eq!(
+        window.take_frame_cause(),
+        Default::default(),
+        "nothing is marked until the request is dispatched"
+    );
+    h.pump();
+    assert!(h.handler_mut().take().contains(&RecordedOp::Paint));
+    let cause = window.take_frame_cause();
+    assert!(cause.wake, "the dispatched request is a wake");
+    assert!(!cause.explicit, "and may wait for the ambient tick");
+}

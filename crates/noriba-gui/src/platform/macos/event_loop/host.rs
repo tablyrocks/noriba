@@ -318,5 +318,7 @@ impl MacHost {
     fn resize_to_view(&mut self) {
         let (w, h) = self.app.window().client_size();
         self.app.resize(w, h);
+        // #148: mark the synchronous frame explicit (no redraw request, so the doc of `apply` holds).
+        self.app.window().note_explicit_frame();
     }
 }

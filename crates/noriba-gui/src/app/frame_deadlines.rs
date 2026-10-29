@@ -23,6 +23,10 @@ use super::{App, InputRouter};
 /// max).
 pub const ECHO_FALLBACK: Duration = Duration::from_millis(32);
 
+/// Wake-ups run a few ms late; a grid point this close before the asked
+/// time still counts when snapping an ambient deadline.
+pub const AMBIENT_SNAP_SLACK: Duration = Duration::from_millis(20);
+
 /// Why a frame is wanted at a given time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeadlineKind {
@@ -43,6 +47,21 @@ pub enum DeadlineKind {
     /// #144: refresh the wait age the tray popup shows; its frame only
     /// needs Phase A, which runs whether or not the window is hidden.
     StatusItemAge,
+    /// #148: draw background output, or anything a deferred frame left
+    /// undrawn, on the shared ambient tick.
+    AmbientOutput,
+}
+
+impl DeadlineKind {
+    /// #148: whether this kind is drawn on the shared ambient grid.
+    pub fn is_ambient(self) -> bool {
+        matches!(
+            self,
+            DeadlineKind::AmbientOutput
+                | DeadlineKind::PreviewRefresh
+                | DeadlineKind::SidebarMotion
+        )
+    }
 }
 
 /// The pending deadline of each kind (pure).
@@ -55,6 +74,9 @@ pub struct FrameDeadlines {
     sidebar_age: Option<Instant>,
     sidebar_motion: Option<Instant>,
     status_item_age: Option<Instant>,
+    ambient_output: Option<Instant>,
+    /// #148: the origin of the ambient grid, set by the first snap.
+    ambient_origin: Option<Instant>,
 }
 
 impl FrameDeadlines {
@@ -75,6 +97,7 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
+            DeadlineKind::AmbientOutput => &mut self.ambient_output,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -84,6 +107,43 @@ impl FrameDeadlines {
         before
             .is_none_or(|b| b <= now || after < b)
             .then_some(after)
+    }
+
+    /// #148: the first point `>= at - AMBIENT_SNAP_SLACK` of the grid `origin + k * interval`
+    /// shared by every ambient deadline; the first call sets the origin.
+    pub fn snap_ambient(&mut self, at: Instant, interval: Duration) -> Instant {
+        let origin = match self.ambient_origin {
+            Some(o) if o <= at => o,
+            _ => {
+                self.ambient_origin = Some(at);
+                return at;
+            }
+        };
+        let step = interval.as_nanos();
+        if step == 0 {
+            return at;
+        }
+        let from = at.checked_sub(AMBIENT_SNAP_SLACK).unwrap_or(at).max(origin);
+        let k = from.duration_since(origin).as_nanos().div_ceil(step);
+        origin + Duration::from_nanos((k * step) as u64)
+    }
+
+    /// #148: the first point of the ambient grid strictly after `now`, with no
+    /// slack: a frame deferred at `now` must not be drawn at once. The first
+    /// call sets the origin to `now`.
+    pub fn snap_ambient_after(&mut self, now: Instant, interval: Duration) -> Instant {
+        let origin = *self.ambient_origin.get_or_insert(now);
+        let step = interval.as_nanos();
+        if step == 0 {
+            return now;
+        }
+        if origin > now {
+            // The grid runs backwards from an origin a re-arm set ahead of now.
+            let ahead = origin.duration_since(now).as_nanos() % step;
+            return now + Duration::from_nanos(if ahead == 0 { step } else { ahead } as u64);
+        }
+        let k = now.duration_since(origin).as_nanos() / step + 1;
+        origin + Duration::from_nanos((k * step) as u64)
     }
 
     /// Drop the deadline of `kind` (what it was armed for is gone).
@@ -96,15 +156,18 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
+            DeadlineKind::AmbientOutput => &mut self.ambient_output,
         };
         *slot = None;
     }
 
     /// A frame was presented at `now`: it shows whatever output arrived, so
-    /// the echo fallback is satisfied; a preview refresh or a page-request
-    /// deadline only once due.
+    /// the echo fallback and the #148 ambient output are satisfied; a
+    /// preview refresh, sidebar motion or page-request deadline only once due.
     pub fn rendered(&mut self, now: Instant) {
         self.echo_fallback = None;
+        // #148: any presented frame shows the background output too.
+        self.ambient_output = None;
         for slot in [
             &mut self.preview_refresh,
             &mut self.page_request,
@@ -154,6 +217,7 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => self.sidebar_age,
             DeadlineKind::SidebarMotion => self.sidebar_motion,
             DeadlineKind::StatusItemAge => self.status_item_age,
+            DeadlineKind::AmbientOutput => self.ambient_output,
         }
     }
 
@@ -167,6 +231,7 @@ impl FrameDeadlines {
             self.sidebar_age,
             self.sidebar_motion,
             self.status_item_age,
+            self.ambient_output,
         ]
         .into_iter()
         .flatten()
@@ -181,6 +246,33 @@ impl App {
         if let Some(earliest) = self.frame_deadlines.arm(kind, at, Instant::now()) {
             self.window().request_frame_at(earliest);
         }
+    }
+
+    /// #148: arm an ambient `kind` at `at` snapped to the shared tick grid
+    /// (the motion interval: 100 ms, 250 ms deferred on battery).
+    pub fn arm_ambient_deadline(&mut self, kind: DeadlineKind, at: Instant) {
+        debug_assert!(kind.is_ambient());
+        let interval_ms = self
+            .state
+            .window_state
+            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        let at = self
+            .frame_deadlines
+            .snap_ambient(at, Duration::from_millis(interval_ms));
+        self.arm_frame_deadline(kind, at);
+    }
+
+    /// #148: arm `AmbientOutput` for output taken in at `now`, on the first
+    /// grid point strictly after it (`FrameDeadlines::snap_ambient_after`).
+    pub fn arm_ambient_output(&mut self, now: Instant) {
+        let interval_ms = self
+            .state
+            .window_state
+            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        let at = self
+            .frame_deadlines
+            .snap_ambient_after(now, Duration::from_millis(interval_ms));
+        self.arm_frame_deadline(DeadlineKind::AmbientOutput, at);
     }
 
     /// End of a presented frame (`render`'s Phase B): clear the deadlines
@@ -221,7 +313,7 @@ mod tests {
 
     use noriba_terminal::FedChange;
 
-    use super::{DeadlineKind, FrameDeadlines};
+    use super::{AMBIENT_SNAP_SLACK, DeadlineKind, FrameDeadlines};
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -367,5 +459,115 @@ mod tests {
             !d.may_skip_frame(hide, t0 + ms(42)),
             "the due echo fallback paints"
         );
+    }
+
+    #[test]
+    fn snap_puts_ambient_deadlines_on_one_grid() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient(t0, ms(100)), t0);
+        assert_eq!(d.snap_ambient(t0 + ms(30), ms(100)), t0 + ms(100));
+        assert_eq!(d.snap_ambient(t0 + ms(100), ms(100)), t0 + ms(100));
+        assert_eq!(d.snap_ambient(t0 + ms(115), ms(100)), t0 + ms(100));
+        assert_eq!(d.snap_ambient(t0 + ms(125), ms(100)), t0 + ms(200));
+        assert_eq!(d.snap_ambient(t0 + ms(170), ms(100)), t0 + ms(200));
+    }
+
+    #[test]
+    fn snap_never_waits_more_than_one_interval_after_an_interval_change() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.snap_ambient(t0, ms(100));
+        for step in 0..=85u64 {
+            let t = t0 + ms(1 + step * 7);
+            let s = d.snap_ambient(t, ms(250));
+            assert!(s + AMBIENT_SNAP_SLACK >= t, "at most the slack early");
+            assert!(s < t + ms(250), "less than one interval late");
+        }
+    }
+
+    #[test]
+    fn motion_rearm_after_a_late_frame_stays_one_interval() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient(g, ms(100)), g);
+        for k in 1..=5u64 {
+            for delta in [1, 5, 19] {
+                let now = g + ms(k * 100 + delta);
+                assert_eq!(
+                    d.snap_ambient(now + ms(100), ms(100)),
+                    g + ms((k + 1) * 100)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ambient_output_snaps_strictly_after_now() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient(g, ms(100)), g);
+        for delta in [0, 1, 15, 99] {
+            assert_eq!(
+                d.snap_ambient_after(g + ms(delta), ms(100)),
+                g + ms(100),
+                "{delta} ms after the grid point"
+            );
+        }
+        assert_eq!(d.snap_ambient_after(g + ms(100), ms(100)), g + ms(200));
+    }
+
+    #[test]
+    fn ambient_output_before_an_origin_ahead_stays_on_the_grid() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        // A re-arm one interval ahead set the origin in the future.
+        assert_eq!(d.snap_ambient(g + ms(100), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient_after(g + ms(5), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient_after(g, ms(100)), g + ms(100));
+    }
+
+    #[test]
+    fn the_first_ambient_output_waits_one_interval() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient_after(g, ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient(g + ms(150), ms(100)), g + ms(200));
+    }
+
+    #[test]
+    fn snap_keeps_the_origin() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.snap_ambient(g, ms(100));
+        d.snap_ambient(g + ms(333), ms(100));
+        d.snap_ambient(g + ms(1234), ms(100));
+        assert_eq!(d.snap_ambient(g + ms(40), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient(g + ms(990), ms(100)), g + ms(1000));
+    }
+
+    #[test]
+    fn ambient_output_is_cleared_by_any_presented_frame() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::AmbientOutput, t0 + ms(100), t0);
+        d.arm(DeadlineKind::SidebarMotion, t0 + ms(100), t0);
+        d.rendered(t0 + ms(10));
+        assert_eq!(d.deadline_of(DeadlineKind::AmbientOutput), None);
+        assert_eq!(
+            d.deadline_of(DeadlineKind::SidebarMotion),
+            Some(t0 + ms(100))
+        );
+    }
+
+    #[test]
+    fn is_ambient_covers_exactly_three_kinds() {
+        use DeadlineKind::*;
+        for k in [AmbientOutput, PreviewRefresh, SidebarMotion] {
+            assert!(k.is_ambient());
+        }
+        for k in [EchoFallback, PageRequest, Mirror, SidebarAge, StatusItemAge] {
+            assert!(!k.is_ambient());
+        }
     }
 }

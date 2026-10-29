@@ -20,6 +20,15 @@ pub(super) const BLINK_INTERVAL_MS: u32 = 400;
 /// of the few Win32 APIs that is safe to call from any thread.
 pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
 
+/// #148: `WM_NORIBA_WAKE`'s WPARAM from `Window::request_frame_after_render`;
+/// `wnd_proc` marks the frame explicit when it dispatches it.
+pub const WAKE_WPARAM_EXPLICIT: usize = 1;
+
+/// #148: `WM_NORIBA_WAKE`'s WPARAM from `Window::request_wake_frame`; `wnd_proc`
+/// marks the frame a wake when it dispatches it, so the render that asked
+/// for it does not consume the mark.
+pub const WAKE_WPARAM_DEFERRED_WAKE: usize = 2;
+
 /// Cursor blink tick, posted from a dedicated background thread. `SetTimer`
 /// silently fails to deliver either WM_TIMER or its TIMERPROC callback in
 /// this app on Windows 11 for reasons that are not reproducible in isolation

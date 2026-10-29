@@ -746,6 +746,14 @@ impl App {
             .deadline_of(crate::app::frame_deadlines::DeadlineKind::SidebarMotion)
     }
 
+    /// Test-only (#148): make the deadline of `kind` due now, as if its time had come.
+    #[doc(hidden)]
+    pub fn test_force_deadline_due(&mut self, kind: crate::app::frame_deadlines::DeadlineKind) {
+        let now = Instant::now();
+        self.frame_deadlines.disarm(kind);
+        self.frame_deadlines.arm(kind, now, now);
+    }
+
     /// Test-only (#140): when the v0.4.6 spinner tick last invalidated.
     #[doc(hidden)]
     pub fn test_last_spinner_tick(&self) -> Instant {

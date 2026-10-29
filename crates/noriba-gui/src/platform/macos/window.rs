@@ -29,10 +29,10 @@ use objc2_web_kit::WKWebView;
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
-use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
+use crate::platform::frame_cause::FrameCauseFlags;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::event_loop::{ContainerView, TerminalView};
@@ -110,6 +110,8 @@ pub struct Window {
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
     deadline: Arc<Mutex<Option<Instant>>>,
+    /// #148: why the next frame was asked for (shared with the `WakeFn`).
+    pub(super) frame_cause: Arc<FrameCauseFlags>,
 }
 
 pub(super) enum Inner {
@@ -148,6 +150,8 @@ pub(super) enum Inner {
         dark_chrome: Mutex<Vec<bool>>,
         /// #144: the recorded status item and popup (`platform/macos/status_item.rs`).
         status_item: Mutex<super::status_item::HeadlessStatusItem>,
+        /// #148: `request_wake_frame` calls not yet delivered (`frame_cause_window.rs`).
+        wake_requests: AtomicU32,
     },
 }
 
@@ -167,6 +171,7 @@ impl Window {
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
+            frame_cause: Arc::default(),
         }
     }
 
@@ -187,9 +192,11 @@ impl Window {
                 os_notify: Mutex::default(),
                 dark_chrome: Mutex::default(),
                 status_item: Mutex::default(),
+                wake_requests: AtomicU32::new(0),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
+            frame_cause: Arc::default(),
         }
     }
 
@@ -642,6 +649,7 @@ impl Window {
     /// Queue one coalesced full render on the main queue (D11). Headless
     /// windows only record the dirt.
     pub fn invalidate(&self) {
+        self.frame_cause.note_explicit();
         match &*self.inner {
             Inner::AppKit { redraw, .. } => redraw.request(),
             Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Full),
@@ -669,6 +677,7 @@ impl Window {
 
     /// Queue a render that only needs `rect_dip` (v0.5.0-mac.5b spec §2-4).
     pub fn invalidate_body_rect(&self, rect_dip: Rect, _dpi: f32) {
+        self.frame_cause.note_explicit();
         match &*self.inner {
             Inner::AppKit { redraw, .. } => redraw.request_partial(rect_dip),
             Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Partial(rect_dip)),
@@ -949,19 +958,6 @@ impl Window {
                 }
                 None => (1, 1),
             },
-        }
-    }
-
-    /// A [`WakeFn`] that queues a coalesced render from any thread. It
-    /// holds only a weak requester, so a PTY reader thread outliving the
-    /// view never drops main-thread state.
-    pub fn make_wake_fn(&self) -> WakeFn {
-        match &*self.inner {
-            Inner::AppKit { redraw, .. } => {
-                let requester = redraw.requester();
-                Arc::new(move || requester.request())
-            }
-            Inner::Headless { .. } => Arc::new(|| {}),
         }
     }
 }

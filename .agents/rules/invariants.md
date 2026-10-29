@@ -45,6 +45,7 @@
 - **Grid Glyphs & Preview Cards**: Grid glyphs use `Canvas::draw_grid_glyph` (Direct2D: bitmaps; grayscale text); preview cards use `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
 - **Cached Layer Invariant**: `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background under any `draw_text`.
 - **Key Sends, Cursors & Blink**: A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it; meanwhile a cursor show / hide alone draws nothing, `FedChange`); typing restarts the blink; a wheel `NoOp` paints nothing.
+- **Ambient Tick (#148)**: A frame asked for only by a wake (`FrameCause`: `wake` without `explicit`), with nothing in the active terminal (`FedSummary`) and no deadline due, is deferred to the ambient tick and always arms `DeadlineKind::AmbientOutput` (`app/ambient.rs`); every explicit request draws at once; ambient deadlines (`AmbientOutput`, `PreviewRefresh`, `SidebarMotion`) share one grid (`FrameDeadlines::snap_ambient`); `AmbientOutput` armed for output taken in now lands on the first grid point strictly after now (`snap_ambient_after`, no backward slack). A background session that hits its pump budget asks for a wake-only frame (`Window::request_wake_frame`: Windows posts `WM_NORIBA_WAKE` with `WAKE_WPARAM_DEFERRED_WAKE`, macOS queues a main-queue block; the wake is marked when dispatched, never inside the render that asked), so its backlog keeps draining after a presented frame and while minimized (the iconic `WM_NORIBA_WAKE` paint path).
 
 ---
 

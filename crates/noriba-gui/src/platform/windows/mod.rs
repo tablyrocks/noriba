@@ -25,6 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use crate::dispatch::WidgetHitReport;
+use crate::platform::FrameCause;
 use crate::state::window_state::PowerSource;
 pub use crate::widget_id::WidgetId;
 
@@ -252,6 +253,7 @@ pub trait WindowHandler {
 
 mod appearance;
 mod deadline;
+mod frame_flags;
 mod open_path;
 pub use open_path::platform_is_package;
 mod os_notify;
@@ -268,9 +270,10 @@ pub use os_notify::{
 };
 mod timer;
 pub use timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
-    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
-    cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
+    WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
+    WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY,
+    WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog,
+    set_anim_tick_awake, set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by
@@ -514,6 +517,7 @@ impl Window {
     #[cfg(target_os = "windows")]
     pub fn invalidate(&self) {
         test_invalidations::record(self.hwnd, false);
+        frame_flags::of(self.hwnd).note_explicit();
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -558,7 +562,9 @@ impl Window {
     #[cfg(target_os = "windows")]
     pub fn make_wake_fn(&self) -> WakeFn {
         let hwnd_raw = self.hwnd.0 as isize;
+        let flags = frame_flags::of(self.hwnd);
         std::sync::Arc::new(move || unsafe {
+            flags.note_wake();
             let _ = PostMessageW(
                 Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,
@@ -566,6 +572,25 @@ impl Window {
                 LPARAM(0),
             );
         })
+    }
+
+    /// #148: read and clear why the frame being rendered was asked for.
+    pub fn take_frame_cause(&self) -> FrameCause {
+        frame_flags::of(self.hwnd).take()
+    }
+
+    /// #148: call at every exit of a render. An `invalidate` made inside
+    /// `render` is wiped by the post-paint `ValidateRect`, so its explicit
+    /// mark must not leak into the next frame; a `request_frame_after_render`
+    /// re-marks it when its `WM_NORIBA_WAKE` (`wparam == 1`) is dispatched.
+    pub fn end_render(&self) {
+        frame_flags::of(self.hwnd).clear_explicit();
+    }
+
+    /// Test seam: record a wake as the `WakeFn` would, without posting.
+    #[doc(hidden)]
+    pub fn test_note_wake(&self) {
+        frame_flags::of(self.hwnd).note_wake();
     }
 
     /// Snapshot this window's current placement (`GetWindowPlacement`)
@@ -683,6 +708,7 @@ impl Window {
             bottom,
         };
         test_invalidations::record(self.hwnd, true);
+        frame_flags::of(self.hwnd).note_explicit();
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), Some(&win_rect), false);
         }

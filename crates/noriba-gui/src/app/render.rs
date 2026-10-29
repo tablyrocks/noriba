@@ -297,7 +297,7 @@ impl App {
     }
 
     /// Record one frame of `kind` and emit the periodic debug line.
-    fn note_frame(&mut self, kind: super::frame_stats::FrameKind, now: Instant) {
+    pub(super) fn note_frame(&mut self, kind: super::frame_stats::FrameKind, now: Instant) {
         self.frame_stats.record(kind);
         if let Some(c) = self.frame_stats.take_if_due(now) {
             tracing::info!(
@@ -306,6 +306,7 @@ impl App {
                 partial = c.partial,
                 skipped_hidden = c.skipped_hidden,
                 skipped_echo_wait = c.skipped_echo_wait,
+                skipped_ambient = c.skipped_ambient,
                 "frame stats (last 10 s)"
             );
         }
@@ -313,6 +314,8 @@ impl App {
 
     pub fn render(&mut self) -> Result<(), AppError> {
         // === Phase A: state updates (always runs, even while minimized) ===
+        // #148: sampled before Phase A, which may arm the ambient tick itself.
+        let deadline_due = self.frame_deadlines.due(Instant::now());
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
         // (below) shapes `WidgetNode::Modal`'s alpha/scale from
@@ -338,17 +341,27 @@ impl App {
         // a wake whose Full request an earlier frame may already have
         // taken, so feeding any forces this frame full (`FramePolicy`).
         // A session that used its whole pump budget may have more queued
-        // with no wake left to announce it: re-request a frame so the
-        // backlog keeps draining (v0.5.10: through a request that survives
-        // Windows' post-paint `ValidateRect`).
+        // with no wake left to announce it: the active one re-requests a
+        // frame (v0.5.10: one that survives Windows' post-paint
+        // `ValidateRect`), a background one a wake-only frame (#148).
         let mut fed = false;
         let mut backlog = false;
+        let mut background_backlog = false;
         let mut change = noriba_terminal::FedChange::Nothing;
+        // #148: whether the active terminal or only background ones changed.
+        let mut fed_summary = super::ambient::FedSummary::default();
+        let active = self.state.active_terminal;
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
-            backlog |= pumped.hit_budget;
+            // #148: a background backlog drains on wake-only frames, drawn on the tick.
+            if Some(*tid) == active {
+                backlog |= pumped.hit_budget;
+            } else {
+                background_backlog |= pumped.hit_budget;
+            }
             change = change.max(pumped.change);
+            fed_summary.note_local(Some(*tid) == active, pumped.change);
             let response = session.drain_terminal_out();
             if !response.is_empty()
                 && let Err(err) = session.send(&response)
@@ -362,9 +375,13 @@ impl App {
         if backlog {
             self.window().request_frame_after_render();
         }
+        if background_backlog {
+            self.request_background_backlog_frame();
+        }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
         let reaped = self.reap_exited_sessions();
+        fed_summary.active |= reaped;
 
         // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
         // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
@@ -376,7 +393,7 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
-        self.sync_remote_terminals(Instant::now());
+        fed_summary = fed_summary.merge(self.sync_remote_terminals(Instant::now()));
         // v0.5.17: whether the blink tick may run depends on the active terminal
         // being remote or local (and the reply panel), and every path that
         // switches it - click, cycle, notification, restore - ends in a frame.
@@ -466,6 +483,10 @@ impl App {
         let fed_change = (fed && !reaped).then_some(change);
         if self.frame_deadlines.may_skip_frame(fed_change, now) {
             self.note_frame(super::frame_stats::FrameKind::SkippedEchoWait, now);
+            return Ok(());
+        }
+        // #148: a frame only a wake asked for, with nothing new in the active terminal, waits for the ambient tick.
+        if self.defer_ambient_frame(fed_summary, deadline_due, now) {
             return Ok(());
         }
 
@@ -558,7 +579,7 @@ impl App {
             || tree_has_status_label(&tree)
             || viewer_flash;
         if let Some(at) = self.plan_preview_cards(&tree, now) {
-            self.arm_frame_deadline(super::DeadlineKind::PreviewRefresh, at);
+            self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);
         }
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
@@ -570,12 +591,14 @@ impl App {
                 self.window().set_viewer_surface(surface);
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
                 self.finish_frame_deadlines(now);
+                self.window().end_render();
                 Ok(())
             }
             Err(err) => {
                 // The dirt is gone and nothing reached the screen.
                 self.frame_policy.frame_failed();
                 self.preview_cache.frame_failed();
+                self.window().end_render();
                 Err(err)
             }
         }

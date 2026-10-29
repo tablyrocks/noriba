@@ -12,6 +12,7 @@ use noriba_messaging::mirror::{TerminalState, TerminalUuid, WaitKinds, WireCurso
 use noriba_messaging::txt_value;
 
 use super::App;
+use super::ambient::FedSummary;
 use super::frame_deadlines::DeadlineKind;
 use crate::attention::{Attention, AttentionSource};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
@@ -37,6 +38,20 @@ fn clean_text(s: &str) -> String {
         .collect()
 }
 
+/// The peer an inbox event is about.
+fn event_peer(event: &InboxEvent) -> &PeerKey {
+    match event {
+        InboxEvent::Hello { peer, .. }
+        | InboxEvent::Terminals { peer, .. }
+        | InboxEvent::Gone { peer, .. }
+        | InboxEvent::PeerLost { peer }
+        | InboxEvent::PeerGone { peer }
+        | InboxEvent::PeerStale { peer, .. }
+        | InboxEvent::InputResult { peer, .. }
+        | InboxEvent::InputDropped { peer, .. } => peer,
+    }
+}
+
 /// A peer's wait text as a notification body.
 fn wait_text(text: &str) -> NotificationText {
     NotificationText {
@@ -47,9 +62,16 @@ fn wait_text(text: &str) -> NotificationText {
 
 impl App {
     /// Phase A, before `run_notification_syncs` (so an injected wait reaches
-    /// the notification planner in the same frame).
-    pub(crate) fn sync_remote_terminals(&mut self, now: Instant) {
+    /// the notification planner in the same frame). Reports whether the
+    /// active terminal or only background ones changed (#148).
+    pub(crate) fn sync_remote_terminals(&mut self, now: Instant) -> FedSummary {
         let mut changed = false;
+        let mut fed = FedSummary::default();
+        let active_before = self.state.active_terminal;
+        // The active terminal when it is remote: an event of its peer, or a screen of it, is active.
+        let active_remote: Option<(PeerKey, TerminalUuid)> = active_before
+            .and_then(|tid| self.state.remote.get(tid))
+            .map(|t| (t.peer.clone(), t.remote_id));
         let pids: Vec<ProjectId> = self.messaging.keys().copied().collect();
         for pid in pids {
             let Some(host) = self.messaging.get(&pid) else {
@@ -64,17 +86,34 @@ impl App {
                 )
             };
             for event in events {
+                let of_active = active_remote
+                    .as_ref()
+                    .is_some_and(|(p, _)| p == event_peer(&event));
                 self.apply_event(pid, event, now);
                 changed = true;
+                fed.note(of_active);
             }
             for ((peer, remote), update) in screens {
-                changed |= self.apply_screen_update(pid, &peer, remote, update, now);
+                let of_active = active_remote
+                    .as_ref()
+                    .is_some_and(|(p, r)| *p == peer && *r == remote);
+                if self.apply_screen_update(pid, &peer, remote, update, now) {
+                    changed = true;
+                    fed.note(of_active);
+                }
             }
             self.refresh_last_heard(pid);
         }
-        changed |= self.forget_lost_peers(now);
+        if self.forget_lost_peers(now) {
+            changed = true;
+            fed.note(false);
+        }
         if changed {
             self.frame_policy.note_external_change();
+        }
+        // A forgotten active terminal hands the selection to another one.
+        if self.state.active_terminal != active_before {
+            fed.note(true);
         }
         self.push_wants();
         self.sync_remote_input_panel(now);
@@ -86,6 +125,7 @@ impl App {
         {
             self.arm_frame_deadline(DeadlineKind::Mirror, now + REMOTE_AGE_REFRESH);
         }
+        fed
     }
 
     /// The terminals each peer should stream screens for: the active
@@ -176,16 +216,7 @@ impl App {
     }
 
     fn apply_event(&mut self, pid: ProjectId, event: InboxEvent, now: Instant) {
-        let peer_of_event = match &event {
-            InboxEvent::Hello { peer, .. }
-            | InboxEvent::Terminals { peer, .. }
-            | InboxEvent::Gone { peer, .. }
-            | InboxEvent::PeerLost { peer }
-            | InboxEvent::PeerGone { peer }
-            | InboxEvent::PeerStale { peer, .. }
-            | InboxEvent::InputResult { peer, .. }
-            | InboxEvent::InputDropped { peer, .. } => peer.clone(),
-        };
+        let peer_of_event = event_peer(&event).clone();
         let allowed = match &event {
             InboxEvent::Hello { .. } | InboxEvent::Terminals { .. } => {
                 self.peer_open_to(pid, &peer_of_event)

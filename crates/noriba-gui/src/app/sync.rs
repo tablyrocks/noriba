@@ -159,14 +159,20 @@ impl App {
             session_bells,
         );
 
+        // #148: a badge on a background terminal waits for the ambient tick.
         let mut invalidated = false;
+        let mut badge_background = false;
         for tid in actions.unread_terminals {
             // v0.4.23: a waiting terminal shows ✋, not 🔊.
             if self.state.attention.contains_key(&tid) {
                 continue;
             }
             if self.state.unread_bells.insert(tid) {
-                invalidated = true;
+                if Some(tid) == self.state.active_terminal {
+                    invalidated = true;
+                } else {
+                    badge_background = true;
+                }
             }
         }
 
@@ -190,6 +196,8 @@ impl App {
 
         if invalidated {
             self.invalidate();
+        } else if badge_background {
+            self.request_ambient_frame();
         }
     }
 

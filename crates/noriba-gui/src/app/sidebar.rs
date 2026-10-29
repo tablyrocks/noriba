@@ -125,7 +125,7 @@ impl App {
                 .state
                 .window_state
                 .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
-            self.arm_frame_deadline(
+            self.arm_ambient_deadline(
                 DeadlineKind::SidebarMotion,
                 now + Duration::from_millis(interval_ms),
             );
