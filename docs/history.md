@@ -3191,4 +3191,9 @@ plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measur
   the window); what remains is a full repaint at 10 fps (14 to 15 ms each in the bench), reducible only by cheaper frames (#70,
   partial frames).
 - QA: RENDER-034 (both OSes) and RENDER-035 (Windows frame-cause bookkeeping).
-- Gate 1 / Gate 2: pending at the time of this entry.
+- Gate 1: Windows `qa run --record v0.5.29` (gates 11/11, items 310 pass / 0 fail, tests 3794 passed / 0 failed /
+  10 ignored, `94d31889`) and macOS (gates 11/11, items 390 pass / 0 fail, tests 3698 passed / 0 failed / 5 ignored,
+  `9460c897`, run on the Mac through `msg`); `qa merge` / `qa status v0.5.29`: 0 automated problems.
+- Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that found a background backlog
+  stall (Windows), an ambient deadline armed in the past and `macos/window.rs` over 1,000 lines; all fixed and
+  re-reviewed clean.
