@@ -60,3 +60,17 @@ tests_macos = [
   "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_windows_shells_on_macos",
   "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
 ]
+
+[[item]]
+id = "PERSIST-006"
+title = "previews_hidden (#139) is written before the terminals table and round-trips, a workspace file without the key shows the previews, a hidden project saves true and a saved hide restores over the project's local terminals, and a hide or its reset is marked for saving"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::workspace::tests::previews_hidden_round_trips_before_the_terminals_table",
+  "noriba-config[lib]::workspace::tests::a_file_without_previews_hidden_shows_previews",
+  "noriba-gui[lib]::state::persist::tests::a_hidden_project_saves_previews_hidden_true",
+  "noriba-gui[lib]::state::persist::tests::a_saved_hide_restores_over_the_local_terminals",
+  "noriba-gui[test:hide_previews]::the_hide_is_saved_and_a_reset_is_saved_too",
+]

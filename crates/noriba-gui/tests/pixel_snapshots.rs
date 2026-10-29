@@ -283,8 +283,15 @@ fn scene_link_hover(app: &mut App) {
     app.test_set_link_hover(vec![(1, 0, 13)]);
 }
 
+/// #139: the carousel hidden, its 140 px given to the main terminal.
+fn scene_main_previews_hidden(app: &mut App) {
+    scene_base(app);
+    app.toggle_previews();
+}
+
 const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
+    ("main-previews-hidden", scene_main_previews_hidden, None),
     ("base-sky-dark", scene_base_sky_dark, None),
     ("modal-confirm", scene_modal_confirm, None),
     ("terminal-settings", scene_terminal_settings, None),

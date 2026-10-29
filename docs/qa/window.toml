@@ -174,3 +174,81 @@ steps = """
 1. Enter native full screen (Ctrl+Cmd+F), quit while in full screen, relaunch
 """
 expect = "noriba opens at the pre-full-screen frame, not in full screen"
+
+[[item]]
+id = "WIN-013"
+title = "Hiding the preview carousel (#139): the carousel node is gone and its 140 px go to the main terminal, whose PTY is resized to the new row count, and to the viewer card when a viewer is open; showing it again restores both; a project with one terminal never shows the carousel; scrolling the carousel survives a hidden stretch"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::layout::tests::a_hidden_carousel_has_zero_height_and_the_main_area_takes_it",
+  "noriba-gui[test:hide_previews]::toggling_hides_the_carousel_and_grows_the_terminal",
+  "noriba-gui[test:hide_previews]::the_viewer_card_grows_with_the_terminal",
+  "noriba-gui[test:hide_previews]::one_terminal_never_shows_the_carousel",
+  "noriba-gui[test:hide_previews]::carousel_scroll_survives_a_hidden_stretch",
+]
+
+[[item]]
+id = "WIN-014"
+title = "Whether the carousel shows is decided per project from the terminal rows (#139): one row never shows and cannot toggle, two rows show until toggled and back, a hide made for one set of rows is dropped when a row is added, removed down to two, or swapped (even with the same count) but kept when the same set comes in another order, a switch of the active terminal keeps it, a change in a background project resets on return and a hide in one project leaves the others alone, and a toggle over a stale hide hides"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::app_state_previews::tests::one_row_never_shows_and_cannot_toggle",
+  "noriba-gui[lib]::state::app_state_previews::tests::two_rows_show_until_toggled_and_back",
+  "noriba-gui[lib]::state::app_state_previews::tests::adding_a_row_resets_the_hide",
+  "noriba-gui[lib]::state::app_state_previews::tests::removing_a_row_down_to_two_resets_the_hide",
+  "noriba-gui[lib]::state::app_state_previews::tests::swapping_a_row_resets_the_hide",
+  "noriba-gui[lib]::state::app_state_previews::tests::the_same_set_in_another_order_keeps_the_hide",
+  "noriba-gui[lib]::state::app_state_previews::tests::the_hide_is_per_project",
+  "noriba-gui[test:hide_previews]::adding_a_terminal_brings_the_carousel_back",
+  "noriba-gui[test:hide_previews]::swapping_a_terminal_resets_the_hide",
+  "noriba-gui[test:hide_previews]::switching_the_active_terminal_keeps_the_hide",
+  "noriba-gui[test:hide_previews]::a_change_in_a_background_project_resets_on_return",
+  "noriba-gui[test:hide_previews]::a_toggle_on_a_visibly_shown_stale_hide_hides",
+]
+
+[[item]]
+id = "WIN-015"
+title = "The previews button in the main terminal header (#139): it sits left of the close slot or the Type button inside the header, a long name stops before it, it hits as Previews, points up while shown and down while hidden, is absent with one terminal and leaves the header geometry unchanged without it, and a click maps to TogglePreviews and hides and shows the carousel"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::no_previews_button_leaves_the_header_geometry_unchanged",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::the_previews_button_sits_left_of_the_close_slot",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::the_previews_button_sits_left_of_the_reply_button",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::a_long_name_stops_before_the_previews_button",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::hit_test_reports_previews",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::the_previews_label_lands_on_the_button",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::hide_draws_the_up_arrow_and_show_the_down_arrow",
+  "noriba-gui[lib]::dispatch::tests::main_terminal_previews_maps_to_toggle_previews",
+  "noriba-gui[test:hide_previews]::clicking_the_button_hides_and_shows",
+  "noriba-gui[test:hide_previews]::one_terminal_has_no_previews_button",
+  "noriba-gui[test:hide_previews]::the_button_is_left_of_close_and_inside_the_header",
+  "noriba-gui[test:hide_previews]::dispatching_toggle_previews_toggles",
+]
+
+[[item]]
+id = "WIN-016"
+title = "In a real shell, hiding and showing the previews changes `tput lines` by the carousel's 140 px worth of rows and Claude Code's screen stays intact after each change"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/layout.rs",
+  "crates/noriba-gui/src/app/previews.rs",
+  "crates/noriba-gui/src/app/render.rs",
+  "crates/noriba-gui/src/widget_tree/build.rs",
+]
+steps = """
+1. Open two terminals in one project and run `tput lines` in the active one
+2. Press Ctrl+Shift+P (Cmd+P on macOS) or click the up-arrow button in the terminal header, then run `tput lines` again
+3. Show the previews again with the same chord or the down-arrow button and run `tput lines` once more
+4. Run Claude Code in the active terminal and repeat steps 2 and 3 while it shows its screen
+"""
+expect = "The row count grows when the previews are hidden and returns to the first value when they are shown, and Claude Code redraws to the new height each time with nothing garbled or left behind"

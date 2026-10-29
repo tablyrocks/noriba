@@ -747,3 +747,38 @@ tests = [
   "noriba-gui[lib]::state::run_kind::tests::a_stale_remote_runs_nothing",
   "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_spins",
 ]
+
+[[item]]
+id = "MSG-040"
+title = "Hidden previews and remote terminals (#139): while a project's carousel is hidden no remote screens are wanted from its peers although each peer keeps an empty Wants entry, the active remote terminal is still wanted, toggling pushes the new wants at once, a peer blip (lost then back with the same terminals) keeps the previews hidden, a new remote terminal brings them back, and a remote that goes away down to one row leaves them hidden"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_sync::hidden_previews_want_no_remote_screens_but_keep_the_peer",
+  "noriba-gui[lib]::app::tests::remote_sync::hidden_previews_still_want_the_active_remote_terminal",
+  "noriba-gui[lib]::app::tests::remote_sync::toggling_previews_pushes_the_new_wants",
+  "noriba-gui[lib]::app::tests::previews_remote::a_peer_blip_keeps_previews_hidden",
+  "noriba-gui[lib]::app::tests::previews_remote::a_new_remote_terminal_shows_previews",
+  "noriba-gui[lib]::app::tests::previews_remote::a_remote_gone_down_to_one_row_hides",
+]
+
+[[item]]
+id = "MSG-041"
+title = "With a remote peer in the project, hiding the previews and then losing the peer's Wi-Fi for a few seconds keeps the carousel hidden, and a new terminal opened on the peer shows it"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/state/app_state_previews.rs",
+  "crates/noriba-gui/src/app/previews.rs",
+  "crates/noriba-gui/src/app/remote.rs",
+]
+steps = """
+1. Join two machines on the same project so that the carousel shows the peer's terminals, then hide the previews on one machine with Ctrl+Shift+P (Cmd+P on macOS)
+2. Turn the peer's Wi-Fi off for a few seconds and on again, and wait for its terminals to return to the sidebar
+3. Open a new terminal on the peer
+"""
+expect = "After step 2 the carousel stays hidden and the peer's rows are back in the sidebar; after step 3 the carousel shows again"

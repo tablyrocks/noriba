@@ -28,6 +28,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   the list scroll on their own, and a tile opens the terminal you last used in that project.
 - **PreviewCarousel** with live previews of the other terminals, kept in sync with the
   sidebar row and the main terminal.
+- **Hide the previews**: `Ctrl+Shift+P` / `⌘P`, the double-arrow button in the main terminal's header
+  or View ▸ Toggle Previews hide the carousel of the current project and give its 140 px to the
+  terminal and the viewer. A change in that project's terminals shows it again.
 - **Collapsible sidebar**: `Ctrl+Shift+B` / `⌘B`, the `«` / `»` buttons or
   View ▸ Toggle Sidebar fold it into the rail alone; expanding restores the previous width.
 - Terminal names follow the current directory (OSC 7) or the title set by the running
@@ -318,6 +321,7 @@ spatial mnemonic: left / right moves between terminals, up / down between projec
 | Windows | macOS | Action |
 |---|---|---|
 | `Ctrl+Shift+B` | `⌘B` | Collapse / expand the sidebar |
+| `Ctrl+Shift+P` | `⌘P` | Hide / show the preview carousel |
 | `Ctrl+Shift+E` | `⌘E` | Move focus between the terminal and the file viewer |
 | `Ctrl+,` | `⌘,` | Terminal Settings |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | `⌘C` / `⌘V` | Copy selection / paste |
