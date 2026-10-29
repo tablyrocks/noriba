@@ -29,11 +29,10 @@ use objc2_web_kit::WKWebView;
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
-use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
-use crate::platform::frame_cause::{FrameCause, FrameCauseFlags};
+use crate::platform::frame_cause::FrameCauseFlags;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::event_loop::{ContainerView, TerminalView};
@@ -112,7 +111,7 @@ pub struct Window {
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
     deadline: Arc<Mutex<Option<Instant>>>,
     /// #148: why the next frame was asked for (shared with the `WakeFn`).
-    frame_cause: Arc<FrameCauseFlags>,
+    pub(super) frame_cause: Arc<FrameCauseFlags>,
 }
 
 pub(super) enum Inner {
@@ -151,6 +150,8 @@ pub(super) enum Inner {
         dark_chrome: Mutex<Vec<bool>>,
         /// #144: the recorded status item and popup (`platform/macos/status_item.rs`).
         status_item: Mutex<super::status_item::HeadlessStatusItem>,
+        /// #148: `request_wake_frame` calls not yet delivered (`frame_cause_window.rs`).
+        wake_requests: AtomicU32,
     },
 }
 
@@ -191,6 +192,7 @@ impl Window {
                 os_notify: Mutex::default(),
                 dark_chrome: Mutex::default(),
                 status_item: Mutex::default(),
+                wake_requests: AtomicU32::new(0),
             }),
             viewer: Arc::default(),
             deadline: Arc::default(),
@@ -654,12 +656,6 @@ impl Window {
         }
     }
 
-    /// #148: mark the next frame explicit without queueing a redraw, for a
-    /// caller that renders synchronously right after (resize, DPI change).
-    pub fn note_explicit_frame(&self) {
-        self.frame_cause.note_explicit();
-    }
-
     /// Ask for one more frame after the current render (v0.5.10). The same
     /// as `invalidate`: `RedrawScheduler` takes a request made during render.
     pub fn request_frame_after_render(&self) {
@@ -963,38 +959,6 @@ impl Window {
                 None => (1, 1),
             },
         }
-    }
-
-    /// A [`WakeFn`] that queues a coalesced render from any thread. It
-    /// holds only a weak requester, so a PTY reader thread outliving the
-    /// view never drops main-thread state.
-    pub fn make_wake_fn(&self) -> WakeFn {
-        let flags = Arc::clone(&self.frame_cause);
-        match &*self.inner {
-            Inner::AppKit { redraw, .. } => {
-                let requester = redraw.requester();
-                Arc::new(move || {
-                    flags.note_wake();
-                    requester.request()
-                })
-            }
-            Inner::Headless { .. } => Arc::new(move || flags.note_wake()),
-        }
-    }
-
-    /// #148: read and clear why the frame being rendered was asked for.
-    pub fn take_frame_cause(&self) -> FrameCause {
-        self.frame_cause.take()
-    }
-
-    /// #148: call at every exit of a render. A no-op here: `RedrawScheduler`
-    /// keeps a request made during render, so no mark needs forgetting.
-    pub fn end_render(&self) {}
-
-    /// Test seam: record a wake as the `WakeFn` would, without requesting.
-    #[doc(hidden)]
-    pub fn test_note_wake(&self) {
-        self.frame_cause.note_wake();
     }
 }
 

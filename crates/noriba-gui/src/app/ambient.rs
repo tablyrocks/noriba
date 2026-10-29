@@ -10,7 +10,6 @@ use std::time::Instant;
 use noriba_terminal::FedChange;
 
 use super::App;
-use super::frame_deadlines::DeadlineKind;
 use super::frame_stats::FrameKind;
 use crate::platform::FrameCause;
 
@@ -71,11 +70,12 @@ impl App {
         deadline_due: bool,
         now: Instant,
     ) -> bool {
+        // A wake landing between the Phase A pump and this take is consumed by this frame; its posted message then yields a cause-less frame that draws (the safe direction).
         let cause = self.window().take_frame_cause();
         if !may_defer_frame(cause, fed, deadline_due) {
             return false;
         }
-        self.arm_ambient_deadline(DeadlineKind::AmbientOutput, now);
+        self.arm_ambient_output(now);
         self.note_frame(FrameKind::SkippedAmbient, now);
         self.window().end_render();
         true
@@ -85,6 +85,16 @@ impl App {
     /// an attention change, an unread badge): draw it on the next ambient
     /// tick instead of marking the next frame explicit (spec §2.3).
     pub(super) fn request_ambient_frame(&mut self) {
-        self.arm_ambient_deadline(DeadlineKind::AmbientOutput, Instant::now());
+        self.arm_ambient_output(Instant::now());
+    }
+
+    /// A background session used its whole pump budget and may have more
+    /// queued with no wake left to announce it: ask for a wake-only frame,
+    /// whose Phase A drains the rest (also while minimized, where only the
+    /// wake path reaches Phase A) and which waits for the tick like any
+    /// other wake; the tick itself is armed too.
+    pub(super) fn request_background_backlog_frame(&mut self) {
+        self.window().request_wake_frame();
+        self.request_ambient_frame();
     }
 }

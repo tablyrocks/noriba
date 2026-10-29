@@ -37,9 +37,9 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
-    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY, WM_NORIBA_VIEWER, WM_NORIBA_WAKE,
-    anim_tick_thread_body,
+    WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
+    WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY,
+    WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -627,10 +627,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             m if m == WM_NORIBA_WAKE => {
-                // #148: `request_frame_after_render` posts wparam 1 (an
-                // explicit request); the `WakeFn` and `wake_reader` post 0.
-                if wparam.0 == 1 {
-                    super::frame_flags::of(hwnd).note_explicit();
+                // #148: `request_frame_after_render` posts an explicit request,
+                // `request_wake_frame` a wake marked here; the `WakeFn` (which
+                // marks its wake itself) and `wake_reader` post 0.
+                match wparam.0 {
+                    WAKE_WPARAM_EXPLICIT => super::frame_flags::of(hwnd).note_explicit(),
+                    WAKE_WPARAM_DEFERRED_WAKE => super::frame_flags::of(hwnd).note_wake(),
+                    _ => {}
                 }
                 // Fresh PTY output landed on a background thread. Normally we
                 // just mark the client area dirty and let Windows dispatch a

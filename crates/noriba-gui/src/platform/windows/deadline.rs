@@ -18,10 +18,12 @@ use std::thread;
 use std::time::Instant;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, PostMessageW};
 
 use super::Window;
-use super::timer::{WM_NORIBA_DEADLINE, WM_NORIBA_WAKE};
+use super::timer::{
+    WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_DEADLINE, WM_NORIBA_WAKE,
+};
 
 /// HWND (squashed to `isize`, it crosses threads) -> earliest deadline.
 static PENDING: Mutex<BTreeMap<isize, Instant>> = Mutex::new(BTreeMap::new());
@@ -111,7 +113,57 @@ impl Window {
         // SAFETY: PostMessageW only queues a message for this window's
         // thread; it reads no memory through the handle.
         unsafe {
-            let _ = PostMessageW(Some(self.hwnd), WM_NORIBA_WAKE, WPARAM(1), LPARAM(0));
+            let _ = PostMessageW(
+                Some(self.hwnd),
+                WM_NORIBA_WAKE,
+                WPARAM(WAKE_WPARAM_EXPLICIT),
+                LPARAM(0),
+            );
+        }
+    }
+
+    /// #148: ask for one more frame as a wake, the kind the `WakeFn` asks
+    /// for (deferrable to the ambient tick, painted directly when iconic).
+    /// The wake is marked when `wnd_proc` dispatches the posted message, so
+    /// the render that asked for it cannot consume the mark.
+    pub fn request_wake_frame(&self) {
+        // SAFETY: PostMessageW only queues a message for this window's
+        // thread; it reads no memory through the handle.
+        unsafe {
+            let _ = PostMessageW(
+                Some(self.hwnd),
+                WM_NORIBA_WAKE,
+                WPARAM(WAKE_WPARAM_DEFERRED_WAKE),
+                LPARAM(0),
+            );
+        }
+    }
+
+    /// Test seam: take this window's queued `WM_NORIBA_WAKE` messages and
+    /// apply their frame-cause marks as `wnd_proc` would, without painting
+    /// (`create_test` windows have no real `wnd_proc`).
+    #[doc(hidden)]
+    pub fn test_deliver_wake_requests(&self) {
+        let flags = super::frame_flags::of(self.hwnd);
+        let mut msg = MSG::default();
+        // SAFETY: PeekMessageW only removes messages of this thread's own
+        // window from its queue.
+        unsafe {
+            while PeekMessageW(
+                &mut msg,
+                Some(self.hwnd),
+                WM_NORIBA_WAKE,
+                WM_NORIBA_WAKE,
+                PM_REMOVE,
+            )
+            .as_bool()
+            {
+                match msg.wParam.0 {
+                    WAKE_WPARAM_EXPLICIT => flags.note_explicit(),
+                    WAKE_WPARAM_DEFERRED_WAKE => flags.note_wake(),
+                    _ => {}
+                }
+            }
         }
     }
 

@@ -128,6 +128,24 @@ impl FrameDeadlines {
         origin + Duration::from_nanos((k * step) as u64)
     }
 
+    /// #148: the first point of the ambient grid strictly after `now`, with no
+    /// slack: a frame deferred at `now` must not be drawn at once. The first
+    /// call sets the origin to `now`.
+    pub fn snap_ambient_after(&mut self, now: Instant, interval: Duration) -> Instant {
+        let origin = *self.ambient_origin.get_or_insert(now);
+        let step = interval.as_nanos();
+        if step == 0 {
+            return now;
+        }
+        if origin > now {
+            // The grid runs backwards from an origin a re-arm set ahead of now.
+            let ahead = origin.duration_since(now).as_nanos() % step;
+            return now + Duration::from_nanos(if ahead == 0 { step } else { ahead } as u64);
+        }
+        let k = now.duration_since(origin).as_nanos() / step + 1;
+        origin + Duration::from_nanos((k * step) as u64)
+    }
+
     /// Drop the deadline of `kind` (what it was armed for is gone).
     pub fn disarm(&mut self, kind: DeadlineKind) {
         let slot = match kind {
@@ -242,6 +260,19 @@ impl App {
             .frame_deadlines
             .snap_ambient(at, Duration::from_millis(interval_ms));
         self.arm_frame_deadline(kind, at);
+    }
+
+    /// #148: arm `AmbientOutput` for output taken in at `now`, on the first
+    /// grid point strictly after it (`FrameDeadlines::snap_ambient_after`).
+    pub fn arm_ambient_output(&mut self, now: Instant) {
+        let interval_ms = self
+            .state
+            .window_state
+            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        let at = self
+            .frame_deadlines
+            .snap_ambient_after(now, Duration::from_millis(interval_ms));
+        self.arm_frame_deadline(DeadlineKind::AmbientOutput, at);
     }
 
     /// End of a presented frame (`render`'s Phase B): clear the deadlines
@@ -469,6 +500,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn ambient_output_snaps_strictly_after_now() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient(g, ms(100)), g);
+        for delta in [0, 1, 15, 99] {
+            assert_eq!(
+                d.snap_ambient_after(g + ms(delta), ms(100)),
+                g + ms(100),
+                "{delta} ms after the grid point"
+            );
+        }
+        assert_eq!(d.snap_ambient_after(g + ms(100), ms(100)), g + ms(200));
+    }
+
+    #[test]
+    fn ambient_output_before_an_origin_ahead_stays_on_the_grid() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        // A re-arm one interval ahead set the origin in the future.
+        assert_eq!(d.snap_ambient(g + ms(100), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient_after(g + ms(5), ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient_after(g, ms(100)), g + ms(100));
+    }
+
+    #[test]
+    fn the_first_ambient_output_waits_one_interval() {
+        let g = Instant::now();
+        let mut d = FrameDeadlines::default();
+        assert_eq!(d.snap_ambient_after(g, ms(100)), g + ms(100));
+        assert_eq!(d.snap_ambient(g + ms(150), ms(100)), g + ms(200));
     }
 
     #[test]

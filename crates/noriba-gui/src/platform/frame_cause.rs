@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// What asked for a frame since the last [`FrameCauseFlags::take`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameCause {
-    /// The `WakeFn` fired (PTY output, an exit, a messaging event).
+    /// The `WakeFn` fired (PTY output, an exit, a messaging event), or a
+    /// `request_wake_frame` (a background backlog) was dispatched.
     pub wake: bool,
     /// An explicit request: `invalidate`, a body-rect invalidate, a deadline
     /// wake or `request_frame_after_render`.

@@ -270,9 +270,10 @@ pub use os_notify::{
 };
 mod timer;
 pub use timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY,
-    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY, WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog,
-    cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
+    WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
+    WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY,
+    WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog,
+    set_anim_tick_awake, set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by

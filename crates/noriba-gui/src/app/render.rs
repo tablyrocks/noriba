@@ -341,9 +341,9 @@ impl App {
         // a wake whose Full request an earlier frame may already have
         // taken, so feeding any forces this frame full (`FramePolicy`).
         // A session that used its whole pump budget may have more queued
-        // with no wake left to announce it: re-request a frame so the
-        // backlog keeps draining (v0.5.10: through a request that survives
-        // Windows' post-paint `ValidateRect`).
+        // with no wake left to announce it: the active one re-requests a
+        // frame (v0.5.10: one that survives Windows' post-paint
+        // `ValidateRect`), a background one a wake-only frame (#148).
         let mut fed = false;
         let mut backlog = false;
         let mut background_backlog = false;
@@ -354,7 +354,7 @@ impl App {
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
-            // #148: a backlog of a background session drains on the tick.
+            // #148: a background backlog drains on wake-only frames, drawn on the tick.
             if Some(*tid) == active {
                 backlog |= pumped.hit_budget;
             } else {
@@ -376,7 +376,7 @@ impl App {
             self.window().request_frame_after_render();
         }
         if background_backlog {
-            self.request_ambient_frame();
+            self.request_background_backlog_frame();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).

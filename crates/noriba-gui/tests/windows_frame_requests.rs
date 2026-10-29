@@ -452,3 +452,60 @@ fn invalidate_inside_render_does_not_leak_into_the_next_frame() {
         "end_render forgets an invalidate the ValidateRect wipes"
     );
 }
+
+/// #148: a background session's backlog keeps draining while the window is
+/// minimized, where an invalidate (or a deadline frame) gets no `WM_PAINT`.
+#[test]
+fn background_backlog_keeps_draining_while_minimized() {
+    let window = Window::create_test_with_real_proc_shown().expect("shown test window");
+    let mut app = App::new_test_app_on(window, SettingsState::default(), Vec::new()).expect("app");
+    let (_active, _active_pty) = app.test_seed_fake_session();
+    let (background, fake) = app.test_seed_fake_session_inactive();
+    let mut h = install_handler_for_test(window, Runner::new(app));
+    h.send(WM_PAINT, 0, 0);
+    h.pump();
+    h.minimize_no_activate();
+    h.pump();
+
+    let mut burst = b"y\r\n".repeat(116 * 1024 / 3);
+    burst.extend_from_slice(b"PROMPT$ ");
+    fake.lock().unwrap().push_incoming(&burst);
+    // The reader thread's wake: the WakeFn marks it, then posts wparam 0.
+    (window.make_wake_fn())();
+    // Only what is queued now, no deadline wake-up: each frame's own request
+    // must reach Phase A of the next one (this test window gets WM_PAINT
+    // even when iconic, so a later deadline frame would hide the stall).
+    for _ in 0..4 {
+        h.pump();
+    }
+    assert!(
+        h.handler()
+            .app()
+            .test_session_visible_text(background)
+            .contains("PROMPT$ "),
+        "the minimized window keeps taking the background backlog in"
+    );
+}
+
+/// #148: `request_wake_frame` marks the frame a wake when `wnd_proc`
+/// dispatches it, and an iconic window paints it directly (v0.4.7 QA-6).
+#[test]
+fn wake_frame_request_paints_an_iconic_window_as_a_wake() {
+    let window = Window::create_test_with_real_proc().expect("real-proc test window");
+    let mut h = install_handler_for_test(window, RecordingHandler::default());
+    h.minimize_no_activate();
+    h.pump();
+    h.handler_mut().take();
+    let _ = window.take_frame_cause();
+    window.request_wake_frame();
+    assert_eq!(
+        window.take_frame_cause(),
+        Default::default(),
+        "nothing is marked until the request is dispatched"
+    );
+    h.pump();
+    assert!(h.handler_mut().take().contains(&RecordedOp::Paint));
+    let cause = window.take_frame_cause();
+    assert!(cause.wake, "the dispatched request is a wake");
+    assert!(!cause.explicit, "and may wait for the ambient tick");
+}

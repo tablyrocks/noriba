@@ -171,7 +171,7 @@ fn background_output_on_a_wake_is_deferred_and_drawn_on_the_tick() {
         .deadline_of(DeadlineKind::AmbientOutput)
         .expect("the ambient deadline is armed");
     assert!(at <= Instant::now() + Duration::from_millis(100), "{at:?}");
-    assert!(at + Duration::from_millis(100) >= now, "{at:?}");
+    assert!(at > now, "the tick is ahead of the wake, never behind it");
 
     // The tick comes: the frame is drawn and the deadline is satisfied.
     app.test_force_deadline_due(DeadlineKind::AmbientOutput);
@@ -327,15 +327,6 @@ fn invalidations(app: &App) -> Option<u32> {
     }
 }
 
-/// Windows only: Phase A asked for no frame of its own while `act` ran.
-fn assert_no_request_during(app: &mut App, act: impl FnOnce(&mut App)) {
-    let before = invalidations(app);
-    act(app);
-    if let (Some(b), Some(a)) = (before, invalidations(app)) {
-        assert_eq!(a, b, "a background change must not request a frame");
-    }
-}
-
 /// Windows only: Phase A asked for a frame of its own while `act` ran.
 fn assert_request_during(app: &mut App, act: impl FnOnce(&mut App)) {
     let before = invalidations(app);
@@ -367,12 +358,32 @@ fn background_attention_change_waits_for_the_tick() {
     let before = app.test_presented_frames();
     push(&background_pty, BLOCKED);
     assert_nothing_due(&app);
-    assert_no_request_during(&mut app, render_on_wake);
+    render_on_wake(&mut app);
     assert!(
         app.state.attention.contains_key(&background),
         "Phase A took the attention change in"
     );
     assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    assert_tick_armed(&app);
+}
+
+#[test]
+fn background_attention_sync_asks_for_no_explicit_frame() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
+    push(&background_pty, BLOCKED);
+    app.test_pump_all_sessions();
+    let _ = app.window().take_frame_cause();
+    app.test_run_notification_syncs();
+    assert!(app.state.attention.contains_key(&background));
+    assert!(
+        !app.window().take_frame_cause().explicit,
+        "a background attention change waits for the tick"
+    );
     assert_tick_armed(&app);
 }
 
@@ -395,20 +406,100 @@ fn active_attention_change_draws_at_once() {
     );
 }
 
+/// More than one pump's budget (8 reads of 8 KiB) ending in `TAIL`.
+fn flood() -> Vec<u8> {
+    let mut bytes = vec![b'x'; 8 * 8192 * 2];
+    bytes.extend_from_slice(b"TAIL");
+    bytes
+}
+
+/// The cause the frame requests left pending after `render` returned, once
+/// the platform delivered them (Windows: `wnd_proc`, macOS: the main queue).
+fn requested_cause(app: &App) -> FrameCause {
+    app.window().test_deliver_wake_requests();
+    app.window().take_frame_cause()
+}
+
+/// Render the wake-only frames a background backlog asks for until `TAIL`
+/// is taken in; each of them is deferred.
+fn drain_background_backlog(app: &mut App, background: TerminalId) {
+    let presented = app.test_presented_frames();
+    for _ in 0..8 {
+        if app.test_session_visible_text(background).contains("TAIL") {
+            return;
+        }
+        render_on_wake(app);
+        assert_eq!(app.test_presented_frames(), presented, "deferred");
+        let _ = requested_cause(app);
+    }
+    panic!("the backlog never drained");
+}
+
 #[test]
-fn background_backlog_rearms_the_tick_not_a_wake() {
+fn background_backlog_is_deferred_and_asks_for_a_wake() {
     let Shown {
         mut app,
+        background,
         background_pty,
         ..
     } = shown_app();
     let before = app.test_presented_frames();
-    // More than one pump's budget (8 reads of 8 KiB) is queued.
-    push(&background_pty, &vec![b'x'; 8 * 8192 * 2]);
+    push(&background_pty, &flood());
     assert_nothing_due(&app);
-    assert_no_request_during(&mut app, render_on_wake);
+    render_on_wake(&mut app);
     assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
     assert_tick_armed(&app);
+    assert!(
+        !app.test_session_visible_text(background).contains("TAIL"),
+        "the budget leaves a backlog"
+    );
+    let cause = requested_cause(&app);
+    assert!(cause.wake, "the backlog asks for one more Phase A");
+    assert!(!cause.explicit, "and that frame may wait for the tick");
+    drain_background_backlog(&mut app, background);
+}
+
+#[test]
+fn background_backlog_in_a_presented_frame_still_asks_for_a_wake() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        active_pty,
+        ..
+    } = shown_app();
+    let before = app.test_presented_frames();
+    push(&background_pty, &flood());
+    push(&active_pty, b"hello");
+    render_on_wake(&mut app);
+    assert_eq!(
+        app.test_presented_frames(),
+        before + 1,
+        "active output draws"
+    );
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::AmbientOutput),
+        None,
+        "the presented frame satisfied the tick"
+    );
+    let cause = requested_cause(&app);
+    assert!(cause.wake, "the rest of the backlog still has a wake");
+    assert!(!cause.explicit);
+    drain_background_backlog(&mut app, background);
+}
+
+#[test]
+fn ambient_output_armed_just_after_a_grid_point_waits_for_the_next_one() {
+    let Shown { mut app, .. } = shown_app();
+    let interval = Duration::from_millis(100);
+    let g = Instant::now() - Duration::from_millis(5);
+    app.frame_deadlines = Default::default();
+    assert_eq!(app.frame_deadlines.snap_ambient(g, interval), g);
+    app.request_ambient_frame();
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::AmbientOutput),
+        Some(g + interval)
+    );
 }
 
 #[test]
@@ -451,12 +542,32 @@ fn background_bell_badge_waits_for_the_tick() {
     let before = app.test_presented_frames();
     push(&background_pty, b"");
     assert_nothing_due(&app);
-    assert_no_request_during(&mut app, render_on_wake);
+    render_on_wake(&mut app);
     assert!(
         app.state.unread_bells.contains(&background),
         "the badge is set"
     );
     assert!(app.bell_flash.is_none(), "only the active terminal flashes");
     assert_eq!(app.test_presented_frames(), before, "the frame is deferred");
+    assert_tick_armed(&app);
+}
+
+#[test]
+fn background_bell_sync_asks_for_no_explicit_frame() {
+    let Shown {
+        mut app,
+        background,
+        background_pty,
+        ..
+    } = shown_app();
+    push(&background_pty, b"\x07");
+    app.test_pump_all_sessions();
+    let _ = app.window().take_frame_cause();
+    app.sync_bell_events();
+    assert!(app.state.unread_bells.contains(&background));
+    assert!(
+        !app.window().take_frame_cause().explicit,
+        "a background bell badge waits for the tick"
+    );
     assert_tick_armed(&app);
 }
