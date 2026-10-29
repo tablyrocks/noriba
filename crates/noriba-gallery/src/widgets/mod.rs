@@ -36,7 +36,7 @@ pub mod viewer_container;
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{
-    HeaderAction, MainTerminalContainer, MainTerminalContainerHit, StatusLabel,
+    HeaderAction, MainTerminalContainer, MainTerminalContainerHit, PreviewsButton, StatusLabel,
 };
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
