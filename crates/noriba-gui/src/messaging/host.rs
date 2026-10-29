@@ -7,7 +7,7 @@
 //! job always answers inside `REPLY_TIMEOUT` (the IPC connection gives up at
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds};
 use noriba_messaging::net::{
     DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
 };
@@ -26,9 +25,8 @@ use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_fr
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
-use super::mirror_publish::{MirrorGate, MirrorPublishers, ScreenSnapshot, hello_frame};
-use super::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
-use super::remote_input::IncomingInput;
+use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
+use super::mirror_watch::MirrorWatcher;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
@@ -738,113 +736,6 @@ impl MessagingHost {
         }
     }
 
-    /// This host's mirror instance id.
-    pub fn instance(&self) -> [u8; 16] {
-        self.instance
-    }
-
-    /// Mirror subscribers connected right now.
-    pub fn viewers(&self) -> usize {
-        self.publishers.viewers()
-    }
-
-    /// Replies typed on viewing machines, in arrival order (UI thread).
-    pub fn take_remote_inputs(&self) -> Vec<IncomingInput> {
-        self.publishers.take_inputs()
-    }
-
-    /// Answers the `Input` `seq` of `subscriber`; nothing when it is gone.
-    pub fn reply_remote_input(&self, subscriber: u64, seq: u64, outcome: InputOutcome) {
-        self.publishers.reply_input(subscriber, seq, outcome);
-    }
-
-    /// Test seam: pushes into the queue the subscriber reader uses (a full
-    /// queue drops it). Used by the publisher-side App tests (Task 5); inert
-    /// unless called.
-    #[doc(hidden)]
-    pub fn test_push_remote_input(&self, input: IncomingInput) {
-        self.publishers.push_input(input);
-    }
-
-    /// Test seam: the `app_version` this host announces in its mirror `Hello`
-    /// (for an old-peer test). Set it before any subscriber connects; inert
-    /// unless called.
-    #[doc(hidden)]
-    pub fn test_set_mirror_app_version(&self, version: &str) {
-        self.mirror_gate.set_app_version(version);
-    }
-
-    /// The terminals any subscriber asked screens for.
-    pub fn mirror_wants(&self) -> HashSet<TerminalUuid> {
-        self.publishers.wants()
-    }
-
-    pub fn publish_terminals(&self, all: Vec<TerminalState>, kinds: WaitKinds) {
-        self.publishers.publish_terminals(all, kinds);
-    }
-
-    pub fn publish_gone(&self, id: TerminalUuid) {
-        self.publishers.publish_gone(id);
-    }
-
-    pub fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
-        self.publishers.publish_screen(snapshot);
-    }
-
-    /// What the mirror watcher collected from other hosts; the UI thread drains it.
-    pub fn remote_inbox(&self) -> Arc<Mutex<RemoteInbox>> {
-        self.watcher
-            .as_ref()
-            .map(MirrorWatcher::inbox)
-            .unwrap_or_default()
-    }
-
-    pub fn set_wants(&self, peer: &PeerKey, terminals: Vec<TerminalUuid>) {
-        if let Some(w) = &self.watcher {
-            w.set_wants(peer, terminals);
-        }
-    }
-
-    /// See `MirrorWatcher::forget_peer`.
-    pub fn forget_peer(&self, peer: &PeerKey) {
-        if let Some(w) = &self.watcher {
-            w.forget_peer(peer);
-        }
-    }
-
-    /// See `MirrorWatcher::send_remote_input`.
-    pub fn send_remote_input(
-        &self,
-        peer: &PeerKey,
-        seq: u64,
-        terminal: TerminalUuid,
-        action: InputAction,
-    ) -> bool {
-        self.watcher
-            .as_ref()
-            .is_some_and(|w| w.send_remote_input(peer, seq, terminal, action))
-    }
-
-    /// Test seam: see `MirrorWatcher::test_hold_input_writers`.
-    #[doc(hidden)]
-    pub fn test_hold_remote_input_writers(&self, hold: bool) {
-        if let Some(w) = &self.watcher {
-            w.test_hold_input_writers(hold);
-        }
-    }
-
-    /// See `MirrorWatcher::peer_last_heard`.
-    pub fn peer_last_heard(&self, peer: &PeerKey) -> Option<Instant> {
-        self.watcher.as_ref()?.peer_last_heard(peer)
-    }
-
-    #[doc(hidden)]
-    pub fn test_mirror_desired_len(&self) -> usize {
-        self.watcher
-            .as_ref()
-            .map_or(0, MirrorWatcher::test_desired_len)
-    }
-
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
         if let Ok(mut q) = self.incoming_queue.lock() {
             std::mem::take(&mut *q)
@@ -996,3 +887,6 @@ pub fn gethostname() -> String {
             .unwrap_or_else(|_| "unknown-host".to_string())
     }
 }
+
+#[path = "host_mirror.rs"]
+mod host_mirror;
