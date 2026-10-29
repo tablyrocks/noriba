@@ -59,8 +59,8 @@ pub(crate) enum LayoutSlot {
 
 /// Owns the retained taffy tree that computes layouts for noriba's widget
 /// hierarchy (spec §4.1). Built once; `compute` reassigns only the root's
-/// viewport size and the sidebar's width before recomputing, since those
-/// are the only two taffy-visible inputs the app changes at runtime.
+/// viewport size, the sidebar's width and the carousel's height before recomputing, since those
+/// are the only three taffy-visible inputs the app changes at runtime.
 #[allow(dead_code)] // bin crate: no caller until Task 5 wires up App::render
 pub struct LayoutEngine {
     tree: TaffyTree<()>,
@@ -213,6 +213,26 @@ impl LayoutEngine {
             )
             .expect("set_style: sidebar");
 
+        // #139: a hidden carousel has no height, so the main area takes it.
+        let carousel_height = if state.active_previews_shown() {
+            PREVIEW_CAROUSEL_HEIGHT_PX
+        } else {
+            0.0
+        };
+        self.tree
+            .set_style(
+                self.preview_carousel,
+                Style {
+                    size: Size {
+                        width: auto(),
+                        height: length(carousel_height),
+                    },
+                    flex_shrink: 0.0,
+                    ..Default::default()
+                },
+            )
+            .expect("set_style: preview_carousel");
+
         self.tree
             .compute_layout(
                 self.root,
@@ -292,6 +312,29 @@ mod tests {
         (state, GalleryRect::new(0.0, 0.0, 1280.0, 720.0))
     }
 
+    /// Add `n` terminals to the active project, so its carousel can show.
+    fn add_terminals(state: &mut AppState, n: usize) {
+        use crate::state::ids::TerminalId;
+        use crate::state::project::{TerminalSpec, TerminalStatus};
+        use crate::state::shell_choice::ShellChoice;
+        let pid = state.active_project.expect("seeded project");
+        for _ in 0..n {
+            state
+                .projects
+                .iter_mut()
+                .find(|p| p.id == pid)
+                .unwrap()
+                .terminals
+                .push(TerminalSpec {
+                    id: TerminalId::new(),
+                    shell: ShellChoice::platform_default(),
+                    name: "t".into(),
+                    cwd: None,
+                    status: TerminalStatus::Alive,
+                });
+        }
+    }
+
     #[test]
     fn sidebar_and_splitter_sit_flush_against_each_other() {
         let (state, vp) = seeded_viewport();
@@ -316,7 +359,8 @@ mod tests {
 
     #[test]
     fn right_side_children_stack_vertically_with_fixed_and_flexible_heights() {
-        let (state, vp) = seeded_viewport();
+        let (mut state, vp) = seeded_viewport();
+        add_terminals(&mut state, 2);
         let mut engine = LayoutEngine::new();
         let slots = engine.compute(&state, vp);
         let header = slots[&LayoutSlot::ProjectHeaderBar];
@@ -329,6 +373,30 @@ mod tests {
         assert_eq!(main.bottom(), slots[&LayoutSlot::RightSide].bottom());
     }
 
+    #[test]
+    fn a_hidden_carousel_has_zero_height_and_the_main_area_takes_it() {
+        let (mut state, vp) = seeded_viewport();
+        let pid = state.active_project.expect("seeded project");
+        add_terminals(&mut state, 2);
+        let mut engine = LayoutEngine::new();
+        let shown = engine.compute(&state, vp);
+        assert_eq!(
+            shown[&LayoutSlot::PreviewCarousel].height,
+            PREVIEW_CAROUSEL_HEIGHT_PX
+        );
+        assert!(state.toggle_previews_hidden(pid));
+        let hidden = engine.compute(&state, vp);
+        let header = hidden[&LayoutSlot::ProjectHeaderBar];
+        assert_eq!(hidden[&LayoutSlot::PreviewCarousel].height, 0.0);
+        assert_eq!(
+            hidden[&LayoutSlot::MainTerminalContainer].height,
+            shown[&LayoutSlot::MainTerminalContainer].height + PREVIEW_CAROUSEL_HEIGHT_PX
+        );
+        assert_eq!(
+            hidden[&LayoutSlot::MainTerminalContainer].y,
+            header.bottom()
+        );
+    }
     #[test]
     fn sidebar_width_changes_move_only_the_split() {
         let (mut state, vp) = seeded_viewport();

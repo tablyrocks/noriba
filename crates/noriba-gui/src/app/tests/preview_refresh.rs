@@ -12,6 +12,8 @@ use crate::app::App;
 fn a_held_back_card_refresh_is_scheduled_only_when_the_backend_caches_layers() {
     let mut app = App::new_test_app().unwrap();
     let (tid, fake) = app.test_seed_fake_session();
+    // #139: a carousel needs two rows.
+    app.test_seed_fake_session_inactive();
     app.render().unwrap();
     let tree = app.last_tree.take().expect("a presented tree");
     // Start from a clean throttle so the timing below is exact.

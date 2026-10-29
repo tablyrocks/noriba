@@ -548,7 +548,7 @@ impl App {
     }
 
     /// Hand each host the `Wants` of its peers that changed since last time.
-    fn push_wants(&mut self) {
+    pub(super) fn push_wants(&mut self) {
         let wants = self.remote_wants();
         let mut peers: Vec<PeerKey> = wants.keys().cloned().collect();
         peers.extend(

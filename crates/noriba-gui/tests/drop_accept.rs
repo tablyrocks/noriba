@@ -156,6 +156,9 @@ fn panel_of(id: &WidgetId) -> Option<&'static str> {
 #[test]
 fn drops_over_the_sidebar_carousel_and_header_are_refused_and_send_nothing() {
     let (mut app, fake) = rendered_app();
+    // #139: one row shows no carousel, so a second terminal brings it.
+    app.test_seed_fake_session_inactive();
+    let _ = app.render();
     let scale = app.present_scale();
     let body = app.main_terminal_body_rect().expect("body rect");
     let mut first_point: std::collections::BTreeMap<&str, (i32, i32)> = Default::default();

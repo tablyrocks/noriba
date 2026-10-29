@@ -376,6 +376,7 @@ impl App {
     pub fn test_build_widget_tree(&mut self) -> crate::widget_tree::WidgetTree {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
+        self.sync_previews_hidden();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,

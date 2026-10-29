@@ -158,13 +158,18 @@ pub fn build_widget_tree_at(
     } else {
         let main_terminal_container_rect = slots[&LayoutSlot::MainTerminalContainer];
 
-        let (carousel_node, visible_count) = build_preview_carousel(
-            state,
-            slots[&LayoutSlot::PreviewCarousel],
-            main_terminal_container_rect,
-        );
-        state.preview_visible_count = visible_count;
-        nodes.push(carousel_node);
+        // #139: a hidden carousel has no node and no visible cards.
+        if state.active_previews_shown() {
+            let (carousel_node, visible_count) = build_preview_carousel(
+                state,
+                slots[&LayoutSlot::PreviewCarousel],
+                main_terminal_container_rect,
+            );
+            state.preview_visible_count = visible_count;
+            nodes.push(carousel_node);
+        } else {
+            state.preview_visible_count = 0;
+        }
         let header_action = header_action(state);
         if header_action == HeaderAction::Reply {
             reply_card = Some(main_terminal_container_rect);

@@ -90,6 +90,8 @@ fn cards(tree: &WidgetTree) -> &[PreviewCardLayout] {
 #[test]
 fn a_waiting_remote_terminal_shows_attention_and_its_os_icon() {
     let (mut app, pid, inbox) = fixture();
+    // #139: a carousel needs two rows, so a local one joins the remote one.
+    app.test_seed_fake_session_inactive();
     let wait = Wait {
         epoch: 1,
         age_ms: 0,
@@ -137,6 +139,8 @@ fn remote_running_is_a_process_and_agent_working_spins() {
 #[test]
 fn a_stale_remote_terminal_shows_the_unplugged_badge() {
     let (mut app, pid, inbox) = fixture();
+    // #139: a carousel needs two rows, so a local one joins the remote one.
+    app.test_seed_fake_session_inactive();
     feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
     let rid = remote_id(&app, pid);
     let tree = app.test_build_widget_tree();

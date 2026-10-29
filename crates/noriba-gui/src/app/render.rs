@@ -493,6 +493,7 @@ impl App {
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
+        self.sync_previews_hidden();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
