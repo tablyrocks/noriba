@@ -592,6 +592,8 @@ fn read_loop(
     };
     stream.set_read_timeout(Some(MIRROR_STALE)).ok()?;
     let id = publishers.register(instance, shared.clone(), wants.clone(), wait_kinds);
+    // #154: the list `register` replayed is the one last published while anyone watched; Phase A publishes the current one.
+    (publishers.wake)();
     let mut rate = InputRateLimit::new();
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
@@ -613,11 +615,16 @@ fn read_loop(
                 };
                 // The publisher replays what it last published for a terminal
                 // this subscriber just asked for; the writer sends it in full.
+                let any_added = !added.is_empty();
                 for id in added {
                     let snap = lock(&publishers.latest).get(&id).cloned();
                     if let Some(snap) = snap.filter(|s| publishers.is_sharing(&s.id)) {
                         shared.queue_screen(snap);
                     }
+                }
+                // #154: the cache only holds what was published while someone wanted the terminal; Phase A publishes anything newer.
+                if any_added {
+                    (publishers.wake)();
                 }
             }
             Some(MirrorFrame::Heartbeat) => {}
