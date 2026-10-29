@@ -705,3 +705,38 @@ fn extract_row_slice_still_works_for_single_scalar_cells() {
     let extracted = extract_row_slice(row, 0, 4);
     assert_eq!(extracted, "hello");
 }
+
+#[test]
+fn growing_then_shrinking_back_keeps_a_top_prompt_on_screen() {
+    // #139 repro: a fresh shell prints its prompt on row 0; hiding the
+    // carousel grows the viewport and showing it again shrinks it back.
+    let mut t = Terminal::new(20, 5);
+    t.feed(b"PS> ");
+    t.resize(20, 8);
+    t.resize(20, 5);
+    assert!(
+        row_chars(&t, 0).starts_with("PS> "),
+        "{:?}",
+        row_chars(&t, 0)
+    );
+    assert_eq!(t.cursor(), Cursor { col: 4, row: 0 });
+}
+
+#[test]
+fn shrinking_back_drops_only_blank_rows_below_the_cursor() {
+    // Output below the cursor is kept, so the top rows hide as before.
+    let mut t = Terminal::new(10, 5);
+    t.feed(b"aaa\r\nbbb\r\nccc\r\nddd\x1b[1;1H");
+    t.resize(10, 8);
+    t.resize(10, 3);
+    assert!(
+        row_chars(&t, 0).starts_with("bbb"),
+        "{:?}",
+        row_chars(&t, 0)
+    );
+    assert!(
+        row_chars(&t, 2).starts_with("ddd"),
+        "{:?}",
+        row_chars(&t, 2)
+    );
+}
