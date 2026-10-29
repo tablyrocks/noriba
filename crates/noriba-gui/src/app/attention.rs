@@ -40,7 +40,12 @@ impl App {
         let Some(tid) = newly_seen else {
             return;
         };
-        self.acknowledge_wait(tid);
+        // #155: a remote terminal's wait is the publisher's to acknowledge.
+        if self.state.remote.get(tid).is_some() {
+            self.acknowledge_remote_wait(tid);
+        } else {
+            self.acknowledge_wait(tid);
+        }
     }
 
     /// The wait of `tid` has been answered or noticed: back to the plain idle

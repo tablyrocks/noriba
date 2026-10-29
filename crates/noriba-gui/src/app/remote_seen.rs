@@ -4,11 +4,29 @@
 //! viewer is applied through the local rules (`acknowledge_wait`) only for
 //! the current wait epoch of a joined, sharing, alive terminal, so the next
 //! `sync_mirror_publish` publishes the cleared state to every viewer.
+//!
+//! Viewer side: a remote terminal that becomes looked at sends `Seen` for its
+//! current wait and clears its own ring at once only for Done / Error, the
+//! kinds looking always clears; the publisher decides the rest.
+
+use noriba_gallery::widgets::WaitKind;
+use noriba_messaging::mirror::{TerminalUuid, supports_seen};
 
 use super::App;
+use crate::messaging::mirror_watch::PeerKey;
 use crate::messaging::remote_input::IncomingSeen;
-use crate::state::ids::ProjectId;
+use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
+use crate::state::remote::LinkState;
+
+/// One `Seen` the viewer sent: the peer, its terminal and the wait epoch.
+pub(crate) type SeenSent = (PeerKey, TerminalUuid, u64);
+
+/// Whether looking at a terminal always clears a wait of `kind`; the
+/// publisher's tracker decides every other kind (`AttentionTracker::acknowledge`).
+pub(crate) fn looking_clears(kind: Option<WaitKind>) -> bool {
+    matches!(kind, Some(WaitKind::Done | WaitKind::Error))
+}
 
 impl App {
     /// Drain the queued `Seen` frames of every host and apply each.
@@ -29,6 +47,49 @@ impl App {
                 );
             }
         }
+    }
+
+    /// The remote terminal `tid` became looked at: send `Seen` for its current
+    /// wait to a live peer that takes it, and clear the ring at once when
+    /// looking always clears its kind.
+    pub(in crate::app) fn acknowledge_remote_wait(&mut self, tid: TerminalId) {
+        let Some(t) = self.state.remote.get(tid) else {
+            return;
+        };
+        let Some(epoch) = t.wait_epoch else {
+            return;
+        };
+        let (peer, remote, project, kind) = (t.peer.clone(), t.remote_id, t.project, t.wait_kind);
+        let takes_seen = self
+            .state
+            .remote
+            .peer(&peer)
+            .is_some_and(|p| p.link == LinkState::Live && supports_seen(&p.app_version));
+        if takes_seen {
+            match &mut self.remote_seen_recorder {
+                Some(sent) => sent.push((peer, remote, epoch)),
+                None => {
+                    if let Some(host) = self.messaging.get(&project) {
+                        host.send_remote_seen(&peer, remote, epoch);
+                    }
+                }
+            }
+        }
+        if looking_clears(kind) && self.state.attention.remove(&tid).is_some() {
+            self.invalidate();
+        }
+    }
+
+    /// Test seam: record `Seen` sends instead of handing them to a host.
+    #[doc(hidden)]
+    pub fn test_record_remote_seen(&mut self) {
+        self.remote_seen_recorder = Some(Vec::new());
+    }
+
+    /// Test seam: the `Seen` sends recorded so far.
+    #[doc(hidden)]
+    pub fn test_remote_seen_sent(&self) -> Vec<SeenSent> {
+        self.remote_seen_recorder.clone().unwrap_or_default()
     }
 
     /// Acknowledge the wait `seen` names when it is still the current one of

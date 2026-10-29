@@ -320,6 +320,7 @@ impl App {
             remote_texts: Vec::new(),
             remote_last_wants: Default::default(),
             remote_input_recorder: None,
+            remote_seen_recorder: None,
             cli,
             hook_dir,
             home_dir: dirs::home_dir(),

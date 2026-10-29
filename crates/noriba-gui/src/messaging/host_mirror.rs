@@ -105,6 +105,13 @@ impl MessagingHost {
             .is_some_and(|w| w.send_remote_input(peer, seq, terminal, action))
     }
 
+    /// See `MirrorWatcher::send_seen`.
+    pub fn send_remote_seen(&self, peer: &PeerKey, terminal: TerminalUuid, epoch: u64) -> bool {
+        self.watcher
+            .as_ref()
+            .is_some_and(|w| w.send_seen(peer, terminal, epoch))
+    }
+
     /// Test seam: see `MirrorWatcher::test_hold_input_writers`.
     #[doc(hidden)]
     pub fn test_hold_remote_input_writers(&self, hold: bool) {

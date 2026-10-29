@@ -1,5 +1,5 @@
-//! Viewer-side outbox for `Input` frames (v0.5.17): one queue per live mirror
-//! connection. The UI thread pushes (short lock, never blocks); the
+//! Viewer-side outbox for `Input` frames (v0.5.17) and `Seen` frames (#155):
+//! one queue per live mirror connection. The UI thread pushes (short lock, never blocks); the
 //! connection's writer thread sleeps on a `Condvar`, so an input leaves
 //! without waiting for the writer's polling turn.
 //!
@@ -33,6 +33,8 @@ pub(crate) struct QueuedInput {
 #[derive(Default)]
 struct ConnState {
     queue: VecDeque<QueuedInput>,
+    /// #155: `(terminal, epoch)` of the `Seen` frames to write; dropped with the connection.
+    seen: VecDeque<(TerminalUuid, u64)>,
     /// Taken by the writer but not written (the write failed).
     lost: Vec<u64>,
     open: bool,
@@ -46,6 +48,8 @@ pub(crate) struct Conn {
     hold: Arc<AtomicBool>,
     /// Whether the peer's `Hello` says it accepts `Input`.
     supports_input: bool,
+    /// Whether the peer's `Hello` says it accepts `Seen` (#155).
+    supports_seen: bool,
 }
 
 impl Conn {
@@ -60,6 +64,22 @@ impl Conn {
         true
     }
 
+    fn push_seen(&self, terminal: TerminalUuid, epoch: u64) -> bool {
+        let mut st = lock(&self.state);
+        if !st.open || !self.supports_seen || st.seen.len() >= MAX_QUEUED_INPUTS {
+            return false;
+        }
+        st.seen.push_back((terminal, epoch));
+        drop(st);
+        self.wake.notify_all();
+        true
+    }
+
+    /// The next `Seen` to write, if any.
+    pub(crate) fn pop_seen(&self) -> Option<(TerminalUuid, u64)> {
+        lock(&self.state).seen.pop_front()
+    }
+
     /// The next input to write, if any (and the seam does not hold it back).
     pub(crate) fn pop(&self) -> Option<QueuedInput> {
         if self.hold.load(Ordering::Acquire) {
@@ -72,7 +92,8 @@ impl Conn {
     /// passes, whichever comes first.
     pub(crate) fn wait(&self, turn: Duration) {
         let st = lock(&self.state);
-        if st.open && (st.queue.is_empty() || self.hold.load(Ordering::Acquire)) {
+        let idle = st.queue.is_empty() || self.hold.load(Ordering::Acquire);
+        if st.open && idle && st.seen.is_empty() {
             let _ = self.wake.wait_timeout(st, turn);
         }
     }
@@ -92,6 +113,7 @@ impl Conn {
     fn drain(&self) -> Vec<u64> {
         let mut st = lock(&self.state);
         st.open = false;
+        st.seen.clear();
         let mut seqs = std::mem::take(&mut st.lost);
         seqs.extend(st.queue.drain(..).map(|i| i.seq));
         seqs
@@ -107,7 +129,12 @@ pub(crate) struct Outbox {
 impl Outbox {
     /// Registers the live connection to `peer`, replacing (and shutting) any
     /// older one.
-    pub(crate) fn open(&self, peer: &PeerKey, supports_input: bool) -> Arc<Conn> {
+    pub(crate) fn open(
+        &self,
+        peer: &PeerKey,
+        supports_input: bool,
+        supports_seen: bool,
+    ) -> Arc<Conn> {
         let conn = Arc::new(Conn {
             state: Mutex::new(ConnState {
                 open: true,
@@ -116,6 +143,7 @@ impl Outbox {
             wake: Condvar::new(),
             hold: self.hold.clone(),
             supports_input,
+            supports_seen,
         });
         if let Some(old) = lock(&self.conns).insert(peer.clone(), conn.clone()) {
             old.shut();
@@ -128,6 +156,12 @@ impl Outbox {
     pub(crate) fn send(&self, peer: &PeerKey, input: QueuedInput) -> bool {
         let conn = lock(&self.conns).get(peer).cloned();
         conn.is_some_and(|c| c.push(input))
+    }
+
+    /// #155: queues a `Seen` for `peer`; false when no live connection to it takes `Seen`.
+    pub(crate) fn send_seen(&self, peer: &PeerKey, terminal: TerminalUuid, epoch: u64) -> bool {
+        let conn = lock(&self.conns).get(peer).cloned();
+        conn.is_some_and(|c| c.push_seen(terminal, epoch))
     }
 
     /// The connection ended: forgets it and returns the seqs that never went out.
@@ -162,7 +196,7 @@ mod tests {
     fn a_full_queue_refuses_and_close_returns_what_is_left() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let conn = outbox.open(&peer, true);
+        let conn = outbox.open(&peer, true, true);
         for n in 0..MAX_QUEUED_INPUTS as u64 {
             assert!(outbox.send(&peer, input(n)));
         }
@@ -179,7 +213,7 @@ mod tests {
     fn an_old_peer_takes_nothing() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let conn = outbox.open(&peer, false);
+        let conn = outbox.open(&peer, false, false);
         assert!(!outbox.send(&peer, input(1)));
         assert!(outbox.close(&peer, &conn).is_empty());
     }
@@ -188,12 +222,37 @@ mod tests {
     fn a_new_connection_does_not_inherit_the_old_queue() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let old = outbox.open(&peer, true);
+        let old = outbox.open(&peer, true, true);
         assert!(outbox.send(&peer, input(1)));
-        let new = outbox.open(&peer, true);
+        let new = outbox.open(&peer, true, true);
         assert!(new.pop().is_none());
         // Closing the stale connection leaves the new one registered.
         assert_eq!(outbox.close(&peer, &old), vec![1]);
         assert!(outbox.send(&peer, input(2)));
+    }
+
+    #[test]
+    fn an_old_peer_takes_no_seen() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let conn = outbox.open(&peer, true, false);
+        assert!(!outbox.send_seen(&peer, [2; 16], 3));
+        assert!(conn.pop_seen().is_none());
+    }
+
+    #[test]
+    fn seen_is_not_carried_to_a_new_connection() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true, true);
+        assert!(outbox.send_seen(&peer, [2; 16], 3));
+        let new = outbox.open(&peer, true, true);
+        assert!(new.pop_seen().is_none());
+        assert!(
+            outbox.close(&peer, &old).is_empty(),
+            "a seen is no input seq"
+        );
+        assert!(outbox.send_seen(&peer, [2; 16], 4));
+        assert_eq!(new.pop_seen(), Some(([2; 16], 4)));
     }
 }

@@ -21,7 +21,7 @@ use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
     TerminalState, TerminalUuid, WaitKinds, WireCursor, apply_screen, derive_direction_keys,
-    supports_input,
+    supports_input, supports_seen,
 };
 use noriba_messaging::net::{
     DEFAULT_CONNECT_TIMEOUT, DeadlineStream, HandshakeKind, client_handshake_kind,
@@ -347,7 +347,11 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
     *lock(&ctx.seen) = Some(peer.clone());
     ctx.shared.heard(&peer);
     // Registered before the UI hears `Hello`, so an input sent on seeing it is queued.
-    let conn = ctx.shared.outbox.open(&peer, supports_input(&app_version));
+    let conn = ctx.shared.outbox.open(
+        &peer,
+        supports_input(&app_version),
+        supports_seen(&app_version),
+    );
     ctx.shared.push(InboxEvent::Hello {
         peer: peer.clone(),
         host,
@@ -554,6 +558,16 @@ fn write_loop(mut stream: TcpStream, mut writer: FrameWriter, ctl: TcpStream, tx
             };
             if writer.write(&mut stream, &frame.encode()).is_err() {
                 conn.mark_lost(seq);
+                break;
+            }
+            last_write = Instant::now();
+            continue;
+        }
+        if let Some((terminal, epoch)) = conn.pop_seen() {
+            if writer
+                .write(&mut stream, &MirrorFrame::Seen { terminal, epoch }.encode())
+                .is_err()
+            {
                 break;
             }
             last_write = Instant::now();
@@ -839,6 +853,12 @@ impl MirrorWatcher {
                 action,
             },
         )
+    }
+
+    /// #155: queues a `Seen` for `peer`'s live connection; false (nothing queued)
+    /// when there is none or its `Hello` shows it predates `Seen`.
+    pub fn send_seen(&self, peer: &PeerKey, terminal: TerminalUuid, epoch: u64) -> bool {
+        self.shared.outbox.send_seen(peer, terminal, epoch)
     }
 
     /// While set, writers take no queued input (a test seam).

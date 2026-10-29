@@ -14,6 +14,7 @@ use noriba_messaging::txt_value;
 use super::App;
 use super::ambient::FedSummary;
 use super::frame_deadlines::DeadlineKind;
+use super::remote_seen::looking_clears;
 use crate::attention::{Attention, AttentionSource};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox, ScreenUpdate};
 use crate::os_notify::NotificationText;
@@ -434,6 +435,17 @@ impl App {
                         {
                             *k = kind.unwrap_or(WaitKind::Permission);
                         }
+                    }
+                    // #155: the viewer cleared its ring on looking; a kind looking does not clear brings it back.
+                    if !looking_clears(kind) && !self.state.attention.contains_key(&tid) {
+                        self.state.attention.insert(
+                            tid,
+                            Attention::Waiting {
+                                since: t.waiting_since.unwrap_or(now),
+                                source: AttentionSource::Notification,
+                                kind: kind.unwrap_or(WaitKind::Permission),
+                            },
+                        );
                     }
                     if t.wait_text != w.text {
                         t.wait_text.clone_from(&w.text);
