@@ -104,6 +104,9 @@ pub const INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 17);
 /// First app version that understands `TerminalsV2` (the wait kinds frame).
 pub const WAIT_KIND_MIN_VERSION: (u64, u64, u64) = (0, 5, 25);
 
+/// First app version whose host accepts `Seen` frames (#155).
+pub const SEEN_MIN_VERSION: (u64, u64, u64) = (0, 5, 31);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
@@ -153,6 +156,11 @@ pub fn supports_input(app_version: &str) -> bool {
 /// True when `app_version` is at least `WAIT_KIND_MIN_VERSION`; same rules as `supports_input`.
 pub fn supports_wait_kind(app_version: &str) -> bool {
     version_at_least(app_version, WAIT_KIND_MIN_VERSION)
+}
+
+/// True when `app_version` is at least `SEEN_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_seen(app_version: &str) -> bool {
+    version_at_least(app_version, SEEN_MIN_VERSION)
 }
 
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
@@ -218,6 +226,11 @@ pub enum MirrorFrame {
     TerminalsV2 {
         all: Vec<TerminalState>,
         kinds: WaitKinds,
+    },
+    /// #155: the viewer looked at `terminal` while its wait had `epoch`; only sent to hosts that pass `supports_seen`.
+    Seen {
+        terminal: TerminalUuid,
+        epoch: u64,
     },
 }
 
@@ -463,6 +476,26 @@ mod tests {
         }
         for no in ["0.5.24", "0.5.17", "test", "", "0.5"] {
             assert!(!supports_wait_kind(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn seen_round_trips_and_is_the_last_variant() {
+        let f = MirrorFrame::Seen {
+            terminal: [5; 16],
+            epoch: 12,
+        };
+        assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        assert_eq!(f.encode()[0], 9);
+    }
+
+    #[test]
+    fn supports_seen_accepts_0_5_31_and_up() {
+        for yes in ["0.5.31", "0.6.0", "0.5.31-rc1", "1.0.0"] {
+            assert!(supports_seen(yes), "{yes}");
+        }
+        for no in ["0.5.30", "test", "", "0.5"] {
+            assert!(!supports_seen(no), "{no}");
         }
     }
 }

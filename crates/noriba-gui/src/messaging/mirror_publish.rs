@@ -33,7 +33,7 @@ use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::mirror_watch::clean_host;
-use super::remote_input::{IncomingInput, InputRateLimit, MAX_PENDING_INPUTS};
+use super::remote_input::{IncomingInput, IncomingSeen, InputRateLimit, MAX_PENDING_INPUTS};
 
 /// Mirror subscribers served at the same time (message peers are counted apart).
 pub const MAX_MIRROR_PEERS: usize = 8;
@@ -177,6 +177,8 @@ pub(crate) struct MirrorPublishers {
     wake: WakeFn,
     /// `Input` frames waiting for the UI thread, in arrival order.
     inputs: Mutex<Vec<IncomingInput>>,
+    /// #155: `Seen` frames waiting for the UI thread, in arrival order.
+    seens: Mutex<Vec<IncomingSeen>>,
     inner: Mutex<Registry>,
     next_id: AtomicU64,
     /// The newest screen published per terminal, replayed to a subscriber
@@ -197,6 +199,7 @@ impl MirrorPublishers {
         Self {
             wake,
             inputs: Mutex::default(),
+            seens: Mutex::default(),
             inner: Mutex::default(),
             next_id: AtomicU64::default(),
             latest: Mutex::default(),
@@ -220,6 +223,24 @@ impl MirrorPublishers {
 
     pub(crate) fn take_inputs(&self) -> Vec<IncomingInput> {
         std::mem::take(&mut *lock(&self.inputs))
+    }
+
+    /// #155: queues a `Seen` for the UI thread and wakes it; `false` when
+    /// `MAX_PENDING_INPUTS` already wait.
+    pub(crate) fn push_seen(&self, seen: IncomingSeen) -> bool {
+        {
+            let mut q = lock(&self.seens);
+            if q.len() >= MAX_PENDING_INPUTS {
+                return false;
+            }
+            q.push(seen);
+        }
+        (self.wake)();
+        true
+    }
+
+    pub(crate) fn take_seens(&self) -> Vec<IncomingSeen> {
+        std::mem::take(&mut *lock(&self.seens))
     }
 
     /// Queues the `InputResult` for one subscriber; nothing when it is gone.
@@ -595,6 +616,7 @@ fn read_loop(
     // #154: the list `register` replayed is the one last published while anyone watched; Phase A publishes the current one.
     (publishers.wake)();
     let mut rate = InputRateLimit::new();
+    let mut seen_rate = InputRateLimit::new();
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
         match read(stream, frames) {
             Some(MirrorFrame::Wants { terminals }) => {
@@ -628,6 +650,17 @@ fn read_loop(
                 }
             }
             Some(MirrorFrame::Heartbeat) => {}
+            // #155: only for a terminal this subscriber wants; the UI thread checks the rest.
+            Some(MirrorFrame::Seen { terminal, epoch }) => {
+                if seen_rate.allow(Instant::now()) && lock(wants).contains(&terminal) {
+                    publishers.push_seen(IncomingSeen {
+                        subscriber: id,
+                        host: peer_host.clone(),
+                        terminal,
+                        epoch,
+                    });
+                }
+            }
             Some(MirrorFrame::Input {
                 seq,
                 terminal,

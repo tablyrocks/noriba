@@ -511,7 +511,8 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
             MirrorFrame::Heartbeat
             | MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. } => {}
+            | MirrorFrame::Input { .. }
+            | MirrorFrame::Seen { .. } => {}
         }
     }
 }

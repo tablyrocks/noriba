@@ -426,6 +426,7 @@ mod frame_deadlines;
 mod mirror_publish;
 mod remote_input_apply;
 mod remote_input_panel;
+mod remote_seen;
 pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
 pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
 mod badges;

@@ -10,7 +10,7 @@ use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, Termina
 use super::MessagingHost;
 use crate::messaging::mirror_publish::ScreenSnapshot;
 use crate::messaging::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
-use crate::messaging::remote_input::IncomingInput;
+use crate::messaging::remote_input::{IncomingInput, IncomingSeen};
 
 impl MessagingHost {
     /// This host's mirror instance id.
@@ -26,6 +26,11 @@ impl MessagingHost {
     /// Replies typed on viewing machines, in arrival order (UI thread).
     pub fn take_remote_inputs(&self) -> Vec<IncomingInput> {
         self.publishers.take_inputs()
+    }
+
+    /// #155: `Seen` frames from viewing machines, in arrival order (UI thread).
+    pub fn take_remote_seens(&self) -> Vec<IncomingSeen> {
+        self.publishers.take_seens()
     }
 
     /// Answers the `Input` `seq` of `subscriber`; nothing when it is gone.
