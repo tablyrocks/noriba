@@ -782,3 +782,84 @@ steps = """
 3. Open a new terminal on the peer
 """
 expect = "After step 2 the carousel stays hidden and the peer's rows are back in the sidebar; after step 3 the carousel shows again"
+
+[[item]]
+id = "MSG-042"
+title = "Fresh remote screens (#154): a subscriber's registration wakes the publisher's UI thread, a Wants that adds a terminal wakes it, and a Wants that adds nothing (the same list, or a smaller one) does not"
+introduced = "v0.5.31"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_new_subscriber_wakes_the_ui_thread",
+  "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_new_want_wakes_the_ui_thread",
+  "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_want_that_adds_nothing_does_not_wake",
+]
+
+[[item]]
+id = "MSG-043"
+title = "Fresh remote screens on a minimized publisher (#154): a due publish (Mirror) deadline on a minimized window asks for a Phase A wake-up and is disarmed, while a visible window still paints for it and keeps it until Phase B"
+introduced = "v0.5.31"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::mirror_publish::a_due_publish_deadline_wakes_a_minimized_window",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_due_publish_deadline_on_a_visible_window_still_paints",
+  "noriba-gui[lib]::app::tests::status_item::a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame",
+]
+
+[[item]]
+id = "MSG-044"
+title = "Seen on the publisher (#155): Seen round-trips as the last MirrorFrame variant and is gated at 0.5.31; a Seen for the current epoch clears a Done wait and the cleared list reaches every viewer, a Permission wait stays, an older epoch, an unwanted terminal and a terminal that left are ignored, and a flood is capped"
+introduced = "v0.5.31"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::seen_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_seen_accepts_0_5_31_and_up",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_with_the_current_epoch_clears_a_done_wait_and_republishes",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_never_clears_a_permission_wait",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_for_an_older_epoch_is_ignored",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_for_an_unwanted_terminal_is_ignored",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_after_leave_is_ignored",
+  "noriba-gui[lib]::app::tests::remote_seen::seen_floods_are_capped",
+  "noriba-gui[lib]::app::tests::remote_seen::a_seen_from_one_viewer_clears_the_wait_for_every_viewer",
+]
+
+[[item]]
+id = "MSG-045"
+title = "Seen on the viewer (#155): activating a remote terminal with a wait sends Seen to a 0.5.31 peer and clears a Done ring at once, keeps a Permission or legacy ring for the publisher to decide, sends nothing to a 0.5.30 peer (a Done still clears locally) or without a wait, a wait that starts while the remote terminal is looked at stays, the same epoch turning into Permission brings a cleared ring back and a same-epoch Done does not; the outbox takes no Seen for an old peer and drops queued ones with the connection"
+introduced = "v0.5.31"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::activating_a_remote_done_clears_the_ring_and_sends_seen",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_remote_permission_is_sent_but_kept",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_legacy_remote_wait_is_sent_but_kept_until_the_publisher_clears",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::an_old_peer_gets_no_seen_but_done_clears_locally",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::no_seen_without_a_wait",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_wait_that_starts_on_the_remote_terminal_being_looked_at_stays",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_same_epoch_turn_to_permission_brings_the_ring_back",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_same_epoch_done_list_does_not_bring_the_ring_back",
+  "noriba-gui[lib]::messaging::mirror_outbox::tests::an_old_peer_takes_no_seen",
+  "noriba-gui[lib]::messaging::mirror_outbox::tests::seen_is_not_carried_to_a_new_connection",
+]
+
+[[item]]
+id = "MSG-046"
+title = "Two machines (#154, #155): a Done on the other machine clears on both machines by activating it here, and a minimized publisher's preview is current after switching projects back and forth"
+introduced = "v0.5.31"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/remote_seen.rs",
+  "crates/noriba-gui/src/messaging/mirror_publish.rs",
+  "crates/noriba-gui/src/app/status_item.rs",
+]
+steps = """
+1. Join a terminal on each of two machines (both v0.5.31) to the same project; on machine B run an agent that ends with OSC 7501 Done
+2. On machine A, with a local terminal active, wait for B's preview to show the green Done ring, then click B's terminal
+3. Minimize noriba on B, let B's terminal print something, then on A switch to another project and back
+"""
+expect = "After step 2 the ring is gone on A at once and on B (sidebar and tray) within a moment, with no key sent to B; after step 3 A's preview of B shows B's latest output"
