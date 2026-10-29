@@ -3160,8 +3160,8 @@ plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measur
 `docs/superpowers/spikes/2026-10-29-windows-power-frames.md` ("#148 のあと").
 
 - Background: with several agents working, every background output chunk, attention change and bell badge woke the
-  window and drew a full frame (a 7 to 8 ms repaint each), so the process sat at about 22 % of a core even when the
-  active terminal was idle.
+  window and drew a full frame (7 to 15 ms each), so in the bench the process sat at 32 to 42 % of a core even when
+  the active terminal was idle.
 - Ambient tick: a frame asked for only by a wake, with nothing fed to the active terminal and no deadline due, is
   deferred (`FrameKind::SkippedAmbient`, counted in the `NORIBA_FRAME_STATS=1` log) and always arms
   `DeadlineKind::AmbientOutput`. `PreviewRefresh`, `SidebarMotion` and `AmbientOutput` share one grid
@@ -3179,13 +3179,16 @@ plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measur
   a presented frame and while minimized; `AmbientOutput` armed at now snaps strictly after now
   (`snap_ambient_after`), so a deferred frame is no longer drawn at once when the wake lands just after a grid
   point; the macOS frame-cause methods moved to `platform/macos/frame_cause_window.rs`.
-- Measurement (Windows, release, controlled A/B with 4 background fake agents and a busy active terminal, 120 s
-  each, A B A B): CPU 22.6 % to 12.2 % (-46 %), render busy 18.0 % to 9.7 %, fps 22.4 to 11.4. Success criterion 2
-  (ambient updates at about 10 fps or less) is met; criterion 1 (halve the cost) is nearly met at -46 %.
+- Measurement (Windows, release, controlled A/B, A B A B, 120 s each): 5 PowerShell terminals in a bench-only
+  config dir, 4 background fake agents and an active terminal full of text. CPU 37.1 % to 19.1 % (-49 %), render busy
+  32.1 % to 15.7 % (-51 %), fps 24.3 to 10.8. Success criteria 1 (halve the cost) and 2 (ambient updates at about
+  10 fps or less) are met. A first A/B was invalid: `dirs::config_dir()` ignores the `APPDATA` env var, so it ran on
+  the user's real workspace and left bench commands in the PowerShell history (removed from a backup); the bench now
+  uses a measurement-only config override and non-interactive shells.
 - The real Claude Code run (S0 to S3: render busy 17 to 28 % against 31 to 43 %, process CPU not comparable) was
-  inconclusive, so the "nearly met" claim above holds for the controlled A/B only.
+  inconclusive; the figures above come from the controlled A/B only.
 - Known limits: the remote mirror's own deadlines are unchanged (#149: publish the shared screen without repainting
-  the window); what remains is a full repaint at 10 fps (7 to 8 ms each), reducible only by cheaper frames (#70,
+  the window); what remains is a full repaint at 10 fps (14 to 15 ms each in the bench), reducible only by cheaper frames (#70,
   partial frames).
 - QA: RENDER-034 (both OSes) and RENDER-035 (Windows frame-cause bookkeeping).
 - Gate 1 / Gate 2: pending at the time of this entry.
