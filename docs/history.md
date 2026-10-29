@@ -3228,4 +3228,12 @@ Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issu
   of the v0.5.29 baseline before blessing on Windows).
 - Known limits: background output still draws ambient frames while the carousel is hidden, and a hide is not kept
   across a restart for a project with remote peers (their rows arriving count as a change; see Saved).
-- Gate 1 / Gate 2: pending at the time of writing.
+- Gate 1: Windows `qa run --record v0.5.30` (gates 11/11, items 317 pass / 0 fail, tests 3843 passed / 0 failed /
+  10 ignored, `e586349e`; a first run failed the link gate because SIDEBAR-003 still cited the renamed View menu test,
+  fixed in `07cae3ca`) and macOS (gates 11/11, items 397 pass / 0 fail, tests 3746 passed / 0 failed / 5 ignored,
+  `9d0c0429`, run on the Mac through `msg`; two earlier runs hit the known mDNS loopback flake #132, also seen on
+  `main` 5/12, and were not recorded); `qa merge` / `qa status v0.5.30`: 0 automated problems. Pixel baselines
+  re-blessed on both OSes after checking that existing scenes only gained the header button.
+- Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that asked for a peer-blip test
+  that builds frames during the blip, `window().invalidate()` in `toggle_previews`, a corrected limit in this entry,
+  MSG-041 `os-event` and a viewer chord test; all fixed and re-reviewed clean.
