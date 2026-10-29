@@ -127,7 +127,7 @@ fn seen_with_the_current_epoch_clears_a_done_wait_and_republishes() {
         next_list(&mut c)[0].waiting.is_none(),
         "the Done was acknowledged"
     );
-    assert!(app.state().attention.get(&tid).is_none());
+    assert!(!app.state().attention.contains_key(&tid));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn seen_never_clears_a_permission_wait() {
         "nothing changed, nothing republished"
     );
     assert!(
-        app.state().attention.get(&tid).is_some(),
+        app.state().attention.contains_key(&tid),
         "a permission wait stays"
     );
 }
@@ -169,7 +169,7 @@ fn seen_for_an_older_epoch_is_ignored() {
     deliver_seen(&mut app, &mut c, tid, first);
 
     assert!(
-        app.state().attention.get(&tid).is_some(),
+        app.state().attention.contains_key(&tid),
         "the newer wait stays"
     );
 }
@@ -208,7 +208,7 @@ fn seen_after_leave_is_ignored() {
     app.sync_remote_seen();
 
     assert!(
-        app.state().attention.get(&tid).is_some(),
+        app.state().attention.contains_key(&tid),
         "a terminal that left is not acknowledged"
     );
 }
