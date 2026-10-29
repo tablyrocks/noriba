@@ -362,3 +362,32 @@ fn toggle_sidebar_menu_item_is_enabled_and_toggles_once() {
         "a modal blocks the menu item"
     );
 }
+
+#[test]
+fn toggle_previews_menu_item_is_enabled_only_with_two_rows_and_toggles_once() {
+    let mut app = App::new_test_app().expect("test app");
+    let toggle = sc(ShortcutAction::TogglePreviews);
+    assert!(!app.menu_item_enabled(toggle), "no terminal");
+    app.test_seed_fake_session();
+    assert!(!app.menu_item_enabled(toggle), "one row");
+    app.test_seed_fake_session();
+    assert!(app.menu_item_enabled(toggle), "two rows");
+    let hidden = |app: &App| {
+        let pid = app.state().active_project.unwrap();
+        app.state()
+            .projects
+            .iter()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .previews_hidden
+            .is_some()
+    };
+    app.dispatch_menu(toggle);
+    assert!(hidden(&app));
+    app.dispatch_menu(toggle);
+    assert!(!hidden(&app));
+    app.push_modal(Modal::new_project());
+    assert!(!app.menu_item_enabled(toggle));
+    app.dispatch_menu(toggle);
+    assert!(!hidden(&app), "a modal blocks the menu item");
+}

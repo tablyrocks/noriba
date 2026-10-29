@@ -4,15 +4,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
+use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::{ProjectId, TerminalId};
+use noriba_gui::state::modal::Modal;
 use noriba_gui::state::persist::snapshot;
 use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::widget_id::WidgetId;
-use noriba_gui::window::MouseButton;
+use noriba_gui::window::{MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
 /// Answers the router's OS queries with fixed values.
@@ -34,6 +35,8 @@ impl InputHost for Host {
     fn cancel_sync_watchdog(&mut self) {}
 }
 
+const VK_P: u32 = 0x50;
+
 struct Fixture {
     app: App,
     router: InputRouter,
@@ -44,6 +47,10 @@ struct Fixture {
 
 /// An app whose active project holds `n` fake terminals (the first seeded one is active).
 fn fixture(n: usize) -> Fixture {
+    fixture_with(n, ShortcutScheme::Windows)
+}
+
+fn fixture_with(n: usize, scheme: ShortcutScheme) -> Fixture {
     let mut app = App::new_test_app().expect("test app");
     let (tid, fake) = app.test_seed_fake_session();
     for _ in 1..n {
@@ -51,7 +58,7 @@ fn fixture(n: usize) -> Fixture {
     }
     Fixture {
         app,
-        router: InputRouter::with_scheme(ShortcutScheme::Windows),
+        router: InputRouter::with_scheme(scheme),
         host: Host,
         tid,
         fake,
@@ -85,6 +92,21 @@ impl Fixture {
     }
     fn pid(&self) -> ProjectId {
         self.app.state().active_project.expect("project")
+    }
+    fn key(&mut self, vk: u32, mods: u32) -> KeyRouted {
+        self.router
+            .route_key(&mut self.app, &mut self.host, vk, mods, false, 1)
+    }
+    fn hidden(&self) -> bool {
+        let pid = self.pid();
+        self.app
+            .state()
+            .projects
+            .iter()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .previews_hidden
+            .is_some()
     }
     fn hidden_saved(&self) -> bool {
         snapshot(self.app.state())
@@ -295,4 +317,40 @@ fn dispatching_toggle_previews_toggles() {
     f.app.dispatch(WidgetAction::TogglePreviews);
     f.frame();
     assert!(f.carousel().is_some());
+}
+
+#[test]
+fn ctrl_shift_p_toggles_and_a_modal_blocks_it() {
+    let mut f = fixture(2);
+    assert_eq!(f.key(VK_P, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(f.hidden());
+    assert_eq!(f.key(VK_P, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(!f.hidden());
+    f.app.push_modal(Modal::new_project());
+    f.key(VK_P, MOD_CTRL | MOD_SHIFT);
+    assert!(!f.hidden(), "the modal owns all input");
+    assert!(f.fake.lock().unwrap().outgoing().is_empty());
+}
+
+#[test]
+fn cmd_p_toggles_on_the_mac_scheme_and_ctrl_shift_p_does_not() {
+    let mut f = fixture_with(2, ShortcutScheme::Mac);
+    assert_eq!(f.key(VK_P, MOD_CMD), KeyRouted::Consumed);
+    assert!(f.hidden());
+    assert_eq!(f.key(VK_P, MOD_CTRL | MOD_SHIFT), KeyRouted::NotConsumed);
+    assert!(f.hidden(), "Ctrl+Shift+P is the PTY's on the Mac");
+    assert!(f.fake.lock().unwrap().outgoing().is_empty());
+    f.app.push_modal(Modal::new_project());
+    f.key(VK_P, MOD_CMD);
+    assert!(f.hidden(), "the modal owns Cmd+P too");
+}
+
+#[test]
+fn ctrl_shift_p_is_a_no_op_with_one_row_and_types_nothing() {
+    let mut f = fixture(1);
+    assert_eq!(f.key(VK_P, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(!f.hidden());
+    assert!(f.fake.lock().unwrap().outgoing().is_empty());
+    f.router.on_char(&mut f.app, 0x10, 1);
+    assert!(f.fake.lock().unwrap().outgoing().is_empty());
 }

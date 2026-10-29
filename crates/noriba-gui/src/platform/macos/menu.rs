@@ -195,6 +195,11 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
         &target,
         MenuCommand::Shortcut(ShortcutAction::ToggleSidebar),
     ));
+    view_menu.addItem(&command_item(
+        mtm,
+        &target,
+        MenuCommand::Shortcut(ShortcutAction::TogglePreviews),
+    ));
     view_menu.addItem(&NSMenuItem::separatorItem(mtm));
     view_menu.addItem(&standard_item(
         mtm,

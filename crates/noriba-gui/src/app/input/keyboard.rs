@@ -280,6 +280,10 @@ impl App {
                 self.toggle_sidebar();
                 true
             }
+            ShortcutAction::TogglePreviews => {
+                self.toggle_previews();
+                true
+            }
             ShortcutAction::ToggleViewerFocus => {
                 self.toggle_viewer_focus();
                 true
