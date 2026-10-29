@@ -3222,18 +3222,21 @@ Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issu
   carousel again once their rows arrive (accepted, spec section 7).
 - Remote: while the carousel is hidden no remote screens are wanted from the project's peers (each peer keeps an empty
   Wants entry, the active remote terminal is still wanted), and toggling pushes the wants at once.
-- QA: KEY-018, MENU-015, PERSIST-006, WIN-013 to WIN-016 (WIN-016 manual, `tput lines` and Claude Code), MSG-040 and
+- Fix found in dogfooding: showing the carousel again shrank the terminal and hid a prompt on the top row (only the
+  cursor stayed), because a viewport shrink always hid top rows while a grow had padded blank rows below. A shrink now
+  first drops blank rows below the cursor, as conhost keeps the top (`Terminal::resize`, VT-023). This predates #139
+  (a window grown and shrunk back did the same) but the toggle made it one click away.
+- QA: KEY-018, MENU-015, PERSIST-006, VT-023, WIN-013 to WIN-016 (WIN-016 manual, `tput lines` and Claude Code), MSG-040 and
   MSG-041 (manual, a real Wi-Fi blip, `reason = "os-event"`). New pixel scene
   `main-previews-hidden`; every other scene gains only the up-arrow button (a 10 x 10 px change, checked against a copy
   of the v0.5.29 baseline before blessing on Windows).
 - Known limits: background output still draws ambient frames while the carousel is hidden, and a hide is not kept
   across a restart for a project with remote peers (their rows arriving count as a change; see Saved).
-- Gate 1: Windows `qa run --record v0.5.30` (gates 11/11, items 317 pass / 0 fail, tests 3843 passed / 0 failed /
-  10 ignored, `e586349e`; a first run failed the link gate because SIDEBAR-003 still cited the renamed View menu test,
-  fixed in `07cae3ca`) and macOS (gates 11/11, items 397 pass / 0 fail, tests 3746 passed / 0 failed / 5 ignored,
-  `9d0c0429`, run on the Mac through `msg`; two earlier runs hit the known mDNS loopback flake #132, also seen on
-  `main` 5/12, and were not recorded); `qa merge` / `qa status v0.5.30`: 0 automated problems. Pixel baselines
-  re-blessed on both OSes after checking that existing scenes only gained the header button.
+- Gate 1: first recorded before the dogfooding fix (Windows `e586349e`, macOS `9d0c0429`; a first Windows run failed
+  the link gate because SIDEBAR-003 still cited the renamed View menu test, fixed in `07cae3ca`; two macOS runs hit the
+  known mDNS loopback flake #132, also seen on `main` 5/12, and were not recorded), then re-run on both OSes after it
+  (pending at the time of this line). Pixel baselines re-blessed on both OSes after checking that existing scenes only
+  gained the header button.
 - Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that asked for a peer-blip test
   that builds frames during the blip, `window().invalidate()` in `toggle_previews`, a corrected limit in this entry,
   MSG-041 `os-event` and a viewer chord test; all fixed and re-reviewed clean.

@@ -285,3 +285,15 @@ introduced = "v0.5.23"
 os = ["windows"]
 kind = "auto"
 tests = ["noriba-pty[test:conpty_host_missing]::a_missing_openconsole_is_refused_by_load_and_reported_by_active_host"]
+
+[[item]]
+id = "VT-023"
+title = "Shrinking the viewport first drops blank rows below the cursor, so a prompt on the top row stays on screen after a grow and shrink back (e.g. hiding and showing the preview carousel), while rows with output below the cursor are kept and top rows hide as before"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::reflow::growing_then_shrinking_back_keeps_a_top_prompt_on_screen",
+  "noriba-terminal[lib]::terminal::tests::reflow::shrinking_back_drops_only_blank_rows_below_the_cursor",
+  "noriba-terminal[lib]::terminal::tests::reflow::shrinking_viewport_hides_top_rows_and_leaves_cursor_at_bottom",
+]
