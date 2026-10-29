@@ -3234,9 +3234,11 @@ Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issu
   across a restart for a project with remote peers (their rows arriving count as a change; see Saved).
 - Gate 1: first recorded before the dogfooding fix (Windows `e586349e`, macOS `9d0c0429`; a first Windows run failed
   the link gate because SIDEBAR-003 still cited the renamed View menu test, fixed in `07cae3ca`; two macOS runs hit the
-  known mDNS loopback flake #132, also seen on `main` 5/12, and were not recorded), then re-run on both OSes after it
-  (pending at the time of this line). Pixel baselines re-blessed on both OSes after checking that existing scenes only
-  gained the header button.
+  known mDNS loopback flake #132, also seen on `main` 5/12, and were not recorded), then re-run on both OSes at
+  `895acd3e` after it: Windows (gates 11/11, items 318 pass / 0 fail, tests 3845 passed / 0 failed / 10 ignored,
+  `22a96762`) and macOS (gates 11/11, items 398 pass / 0 fail, tests 3748 passed / 0 failed / 5 ignored, `689126d3`,
+  through `msg`); `qa merge` / `qa status v0.5.30`: 0 automated problems. Pixel baselines re-blessed on both OSes
+  after checking that existing scenes only gained the header button; the fix changed no pixel scene.
 - Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that asked for a peer-blip test
   that builds frames during the blip, `window().invalidate()` in `toggle_previews`, a corrected limit in this entry,
   MSG-041 `os-event` and a viewer chord test; all fixed and re-reviewed clean.
