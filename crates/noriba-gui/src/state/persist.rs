@@ -55,6 +55,7 @@ fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
         name: p.name.clone(),
         is_default: p.is_default,
         passcode: p.passcode.clone(),
+        previews_hidden: false,
         terminals: p
             .terminals
             .iter()
