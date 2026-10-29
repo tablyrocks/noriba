@@ -554,6 +554,8 @@ fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
 #[test]
 fn every_one_of_300_short_lived_peers_gets_its_wants() {
     let (mut app, pid, inbox) = fixture();
+    // A local terminal beside the remote row, so the carousel shows (#139).
+    app.test_seed_active_terminal();
     for n in 0..300u16 {
         let mut instance = [0u8; 16];
         instance[..2].copy_from_slice(&n.to_be_bytes());
@@ -838,5 +840,59 @@ fn sync_tells_the_active_remote_terminal_from_background_ones() {
         app.sync_remote_terminals(Instant::now()),
         FedSummary::default(),
         "nothing arrived"
+    );
+}
+
+/// 1 local terminal and 2 remote rows of one peer in the active project.
+fn hidden_fixture() -> (App, ProjectId, PeerKey) {
+    let (mut app, pid, inbox) = fixture();
+    app.test_seed_active_terminal();
+    let p = peer(1);
+    hello(&inbox, &p, "penkichi");
+    terminals(
+        &inbox,
+        &p,
+        vec![state([1; 16], "a", None), state([2; 16], "b", None)],
+    );
+    app.sync_remote_terminals(Instant::now());
+    (app, pid, p)
+}
+
+#[test]
+fn hidden_previews_want_no_remote_screens_but_keep_the_peer() {
+    let (mut app, _pid, p) = hidden_fixture();
+    assert_eq!(app.remote_wants()[&p], vec![[1; 16], [2; 16]]);
+    app.toggle_previews();
+    let wants = app.remote_wants();
+    assert_eq!(wants.get(&p), Some(&Vec::new()), "{wants:?}");
+}
+
+#[test]
+fn hidden_previews_still_want_the_active_remote_terminal() {
+    let (mut app, pid, p) = hidden_fixture();
+    app.toggle_previews();
+    let r1 = app
+        .state()
+        .remote
+        .of_project(pid)
+        .find(|t| t.remote_id == [1; 16])
+        .unwrap()
+        .id;
+    app.state_mut().active_terminal = Some(r1);
+    assert_eq!(app.remote_wants()[&p], vec![[1; 16]]);
+}
+
+#[test]
+fn toggling_previews_pushes_the_new_wants() {
+    let (mut app, _pid, p) = hidden_fixture();
+    app.sync_remote_terminals(Instant::now());
+    assert_eq!(
+        app.remote_last_wants.get(&p).map(|(_, w)| w.clone()),
+        Some(vec![[1; 16], [2; 16]])
+    );
+    app.toggle_previews();
+    assert!(
+        !app.remote_last_wants.contains_key(&p),
+        "an empty Wants went out for the hidden carousel"
     );
 }

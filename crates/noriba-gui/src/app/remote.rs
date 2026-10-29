@@ -130,7 +130,8 @@ impl App {
 
     /// The terminals each peer should stream screens for: the active
     /// project's remote terminals (the carousel shows that project) and the
-    /// active terminal when it is remote. Every peer of the active project is
+    /// active terminal when it is remote. A hidden carousel (#139) wants no
+    /// rows, only the active terminal. Every peer of the active project is
     /// named, with an empty list when none of its terminals is wanted.
     pub(crate) fn remote_wants(&self) -> HashMap<PeerKey, Vec<TerminalUuid>> {
         let mut wants: HashMap<PeerKey, Vec<TerminalUuid>> = HashMap::new();
@@ -139,8 +140,10 @@ impl App {
             for (peer, _) in hub.peers().filter(|(_, p)| p.project == pid) {
                 wants.entry(peer.clone()).or_default();
             }
-            for t in hub.of_project(pid) {
-                wants.entry(t.peer.clone()).or_default().push(t.remote_id);
+            if self.state.previews_shown(pid) {
+                for t in hub.of_project(pid) {
+                    wants.entry(t.peer.clone()).or_default().push(t.remote_id);
+                }
             }
         }
         if let Some(t) = self.state.active_terminal.and_then(|tid| hub.get(tid)) {
