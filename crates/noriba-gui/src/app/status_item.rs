@@ -79,22 +79,30 @@ impl App {
     }
 
     /// `on_deadline` while the window is hidden: no frame is presented (a minimized Windows
-    /// window gets no `WM_PAINT`), so run Phase A for a due tray age through a wake-up and keep
-    /// a pending one asked for. `true` when the wake-up was handled here.
-    pub(super) fn wake_hidden_for_status_item_age(&mut self, now: Instant) -> bool {
-        let Some(at) = self
+    /// window gets no `WM_PAINT`), so run Phase A for a due tray age or a due publish deadline
+    /// (#154) through a wake-up and keep a pending tray age asked for. `true` when the wake-up
+    /// was handled here.
+    pub(super) fn wake_hidden_for_phase_a_deadlines(&mut self, now: Instant) -> bool {
+        // #154: Phase A re-arms the publish deadline while the throttle still holds a screen back.
+        let mirror_due = self
             .frame_deadlines
-            .deadline_of(DeadlineKind::StatusItemAge)
-        else {
-            return false;
-        };
-        if at <= now {
-            self.window().request_frame_after_render();
-            true
-        } else {
-            self.window().request_frame_at(at);
-            false
+            .deadline_of(DeadlineKind::Mirror)
+            .is_some_and(|at| at <= now);
+        if mirror_due {
+            self.frame_deadlines.disarm(DeadlineKind::Mirror);
         }
+        let age = self
+            .frame_deadlines
+            .deadline_of(DeadlineKind::StatusItemAge);
+        let age_due = age.is_some_and(|at| at <= now);
+        if let Some(at) = age.filter(|_| !age_due) {
+            self.window().request_frame_at(at);
+        }
+        if mirror_due || age_due {
+            self.window().request_frame_after_render();
+            return true;
+        }
+        false
     }
 
     /// The platform reports a tray icon or popup event (spec §4.3).

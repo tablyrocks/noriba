@@ -294,8 +294,9 @@ impl InputRouter {
     /// got, a preview card, the #140 sidebar motion frame), so native modal
     /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
-        // #144: a hidden window presents no frame; the tray age still needs Phase A.
-        if app.state.window_state.is_hidden() && app.wake_hidden_for_status_item_age(Instant::now())
+        // #144 / #154: a hidden window presents no frame; the tray age and the publish throttle still need Phase A.
+        if app.state.window_state.is_hidden()
+            && app.wake_hidden_for_phase_a_deadlines(Instant::now())
         {
             return;
         }
