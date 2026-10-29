@@ -43,6 +43,10 @@ pub enum IconName {
     DoubleArrowLeft,
     /// `»` — expand the rail back into the sidebar (v0.5.1).
     DoubleArrowRight,
+    /// `^^` — hide the preview carousel (#139).
+    DoubleArrowUp,
+    /// `vv` — show the preview carousel again (#139).
+    DoubleArrowDown,
 }
 
 impl IconName {
@@ -67,6 +71,8 @@ impl IconName {
             Self::Hourglass => '\u{e88b}',
             Self::DoubleArrowLeft => '\u{eac3}',
             Self::DoubleArrowRight => '\u{eac9}',
+            Self::DoubleArrowUp => '\u{eacf}',
+            Self::DoubleArrowDown => '\u{ead0}',
         }
     }
 }
@@ -146,6 +152,8 @@ mod tests {
             IconName::Hourglass,
             IconName::DoubleArrowLeft,
             IconName::DoubleArrowRight,
+            IconName::DoubleArrowUp,
+            IconName::DoubleArrowDown,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);
@@ -156,6 +164,8 @@ mod tests {
     fn double_arrows_use_the_material_symbols_codepoints() {
         assert_eq!(IconName::DoubleArrowLeft.codepoint(), '\u{eac3}');
         assert_eq!(IconName::DoubleArrowRight.codepoint(), '\u{eac9}');
+        assert_eq!(IconName::DoubleArrowUp.codepoint(), '\u{eacf}');
+        assert_eq!(IconName::DoubleArrowDown.codepoint(), '\u{ead0}');
     }
 
     #[test]

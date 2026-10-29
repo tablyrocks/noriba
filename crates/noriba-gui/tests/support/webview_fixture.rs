@@ -51,6 +51,10 @@ impl Fixture {
         .unwrap();
         app.test_enable_viewer_webview(&dir.path().join("webview2"));
         let tid = app.test_seed_active_terminal();
+        // #139: a project with one terminal shows no carousel; a second, inactive
+        // terminal keeps the 140 px carousel (and so the viewer's size) these
+        // tests were written against.
+        app.test_seed_fake_session_inactive();
         app.open_viewer(tid, doc);
         let h = install_handler_for_test(window, Runner::new(app));
         Fixture {

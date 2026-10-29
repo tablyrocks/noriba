@@ -1,4 +1,6 @@
 use super::*;
+use crate::shortcut::ShortcutScheme;
+use noriba_gallery::widgets::PreviewsButton;
 use noriba_render::grid::CompositionView;
 
 #[allow(clippy::too_many_arguments)]
@@ -18,11 +20,14 @@ pub(super) fn draw_main_terminal_container(
     status_label: Option<StatusLabel>,
     header_action: HeaderAction,
     reply_open: bool,
+    previews_button: Option<PreviewsButton>,
 ) {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label)
         .with_header_action(header_action)
-        .with_reply_open(reply_open);
+        .with_reply_open(reply_open)
+        .with_previews_button(previews_button)
+        .with_previews_label(previews_label(previews_button));
 
     hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
     let close = container.close_button().rect;
@@ -39,6 +44,10 @@ pub(super) fn draw_main_terminal_container(
             WidgetId::RemoteInputButton(tid),
         ),
         _ => {}
+    }
+    let previews = container.previews_button().map(|b| b.rect);
+    if let Some(r) = previews {
+        hits.push(r, Radius::Full.px(r.height), WidgetId::MainTerminalPreviews);
     }
 
     container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
@@ -82,6 +91,26 @@ pub(super) fn draw_main_terminal_container(
             animations.hover_value(WidgetId::RemoteInputButton(tid), now),
         ),
         _ => {}
+    }
+    if let Some(r) = previews {
+        draw_hover_overlay(
+            canvas,
+            palette,
+            r,
+            Radius::Full,
+            animations.hover_value(WidgetId::MainTerminalPreviews, now),
+        );
+    }
+}
+
+/// #139: the previews button's tooltip, naming the platform's shortcut.
+fn previews_label(button: Option<PreviewsButton>) -> &'static str {
+    let mac = ShortcutScheme::current() == ShortcutScheme::Mac;
+    match (button, mac) {
+        (Some(PreviewsButton::Show), true) => "Show previews (⌘P)",
+        (Some(PreviewsButton::Show), false) => "Show previews (Ctrl+Shift+P)",
+        (_, true) => "Hide previews (⌘P)",
+        (_, false) => "Hide previews (Ctrl+Shift+P)",
     }
 }
 

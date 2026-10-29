@@ -309,6 +309,7 @@ mod tests {
                     status_label: None,
                     header_action: HeaderAction::Close,
                     reply_open: false,
+                    previews_button: None,
                 },
             ],
         }

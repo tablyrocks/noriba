@@ -37,6 +37,9 @@ pub struct PersistedProject {
     /// v0.5.4: optional passcode for cross-machine terminal messaging isolation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passcode: Option<String>,
+    /// #139: the user hid this project's preview carousel. Missing in older files (= shown); keep it before the `terminals` table.
+    #[serde(default)]
+    pub previews_hidden: bool,
     #[serde(default)]
     pub terminals: Vec<PersistedTerminalSpec>,
 }
@@ -107,6 +110,7 @@ mod tests {
                 name: "General".into(),
                 is_default: true,
                 passcode: None,
+                previews_hidden: false,
                 terminals: vec![PersistedTerminalSpec {
                     id: uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001"),
                     name: "wsl".into(),
@@ -260,6 +264,28 @@ sidebar_width = 288.0
 ";
         let parsed_old: WorkspaceState = toml::from_str(old).unwrap();
         assert!(!parsed_old.sidebar_collapsed);
+    }
+
+    #[test]
+    fn previews_hidden_round_trips_before_the_terminals_table() {
+        let mut ws = sample();
+        ws.projects[0].previews_hidden = true;
+        let text = toml::to_string(&ws).unwrap();
+        let flag = text.find("previews_hidden = true").expect(&text);
+        let table = text.find("[[projects.terminals]]").expect(&text);
+        assert!(flag < table, "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert!(parsed.projects[0].previews_hidden);
+    }
+
+    #[test]
+    fn a_file_without_previews_hidden_shows_previews() {
+        // A v0.5.29 file: the key is absent.
+        let text = toml::to_string(&sample())
+            .unwrap()
+            .replace("previews_hidden = false\n", "");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert!(!parsed.projects[0].previews_hidden);
     }
 
     #[test]

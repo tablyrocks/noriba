@@ -432,6 +432,7 @@ mod badges;
 mod frame_policy;
 mod frame_stats;
 mod preview_cache;
+mod previews;
 mod remote;
 mod render;
 mod sidebar;

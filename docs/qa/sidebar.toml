@@ -45,18 +45,18 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-003"
-title = "View > Toggle Sidebar on both OSes (Windows: last in View after a separator; macOS: right after the five noriba View items), key text from the shortcut table (Ctrl+Shift+B / Cmd+B), always enabled except under a modal, runs the toggle once (Windows WM_COMMAND included)"
+title = "View > Toggle Sidebar on both OSes (Windows: in View after a separator, right before Toggle Previews; macOS: right after the five noriba View items), key text from the shortcut table (Ctrl+Shift+B / Cmd+B), always enabled except under a modal, runs the toggle once (Windows WM_COMMAND included)"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_right_before_toggle_previews_in_the_view_menu",
   "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
   "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table",
   "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
 ]
 tests_windows = [
-  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_right_before_toggle_previews_in_the_view_menu",
   "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
   "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table",
   "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
@@ -64,7 +64,7 @@ tests_windows = [
   "noriba-gui[test:win_menu_bar]::wm_command_runs_each_item_once",
 ]
 tests_macos = [
-  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_right_before_toggle_previews_in_the_view_menu",
   "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
   "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
   "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",

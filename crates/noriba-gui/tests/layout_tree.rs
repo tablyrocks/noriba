@@ -35,6 +35,15 @@ fn seeded_viewport_with_terminal() -> (AppState, Rect) {
     (s, Rect::new(0.0, 0.0, 1280.0, 720.0))
 }
 
+/// Two terminals, so the preview carousel shows (#139: one row never shows it).
+fn seeded_viewport_with_two_terminals() -> (AppState, Rect) {
+    let (mut s, vp) = seeded_viewport_with_terminal();
+    s.projects[0]
+        .terminals
+        .push(terminal_spec(TerminalId::new()));
+    (s, vp)
+}
+
 fn find_sidebar(tree: &WidgetTree) -> Rect {
     tree.nodes
         .iter()
@@ -68,7 +77,7 @@ fn root_row_is_sidebar_splitter_rightside() {
 
 #[test]
 fn preview_carousel_has_fixed_140_height_below_project_header() {
-    let (mut state, vp) = seeded_viewport_with_terminal();
+    let (mut state, vp) = seeded_viewport_with_two_terminals();
     let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
     let header = tree
         .nodes
@@ -92,7 +101,7 @@ fn preview_carousel_has_fixed_140_height_below_project_header() {
 
 #[test]
 fn main_terminal_container_takes_remaining_vertical() {
-    let (mut state, vp) = seeded_viewport_with_terminal();
+    let (mut state, vp) = seeded_viewport_with_two_terminals();
     let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
     let carousel = tree
         .nodes

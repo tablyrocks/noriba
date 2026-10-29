@@ -241,3 +241,17 @@ tests = [
   "noriba-gui[lib]::app::blink::tests::toggle_is_ignored_until_the_hold_ends",
   "noriba-gui[lib]::app::blink::tests::toggle_resumes_after_the_hold",
 ]
+
+[[item]]
+id = "KEY-018"
+title = "TogglePreviews is Ctrl+Shift+P on Windows and Cmd+P on macOS; under the Mac scheme Ctrl+Shift+P is not a shortcut and does not toggle; a modal blocks the chord under either scheme; with one terminal the chord does nothing and types nothing; a handled Ctrl+Shift+P drops only its own control character (0x10), not a later real Ctrl+P"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shortcut::scheme_tests::toggle_previews_is_ctrl_shift_p_and_cmd_p",
+  "noriba-gui[test:hide_previews]::ctrl_shift_p_toggles_and_a_modal_blocks_it",
+  "noriba-gui[test:hide_previews]::cmd_p_toggles_on_the_mac_scheme_and_ctrl_shift_p_does_not",
+  "noriba-gui[test:hide_previews]::ctrl_shift_p_is_a_no_op_with_one_row_and_types_nothing",
+  "noriba-gui[test:input_router]::ctrl_shift_p_drops_only_its_own_control_char",
+]

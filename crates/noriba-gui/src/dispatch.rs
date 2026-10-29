@@ -68,6 +68,8 @@ pub enum WidgetAction {
         mods: u32,
     },
     MainTerminalClose,
+    /// #139: the header's previews button — hide or show the carousel.
+    TogglePreviews,
     /// The topmost modal's scrim was clicked — closes it as a
     /// cancellation when `Modal::scrim_close_ok` allows it (Task 16).
     ModalScrimClick,
@@ -269,6 +271,7 @@ pub fn widget_id_to_action(
             })
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
+        WidgetId::MainTerminalPreviews => Some(WidgetAction::TogglePreviews),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
         WidgetId::ModalFrame => Some(WidgetAction::ModalFrameClick),
         WidgetId::ModalPrimaryButton | WidgetId::TerminalSettingsSave => {
@@ -403,6 +406,19 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::ShellPickerCancelButton, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::ModalCancel));
+    }
+
+    #[test]
+    fn main_terminal_previews_maps_to_toggle_previews() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        assert_eq!(
+            widget_id_to_action(WidgetId::MainTerminalPreviews, 0.0, 0.0, None, &ctx),
+            Some(WidgetAction::TogglePreviews)
+        );
     }
 
     #[test]

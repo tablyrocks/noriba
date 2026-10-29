@@ -75,6 +75,7 @@ fn fixture_tree() -> WidgetTree {
                 status_label: None,
                 header_action: noriba_gallery::widgets::HeaderAction::Close,
                 reply_open: false,
+                previews_button: None,
             },
             WidgetNode::Empty {
                 rect: Rect::new(294.0, 0.0, 906.0, 800.0),

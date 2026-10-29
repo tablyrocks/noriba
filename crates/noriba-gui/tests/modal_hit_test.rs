@@ -77,6 +77,7 @@ fn project_named(name: &str) -> noriba_gui::state::project::Project {
         name: name.into(),
         is_default: false,
         passcode: None,
+        previews_hidden: None,
         terminals: vec![],
     }
 }

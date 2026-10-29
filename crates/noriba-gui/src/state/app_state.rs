@@ -384,6 +384,7 @@ impl AppState {
             name,
             is_default: false,
             passcode: None,
+            previews_hidden: None,
             terminals: Vec::new(),
         };
         self.projects.push(project);

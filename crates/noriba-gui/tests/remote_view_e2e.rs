@@ -191,6 +191,8 @@ fn posts(app: &App) -> Vec<(String, String)> {
 fn a_joined_terminal_on_another_host_appears_is_shown_and_follows_output() {
     let mut a = Publisher::new("General");
     let (mut b, pid) = viewer(&a);
+    // #139: the carousel shows with two or more rows, so B keeps a local terminal.
+    b.test_seed_fake_session_inactive();
 
     // Criterion 1: a row and a card, with nothing done on B.
     frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {

@@ -21,7 +21,7 @@ use serde::Serialize;
 use crate::cwd_sync::is_pathlike_title;
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::project::{Project, TerminalSpec, TerminalStatus};
+use crate::state::project::{HiddenRows, Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::state::window_state::WindowState;
 use crate::viewer::state::ViewerHub;
@@ -55,6 +55,7 @@ fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
         name: p.name.clone(),
         is_default: p.is_default,
         passcode: p.passcode.clone(),
+        previews_hidden: p.previews_hidden.is_some(),
         terminals: p
             .terminals
             .iter()
@@ -159,12 +160,19 @@ fn restored_sidebar_width(width: f32) -> f32 {
 }
 
 fn project_from_persisted(p: &PersistedProject) -> Project {
+    let terminals: Vec<TerminalSpec> = p.terminals.iter().map(terminal_from_persisted).collect();
+    // Remote rows are not known yet, so the hide is keyed by the local ones.
+    let previews_hidden = p.previews_hidden.then(|| {
+        let ids: Vec<TerminalId> = terminals.iter().map(|t| t.id).collect();
+        HiddenRows::of(&ids)
+    });
     Project {
         id: ProjectId::from_uuid(p.id),
         name: p.name.clone(),
         is_default: p.is_default,
         passcode: p.passcode.clone(),
-        terminals: p.terminals.iter().map(terminal_from_persisted).collect(),
+        previews_hidden,
+        terminals,
     }
 }
 
@@ -420,6 +428,53 @@ mod tests {
             ws.projects[0].terminals[0].shell,
             noriba_config::workspace::PersistedShellChoice::Wsl { distro: Some(ref d) } if d == "Ubuntu"
         ));
+    }
+
+    #[test]
+    fn a_hidden_project_saves_previews_hidden_true() {
+        let (mut state, pid) = AppState::seeded();
+        for _ in 0..2 {
+            let mut spec = seeded_with_one_wsl().projects.remove(0).terminals.remove(0);
+            spec.id = TerminalId::new();
+            state
+                .projects
+                .iter_mut()
+                .find(|p| p.id == pid)
+                .unwrap()
+                .terminals
+                .push(spec);
+        }
+        assert!(!snapshot(&state).projects[0].previews_hidden);
+        assert!(state.toggle_previews_hidden(pid));
+        assert!(snapshot(&state).projects[0].previews_hidden);
+    }
+
+    #[test]
+    fn a_saved_hide_restores_over_the_local_terminals() {
+        let (mut state, pid) = AppState::seeded();
+        for _ in 0..2 {
+            let mut spec = seeded_with_one_wsl().projects.remove(0).terminals.remove(0);
+            spec.id = TerminalId::new();
+            state
+                .projects
+                .iter_mut()
+                .find(|p| p.id == pid)
+                .unwrap()
+                .terminals
+                .push(spec);
+        }
+        state.toggle_previews_hidden(pid);
+        let restored = AppState::from_workspace(&snapshot(&state));
+        let ids: Vec<TerminalId> = restored.projects[0]
+            .terminals
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(
+            restored.projects[0].previews_hidden,
+            Some(HiddenRows::of(&ids))
+        );
+        assert!(!restored.previews_shown(pid));
     }
 
     #[test]

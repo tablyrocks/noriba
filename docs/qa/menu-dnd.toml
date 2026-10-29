@@ -183,3 +183,15 @@ steps = """
 2. Open the Window menu
 """
 expect = "Every standard item behaves as in any Mac app and the Window menu lists the noriba window"
+
+[[item]]
+id = "MENU-015"
+title = "View > Toggle Previews is command tag 14 (title Toggle Previews), the last View item right after Toggle Sidebar with Ctrl+Shift+P key text on Windows and p as the AppKit key equivalent, disabled without two or more terminals and under a modal, and runs the toggle once"
+introduced = "v0.5.30"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::menu::tests::toggle_previews_is_tag_14_right_after_toggle_sidebar_in_the_view_menu",
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_right_before_toggle_previews_in_the_view_menu",
+  "noriba-gui[test:menu_commands]::toggle_previews_menu_item_is_enabled_only_with_two_rows_and_toggles_once",
+]

@@ -286,6 +286,20 @@ fn a_letter_shortcut_drops_only_its_own_control_char() {
 }
 
 #[test]
+fn ctrl_shift_p_drops_only_its_own_control_char() {
+    let mut f = fixture();
+    // Ctrl+Shift+P (TogglePreviews) expects its WM_CHAR, 0x10.
+    assert_eq!(f.key(0x50, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(f.router.test_char_expectation_pending());
+    f.router.on_char(&mut f.app, u16::from(b'x'), 1);
+    assert_eq!(f.outgoing(), b"x");
+    assert!(!f.router.test_char_expectation_pending());
+    // A later 0x10 (a real Ctrl+P) reaches the shell.
+    f.router.on_char(&mut f.app, 0x10, 1);
+    assert_eq!(f.outgoing(), b"x");
+}
+
+#[test]
 fn an_unmet_expectation_is_cleared_by_the_next_keydown() {
     let mut f = fixture();
     f.key(VK_B, MOD_CTRL | MOD_SHIFT);

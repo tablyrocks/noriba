@@ -432,8 +432,9 @@ impl Terminal {
     ///   along in `(logical_line, char_offset)` space.
     /// - **viewport_rows** change never touches the buffer. Windows
     ///   Terminal parity: the shell's cursor stays glued to its absolute
-    ///   buffer row, so shrinking hides top rows and widening reveals
-    ///   scrollback above without pushing the cursor around.
+    ///   buffer row, so shrinking first drops blank rows below the cursor,
+    ///   then hides top rows, and widening reveals scrollback above
+    ///   without pushing the cursor around.
     /// - Any size change resets both screens' scroll regions to the whole
     ///   screen (xterm).
     pub fn resize(&mut self, cols: u16, viewport_rows: u16) {
@@ -457,6 +458,19 @@ impl Terminal {
         }
 
         if viewport_rows != self.viewport_rows {
+            if viewport_rows < self.viewport_rows {
+                // Shrinking first drops blank rows below the cursor (the
+                // padding a grow added), so a prompt near the top stays
+                // put like conhost keeps it; only then do top rows hide.
+                for screen in [&mut self.primary, &mut self.alternate] {
+                    while screen.buffer.len() > viewport_rows as usize
+                        && screen.buffer.len() - 1 > screen.cursor_row
+                        && screen.buffer.back().is_some_and(is_blank_row)
+                    {
+                        screen.buffer.pop_back();
+                    }
+                }
+            }
             self.viewport_rows = viewport_rows;
             // Buffer must always contain at least viewport_rows entries so
             // the shell has room to write and visible_row() always returns
@@ -536,6 +550,11 @@ fn point_in_buffer(
     let row = (viewport_top + screen_row as usize).min(buffer_len.saturating_sub(1));
     let col = col.min(cols.saturating_sub(1));
     SelectionPoint { row, col }
+}
+
+/// A row a viewport grow could have padded: not a continuation, all default cells.
+fn is_blank_row(row: &Row) -> bool {
+    !row.wrapped && row.cells.iter().all(|c| *c == Cell::default())
 }
 
 /// Whether `ch` is considered part of a word for double-click widening.

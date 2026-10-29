@@ -20,6 +20,8 @@ pub enum MainTerminalContainerHit {
     Close,
     /// v0.5.17: the `⌨ Type` button of a remote terminal that takes replies.
     Reply,
+    /// #139: the double-arrow button that hides / shows the preview carousel.
+    Previews,
     /// The terminal viewport — P3 routes clicks here into selection /
     /// mouse-reporting.
     Body,
@@ -49,6 +51,15 @@ pub enum HeaderAction {
     Reply,
 }
 
+/// #139: which way the header's previews button points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewsButton {
+    /// The carousel is showing; the button hides it (draws `DoubleArrowUp`).
+    Hide,
+    /// The carousel is hidden; the button shows it (draws `DoubleArrowDown`).
+    Show,
+}
+
 #[derive(Debug, Clone)]
 pub struct MainTerminalContainer {
     pub rect: Rect,
@@ -60,6 +71,10 @@ pub struct MainTerminalContainer {
     header_action: HeaderAction,
     /// v0.5.17: the reply panel is open (the reply button is drawn filled).
     reply_open: bool,
+    /// #139: the previews button, or nothing (header geometry unchanged).
+    previews_button: Option<PreviewsButton>,
+    previews_state: InteractionState,
+    previews_label: Option<String>,
 }
 
 impl MainTerminalContainer {
@@ -91,6 +106,9 @@ impl MainTerminalContainer {
     pub const REPLY_LABEL: &str = "⌨ Type";
     pub const REPLY_BUTTON_WIDTH_PX: f32 = 84.0;
 
+    /// #139: gap between the previews button and the header action slot.
+    pub const GAP_PX: f32 = 8.0;
+
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
             rect,
@@ -99,7 +117,27 @@ impl MainTerminalContainer {
             status_label: None,
             header_action: HeaderAction::Close,
             reply_open: false,
+            previews_button: None,
+            previews_state: InteractionState::Idle,
+            previews_label: None,
         }
+    }
+
+    /// #139: shows the previews button (`None` leaves the header as it was).
+    pub fn with_previews_button(mut self, button: Option<PreviewsButton>) -> Self {
+        self.previews_button = button;
+        self
+    }
+
+    pub fn with_previews_state(mut self, state: InteractionState) -> Self {
+        self.previews_state = state;
+        self
+    }
+
+    /// #139: the previews button's tooltip / accessible label.
+    pub fn with_previews_label(mut self, label: impl Into<String>) -> Self {
+        self.previews_label = Some(label.into());
+        self
     }
 
     /// #87 / v0.5.17: what the header's right end holds (and hit-tests).
@@ -177,7 +215,7 @@ impl MainTerminalContainer {
         // spill past the close button and, at the extreme, out of the
         // container itself. `Text` inside the pill elides to its own
         // rect so shrinking the pill also shrinks the visible text.
-        let close_x = self.header_action_x();
+        let close_x = self.header_limit_x();
         let available = (close_x - pill_x - Self::PAD_X).max(0.0);
         let natural = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
         let width = natural.min(available);
@@ -197,7 +235,7 @@ impl MainTerminalContainer {
     pub fn status_label_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
         let label = self.status_label.as_ref()?;
         let pill = self.name_pill_rect(m);
-        let close_x = self.header_action_x();
+        let close_x = self.header_limit_x();
         let x = pill.right() + Self::STATUS_LABEL_GAP_PX;
         let available = (close_x - Self::PAD_X - x).max(0.0);
         let width = m
@@ -241,6 +279,43 @@ impl MainTerminalContainer {
         .with_text_style(TextStyle::LabelMd)
     }
 
+    /// #139: the previews button, left of the header action slot, vertically
+    /// centred like the close button. `None` while no button is shown.
+    pub fn previews_button(&self) -> Option<IconButton> {
+        let kind = self.previews_button?;
+        let header = self.header_rect();
+        let dim = IconButtonSize::Sm.dim_px();
+        let icon = match kind {
+            PreviewsButton::Hide => IconName::DoubleArrowUp,
+            PreviewsButton::Show => IconName::DoubleArrowDown,
+        };
+        let mut button = IconButton::new(
+            Rect::new(
+                self.header_action_x() - Self::GAP_PX - dim,
+                header.y + (header.height - dim) / 2.0,
+                dim,
+                dim,
+            ),
+            icon,
+        )
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(self.previews_state);
+        if let Some(label) = &self.previews_label {
+            button = button.with_label(label.clone());
+        }
+        Some(button)
+    }
+
+    /// The left edge of everything the pill and status label must stop short
+    /// of: the previews button when present, else the header action slot.
+    fn header_limit_x(&self) -> f32 {
+        match self.previews_button() {
+            Some(b) => b.rect.x,
+            None => self.header_action_x(),
+        }
+    }
+
     /// The left edge of the header's right-end slot: the pill and the status
     /// label stop one `PAD_X` short of it.
     fn header_action_x(&self) -> f32 {
@@ -255,6 +330,11 @@ impl MainTerminalContainer {
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<MainTerminalContainerHit> {
+        if let Some(b) = self.previews_button()
+            && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
+        {
+            return Some(MainTerminalContainerHit::Previews);
+        }
         match self.header_action {
             HeaderAction::Close => {
                 let close = self.close_button().rect;
@@ -368,6 +448,10 @@ impl MainTerminalContainer {
                 .draw(canvas, fonts, palette),
             HeaderAction::Reply => self.reply_button().draw(canvas, fonts, palette),
             HeaderAction::None => {}
+        }
+        if let Some(b) = self.previews_button() {
+            b.with_tint(palette.terminal_fg)
+                .draw(canvas, fonts, palette);
         }
 
         // Border last so it sits over both the band and the grid.
@@ -501,6 +585,121 @@ mod tests {
         // Without the reply action the same point is inert header.
         let none = container().with_header_action(HeaderAction::None);
         assert_eq!(none.hit_test(centre), None);
+    }
+
+    fn with_previews(a: HeaderAction, b: PreviewsButton) -> MainTerminalContainer {
+        container()
+            .with_header_action(a)
+            .with_previews_button(Some(b))
+    }
+
+    #[test]
+    fn no_previews_button_leaves_the_header_geometry_unchanged() {
+        let m = FixedAdvance::new(10.0);
+        let long = "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+        for action in [HeaderAction::None, HeaderAction::Close, HeaderAction::Reply] {
+            let base = MainTerminalContainer::new(Rect::new(0.0, 0.0, 300.0, 500.0), long)
+                .with_header_action(action)
+                .with_status_label(Some(StatusLabel {
+                    text: "running".into(),
+                    tone: StatusTone::Running,
+                }));
+            let none = base.clone().with_previews_button(None);
+            assert!(none.previews_button().is_none());
+            // The v0.5.29 clamp: stop PAD_X short of the action slot.
+            let slot_x = match action {
+                HeaderAction::Reply => base.reply_button().rect.x,
+                _ => base.close_button().rect.x,
+            };
+            let pill = none.name_pill_rect(&m);
+            assert_eq!(pill.width, (slot_x - 16.0 - 16.0).max(0.0));
+            assert_eq!(none.name_pill_rect(&m), base.name_pill_rect(&m));
+            assert_eq!(none.status_label_rect(&m), base.status_label_rect(&m));
+            assert_eq!(none.close_button().rect, base.close_button().rect);
+        }
+    }
+
+    #[test]
+    fn the_previews_button_sits_left_of_the_close_slot() {
+        for action in [HeaderAction::Close, HeaderAction::None] {
+            let c = with_previews(action, PreviewsButton::Hide);
+            let b = c.previews_button().expect("button").rect;
+            let close = c.close_button().rect;
+            assert_eq!(b.right(), close.x - MainTerminalContainer::GAP_PX);
+            assert_eq!(b.y, close.y);
+            assert_eq!(b.height, close.height);
+        }
+    }
+
+    #[test]
+    fn the_previews_button_sits_left_of_the_reply_button() {
+        let c = with_previews(HeaderAction::Reply, PreviewsButton::Show);
+        let b = c.previews_button().expect("button").rect;
+        assert_eq!(
+            b.right(),
+            c.reply_button().rect.x - MainTerminalContainer::GAP_PX
+        );
+    }
+
+    #[test]
+    fn a_long_name_stops_before_the_previews_button() {
+        let m = FixedAdvance::new(10.0);
+        let c = MainTerminalContainer::new(Rect::new(0.0, 0.0, 300.0, 500.0), "n".repeat(200))
+            .with_previews_button(Some(PreviewsButton::Hide))
+            .with_status_label(Some(StatusLabel {
+                text: "x".repeat(200),
+                tone: StatusTone::Running,
+            }));
+        let b = c.previews_button().expect("button").rect;
+        assert!(c.name_pill_rect(&m).right() <= b.x - MainTerminalContainer::PAD_X + 0.01);
+        let label = c.status_label_rect(&m).expect("label");
+        // A pill that fills the room leaves the label no width at all.
+        assert!(label.width == 0.0 || label.right() <= b.x - MainTerminalContainer::PAD_X + 0.01);
+    }
+
+    #[test]
+    fn hit_test_reports_previews() {
+        let c = with_previews(HeaderAction::Close, PreviewsButton::Hide);
+        let b = c.previews_button().expect("button").rect;
+        assert_eq!(
+            c.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
+            Some(MainTerminalContainerHit::Previews)
+        );
+    }
+
+    #[test]
+    fn the_previews_label_lands_on_the_button() {
+        let c = with_previews(HeaderAction::Close, PreviewsButton::Hide)
+            .with_previews_label("Hide previews");
+        assert_eq!(
+            c.previews_button().expect("button").label.as_deref(),
+            Some("Hide previews")
+        );
+    }
+
+    #[test]
+    fn hide_draws_the_up_arrow_and_show_the_down_arrow() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::cool_dark();
+        for (kind, cp, other) in [
+            (PreviewsButton::Hide, "\u{eacf}", "\u{ead0}"),
+            (PreviewsButton::Show, "\u{ead0}", "\u{eacf}"),
+        ] {
+            let c = with_previews(HeaderAction::Close, kind);
+            let mut canvas = RecordingCanvas::new(1.0);
+            c.draw_above_body(&mut canvas, &fonts, &palette);
+            let drawn = |g: &str| {
+                canvas
+                    .cmds
+                    .iter()
+                    .any(|cmd| matches!(cmd, DrawCmd::Text { text, .. } if text == g))
+            };
+            assert!(drawn(cp), "{kind:?} should draw {cp:?}");
+            assert!(!drawn(other));
+        }
     }
 
     #[test]

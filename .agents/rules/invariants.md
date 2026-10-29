@@ -45,6 +45,7 @@
 - **Grid Glyphs & Preview Cards**: Grid glyphs use `Canvas::draw_grid_glyph` (Direct2D: bitmaps; grayscale text); preview cards use `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
 - **Cached Layer Invariant**: `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background under any `draw_text`.
 - **Key Sends, Cursors & Blink**: A key sent only to the shell asks for no frame (the echo's wake or `ECHO_FALLBACK` paints it; meanwhile a cursor show / hide alone draws nothing, `FedChange`); typing restarts the blink; a wheel `NoOp` paints nothing.
+- **Carousel Height (#139)**: The carousel height is injected into `LayoutEngine::compute` every frame; a hidden carousel has no node, so no card is drawn or hit.
 - **Ambient Tick (#148)**: A frame asked for only by a wake (`FrameCause`: `wake` without `explicit`), with nothing in the active terminal (`FedSummary`) and no deadline due, is deferred to the ambient tick and always arms `DeadlineKind::AmbientOutput` (`app/ambient.rs`); every explicit request draws at once; ambient deadlines (`AmbientOutput`, `PreviewRefresh`, `SidebarMotion`) share one grid (`FrameDeadlines::snap_ambient`); `AmbientOutput` armed for output taken in now lands on the first grid point strictly after now (`snap_ambient_after`, no backward slack). A background session that hits its pump budget asks for a wake-only frame (`Window::request_wake_frame`: Windows posts `WM_NORIBA_WAKE` with `WAKE_WPARAM_DEFERRED_WAKE`, macOS queues a main-queue block; the wake is marked when dispatched, never inside the render that asked), so its backlog keeps draining after a presented frame and while minimized (the iconic `WM_NORIBA_WAKE` paint path).
 
 ---
@@ -56,7 +57,7 @@
 - **Key Repeat Counts**: `WM_KEYDOWN` / `WM_CHAR` repeat counts apply only to PTY sends (`send_key_repeated`, max 64).
 - **Windows Alt Keys & Menu Bar**: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
 - **Mouse Routing Rules**: A non-left button is handled only on `MainTerminalBody` while no left gesture (selection / splitter / scrollbar drag) is active; a non-left release is routed before the end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`. Never clear drag state on a mouse move. `App::new_test_app()` has clipboard features OFF.
-- **Windows Ctrl+Shift Chords**: A handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching C0 `WM_CHAR`, never an arbitrary next char.
+- **Windows Ctrl+Shift Chords**: A handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching C0 `WM_CHAR`, never an arbitrary next char (`P` = TogglePreviews drops 0x10).
 - **Drag-and-Drop**: Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop.
 
 ---

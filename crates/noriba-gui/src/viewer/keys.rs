@@ -115,4 +115,16 @@ mod tests {
         assert!(!page_owns_key(VK_B, cmd(), ShortcutScheme::Mac));
         assert!(!page_owns_key(VK_B, ctrl_shift(), ShortcutScheme::Windows));
     }
+
+    #[test]
+    fn toggle_previews_chord_is_taken_back_from_the_viewer_page() {
+        const VK_P: u32 = 0x50;
+        assert!(accelerator_goes_to_noriba(
+            VK_P,
+            ctrl_shift(),
+            ShortcutScheme::Windows
+        ));
+        assert!(!page_owns_key(VK_P, cmd(), ShortcutScheme::Mac));
+        assert!(!page_owns_key(VK_P, ctrl_shift(), ShortcutScheme::Windows));
+    }
 }

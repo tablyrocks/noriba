@@ -3197,3 +3197,48 @@ plan `docs/superpowers/plans/2026-10-29-noriba-issue148-ambient-tick.md`, measur
 - Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that found a background backlog
   stall (Windows), an ambient deadline armed in the past and `macos/window.rs` over 1,000 lines; all fixed and
   re-reviewed clean.
+
+## v0.5.30 hide the preview carousel (issue #139) (2026-10-30)
+
+Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issue139-hide-previews-design.md`.
+
+- Why: the preview carousel always takes 140 px of the main area; with one agent in front the previews are noise and
+  the terminal and the viewer could use the height.
+- Per project: `Project.previews_hidden: Option<HiddenRows>` keeps the set of terminal rows (local, then remote) at the
+  time of the hide. The carousel shows when the project has two or more rows and the hide does not match the current
+  set; a project with one row never shows it and has no button. Any change in the set (a terminal added, closed or
+  swapped, a remote row appearing or going away) drops the hide, checked once before each widget tree build
+  (`App::sync_previews_hidden`). A switch of the active terminal, a rename, a status change, a peer blip with the same
+  terminals and the carousel scroll do not.
+- Layout: `LayoutEngine::compute` injects the carousel height (140 or 0) every frame like the sidebar width, so the main
+  terminal and the viewer card take the 140 px and the PTY is resized by the existing path; a hidden carousel has no
+  widget node, so no card is drawn or hit.
+- UI: a double-arrow button (up while shown, down while hidden) left of the close slot or the Type button in the main
+  terminal header (`PreviewsButton` in `MainTerminalContainer`, `WidgetAction::TogglePreviews`),
+  `Ctrl+Shift+P` / `Cmd+P` (`ShortcutAction::TogglePreviews`) and View > Toggle Previews (tag 14, enabled with two or
+  more rows).
+- Saved: `previews_hidden` per project in the workspace file (before the terminals table, absent means shown, schema
+  version unchanged). On restore it is rebuilt over the local terminals, so a project with remote peers shows the
+  carousel again once their rows arrive (accepted, spec section 7).
+- Remote: while the carousel is hidden no remote screens are wanted from the project's peers (each peer keeps an empty
+  Wants entry, the active remote terminal is still wanted), and toggling pushes the wants at once.
+- Fix found in dogfooding: showing the carousel again shrank the terminal and hid a prompt on the top row (only the
+  cursor stayed), because a viewport shrink always hid top rows while a grow had padded blank rows below. A shrink now
+  first drops blank rows below the cursor, as conhost keeps the top (`Terminal::resize`, VT-023). This predates #139
+  (a window grown and shrunk back did the same) but the toggle made it one click away.
+- QA: KEY-018, MENU-015, PERSIST-006, VT-023, WIN-013 to WIN-016 (WIN-016 manual, `tput lines` and Claude Code), MSG-040 and
+  MSG-041 (manual, a real Wi-Fi blip, `reason = "os-event"`). New pixel scene
+  `main-previews-hidden`; every other scene gains only the up-arrow button (a 10 x 10 px change, checked against a copy
+  of the v0.5.29 baseline before blessing on Windows).
+- Known limits: background output still draws ambient frames while the carousel is hidden, and a hide is not kept
+  across a restart for a project with remote peers (their rows arriving count as a change; see Saved).
+- Gate 1: first recorded before the dogfooding fix (Windows `e586349e`, macOS `9d0c0429`; a first Windows run failed
+  the link gate because SIDEBAR-003 still cited the renamed View menu test, fixed in `07cae3ca`; two macOS runs hit the
+  known mDNS loopback flake #132, also seen on `main` 5/12, and were not recorded), then re-run on both OSes at
+  `895acd3e` after it: Windows (gates 11/11, items 318 pass / 0 fail, tests 3845 passed / 0 failed / 10 ignored,
+  `22a96762`) and macOS (gates 11/11, items 398 pass / 0 fail, tests 3748 passed / 0 failed / 5 ignored, `689126d3`,
+  through `msg`); `qa merge` / `qa status v0.5.30`: 0 automated problems. Pixel baselines re-blessed on both OSes
+  after checking that existing scenes only gained the header button; the fix changed no pixel scene.
+- Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that asked for a peer-blip test
+  that builds frames during the blip, `window().invalidate()` in `toggle_previews`, a corrected limit in this entry,
+  MSG-041 `os-event` and a viewer chord test; all fixed and re-reviewed clean.

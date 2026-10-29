@@ -37,6 +37,7 @@ const VK_D: u32 = 0x44;
 const VK_E: u32 = 0x45;
 const VK_J: u32 = 0x4A;
 const VK_N: u32 = 0x4E;
+const VK_P: u32 = 0x50;
 const VK_R: u32 = 0x52;
 const VK_T: u32 = 0x54;
 const VK_V: u32 = 0x56;
@@ -69,6 +70,8 @@ pub enum ShortcutAction {
 
     // View (Windows: Ctrl+Shift, Mac: Cmd; v0.5.1)
     ToggleSidebar,
+    // #139: hide / show the preview carousel of the active project.
+    TogglePreviews,
 
     // Settings (Windows: Ctrl, Mac: Cmd; v0.4.0)
     OpenTerminalSettings,
@@ -76,7 +79,7 @@ pub enum ShortcutAction {
 
 /// Every `ShortcutAction` the tables can produce, in menu order. Iterated by
 /// the round-trip test and available to the macOS menu builder.
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 22] = [
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 23] = [
     ShortcutAction::SelectTerminalByIndex(1),
     ShortcutAction::SelectTerminalByIndex(2),
     ShortcutAction::SelectTerminalByIndex(3),
@@ -98,6 +101,7 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 22] = [
     ShortcutAction::RenameActiveProject,
     ShortcutAction::DeleteActiveProject,
     ShortcutAction::ToggleSidebar,
+    ShortcutAction::TogglePreviews,
     ShortcutAction::OpenTerminalSettings,
 ];
 
@@ -191,6 +195,7 @@ fn group_action(vk: u32) -> Option<ShortcutAction> {
         VK_J => Some(ShortcutAction::JumpToNextWaiting),
         VK_E => Some(ShortcutAction::ToggleViewerFocus),
         VK_B => Some(ShortcutAction::ToggleSidebar),
+        VK_P => Some(ShortcutAction::TogglePreviews),
         VK_T => Some(ShortcutAction::OpenShellPicker),
         VK_W => Some(ShortcutAction::CloseActiveTerminal),
         VK_N => Some(ShortcutAction::OpenNewProject),
@@ -220,6 +225,7 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
         ShortcutAction::JumpToNextWaiting => VK_J,
         ShortcutAction::ToggleViewerFocus => VK_E,
         ShortcutAction::ToggleSidebar => VK_B,
+        ShortcutAction::TogglePreviews => VK_P,
         ShortcutAction::OpenShellPicker => VK_T,
         ShortcutAction::CloseActiveTerminal => VK_W,
         ShortcutAction::CycleProjectPrev => VK_UP,
@@ -859,5 +865,32 @@ mod scheme_tests {
         );
         assert_eq!(key_to_shortcut(VK_B, ctrl(), ShortcutScheme::Windows), None);
         assert!(SHORTCUT_ACTIONS.contains(&ShortcutAction::ToggleSidebar));
+    }
+
+    #[test]
+    fn toggle_previews_is_ctrl_shift_p_and_cmd_p() {
+        const VK_P: u32 = 0x50;
+        assert_eq!(
+            key_to_shortcut(VK_P, ctrl_shift(), ShortcutScheme::Windows),
+            Some(ShortcutAction::TogglePreviews)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_P, cmd(), ShortcutScheme::Mac),
+            Some(ShortcutAction::TogglePreviews)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_P, ctrl_shift(), ShortcutScheme::Mac),
+            None
+        );
+        assert_eq!(key_to_shortcut(VK_P, ctrl(), ShortcutScheme::Windows), None);
+        for scheme in [ShortcutScheme::Windows, ShortcutScheme::Mac] {
+            let eq = key_equivalent_for(ShortcutAction::TogglePreviews, scheme).unwrap();
+            assert_eq!(eq.vk, VK_P);
+            assert_eq!(
+                key_to_shortcut(eq.vk, eq.mods, scheme),
+                Some(ShortcutAction::TogglePreviews)
+            );
+        }
+        assert!(SHORTCUT_ACTIONS.contains(&ShortcutAction::TogglePreviews));
     }
 }
