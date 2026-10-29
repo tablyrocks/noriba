@@ -3,9 +3,9 @@
   "release": "v0.5.30",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "07cae3cad6eecb8e4931032cf36a98c2094ecac9",
+  "commit": "895acd3ea46bdd6670cbdabf4c7135cc7d3e20c4",
   "dirty": false,
-  "started_at": "2026-10-29T20:39:54Z",
+  "started_at": "2026-10-29T21:29:34Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -4232,6 +4232,14 @@
         "noriba-pty[test:conpty_host_missing]::a_missing_openconsole_is_refused_by_load_and_reported_by_active_host": "ok"
       }
     },
+    "VT-023": {
+      "status": "pass",
+      "tests": {
+        "noriba-terminal[lib]::terminal::tests::reflow::growing_then_shrinking_back_keeps_a_top_prompt_on_screen": "ok",
+        "noriba-terminal[lib]::terminal::tests::reflow::shrinking_back_drops_only_blank_rows_below_the_cursor": "ok",
+        "noriba-terminal[lib]::terminal::tests::reflow::shrinking_viewport_hides_top_rows_and_leaves_cursor_at_bottom": "ok"
+      }
+    },
     "WEV-001": {
       "status": "pass",
       "tests": {
@@ -4532,7 +4540,7 @@
     }
   },
   "test_totals": {
-    "passed": 3843,
+    "passed": 3845,
     "failed": 0,
     "ignored": 10
   }
