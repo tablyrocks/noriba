@@ -174,6 +174,12 @@ fn main_terminal_close_maps_to_main_terminal_close() {
 }
 
 #[test]
+fn main_terminal_previews_maps_to_toggle_previews() {
+    let action = widget_id_to_action(WidgetId::MainTerminalPreviews, 0.0, 0.0, None, &ctx());
+    assert!(matches!(action, Some(WidgetAction::TogglePreviews)));
+}
+
+#[test]
 fn remote_input_widgets_map_to_remote_input_actions() {
     use noriba_gui::dispatch::RemoteInputAction;
     use noriba_messaging::mirror::InputKey;

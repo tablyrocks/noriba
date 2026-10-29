@@ -69,6 +69,8 @@ pub enum WidgetId {
     /// carried over unchanged from Phase 0.
     MainTerminal,
     MainTerminalClose,
+    /// #139: the header button that hides or shows the preview carousel.
+    MainTerminalPreviews,
     /// v0.5.17: the `⌨ Type` button in a shared remote terminal's header.
     RemoteInputButton(TerminalId),
     /// v0.5.17: the reply panel's background (absorbs clicks between parts).

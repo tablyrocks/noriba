@@ -5,12 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
+use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::persist::snapshot;
 use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::widget_id::WidgetId;
+use noriba_gui::window::MouseButton;
 use noriba_pty::FakePty;
 
 /// Answers the router's OS queries with fixed values.
@@ -62,6 +64,21 @@ impl Fixture {
     }
     fn carousel(&self) -> Option<(i32, i32, i32, i32)> {
         self.app.test_widget_rect_px(&WidgetId::PreviewCarousel)
+    }
+    fn rect(&self, id: &WidgetId) -> Option<(i32, i32, i32, i32)> {
+        self.app.test_widget_rect_px(id)
+    }
+    /// Lay out a frame, then click the centre of `id`.
+    fn click_widget(&mut self, id: &WidgetId) {
+        self.frame();
+        let (l, t, r, b) = self
+            .rect(id)
+            .unwrap_or_else(|| panic!("{id:?} has a hit rect"));
+        let (x, y) = ((l + r) / 2, (t + b) / 2);
+        self.router
+            .on_mouse_down(&mut self.app, &mut self.host, MouseButton::Left, x, y, 0);
+        self.router
+            .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Left, x, y);
     }
     fn dims(&self) -> (u16, u16) {
         self.app.test_session_dims(self.tid)
@@ -235,4 +252,47 @@ fn the_hide_is_saved_and_a_reset_is_saved_too() {
     f.app.test_seed_fake_session_inactive();
     f.frame();
     assert!(!f.hidden_saved());
+}
+
+#[test]
+fn clicking_the_button_hides_and_shows() {
+    let mut f = fixture(2);
+    f.frame();
+    assert!(f.carousel().is_some());
+    f.click_widget(&WidgetId::MainTerminalPreviews);
+    f.frame();
+    assert!(f.carousel().is_none());
+    // The same button, now the Show arrow, is still in the header.
+    f.click_widget(&WidgetId::MainTerminalPreviews);
+    f.frame();
+    assert!(f.carousel().is_some());
+}
+
+#[test]
+fn one_terminal_has_no_previews_button() {
+    let mut f = fixture(1);
+    f.frame();
+    assert!(f.rect(&WidgetId::MainTerminalPreviews).is_none());
+}
+
+#[test]
+fn the_button_is_left_of_close_and_inside_the_header() {
+    let mut f = fixture(2);
+    f.frame();
+    let (_, pt, pr, pb) = f.rect(&WidgetId::MainTerminalPreviews).expect("previews");
+    let (cl, ct, _, cb) = f.rect(&WidgetId::MainTerminalClose).expect("close");
+    assert!(pr < cl, "{pr} vs {cl}");
+    assert!(((pt + pb) - (ct + cb)).abs() <= 2, "centres differ");
+}
+
+#[test]
+fn dispatching_toggle_previews_toggles() {
+    let mut f = fixture(2);
+    f.frame();
+    f.app.dispatch(WidgetAction::TogglePreviews);
+    f.frame();
+    assert!(f.carousel().is_none());
+    f.app.dispatch(WidgetAction::TogglePreviews);
+    f.frame();
+    assert!(f.carousel().is_some());
 }

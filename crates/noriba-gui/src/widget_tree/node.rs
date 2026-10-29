@@ -8,7 +8,7 @@ use noriba_gallery::primitives::{
     CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
 };
 use noriba_gallery::widgets::{
-    HeaderAction, RemoteInputPanelLayout, StatusLabel, ToastData, WaitKind,
+    HeaderAction, PreviewsButton, RemoteInputPanelLayout, StatusLabel, ToastData, WaitKind,
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
@@ -208,6 +208,8 @@ pub enum WidgetNode {
         header_action: HeaderAction,
         /// v0.5.17: the reply panel is open (the reply button looks pressed).
         reply_open: bool,
+        /// #139: the previews button (Hide / Show arrow), `None` below two terminals.
+        previews_button: Option<PreviewsButton>,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).

@@ -940,6 +940,10 @@ impl App {
                 self.open_terminal_settings_modal();
                 None
             }
+            WidgetAction::TogglePreviews => {
+                self.toggle_previews();
+                None
+            }
             WidgetAction::ToggleSidebar => {
                 self.toggle_sidebar();
                 None

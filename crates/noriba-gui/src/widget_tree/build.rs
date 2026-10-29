@@ -7,8 +7,8 @@ use std::time::Instant;
 use noriba_gallery::primitives::{InteractionState, Rect, TruncateMode};
 use noriba_gallery::widgets::{
     HeaderAction, PanelSection, PreviewCard as GalleryPreviewCard,
-    PreviewCarousel as GalleryPreviewCarousel, ProjectRail as GalleryProjectRail, RailTile,
-    Sidebar as GallerySidebar, SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
+    PreviewCarousel as GalleryPreviewCarousel, PreviewsButton, ProjectRail as GalleryProjectRail,
+    RailTile, Sidebar as GallerySidebar, SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
     TerminalListItem as GalleryTerminalListItem, ToastData, heading_text,
 };
 
@@ -184,6 +184,16 @@ pub fn build_widget_tree_at(
                 .remote_input
                 .as_ref()
                 .is_some_and(|p| Some(p.tid) == state.active_terminal),
+            previews_button: state
+                .active_project
+                .filter(|p| state.previews_toggle_available(*p))
+                .map(|_| {
+                    if state.active_previews_shown() {
+                        PreviewsButton::Hide
+                    } else {
+                        PreviewsButton::Show
+                    }
+                }),
         });
         if let (Some(&splitter), Some(&viewer), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),
