@@ -13,6 +13,13 @@ in place, once per file (a marker comment makes a second run a no-op). For each
 Input: `status_colors.json` next to this script, `{ "<concept>-<mode>": { "<token>": "#RRGGBB" } }`
 (dumped from `Palette::for_theme`). The en and ja SVGs are identical, so both sets get the same
 bytes. Run with `python -I docs/guide/tools/patch_status_swatches.py` from the repository root.
+
+This was a one-time migration of the #110 SVGs. Do not re-run it on regenerated SVGs: it expects
+the #110 layout (the amber left bar, fixed swatch columns) and would misplace the dots elsewhere.
+
+When a theme's status colors change, regenerate `status_colors.json` from `Palette::for_theme`
+(the `noriba-gallery` test `guide_status_colors_match_the_palette_for_every_theme` fails until
+it matches) and update the swatch colors in the SVGs to the new values.
 """
 
 import json
