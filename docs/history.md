@@ -3316,3 +3316,8 @@ plan `docs/superpowers/plans/2026-10-30-noriba-issue158-status-marks.md`.
   label's seconds freezing in an unfocused window and a stale label deadline across a minimize, both fixed. Accepted:
   a Done wait plus an unread failure shows green on the row and Error in the tray. Follow-up candidate: the "exit N in
   Ns" residual has no fade deadline (pre-existing).
+- Gate 1: Windows at `1f70ada4` (gates 11/11, items 332 pass / 0 fail, tests 3926 passed / 0 failed / 10 ignored,
+  `a23946a7`) and macOS at `a23946a7` through `msg` (gates 11/11, items 410 pass / 0 fail, tests 3822 passed / 0 failed /
+  5 ignored, `6d04dd55`; macOS pixel baselines re-blessed at `3d0e49ad`). `qa merge` / `qa status v0.5.32`: 0 automated
+  problems. Manual (owner): CPU while an agent works, the menu bar dot recoloring on a light / dark switch, the bounce,
+  and the 24 themes' status colors in the gallery and the theme guide.
