@@ -629,6 +629,7 @@ fn remote_card(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> Preview
         has_unseen_viewer: false,
         messaging_badge: None,
         remote: Some(remote_mark(remote)),
+        appeal: false,
     }
 }
 
@@ -693,6 +694,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 has_unseen_viewer: state.viewer.has_unseen(term.id),
                 messaging_badge: None,
                 remote: None,
+                appeal: false,
             })
         })
         .collect();

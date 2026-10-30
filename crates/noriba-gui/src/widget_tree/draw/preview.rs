@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::remote::badge_for_os;
+use noriba_gallery::widgets::BOUNCE_PERIOD;
 
 /// Draws the nav buttons directly from `prev_rect` / `next_rect` /
 /// `prev_enabled` / `next_enabled` (already resolved by
@@ -159,7 +160,12 @@ fn draw_preview_card(
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
         .with_badges(badges)
-        .with_closable(card.remote.is_none());
+        .with_closable(card.remote.is_none())
+        // #158: the same bounce phase the sidebar rows use, only for an appealing card.
+        .with_motion(
+            (animations.sidebar_motion && card.appeal)
+                .then(|| animations.motion_phase(now, BOUNCE_PERIOD)),
+        );
 
     widget.draw_below_body(canvas, fonts, palette, &shadows.level1);
     let painted = match grid {

@@ -455,25 +455,15 @@ mod tests {
     }
 
     #[test]
-    fn stack_puts_process_where_running_would_be_and_hides_it_while_waiting() {
+    fn the_stack_leaves_process_running_and_wait_to_the_dot() {
         use crate::widgets::terminal_badges::{TerminalBadges, WaitKind};
         let b = TerminalBadges {
             process: true,
-            ..Default::default()
-        };
-        assert_eq!(b.stack(), vec![BadgeKind::Process]);
-        let w = TerminalBadges {
-            process: true,
+            running: true,
             attention: Some(WaitKind::Question),
             ..Default::default()
         };
-        assert_eq!(w.stack(), vec![BadgeKind::AttentionQuestion]);
-        let r = TerminalBadges {
-            process: true,
-            running: true,
-            ..Default::default()
-        };
-        assert_eq!(r.stack(), vec![BadgeKind::Running]);
+        assert!(b.stack().is_empty());
     }
 
     #[test]

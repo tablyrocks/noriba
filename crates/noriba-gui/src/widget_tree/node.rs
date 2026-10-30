@@ -123,6 +123,8 @@ pub struct PreviewCardLayout {
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
+    /// #158: the card's wait appeals (the dot bounces); filled by `apply_session_badges`.
+    pub appeal: bool,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by

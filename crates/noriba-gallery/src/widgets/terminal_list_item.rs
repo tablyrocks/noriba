@@ -12,10 +12,10 @@ use crate::primitives::{
 use crate::text_layout::{ELLIPSIS, TextMeasure};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
-use crate::widgets::status_motion::{
-    RIPPLE_BASE_RADIUS_PX, RowMotion, draw_ripple_circle, draw_spin_badge, ripple_color,
+use crate::widgets::status_badges::{
+    BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, draw_mark, draw_status_dot,
 };
+use crate::widgets::status_motion::RowMotion;
 pub use crate::widgets::terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
 use noriba_render::Canvas;
 
@@ -42,7 +42,7 @@ pub struct TerminalListItem {
     pub secondary_truncate: TruncateMode,
     /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
     pub trailing: Option<String>,
-    /// #140: spin / ripple phases of this frame; None = static badges.
+    /// #158: the bounce phase of this frame; None = a still dot.
     pub motion: Option<RowMotion>,
 }
 
@@ -57,6 +57,10 @@ impl TerminalListItem {
     pub const SECONDARY_GAP_PX: f32 = 6.0;
     /// Gap between the secondary text and the trailing text.
     pub const TRAILING_GAP_PX: f32 = 6.0;
+    /// Width of the status dot's slot at the left of the text area (#158).
+    pub const STATUS_SLOT_PX: f32 = STATUS_DOT_PX;
+    /// Gap between the status dot's slot and the name; the slot is reserved even without a dot so names align.
+    pub const STATUS_GAP_PX: f32 = 8.0;
 
     pub fn new(rect: Rect, name: impl Into<String>) -> Self {
         Self {
@@ -88,15 +92,15 @@ impl TerminalListItem {
     /// Name / secondary / trailing rects for `measure`. Pure: `draw` uses
     /// the same result, so geometry and painting cannot drift apart.
     ///
-    /// The text area runs from `x + PAD_X` to `right - PAD_X` minus the
-    /// badge stack. Left to right: the name (natural width, capped at what
+    /// The text area runs from `x + PAD_X` plus the status dot's slot to
+    /// `right - PAD_X` minus the mark stack. Left to right: the name (natural width, capped at what
     /// the trailing text leaves), the secondary text (all the room that is
     /// left, dropped when not even an ellipsis fits), the trailing text
     /// (natural width, flush with the area's right edge).
     pub fn text_layout(&self, measure: &dyn TextMeasure) -> RowTextLayout {
         let name_style = name_text_style(self.state);
         let small = TextStyle::LabelSm;
-        let left = self.rect.x + Self::PAD_X;
+        let left = self.rect.x + Self::PAD_X + Self::STATUS_SLOT_PX + Self::STATUS_GAP_PX;
         let right = self.rect.right() - Self::PAD_X - elision_margin_for(self.badges) as f32;
         let area_w = (right - left).max(0.0);
         let row_rect = |style: TextStyle, x: f32, w: f32| {
@@ -173,7 +177,7 @@ impl TerminalListItem {
             .map(|(_, r)| r)
     }
 
-    /// Badge slots, right to left (16px each, 4px apart).
+    /// Mark slots, right to left (16px each, 4px apart).
     pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
         const GAP: f32 = 4.0;
         let cy = self.rect.y + self.rect.height / 2.0;
@@ -194,34 +198,13 @@ impl TerminalListItem {
             .collect()
     }
 
-    /// v0.4.23: the amber bar at the left edge of a waiting row that is
-    /// not the active one (the active row keeps its blue look). Inset from
-    /// the left edge so the bar stays inside the row's rounded corners.
-    pub fn attention_bar_rect(&self) -> Option<Rect> {
-        if !self.badges.has_attention() || self.state == InteractionState::Active {
-            return None;
-        }
-        const INSET_X: f32 = 5.0;
-        const INSET_Y: f32 = 7.0;
-        Some(Rect::new(
-            self.rect.x + INSET_X,
-            self.rect.y + INSET_Y,
-            3.0,
-            (self.rect.height - INSET_Y * 2.0).max(0.0),
+    /// Centre of the status dot, in its fixed slot left of the name; `None` without a dot.
+    pub fn status_dot_center(&self) -> Option<(f32, f32)> {
+        self.badges.status_dot()?;
+        Some((
+            self.rect.x + Self::PAD_X + Self::STATUS_SLOT_PX / 2.0,
+            self.rect.y + self.rect.height / 2.0,
         ))
-    }
-
-    /// Inset rect and solid theme color for the accent bar at the left
-    /// edge of a waiting row that is not the active one.
-    pub fn colored_attention_bar(&self, palette: &Palette) -> Option<(Rect, Rgb)> {
-        let rect = self.attention_bar_rect()?;
-        let kind = self.badges.attention?;
-        let color = match kind {
-            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
-            WaitKind::Done => palette.status_success,
-            WaitKind::Error => palette.status_failed,
-        };
-        Some((rect, color))
     }
 
     /// Soft background fill for a waiting row that is not the active one.
@@ -313,20 +296,13 @@ impl TerminalListItem {
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         let look = resolve_look(self.state, palette);
 
-        if let Some((bar, bar_color)) = self.colored_attention_bar(palette) {
+        if let Some(fill) = self.attention_fill(palette) {
             // A waiting row keeps its soft fill on hover too (no mint
             // wash), so the highlight never flickers under the mouse.
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
-                fill: self.attention_fill(palette),
-                stroke: None,
-            }
-            .draw(canvas);
-            RoundedRect {
-                rect: bar,
-                radius: Radius::Full,
-                fill: Some((bar_color, 1.0)),
+                fill: Some(fill),
                 stroke: None,
             }
             .draw(canvas);
@@ -379,44 +355,32 @@ impl TerminalListItem {
             .draw(canvas, fonts);
         }
 
-        self.draw_badges(canvas, fonts, palette);
+        self.draw_badges(canvas, fonts, palette, look.text_color);
 
         if self.state == InteractionState::Focused {
             FocusRing::new(self.rect, Self::RADIUS).draw(canvas, palette);
         }
     }
 
-    /// Right-to-left badge stack (see `TerminalBadges::stack`),
-    /// one 16px slot + 4px gap each, matching `elision_margin_for`.
-    fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-        use BadgeKind::*;
-        let motion = self.motion.unwrap_or_default();
-        let rects = self.badge_rects();
-        for &(kind, rect) in &rects {
-            match (kind, motion.spin) {
-                (Running, Some(phase)) => draw_spin_badge(canvas, palette, rect, phase),
-                _ => draw_badge(canvas, fonts, palette, rect, kind),
-            }
+    /// The status dot in its slot left of the name, then the right-to-left mark stack
+    /// (see `TerminalBadges::stack`), one 16px slot + 4px gap each, matching
+    /// `elision_margin_for`. Only an appealing dot on an inactive row bounces.
+    fn draw_badges(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        mark_color: Rgb,
+    ) {
+        if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
+            let bounce = self
+                .motion
+                .and_then(|m| m.bounce)
+                .filter(|_| dot.bounces() && !self.is_active());
+            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, bounce);
         }
-        let (Some(phase), Some(wait)) = (motion.ripple, self.badges.attention) else {
-            return;
-        };
-        let is_att = |k: &BadgeKind| {
-            matches!(
-                k,
-                Attention | AttentionQuestion | AttentionAuth | AttentionDone | AttentionError
-            )
-        };
-        if let Some((_, r)) = rects.iter().find(|(k, _)| is_att(k)) {
-            let c = (r.x + r.width / 2.0, r.y + r.height / 2.0);
-            draw_ripple_circle(
-                canvas,
-                c,
-                RIPPLE_BASE_RADIUS_PX,
-                1.0,
-                phase,
-                ripple_color(wait, palette),
-            );
+        for (kind, rect) in self.badge_rects() {
+            draw_mark(canvas, fonts, rect, kind, mark_color);
         }
     }
 }
@@ -576,6 +540,7 @@ mod tests {
 #[cfg(test)]
 mod v0_4_6_badge_tests {
     use super::*;
+    use crate::widgets::status_badges::StatusDot;
 
     #[test]
     fn elision_margin_grows_with_visible_badge_count() {
@@ -592,28 +557,14 @@ mod v0_4_6_badge_tests {
             stale: false,
         };
         let one = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
+            bell: true,
+            ..TerminalBadges::default()
         };
         let three = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
             bell: true,
-            failed: true,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
+            dead: true,
+            viewer_unseen: true,
+            ..TerminalBadges::default()
         };
         assert!(elision_margin_for(one) > elision_margin_for(none));
         assert!(elision_margin_for(three) > elision_margin_for(one));
@@ -641,29 +592,14 @@ mod v0_4_6_badge_tests {
     fn elision_margin_adds_20_per_badge() {
         // 16px icon + 4px gap = 20px per badge
         let one = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
+            bell: true,
+            ..TerminalBadges::default()
         };
         assert_eq!(elision_margin_for(one), 20);
         let two = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
             bell: true,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
+            dead: true,
+            ..TerminalBadges::default()
         };
         assert_eq!(elision_margin_for(two), 40);
     }
@@ -688,7 +624,7 @@ mod v0_4_6_badge_tests {
     }
 
     #[test]
-    fn badge_stack_is_right_to_left_and_waiting_hides_running_and_bell() {
+    fn mark_stack_is_right_to_left_and_the_dot_states_stay_out_of_it() {
         let all = TerminalBadges {
             viewer_unseen: false,
             running: true,
@@ -701,15 +637,12 @@ mod v0_4_6_badge_tests {
             remote: None,
             stale: false,
         };
-        assert_eq!(
-            all.stack(),
-            vec![BadgeKind::Dead, BadgeKind::Failed, BadgeKind::Attention]
-        );
+        assert_eq!(all.stack(), vec![BadgeKind::Dead]);
         let running = TerminalBadges {
             running: true,
             ..TerminalBadges::default()
         };
-        assert_eq!(running.stack(), vec![BadgeKind::Running]);
+        assert!(running.stack().is_empty());
         let bell = TerminalBadges {
             bell: true,
             attention: None,
@@ -719,12 +652,12 @@ mod v0_4_6_badge_tests {
     }
 
     #[test]
-    fn elision_margin_counts_the_attention_badge() {
+    fn the_attention_dot_takes_nothing_from_the_mark_stack() {
         let b = TerminalBadges {
             attention: Some(WaitKind::Permission),
             ..TerminalBadges::default()
         };
-        assert_eq!(elision_margin_for(b), 20);
+        assert_eq!(elision_margin_for(b), 0);
     }
 
     #[test]
@@ -743,39 +676,184 @@ mod v0_4_6_badge_tests {
         )
     }
 
-    #[test]
-    fn attention_bar_shows_on_an_inactive_waiting_row_only() {
-        let waiting = TerminalBadges {
-            attention: Some(WaitKind::Permission),
-            ..TerminalBadges::default()
-        };
-        let idle = item().with_badges(waiting);
-        let bar = idle
-            .attention_bar_rect()
-            .expect("bar on an idle waiting row");
-        assert_eq!(bar.width, 3.0);
-        // Both ends of both edges sit inside the rounded row, so the bar never
-        // overhangs the corners.
-        for point in [
-            (bar.x, bar.y),
-            (bar.x, bar.bottom()),
-            (bar.right(), bar.y),
-            (bar.right(), bar.bottom()),
-        ] {
-            assert!(idle.hit_test(point), "bar corner {point:?} outside the row");
+    fn draw_cmds(row: &TerminalListItem, palette: &Palette) -> Vec<noriba_render::DrawCmd> {
+        use noriba_render::{FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let mut canvas = RecordingCanvas::new(1.0);
+        row.draw(&mut canvas, &fonts, palette);
+        canvas.cmds
+    }
+
+    fn waiting_badges(kind: WaitKind) -> TerminalBadges {
+        TerminalBadges {
+            attention: Some(kind),
+            ..Default::default()
         }
-        let active = item()
-            .with_badges(waiting)
-            .with_state(InteractionState::Active);
-        assert!(active.attention_bar_rect().is_none());
-        assert!(item().attention_bar_rect().is_none());
+    }
+
+    #[test]
+    fn a_waiting_row_has_a_tint_and_no_bar() {
+        use noriba_render::{Bounds, DrawCmd, Paint};
+        let p = Palette::cool_dark();
+        let row = item().with_badges(waiting_badges(WaitKind::Permission));
+        let cmds = draw_cmds(&row, &p);
+        let fills: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect {
+                    bounds,
+                    paint: Paint::Solid(color),
+                    ..
+                } => Some((*bounds, *color)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills[0].0, Bounds::from(row.rect));
+        assert_eq!(fills[0].1, p.attention_soft.with_alpha(1.0));
+        assert!(
+            !fills
+                .iter()
+                .any(|(b, _)| (b.right - b.left - 3.0).abs() < 1e-3),
+            "no 3px bar"
+        );
+    }
+
+    #[test]
+    fn the_status_dot_sits_left_of_the_name() {
+        use crate::text_layout::FixedAdvance;
+        let row = item().with_badges(waiting_badges(WaitKind::Done));
+        let c = row.status_dot_center().expect("dot");
+        assert_eq!(c.0, row.rect.x + TerminalListItem::PAD_X + 4.0);
+        assert_eq!(c.1, row.rect.y + row.rect.height / 2.0);
+        let layout = row.text_layout(&FixedAdvance::new(8.0));
+        assert_eq!(layout.name.x, row.rect.x + TerminalListItem::PAD_X + 16.0);
+        // The slot is reserved without a dot too, so names line up.
+        let plain = item();
+        assert!(plain.status_dot_center().is_none());
+        assert_eq!(
+            plain.text_layout(&FixedAdvance::new(8.0)).name.x,
+            layout.name.x
+        );
+    }
+
+    fn dot_cmds(cmds: &[noriba_render::DrawCmd]) -> Vec<noriba_render::Bounds> {
+        use noriba_render::{DrawCmd, Paint};
+        cmds.iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect {
+                    bounds,
+                    paint: Paint::Solid(_),
+                    ..
+                } if bounds.right - bounds.left <= 12.0 && bounds.bottom - bounds.top <= 12.0 => {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_active_done_row_has_a_still_dot_and_no_tint() {
+        use crate::widgets::status_motion::MotionPhase;
+        let p = Palette::cool_dark();
+        let row = item()
+            .with_state(InteractionState::Active)
+            .with_badges(waiting_badges(WaitKind::Done))
+            .with_motion(Some(RowMotion {
+                bounce: Some(MotionPhase(0.1)),
+            }));
+        assert!(row.attention_fill(&p).is_none());
+        let still = item()
+            .with_state(InteractionState::Active)
+            .with_badges(waiting_badges(WaitKind::Done));
+        let dots = dot_cmds(&draw_cmds(&row, &p));
+        assert_eq!(dots.len(), 1);
+        assert_eq!(dots, dot_cmds(&draw_cmds(&still, &p)));
+    }
+
+    #[test]
+    fn an_inactive_appealing_dot_hops_and_a_running_dot_never_does() {
+        use crate::widgets::status_motion::MotionPhase;
+        let p = Palette::cool_dark();
+        let hop = Some(RowMotion {
+            bounce: Some(MotionPhase(0.1)),
+        });
+        let waiting = item().with_badges(waiting_badges(WaitKind::Permission));
+        let moved = waiting.clone().with_motion(hop);
+        assert_ne!(
+            dot_cmds(&draw_cmds(&waiting, &p)),
+            dot_cmds(&draw_cmds(&moved, &p))
+        );
+        let running = item().with_badges(TerminalBadges {
+            running: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            dot_cmds(&draw_cmds(&running, &p)),
+            dot_cmds(&draw_cmds(&running.clone().with_motion(hop), &p))
+        );
+    }
+
+    #[test]
+    fn a_bouncing_row_moves_only_its_dot() {
+        use crate::text_layout::FixedAdvance;
+        use crate::widgets::status_motion::MotionPhase;
+        let a = item().with_badges(TerminalBadges {
+            bell: true,
+            dead: true,
+            ..waiting_badges(WaitKind::Done)
+        });
+        let b = a.clone().with_motion(Some(RowMotion {
+            bounce: Some(MotionPhase(0.1)),
+        }));
+        let m = FixedAdvance::new(8.0);
+        assert_eq!(a.text_layout(&m), b.text_layout(&m));
+        assert_eq!(a.badge_rects(), b.badge_rects());
+        assert_eq!(a.status_dot_center(), b.status_dot_center());
+    }
+
+    #[test]
+    fn a_row_draws_no_emoji() {
+        use noriba_render::DrawCmd;
+        let p = Palette::cool_dark();
+        let row = TerminalListItem::new(Rect::new(0.0, 0.0, 400.0, 34.0), "codex").with_badges(
+            TerminalBadges {
+                attention: Some(WaitKind::Question),
+                failed: true,
+                dead: true,
+                bell: true,
+                viewer_unseen: true,
+                messaging_badge: Some(BadgeKind::MsgAutoEnter),
+                remote: Some(BadgeKind::RemoteLinux),
+                stale: true,
+                ..Default::default()
+            },
+        );
+        let texts: Vec<String> = draw_cmds(&row, &p)
+            .into_iter()
+            .filter_map(|c| match c {
+                DrawCmd::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        // The name, then one private-use or brand glyph per mark; never an emoji.
+        assert_eq!(texts[0], row.name);
+        for t in &texts[1..] {
+            assert!(
+                t.chars()
+                    .all(|c| c.is_ascii() || ('\u{E000}'..='\u{F8FF}').contains(&c)),
+                "{t:?}"
+            );
+        }
+        assert_eq!(texts.len(), 1 + row.badges.stack().len());
     }
 
     #[test]
     fn badge_rects_march_left_from_the_padding() {
         let b = TerminalBadges {
             dead: true,
-            attention: Some(WaitKind::Permission),
+            bell: true,
             ..TerminalBadges::default()
         };
         let i = item().with_badges(b);
@@ -793,10 +871,7 @@ mod v0_4_6_badge_tests {
             viewer_unseen: true,
             ..Default::default()
         };
-        assert_eq!(
-            b.stack(),
-            vec![BadgeKind::Attention, BadgeKind::ViewerOpened]
-        );
+        assert_eq!(b.stack(), vec![BadgeKind::ViewerOpened]);
         let only = TerminalBadges {
             viewer_unseen: true,
             ..Default::default()
@@ -806,123 +881,62 @@ mod v0_4_6_badge_tests {
     }
 
     #[test]
-    fn wait_kind_emits_corresponding_badge_and_hides_running_and_bell() {
+    fn wait_kind_picks_the_dot_and_hides_the_bell() {
         let mut b = TerminalBadges {
             running: true,
             bell: true,
             attention: Some(WaitKind::Question),
             ..Default::default()
         };
-        let s = b.stack();
-        assert!(s.contains(&BadgeKind::AttentionQuestion));
-        assert!(!s.contains(&BadgeKind::Running));
-        assert!(!s.contains(&BadgeKind::Bell));
+        assert_eq!(b.status_dot(), Some(StatusDot::Waiting));
+        assert!(!b.stack().contains(&BadgeKind::Bell));
 
         b.attention = Some(WaitKind::Done);
-        assert!(b.stack().contains(&BadgeKind::AttentionDone));
+        assert_eq!(b.status_dot(), Some(StatusDot::Done));
+        b.attention = Some(WaitKind::Error);
+        assert_eq!(b.status_dot(), Some(StatusDot::Error));
     }
 
     #[test]
-    fn item_shows_colored_accent_bar_and_fill_for_wait_kinds() {
+    fn item_tints_for_wait_kinds_and_not_when_active() {
         let mut item = item();
         let p = Palette::cool_dark();
 
         item.badges.attention = Some(WaitKind::Done);
-        assert!(item.attention_bar_rect().is_some());
-        let (bar, bar_color) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar, item.attention_bar_rect().unwrap());
-        assert_eq!(bar_color, p.status_success);
         assert_eq!(item.attention_fill(&p), Some((p.status_success, 0.15)));
-
         item.badges.attention = Some(WaitKind::Error);
-        let (_, bar_color_err) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_err, p.status_failed);
         assert_eq!(item.attention_fill(&p), Some((p.status_failed, 0.15)));
-
-        item.badges.attention = Some(WaitKind::Permission);
-        let (_, bar_color_perm) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_perm, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        item.badges.attention = Some(WaitKind::Question);
-        let (_, bar_color_q) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_q, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        item.badges.attention = Some(WaitKind::Auth);
-        let (_, bar_color_auth) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_auth, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        // Active row must suppress attention bar and fill, retaining active styling
+        for kind in [WaitKind::Permission, WaitKind::Question, WaitKind::Auth] {
+            item.badges.attention = Some(kind);
+            assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
+        }
+        // The active row keeps its own look.
         let active = item.with_state(InteractionState::Active);
-        assert!(active.colored_attention_bar(&p).is_none());
         assert!(active.attention_fill(&p).is_none());
     }
 
     #[test]
-    fn draw_renders_colored_fill_and_accent_bar_for_wait_kinds() {
-        use noriba_render::{Bounds, DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
-        use std::rc::Rc;
-
-        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    fn draw_renders_the_soft_fill_for_done_and_error() {
+        use noriba_render::{Bounds, DrawCmd, Paint};
         let palette = Palette::cool_dark();
-
-        // Test Done: soft green fill (alpha 0.15) and solid green accent bar (alpha 1.0)
-        let done_item = item().with_badges(TerminalBadges {
-            attention: Some(WaitKind::Done),
-            ..Default::default()
-        });
-        let mut canvas = RecordingCanvas::new(1.0);
-        done_item.draw(&mut canvas, &fonts, &palette);
-
-        let fills: Vec<(Bounds, noriba_render::Color)> = canvas
-            .cmds
-            .iter()
-            .filter_map(|c| match c {
+        for (kind, color) in [
+            (WaitKind::Done, palette.status_success),
+            (WaitKind::Error, palette.status_failed),
+        ] {
+            let row = item().with_badges(waiting_badges(kind));
+            let first = draw_cmds(&row, &palette).into_iter().find_map(|c| match c {
                 DrawCmd::FillRoundedRect {
                     bounds,
                     paint: Paint::Solid(color),
                     ..
-                } => Some((*bounds, *color)),
+                } => Some((bounds, color)),
                 _ => None,
-            })
-            .collect();
-
-        assert!(fills.len() >= 2);
-        assert_eq!(fills[0].0, Bounds::from(done_item.rect));
-        assert_eq!(fills[0].1, palette.status_success.with_alpha(0.15));
-        let bar_rect = done_item.attention_bar_rect().unwrap();
-        assert_eq!(fills[1].0, Bounds::from(bar_rect));
-        assert_eq!(fills[1].1, palette.status_success.with_alpha(1.0));
-
-        // Test Error: soft red fill (alpha 0.15) and solid red accent bar (alpha 1.0)
-        let error_item = item().with_badges(TerminalBadges {
-            attention: Some(WaitKind::Error),
-            ..Default::default()
-        });
-        let mut canvas_err = RecordingCanvas::new(1.0);
-        error_item.draw(&mut canvas_err, &fonts, &palette);
-
-        let err_fills: Vec<(Bounds, noriba_render::Color)> = canvas_err
-            .cmds
-            .iter()
-            .filter_map(|c| match c {
-                DrawCmd::FillRoundedRect {
-                    bounds,
-                    paint: Paint::Solid(color),
-                    ..
-                } => Some((*bounds, *color)),
-                _ => None,
-            })
-            .collect();
-
-        assert!(err_fills.len() >= 2);
-        assert_eq!(err_fills[0].0, Bounds::from(error_item.rect));
-        assert_eq!(err_fills[0].1, palette.status_failed.with_alpha(0.15));
-        let bar_err_rect = error_item.attention_bar_rect().unwrap();
-        assert_eq!(err_fills[1].0, Bounds::from(bar_err_rect));
-        assert_eq!(err_fills[1].1, palette.status_failed.with_alpha(1.0));
+            });
+            assert_eq!(
+                first,
+                Some((Bounds::from(row.rect), color.with_alpha(0.15)))
+            );
+        }
     }
 }
 
@@ -937,7 +951,7 @@ mod v0_5_16_text_tests {
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 200.0, 34.0), "noriba")
             .with_secondary("~/projects/noriba", TruncateMode::Start)
             .with_badges(TerminalBadges {
-                attention: Some(WaitKind::Permission),
+                bell: true,
                 ..Default::default()
             });
         let l = row.text_layout(&m);
@@ -956,7 +970,7 @@ mod v0_5_16_text_tests {
         let m = FixedAdvance::new(8.0);
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 260.0, 34.0), "codex")
             .with_badges(TerminalBadges {
-                attention: Some(WaitKind::Permission),
+                bell: true,
                 ..Default::default()
             })
             .with_trailing("11m");

@@ -130,6 +130,11 @@ pub(super) fn apply_session_badges(
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     card.attention = wait_kind;
                     card.is_waiting = wait_kind.is_some();
+                    card.appeal = row_appeals(
+                        wait_kind.is_some(),
+                        state.active_terminal == Some(card.tid),
+                        state.window_state.focused,
+                    );
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                     let by = run_kind_without_attention(attention, sessions, remote, card.tid);
@@ -276,6 +281,7 @@ mod tests {
                 has_unseen_viewer: false,
                 messaging_badge: None,
                 remote: None,
+                appeal: false,
             })
             .collect();
 
@@ -814,6 +820,35 @@ mod tests {
             rows[&tid] && tiles[&pid],
             "noriba in the background: the active row appeals"
         );
+    }
+
+    #[test]
+    fn a_card_appeals_like_its_row() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let attention = waiting(tid, WaitKind::Done);
+        let remote = RemoteHub::default();
+        let card_appeal = |state: &AppState| {
+            let mut tree = make_test_tree(pid, tid, &[(tid, "active")]);
+            apply_session_badges(
+                &mut tree,
+                state,
+                &HashMap::new(),
+                &attention,
+                &HashMap::new(),
+                &remote,
+            );
+            tree.nodes
+                .iter()
+                .find_map(|n| match n {
+                    WidgetNode::PreviewCarousel { cards, .. } => Some(cards[0].appeal),
+                    _ => None,
+                })
+                .expect("carousel")
+        };
+        state.window_state.focused = true;
+        assert!(!card_appeal(&state), "active and focused: looked at");
+        state.window_state.focused = false;
+        assert!(card_appeal(&state), "noriba in the background");
     }
 
     #[test]
