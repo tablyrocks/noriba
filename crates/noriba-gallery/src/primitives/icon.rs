@@ -47,6 +47,18 @@ pub enum IconName {
     DoubleArrowUp,
     /// `vv` — show the preview carousel again (#139).
     DoubleArrowDown,
+    /// lightning bolt: messages are typed and sent automatically (#158).
+    Bolt,
+    /// pause: messages wait for a manual send (#158).
+    Pause,
+    /// power symbol: the terminal's process has exited (#158).
+    PowerOff,
+    /// document: a file is open in the viewer (#158).
+    Description,
+    /// broken link: the remote connection went quiet (#158).
+    LinkOff,
+    /// monitor: a remote host of an unknown OS (#158).
+    Computer,
 }
 
 impl IconName {
@@ -73,6 +85,12 @@ impl IconName {
             Self::DoubleArrowRight => '\u{eac9}',
             Self::DoubleArrowUp => '\u{eacf}',
             Self::DoubleArrowDown => '\u{ead0}',
+            Self::Bolt => '\u{ea0b}',
+            Self::Pause => '\u{e034}',
+            Self::PowerOff => '\u{e8ac}',
+            Self::Description => '\u{e873}',
+            Self::LinkOff => '\u{e16f}',
+            Self::Computer => '\u{e30a}',
         }
     }
 }

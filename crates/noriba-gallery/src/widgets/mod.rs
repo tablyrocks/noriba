@@ -53,7 +53,10 @@ pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use splitter::{Splitter, SplitterDragState};
-pub use status_badges::{BADGE_SIZE_PX, BadgeKind, brand_glyph, draw_badge, draw_emoji_badge};
+pub use status_badges::{
+    BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, STATUS_DOT_PX, StatusDot, brand_glyph,
+    draw_badge, draw_emoji_badge, draw_mark, draw_status_dot,
+};
 pub use status_motion::*;
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::{TerminalBadges, TerminalListItem, WaitKind, elision_margin_for};
