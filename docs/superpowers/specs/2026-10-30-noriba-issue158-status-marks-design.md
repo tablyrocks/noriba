@@ -88,8 +88,8 @@ small UI mark needs, so a green dot fades on Light themes.
   the CRT themes, the 8-bit primaries for EightBit) while staying recognisable as blue / green / red.
   `Palette` keeps its field names, so callers do not change.
 - The contrast test in `tokens/themes/mod.rs` requires ≥ 3 : 1 for each status color and for
-  `attention` against every surface a dot sits on: `surface`, the row's selected background
-  (`primary_soft`), its own wait tint (`attention_soft`, or the color at α 0.15 over `surface`), and
+  `attention` against every surface a dot sits on: `surface`, the row's hover and active
+  backgrounds (`surface_subtle`, `surface_secondary_subtle`), its own wait tint (`attention_soft`, or the color at α 0.15 over `surface`), and
   `terminal_header` (cards and the main header are always dark). On Light themes this leaves a
   mid-tone band (roughly relative luminance 0.15–0.25 on Sky Light); if a theme cannot meet both
   sides with one value, the builder may add a `_on_dark` variant used only on the dark headers and
