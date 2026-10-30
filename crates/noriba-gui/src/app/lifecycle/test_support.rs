@@ -747,6 +747,13 @@ impl App {
             .deadline_of(crate::app::frame_deadlines::DeadlineKind::SidebarMotion)
     }
 
+    /// Test-only (#158): when the next bounce frame is due, if armed.
+    #[doc(hidden)]
+    pub fn test_bounce_deadline(&self) -> Option<Instant> {
+        self.frame_deadlines
+            .deadline_of(crate::app::frame_deadlines::DeadlineKind::Bounce)
+    }
+
     /// Test-only (#148): make the deadline of `kind` due now, as if its time had come.
     #[doc(hidden)]
     pub fn test_force_deadline_due(&mut self, kind: crate::app::frame_deadlines::DeadlineKind) {

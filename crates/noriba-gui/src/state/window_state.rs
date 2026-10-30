@@ -10,11 +10,14 @@
 pub const SPINNER_TICK_MS: u64 = 66;
 /// v0.4.7 deferred cadence (ms) while in the background and power-saving.
 pub const SPINNER_TICK_DEFERRED_MS: u64 = 500;
-/// #140: frame cadence (ms) of the sidebar's bounce;
-/// one frame measured 4.17 ms (full frame, 2026-10-28, spec §4), so 100 ms stays cheap.
+/// #140: the ambient grid interval (ms) shared by the preview refresh and the
+/// ambient output; #158: the bounce itself no longer ticks here, it draws a frame
+/// every `BOUNCE_FRAME` during the hop only (`DeadlineKind::Bounce`).
+/// One frame measured 4.17 ms (full frame, 2026-10-28, spec §4), so 100 ms stays cheap.
 pub const MOTION_FRAME_MS: u64 = 100;
 /// #140: deferred motion cadence (ms) while in the background and
-/// power-saving, under the same condition as [`SPINNER_TICK_DEFERRED_MS`].
+/// power-saving, under the same condition as [`SPINNER_TICK_DEFERRED_MS`];
+/// #158: the stepped bounce rides this grid instead of the hop burst.
 pub const MOTION_FRAME_DEFERRED_MS: u64 = 250;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +76,8 @@ impl WindowState {
         }
     }
 
-    /// #140: frame interval of the sidebar motion. Defers under exactly the
+    /// #140: frame interval of the ambient grid (#158: the bounce bursts only when
+    /// this is not the deferred value). Defers under exactly the
     /// condition of [`Self::spinner_tick_interval_ms`]: [`MOTION_FRAME_DEFERRED_MS`]
     /// in the background while power-saving with the opt-in, else
     /// [`MOTION_FRAME_MS`].

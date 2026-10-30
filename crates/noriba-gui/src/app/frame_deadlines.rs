@@ -44,6 +44,10 @@ pub enum DeadlineKind {
     SidebarAge,
     /// #140: the next frame of the sidebar's bounce.
     SidebarMotion,
+    /// #158: the next frame of the bounce, a burst every `BOUNCE_FRAME` during
+    /// the hop and one wake-up at the next hop's start while it rests; off the
+    /// ambient grid.
+    Bounce,
     /// #144: refresh the wait age the tray popup shows; its frame only
     /// needs Phase A, which runs whether or not the window is hidden.
     StatusItemAge,
@@ -73,6 +77,7 @@ pub struct FrameDeadlines {
     mirror: Option<Instant>,
     sidebar_age: Option<Instant>,
     sidebar_motion: Option<Instant>,
+    bounce: Option<Instant>,
     status_item_age: Option<Instant>,
     ambient_output: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
@@ -96,6 +101,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
+            DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
         };
@@ -155,6 +161,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => &mut self.mirror,
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
+            DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
         };
@@ -174,6 +181,7 @@ impl FrameDeadlines {
             &mut self.mirror,
             &mut self.sidebar_age,
             &mut self.sidebar_motion,
+            &mut self.bounce,
             &mut self.status_item_age,
         ] {
             if slot.is_some_and(|at| at <= now) {
@@ -216,6 +224,7 @@ impl FrameDeadlines {
             DeadlineKind::Mirror => self.mirror,
             DeadlineKind::SidebarAge => self.sidebar_age,
             DeadlineKind::SidebarMotion => self.sidebar_motion,
+            DeadlineKind::Bounce => self.bounce,
             DeadlineKind::StatusItemAge => self.status_item_age,
             DeadlineKind::AmbientOutput => self.ambient_output,
         }
@@ -230,6 +239,7 @@ impl FrameDeadlines {
             self.mirror,
             self.sidebar_age,
             self.sidebar_motion,
+            self.bounce,
             self.status_item_age,
             self.ambient_output,
         ]
@@ -249,7 +259,8 @@ impl App {
     }
 
     /// #148: arm an ambient `kind` at `at` snapped to the shared tick grid
-    /// (the motion interval: 100 ms, 250 ms deferred on battery).
+    /// (the motion interval: 100 ms, 250 ms deferred on battery; #158: the
+    /// bounce itself uses the off-grid `Bounce` kind unless deferred).
     pub fn arm_ambient_deadline(&mut self, kind: DeadlineKind, at: Instant) {
         debug_assert!(kind.is_ambient());
         let interval_ms = self
@@ -291,7 +302,7 @@ impl InputRouter {
     /// otherwise re-arm the earliest one (a frame in between cleared the
     /// deadline this wake-up was for). Never repaints for nothing. Every
     /// deadline kind concerns the main window (the echo of a key the shell
-    /// got, a preview card, the #140 sidebar motion frame), so native modal
+    /// got, a preview card, the #140 / #158 sidebar motion frame), so native modal
     /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
         // #144 / #154: a hidden window presents no frame; the tray age and the publish throttle still need Phase A.
@@ -567,7 +578,14 @@ mod tests {
         for k in [AmbientOutput, PreviewRefresh, SidebarMotion] {
             assert!(k.is_ambient());
         }
-        for k in [EchoFallback, PageRequest, Mirror, SidebarAge, StatusItemAge] {
+        for k in [
+            EchoFallback,
+            PageRequest,
+            Mirror,
+            SidebarAge,
+            Bounce,
+            StatusItemAge,
+        ] {
             assert!(!k.is_ambient());
         }
     }

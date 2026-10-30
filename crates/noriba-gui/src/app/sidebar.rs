@@ -3,9 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::widgets::{ProjectRail, SidebarPanel, TerminalListItem};
+use noriba_gallery::widgets::{
+    BOUNCE_FRAME, BOUNCE_HOP, BOUNCE_PERIOD, ProjectRail, SidebarPanel, TerminalListItem,
+};
 
 use super::{App, DeadlineKind, WheelOutcome};
+use crate::state::window_state::MOTION_FRAME_DEFERRED_MS;
 use crate::widget_tree::WidgetNode;
 
 impl App {
@@ -102,44 +105,76 @@ impl App {
         }
     }
 
-    /// #140 (spec §4): while a sidebar badge moves (a bouncing wait, error
-    /// or done dot) and the motion setting is on, ask
-    /// for a frame one motion interval from now (100 ms, 250 ms deferred in
-    /// the background on battery); a frame run because that deadline is due
-    /// must be full (the phase is a time-driven visual no request covers).
-    /// Nothing moving, or motion off, disarms it.
-    pub(super) fn sync_sidebar_motion_deadline(
+    /// #140 / #158 (spec §6, option A): while an appealing dot bounces (a
+    /// waiting, error or done row, tile or visible card) and the motion
+    /// setting is on, frames are drawn only during the hop of each cycle:
+    /// the non-ambient `Bounce` deadline asks for one every `BOUNCE_FRAME`
+    /// while the hop runs and for the next hop's start while it rests
+    /// (`next_bounce_frame`). Deferred (in the background while power-saving
+    /// with the opt-in) the hop is stepped instead: `SidebarMotion` rides the
+    /// 250 ms ambient grid and `Bounce` stays disarmed. A frame run because
+    /// either deadline is due must be full (the phase is a time-driven
+    /// visual no request covers). Nothing bouncing, or motion off, disarms
+    /// both.
+    pub(super) fn sync_status_motion_deadline(
         &mut self,
         tree: &crate::widget_tree::WidgetTree,
         now: Instant,
     ) {
-        if self
-            .frame_deadlines
-            .deadline_of(DeadlineKind::SidebarMotion)
-            .is_some_and(|at| at <= now)
+        if [DeadlineKind::SidebarMotion, DeadlineKind::Bounce]
+            .into_iter()
+            .any(|kind| {
+                self.frame_deadlines
+                    .deadline_of(kind)
+                    .is_some_and(|at| at <= now)
+            })
         {
             self.frame_policy.note_external_change();
         }
-        if self.animations.sidebar_motion && tree_has_sidebar_motion(tree) {
-            let interval_ms = self
-                .state
-                .window_state
-                .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        if !(self.animations.sidebar_motion && tree_has_bounce(tree)) {
+            self.frame_deadlines.disarm(DeadlineKind::SidebarMotion);
+            self.frame_deadlines.disarm(DeadlineKind::Bounce);
+            return;
+        }
+        let interval_ms = self
+            .state
+            .window_state
+            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        if interval_ms == MOTION_FRAME_DEFERRED_MS {
+            self.frame_deadlines.disarm(DeadlineKind::Bounce);
             self.arm_ambient_deadline(
                 DeadlineKind::SidebarMotion,
                 now + Duration::from_millis(interval_ms),
             );
         } else {
             self.frame_deadlines.disarm(DeadlineKind::SidebarMotion);
+            self.arm_frame_deadline(
+                DeadlineKind::Bounce,
+                next_bounce_frame(now, self.animations.motion_origin),
+            );
         }
     }
 }
 
-/// #140: whether any sidebar row or rail tile shows moving ornament, that is
-/// a running or an attention-appealing terminal or project. A tile moves only
-/// when its drawn indicator does: the rail's priority is Waiting > Error >
-/// Done > Running, so a running tile outranked by a count draws a static dot.
-pub(crate) fn tree_has_sidebar_motion(tree: &crate::widget_tree::WidgetTree) -> bool {
+/// #158: when the next bounce frame is wanted: `BOUNCE_FRAME` after `now`
+/// while the hop (the first `BOUNCE_HOP` of each `BOUNCE_PERIOD` from
+/// `origin`) runs, else the start of the next hop.
+pub(crate) fn next_bounce_frame(now: Instant, origin: Instant) -> Instant {
+    let period = BOUNCE_PERIOD.as_nanos();
+    let pos = now.saturating_duration_since(origin).as_nanos() % period;
+    if pos < BOUNCE_HOP.as_nanos() {
+        now + BOUNCE_FRAME
+    } else {
+        now + Duration::from_nanos((period - pos) as u64)
+    }
+}
+
+/// #158: whether any dot that bounces is in the tree: an appealing sidebar
+/// row or rail tile, or an appealing card of a carousel that is present (a
+/// hidden carousel, #139, has no node). A running dot never moves, so it does
+/// not count; the rail's tile dot only appeals when a wait, error or done
+/// indicator shows.
+pub(crate) fn tree_has_bounce(tree: &crate::widget_tree::WidgetTree) -> bool {
     tree.nodes.iter().any(|n| match n {
         WidgetNode::Sidebar {
             tiles,
@@ -149,12 +184,10 @@ pub(crate) fn tree_has_sidebar_motion(tree: &crate::widget_tree::WidgetTree) -> 
         } => {
             tiles
                 .iter()
-                .any(|t| t.appeal || (t.running && t.waiting == 0 && t.errors == 0 && t.done == 0))
-                || current
-                    .iter()
-                    .chain(elsewhere)
-                    .any(|r| r.is_running || r.appeal)
+                .any(|t| t.appeal && t.errors + t.done + t.waiting > 0)
+                || current.iter().chain(elsewhere).any(|r| r.appeal)
         }
+        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| c.appeal),
         _ => false,
     })
 }
