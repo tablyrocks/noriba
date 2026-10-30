@@ -8,6 +8,7 @@
 pub mod modal_sections;
 mod remote_input_section;
 pub mod sections;
+mod sidebar_v0516_section;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod snapshot;
 mod status_marks_section;

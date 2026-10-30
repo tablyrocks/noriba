@@ -1,0 +1,268 @@
+//! The v0.5.16 sidebar (#90) on the Widgets page: the expanded and collapsed
+//! `Sidebar` and three row variants. Kept apart from `widget_sections` to keep
+//! that file under the size limit.
+
+use crate::primitives::{ElevationShadow, InteractionState, Rect, Text, TruncateMode};
+use crate::tokens::{Palette, TextStyle};
+use crate::ui_fonts::UiFonts;
+use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
+use crate::widgets::{
+    BadgeKind, PanelSection, ProjectRail, RailTile, Sidebar, SidebarPanel, TerminalBadges,
+    TerminalListItem, WaitKind, heading_text,
+};
+use noriba_render::Canvas;
+
+/// v0.5.16 preview: the card height, the note above the cards, and the
+/// row-variant column (three rows, 8px apart) that sits right of the cards,
+/// or wraps 16px below them on a narrow canvas.
+const V0516_CARD_H: f32 = 520.0;
+const V0516_NOTE_H: f32 = 24.0;
+const V0516_ROW_PITCH: f32 = TerminalListItem::HEIGHT_PX + 8.0;
+const V0516_ROWS_WRAP_H: f32 = 16.0 + V0516_ROW_PITCH * 3.0 - 8.0;
+
+/// Height of the section with the row column wrapped (the tallest case).
+pub(super) const HEIGHT: f32 =
+    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + V0516_ROWS_WRAP_H + SECTION_GAP;
+
+fn v0516_item(
+    name: &str,
+    secondary: Option<(&str, TruncateMode)>,
+    badges: TerminalBadges,
+    trailing: Option<&str>,
+    active: bool,
+) -> TerminalListItem {
+    let mut item = TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), name)
+        .with_state(if active {
+            InteractionState::Active
+        } else {
+            InteractionState::Idle
+        })
+        .with_badges(badges);
+    if let Some((text, mode)) = secondary {
+        item = item.with_secondary(text, mode);
+    }
+    if let Some(t) = trailing {
+        item = item.with_trailing(t);
+    }
+    item
+}
+
+/// The v0.5.16 sidebar (#90): the expanded `Sidebar` (rail + panel), the
+/// collapsed one (rail alone) and three row variants. Returns the height
+/// used: the row column adds height only when it wraps below the cards.
+pub(super) fn draw_sidebar_v0516_section(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    level1: &ElevationShadow,
+    canvas_width: f32,
+    top_y: f32,
+) -> f32 {
+    let mut y = top_y;
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "Sidebar v0.5.16 — expanded (288px) | collapsed (48px) | row variants",
+    );
+    y += CAPTION_HEIGHT;
+    Text::new(
+        Rect::new(CANVAS_PAD_X, y, 1200.0, V0516_NOTE_H),
+        "Preview of the v0.5.16 sidebar (#90): project rail + terminal panel.",
+        TextStyle::BodySm,
+        palette.on_surface_variant,
+    )
+    .draw(canvas, fonts);
+    y += V0516_NOTE_H;
+
+    let none = TerminalBadges::default();
+    let waiting = TerminalBadges {
+        attention: Some(WaitKind::Permission),
+        ..none
+    };
+
+    let tile = |name: &str, active: bool, waiting: usize, running: bool| RailTile {
+        name: name.to_string(),
+        active,
+        waiting,
+        errors: 0,
+        done: 0,
+        running,
+        process: false,
+        appeal: false,
+    };
+    let tiles = || {
+        let mut tiles = vec![
+            tile("noriba", true, 1, true),
+            tile("tsukune", false, 1, false),
+            tile("dotfiles", false, 0, false),
+            tile("blog", false, 1, false),
+            tile("tably-site", false, 0, true),
+            tile("infra", false, 0, false),
+            tile("experiments", false, 0, false),
+            tile("slides", false, 0, false),
+            tile("scratch", false, 0, false),
+        ];
+        // #144: a plain running process shows the static grey dot.
+        tiles[5].process = true;
+        tiles
+    };
+
+    let current = PanelSection {
+        heading: heading_text("noriba", 5),
+        items: vec![
+            v0516_item(
+                "claude",
+                Some(("~/projects/noriba", TruncateMode::Start)),
+                TerminalBadges {
+                    running: true,
+                    ..none
+                },
+                None,
+                true,
+            ),
+            v0516_item(
+                "codex",
+                Some(("~/projects/noriba/docs", TruncateMode::Start)),
+                waiting,
+                None,
+                false,
+            ),
+            v0516_item(
+                "cargo build (process)",
+                Some(("~", TruncateMode::Start)),
+                TerminalBadges {
+                    process: true,
+                    ..none
+                },
+                None,
+                false,
+            ),
+            v0516_item(
+                "fmv",
+                Some(("AKICHI · fmv", TruncateMode::Middle)),
+                TerminalBadges {
+                    remote: Some(BadgeKind::RemoteWindows),
+                    ..none
+                },
+                None,
+                false,
+            ),
+            v0516_item(
+                "mac",
+                Some(("macbook · mac", TruncateMode::Middle)),
+                TerminalBadges {
+                    remote: Some(BadgeKind::RemoteMac),
+                    ..none
+                },
+                None,
+                false,
+            ),
+        ],
+    };
+    let elsewhere = PanelSection {
+        heading: heading_text("ELSEWHERE", 4),
+        items: vec![
+            v0516_item(
+                "claude",
+                Some(("tsukune", TruncateMode::Middle)),
+                waiting,
+                Some("2m"),
+                false,
+            ),
+            v0516_item(
+                "writer",
+                Some(("blog", TruncateMode::Middle)),
+                waiting,
+                Some("11m"),
+                false,
+            ),
+            v0516_item(
+                "deploy",
+                Some(("infra", TruncateMode::Middle)),
+                TerminalBadges {
+                    failed: true,
+                    ..none
+                },
+                None,
+                false,
+            ),
+            v0516_item(
+                "zsh",
+                Some(("dotfiles", TruncateMode::Middle)),
+                TerminalBadges { dead: true, ..none },
+                None,
+                false,
+            ),
+        ],
+    };
+
+    // Expanded card: rail | 1px divider | panel.
+    let sidebar = Sidebar::new(
+        Rect::new(CANVAS_PAD_X, y, Sidebar::DEFAULT_WIDTH_PX, V0516_CARD_H),
+        false,
+    )
+    .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+    .with_panel(
+        SidebarPanel::new(Rect::default())
+            .with_current(current)
+            .with_elsewhere(elsewhere),
+    );
+    sidebar.draw(canvas, fonts, palette, level1);
+    let card = sidebar.rect;
+
+    // Collapsed card.
+    let rail_w = ProjectRail::WIDTH_PX;
+    let collapsed = Rect::new(card.right() + 40.0, y, rail_w, V0516_CARD_H);
+    Sidebar::new(collapsed, true)
+        .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+        .draw(canvas, fonts, palette, level1);
+
+    // Row variants, one column of width 239 (the panel's width).
+    let col_w = sidebar.panel_rect().map_or(0.0, |r| r.width);
+    let wraps = collapsed.right() + 40.0 + col_w + CANVAS_PAD_X > canvas_width;
+    let (col_x, mut col_y) = if wraps {
+        (CANVAS_PAD_X, y + V0516_CARD_H + 16.0)
+    } else {
+        (collapsed.right() + 40.0, y)
+    };
+    let variants = [
+        v0516_item(
+            "claude",
+            Some((
+                "~/projects/very/deep/directory/tree/crates/noriba-gui",
+                TruncateMode::Start,
+            )),
+            none,
+            None,
+            false,
+        ),
+        v0516_item(
+            "fmv",
+            Some(("AKICHI · fmv", TruncateMode::Middle)),
+            TerminalBadges {
+                remote: Some(BadgeKind::RemoteWindows),
+                stale: true,
+                ..none
+            },
+            None,
+            false,
+        ),
+        v0516_item(
+            "claude",
+            Some(("tsukune", TruncateMode::Middle)),
+            waiting,
+            Some("2m"),
+            false,
+        ),
+    ];
+    for mut item in variants {
+        item.rect = Rect::new(col_x, col_y, col_w, TerminalListItem::HEIGHT_PX);
+        item.draw(canvas, fonts, palette);
+        col_y += V0516_ROW_PITCH;
+    }
+
+    let rows_h = if wraps { V0516_ROWS_WRAP_H } else { 0.0 };
+    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + SECTION_GAP
+}
