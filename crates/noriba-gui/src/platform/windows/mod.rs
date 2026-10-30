@@ -264,7 +264,8 @@ mod status_item;
 mod status_popup;
 mod taskbar_theme;
 pub use status_item::{
-    remove_status_item_for_crash, shutdown_status_item, test_status_item_shell_calls, tray_guid,
+    remove_status_item_for_crash, shutdown_status_item, test_status_item_recolor_requests,
+    test_status_item_shell_calls, tray_guid,
 };
 pub use status_popup::{RectPx, popup_origin};
 mod wsl_registry;

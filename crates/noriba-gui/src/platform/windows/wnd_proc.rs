@@ -876,6 +876,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // SAFETY: WM_SETTINGCHANGE's lParam is null or a NUL-terminated wide string.
                 if super::taskbar_theme::names_immersive_color_set(lparam) {
                     call_handler(DispatchOp::OsAppearanceChanged);
+                    // Redrawn here, not through App: a suspended handler drops the dispatch.
+                    super::status_item::recolor();
                 }
                 LRESULT(0)
             }

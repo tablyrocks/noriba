@@ -287,6 +287,7 @@ impl Window {
     /// Give the product's window its menu bar item (`build_main_window`): from now on what App
     /// asks for is also shown. `target` is the item's click target, kept alive by `MainWindow`.
     pub fn enable_status_item(&self, target: Retained<StatusItemTarget>) {
+        install_appearance_observer(target.ivars().view.clone());
         let queue = self
             .with_status_item_host(|h| {
                 let want = h
@@ -306,7 +307,6 @@ impl Window {
         if queue {
             self.queue_apply_status_item();
         }
-        install_appearance_observer(self);
     }
 
     fn queue_apply_status_item(&self) {
@@ -440,12 +440,14 @@ fn app_icon_image() -> Option<Retained<NSImage>> {
 }
 
 /// Re-show the menu bar item when the light / dark mode changes (#158). Installed once, for the
-/// product's window; the observer lives for the process lifetime.
-fn install_appearance_observer(window: &Window) {
-    let window = window.clone();
+/// product's window; the observer lives for the process lifetime and holds the view weakly
+/// (as `install_activation_observer` does), so it keeps no window alive.
+fn install_appearance_observer(view: Weak<TerminalView>) {
     let block: RcBlock<dyn Fn(NonNull<NSNotification>)> =
         RcBlock::new(move |_notification: NonNull<NSNotification>| {
-            window.reshow_status_item();
+            if let Some(window) = view.load().and_then(|v| v.window_services_handle()) {
+                window.reshow_status_item();
+            }
         });
     let name = NSString::from_str("AppleInterfaceThemeChangedNotification");
     let center = NSDistributedNotificationCenter::defaultCenter();

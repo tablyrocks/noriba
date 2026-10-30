@@ -73,6 +73,11 @@ impl<H: WindowHandler> HandlerHarness<H> {
         self.send_to(self.hwnd(), msg, wparam, lparam)
     }
 
+    /// `send` while every handler call is suspended (`with_handler_suspended`).
+    pub fn send_with_handler_suspended(&mut self, msg: u32, wparam: usize, lparam: isize) -> isize {
+        super::wnd_proc::with_handler_suspended(|| self.send(msg, wparam, lparam))
+    }
+
     /// `send` to another window of this thread, e.g. a native modal window
     /// (v0.4.19), whose input reaches the same handler.
     pub fn send_to(&mut self, hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {

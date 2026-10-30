@@ -73,14 +73,10 @@ impl Window {
         }
     }
 
-    /// Show `view` again with the icon recomposed even when it did not change: the taskbar's
-    /// light / dark mode changed (#158).
+    /// Push `view` again even when it did not change: the light / dark mode changed (#158). On
+    /// Windows the icon itself is recomposed by `recolor`, which `wnd_proc` calls directly.
     pub fn refresh_status_item(&self, view: StatusItemView) {
-        let real = recorder::with(self.hwnd(), |_| ()).is_none();
         self.set_status_item(Some(view));
-        if real {
-            RECOLOR.set(true);
-        }
     }
 
     /// Open the popup, or resize it when open, for content `content_height_dip` tall; the height
@@ -280,6 +276,8 @@ thread_local! {
     static RECREATE: Cell<bool> = const { Cell::new(false) };
     /// The taskbar's light / dark mode changed: the icon must be redrawn (#158).
     static RECOLOR: Cell<bool> = const { Cell::new(false) };
+    /// How many times `recolor` was asked for on this thread (test seam).
+    static RECOLOR_REQUESTS: Cell<usize> = const { Cell::new(0) };
     static HOST: RefCell<Host> = RefCell::new(Host::default());
     /// `flush` is running (a shell call may let a nested `flush` run, which then returns).
     static FLUSHING: Cell<bool> = const { Cell::new(false) };
@@ -293,6 +291,23 @@ pub(super) fn recreate() {
     if super::wnd_proc::dispatch_depth() == 0 {
         flush();
     }
+}
+
+/// `wnd_proc` got `WM_SETTINGCHANGE` "ImmersiveColorSet": redraw the icon in the taskbar's new
+/// colours, now unless a handler is running (#158). Not routed through App, so a suspended
+/// handler cannot drop it; `flush` re-applies the last wanted view.
+pub(super) fn recolor() {
+    RECOLOR.set(true);
+    RECOLOR_REQUESTS.set(RECOLOR_REQUESTS.get() + 1);
+    if super::wnd_proc::dispatch_depth() == 0 {
+        flush();
+    }
+}
+
+/// Test-only: how many icon recolours this thread asked for.
+#[doc(hidden)]
+pub fn test_status_item_recolor_requests() -> usize {
+    RECOLOR_REQUESTS.get()
 }
 
 /// Apply what the real window asked for. Called by `wnd_proc` after the outermost handler call

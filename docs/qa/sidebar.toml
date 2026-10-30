@@ -532,7 +532,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-028"
-title = "A plain running process shows a static grey process dot on its row and card and a grey tile dot that never moves and never arms a motion deadline, and an agent's blue dot stays still and arms nothing on its own; the process badge hides while the terminal waits and the tile dot ranks below an agent's"
+title = "A plain running process shows a static grey process dot on its row and card and a grey tile dot that never moves and never arms a motion deadline, and an agent's blue dot stays still and arms nothing on its own; the process dot gives way to the wait dot while the terminal waits and the tile dot ranks below an agent's"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
