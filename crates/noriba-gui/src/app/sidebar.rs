@@ -182,9 +182,7 @@ pub(crate) fn tree_has_bounce(tree: &crate::widget_tree::WidgetTree) -> bool {
             elsewhere,
             ..
         } => {
-            tiles
-                .iter()
-                .any(|t| t.appeal && t.errors + t.done + t.waiting > 0)
+            tiles.iter().any(|t| t.rail_tile().bounces())
                 || current.iter().chain(elsewhere).any(|r| r.appeal)
         }
         WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| c.appeal),

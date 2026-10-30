@@ -216,12 +216,14 @@ fn bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch() {
         .arm(DeadlineKind::Bounce, past, Instant::now());
     assert_eq!(app.test_bounce_deadline(), Some(past));
     app.test_state_mut().window_state.minimized = false;
+    // Pin the origin so the frame lies inside the hop.
+    let origin = Instant::now();
+    app.test_set_motion_origin(origin);
     let window = frame(&mut app);
+    let at = app.test_bounce_deadline().expect("re-armed");
     assert!(
-        app.test_bounce_deadline()
-            .is_some_and(|at| at > window.0 && at <= window.1 + BOUNCE_PERIOD),
-        "{:?}",
-        app.test_bounce_deadline()
+        at >= next_bounce_frame(window.0, origin) && at <= next_bounce_frame(window.1, origin),
+        "{at:?}"
     );
 }
 
