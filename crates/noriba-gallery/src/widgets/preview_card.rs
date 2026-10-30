@@ -39,6 +39,9 @@ pub enum StatusTone {
     Success,
     Failed,
     Waiting,
+    /// #158 (R10): a plain process's label, grey like `StatusDot::Process`,
+    /// so blue means agent work on every surface.
+    Neutral,
 }
 
 impl StatusTone {
@@ -48,6 +51,7 @@ impl StatusTone {
             StatusTone::Success => palette.status_success,
             StatusTone::Failed => palette.status_failed,
             StatusTone::Waiting => palette.attention,
+            StatusTone::Neutral => palette.on_surface_variant,
         }
     }
 
@@ -61,6 +65,7 @@ impl StatusTone {
                 StatusTone::Success => palette.status_success_on_header,
                 StatusTone::Failed => palette.status_failed_on_header,
                 StatusTone::Waiting => palette.attention_on_header,
+                StatusTone::Neutral => palette.terminal_fg.over(palette.terminal_header, 0.55),
             },
         }
     }
@@ -302,7 +307,7 @@ impl PreviewCard {
 }
 
 /// Border treatment per state. Active gets the secondary ring; hover warms
-/// the border to teal; idle is the quiet terminal border. A wait does not
+/// the border to `primary_soft`; idle is the quiet terminal border. A wait does not
 /// touch the border (#158): the status dot says it.
 fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
     match state {
@@ -545,6 +550,29 @@ mod tests {
     use super::*;
     use crate::widgets::WaitKind;
     use crate::widgets::status_badges::StatusDot;
+
+    #[test]
+    fn the_neutral_tone_matches_the_process_dot_on_every_surface() {
+        use crate::widgets::DotSurface;
+        use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+        for concept in ThemeConcept::ALL {
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                let theme = AppTheme { concept, mode };
+                let palette = Palette::for_theme(theme);
+                for on in [DotSurface::Panel, DotSurface::TerminalHeader] {
+                    assert_eq!(
+                        StatusTone::Neutral.color_on(&palette, on),
+                        StatusDot::Process.color(&palette, on),
+                        "{theme:?} {on:?}"
+                    );
+                }
+                assert_eq!(
+                    StatusTone::Neutral.color(&palette),
+                    palette.on_surface_variant
+                );
+            }
+        }
+    }
 
     fn card() -> PreviewCard {
         PreviewCard::new(
@@ -912,7 +940,8 @@ mod tests {
 /// original v0.4.6 status-overlay strip was removed in the v0.4.6
 /// revision (the strip occluded terminal output — see the module docs);
 /// what remains here is the `grid_area_rect == body_rect` invariant and
-/// the extended header badge stack (👻 > 🔺 > ✋ > 🔊 > ⏳).
+/// how the unified badges mirror dead and bell onto the legacy fields (#158:
+/// the status is the dot, the stack holds only monochrome glyph marks).
 #[cfg(test)]
 mod v0_4_6_tests {
     use super::*;

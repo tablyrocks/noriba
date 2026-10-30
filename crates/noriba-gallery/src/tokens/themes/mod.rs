@@ -253,15 +253,31 @@ mod tests {
 
     #[test]
     fn status_colors_differ_per_theme() {
-        let sky = Palette::for_theme(AppTheme {
-            concept: ThemeConcept::Sky,
-            mode: ThemeMode::Light,
-        });
-        let crt = Palette::for_theme(AppTheme {
-            concept: ThemeConcept::GreenCrt,
-            mode: ThemeMode::Dark,
-        });
-        assert_ne!(sky.status_success, crt.status_success);
+        use std::collections::HashSet;
+        let themes = all();
+        assert_eq!(themes.len(), 24);
+        type Token = (&'static str, fn(&Palette) -> Rgb);
+        let tokens: [Token; 3] = [
+            ("status_running", |p| p.status_running),
+            ("status_success", |p| p.status_success),
+            ("status_failed", |p| p.status_failed),
+        ];
+        // No status token is one value shared by every theme.
+        for (name, token) in tokens {
+            let distinct: HashSet<Rgb> = themes.iter().map(|(_, p)| token(p)).collect();
+            assert!(distinct.len() > 1, "{name}: every theme shares one value");
+        }
+        // The Light and Dark themes of a concept differ in their status colors.
+        for concept in ThemeConcept::ALL {
+            let [light, dark] = [ThemeMode::Light, ThemeMode::Dark]
+                .map(|mode| Palette::for_theme(AppTheme { concept, mode }));
+            assert!(
+                tokens
+                    .iter()
+                    .any(|(_, token)| token(&light) != token(&dark)),
+                "{concept:?}: Light and Dark share all three status colors"
+            );
+        }
     }
 
     #[test]

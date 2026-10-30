@@ -53,7 +53,14 @@ const MARKS: [BadgeKind; 10] = [
 
 fn is_emoji(c: char) -> bool {
     matches!(c,
-        '\u{1F000}'..='\u{1FAFF}' | '\u{2600}'..='\u{27BF}' | '\u{2B00}'..='\u{2BFF}' | '\u{FE0F}')
+        '\u{1F000}'..='\u{1FAFF}'
+            | '\u{2600}'..='\u{27BF}'
+            | '\u{2B00}'..='\u{2BFF}'
+            | '\u{FE0F}'
+            // Watch / hourglass and the media-control emoji (not the whole U+2300 block:
+            // the command and keyboard symbols appear in non-status labels).
+            | '\u{231A}'..='\u{231B}'
+            | '\u{23E9}'..='\u{23FA}')
 }
 
 fn has_emoji_run(c: &RecordingCanvas) -> Option<String> {
@@ -308,4 +315,18 @@ fn the_guard_catches_an_emoji() {
         has_emoji_run(&c).is_some(),
         "the guard must flag the check mark emoji"
     );
+    // The hourglass and media-control emoji of the old status stack (U+231A-U+231B,
+    // U+23E9-U+23FA) are caught too, while the command and keyboard symbols are not.
+    for emoji in ['\u{23F3}', '\u{231B}', '\u{23F8}', '\u{23F9}'] {
+        let mut c = RecordingCanvas::new(1.0);
+        ToastNotification::new_notice(Rect::new(0.0, 0.0, 360.0, 72.0), format!("waiting {emoji}"))
+            .draw(&mut c, &fonts, &Palette::cool_dark());
+        assert!(has_emoji_run(&c).is_some(), "the guard must flag {emoji:?}");
+    }
+    for symbol in ['\u{2318}', '\u{2328}'] {
+        assert!(
+            !is_emoji(symbol),
+            "{symbol:?} is a label symbol, not an emoji"
+        );
+    }
 }

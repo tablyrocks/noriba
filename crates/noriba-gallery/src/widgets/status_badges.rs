@@ -1,7 +1,7 @@
 //! Terminal status marks (#158): the one status dot and the monochrome glyph marks every
 //! surface draws. Shared by `TerminalListItem`, `PreviewCard`, the labels and the tray popup.
 
-use super::status_motion::{MotionPhase, bounce};
+use super::status_motion::{Bounce, MotionPhase, bounce};
 use crate::primitives::{IconName, Rect};
 use crate::tokens::{Palette, Rgb};
 use crate::ui_fonts::UiFonts;
@@ -99,6 +99,26 @@ impl StatusDot {
     }
 }
 
+/// The bounds of a `size` px dot centred on `center` (pure). With a bounce it hops by
+/// `dy * hop_scale` and squashes by the full `sx` / `sy`, anchored on its bottom edge. Shared
+/// by `draw_status_dot` and the rail's tile dot, which keeps half the hop inside its list clip.
+pub fn bounced_dot_bounds(
+    center: (f32, f32),
+    size: f32,
+    bounce: Option<Bounce>,
+    hop_scale: f32,
+) -> Bounds {
+    let (dy, sx, sy) = bounce.map_or((0.0, 1.0, 1.0), |b| (b.dy * hop_scale, b.sx, b.sy));
+    let (w, h) = (size * sx, size * sy);
+    let cy = center.1 + dy + size / 2.0 - h / 2.0;
+    Bounds {
+        left: center.0 - w / 2.0,
+        top: cy - h / 2.0,
+        right: center.0 + w / 2.0,
+        bottom: cy + h / 2.0,
+    }
+}
+
 /// Draw `dot` as an 8 px disc centred on `center`; with a bounce phase it hops and squashes, anchored on its bottom edge.
 pub fn draw_status_dot(
     canvas: &mut dyn Canvas,
@@ -108,19 +128,10 @@ pub fn draw_status_dot(
     on: DotSurface,
     bounce_phase: Option<MotionPhase>,
 ) {
-    let (dy, sx, sy) = bounce_phase
-        .map(bounce)
-        .map_or((0.0, 1.0, 1.0), |b| (b.dy, b.sx, b.sy));
-    let (w, h) = (STATUS_DOT_PX * sx, STATUS_DOT_PX * sy);
-    let cy = center.1 + dy + STATUS_DOT_PX / 2.0 - h / 2.0;
+    let bounds = bounced_dot_bounds(center, STATUS_DOT_PX, bounce_phase.map(bounce), 1.0);
     canvas.fill_rounded_rect(
-        Bounds {
-            left: center.0 - w / 2.0,
-            top: cy - h / 2.0,
-            right: center.0 + w / 2.0,
-            bottom: cy + h / 2.0,
-        },
-        w.min(h) / 2.0,
+        bounds,
+        (bounds.right - bounds.left).min(bounds.bottom - bounds.top) / 2.0,
         &Paint::Solid(dot.color(palette, on).with_alpha(1.0)),
     );
 }
@@ -391,5 +402,29 @@ mod tests {
         };
         assert_eq!(*color, given.with_alpha(1.0));
         assert!(!*color_glyphs);
+    }
+
+    #[test]
+    fn bounced_dot_bounds_scales_only_the_hop() {
+        let center = (20.0, 30.0);
+        let still = bounced_dot_bounds(center, STATUS_DOT_PX, None, 1.0);
+        assert_eq!(
+            still,
+            Bounds {
+                left: 16.0,
+                top: 26.0,
+                right: 24.0,
+                bottom: 34.0
+            }
+        );
+        let b = bounce(MotionPhase(0.42 * 650.0 / 2400.0));
+        let full = bounced_dot_bounds(center, STATUS_DOT_PX, Some(b), 1.0);
+        let half = bounced_dot_bounds(center, STATUS_DOT_PX, Some(b), 0.5);
+        assert!(((full.bottom - still.bottom) - b.dy).abs() < 1e-4);
+        assert!(((half.bottom - still.bottom) - b.dy * 0.5).abs() < 1e-4);
+        assert!(
+            ((full.right - full.left) - (half.right - half.left)).abs() < 1e-4,
+            "the squash is not scaled"
+        );
     }
 }

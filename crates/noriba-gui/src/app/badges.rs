@@ -450,6 +450,7 @@ mod tests {
         let t_done = TerminalId::new();
         let t_err = TerminalId::new();
         let t_work = TerminalId::new();
+        let t_proc = TerminalId::new();
 
         for &(tid, name) in &[
             (t_perm, "perm"),
@@ -458,6 +459,8 @@ mod tests {
             (t_done, "done"),
             (t_err, "err"),
             (t_work, "work"),
+            (t_proc, "proc"),
+            (t_proc, "proc"),
         ] {
             add_test_terminal(&mut state, pid, tid, name);
         }
@@ -511,9 +514,16 @@ mod tests {
         session_work.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(45),
-            by: RunBy::Process,
+            by: RunBy::Agent,
         });
         sessions.insert(t_work, session_work);
+        let mut session_proc = Session::new_for_test();
+        session_proc.set_status(SessionStatus::Running {
+            command: Some("server".into()),
+            start: Instant::now() - Duration::from_secs(45),
+            by: RunBy::Process,
+        });
+        sessions.insert(t_proc, session_proc);
 
         let messaging = HashMap::new();
         let remote = RemoteHub::default();
@@ -525,6 +535,8 @@ mod tests {
             (t_done, StatusTone::Success, "Turn complete — "),
             (t_err, StatusTone::Failed, "Error — "),
             (t_work, StatusTone::Running, "Running — "),
+            // R10: a plain process's label is neutral grey, not agent blue.
+            (t_proc, StatusTone::Neutral, "Running — "),
         ];
 
         for (tid, expected_tone, prefix) in cases {

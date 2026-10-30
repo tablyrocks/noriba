@@ -595,7 +595,8 @@ fn a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it() 
     let label = header_label(&mut f).expect("running");
     assert!(label.text().starts_with("Running — "), "{}", label.text());
     assert!(label.text().ends_with(" · dev"), "{}", label.text());
-    assert_eq!(label.tone, noriba_gallery::widgets::StatusTone::Running);
+    // #158 R10: an OSC 133 command is a plain process, so its label is neutral grey.
+    assert_eq!(label.tone, noriba_gallery::widgets::StatusTone::Neutral);
 
     f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07"); // "✳ Claude Code": waiting
     let label = header_label(&mut f).expect("waiting");

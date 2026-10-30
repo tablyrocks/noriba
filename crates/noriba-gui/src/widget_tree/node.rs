@@ -91,7 +91,7 @@ pub struct TerminalRow {
     /// dot in the sidebar row.
     pub is_running: bool,
     /// #144: a plain process (`Running { by: Process }` or a remote `Running`, not an agent)
-    /// runs; draws the static gear.
+    /// runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
@@ -128,7 +128,7 @@ pub struct PreviewCardLayout {
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
-    /// #144: a plain process (not an agent) runs; draws the static gear.
+    /// #144: a plain process (not an agent) runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,

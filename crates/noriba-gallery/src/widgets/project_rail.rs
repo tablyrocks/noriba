@@ -10,7 +10,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::primitives::{IconName, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, RailMotion, bounce};
+use crate::widgets::{
+    DotSurface, IconButton, IconButtonSize, IconButtonVariant, RailMotion, StatusDot, bounce,
+    bounced_dot_bounds,
+};
 use noriba_render::{Bounds, Canvas, ClipShape};
 
 /// One project tile.
@@ -48,14 +51,20 @@ pub enum RailStatusIndicator {
 }
 
 impl RailStatusIndicator {
-    pub fn color(self, palette: &Palette) -> Rgb {
+    /// The status dot this indicator shows (#158: one mapping, one palette).
+    pub fn dot(self) -> StatusDot {
         match self {
-            RailStatusIndicator::Waiting(_) => palette.attention,
-            RailStatusIndicator::Error => palette.status_failed,
-            RailStatusIndicator::Done => palette.status_success,
-            RailStatusIndicator::Running => palette.status_running,
-            RailStatusIndicator::Process => palette.on_surface_variant,
+            RailStatusIndicator::Waiting(_) => StatusDot::Waiting,
+            RailStatusIndicator::Error => StatusDot::Error,
+            RailStatusIndicator::Done => StatusDot::Done,
+            RailStatusIndicator::Running => StatusDot::Running,
+            RailStatusIndicator::Process => StatusDot::Process,
         }
+    }
+
+    /// The indicator's color: its dot's on the panel.
+    pub fn color(self, palette: &Palette) -> Rgb {
+        self.dot().color(palette, DotSurface::Panel)
     }
 }
 
@@ -71,15 +80,7 @@ impl RailTile {
     /// done indicator (running and process never move). The draw path and the
     /// frame scheduler both ask this.
     pub fn bounces(&self) -> bool {
-        self.appeal
-            && matches!(
-                self.status_indicator(),
-                Some(
-                    RailStatusIndicator::Waiting(_)
-                        | RailStatusIndicator::Error
-                        | RailStatusIndicator::Done
-                )
-            )
+        self.appeal && self.status_indicator().is_some_and(|i| i.dot().bounces())
     }
 
     /// Resolves the highest-priority status indicator to present for this tile:
@@ -459,7 +460,12 @@ fn draw_tile(
             let dy = hop.map_or(0.0, |p| bounce(p).dy * RAIL_HOP_SCALE);
             let mut dot = ProjectRail::wait_dot_rect(rect);
             dot.y += dy;
-            disc(canvas, dot, palette.attention, 1.0);
+            disc(
+                canvas,
+                dot,
+                RailStatusIndicator::Waiting(count).color(palette),
+                1.0,
+            );
             centered_text(
                 canvas,
                 fonts,
@@ -472,22 +478,26 @@ fn draw_tile(
         Some(indicator) => {
             let b = hop.map(bounce);
             let dy = b.map_or(0.0, |b| b.dy * RAIL_HOP_SCALE);
-            let (sx, sy) = b.map_or((1.0, 1.0), |b| (b.sx, b.sy));
             let dot = ProjectRail::run_dot_rect(rect);
             let halo = ProjectRail::RUN_HALO_PX;
-            let (cx, cy) = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0 + dy);
+            let center = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
             disc(
                 canvas,
-                Rect::new(cx - halo / 2.0, cy - halo / 2.0, halo, halo),
+                Rect::new(
+                    center.0 - halo / 2.0,
+                    center.1 + dy - halo / 2.0,
+                    halo,
+                    halo,
+                ),
                 palette.surface,
                 1.0,
             );
-            // The squash is anchored on the dot's bottom edge, like the rows' dot.
-            let (w, h) = (dot.width * sx, dot.height * sy);
-            let dot_cy = cy + dot.height / 2.0 - h / 2.0;
+            // The status dot's own geometry (squash anchored on its bottom edge, like the
+            // rows' dot), with the rail's shorter hop.
+            let d = bounced_dot_bounds(center, dot.width, b, RAIL_HOP_SCALE);
             disc(
                 canvas,
-                Rect::new(cx - w / 2.0, dot_cy - h / 2.0, w, h),
+                Rect::new(d.left, d.top, d.right - d.left, d.bottom - d.top),
                 indicator.color(palette),
                 1.0,
             );
@@ -919,5 +929,57 @@ mod tests {
             (dot.width - ProjectRail::RUN_DOT_PX).abs() < 0.01,
             "a process dot keeps its resting size"
         );
+    }
+
+    #[test]
+    fn each_indicator_is_a_status_dot_in_its_panel_color() {
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        for (indicator, dot) in [
+            (RailStatusIndicator::Waiting(3), StatusDot::Waiting),
+            (RailStatusIndicator::Error, StatusDot::Error),
+            (RailStatusIndicator::Done, StatusDot::Done),
+            (RailStatusIndicator::Running, StatusDot::Running),
+            (RailStatusIndicator::Process, StatusDot::Process),
+        ] {
+            assert_eq!(indicator.dot(), dot);
+            assert_eq!(
+                indicator.color(&palette),
+                dot.color(&palette, DotSurface::Panel)
+            );
+            let bounces = RailTile {
+                waiting: usize::from(dot == StatusDot::Waiting),
+                errors: usize::from(dot == StatusDot::Error),
+                done: usize::from(dot == StatusDot::Done),
+                running: dot == StatusDot::Running,
+                process: dot == StatusDot::Process,
+                appeal: true,
+                ..Default::default()
+            }
+            .bounces();
+            assert_eq!(
+                bounces,
+                dot.bounces(),
+                "{dot:?}: the tile hops like the dot"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tile_dot_is_the_shared_status_dot_with_half_the_hop() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].done = 1;
+        r.tiles[0].appeal = true;
+        let r = r.with_motion(bouncing());
+        let tile = r.tile_rects()[0];
+        let dot = ProjectRail::run_dot_rect(tile);
+        let center = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
+        let hop = disc_of_width(&draw_rail(&r), 8.0);
+        let expected = bounced_dot_bounds(
+            center,
+            dot.width,
+            Some(bounce(peak_phase())),
+            RAIL_HOP_SCALE,
+        );
+        assert_eq!(hop, expected);
     }
 }

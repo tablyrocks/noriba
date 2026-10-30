@@ -122,15 +122,15 @@ pub fn main_terminal_status_label(
             ..
         } => {
             let elapsed = now.saturating_duration_since(*start).as_secs();
-            // A plain process is grey, an agent blue (#158).
-            let dot = match by.unwrap_or(*status_by) {
-                RunBy::Agent => StatusDot::Running,
-                RunBy::Process => StatusDot::Process,
+            // A plain process is grey, an agent blue (#158), its text too (R10).
+            let (dot, tone) = match by.unwrap_or(*status_by) {
+                RunBy::Agent => (StatusDot::Running, StatusTone::Running),
+                RunBy::Process => (StatusDot::Process, StatusTone::Neutral),
             };
             Some(StatusLabel::with_dot(
                 dot,
                 format!("Running — {elapsed}s"),
-                StatusTone::Running,
+                tone,
             ))
         }
         SessionStatus::Finished {
@@ -268,10 +268,13 @@ mod v0_4_6_main_terminal_tests {
             main_terminal_status_label(&running(RunBy::Process, start), None, None, None, now)
                 .unwrap();
         assert_eq!(process.parts[0], LabelPart::Dot(StatusDot::Process));
+        // R10: blue means agent work on every surface; a process's text is neutral.
+        assert_eq!(process.tone, StatusTone::Neutral);
         let agent =
             main_terminal_status_label(&running(RunBy::Agent, start), None, None, None, now)
                 .unwrap();
         assert_eq!(agent.parts[0], LabelPart::Dot(StatusDot::Running));
+        assert_eq!(agent.tone, StatusTone::Running);
         // The caller's run kind wins over the session's.
         let by = main_terminal_status_label(
             &running(RunBy::Process, start),
@@ -282,6 +285,7 @@ mod v0_4_6_main_terminal_tests {
         )
         .unwrap();
         assert_eq!(by.parts[0], LabelPart::Dot(StatusDot::Running));
+        assert_eq!(by.tone, StatusTone::Running);
     }
 
     #[test]
