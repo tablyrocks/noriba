@@ -319,7 +319,7 @@ tests = [
 
 [[item]]
 id = "STATUS-021"
-title = "Windows: a missing or zero SystemUsesLightTheme is a dark taskbar, and only a WM_SETTINGCHANGE naming ImmersiveColorSet reaches the handler as an appearance change (the wheel-lines setting keeps its own path)"
+title = "Windows: a missing or zero SystemUsesLightTheme is a dark taskbar, and only a WM_SETTINGCHANGE naming ImmersiveColorSet reaches the handler as an appearance change and recolours the tray icon from the window procedure itself, also while the handler is suspended (the wheel-lines setting keeps its own path)"
 introduced = "v0.5.32"
 os = ["windows"]
 kind = "auto"
@@ -327,5 +327,6 @@ tests = [
   "noriba-gui[lib]::platform::windows::taskbar_theme::tests::a_missing_or_zero_light_theme_value_is_a_dark_taskbar",
   "noriba-gui[lib]::platform::windows::taskbar_theme::tests::only_immersive_color_set_names_the_appearance",
   "noriba-gui[test:wnd_proc_translation]::setting_change_reports_the_os_appearance_only_for_immersive_color_set",
+  "noriba-gui[test:wnd_proc_translation]::an_appearance_change_recolors_the_tray_even_while_the_handler_is_suspended",
   "noriba-gui[test:wnd_proc_translation]::setting_change_reacts_only_to_wheel_scroll_lines",
 ]
