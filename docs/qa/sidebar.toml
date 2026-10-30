@@ -237,7 +237,7 @@ expect = "Hover tints follow the tile / row shape; the waiting project's tile ha
 
 [[item]]
 id = "SIDEBAR-013"
-title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS badge (Windows / Apple as one Font Awesome Brands glyph, Linux an emoji), ✋ when waiting, a remote agent at work spins, a remote plain process shows the gear and a dead one shows dead (from the peer's status), 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
+title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS badge (Windows / Apple as one Font Awesome Brands glyph, Linux an emoji), ✋ when waiting, a remote agent at work shows the still running dot, a remote plain process shows the gear and a dead one shows dead (from the peer's status), 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"

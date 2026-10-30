@@ -48,7 +48,6 @@ pub(super) fn draw_sidebar(
     let rail_motion = bounce.map(|phase| RailMotion {
         bounce: Some(phase),
     });
-    let row_motion = bounce;
 
     let rail = ProjectRail::new(Rect::default())
         .with_tiles(
@@ -70,10 +69,10 @@ pub(super) fn draw_sidebar(
         .with_motion(rail_motion);
     let mut panel = SidebarPanel::new(Rect::default());
     if let Some(heading) = current_heading {
-        panel = panel.with_current(section(heading, current, row_motion));
+        panel = panel.with_current(section(heading, current, bounce));
     }
     if let Some(heading) = elsewhere_heading {
-        panel = panel.with_elsewhere(section(heading, elsewhere, row_motion));
+        panel = panel.with_elsewhere(section(heading, elsewhere, bounce));
     }
     let sidebar = Sidebar::new(rect, *collapsed)
         .with_rail(rail)
