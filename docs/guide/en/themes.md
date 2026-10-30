@@ -18,6 +18,8 @@ The board below compares the sidebar (active and inactive project tiles, and act
 
 Each card shows a live UI preview on the left (sidebar, preview card, buttons, and status chips) and the theme's color swatches on the right.
 
+The swatches include the status dot colors: `status_running` (agent at work), `status_success` (done) and `status_failed` (error or failed command), plus an `(on header)` swatch wherever the dot needs a different value on the always-dark terminal header. The waiting dot uses `attention`. Every theme tunes these colors to its concept and keeps them readable (at least 3 : 1) on the surfaces they sit on.
+
 ### Pro Theme (Dark Pro / Light Pro)
 
 Restrained IDE-like greys and blue for everyday professional use

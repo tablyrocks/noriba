@@ -66,7 +66,7 @@ expect = "The window restores on that display (negative normal_y / normal_x in t
 
 [[item]]
 id = "WIN-006"
-title = "AC / battery, Low Power Mode on / off, and starting on battery slow the unfocused spinner to about 2 Hz and restore it"
+title = "AC / battery, Low Power Mode on / off, and starting on battery slow the unfocused running tick to about 2 Hz and restore it"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "manual"
@@ -77,14 +77,14 @@ paths = [
   "crates/noriba-gui/src/state/window_state.rs",
 ]
 steps = """
-1. Run `sleep 30` so the sidebar row shows the Running spinner, then focus another app so noriba is visible but unfocused
+1. Run `sleep 30` so the main header counts the Running seconds, then focus another app so noriba is visible but unfocused
 2. Unplug the charger for about 10 seconds and plug it back; separately turn Low Power Mode on and off; separately start noriba already on battery / in Low Power Mode
 """
-expect = "While on battery or in Low Power Mode the unfocused spinner updates about twice a second, from the first unfocused frame even at start-up, and is smooth again on AC; a focused noriba is never slowed"
+expect = "While on battery or in Low Power Mode the unfocused running tick (the elapsed-second counter and the motion frames) updates about twice a second, from the first unfocused frame even at start-up, and is smooth again on AC; a focused noriba is never slowed"
 
 [[item]]
 id = "WIN-007"
-title = "[power] battery_defer_background_ticks = false keeps the spinner at full rate"
+title = "[power] battery_defer_background_ticks = false keeps the running tick at full rate"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"

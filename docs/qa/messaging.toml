@@ -1,5 +1,5 @@
 area = "messaging"
-title = "LAN terminal messaging (v0.5.4): mDNS discovery, mutual HMAC-SHA256 handshake, ChaCha20-Poly1305 encryption, noriba-cli commands, GUI badges, passcode per-project"
+title = "LAN terminal messaging (v0.5.4): mDNS discovery, mutual HMAC-SHA256 handshake, ChaCha20-Poly1305 encryption, noriba-cli commands, GUI marks, passcode per-project"
 
 [[item]]
 id = "MSG-001"
@@ -593,7 +593,7 @@ expect = "The remote terminal appears, follows within a second, and the wait toa
 
 [[item]]
 id = "MSG-032"
-title = "Wi-Fi off (#87): a remote terminal whose machine drops off the network keeps its last screen, gets 🔌 after about 15 s (MIRROR_STALE) and its row is gone about 150 s after that (REMOTE_FORGET_AFTER, about 2 min 45 s in all); a clean quit of that noriba removes the row at once"
+title = "Wi-Fi off (#87): a remote terminal whose machine drops off the network keeps its last screen, gets the link-off mark after about 15 s (MIRROR_STALE) and its row is gone about 150 s after that (REMOTE_FORGET_AFTER, about 2 min 45 s in all); a clean quit of that noriba removes the row at once"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "manual"
@@ -609,7 +609,7 @@ steps = """
 2. On the viewer, watch the row, card and header for 15 s, then wait about 150 s more
 3. Turn Wi-Fi back on, wait for the row to come back, then quit noriba on the publishing machine (Cmd+Q / ✕)
 """
-expect = "The last screen stays and the header counts updated Ns ago; 🔌 appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no 🔌 phase"
+expect = "The last screen stays and the header counts updated Ns ago; the link-off mark appears after about 15 s; the row is gone about 150 s later; after the clean quit the row disappears within a few seconds, with no link-off phase"
 
 [[item]]
 id = "MSG-033"

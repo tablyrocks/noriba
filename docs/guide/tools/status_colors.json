@@ -1,0 +1,242 @@
+{
+  "sky-light": {
+    "attention": "#9E5E00",
+    "attention_on_header": "#9E5E00",
+    "status_running": "#1F63F7",
+    "status_success": "#177F3D",
+    "status_failed": "#DD1313",
+    "status_running_on_header": "#1F63F7",
+    "status_success_on_header": "#177F3D",
+    "status_failed_on_header": "#DD1313"
+  },
+  "sky-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3D8AF5",
+    "status_success": "#22C55E",
+    "status_failed": "#F05151",
+    "status_running_on_header": "#3D8AF5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F05151"
+  },
+  "ocean-light": {
+    "attention": "#9C5E00",
+    "attention_on_header": "#9C5E00",
+    "status_running": "#0C66ED",
+    "status_success": "#177F4F",
+    "status_failed": "#DA1A13",
+    "status_running_on_header": "#0C66ED",
+    "status_success_on_header": "#177F4F",
+    "status_failed_on_header": "#DA1A13"
+  },
+  "ocean-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3D9FF5",
+    "status_success": "#22C55E",
+    "status_failed": "#F05751",
+    "status_running_on_header": "#3D9FF5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F05751"
+  },
+  "mountain-light": {
+    "attention": "#965700",
+    "attention_on_header": "#A05D00",
+    "status_running": "#1B63F3",
+    "status_success": "#177D47",
+    "status_failed": "#D81913",
+    "status_running_on_header": "#1B63F3",
+    "status_success_on_header": "#177D47",
+    "status_failed_on_header": "#D81913"
+  },
+  "mountain-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#4094F5",
+    "status_success": "#22C55E",
+    "status_failed": "#F16762",
+    "status_running_on_header": "#4094F5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F16762"
+  },
+  "meadow-light": {
+    "attention": "#9E5600",
+    "attention_on_header": "#A35900",
+    "status_running": "#276BF4",
+    "status_success": "#198639",
+    "status_failed": "#E41B14",
+    "status_running_on_header": "#276BF4",
+    "status_success_on_header": "#198639",
+    "status_failed_on_header": "#E41B14"
+  },
+  "meadow-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3D93F5",
+    "status_success": "#22C55E",
+    "status_failed": "#F1625D",
+    "status_running_on_header": "#3D93F5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F1625D"
+  },
+  "cute-light": {
+    "attention": "#9E5E00",
+    "attention_on_header": "#9E5E00",
+    "status_running": "#1962F3",
+    "status_success": "#177D4A",
+    "status_failed": "#D81334",
+    "status_running_on_header": "#1962F3",
+    "status_success_on_header": "#177D4A",
+    "status_failed_on_header": "#D81334"
+  },
+  "cute-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3D93F5",
+    "status_success": "#22C55E",
+    "status_failed": "#F0516C",
+    "status_running_on_header": "#3D93F5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F0516C"
+  },
+  "cool-light": {
+    "attention": "#965200",
+    "attention_on_header": "#975300",
+    "status_running": "#205FF3",
+    "status_success": "#177B40",
+    "status_failed": "#D81313",
+    "status_running_on_header": "#205FF3",
+    "status_success_on_header": "#177B40",
+    "status_failed_on_header": "#D81313"
+  },
+  "cool-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3B82F6",
+    "status_success": "#22C55E",
+    "status_failed": "#EF4444",
+    "status_running_on_header": "#3B82F6",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#EF4444"
+  },
+  "pro-light": {
+    "attention": "#965A00",
+    "attention_on_header": "#AA6600",
+    "status_running": "#1E68F3",
+    "status_success": "#18833F",
+    "status_failed": "#E11414",
+    "status_running_on_header": "#276EF3",
+    "status_success_on_header": "#198842",
+    "status_failed_on_header": "#EA1515"
+  },
+  "pro-dark": {
+    "attention": "#E6A23C",
+    "attention_on_header": "#E6A23C",
+    "status_running": "#5D99F9",
+    "status_success": "#22C55E",
+    "status_failed": "#F37272",
+    "status_running_on_header": "#5D99F9",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F37272"
+  },
+  "pop-light": {
+    "attention": "#965C00",
+    "attention_on_header": "#9C6000",
+    "status_running": "#2C68F4",
+    "status_success": "#188333",
+    "status_failed": "#E41425",
+    "status_running_on_header": "#2C68F4",
+    "status_success_on_header": "#188333",
+    "status_failed_on_header": "#E41425"
+  },
+  "pop-dark": {
+    "attention": "#FF9F1C",
+    "attention_on_header": "#FF9F1C",
+    "status_running": "#6692F7",
+    "status_success": "#22C55E",
+    "status_failed": "#F26974",
+    "status_running_on_header": "#6692F7",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F26974"
+  },
+  "eightbit-light": {
+    "attention": "#0000FF",
+    "attention_on_header": "#5555FF",
+    "status_running": "#3B73F7",
+    "status_success": "#088F35",
+    "status_failed": "#F32020",
+    "status_running_on_header": "#3B73F7",
+    "status_success_on_header": "#088F35",
+    "status_failed_on_header": "#F32020"
+  },
+  "eightbit-dark": {
+    "attention": "#FFFF00",
+    "attention_on_header": "#FFFF00",
+    "status_running": "#6E97F7",
+    "status_success": "#22C55E",
+    "status_failed": "#F76E6E",
+    "status_running_on_header": "#6E97F7",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F76E6E"
+  },
+  "green-crt-light": {
+    "attention": "#704D00",
+    "attention_on_header": "#865C00",
+    "status_running": "#0A6BBB",
+    "status_success": "#167923",
+    "status_failed": "#CE1B12",
+    "status_running_on_header": "#0A6BBB",
+    "status_success_on_header": "#167923",
+    "status_failed_on_header": "#CE1B12"
+  },
+  "green-crt-dark": {
+    "attention": "#CCFF00",
+    "attention_on_header": "#CCFF00",
+    "status_running": "#3B82F6",
+    "status_success": "#22C55E",
+    "status_failed": "#EF4444",
+    "status_running_on_header": "#3B82F6",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#EF4444"
+  },
+  "amber-crt-light": {
+    "attention": "#8A4500",
+    "attention_on_header": "#9A4D00",
+    "status_running": "#0B68DA",
+    "status_success": "#2B7B17",
+    "status_failed": "#CE2B12",
+    "status_running_on_header": "#0B68DA",
+    "status_success_on_header": "#2B7B17",
+    "status_failed_on_header": "#CE2B12"
+  },
+  "amber-crt-dark": {
+    "attention": "#FFD000",
+    "attention_on_header": "#FFD000",
+    "status_running": "#3B82F6",
+    "status_success": "#22C55E",
+    "status_failed": "#EF4444",
+    "status_running_on_header": "#3B82F6",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#EF4444"
+  },
+  "mono-crt-light": {
+    "attention": "#434A54",
+    "attention_on_header": "#5B6573",
+    "status_running": "#1B58F3",
+    "status_success": "#16773E",
+    "status_failed": "#CE1212",
+    "status_running_on_header": "#1B58F3",
+    "status_success_on_header": "#16773E",
+    "status_failed_on_header": "#CE1212"
+  },
+  "mono-crt-dark": {
+    "attention": "#E2E8F0",
+    "attention_on_header": "#E2E8F0",
+    "status_running": "#3B82F6",
+    "status_success": "#22C55E",
+    "status_failed": "#EF4444",
+    "status_running_on_header": "#3B82F6",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#EF4444"
+  }
+}

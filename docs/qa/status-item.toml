@@ -281,7 +281,7 @@ expect = "noriba keeps working while the item is hidden (OS limit) and the item 
 
 [[item]]
 id = "STATUS-018"
-title = "With a resident process such as `python -m http.server` running, the tray icon stays calm and the sidebar shows a still gear for it"
+title = "With a resident process such as `python -m http.server` running, the tray icon stays calm and the sidebar shows a still grey dot for it"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "manual"

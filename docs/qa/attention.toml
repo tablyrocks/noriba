@@ -1,5 +1,5 @@
 area = "attention"
-title = "Input-waiting state: detection, badges, jump, focus reports"
+title = "Input-waiting state: detection, dots, jump, focus reports"
 
 [[item]]
 id = "ATTN-001"
@@ -54,7 +54,7 @@ tests = [
 
 [[item]]
 id = "ATTN-004"
-title = "Session bytes (including Antigravity's OSC 9 ready notification) drive AppState::attention; a waiting terminal gets no unread bell badge while the bell still sounds; a plain shell BEL keeps the bell badge; entering in the background requests one taskbar / Dock attention"
+title = "Session bytes (including Antigravity's OSC 9 ready notification) drive AppState::attention; a waiting terminal gets no unread bell mark while the bell still sounds; a plain shell BEL keeps the bell mark; entering in the background requests one taskbar / Dock attention"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -128,16 +128,16 @@ tests_macos = [
 
 [[item]]
 id = "ATTN-008"
-title = "Marks are monochrome glyphs and the status a dot (#158 replaced the emoji 👻 🔺 ✋ 🔊 ⏳); in the right-to-left stack 👻 then 🔺 then ✋ (✋ leftmost) and hides ⏳ and 🔊; a waiting inactive row gets the amber left bar and a waiting inactive card the amber border (an active card keeps blue); the widget tree marks the waiting terminal and the header shows the amber dot and `Waiting for input — Nm` before Running"
+title = "Marks are monochrome glyphs and the status a dot (#158 replaced the emoji badges); the glyph stack runs right to left and keeps the dot states out of it; a waiting row has a tint and no bar and a waiting card keeps the idle border; the widget tree marks the waiting terminal and the header shows the amber dot and `Waiting for input — Nm` before Running"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::badge_stack_is_right_to_left_and_waiting_hides_running_and_bell",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::mark_stack_is_right_to_left_and_the_dot_states_stay_out_of_it",
   "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
-  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::attention_bar_shows_on_an_inactive_waiting_row_only",
-  "noriba-gallery[lib]::widgets::preview_card::tests::attention_badge_sits_left_of_failed",
-  "noriba-gallery[lib]::widgets::preview_card::tests::a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::a_waiting_row_has_a_tint_and_no_bar",
+  "noriba-gallery[lib]::widgets::preview_card::tests::the_status_states_stay_out_of_the_glyph_stack",
+  "noriba-gallery[lib]::widgets::preview_card::tests::a_waiting_card_keeps_the_idle_border",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::waiting_label_wins_and_counts_whole_minutes",
   "noriba-gui[test:attention_pipeline]::a_waiting_running_terminal_shows_waiting_not_running",
 ]
@@ -163,7 +163,7 @@ tests = [
 
 [[item]]
 id = "ATTN-010"
-title = "Real agents (Claude Code, Codex CLI, Antigravity CLI) in PowerShell 7, WSL zsh and macOS zsh show ✋ when they wait and drop it when they work again"
+title = "Real agents (Claude Code, Codex CLI, Antigravity CLI) in PowerShell 7, WSL zsh and macOS zsh show the amber waiting dot when they wait and drop it when they work again"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "manual"
@@ -177,7 +177,7 @@ steps = """
 1. Run each agent in its own terminal, give it a task that needs a permission prompt, switch to another terminal (Antigravity CLI needs `notifications: true` in ~/.gemini/antigravity-cli/settings.json; it then only signals when it finishes)
 2. Wait at the permission prompt, then answer it; let the task finish
 """
-expect = "✋ and the amber highlight appear while each agent waits and disappear while it works (Antigravity: when it finishes, with notifications on); Ctrl+Shift+J / Cmd+J reaches each waiting terminal"
+expect = "The amber waiting dot (bouncing on an unattended row, card and tile) and the row tint appear while each agent waits and disappear while it works (Antigravity: when it finishes, with notifications on); Ctrl+Shift+J / Cmd+J reaches each waiting terminal"
 
 [[item]]
 id = "ATTN-011"
@@ -197,7 +197,7 @@ expect = "When it starts waiting the taskbar button flashes (Windows) / the Dock
 
 [[item]]
 id = "ATTN-012"
-title = "Windows: Claude Code in noriba enables OSC 7501 through the bundled console host (badges and msg= text beyond the legacy title ✋)"
+title = "Windows: Claude Code in noriba enables OSC 7501 through the bundled console host (status dots and msg= text beyond the legacy title cue)"
 introduced = "v0.5.23"
 os = ["windows"]
 kind = "manual"
@@ -213,4 +213,4 @@ steps = """
 2. Give Claude Code a task that needs a permission prompt, switch to another terminal, then answer it and let the task finish
 3. Open the debug file and search for `programStatus`
 """
-expect = "The sidebar shows the OSC 7501 badges (❓ at the question, 🔑 at the permission prompt, ✅ / ❌ at the end) and the msg= text, not only the legacy ✋; the debug file says programStatus=yes (no `probe: no reply to OSC 7501`); a second noriba watching that terminal from another machine shows the same badges and its notifications carry the msg= text"
+expect = "The sidebar shows the OSC 7501 states (the amber waiting dot at a question or a permission prompt, the green done dot or the red error dot at the end) and the msg= text, not only the legacy title cue; the debug file says programStatus=yes (no `probe: no reply to OSC 7501`); a second noriba watching that terminal from another machine shows the same dots and its notifications carry the msg= text"

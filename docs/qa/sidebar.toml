@@ -215,7 +215,7 @@ tests = [
 # the sidebar-expanded scene has a running terminal (frozen at motion phase 0).
 [[item]]
 id = "SIDEBAR-012"
-title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the ✋ count dot, the running dot, the separator and the row texts look right at 100% and 150%"
+title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the amber count dot, the running dot, the separator and the row texts look right at 100% and 150%"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "manual"
@@ -237,7 +237,7 @@ expect = "Hover tints follow the tile / row shape; the waiting project's tile ha
 
 [[item]]
 id = "SIDEBAR-013"
-title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS mark (Windows / Apple / Linux as one monochrome Font Awesome Brands glyph), the waiting dot when waiting, a remote agent at work shows the still running dot, a remote plain process shows the gear and a dead one shows dead (from the peer's status), the link-off mark when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
+title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS mark (Windows / Apple / Linux as one monochrome Font Awesome Brands glyph), the waiting dot when waiting, a remote agent at work shows the still running dot, a remote plain process shows the grey process dot and a dead one shows dead (from the peer's status), the link-off mark when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -297,7 +297,7 @@ tests_windows = [
 
 [[item]]
 id = "SIDEBAR-016"
-title = "The ✋ wait age reads <1m / Nm / Nh / Nd (rounded down); the SidebarAge deadline (at most 60 s ahead) is armed only while ELSEWHERE shows a waiting terminal, never for a waiting terminal of the active project, and is disarmed once none is left; a frame run for the due deadline is a full frame"
+title = "The wait age reads <1m / Nm / Nh / Nd (rounded down); the SidebarAge deadline (at most 60 s ahead) is armed only while ELSEWHERE shows a waiting terminal, never for a waiting terminal of the active project, and is disarmed once none is left; a frame run for the due deadline is a full frame"
 introduced = "v0.5.16"
 os = ["windows", "macos"]
 kind = "auto"
@@ -417,7 +417,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-022"
-title = "Only an appealing wait, error or done dot bounces, on a row, a card and a project tile (the tile's hop stays inside the list); a running or process dot is always still, the rail draws no ripple stroke, and without motion the dots are still"
+title = "Only an appealing wait, error or done dot bounces, on a row, a card and a project tile (the tile's hop stays inside the list); a running or process dot is always still, the rail draws no ripple stroke (the ripple was removed in #158), and without motion the dots are still"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
@@ -538,7 +538,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::only_waits_bounce",
-  "noriba-gallery[lib]::widgets::status_badges::tests::stack_puts_process_where_running_would_be_and_hides_it_while_waiting",
+  "noriba-gallery[lib]::widgets::status_badges::tests::the_stack_leaves_process_running_and_wait_to_the_dot",
   "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_moves",
   "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_gear_and_does_not_arm_motion",
@@ -547,7 +547,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-029"
-title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row shows a still gear and its project tile a grey dot, and neither dot ever moves while they only run (only a wait, error or done dot bounces)"
+title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row and its project tile show a still grey dot, and neither dot ever moves while they only run (only a wait, error or done dot bounces)"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "manual"
@@ -565,4 +565,4 @@ steps = """
 2. In another terminal run Claude Code and give it a task that takes a while
 3. Look at the sidebar rows and the project tiles; try `[sidebar] motion = false` too
 """
-expect = "The server's row shows a still gear and its project tile a grey dot that does not move, in either motion setting; Claude Code's row shows a still blue dot while it works; neither confuses the other"
+expect = "The server's row and its project tile show a grey dot that does not move, in either motion setting; Claude Code's row shows a still blue dot while it works; neither confuses the other"

@@ -485,7 +485,7 @@ tests = [
   "noriba-gui[lib]::app::frame_deadlines::tests::ambient_output_is_cleared_by_any_presented_frame",
   "noriba-gui[lib]::app::frame_deadlines::tests::is_ambient_covers_exactly_three_kinds",
   "noriba-gui[lib]::app::preview_cache::tests::a_wake_up_a_few_ms_early_of_the_throttle_still_refreshes",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_arms_the_motion_deadline_one_interval_ahead",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_waiting_terminal_in_the_background_arms_bounce_frames",
   "noriba-gui[lib]::platform::frame_cause::tests::take_reads_and_clears_both_flags",
   "noriba-gui[lib]::app::tests::ambient_frames::test_window_records_wake_and_explicit",
   "noriba-gui[lib]::app::tests::ambient_frames::may_defer_only_a_wake_with_nothing_active_and_nothing_due",
