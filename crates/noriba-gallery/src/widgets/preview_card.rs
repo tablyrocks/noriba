@@ -799,16 +799,28 @@ mod tests {
             })
             .expect("name");
         assert_eq!(name.left, header.x + PreviewCard::HEADER_PAD_X + 16.0);
-        let mark_colors: Vec<_> = cmds
+        // Marks are the texts that are neither the name nor the close icon.
+        let close_font = c.close_button().rect;
+        let marks: Vec<_> = cmds
             .iter()
             .filter_map(|cmd| match cmd {
-                DrawCmd::Text { text, color, .. } if *text != c.session_name => Some(*color),
+                DrawCmd::Text {
+                    text,
+                    color,
+                    bounds,
+                    ..
+                } if *text != c.session_name
+                    && !(bounds.left >= close_font.x - 1.0
+                        && bounds.right <= close_font.right() + 1.0) =>
+                {
+                    Some(*color)
+                }
                 _ => None,
             })
             .collect();
-        assert!(!mark_colors.is_empty());
+        assert_eq!(marks.len(), c.badges.stack().len());
         assert!(
-            mark_colors
+            marks
                 .iter()
                 .all(|col| *col == p.terminal_fg.with_alpha(1.0))
         );
