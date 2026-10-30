@@ -3280,3 +3280,39 @@ spike `docs/superpowers/spikes/2026-10-30-remote-preview-stale.md` (branch `spik
   `254729e2`) and macOS at `254729e2` through `msg` (gates 11/11, items 401 pass / 0 fail, tests 3772 passed / 0 failed /
   5 ignored, `f1ce7878`); a first macOS run at `29a4e5e9` failed one viewer surface test that is flaky under parallel lib
   tests on `main` too (#156) and was not recorded. `qa merge` / `qa status v0.5.31`: 0 automated problems.
+
+## v0.5.32 unified status marks (issues #158, #92) (2026-10-30)
+
+Branch `feat/unified-status-marks`, PR #159, spec `docs/superpowers/specs/2026-10-30-noriba-issue158-status-marks-design.md`,
+plan `docs/superpowers/plans/2026-10-30-noriba-issue158-status-marks.md`.
+
+- Why: the marks next to a terminal did not read as one design. Status was an OS color emoji no theme could recolor,
+  "waiting" was drawn four ways (row bar + tint, card border, rail count disc, rail dot), motion differed per surface
+  (spin, breathe, ripple, none) and was barely visible at 10 fps, the card's wait border hid which card was active, and
+  the tray / menu bar counted Done and Error as "needs you" in hard-coded colors while the rail showed green / red dots.
+- Vocabulary: status is one 8 px dot (`StatusDot`: Waiting amber, Done green, Error / Failed red, Running blue, Process
+  grey) drawn through `draw_status_dot` on the row, card, header label, toast and popup (the rail draws its discs with
+  the same colors and `bounced_dot_bounds`); every other mark is a monochrome glyph (`draw_mark`: Material Symbols plus
+  the brand subset, now with the Linux logo). The emoji badge path, the spinner ring, breathe and ripple are gone, and
+  the remote header shows the OS glyph (#92).
+- Colors: `status_running` / `status_success` / `status_failed` are per theme, each >= 3 : 1 against `surface`,
+  `surface_subtle`, `surface_secondary_subtle` and its own tint; colors drawn on the always-dark `terminal_header` use
+  `*_on_header` (overrides where a theme needs them: Pro Light, `attention` on several Light themes, EightBit Light).
+  `docs/guide/{en,ja}/themes` swatches list them, guarded by a drift test against `Palette::for_theme`.
+- Motion: only an appealing Waiting / Done / Error mark bounces (2.4 s cycle, 650 ms hop, 7 px; 3.5 px on the rail so the
+  first tile's count disc stays in the list clip). `DeadlineKind::Bounce` draws every 33 ms during the hop and nothing at
+  rest; deferred background on battery keeps the 250 ms ambient grid; a running agent alone arms no motion.
+- Header label: the dot leads the words ("Action Required — 12s"), a plain process uses the neutral tone, and the label
+  advances on one ambient `DeadlineKind::StatusLabel` at its next visible change (second, then minute / hour / day),
+  disarmed while hidden. This replaced the v0.4.6 66 ms in-render invalidate, which doubled macOS frames while an agent
+  worked once Running stopped arming motion.
+- Tray / menu bar: `TrayState` follows the rail (Waiting > Error > Done > Running), popup sections Waiting / Error /
+  Done / Agent working / Other, colors from Sky Light / Sky Dark by OS appearance (Windows `SystemUsesLightTheme` and
+  `ImmersiveColorSet`, macOS effective appearance and `AppleInterfaceThemeChangedNotification`).
+- QA: `docs/qa/status-marks.toml` (MARKS-001 to MARKS-008) and a no-emoji guard over every status path; rows reworded
+  across attention, sidebar, messaging, status-item, render and window.
+- Gate 2: subagent-driven, a spec + quality review per task and a whole-branch review that found macOS frame doubling
+  while an agent works (fixed with the whole-second label deadline) plus nine minors; a re-review then found the wait
+  label's seconds freezing in an unfocused window and a stale label deadline across a minimize, both fixed. Accepted:
+  a Done wait plus an unread failure shows green on the row and Error in the tray. Follow-up candidate: the "exit N in
+  Ns" residual has no fade deadline (pre-existing).
