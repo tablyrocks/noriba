@@ -50,6 +50,20 @@ impl StatusTone {
             StatusTone::Waiting => palette.attention,
         }
     }
+
+    /// The tone's color on `on`: the `_on_header` variants keep 3:1 on the
+    /// always-dark terminal header (#158).
+    pub fn color_on(self, palette: &Palette, on: DotSurface) -> Rgb {
+        match on {
+            DotSurface::Panel => self.color(palette),
+            DotSurface::TerminalHeader => match self {
+                StatusTone::Running => palette.status_running_on_header,
+                StatusTone::Success => palette.status_success_on_header,
+                StatusTone::Failed => palette.status_failed_on_header,
+                StatusTone::Waiting => palette.attention_on_header,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

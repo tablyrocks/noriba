@@ -10,7 +10,9 @@ use crate::primitives::{
 };
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, StatusLabel};
+use crate::widgets::{
+    DotSurface, IconButton, IconButtonSize, IconButtonVariant, StatusLabel, draw_status_label,
+};
 use noriba_render::Canvas;
 
 /// The key buttons' labels, in button order (↑ ↓ ← → Enter Esc Tab Ctrl+C).
@@ -199,13 +201,15 @@ impl RemoteInputPopover<'_> {
             .draw(canvas, fonts, palette);
 
         if let Some(status) = self.status {
-            Text::new(
+            draw_status_label(
+                canvas,
+                fonts,
+                palette,
                 l.status,
-                status.text.clone(),
+                status,
                 RemoteInputPanelLayout::STATUS_STYLE,
-                status.tone.color(palette),
-            )
-            .draw(canvas, fonts);
+                DotSurface::Panel,
+            );
         }
     }
 }

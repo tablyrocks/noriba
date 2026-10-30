@@ -26,6 +26,7 @@ pub mod sidebar;
 pub mod sidebar_panel;
 pub mod splitter;
 pub mod status_badges;
+pub mod status_label;
 pub mod status_motion;
 pub mod status_popup;
 pub mod terminal_backdrop;
@@ -37,7 +38,7 @@ pub mod viewer_container;
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{
-    HeaderAction, MainTerminalContainer, MainTerminalContainerHit, PreviewsButton, StatusLabel,
+    HeaderAction, MainTerminalContainer, MainTerminalContainerHit, PreviewsButton,
 };
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
@@ -58,6 +59,7 @@ pub use status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, STATUS_DOT_PX, StatusDot, brand_glyph,
     draw_badge, draw_emoji_badge, draw_mark, draw_status_dot,
 };
+pub use status_label::{LabelPart, StatusLabel, draw_status_label};
 pub use status_motion::*;
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};

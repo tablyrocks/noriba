@@ -329,8 +329,8 @@ fn the_header_drops_read_only_for_a_peer_that_takes_replies() {
     let (app, rid, _inbox) = setup();
     let remote = app.state().remote.get(rid).unwrap();
     let now = Instant::now();
-    let yes = crate::messaging::remote_status_label(remote, true, now).text;
-    let no = crate::messaging::remote_status_label(remote, false, now).text;
+    let yes = crate::messaging::remote_status_label(remote, true, now).text();
+    let no = crate::messaging::remote_status_label(remote, false, now).text();
     assert!(!yes.contains("read-only"), "{yes}");
     assert!(
         yes.contains("penkichi-2860 · claude (mac) · updated"),
@@ -560,7 +560,7 @@ fn the_status_line_says_why_nothing_can_be_sent() {
     let view = panel_view(&app);
     assert!(!view.keys_enabled && !view.send_enabled);
     assert_eq!(
-        view.status.map(|s| s.text).as_deref(),
+        view.status.map(|s| s.text()).as_deref(),
         Some("Can't send: the remote noriba is too old (needs v0.5.17+)")
     );
 }

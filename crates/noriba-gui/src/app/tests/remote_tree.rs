@@ -228,6 +228,6 @@ fn an_active_remote_terminal_names_the_header_and_marks_an_old_peer_read_only() 
         .expect("a main terminal container");
     assert_eq!(name.as_deref(), Some("claude (mac)"));
     let label = label.expect("a header label");
-    assert!(label.text.contains("read-only"), "{}", label.text);
-    assert!(label.text.contains("penkichi-2860"), "{}", label.text);
+    assert!(label.text().contains("read-only"), "{}", label.text());
+    assert!(label.text().contains("penkichi-2860"), "{}", label.text());
 }

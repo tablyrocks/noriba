@@ -152,7 +152,7 @@ os = ["macos"]
 kind = "auto"
 tests_macos = [
   "noriba-gui[test:partial_redraw_macos]::frame_after_a_status_label_is_full",
-  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::header_label_finished_success_residual_within_3s",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::the_residual_exit_line_uses_done_and_failed_dots",
 ]
 
 [[item]]

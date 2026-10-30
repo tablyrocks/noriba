@@ -169,7 +169,13 @@ pub(super) fn apply_session_badges(
                             } => Some(*kind),
                             _ => None,
                         });
-                        main_terminal_status_label(session_status, waiting_since, wait_kind, now)
+                        main_terminal_status_label(
+                            session_status,
+                            run_kind(sessions, remote, tid),
+                            waiting_since,
+                            wait_kind,
+                            now,
+                        )
                     };
                     header_status_label(session_label, crate::messaging::info_for(messaging, tid))
                 });
@@ -513,12 +519,12 @@ mod tests {
         let remote = RemoteHub::default();
 
         let cases = [
-            (t_perm, StatusTone::Waiting, "✋ Action Required — "),
-            (t_quest, StatusTone::Waiting, "❓ Question — "),
-            (t_auth, StatusTone::Waiting, "🔑 Sign-in required — "),
-            (t_done, StatusTone::Success, "✅ Turn complete — "),
-            (t_err, StatusTone::Failed, "❌ Error — "),
-            (t_work, StatusTone::Running, "⏳ Running — "),
+            (t_perm, StatusTone::Waiting, "Action Required — "),
+            (t_quest, StatusTone::Waiting, "Question — "),
+            (t_auth, StatusTone::Waiting, "Sign-in required — "),
+            (t_done, StatusTone::Success, "Turn complete — "),
+            (t_err, StatusTone::Failed, "Error — "),
+            (t_work, StatusTone::Running, "Running — "),
         ];
 
         for (tid, expected_tone, prefix) in cases {
@@ -551,9 +557,9 @@ mod tests {
 
             assert_eq!(label.tone, expected_tone);
             assert!(
-                label.text.starts_with(prefix),
+                label.text().starts_with(prefix),
                 "expected prefix '{prefix}', got '{}'",
-                label.text
+                label.text()
             );
         }
     }

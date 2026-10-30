@@ -634,9 +634,9 @@ fn a_wait_with_a_kind_enters_attention_with_that_kind_and_the_header_says_it() {
     );
     let label = remote_status_label(rt, true, Instant::now());
     assert!(
-        label.text.starts_with("✅ Turn complete — 2m"),
+        label.text().starts_with("Turn complete — 2m"),
         "{}",
-        label.text
+        label.text()
     );
     assert_eq!(label.tone, StatusTone::Success);
     assert_eq!(posts(&app), vec!["Turn complete".to_string()]);
@@ -753,9 +753,9 @@ fn a_wait_without_a_kind_is_a_plain_hand() {
     );
     let label = remote_status_label(rt, true, Instant::now());
     assert!(
-        label.text.starts_with("✋ Waiting for input"),
+        label.text().starts_with("Waiting for input"),
         "{}",
-        label.text
+        label.text()
     );
 }
 

@@ -15,8 +15,8 @@ use crate::widgets::{
     Badge, BadgeKind, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
     PanelSection, PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
     ProjectRail, RailTile, ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter,
-    SplitterDragState, StatusLabel, StatusTone, TOAST_HEIGHT, TOAST_WIDTH, TerminalBadges,
-    TerminalListItem, ToastNotification, ViewerContainer, WaitKind, heading_text,
+    SplitterDragState, StatusDot, StatusLabel, StatusTone, TOAST_HEIGHT, TOAST_WIDTH,
+    TerminalBadges, TerminalListItem, ToastNotification, ViewerContainer, WaitKind, heading_text,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -542,11 +542,26 @@ pub fn draw_widgets_page(
     );
     y += CAPTION_HEIGHT;
     let card_w = (content_w - OSC7501_MAIN_GAP) / 2.0;
-    for (i, (session, label_text, tone)) in [
-        ("claude", "✋ Action Required — 12s", StatusTone::Waiting),
-        ("claude", "❓ Question — 1m", StatusTone::Waiting),
-        ("agy", "✅ Turn complete — 5s", StatusTone::Success),
-        ("claude", "❌ Error — 2s", StatusTone::Failed),
+    for (i, (session, dot, label_text, tone)) in [
+        (
+            "claude",
+            StatusDot::Waiting,
+            "Action Required — 12s",
+            StatusTone::Waiting,
+        ),
+        (
+            "claude",
+            StatusDot::Waiting,
+            "Question — 1m",
+            StatusTone::Waiting,
+        ),
+        (
+            "agy",
+            StatusDot::Done,
+            "Turn complete — 5s",
+            StatusTone::Success,
+        ),
+        ("claude", StatusDot::Error, "Error — 2s", StatusTone::Failed),
     ]
     .into_iter()
     .enumerate()
@@ -556,10 +571,7 @@ pub fn draw_widgets_page(
         let card_x = CANVAS_PAD_X + col as f32 * (card_w + OSC7501_MAIN_GAP);
         let card_y = y + row as f32 * (OSC7501_MAIN_H + OSC7501_MAIN_GAP);
         MainTerminalContainer::new(Rect::new(card_x, card_y, card_w, OSC7501_MAIN_H), session)
-            .with_status_label(Some(StatusLabel {
-                text: label_text.to_string(),
-                tone,
-            }))
+            .with_status_label(Some(StatusLabel::with_dot(dot, label_text, tone)))
             .draw(canvas, fonts, palette, glow);
     }
     y += OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP;

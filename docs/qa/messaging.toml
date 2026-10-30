@@ -79,13 +79,18 @@ tests = [
 
 [[item]]
 id = "MSG-006"
-title = "GUI integration: a joined terminal gets the ⚡ (auto-enter) / ⏸️ (manual) badge on its sidebar row and preview card and its role in the main header, an unjoined terminal gets none, and the header keeps the Running / ✋ Waiting attention label first (with its tone) and appends the role after it"
+title = "GUI integration: a joined terminal gets the ⚡ (auto-enter) / ⏸️ (manual) badge on its sidebar row and preview card and its role in the main header, an unjoined terminal gets none, and the header keeps the Running / Waiting attention label (its status dot, words and tone) first and appends the role after it as a monochrome bolt / pause mark and the role text"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::badge_kinds_render_correct_glyphs",
   "noriba-gui[test:messaging_host]::header_status_label_keeps_the_session_label_first_and_appends_the_role",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::wait_labels_lead_with_the_dot_and_keep_their_words",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::no_label_text_contains_an_emoji",
+  "noriba-gallery[lib]::widgets::status_label::tests::status_label_measure_counts_dot_and_mark_slots",
+  "noriba-gallery[lib]::widgets::toast::tests::the_completion_toast_leads_with_a_dot",
   "noriba-gui[test:attention_pipeline]::a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it",
   "noriba-gui[test:attention_pipeline]::a_manual_join_shows_the_pause_badge_in_the_header",
   "noriba-gui[test:attention_pipeline]::a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card",
@@ -126,7 +131,7 @@ steps = """
 2. Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.
 3. On Machine A, run: noriba-cli msg join --role worker --auto-enter
 4. On Machine B, run: noriba-cli msg join --role manager
-5. Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.
+5. Verify the bolt mark and 'worker' appear in the header on Machine A and the pause mark and 'manager' on Machine B.
 6. On either machine, run: noriba-cli msg list -- both terminals are listed with their role and host.
 7. From Machine B, run: noriba-cli msg send --role worker 'echo Hello from Mac'
 8. Verify 'echo Hello from Mac' is received and executed in Machine A's terminal.
@@ -547,7 +552,7 @@ tests_macos = [
 
 [[item]]
 id = "MSG-030"
-title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at updated 0-1s ago; a wait the publisher marks Done shows ✅ on the viewer's row and header and raises a second notification with the agent's text"
+title = "Remote terminal view end to end in one process (#87): a terminal joined on a publisher host appears in a test app's sidebar and carousel within 5 s with nothing done on the viewer, selecting it makes the viewer ask for its screen, the screen shows the publisher's output and follows a new line, a remote wait raises exactly one local OS notification naming the host and terminal with the peer's text, and msg leave removes the row and its attention; a clean quit of the publisher (its host dropped) removes the row within 5 s, and a publisher that only sends heartbeats keeps the header at updated 0-1s ago; a wait the publisher marks Done shows the green dot on the viewer's row and header and raises a second notification with the agent's text"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -577,14 +582,14 @@ paths = [
 steps = """
 1. Run noriba on a Windows machine and a Mac with the same project and passcode
 2. On the Mac, run Claude Code in a terminal and `noriba-cli msg join --role mac --auto-enter` there
-3. On Windows, check a `🍎 <name>` row and a carousel card appear within 5 s without doing anything
-4. Select it: the Mac's screen shows with its colours, the header reads `🍎 <host> · <name> · read-only · updated 0s ago`, typing sends nothing
-5. Make Claude Code ask for a permission on the Mac; on Windows check ✋ on the row and card and an OS notification with Claude Code's text
+3. On Windows, check a row and a carousel card with the Apple glyph and `<name>` appear within 5 s without doing anything
+4. Select it: the Mac's screen shows with its colours, the header reads the Apple glyph then `<host> · <name> · read-only · updated 0s ago`, typing sends nothing
+5. Make Claude Code ask for a permission on the Mac; on Windows check the amber dot on the row and card and an OS notification with Claude Code's text
 6. Click the notification: noriba comes forward with the remote terminal selected and the question on screen
-7. Repeat 2-6 the other way round (a Windows terminal seen from the Mac, 🪟)
+7. Repeat 2-6 the other way round (a Windows terminal seen from the Mac, the Windows glyph)
 8. Make Claude Code on the other machine ask for a permission, then let it finish
 """
-expect = "The remote terminal appears, follows within a second, and the wait toast click selects it on both machines; the viewer's row and header show ✋ then ✅ with `Turn complete` / the agent's text in the notification"
+expect = "The remote terminal appears, follows within a second, and the wait toast click selects it on both machines; the viewer's row and header show the amber then the green dot with `Turn complete` / the agent's text in the notification"
 
 [[item]]
 id = "MSG-032"

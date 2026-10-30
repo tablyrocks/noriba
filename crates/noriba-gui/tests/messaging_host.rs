@@ -728,7 +728,7 @@ fn peers_beyond_the_inflight_cap_are_refused_at_once() {
 
 // --- header label composition (v0.5.4 Gate 2 review, Important: attention regression) ---
 
-use noriba_gallery::widgets::{BadgeKind, StatusLabel, StatusTone};
+use noriba_gallery::widgets::{BadgeKind, LabelPart, StatusDot, StatusLabel, StatusTone};
 use noriba_gui::messaging::{TerminalMessagingInfo, header_status_label};
 
 fn info(role: &str, auto_enter: bool) -> TerminalMessagingInfo {
@@ -745,19 +745,29 @@ fn info(role: &str, auto_enter: bool) -> TerminalMessagingInfo {
 #[test]
 fn header_status_label_keeps_the_session_label_first_and_appends_the_role() {
     assert_eq!(header_status_label(None, None), None);
-    let waiting = StatusLabel {
-        text: "✋ Waiting for input — 3m".into(),
-        tone: StatusTone::Waiting,
-    };
+    let waiting = StatusLabel::with_dot(
+        StatusDot::Waiting,
+        "Waiting for input — 3m",
+        StatusTone::Waiting,
+    );
     assert_eq!(
         header_status_label(Some(waiting.clone()), None),
         Some(waiting.clone())
     );
     let both = header_status_label(Some(waiting), Some(&info("worker", false))).unwrap();
-    assert_eq!(both.text, "✋ Waiting for input — 3m · ⏸️ worker");
+    assert_eq!(both.text(), "Waiting for input — 3m · worker");
+    assert_eq!(
+        both.parts[2..],
+        [
+            LabelPart::Text(" · ".into()),
+            LabelPart::Mark(BadgeKind::MsgManual),
+            LabelPart::Text("worker".into()),
+        ]
+    );
     assert_eq!(both.tone, StatusTone::Waiting);
     let alone = header_status_label(None, Some(&info("worker", true))).unwrap();
-    assert_eq!(alone.text, "⚡ worker");
+    assert_eq!(alone.text(), "worker");
+    assert_eq!(alone.parts[0], LabelPart::Mark(BadgeKind::MsgAutoEnter));
     assert_eq!(alone.tone, StatusTone::Running);
     assert_eq!(info("x", true).badge_kind(), BadgeKind::MsgAutoEnter);
     assert_eq!(info("x", false).badge_kind(), BadgeKind::MsgManual);

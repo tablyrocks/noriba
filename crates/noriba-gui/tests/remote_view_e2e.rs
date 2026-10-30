@@ -372,8 +372,8 @@ fn a_remote_done_shows_the_badge_and_a_notification_with_the_agents_text() {
     let rt = b.state().remote.get(rid).unwrap();
     assert!(
         remote_status_label(rt, true, Instant::now())
-            .text
-            .starts_with("✅ Turn complete")
+            .text()
+            .starts_with("Turn complete")
     );
     // Keep pumping for a quiet window so a stray third post would be caught.
     let settle = Instant::now() + Duration::from_millis(500);
@@ -439,9 +439,9 @@ fn a_heartbeat_only_publisher_keeps_the_header_age_near_zero() {
         Instant::now(),
     );
     assert!(
-        label.text.contains("updated 0s ago") || label.text.contains("updated 1s ago"),
+        label.text().contains("updated 0s ago") || label.text().contains("updated 1s ago"),
         "a heartbeat counts as an update: {}",
-        label.text
+        label.text()
     );
     drop(a);
 }

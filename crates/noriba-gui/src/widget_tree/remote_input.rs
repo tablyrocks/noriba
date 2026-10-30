@@ -63,7 +63,7 @@ pub fn status_label(
         }
         (None, Some(ReplyStatus::Failed(why))) => (failure_text(why), StatusTone::Failed),
     };
-    Some(StatusLabel { text, tone })
+    Some(StatusLabel::plain(text, tone))
 }
 
 fn failure_text(why: ReplyFailure) -> String {
@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     fn text(blocked: Option<ReplyBlocked>, last: Option<ReplyStatus>) -> Option<String> {
-        status_label(blocked, last).map(|l| l.text)
+        status_label(blocked, last).map(|l| l.text())
     }
 
     #[test]

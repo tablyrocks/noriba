@@ -7,6 +7,8 @@ use crate::primitives::{ElevationShadow, Icon, IconName, Rect, RoundedRect, Stro
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::preview_card::StatusTone;
+use crate::widgets::status_label::LABEL_DOT_GAP_PX;
+use crate::widgets::{DotSurface, STATUS_DOT_PX, StatusDot, draw_status_dot};
 use noriba_render::Canvas;
 
 pub const TOAST_WIDTH: f32 = 320.0;
@@ -400,21 +402,33 @@ impl ToastNotification {
         exit_code: Option<i32>,
         duration: std::time::Duration,
     ) {
-        let (glyph, tone) = match exit_code {
-            Some(0) | None => ("✓", StatusTone::Success),
-            Some(_) => ("❌", StatusTone::Failed),
+        let (dot, tone) = match exit_code {
+            Some(0) | None => (StatusDot::Done, StatusTone::Success),
+            Some(_) => (StatusDot::Failed, StatusTone::Failed),
         };
 
-        // 1) Status glyph + terminal name header
-        let title = format!("{glyph} {}", self.terminal_name);
+        // 1) Status dot + terminal name header
+        let title = self.terminal_name.clone();
         let title_lh = TextStyle::LabelMd.line_height_px();
         let dis_rect = self.dismiss_button_rect();
         let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        let text_x = self.rect.x + 14.0 + STATUS_DOT_PX + LABEL_DOT_GAP_PX;
+        draw_status_dot(
+            canvas,
+            palette,
+            (
+                self.rect.x + 14.0 + STATUS_DOT_PX / 2.0,
+                self.rect.y + 10.0 + title_lh / 2.0,
+            ),
+            dot,
+            DotSurface::Panel,
+            None,
+        );
         Text::new(
             Rect::new(
-                self.rect.x + 14.0,
+                text_x,
                 self.rect.y + 10.0,
-                title_width,
+                (title_width - STATUS_DOT_PX - LABEL_DOT_GAP_PX).max(0.0),
                 title_lh,
             ),
             title,
@@ -722,6 +736,43 @@ mod tests {
         let card = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
         let folder = toast_open_folder_button_rect(card);
         assert!(card.contains_rect(&folder));
+    }
+
+    #[test]
+    fn the_completion_toast_leads_with_a_dot() {
+        use noriba_render::{DrawCmd, FakeFontLoader, Paint};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        for (code, dot) in [(Some(0), StatusDot::Done), (Some(1), StatusDot::Failed)] {
+            let toast = ToastNotification::new_completion(
+                rect,
+                "build",
+                Some("cargo test".into()),
+                code,
+                std::time::Duration::from_secs(3),
+            );
+            let mut c = noriba_render::RecordingCanvas::new(1.0);
+            toast.draw(&mut c, &fonts, &palette);
+            let want = dot.color(&palette, DotSurface::Panel).with_alpha(1.0);
+            let disc = c.cmds.iter().any(|cmd| match cmd {
+                DrawCmd::FillRoundedRect {
+                    bounds,
+                    paint: Paint::Solid(color),
+                    ..
+                } => (bounds.right - bounds.left - STATUS_DOT_PX).abs() < 0.01 && *color == want,
+                _ => false,
+            });
+            assert!(disc, "no {dot:?} disc");
+            let title = c.cmds.iter().find_map(|cmd| match cmd {
+                DrawCmd::Text { text, bounds, .. } if bounds.top < rect.y + 12.0 => {
+                    Some(text.clone())
+                }
+                _ => None,
+            });
+            assert_eq!(title.as_deref(), Some("build"));
+        }
     }
 
     #[test]
