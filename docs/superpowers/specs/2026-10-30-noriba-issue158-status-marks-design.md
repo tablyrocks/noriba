@@ -45,8 +45,6 @@ Non-goals
 - Changing which states exist, how they are detected (OSC 7501, OSC 9, bell, exit codes), or when
   a wait clears.
 - OS notification text (toasts from the OS notification center keep their text).
-- The theme color system itself (the fixed `status_running` / `status_success` / `status_failed`
-  stay as they are; see §7).
 
 Anti-goals (a failure even if it works)
 
@@ -76,6 +74,36 @@ Anti-goals (a failure even if it works)
   and the popup detail. (Decided in the mockup review.)
 - The rail priority stays Waiting(n) > Error > Done > Running > Process, and its amber count disc
   stays (14 px, `attention`, digits in `on_primary`).
+
+### 3.1a Status colors are per theme
+
+**Decision (洋一郎さん, 2026-10-30): the status colors change per theme**, like `attention` already
+does. Today `status_running` #3B82F6, `status_success` #22C55E and `status_failed` #EF4444 are the
+same in all 24 themes (`tokens/themes/mod.rs`) and are contrast-tested only against
+`terminal_header`; #22C55E on Sky Light's `surface` #DCF0FF is about 2 : 1, below the 3 : 1 that a
+small UI mark needs, so a green dot fades on Light themes.
+
+- `ThemeCore` gains `status_running`, `status_success` and `status_failed`, set per theme in every
+  `tokens/themes/<concept>.rs` (Light and Dark), chosen to fit the concept (e.g. phosphor hues for
+  the CRT themes, the 8-bit primaries for EightBit) while staying recognisable as blue / green / red.
+  `Palette` keeps its field names, so callers do not change.
+- The contrast test in `tokens/themes/mod.rs` requires ≥ 3 : 1 for each status color and for
+  `attention` against every surface a dot sits on: `surface`, the row's selected background
+  (`primary_soft`), its own wait tint (`attention_soft`, or the color at α 0.15 over `surface`), and
+  `terminal_header` (cards and the main header are always dark). On Light themes this leaves a
+  mid-tone band (roughly relative luminance 0.15–0.25 on Sky Light); if a theme cannot meet both
+  sides with one value, the builder may add a `_on_dark` variant used only on the dark headers and
+  says so in the plan.
+- The tray / menu bar keeps two variants only (Light / Dark by the OS appearance, §4.5), using the
+  Sky palette's values for all four colors, not only `attention`.
+- `docs/guide/en/themes.md` and `docs/guide/ja/themes.md` list the new tokens: the per-theme
+  swatch SVGs (`docs/guide/{en,ja}/themes/gui-<concept>-<mode>.svg`, 24 × 2) gain swatches for
+  `status_running`, `status_success` and `status_failed`, and their UI previews show the new dots
+  instead of emoji. The SVGs were generated for #110 (spec
+  `2026-10-24-noriba-issue110-themes-guide-and-retro-palettes-design.md` §6.6); regenerate them the
+  same way (the generator is not in the tree, so the builder rebuilds it or edits the SVGs
+  consistently) and keep the en / ja sets identical. `gui-active-comparison.svg` is updated if its
+  rows show status marks.
 
 ### 3.2 Everything else = a monochrome glyph
 
@@ -175,9 +203,9 @@ on the always-dark preview card header and main terminal header. 16 px slot as t
   updated.
 - Colors are the rail's: Waiting `attention`, Error `status_failed`, Done `status_success`, Running
   `status_running`. The same colors on Windows and macOS. The hard-coded #2F80ED / #F2542D go away.
-- The tray is drawn over OS chrome, not the app theme, so `attention` is taken from the Sky palette
-  variant that matches the OS appearance (Light: #9E5E00, Dark: #FBBF24), not from the user's app
-  theme. Windows: the taskbar's light / dark mode; macOS: the menu bar's effective appearance.
+- The tray is drawn over OS chrome, not the app theme, so all four colors are taken from the Sky
+  palette variant that matches the OS appearance (e.g. `attention` Light #9E5E00, Dark #FBBF24;
+  the status colors from §3.1a's Sky values), not from the user's app theme. Windows: the taskbar's light / dark mode; macOS: the menu bar's effective appearance.
   (Builder's call on how the appearance is read; re-compose the icon when it changes.)
 - Windows keeps the dot without digits (#144 D20); one radius for every state is fine.
 - macOS menu bar title: a dot (drawn, or the "●" glyph in the state color) plus the count for
@@ -247,9 +275,13 @@ In every option the background / battery deferral and the motion setting still a
 - Exact Material Symbols per glyph, the dot slot width and gaps on the 4 px grid, the rail hop
   height, how the OS appearance is observed for the tray color, and the internal type names.
 - Whether the macOS menu bar dot is a drawn image or a colored "●" title.
+- The per-theme status color values (§3.1a), within the contrast rule and the concept of each theme;
+  洋一郎さん reviews them in the gallery and the theme guide.
 
 ## 8. Verification
 
+- Palette test: every theme's status colors and `attention` meet 3 : 1 against the surfaces in §3.1a.
+- `docs/guide/{en,ja}/themes.md` and their SVGs show the status swatches for all 24 themes.
 - Unit tests: dot color and bounce per state; glyph per mark; `TrayState` priority and colors per
   appearance; header label text per state including Process; the bounce curve.
 - Recording-canvas tests per widget: no emoji text runs remain in the row, card, header, popup and
