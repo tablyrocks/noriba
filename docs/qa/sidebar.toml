@@ -202,7 +202,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-011"
-title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows, the running row's ring and the waiting row's and tile's ripple at motion phase 0 (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
+title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows, the running row's dot and the waiting row's and tile's dots at motion phase 0 (the bounce rests there) (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -247,7 +247,7 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::sidebar_tests::a_remote_row_without_a_role_shows_the_host_alone",
   "noriba-gui[lib]::widget_tree::elsewhere::tests::collect_notables_skips_the_active_project_and_includes_remote_terminals",
   "noriba-gui[lib]::app::tests::remote_tree::a_waiting_remote_terminal_shows_attention_and_its_os_icon",
-  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_spins",
+  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_is_running",
   "noriba-gui[lib]::app::tests::remote_tree::a_stale_remote_terminal_shows_the_unplugged_badge",
   "noriba-gui[lib]::app::tests::remote_tree::a_remote_card_has_no_close_button",
   "noriba-gui[lib]::state::remote::tests::each_host_os_has_its_own_icon",
@@ -418,15 +418,15 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-022"
-title = "A running row draws the ring in place of ⏳ and a waiting row rings its attention badge inside the row height; a running tile breathes and an appealing tile rings its indicator inside the rail; without motion both draw as v0.5.26"
+title = "Only an appealing wait, error or done dot bounces, on a row, a card and a project tile (the tile's hop stays inside the list); a running or process dot is always still, the rail draws no ripple stroke, and without motion the dots are still"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_with_spin_draws_an_arc_instead_of_the_hourglass",
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_without_motion_keeps_the_hourglass",
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_waiting_row_with_ripple_draws_one_full_circle_around_the_attention_slot",
-  "noriba-gallery[lib]::widgets::status_motion::tests::motion_does_not_move_the_badge_geometry",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::a_bouncing_row_moves_only_its_dot",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_active_row_in_a_background_window_hops_its_dot",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_inactive_appealing_dot_hops_and_a_running_dot_never_does",
+  "noriba-gallery[lib]::widgets::preview_card::tests::a_bouncing_card_dot_moves_and_nothing_else",
   "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_bounces_its_dot",
   "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_dot_is_still_even_with_motion",
   "noriba-gallery[lib]::widgets::project_rail::tests::a_quiet_done_tile_dot_is_still_even_with_motion",
@@ -447,7 +447,7 @@ tests = [
   "noriba-gui[lib]::app::badges::tests::row_appeals_truth_table",
   "noriba-gui[lib]::app::badges::tests::appeal_follows_focus_for_a_wait_on_the_active_terminal",
   "noriba-gui[lib]::app::badges::tests::elsewhere_rows_always_appeal",
-  "noriba-gui[lib]::app::badges::tests::remote_rows_spin_and_ripple_like_local_ones",
+  "noriba-gui[lib]::app::badges::tests::remote_rows_show_working_and_waiting_like_local_ones",
 ]
 
 [[item]]
@@ -482,7 +482,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-026"
-title = "With real Claude Code the sidebar's ring turns while it works and the badges and tiles ripple while it waits, and `[sidebar] motion = false` restores the v0.5.26 look"
+title = "With real Claude Code the sidebar's running dots stay still while it works and the wait, error and done dots bounce on rows, cards and tiles until you look, and `[sidebar] motion = false` restores the v0.5.26 look"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "manual"
@@ -504,7 +504,7 @@ steps = """
 3. Start another task, switch away with Alt+Tab / Cmd+Tab and let it finish, then come back
 4. Set `[sidebar] motion = false` in settings.toml and restart; check again at 150% and 200% DPI
 """
-expect = "While it works the row's ring turns about once a second and the project tile's dot breathes; a question ripples on the row and on the tile; activating that terminal with noriba focused makes it quiet; a ✅ finished while noriba was in the background ripples until you come back; with motion = false the sidebar looks as in v0.5.26; the rings stay inside the row and the rail at every DPI"
+expect = "While it works the row's blue dot and the project tile's dot stay still; a question bounces its dot on the row and on the tile; activating that terminal with noriba focused makes it quiet; a finished task's green dot bounces while noriba was in the background until you come back; with motion = false every dot is still; the hop stays inside the row and the rail at every DPI"
 
 [[item]]
 id = "SIDEBAR-027"
@@ -523,7 +523,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-028"
-title = "A plain running process shows a static gear badge on its row and card and a grey tile dot that never breathes and never arms the sidebar motion deadline, while an agent keeps the turning ring and the breathing dot and arms it; the process badge hides while the terminal waits and the tile dot ranks below an agent's"
+title = "A plain running process shows a static gear badge on its row and card and a grey tile dot that never moves and never arms the sidebar motion deadline, while an agent's blue dot stays still and a waiting agent arms it; the process badge hides while the terminal waits and the tile dot ranks below an agent's"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
@@ -538,7 +538,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-029"
-title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row shows a still gear and its project tile a grey dot, and only Claude Code's row turns and its tile breathes"
+title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row shows a still gear and its project tile a grey dot, and neither dot ever moves while they only run (only a wait, error or done dot bounces)"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "manual"
@@ -556,4 +556,4 @@ steps = """
 2. In another terminal run Claude Code and give it a task that takes a while
 3. Look at the sidebar rows and the project tiles; try `[sidebar] motion = false` too
 """
-expect = "The server's row shows a still gear and its project tile a grey dot that does not breathe, in either motion setting; Claude Code's row turns (motion on) and its tile breathes; neither confuses the other"
+expect = "The server's row shows a still gear and its project tile a grey dot that does not move, in either motion setting; Claude Code's row shows a still blue dot while it works; neither confuses the other"

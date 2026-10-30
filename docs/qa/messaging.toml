@@ -745,7 +745,7 @@ tests = [
   "noriba-gui[lib]::app::mirror_publish::tests::wire_status_maps_agent_to_agent_working",
   "noriba-gui[lib]::state::run_kind::tests::remote_agent_working_and_running_map_to_agent_and_process",
   "noriba-gui[lib]::state::run_kind::tests::a_stale_remote_runs_nothing",
-  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_spins",
+  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_is_running",
 ]
 
 [[item]]
