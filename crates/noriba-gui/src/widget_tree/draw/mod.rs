@@ -20,9 +20,9 @@ use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
-    PanelSection, PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail,
-    ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter, StatusLabel, TerminalBadges,
-    TerminalListItem as GalleryTerminalListItem, ViewerContainer,
+    PanelSection, PreviewCard as GalleryPreviewCard, PreviewCarousel as GalleryPreviewCarousel,
+    ProjectHeader, ProjectRail, ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter,
+    StatusLabel, TerminalBadges, TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };
 use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, LayerRequest, Paint};
 

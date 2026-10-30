@@ -249,12 +249,12 @@ impl PreviewCarousel {
         self.next_button().draw(canvas, fonts, palette);
 
         let viewport = self.viewport_rect();
-        // The viewport clip is generous vertically so each card's
-        // Level 1 shadow is not sheared off at the top and bottom.
+        // The viewport clip has generous headroom so each card's Level 1
+        // shadow and border stroke are not sheared off at the edges (#161).
         let clip = Bounds {
-            left: viewport.x,
+            left: viewport.x - Self::NAV_GAP_PX,
             top: viewport.y - 24.0,
-            right: viewport.right(),
+            right: viewport.right() + Self::NAV_GAP_PX,
             bottom: viewport.bottom() + 24.0,
         };
         canvas.push_clip(ClipShape::Rect {
@@ -493,5 +493,49 @@ mod tests {
         // isolate the body. If that constant ever moves this test fails and
         // whoever changed it must revisit the aspect derivation.
         assert_eq!(MainTerminalContainer::HEADER_HEIGHT_PX, 44.0);
+    }
+
+    #[test]
+    fn carousel_draw_clip_expands_horizontally_by_nav_gap() {
+        use noriba_render::{
+            ClipShape, DrawCmd, FakeFontLoader, RecordingCanvas, RenderError, ShadowFactory,
+            ShadowId, ShadowSpec,
+        };
+        use std::rc::Rc;
+        struct DummyShadowFactory;
+        impl ShadowFactory for DummyShadowFactory {
+            fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+                Ok(ShadowId(1))
+            }
+        }
+        let mut factory = DummyShadowFactory;
+        let shadow = ElevationShadow::new_baked(
+            &mut factory,
+            crate::tokens::Elevation::Level1,
+            20.0,
+            &Palette::for_theme(noriba_config::AppTheme::default()),
+        )
+        .expect("bake");
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::cool_dark();
+        let c = carousel(3);
+        let mut canvas = RecordingCanvas::new(1.0);
+        c.draw(&mut canvas, &fonts, &palette, &shadow);
+        let clip_cmd = canvas
+            .cmds
+            .iter()
+            .find_map(|cmd| match cmd {
+                DrawCmd::PushClip(ClipShape::Rect { bounds, .. }) => Some(*bounds),
+                _ => None,
+            })
+            .expect("PushClip");
+        let viewport = c.viewport_rect();
+        assert_eq!(clip_cmd.left, viewport.x - PreviewCarousel::NAV_GAP_PX);
+        assert_eq!(
+            clip_cmd.right,
+            viewport.right() + PreviewCarousel::NAV_GAP_PX
+        );
+        assert_eq!(clip_cmd.top, viewport.y - 24.0);
+        assert_eq!(clip_cmd.bottom, viewport.bottom() + 24.0);
     }
 }

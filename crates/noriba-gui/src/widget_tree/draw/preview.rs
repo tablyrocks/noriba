@@ -96,13 +96,13 @@ pub(super) fn draw_preview_carousel(
         );
     }
 
-    // Generous vertical clip so each card's Level 1 shadow isn't sheared
-    // off at the top and bottom, matching the gallery widget's own
-    // viewport clip.
+    // The viewport clip has generous headroom so each card's Level 1
+    // shadow and border stroke are not sheared off at the edges (#161),
+    // matching the gallery widget's own viewport clip.
     let clip = Bounds {
-        left: viewport_rect.x,
+        left: viewport_rect.x - GalleryPreviewCarousel::NAV_GAP_PX,
         top: viewport_rect.y - 24.0,
-        right: viewport_rect.right(),
+        right: viewport_rect.right() + GalleryPreviewCarousel::NAV_GAP_PX,
         bottom: viewport_rect.bottom() + 24.0,
     };
     canvas.push_clip(ClipShape::Rect {
