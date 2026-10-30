@@ -45,6 +45,17 @@ pub(super) struct ThemeCore {
     pub attention: Rgb,
     pub attention_soft: Rgb,
     pub danger: Rgb,
+    /// Dot colors of the unified status marks (#158), tuned per theme to
+    /// read at 3:1 on every dot surface.
+    pub status_running: Rgb,
+    pub status_success: Rgb,
+    pub status_failed: Rgb,
+    /// Overrides for the same four colors on the dark `terminal_header`
+    /// (`None` = the base value already reads there).
+    pub status_running_on_header: Option<Rgb>,
+    pub status_success_on_header: Option<Rgb>,
+    pub status_failed_on_header: Option<Rgb>,
+    pub attention_on_header: Option<Rgb>,
 }
 
 impl ThemeCore {
@@ -87,9 +98,25 @@ impl ThemeCore {
             on_danger,
             scrim: Rgb::new(0x00, 0x00, 0x00),
             bell_flash: Rgb::new(0xFF, 0xFF, 0xFF),
-            status_running: Rgb::new(0x3B, 0x82, 0xF6),
-            status_success: Rgb::new(0x22, 0xC5, 0x5E),
-            status_failed: Rgb::new(0xEF, 0x44, 0x44),
+            status_running: self.status_running,
+            status_success: self.status_success,
+            status_failed: self.status_failed,
+            status_running_on_header: match self.status_running_on_header {
+                Some(c) => c,
+                None => self.status_running,
+            },
+            status_success_on_header: match self.status_success_on_header {
+                Some(c) => c,
+                None => self.status_success,
+            },
+            status_failed_on_header: match self.status_failed_on_header {
+                Some(c) => c,
+                None => self.status_failed,
+            },
+            attention_on_header: match self.attention_on_header {
+                Some(c) => c,
+                None => self.attention,
+            },
             shadow_primary: self.primary,
             shadow_secondary: self.secondary,
         }
@@ -176,6 +203,68 @@ mod tests {
     }
 
     #[test]
+    fn status_colors_and_attention_read_on_every_dot_surface() {
+        for (theme, p) in all() {
+            for (name, c, tint) in [
+                (
+                    "status_running",
+                    p.status_running,
+                    p.status_running.over(p.surface, 0.15),
+                ),
+                (
+                    "status_success",
+                    p.status_success,
+                    p.status_success.over(p.surface, 0.15),
+                ),
+                (
+                    "status_failed",
+                    p.status_failed,
+                    p.status_failed.over(p.surface, 0.15),
+                ),
+                ("attention", p.attention, p.attention_soft),
+            ] {
+                for (bg_name, bg) in [
+                    ("surface", p.surface),
+                    ("surface_subtle", p.surface_subtle),
+                    ("surface_secondary_subtle", p.surface_secondary_subtle),
+                    ("own tint", tint),
+                ] {
+                    assert!(
+                        contrast(c, bg) >= 3.0,
+                        "{theme:?} {name}/{bg_name} = {:.2}",
+                        contrast(c, bg)
+                    );
+                }
+            }
+            for (name, c) in [
+                ("status_running_on_header", p.status_running_on_header),
+                ("status_success_on_header", p.status_success_on_header),
+                ("status_failed_on_header", p.status_failed_on_header),
+                ("attention_on_header", p.attention_on_header),
+            ] {
+                assert!(
+                    contrast(c, p.terminal_header) >= 3.0,
+                    "{theme:?} {name}/terminal_header = {:.2}",
+                    contrast(c, p.terminal_header)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn status_colors_differ_per_theme() {
+        let sky = Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode: ThemeMode::Light,
+        });
+        let crt = Palette::for_theme(AppTheme {
+            concept: ThemeConcept::GreenCrt,
+            mode: ThemeMode::Dark,
+        });
+        assert_ne!(sky.status_success, crt.status_success);
+    }
+
+    #[test]
     fn every_theme_meets_the_contrast_rules() {
         let mut failures = Vec::new();
         for (t, p) in all() {
@@ -251,14 +340,14 @@ mod tests {
                 ("danger/surface", p.danger, p.surface, 3.0),
                 ("on_danger/danger", p.on_danger, p.danger, 4.5),
                 (
-                    "status_running/terminal_header",
-                    p.status_running,
+                    "status_running_on_header/terminal_header",
+                    p.status_running_on_header,
                     p.terminal_header,
                     3.0,
                 ),
                 (
-                    "status_success/terminal_header",
-                    p.status_success,
+                    "status_success_on_header/terminal_header",
+                    p.status_success_on_header,
                     p.terminal_header,
                     3.0,
                 ),
@@ -319,7 +408,6 @@ mod tests {
         assert_eq!(dark.shadow_secondary, dark.secondary);
         assert_eq!(dark.scrim, Rgb::new(0, 0, 0));
         assert_eq!(dark.bell_flash, Rgb::new(0xFF, 0xFF, 0xFF));
-        assert_eq!(dark.status_failed, Rgb::new(0xEF, 0x44, 0x44));
     }
 
     #[test]

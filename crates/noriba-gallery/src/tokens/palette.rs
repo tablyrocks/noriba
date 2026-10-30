@@ -30,6 +30,13 @@ impl Rgb {
         ]
     }
 
+    /// This colour blended at `alpha` over `bg` (straight alpha), opaque.
+    pub fn over(self, bg: Rgb, alpha: f32) -> Rgb {
+        let a = alpha.clamp(0.0, 1.0);
+        let mix = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
+        Rgb::new(mix(self.r, bg.r), mix(self.g, bg.g), mix(self.b, bg.b))
+    }
+
     /// This colour at `alpha` as a Canvas `Color`. Goes through
     /// `to_rgba_f32`, so the four f32 values are bit-identical to what the
     /// Direct2D paths built from it (alpha clamped to `0.0..=1.0`).
@@ -98,6 +105,12 @@ pub struct Palette {
     pub status_running: Rgb,
     pub status_success: Rgb,
     pub status_failed: Rgb,
+    /// The same colors tuned for the dark `terminal_header` (equal to the
+    /// base value when that already reads there).
+    pub status_running_on_header: Rgb,
+    pub status_success_on_header: Rgb,
+    pub status_failed_on_header: Rgb,
+    pub attention_on_header: Rgb,
     /// Tints of the elevation shadows (alpha lives in `elevation.rs`).
     pub shadow_primary: Rgb,
     pub shadow_secondary: Rgb,
