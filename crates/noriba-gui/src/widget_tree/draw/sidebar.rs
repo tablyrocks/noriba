@@ -1,8 +1,6 @@
 use super::*;
 use crate::state::remote::badge_for_os;
-use noriba_gallery::widgets::{
-    BOUNCE_PERIOD, BREATHE_PERIOD, MotionPhase, RIPPLE_PERIOD, RailMotion, RowMotion,
-};
+use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion};
 
 /// v0.5.16: rebuilds the gallery `Sidebar` (rail + panel) from the tree's
 /// `WidgetNode::Sidebar`, pushes its hit targets and draws it, then the hover
@@ -45,11 +43,12 @@ pub(super) fn draw_sidebar(
     // #140: one phase per cycle, read once so every badge of the frame
     // moves together; with motion off nothing is computed or passed on.
     let motion_on = animations.sidebar_motion;
-    let breathe = motion_on.then(|| animations.motion_phase(now, BREATHE_PERIOD));
-    let ripple = motion_on.then(|| animations.motion_phase(now, RIPPLE_PERIOD));
-    let rail_motion = motion_on.then_some(RailMotion { breathe, ripple });
-    // #158: rows only bounce; one phase for every appealing row of the frame.
-    let row_motion = motion_on.then(|| animations.motion_phase(now, BOUNCE_PERIOD));
+    // #158: rows and tiles only bounce; one phase for every appealing mark of the frame.
+    let bounce = motion_on.then(|| animations.motion_phase(now, BOUNCE_PERIOD));
+    let rail_motion = bounce.map(|phase| RailMotion {
+        bounce: Some(phase),
+    });
+    let row_motion = bounce;
 
     let rail = ProjectRail::new(Rect::default())
         .with_tiles(

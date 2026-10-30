@@ -113,7 +113,7 @@ fn a_waiting_remote_terminal_shows_attention_and_its_os_icon() {
 }
 
 #[test]
-fn remote_running_is_a_process_and_agent_working_spins() {
+fn remote_running_is_a_process_and_agent_working_is_running() {
     let (mut app, pid, inbox) = fixture();
     let mut running = state([1; 16], "build", None);
     running.status = WireStatus::Running;

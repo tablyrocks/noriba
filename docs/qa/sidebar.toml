@@ -403,20 +403,16 @@ tests_macos = [
 
 [[item]]
 id = "SIDEBAR-021"
-title = "Motion phase, ring, breathe and ripple geometry follow the spec values (1 s / 1.4 s periods, 6 px ring, 1.35× breathe, 7 px row ripple, 3 px tile ripple) and the ripple colour follows the wait kind"
+title = "The bounce cycle follows the spec values (2400 ms cycle, 650 ms hop, 33 ms hop frames, 7 px peak, squash on take-off and landing) and the motion phase runs from the origin"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::phase_wraps_within_the_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::periods_match_the_spec",
-  "noriba-gallery[lib]::widgets::status_motion::tests::spin_turns_once_per_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::breathe_peaks_mid_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_expands_and_fades",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_colors_follow_the_wait_kind",
-  "noriba-gallery[lib]::widgets::status_motion::tests::spin_badge_is_one_arc_centred_in_the_slot",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_circle_is_a_full_radius_rounded_rect_at_the_expanded_radius",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_rounded_grows_at_most_three_px_on_a_tile",
+  "noriba-gallery[lib]::widgets::status_motion::tests::the_bounce_cycle_matches_the_spec",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_is_still_outside_the_hop",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_peaks_seven_px_up",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_squashes_on_take_off_and_landing",
   "noriba-gui[lib]::animation::tests::motion_phase_runs_from_the_origin",
 ]
 
@@ -431,9 +427,12 @@ tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_without_motion_keeps_the_hourglass",
   "noriba-gallery[lib]::widgets::status_motion::tests::a_waiting_row_with_ripple_draws_one_full_circle_around_the_attention_slot",
   "noriba-gallery[lib]::widgets::status_motion::tests::motion_does_not_move_the_badge_geometry",
-  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_breathes_when_motion_is_on",
-  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail",
-  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_bounces_its_dot",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_dot_is_still_even_with_motion",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_quiet_done_tile_dot_is_still_even_with_motion",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_wait_count_disc_bounces_with_its_digits",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_rail_draws_no_ripple_stroke",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_hop_stays_inside_the_list_clip",
   "noriba-gallery[lib]::widgets::project_rail::tests::motion_none_draws_exactly_what_v0_5_26_drew",
   "noriba-gallery[lib]::widgets::sidebar::tests::with_rail_keeps_the_motion_so_the_tiles_animate",
 ]
@@ -531,7 +530,7 @@ kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::process_badge_is_a_gear",
   "noriba-gallery[lib]::widgets::status_badges::tests::stack_puts_process_where_running_would_be_and_hides_it_while_waiting",
-  "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_breathes",
+  "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_moves",
   "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_gear_and_does_not_arm_motion",
   "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_still_spins_and_arms_motion",

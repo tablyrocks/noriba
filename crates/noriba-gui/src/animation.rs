@@ -64,7 +64,7 @@ pub struct AnimationState {
     /// previous active terminal and an `In` on the new one so the bar
     /// visibly hands off rather than jump-cutting.
     pub gradient_bars: HashMap<TerminalId, HoverFade>,
-    /// #140: the instant the sidebar's spinner / breathe / ripple clock
+    /// #140: the instant the sidebar's bounce clock
     /// started; every motion phase is the time elapsed since it.
     pub motion_origin: Instant,
     /// #140: `[sidebar] motion` — whether the sidebar's status indicators
@@ -179,23 +179,24 @@ impl AnimationState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_gallery::widgets::status_motion::SPIN_PERIOD;
+    use noriba_gallery::widgets::status_motion::BOUNCE_PERIOD;
 
     #[test]
     fn motion_phase_runs_from_the_origin() {
         let mut s = AnimationState::new();
         let t0 = Instant::now();
         s.motion_origin = t0;
-        assert_eq!(s.motion_phase(t0, SPIN_PERIOD).0, 0.0);
+        assert_eq!(s.motion_phase(t0, BOUNCE_PERIOD).0, 0.0);
         assert!(
-            (s.motion_phase(t0 + Duration::from_millis(250), SPIN_PERIOD)
+            (s.motion_phase(t0 + Duration::from_millis(600), BOUNCE_PERIOD)
                 .0
                 - 0.25)
                 .abs()
                 < 1e-6
         );
         assert_eq!(
-            s.motion_phase(t0 - Duration::from_millis(5), SPIN_PERIOD).0,
+            s.motion_phase(t0 - Duration::from_millis(5), BOUNCE_PERIOD)
+                .0,
             0.0,
             "before the origin reads as zero"
         );

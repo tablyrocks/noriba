@@ -70,8 +70,8 @@ pub struct TerminalRow {
     /// remote `AgentWorking`), a plain process is `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_session_badges`). Drives the static
-    /// Hourglass badge in the sidebar row.
+    /// tree is built (see `apply_session_badges`). Drives the running
+    /// dot in the sidebar row.
     pub is_running: bool,
     /// #144: a plain process (`Running { by: Process }` or a remote `Running`, not an agent)
     /// runs; draws the static gear.
@@ -106,8 +106,8 @@ pub struct PreviewCardLayout {
     /// `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_session_badges`). Drives the static
-    /// Hourglass badge in the preview card header — the original v0.4.6
+    /// tree is built (see `apply_session_badges`). Drives the running
+    /// dot in the preview card header — the original v0.4.6
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,

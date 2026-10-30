@@ -42,7 +42,7 @@ pub enum DeadlineKind {
     /// #90: refresh the wait age (`✋ 3m`) shown in the sidebar's
     /// ELSEWHERE section, once a minute.
     SidebarAge,
-    /// #140: the next frame of the sidebar's spinner / breathe / ripple.
+    /// #140: the next frame of the sidebar's bounce.
     SidebarMotion,
     /// #144: refresh the wait age the tray popup shows; its frame only
     /// needs Phase A, which runs whether or not the window is hidden.

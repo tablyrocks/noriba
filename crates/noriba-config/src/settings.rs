@@ -63,10 +63,9 @@ impl Default for SettingsState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SidebarSettings {
-    /// When true, the sidebar animates its status indicators: the running
-    /// row's ring, the tile's breathing dot and the ripple on waiting badges
-    /// and tiles (#140). When false, the static ⏳ and badges are drawn
-    /// instead. Default true.
+    /// When true, the sidebar animates its status indicators: the
+    /// hop of the wait, error and done dots on rows, cards and tiles
+    /// (#140, #158). When false, the dots stay still. Default true.
     pub motion: bool,
 }
 

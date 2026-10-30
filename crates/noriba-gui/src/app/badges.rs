@@ -885,7 +885,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_rows_spin_and_ripple_like_local_ones() {
+    fn remote_rows_show_working_and_waiting_like_local_ones() {
         let (mut state, pid, tid) = one_project_with_active_terminal();
         state.window_state.focused = true;
         let rtid = TerminalId::new();
@@ -935,8 +935,8 @@ mod tests {
             let row = current.iter().find(|r| r.tid == rtid).unwrap();
             (row.is_running, row.appeal)
         };
-        assert!(rows_of(&HashMap::new()).0, "a remote agent spins");
+        assert!(rows_of(&HashMap::new()).0, "a remote agent works");
         let done = waiting(rtid, WaitKind::Done);
-        assert!(rows_of(&done).1, "a remote wait ripples");
+        assert!(rows_of(&done).1, "a remote wait appeals");
     }
 }

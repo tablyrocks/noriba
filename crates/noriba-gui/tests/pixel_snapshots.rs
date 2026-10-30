@@ -144,9 +144,9 @@ fn scene_badges(app: &mut App) {
 /// shows a terminal that has waited two minutes (`2m`) and one whose shell
 /// exited non-zero with the exit unseen (the failure marker).
 /// v0.5.27 (#140): a non-active terminal of the active project is running,
-/// so its row draws the ring in place of the hourglass and the tile's dot
-/// breathes (#144: an agent, OSC 7501 working; a third terminal runs a plain
-/// command and draws the gear), and the waiting ELSEWHERE row and its tile ripple; the active
+/// so its row draws the running dot and the tile's dot
+/// stays still (#144: an agent, OSC 7501 working; a third terminal runs a plain
+/// command and draws the gear), and the waiting ELSEWHERE row and its tile bounce; the active
 /// terminal stays idle so the header shows no elapsed seconds, and the motion
 /// clock is pinned so every frame draws phase 0.
 fn scene_sidebar_expanded(app: &mut App) {

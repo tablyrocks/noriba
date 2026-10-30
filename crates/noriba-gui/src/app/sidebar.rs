@@ -102,8 +102,8 @@ impl App {
         }
     }
 
-    /// #140 (spec §4): while a sidebar badge moves (a running spinner, a
-    /// breathing dot, an attention ripple) and the motion setting is on, ask
+    /// #140 (spec §4): while a sidebar badge moves (a bouncing wait, error
+    /// or done dot) and the motion setting is on, ask
     /// for a frame one motion interval from now (100 ms, 250 ms deferred in
     /// the background on battery); a frame run because that deadline is due
     /// must be full (the phase is a time-driven visual no request covers).

@@ -66,7 +66,7 @@ impl Sidebar {
 
     /// Takes `rail`'s tiles and scroll; keeps the rect and the collapsed flag
     /// this card computed (the scroll is clamped against them).
-    /// #140: also takes the rail's motion, or the tiles never breathe or ripple.
+    /// #140: also takes the rail's motion, or the tiles never bounce.
     pub fn with_rail(mut self, rail: ProjectRail) -> Self {
         self.rail = ProjectRail::new(self.rail.rect)
             .with_collapsed(self.rail.collapsed)
@@ -254,8 +254,7 @@ mod tests {
     fn with_rail_keeps_the_motion_so_the_tiles_animate() {
         use crate::widgets::{MotionPhase, RailMotion};
         let motion = Some(RailMotion {
-            breathe: Some(MotionPhase(0.5)),
-            ripple: Some(MotionPhase(0.0)),
+            bounce: Some(MotionPhase(0.1)),
         });
         let rail = ProjectRail::new(Rect::default())
             .with_tiles(vec![RailTile::new("p")])

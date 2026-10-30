@@ -33,12 +33,6 @@ pub enum IconName {
     Settings,
     /// bell — notifications
     Bell,
-    /// red error indicator — v0.4.6, unread command failures
-    Failed,
-    /// hourglass — v0.4.6 revision, static "command running" indicator
-    /// used by Sidebar / PreviewCard header badges in place of the
-    /// original animated `Spinner` primitive.
-    Hourglass,
     /// `«` — collapse the sidebar into the rail (v0.5.1).
     DoubleArrowLeft,
     /// `»` — expand the rail back into the sidebar (v0.5.1).
@@ -79,8 +73,6 @@ impl IconName {
             Self::Terminal => '\u{eb8e}',
             Self::Settings => '\u{e8b8}',
             Self::Bell => '\u{e7f4}',
-            Self::Failed => '\u{eb84}',
-            Self::Hourglass => '\u{e88b}',
             Self::DoubleArrowLeft => '\u{eac3}',
             Self::DoubleArrowRight => '\u{eac9}',
             Self::DoubleArrowUp => '\u{eacf}',
@@ -147,11 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn failed_icon_codepoint() {
-        assert_eq!(IconName::Failed.codepoint(), '\u{eb84}');
-    }
-
-    #[test]
     fn add_icon_codepoint_is_pua() {
         // Sanity: every Material Symbols codepoint lives in the
         // Unicode Private Use Area (E000..F8FF).
@@ -166,8 +153,6 @@ mod tests {
             IconName::Terminal,
             IconName::Settings,
             IconName::Bell,
-            IconName::Failed,
-            IconName::Hourglass,
             IconName::DoubleArrowLeft,
             IconName::DoubleArrowRight,
             IconName::DoubleArrowUp,

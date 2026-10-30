@@ -1,27 +1,6 @@
-//! #140: sidebar status motion (spinning ring, breathing tile, ripple); every motion is a pure function of a 0..1 phase, drawn through existing `Canvas` methods on both backends.
+//! #158: sidebar status motion (the bounce of the appealing dots); every motion is a pure function of a 0..1 phase, drawn through existing `Canvas` methods on both backends.
 
-use std::f32::consts::{PI, TAU};
 use std::time::Duration;
-
-use crate::primitives::{Rect, Spinner};
-use crate::tokens::{Palette, Rgb};
-use crate::widgets::WaitKind;
-use noriba_render::{Bounds, Canvas};
-
-/// One full turn of the Running ring.
-pub const SPIN_PERIOD: Duration = Duration::from_millis(1000);
-/// One breath of the Running project tile.
-pub const BREATHE_PERIOD: Duration = Duration::from_millis(1400);
-/// One expanding ripple of a waiting terminal.
-pub const RIPPLE_PERIOD: Duration = Duration::from_millis(1400);
-
-pub const RING_RADIUS_PX: f32 = 6.0;
-pub const RING_STROKE_PX: f32 = 1.5;
-pub const RIPPLE_BASE_RADIUS_PX: f32 = 7.0;
-pub const RIPPLE_EXPAND_PX: f32 = 7.0;
-pub const RIPPLE_STROKE_PX: f32 = 1.5;
-/// Tiles expand the ripple by 3 px at most, so it stays inside the rail.
-pub const TILE_RIPPLE_SCALE: f32 = 3.0 / 7.0;
 
 /// One full cycle of the appealing-dot bounce: a hop, then rest.
 pub const BOUNCE_PERIOD: Duration = Duration::from_millis(2400);
@@ -106,245 +85,39 @@ pub struct RowMotion {
     pub bounce: Option<MotionPhase>,
 }
 
-/// Motion state of one project tile.
+/// Motion state of one project tile (#158): the bounce phase of its appealing dot.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RailMotion {
-    pub breathe: Option<MotionPhase>,
-    pub ripple: Option<MotionPhase>,
-}
-
-/// Start angle of the spinning arc: one full turn per period.
-pub fn spin_start_rad(phase: MotionPhase) -> f32 {
-    phase.0 * TAU
-}
-
-/// Breathing `(scale, alpha)`, peaking at mid phase.
-pub fn breathe(phase: MotionPhase) -> (f32, f32) {
-    let s = (phase.0 * PI).sin();
-    (1.0 + 0.35 * s, 1.0 - 0.4 * s)
-}
-
-/// Ripple `(expand_px, alpha)`: ease-out expansion while fading out.
-pub fn ripple(phase: MotionPhase) -> (f32, f32) {
-    let inv = 1.0 - phase.0;
-    let eased = 1.0 - inv * inv;
-    (RIPPLE_EXPAND_PX * eased, 0.8 * inv)
-}
-
-/// Ripple colour for a wait kind.
-pub fn ripple_color(kind: WaitKind, palette: &Palette) -> Rgb {
-    match kind {
-        WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
-        WaitKind::Done => palette.status_success,
-        WaitKind::Error => palette.status_failed,
-    }
-}
-
-/// Draw the spinning Running ring centred in the badge `slot`.
-pub fn draw_spin_badge(canvas: &mut dyn Canvas, palette: &Palette, slot: Rect, phase: MotionPhase) {
-    let c = palette.status_running;
-    Spinner {
-        center: (slot.x + slot.width / 2.0, slot.y + slot.height / 2.0),
-        radius: RING_RADIUS_PX,
-        color: (c.r, c.g, c.b, 255),
-        phase: phase.0,
-    }
-    .draw(canvas);
-}
-
-/// Draw a full-circle ripple; rows pass `1.0` as `expand_scale`, tiles `TILE_RIPPLE_SCALE`.
-/// It strokes a full-radius rounded rect because a 2π `stroke_arc` has start == end and Direct2D's `AddArc` draws nothing.
-pub fn draw_ripple_circle(
-    canvas: &mut dyn Canvas,
-    center: (f32, f32),
-    base_radius: f32,
-    expand_scale: f32,
-    phase: MotionPhase,
-    color: Rgb,
-) {
-    let (expand, alpha) = ripple(phase);
-    let r = base_radius + expand * expand_scale;
-    canvas.stroke_rounded_rect(
-        Bounds {
-            left: center.0 - r,
-            top: center.1 - r,
-            right: center.0 + r,
-            bottom: center.1 + r,
-        },
-        r,
-        color.with_alpha(alpha),
-        RIPPLE_STROKE_PX,
-    );
-}
-
-/// Draw a rounded-rect ripple that grows at most 3 px on every side; tiles only.
-pub fn draw_ripple_rounded(
-    canvas: &mut dyn Canvas,
-    rect: Rect,
-    radius: f32,
-    phase: MotionPhase,
-    color: Rgb,
-) {
-    let (expand, alpha) = ripple(phase);
-    let grow = expand * TILE_RIPPLE_SCALE;
-    let bounds = Bounds::from(rect);
-    canvas.stroke_rounded_rect(
-        Bounds {
-            left: bounds.left - grow,
-            top: bounds.top - grow,
-            right: bounds.right + grow,
-            bottom: bounds.bottom + grow,
-        },
-        radius + grow,
-        color.with_alpha(alpha),
-        RIPPLE_STROKE_PX,
-    );
+    pub bounce: Option<MotionPhase>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_render::{DrawCmd, RecordingCanvas};
 
     #[test]
     fn phase_wraps_within_the_period() {
         assert_eq!(
-            MotionPhase::from_elapsed(Duration::ZERO, SPIN_PERIOD).0,
+            MotionPhase::from_elapsed(Duration::ZERO, BOUNCE_PERIOD).0,
             0.0
         );
         assert!(
-            (MotionPhase::from_elapsed(Duration::from_millis(500), SPIN_PERIOD).0 - 0.5).abs()
+            (MotionPhase::from_elapsed(Duration::from_millis(1200), BOUNCE_PERIOD).0 - 0.5).abs()
                 < 1e-6
         );
         assert!(
-            (MotionPhase::from_elapsed(Duration::from_millis(1700), BREATHE_PERIOD).0
-                - 300.0 / 1400.0)
+            (MotionPhase::from_elapsed(Duration::from_millis(3000), BOUNCE_PERIOD).0
+                - 600.0 / 2400.0)
                 .abs()
                 < 1e-6
         );
     }
 
     #[test]
-    fn periods_match_the_spec() {
-        assert_eq!(SPIN_PERIOD, Duration::from_millis(1000));
-        assert_eq!(BREATHE_PERIOD, Duration::from_millis(1400));
-        assert_eq!(RIPPLE_PERIOD, Duration::from_millis(1400));
-    }
-
-    #[test]
-    fn spin_turns_once_per_period() {
-        assert_eq!(spin_start_rad(MotionPhase(0.0)), 0.0);
-        assert!((spin_start_rad(MotionPhase(0.5)) - std::f32::consts::PI).abs() < 1e-6);
-    }
-
-    #[test]
-    fn breathe_peaks_mid_period() {
-        assert_eq!(breathe(MotionPhase(0.0)), (1.0, 1.0));
-        let (s, a) = breathe(MotionPhase(0.5));
-        assert!((s - 1.35).abs() < 1e-5 && (a - 0.6).abs() < 1e-5);
-        let (s1, a1) = breathe(MotionPhase(0.999));
-        assert!(s1 < 1.01 && a1 > 0.99);
-    }
-
-    #[test]
-    fn ripple_expands_and_fades() {
-        assert_eq!(ripple(MotionPhase(0.0)), (0.0, 0.8));
-        let (e, a) = ripple(MotionPhase(0.5));
-        assert!(
-            e > 3.5 && e < 7.0 && a > 0.0 && a < 0.8,
-            "ease-out: past half way at mid phase"
-        );
-        let (e1, a1) = ripple(MotionPhase(0.999));
-        assert!(e1 > 6.9 && a1 < 0.01);
-    }
-
-    #[test]
-    fn ripple_colors_follow_the_wait_kind() {
-        let p = Palette::cool_dark();
-        assert_eq!(ripple_color(WaitKind::Permission, &p), p.attention);
-        assert_eq!(ripple_color(WaitKind::Question, &p), p.attention);
-        assert_eq!(ripple_color(WaitKind::Auth, &p), p.attention);
-        assert_eq!(ripple_color(WaitKind::Done, &p), p.status_success);
-        assert_eq!(ripple_color(WaitKind::Error, &p), p.status_failed);
-    }
-
-    #[test]
-    fn spin_badge_is_one_arc_centred_in_the_slot() {
-        let mut c = RecordingCanvas::new(1.0);
-        draw_spin_badge(
-            &mut c,
-            &Palette::cool_dark(),
-            Rect::new(100.0, 10.0, 16.0, 16.0),
-            MotionPhase(0.25),
-        );
-        let arcs: Vec<_> = c
-            .cmds
-            .iter()
-            .filter(|k| matches!(k, DrawCmd::StrokeArc { .. }))
-            .collect();
-        assert_eq!(arcs.len(), 1);
-        let DrawCmd::StrokeArc {
-            center,
-            radius,
-            start_rad,
-            width,
-            ..
-        } = arcs[0]
-        else {
-            unreachable!()
-        };
-        assert_eq!((center.x, center.y), (108.0, 18.0));
-        assert_eq!(*radius, RING_RADIUS_PX);
-        assert!((start_rad - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
-        assert_eq!(*width, RING_STROKE_PX);
-    }
-
-    #[test]
-    fn ripple_circle_is_a_full_radius_rounded_rect_at_the_expanded_radius() {
-        let mut c = RecordingCanvas::new(1.0);
-        draw_ripple_circle(
-            &mut c,
-            (50.0, 17.0),
-            RIPPLE_BASE_RADIUS_PX,
-            1.0,
-            MotionPhase(0.0),
-            Rgb::new(255, 0, 0),
-        );
-        let DrawCmd::StrokeRoundedRect {
-            bounds,
-            radius,
-            color,
-            width,
-        } = &c.cmds[0]
-        else {
-            panic!("rounded rect")
-        };
-        assert_eq!(c.cmds.len(), 1);
-        assert_eq!(*radius, 7.0);
-        assert_eq!(*width, RIPPLE_STROKE_PX);
-        assert_eq!(
-            (bounds.left, bounds.top, bounds.right, bounds.bottom),
-            (43.0, 10.0, 57.0, 24.0)
-        );
-        assert!((color.a - 0.8).abs() < 1e-5);
-    }
-
-    #[test]
-    fn ripple_rounded_grows_at_most_three_px_on_a_tile() {
-        let mut c = RecordingCanvas::new(1.0);
-        draw_ripple_rounded(
-            &mut c,
-            Rect::new(30.0, 4.0, 14.0, 14.0),
-            7.0,
-            MotionPhase(0.999),
-            Rgb::new(255, 0, 0),
-        );
-        let DrawCmd::StrokeRoundedRect { bounds, .. } = &c.cmds[0] else {
-            panic!("rounded")
-        };
-        assert!(
-            bounds.left >= 27.0 - 0.05 && bounds.right <= 47.0 + 0.05 && bounds.top >= 1.0 - 0.05
-        );
+    fn the_bounce_cycle_matches_the_spec() {
+        assert_eq!(BOUNCE_PERIOD, Duration::from_millis(2400));
+        assert_eq!(BOUNCE_HOP, Duration::from_millis(650));
+        assert_eq!(BOUNCE_FRAME, Duration::from_millis(33));
     }
 
     #[test]
