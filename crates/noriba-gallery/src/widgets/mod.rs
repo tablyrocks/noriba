@@ -29,6 +29,7 @@ pub mod status_badges;
 pub mod status_motion;
 pub mod status_popup;
 pub mod terminal_backdrop;
+pub mod terminal_badges;
 pub mod terminal_list_item;
 pub mod toast;
 pub mod viewer_container;
@@ -59,7 +60,8 @@ pub use status_badges::{
 };
 pub use status_motion::*;
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
-pub use terminal_list_item::{TerminalBadges, TerminalListItem, WaitKind, elision_margin_for};
+pub use terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
+pub use terminal_list_item::TerminalListItem;
 pub use toast::*;
 pub use viewer_container::ViewerContainer;
 

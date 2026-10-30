@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn stack_puts_process_where_running_would_be_and_hides_it_while_waiting() {
-        use crate::widgets::terminal_list_item::{TerminalBadges, WaitKind};
+        use crate::widgets::terminal_badges::{TerminalBadges, WaitKind};
         let b = TerminalBadges {
             process: true,
             ..Default::default()
