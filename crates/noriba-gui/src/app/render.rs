@@ -17,10 +17,8 @@ use super::badges::{apply_session_badges, tree_has_status_label};
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
-use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
 use crate::shadows::PhaseShadows;
-use crate::state::session_status::SessionStatus;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree_at;
 use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
@@ -423,52 +421,12 @@ impl App {
 
         // === Phase B: GPU rendering pipeline ===
 
-        // Spinner tick: v0.4.6 kept the Running elapsed-second counter live
-        // by invalidating at 66 ms. v0.4.7 defers to 500 ms on DC + bg per
-        // spinner_tick_interval_ms. v0.5.10 keeps a plain invalidate (spec
-        // §5): on Windows it rides on other repaints, never a 15 fps loop.
-        let any_running = self
-            .sessions
-            .values()
-            .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
-        let interval_ms = self.spinner_tick_interval_ms();
-        // #140: while the deferred sidebar motion deadline runs (4 fps), it repaints the label too; a second invalidate here would double macOS frames. #158: the same during a bounce burst (the next hop frame is due within one BOUNCE_FRAME); at rest the tick keeps the label live.
-        let bursting = self
-            .frame_deadlines
-            .deadline_of(super::DeadlineKind::Bounce)
-            .is_some_and(|at| at <= Instant::now() + noriba_gallery::widgets::BOUNCE_FRAME);
-        if any_running
-            && !bursting
-            && self
-                .frame_deadlines
-                .deadline_of(super::DeadlineKind::SidebarMotion)
-                .is_none()
-            && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(interval_ms)
-        {
-            self.last_spinner_tick = Instant::now();
-            self.window().invalidate();
-        }
-
-        // v0.4.23: the waiting label changes once a minute. While a
-        // command runs the spinner tick already repaints; otherwise
-        // repaint when the shown minute changes (the cursor blink keeps
-        // frames coming while the window is focused).
-        let waiting_minute = self
-            .state
-            .active_terminal
-            .and_then(|tid| self.state.attention.get(&tid))
-            .and_then(Attention::waiting_since)
-            .map(|since| {
-                let s = since.elapsed().as_secs();
-                if s < 60 { s } else { 60 + s / 60 }
-            });
-        if !any_running
-            && waiting_minute.is_some()
-            && waiting_minute != self.last_waiting_label_minute
-        {
-            self.window().request_frame_after_render();
-        }
-        self.last_waiting_label_minute = waiting_minute;
+        // v0.4.6 kept the Running elapsed-second counter live by invalidating
+        // here (66 ms, v0.4.7: 500 ms deferred). #158 (R9): an invalidate
+        // during render queued a second full macOS frame, so the label's next
+        // whole second is a deadline instead (`status_label_tick`).
+        self.sync_running_label_deadline(Instant::now());
+        self.sync_waiting_label_frame();
 
         // Sync watchdog (existing behavior).
         let now = Instant::now();

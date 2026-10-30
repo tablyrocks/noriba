@@ -54,6 +54,9 @@ pub enum DeadlineKind {
     /// #148: draw background output, or anything a deferred frame left
     /// undrawn, on the shared ambient tick.
     AmbientOutput,
+    /// #158: the next whole second of the active terminal's "Running — Ns"
+    /// header label, on the ambient grid (`App::sync_running_label_deadline`).
+    RunningLabel,
 }
 
 impl DeadlineKind {
@@ -64,6 +67,7 @@ impl DeadlineKind {
             DeadlineKind::AmbientOutput
                 | DeadlineKind::PreviewRefresh
                 | DeadlineKind::SidebarMotion
+                | DeadlineKind::RunningLabel
         )
     }
 }
@@ -80,6 +84,7 @@ pub struct FrameDeadlines {
     bounce: Option<Instant>,
     status_item_age: Option<Instant>,
     ambient_output: Option<Instant>,
+    running_label: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -104,6 +109,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
+            DeadlineKind::RunningLabel => &mut self.running_label,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -164,6 +170,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
+            DeadlineKind::RunningLabel => &mut self.running_label,
         };
         *slot = None;
     }
@@ -183,6 +190,7 @@ impl FrameDeadlines {
             &mut self.sidebar_motion,
             &mut self.bounce,
             &mut self.status_item_age,
+            &mut self.running_label,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -227,6 +235,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => self.bounce,
             DeadlineKind::StatusItemAge => self.status_item_age,
             DeadlineKind::AmbientOutput => self.ambient_output,
+            DeadlineKind::RunningLabel => self.running_label,
         }
     }
 
@@ -242,6 +251,7 @@ impl FrameDeadlines {
             self.bounce,
             self.status_item_age,
             self.ambient_output,
+            self.running_label,
         ]
         .into_iter()
         .flatten()
@@ -263,10 +273,7 @@ impl App {
     /// bounce itself uses the off-grid `Bounce` kind unless deferred).
     pub fn arm_ambient_deadline(&mut self, kind: DeadlineKind, at: Instant) {
         debug_assert!(kind.is_ambient());
-        let interval_ms = self
-            .state
-            .window_state
-            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        let interval_ms = self.ambient_frame_interval_ms();
         let at = self
             .frame_deadlines
             .snap_ambient(at, Duration::from_millis(interval_ms));
@@ -276,10 +283,7 @@ impl App {
     /// #148: arm `AmbientOutput` for output taken in at `now`, on the first
     /// grid point strictly after it (`FrameDeadlines::snap_ambient_after`).
     pub fn arm_ambient_output(&mut self, now: Instant) {
-        let interval_ms = self
-            .state
-            .window_state
-            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
+        let interval_ms = self.ambient_frame_interval_ms();
         let at = self
             .frame_deadlines
             .snap_ambient_after(now, Duration::from_millis(interval_ms));

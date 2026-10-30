@@ -115,7 +115,7 @@ tests = [
 
 [[item]]
 id = "RENDER-010"
-title = "Power and frame-stats measurement (before 337ef63 / after): focused idle, unfocused idle, hidden, background spinner, `yes` flood; blink leaves about 25 partial frames per 10 s"
+title = "Power and frame-stats measurement (before 337ef63 / after): focused idle, unfocused idle, hidden, background Running label, `yes` flood; blink leaves about 25 partial frames per 10 s"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "measure"
@@ -128,7 +128,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/timer.rs",
 ]
 steps = """
-1. S1 focused idle (cursor blink on), S2 unfocused idle, S3 fully hidden, S4 `sleep 600` unfocused (spinner), S5 `yes` for 10 s then Ctrl+C: measure each with the before build (337ef63) and the current build
+1. S1 focused idle (cursor blink on), S2 unfocused idle, S3 fully hidden, S4 `sleep 600` unfocused (Running label), S5 `yes` for 10 s then Ctrl+C: measure each with the before build (337ef63) and the current build
 2. Launch with `NORIBA_FRAME_STATS=1`, leave the cursor blinking for 25 s
 """
 expect = "Energy / CPU per scenario recorded for both builds; `partial` is about 25 per 10 s with few `full` frames"

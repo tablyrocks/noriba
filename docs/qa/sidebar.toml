@@ -464,8 +464,7 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::no_bounce_frames_when_only_the_focused_terminal_waits",
   "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_bounce_frame_is_full",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_deferred_motion_frame_is_full_and_skips_the_spinner_invalidate",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_bounce_burst_skips_the_spinner_invalidate_and_rest_keeps_it",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_deferred_motion_frame_is_full",
   "noriba-gui[lib]::app::tests::sidebar_motion::deferred_background_uses_the_250ms_ambient_grid",
   "noriba-gui[lib]::app::tests::sidebar_motion::leaving_the_deferred_state_swaps_the_deadline_kind",
   "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_card_arms_bounce_even_when_the_sidebar_is_collapsed",
@@ -473,7 +472,7 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_row_or_tile_arms_bounce",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_tile_only_bounces_when_a_wait_error_or_done_indicator_shows",
   "noriba-gui[lib]::app::frame_deadlines::tests::sidebar_motion_is_its_own_slot",
-  "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_defers_exactly_like_the_spinner_tick",
+  "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_full_matrix",
 ]
 
 [[item]]
@@ -541,7 +540,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::the_stack_leaves_process_running_and_wait_to_the_dot",
   "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_moves",
   "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_gear_and_does_not_arm_motion",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_grey_dot_and_does_not_arm_motion",
   "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_alone_arms_nothing_though_its_row_and_tile_run",
 ]
 

@@ -21,6 +21,7 @@ mod remote_seen_viewer;
 mod remote_select;
 mod remote_sync;
 mod remote_tree;
+mod running_label;
 mod sidebar_elsewhere;
 mod sidebar_motion;
 mod sidebar_scroll;

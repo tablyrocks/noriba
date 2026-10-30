@@ -6,17 +6,14 @@
 //! blink-tick awake predicate. Written by lifecycle setters, which are
 //! called from the platform layers' event handlers.
 
-/// v0.4.6 spinner tick cadence (ms) for the Running elapsed-second counter.
-pub const SPINNER_TICK_MS: u64 = 66;
-/// v0.4.7 deferred cadence (ms) while in the background and power-saving.
-pub const SPINNER_TICK_DEFERRED_MS: u64 = 500;
-/// #140: the ambient grid interval (ms) shared by the preview refresh and the
-/// ambient output; #158: the bounce itself no longer ticks here, it draws a frame
+/// #140: the ambient grid interval (ms) shared by the preview refresh, the
+/// ambient output and (#158) the Running label's whole-second tick, which
+/// replaced the v0.4.6 66 ms / v0.4.7 500 ms spinner tick; #158: the bounce itself no longer ticks here, it draws a frame
 /// every `BOUNCE_FRAME` during the hop only (`DeadlineKind::Bounce`).
 /// One frame measured 4.17 ms (full frame, 2026-10-28, spec §4), so 100 ms stays cheap.
 pub const MOTION_FRAME_MS: u64 = 100;
 /// #140: deferred motion cadence (ms) while in the background and
-/// power-saving, under the same condition as [`SPINNER_TICK_DEFERRED_MS`];
+/// power-saving (the v0.4.7 condition, `[power] battery_defer_background_ticks`);
 /// #158: the stepped bounce rides this grid instead of the hop burst.
 pub const MOTION_FRAME_DEFERRED_MS: u64 = 250;
 
@@ -62,25 +59,12 @@ impl WindowState {
         self.minimized || self.occluded
     }
 
-    /// Spinner tick interval for the v0.4.6 Running-elapsed counter.
-    /// Background AND power-saving (battery OR Low Power Mode) AND
-    /// `defer_background_ticks` (`[power] battery_defer_background_ticks`)
-    /// -> [`SPINNER_TICK_DEFERRED_MS`]; anything else ->
-    /// [`SPINNER_TICK_MS`]. `PowerSource::Unknown` counts as AC (safe
-    /// default for RDP / Server SKUs / UPS).
-    pub fn spinner_tick_interval_ms(&self, defer_background_ticks: bool) -> u64 {
-        if self.defers_background_ticks(defer_background_ticks) {
-            SPINNER_TICK_DEFERRED_MS
-        } else {
-            SPINNER_TICK_MS
-        }
-    }
-
     /// #140: frame interval of the ambient grid (#158: the bounce bursts only when
-    /// this is not the deferred value). Defers under exactly the
-    /// condition of [`Self::spinner_tick_interval_ms`]: [`MOTION_FRAME_DEFERRED_MS`]
-    /// in the background while power-saving with the opt-in, else
-    /// [`MOTION_FRAME_MS`].
+    /// this is not the deferred value). Background AND power-saving (battery
+    /// OR Low Power Mode) AND `defer_background_ticks` (`[power]
+    /// battery_defer_background_ticks`) -> [`MOTION_FRAME_DEFERRED_MS`], else
+    /// [`MOTION_FRAME_MS`]. `PowerSource::Unknown` counts as AC (safe
+    /// default for RDP / Server SKUs / UPS).
     pub fn motion_frame_interval_ms(&self, defer_background_ticks: bool) -> u64 {
         if self.defers_background_ticks(defer_background_ticks) {
             MOTION_FRAME_DEFERRED_MS
@@ -158,37 +142,37 @@ mod tests {
         }
     }
 
-    /// v0.5.0-mac.5a spec §2-2: the 500 ms defer applies only when the
+    /// v0.5.0-mac.5a spec §2-2: the deferred interval applies only when the
     /// window is in the background AND the machine is power-saving
     /// (on battery OR in Low Power Mode) AND the opt-out is not taken.
     #[test]
-    fn spinner_tick_interval_full_matrix() {
+    fn motion_frame_interval_full_matrix() {
         use PowerSource::{Ac, Battery, Unknown};
         // (focused, power, low_power, defer) -> expected
         let cases = [
-            // Foreground always keeps the v0.4.6 cadence (UX priority).
-            (true, Ac, false, true, SPINNER_TICK_MS),
-            (true, Ac, true, true, SPINNER_TICK_MS),
-            (true, Battery, false, true, SPINNER_TICK_MS),
-            (true, Battery, true, true, SPINNER_TICK_MS),
-            (true, Unknown, true, true, SPINNER_TICK_MS),
+            // Foreground always keeps the full cadence (UX priority).
+            (true, Ac, false, true, MOTION_FRAME_MS),
+            (true, Ac, true, true, MOTION_FRAME_MS),
+            (true, Battery, false, true, MOTION_FRAME_MS),
+            (true, Battery, true, true, MOTION_FRAME_MS),
+            (true, Unknown, true, true, MOTION_FRAME_MS),
             // Background, not power-saving.
-            (false, Ac, false, true, SPINNER_TICK_MS),
-            (false, Unknown, false, true, SPINNER_TICK_MS),
+            (false, Ac, false, true, MOTION_FRAME_MS),
+            (false, Unknown, false, true, MOTION_FRAME_MS),
             // Background + battery (v0.4.7 behaviour).
-            (false, Battery, false, true, SPINNER_TICK_DEFERRED_MS),
+            (false, Battery, false, true, MOTION_FRAME_DEFERRED_MS),
             // Background + Low Power Mode, whatever the power source.
-            (false, Ac, true, true, SPINNER_TICK_DEFERRED_MS),
-            (false, Unknown, true, true, SPINNER_TICK_DEFERRED_MS),
-            (false, Battery, true, true, SPINNER_TICK_DEFERRED_MS),
+            (false, Ac, true, true, MOTION_FRAME_DEFERRED_MS),
+            (false, Unknown, true, true, MOTION_FRAME_DEFERRED_MS),
+            (false, Battery, true, true, MOTION_FRAME_DEFERRED_MS),
             // Opt-out respected on every power-saving combination.
-            (false, Battery, false, false, SPINNER_TICK_MS),
-            (false, Ac, true, false, SPINNER_TICK_MS),
-            (false, Battery, true, false, SPINNER_TICK_MS),
+            (false, Battery, false, false, MOTION_FRAME_MS),
+            (false, Ac, true, false, MOTION_FRAME_MS),
+            (false, Battery, true, false, MOTION_FRAME_MS),
         ];
         for (focused, power, low_power, defer, expected) in cases {
             assert_eq!(
-                ws(focused, power, low_power).spinner_tick_interval_ms(defer),
+                ws(focused, power, low_power).motion_frame_interval_ms(defer),
                 expected,
                 "focused={focused} power={power:?} low_power={low_power} defer={defer}"
             );
@@ -196,33 +180,8 @@ mod tests {
     }
 
     #[test]
-    fn motion_frame_interval_defers_exactly_like_the_spinner_tick() {
-        use PowerSource::*;
-        for (focused, power, low_power, defer) in [
-            (true, Battery, true, true),
-            (false, Ac, false, true),
-            (false, Battery, false, true),
-            (false, Ac, true, true),
-            (false, Battery, true, false),
-        ] {
-            let w = ws(focused, power, low_power);
-            let expected = if w.spinner_tick_interval_ms(defer) == SPINNER_TICK_DEFERRED_MS {
-                MOTION_FRAME_DEFERRED_MS
-            } else {
-                MOTION_FRAME_MS
-            };
-            assert_eq!(
-                w.motion_frame_interval_ms(defer),
-                expected,
-                "focused={focused} power={power:?} low_power={low_power} defer={defer}"
-            );
-        }
+    fn motion_constants_match_the_ambient_cadence() {
+        assert_eq!(MOTION_FRAME_MS, 100);
         assert_eq!(MOTION_FRAME_DEFERRED_MS, 250);
-    }
-
-    #[test]
-    fn spinner_constants_match_the_v0_4_7_cadence() {
-        assert_eq!(SPINNER_TICK_MS, 66);
-        assert_eq!(SPINNER_TICK_DEFERRED_MS, 500);
     }
 }

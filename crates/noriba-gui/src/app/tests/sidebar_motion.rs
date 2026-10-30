@@ -33,7 +33,7 @@ fn start_agent(app: &mut App, fake: &std::sync::Arc<std::sync::Mutex<noriba_pty:
 }
 
 /// An app whose active terminal is running a command as an agent (#144: OSC 7501 working).
-fn running_app() -> App {
+pub(super) fn running_app() -> App {
     let mut app = App::new_test_app().unwrap();
     let (_, fake) = app.test_seed_fake_session();
     start_agent(&mut app, &fake);
@@ -246,7 +246,7 @@ fn a_due_bounce_frame_is_full() {
 }
 
 #[test]
-fn a_due_deferred_motion_frame_is_full_and_skips_the_spinner_invalidate() {
+fn a_due_deferred_motion_frame_is_full() {
     let mut app = waiting_app();
     app.test_state_mut().window_state.power_source = PowerSource::Battery;
     frame(&mut app);
@@ -259,40 +259,6 @@ fn a_due_deferred_motion_frame_is_full_and_skips_the_spinner_invalidate() {
     app.sync_status_motion_deadline(&tree, due);
     assert!(app.test_frame_policy_must_be_full());
     app.last_tree = Some(tree);
-
-    let stale = Instant::now() - Duration::from_secs(5);
-    app.last_spinner_tick = stale;
-    frame(&mut app);
-    assert_eq!(app.test_last_spinner_tick(), stale);
-}
-
-#[test]
-fn a_bounce_burst_skips_the_spinner_invalidate_and_rest_keeps_it() {
-    let mut app = running_app();
-    frame(&mut app);
-    let stale = Instant::now() - Duration::from_secs(5);
-    // During the burst the next hop frame is due within one BOUNCE_FRAME.
-    app.frame_deadlines.arm(
-        DeadlineKind::Bounce,
-        Instant::now() + ms(10),
-        Instant::now(),
-    );
-    app.last_spinner_tick = stale;
-    frame(&mut app);
-    assert_eq!(
-        app.test_last_spinner_tick(),
-        stale,
-        "the burst repaints the label"
-    );
-    // At rest the next hop is far away: the tick keeps the label live.
-    app.frame_deadlines.arm(
-        DeadlineKind::Bounce,
-        Instant::now() + ms(1500),
-        Instant::now(),
-    );
-    app.last_spinner_tick = stale;
-    frame(&mut app);
-    assert_ne!(app.test_last_spinner_tick(), stale, "rest: the tick fires");
 }
 
 #[test]
@@ -419,7 +385,7 @@ fn a_tile_only_bounces_when_a_wait_error_or_done_indicator_shows() {
 }
 
 #[test]
-fn a_plain_process_shows_a_gear_and_does_not_arm_motion() {
+fn a_plain_process_shows_a_grey_dot_and_does_not_arm_motion() {
     use crate::widget_tree::WidgetNode;
     let mut app = App::new_test_app().unwrap();
     let (tid, fake) = app.test_seed_fake_session();

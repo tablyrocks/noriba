@@ -66,7 +66,7 @@ expect = "The window restores on that display (negative normal_y / normal_x in t
 
 [[item]]
 id = "WIN-006"
-title = "AC / battery, Low Power Mode on / off, and starting on battery slow the unfocused running tick to about 2 Hz and restore it"
+title = "AC / battery, Low Power Mode on / off, and starting on battery slow the unfocused ambient tick to about 4 Hz (the elapsed-second counter still ticks every second) and restore it"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "manual"
@@ -80,7 +80,7 @@ steps = """
 1. Run `sleep 30` so the main header counts the Running seconds, then focus another app so noriba is visible but unfocused
 2. Unplug the charger for about 10 seconds and plug it back; separately turn Low Power Mode on and off; separately start noriba already on battery / in Low Power Mode
 """
-expect = "While on battery or in Low Power Mode the unfocused running tick (the elapsed-second counter and the motion frames) updates about twice a second, from the first unfocused frame even at start-up, and is smooth again on AC; a focused noriba is never slowed"
+expect = "While on battery or in Low Power Mode the unfocused ambient tick (motion frames, background output) slows to about four frames a second while the elapsed-second counter still advances once a second, from the first unfocused frame even at start-up, and is smooth again on AC; a focused noriba is never slowed"
 
 [[item]]
 id = "WIN-007"
@@ -90,7 +90,7 @@ os = ["macos"]
 kind = "auto"
 tests_macos = [
   "noriba-gui[test:low_power_mode]::low_power_mode_respects_the_opt_out",
-  "noriba-gui[test:window_state]::spinner_tick_interval_matrix",
+  "noriba-gui[test:window_state]::ambient_frame_interval_matrix",
   "noriba-config[lib]::settings::v0_4_7_tests::settings_toml_with_explicit_power_false_loads_verbatim",
 ]
 

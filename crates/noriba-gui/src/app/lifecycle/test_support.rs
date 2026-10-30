@@ -762,12 +762,6 @@ impl App {
         self.frame_deadlines.arm(kind, now, now);
     }
 
-    /// Test-only (#140): when the v0.4.6 spinner tick last invalidated.
-    #[doc(hidden)]
-    pub fn test_last_spinner_tick(&self) -> Instant {
-        self.last_spinner_tick
-    }
-
     /// Test-only (#140): whether the next frame must be drawn in full.
     #[doc(hidden)]
     pub fn test_frame_policy_must_be_full(&self) -> bool {
