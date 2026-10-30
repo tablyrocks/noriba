@@ -18,7 +18,10 @@ use windows::core::{PCWSTR, w};
 use crate::status_item::TrayState;
 use crate::status_item::icon::{IconColors, IconImage, compose_tray_icon};
 
-/// The icon of `state` at the taskbar's small-icon size; `None` when GDI fails.
+use super::taskbar_theme::taskbar_uses_dark;
+
+/// The icon of `state` at the taskbar's small-icon size, in the colours of the taskbar's light /
+/// dark mode (#158); `None` when GDI fails.
 pub(super) fn tray_hicon(state: TrayState) -> Option<HICON> {
     let size = tray_icon_size();
     let base = load_exe_icon(size).unwrap_or_else(|| {
@@ -28,7 +31,8 @@ pub(super) fn tray_hicon(state: TrayState) -> Option<HICON> {
             bgra: vec![0; (size * size * 4) as usize],
         }
     });
-    let image = compose_tray_icon(&base, state, &IconColors::tray());
+    let colors = IconColors::for_os_appearance(taskbar_uses_dark());
+    let image = compose_tray_icon(&base, state, &colors);
     create_hicon(&image)
 }
 

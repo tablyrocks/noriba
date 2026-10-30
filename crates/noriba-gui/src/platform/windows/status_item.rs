@@ -73,6 +73,16 @@ impl Window {
         }
     }
 
+    /// Show `view` again with the icon recomposed even when it did not change: the taskbar's
+    /// light / dark mode changed (#158).
+    pub fn refresh_status_item(&self, view: StatusItemView) {
+        let real = recorder::with(self.hwnd(), |_| ()).is_none();
+        self.set_status_item(Some(view));
+        if real {
+            RECOLOR.set(true);
+        }
+    }
+
     /// Open the popup, or resize it when open, for content `content_height_dip` tall; the height
     /// is capped by the work area.
     pub fn show_status_popup(&self, content_height_dip: f32) {
@@ -268,6 +278,8 @@ thread_local! {
     static PENDING: RefCell<Option<Want>> = const { RefCell::new(None) };
     /// Explorer restarted (`TaskbarCreated`): the icon must be added again.
     static RECREATE: Cell<bool> = const { Cell::new(false) };
+    /// The taskbar's light / dark mode changed: the icon must be redrawn (#158).
+    static RECOLOR: Cell<bool> = const { Cell::new(false) };
     static HOST: RefCell<Host> = RefCell::new(Host::default());
     /// `flush` is running (a shell call may let a nested `flush` run, which then returns).
     static FLUSHING: Cell<bool> = const { Cell::new(false) };
@@ -292,7 +304,8 @@ pub(super) fn flush() {
     loop {
         let pending = PENDING.with(|p| p.borrow_mut().take());
         let re_add = RECREATE.replace(false);
-        if pending.is_none() && !re_add {
+        let recolor = RECOLOR.replace(false);
+        if pending.is_none() && !re_add && !recolor {
             break;
         }
         HOST.with(|h| {
@@ -303,14 +316,14 @@ pub(super) fn flush() {
             if re_add {
                 host.gave_up = false;
             }
-            apply(&mut host, re_add);
+            apply(&mut host, re_add, recolor);
         });
     }
     FLUSHING.set(false);
     status_popup::flush();
 }
 
-fn apply(host: &mut Host, re_add: bool) {
+fn apply(host: &mut Host, re_add: bool, recolor: bool) {
     let Some((hwnd, want)) = host.want.clone() else {
         return;
     };
@@ -326,11 +339,13 @@ fn apply(host: &mut Host, re_add: bool) {
         }
         host.shown = None;
     }
-    if host.gave_up || host.shown.as_ref() == Some(&(state, tooltip.clone())) {
+    if host.gave_up || (!recolor && host.shown.as_ref() == Some(&(state, tooltip.clone()))) {
         return;
     }
-    // A re-add redraws the icon too: the taskbar's DPI may have changed.
-    let redraw = re_add || host.icon.is_none() || host.shown.as_ref().map(|s| s.0) != Some(state);
+    // A re-add redraws the icon too: the taskbar's DPI may have changed; a recolour does as
+    // the taskbar's light / dark mode changed.
+    let redraw =
+        re_add || recolor || host.icon.is_none() || host.shown.as_ref().map(|s| s.0) != Some(state);
     let new_icon = if redraw {
         status_icon::tray_hicon(state)
     } else {

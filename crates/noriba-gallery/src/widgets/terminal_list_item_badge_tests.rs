@@ -121,15 +121,6 @@ fn the_attention_dot_takes_nothing_from_the_mark_stack() {
     assert_eq!(elision_margin_for(b), 0);
 }
 
-#[test]
-fn glyphs_are_the_agreed_emoji() {
-    assert_eq!(BadgeKind::Dead.glyph(), "👻");
-    assert_eq!(BadgeKind::Failed.glyph(), "🔺");
-    assert_eq!(BadgeKind::Attention.glyph(), "✋");
-    assert_eq!(BadgeKind::Bell.glyph(), "🔊");
-    assert_eq!(BadgeKind::Running.glyph(), "⏳");
-}
-
 fn item() -> TerminalListItem {
     TerminalListItem::new(
         Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX),

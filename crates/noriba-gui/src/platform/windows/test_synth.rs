@@ -434,6 +434,7 @@ pub enum RecordedOp {
     Minimize,
     Restore,
     PowerChange,
+    OsAppearanceChanged,
 }
 
 /// Records every call; query answers come from the public fields.
@@ -486,6 +487,9 @@ impl WindowHandler for RecordingHandler {
     }
     fn on_deadline(&mut self) {
         self.ops.push(RecordedOp::Deadline);
+    }
+    fn on_os_appearance_changed(&mut self) {
+        self.ops.push(RecordedOp::OsAppearanceChanged);
     }
     fn on_window_move(&mut self, x: i32, y: i32) {
         self.ops.push(RecordedOp::Move { x, y });

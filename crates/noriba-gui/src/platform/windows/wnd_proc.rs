@@ -224,6 +224,8 @@ pub(super) enum DispatchOp {
     StatusItem(crate::status_item::StatusItemInput),
     /// #144: `WM_PAINT` on the tray popup window.
     StatusPopupPaint,
+    /// #158: `WM_SETTINGCHANGE` for `"ImmersiveColorSet"` (light / dark mode changed).
+    OsAppearanceChanged,
 }
 
 thread_local! {
@@ -425,6 +427,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::StatusPopupPaint => {
                 h.on_status_popup_paint();
+                None
+            }
+            DispatchOp::OsAppearanceChanged => {
+                h.on_os_appearance_changed();
                 None
             }
         }
@@ -865,6 +871,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 const SPI_SETWHEELSCROLLLINES: u32 = 0x0069;
                 if wparam.0 as u32 == SPI_SETWHEELSCROLLLINES {
                     call_handler(DispatchOp::SettingsWheelChanged);
+                }
+                // #158: lParam names "ImmersiveColorSet" when the light / dark mode changes.
+                // SAFETY: WM_SETTINGCHANGE's lParam is null or a NUL-terminated wide string.
+                if super::taskbar_theme::names_immersive_color_set(lparam) {
+                    call_handler(DispatchOp::OsAppearanceChanged);
                 }
                 LRESULT(0)
             }

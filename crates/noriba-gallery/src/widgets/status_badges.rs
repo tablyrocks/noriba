@@ -1,22 +1,18 @@
-//! v0.4.23: terminal status badges drawn as color emoji (spec §3.2).
-//! Shared by `TerminalListItem` and `PreviewCard`.
+//! Terminal status marks (#158): the one status dot and the monochrome glyph marks every
+//! surface draws. Shared by `TerminalListItem`, `PreviewCard`, the labels and the tray popup.
 
 use super::status_motion::{MotionPhase, bounce};
-use crate::primitives::{IconName, Rect, Text};
-use crate::tokens::{BRAND_WINDOWS, Palette, Rgb, TextStyle};
+use crate::primitives::{IconName, Rect};
+use crate::tokens::{Palette, Rgb};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, Paint, TextRun, VAlign};
 
-/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄 (⚙️, a plain process, takes the ⏳ slot and is hidden while waiting).
+/// One glyph mark of the right-hand stack, in its right-to-left order (#158: the status
+/// variants became `StatusDot`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
     Dead,
-    Failed,
-    Attention,
     Bell,
-    Running,
-    /// #144: a plain running process (not an agent); static, never animated.
-    Process,
     ViewerOpened,
     MsgAutoEnter,
     MsgManual,
@@ -27,124 +23,14 @@ pub enum BadgeKind {
     RemoteOther,
     /// #87: a remote terminal whose connection went quiet.
     RemoteStale,
-    /// OSC 7501 Program Status badges (#112).
-    AttentionQuestion,
-    AttentionAuth,
-    AttentionDone,
-    AttentionError,
-}
-
-impl BadgeKind {
-    /// The attention badge of one wait kind (the single mapping, #144).
-    pub fn for_wait(kind: super::WaitKind) -> BadgeKind {
-        use super::WaitKind;
-        match kind {
-            WaitKind::Permission => BadgeKind::Attention,
-            WaitKind::Question => BadgeKind::AttentionQuestion,
-            WaitKind::Auth => BadgeKind::AttentionAuth,
-            WaitKind::Done => BadgeKind::AttentionDone,
-            WaitKind::Error => BadgeKind::AttentionError,
-        }
-    }
-
-    pub fn glyph(self) -> &'static str {
-        match self {
-            BadgeKind::Dead => "👻",
-            BadgeKind::Failed => "🔺",
-            BadgeKind::Attention => "✋",
-            BadgeKind::Bell => "🔊",
-            BadgeKind::Running => "⏳",
-            BadgeKind::Process => "⚙️",
-            BadgeKind::ViewerOpened => "📄",
-            BadgeKind::MsgAutoEnter => "⚡",
-            BadgeKind::MsgManual => "⏸️",
-            BadgeKind::RemoteMac => "🍎",
-            BadgeKind::RemoteWindows => "🪟",
-            BadgeKind::RemoteLinux => "🐧",
-            BadgeKind::RemoteOther => "🖥️",
-            BadgeKind::RemoteStale => "🔌",
-            BadgeKind::AttentionQuestion => "❓",
-            BadgeKind::AttentionAuth => "🔑",
-            BadgeKind::AttentionDone => "✅",
-            BadgeKind::AttentionError => "❌",
-        }
-    }
 }
 
 /// Side of a badge slot.
 pub const BADGE_SIZE_PX: f32 = 16.0;
 
-/// Draw `kind`'s emoji centred in the 16px slot `rect`. The color glyph
-/// comes from the system emoji font (Segoe UI Emoji / Apple Color Emoji);
-/// `on_surface` only colours a monochrome fallback.
-pub fn draw_emoji_badge(
-    canvas: &mut dyn Canvas,
-    fonts: &UiFonts,
-    palette: &Palette,
-    rect: Rect,
-    kind: BadgeKind,
-) {
-    let style = TextStyle::BodySm;
-    let lh = style.line_height_px();
-    Text::new(
-        Rect::new(
-            rect.x - 2.0,
-            rect.y + (rect.height - lh) / 2.0,
-            rect.width + 4.0,
-            lh,
-        ),
-        kind.glyph(),
-        style,
-        palette.on_surface,
-    )
-    .centered()
-    .draw(canvas, fonts);
-}
-
-/// The brand glyph (from Font Awesome Free Brands) for `kind`, when it has one: the Windows
-/// and Apple logos. Every other kind is an emoji.
-pub fn brand_glyph(kind: BadgeKind) -> Option<&'static str> {
-    match kind {
-        BadgeKind::RemoteWindows => Some("\u{F17A}"),
-        BadgeKind::RemoteMac => Some("\u{F179}"),
-        _ => None,
-    }
-}
-
-/// Size of a brand glyph: 14px fills the 16px slot about as much as the
-/// 12px emoji beside it (the logos are 448 / 512 em wide, 12px wide here).
+/// Size of a brand glyph: 14px fills the 16px slot about as much as a 16px symbol beside it
+/// (the logos are 448 / 512 em wide, 12px wide here).
 const BRAND_GLYPH_PX: f32 = 14.0;
-
-/// Draw `kind` in the 16px slot `rect`: the Windows and Apple logos from the
-/// bundled "Noriba Brand Glyphs" font (spec D9), an emoji for every other
-/// kind.
-pub fn draw_badge(
-    canvas: &mut dyn Canvas,
-    fonts: &UiFonts,
-    palette: &Palette,
-    rect: Rect,
-    kind: BadgeKind,
-) {
-    let Some(glyph) = brand_glyph(kind) else {
-        draw_emoji_badge(canvas, fonts, palette, rect, kind);
-        return;
-    };
-    let color = match kind {
-        BadgeKind::RemoteWindows => BRAND_WINDOWS,
-        _ => palette.on_surface,
-    };
-    canvas.draw_text(&TextRun {
-        text: glyph,
-        font: fonts.brands_font(BRAND_GLYPH_PX),
-        bounds: Bounds::from(rect),
-        color: color.with_alpha(1.0),
-        h_align: HAlign::Center,
-        v_align: VAlign::Center,
-        wrap: false,
-        clip: false,
-        color_glyphs: false,
-    });
-}
 
 /// Diameter of the status dot (#158).
 pub const STATUS_DOT_PX: f32 = 8.0;
@@ -247,9 +133,9 @@ pub enum GlyphFont {
 }
 
 impl BadgeKind {
-    /// The monochrome glyph of a mark (#158); `None` for the status variants that became dots.
-    pub fn mark_glyph(self) -> Option<(char, GlyphFont)> {
-        let symbol = |i: IconName| Some((i.codepoint(), GlyphFont::Symbols));
+    /// The monochrome glyph of a mark (#158).
+    pub fn mark_glyph(self) -> (char, GlyphFont) {
+        let symbol = |i: IconName| (i.codepoint(), GlyphFont::Symbols);
         match self {
             BadgeKind::MsgAutoEnter => symbol(IconName::Bolt),
             BadgeKind::MsgManual => symbol(IconName::Pause),
@@ -258,10 +144,9 @@ impl BadgeKind {
             BadgeKind::ViewerOpened => symbol(IconName::Description),
             BadgeKind::RemoteStale => symbol(IconName::LinkOff),
             BadgeKind::RemoteOther => symbol(IconName::Computer),
-            BadgeKind::RemoteMac => Some(('\u{F179}', GlyphFont::Brands)),
-            BadgeKind::RemoteWindows => Some(('\u{F17A}', GlyphFont::Brands)),
-            BadgeKind::RemoteLinux => Some(('\u{F17C}', GlyphFont::Brands)),
-            _ => None,
+            BadgeKind::RemoteMac => ('\u{F179}', GlyphFont::Brands),
+            BadgeKind::RemoteWindows => ('\u{F17A}', GlyphFont::Brands),
+            BadgeKind::RemoteLinux => ('\u{F17C}', GlyphFont::Brands),
         }
     }
 }
@@ -269,7 +154,7 @@ impl BadgeKind {
 /// Size of a Material Symbols mark inside the 16 px slot.
 const MARK_SYMBOL_PX: f32 = 16.0;
 
-/// Draw the monochrome mark of `kind` centred in the 16 px slot `rect` in `color`; draws nothing for a kind without a mark.
+/// Draw the monochrome mark of `kind` centred in the 16 px slot `rect` in `color`.
 pub fn draw_mark(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -277,9 +162,7 @@ pub fn draw_mark(
     kind: BadgeKind,
     color: Rgb,
 ) {
-    let Some((ch, font)) = kind.mark_glyph() else {
-        return;
-    };
+    let (ch, font) = kind.mark_glyph();
     let font = match font {
         GlyphFont::Symbols => fonts.symbols_font(MARK_SYMBOL_PX),
         GlyphFont::Brands => fonts.brands_font(BRAND_GLYPH_PX),
@@ -301,7 +184,7 @@ pub fn draw_mark(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_render::{Color, DrawCmd, FakeFontLoader, FontHandle, RecordingCanvas};
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
     use std::rc::Rc;
 
     fn setup() -> (UiFonts, Palette) {
@@ -310,148 +193,6 @@ mod tests {
             fonts,
             Palette::for_theme(noriba_config::AppTheme::default()),
         )
-    }
-
-    #[test]
-    fn badge_kinds_render_correct_glyphs() {
-        assert_eq!(BadgeKind::Dead.glyph(), "👻");
-        assert_eq!(BadgeKind::Failed.glyph(), "🔺");
-        assert_eq!(BadgeKind::Attention.glyph(), "✋");
-        assert_eq!(BadgeKind::Bell.glyph(), "🔊");
-        assert_eq!(BadgeKind::Running.glyph(), "⏳");
-        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
-        assert_eq!(BadgeKind::ViewerOpened.glyph(), "📄");
-        assert_eq!(BadgeKind::MsgAutoEnter.glyph(), "⚡");
-        assert_eq!(BadgeKind::MsgManual.glyph(), "⏸️");
-    }
-
-    #[test]
-    fn for_wait_maps_every_wait_kind_to_its_attention_badge() {
-        use super::super::WaitKind;
-        assert_eq!(
-            BadgeKind::for_wait(WaitKind::Permission),
-            BadgeKind::Attention
-        );
-        assert_eq!(
-            BadgeKind::for_wait(WaitKind::Question),
-            BadgeKind::AttentionQuestion
-        );
-        assert_eq!(
-            BadgeKind::for_wait(WaitKind::Auth),
-            BadgeKind::AttentionAuth
-        );
-        assert_eq!(
-            BadgeKind::for_wait(WaitKind::Done),
-            BadgeKind::AttentionDone
-        );
-        assert_eq!(
-            BadgeKind::for_wait(WaitKind::Error),
-            BadgeKind::AttentionError
-        );
-    }
-
-    #[test]
-    fn osc7501_badge_glyphs_match_spec() {
-        assert_eq!(BadgeKind::AttentionQuestion.glyph(), "❓");
-        assert_eq!(BadgeKind::AttentionAuth.glyph(), "🔑");
-        assert_eq!(BadgeKind::AttentionDone.glyph(), "✅");
-        assert_eq!(BadgeKind::AttentionError.glyph(), "❌");
-    }
-
-    #[test]
-    fn brand_glyph_maps_only_windows_and_apple() {
-        assert_eq!(brand_glyph(BadgeKind::RemoteWindows), Some("\u{F17A}"));
-        assert_eq!(brand_glyph(BadgeKind::RemoteMac), Some("\u{F179}"));
-        for kind in [
-            BadgeKind::RemoteLinux,
-            BadgeKind::RemoteOther,
-            BadgeKind::RemoteStale,
-            BadgeKind::Dead,
-            BadgeKind::Failed,
-            BadgeKind::Attention,
-            BadgeKind::Bell,
-            BadgeKind::Running,
-            BadgeKind::Process,
-            BadgeKind::ViewerOpened,
-            BadgeKind::MsgAutoEnter,
-            BadgeKind::MsgManual,
-            BadgeKind::AttentionQuestion,
-            BadgeKind::AttentionAuth,
-            BadgeKind::AttentionDone,
-            BadgeKind::AttentionError,
-        ] {
-            assert_eq!(brand_glyph(kind), None, "{kind:?}");
-        }
-    }
-
-    fn texts(canvas: &RecordingCanvas) -> Vec<(String, FontHandle, Color)> {
-        canvas
-            .cmds
-            .iter()
-            .filter_map(|c| match c {
-                DrawCmd::Text {
-                    text, font, color, ..
-                } => Some((text.clone(), *font, *color)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn windows_and_apple_are_one_brand_glyph_in_the_brands_font() {
-        let (fonts, palette) = setup();
-        let slot = Rect::new(0.0, 0.0, 16.0, 16.0);
-        let brands = fonts.brands_font(BRAND_GLYPH_PX);
-
-        let mut win = RecordingCanvas::new(1.0);
-        draw_badge(&mut win, &fonts, &palette, slot, BadgeKind::RemoteWindows);
-        assert_eq!(
-            texts(&win),
-            vec![(
-                "\u{F17A}".to_string(),
-                brands,
-                BRAND_WINDOWS.with_alpha(1.0)
-            )]
-        );
-        assert!(
-            !win.cmds
-                .iter()
-                .any(|c| matches!(c, DrawCmd::FillRoundedRect { .. }))
-        );
-
-        let mut mac = RecordingCanvas::new(1.0);
-        draw_badge(&mut mac, &fonts, &palette, slot, BadgeKind::RemoteMac);
-        assert_eq!(
-            texts(&mac),
-            vec![(
-                "\u{F179}".to_string(),
-                brands,
-                palette.on_surface.with_alpha(1.0)
-            )]
-        );
-    }
-
-    #[test]
-    fn linux_stays_an_emoji_in_the_body_font() {
-        let (fonts, palette) = setup();
-        let mut c = RecordingCanvas::new(1.0);
-        draw_badge(
-            &mut c,
-            &fonts,
-            &palette,
-            Rect::new(0.0, 0.0, 16.0, 16.0),
-            BadgeKind::RemoteLinux,
-        );
-        let t = texts(&c);
-        assert_eq!(t.len(), 1);
-        assert_eq!(t[0].0, "🐧");
-        assert_ne!(t[0].1, fonts.brands_font(BRAND_GLYPH_PX));
-    }
-
-    #[test]
-    fn process_badge_is_a_gear() {
-        assert_eq!(BadgeKind::Process.glyph(), "⚙️");
-        assert_eq!(brand_glyph(BadgeKind::Process), None);
     }
 
     #[test]
@@ -616,36 +357,15 @@ mod tests {
             RemoteLinux,
             RemoteOther,
         ] {
-            let (ch, _) = k.mark_glyph().unwrap();
+            let (ch, _) = k.mark_glyph();
             assert!(
                 ('\u{E000}'..='\u{F8FF}').contains(&ch),
                 "{k:?} is a private-use icon glyph, not an emoji"
             );
         }
-        assert_eq!(
-            RemoteMac.mark_glyph(),
-            Some(('\u{F179}', GlyphFont::Brands))
-        );
-        assert_eq!(
-            RemoteWindows.mark_glyph(),
-            Some(('\u{F17A}', GlyphFont::Brands))
-        );
-        assert_eq!(
-            RemoteLinux.mark_glyph(),
-            Some(('\u{F17C}', GlyphFont::Brands))
-        );
-        for k in [
-            Failed,
-            Attention,
-            Running,
-            Process,
-            AttentionQuestion,
-            AttentionAuth,
-            AttentionDone,
-            AttentionError,
-        ] {
-            assert_eq!(k.mark_glyph(), None, "{k:?}");
-        }
+        assert_eq!(RemoteMac.mark_glyph(), ('\u{F179}', GlyphFont::Brands));
+        assert_eq!(RemoteWindows.mark_glyph(), ('\u{F17A}', GlyphFont::Brands));
+        assert_eq!(RemoteLinux.mark_glyph(), ('\u{F17C}', GlyphFont::Brands));
     }
 
     #[test]

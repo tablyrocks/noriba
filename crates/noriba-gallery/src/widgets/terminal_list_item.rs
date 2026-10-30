@@ -406,11 +406,6 @@ mod tests {
         let stack = b.stack();
         assert_eq!(stack[0], BadgeKind::RemoteMac);
         assert_eq!(stack[1], BadgeKind::RemoteStale);
-        assert_eq!(BadgeKind::RemoteStale.glyph(), "🔌");
-        assert_eq!(BadgeKind::RemoteLinux.glyph(), "🐧");
-        assert_eq!(BadgeKind::RemoteWindows.glyph(), "🪟");
-        assert_eq!(BadgeKind::RemoteOther.glyph(), "🖥️");
-        assert_eq!(BadgeKind::RemoteMac.glyph(), "🍎");
         assert_eq!(elision_margin_for(b), stack.len() as u32 * 20);
         // `stale` without a remote icon still shows the unplugged badge.
         let only_stale = TerminalBadges {

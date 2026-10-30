@@ -128,13 +128,13 @@ tests_macos = [
 
 [[item]]
 id = "ATTN-008"
-title = "Badges are emoji (👻 🔺 ✋ 🔊 ⏳); in the right-to-left stack 👻 then 🔺 then ✋ (✋ leftmost) and hides ⏳ and 🔊; a waiting inactive row gets the amber left bar and a waiting inactive card the amber border (an active card keeps blue); the widget tree marks the waiting terminal and the header shows the amber dot and `Waiting for input — Nm` before Running"
+title = "Marks are monochrome glyphs and the status a dot (#158 replaced the emoji 👻 🔺 ✋ 🔊 ⏳); in the right-to-left stack 👻 then 🔺 then ✋ (✋ leftmost) and hides ⏳ and 🔊; a waiting inactive row gets the amber left bar and a waiting inactive card the amber border (an active card keeps blue); the widget tree marks the waiting terminal and the header shows the amber dot and `Waiting for input — Nm` before Running"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::badge_stack_is_right_to_left_and_waiting_hides_running_and_bell",
-  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::glyphs_are_the_agreed_emoji",
+  "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::attention_bar_shows_on_an_inactive_waiting_row_only",
   "noriba-gallery[lib]::widgets::preview_card::tests::attention_badge_sits_left_of_failed",
   "noriba-gallery[lib]::widgets::preview_card::tests::a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue",

@@ -46,10 +46,12 @@ pub fn status_item_title_shows_the_count() {
     let h = waiting_harness();
     let window = h.main_window_services();
     let view = window.test_status_item().expect("App pushed a view");
-    assert_eq!(view.state, TrayState::NeedsYou(1));
-    assert_eq!(view.tooltip, "noriba — 1 need you");
+    assert_eq!(view.state, TrayState::Waiting(1));
+    assert_eq!(view.tooltip, "noriba — 1 waiting");
     assert_eq!(
-        menu_bar_title(view.state).map(|(text, _)| text).as_deref(),
+        menu_bar_title(view.state, false)
+            .map(|(text, _)| text)
+            .as_deref(),
         Some("● 1")
     );
     assert!(

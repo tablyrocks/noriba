@@ -686,6 +686,21 @@ fn setting_change_reacts_only_to_wheel_scroll_lines() {
 }
 
 #[test]
+fn setting_change_reports_the_os_appearance_only_for_immersive_color_set() {
+    let mut h = harness();
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let colors = wide("ImmersiveColorSet");
+    let policy = wide("Policy");
+    h.send(WM_SETTINGCHANGE, 0, policy.as_ptr() as isize);
+    h.send(WM_SETTINGCHANGE, 0, 0);
+    h.send(WM_SETTINGCHANGE, 0, colors.as_ptr() as isize);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::OsAppearanceChanged]
+    );
+}
+
+#[test]
 fn power_broadcast_reports_status_change_and_returns_true() {
     let mut h = harness();
     assert_eq!(h.send(WM_POWERBROADCAST, PBT_APMSUSPEND as usize, 0), 1);

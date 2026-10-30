@@ -79,12 +79,12 @@ tests = [
 
 [[item]]
 id = "MSG-006"
-title = "GUI integration: a joined terminal gets the ⚡ (auto-enter) / ⏸️ (manual) badge on its sidebar row and preview card and its role in the main header, an unjoined terminal gets none, and the header keeps the Running / Waiting attention label (its status dot, words and tone) first and appends the role after it as a monochrome bolt / pause mark and the role text"
+title = "GUI integration: a joined terminal gets the monochrome bolt (auto-enter) / pause (manual) mark on its sidebar row and preview card and its role in the main header, an unjoined terminal gets none, and the header keeps the Running / Waiting attention label (its status dot, words and tone) first and appends the role after it as a monochrome bolt / pause mark and the role text"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::status_badges::tests::badge_kinds_render_correct_glyphs",
+  "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
   "noriba-gui[test:messaging_host]::header_status_label_keeps_the_session_label_first_and_appends_the_role",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::wait_labels_lead_with_the_dot_and_keep_their_words",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",

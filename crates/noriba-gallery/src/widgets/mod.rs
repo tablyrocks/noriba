@@ -56,8 +56,8 @@ pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{
-    BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, STATUS_DOT_PX, StatusDot, brand_glyph,
-    draw_badge, draw_emoji_badge, draw_mark, draw_status_dot,
+    BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, STATUS_DOT_PX, StatusDot, draw_mark,
+    draw_status_dot,
 };
 pub use status_label::{LabelPart, StatusLabel, draw_status_label};
 pub use status_motion::*;

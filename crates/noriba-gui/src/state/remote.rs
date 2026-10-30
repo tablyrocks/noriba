@@ -21,7 +21,7 @@ pub enum LinkState {
     Stale,
 }
 
-/// The badge that tells a host's OS apart; the one table behind `os_icon`.
+/// The mark that tells a host's OS apart on drawn surfaces.
 pub fn badge_for_os(os: HostOs) -> BadgeKind {
     match os {
         HostOs::MacOs => BadgeKind::RemoteMac,
@@ -31,9 +31,15 @@ pub fn badge_for_os(os: HostOs) -> BadgeKind {
     }
 }
 
-/// The glyph that tells a host's OS apart in labels and cards.
+/// The emoji that tells a host's OS apart in OS notification text (drawn surfaces use the
+/// monochrome marks of `badge_for_os`, #158).
 pub fn os_icon(os: HostOs) -> &'static str {
-    badge_for_os(os).glyph()
+    match os {
+        HostOs::MacOs => "🍎",
+        HostOs::Windows => "🪟",
+        HostOs::Linux => "🐧",
+        HostOs::Other => "🖥️",
+    }
 }
 
 /// The local wait kind a peer's wire kind stands for.

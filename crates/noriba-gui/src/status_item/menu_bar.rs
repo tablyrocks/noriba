@@ -24,15 +24,15 @@ pub const WHEEL_LINE_DIP: f32 = 48.0;
 /// only closes the panel (the same echo the Windows tray filters).
 pub const DISMISS_ECHO: Duration = Duration::from_millis(500);
 
-/// The menu bar title of `state` and its colour: none when calm, `"●"` in `status_running`
-/// while an agent works, `"● {count}"` in `attention` while something needs you.
-pub fn menu_bar_title(state: TrayState) -> Option<(String, Rgb)> {
-    let colors = IconColors::default_colors();
-    match state {
-        TrayState::Calm => None,
-        TrayState::Working => Some(("●".to_string(), colors.working)),
-        TrayState::NeedsYou(n) => Some((format!("● {}", count_label(n)), colors.needs_you)),
-    }
+/// The menu bar title of `state` and its colour from the menu bar's appearance (`dark`): none
+/// when calm, `"●"` in the state's colour, `"● {count}"` while something waits (#158).
+pub fn menu_bar_title(state: TrayState, dark: bool) -> Option<(String, Rgb)> {
+    let colour = IconColors::for_os_appearance(dark).of(state)?;
+    let text = match state {
+        TrayState::Waiting(n) => format!("● {}", count_label(n)),
+        _ => "●".to_string(),
+    };
+    Some((text, colour))
 }
 
 /// The panel's height in points: its content, capped at 70% of the visible frame.
@@ -91,21 +91,35 @@ mod tests {
     const VISIBLE: CocoaFrame = CocoaFrame::new(0.0, 0.0, 1440.0, 876.0);
 
     #[test]
-    fn titles_follow_the_tray_state_in_its_colours() {
-        let colors = IconColors::default_colors();
-        assert_eq!(menu_bar_title(TrayState::Calm), None);
+    fn menu_bar_title_counts_waiting_only() {
         assert_eq!(
-            menu_bar_title(TrayState::Working),
-            Some(("●".to_string(), colors.working))
+            menu_bar_title(TrayState::Waiting(3), true).unwrap().0,
+            "● 3"
         );
         assert_eq!(
-            menu_bar_title(TrayState::NeedsYou(2)),
-            Some(("● 2".to_string(), colors.needs_you))
+            menu_bar_title(TrayState::Done, true).unwrap(),
+            ("●".into(), IconColors::for_os_appearance(true).done)
         );
-        assert_eq!(
-            menu_bar_title(TrayState::NeedsYou(12)),
-            Some(("● 9+".to_string(), colors.needs_you))
-        );
+        assert_eq!(menu_bar_title(TrayState::Calm, false), None);
+    }
+
+    #[test]
+    fn titles_follow_the_tray_state_in_the_os_appearance_colours() {
+        for dark in [false, true] {
+            let c = IconColors::for_os_appearance(dark);
+            let dot = |colour| Some(("●".to_string(), colour));
+            assert_eq!(menu_bar_title(TrayState::Running, dark), dot(c.running));
+            assert_eq!(menu_bar_title(TrayState::Done, dark), dot(c.done));
+            assert_eq!(menu_bar_title(TrayState::Error, dark), dot(c.error));
+            assert_eq!(
+                menu_bar_title(TrayState::Waiting(2), dark),
+                Some(("● 2".to_string(), c.waiting))
+            );
+            assert_eq!(
+                menu_bar_title(TrayState::Waiting(12), dark),
+                Some(("● 9+".to_string(), c.waiting))
+            );
+        }
     }
 
     #[test]

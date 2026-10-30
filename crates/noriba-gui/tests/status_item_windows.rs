@@ -50,7 +50,7 @@ fn tray_callback_opens_the_popup() {
     let mut h = install_handler_for_test(window, Runner::new(app));
     assert_eq!(
         h.handler().app().window().test_status_item().unwrap().state,
-        TrayState::NeedsYou(1)
+        TrayState::Waiting(1)
     );
 
     h.send(WM_NORIBA_TRAY, 0, NIN_SELECT as isize);

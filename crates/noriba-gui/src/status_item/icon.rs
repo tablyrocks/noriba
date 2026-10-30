@@ -1,11 +1,11 @@
 //! #144: the tray icon image, composed from the app icon and a state dot (spec §4.2).
 //!
 //! Pure pixel work with no OS calls: the platform supplies the app icon at the tray size and
-//! turns the result into an `HICON` / `NSImage`. The tray is not themed, so the dot colours are
-//! fixed. The dot carries no number: at tray size digits are unreadable (the count is in the
-//! tooltip and the popup).
+//! turns the result into an `HICON` / `NSImage`. The tray sits on OS chrome, not the app theme,
+//! so the dot colours are the Sky palette of the OS appearance (#158 spec §4.5). The dot carries
+//! no number: at tray size digits are unreadable (the count is in the tooltip and the popup).
 
-use noriba_config::AppTheme;
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::tokens::{Palette, Rgb};
 
 use super::summary::TrayState;
@@ -17,49 +17,61 @@ pub struct IconImage {
     pub bgra: Vec<u8>,
 }
 
-/// The overlay colours of the tray states.
+/// The colours of the tray states: the rail's tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IconColors {
-    pub working: Rgb,
-    pub needs_you: Rgb,
+    pub waiting: Rgb,
+    pub error: Rgb,
+    pub done: Rgb,
+    pub running: Rgb,
 }
 
 impl IconColors {
     pub fn from_palette(palette: &Palette) -> Self {
         Self {
-            working: palette.status_running,
-            needs_you: palette.attention,
+            waiting: palette.attention,
+            error: palette.status_failed,
+            done: palette.status_success,
+            running: palette.status_running,
         }
     }
 
-    /// The colours of the default theme (the macOS menu bar title).
-    pub fn default_colors() -> Self {
-        Self::from_palette(&Palette::for_theme(AppTheme::default()))
+    /// The Sky Dark colours on a dark taskbar / menu bar, Sky Light on a light one; never the
+    /// user's app theme.
+    pub fn for_os_appearance(dark: bool) -> Self {
+        let mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        Self::from_palette(&Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode,
+        }))
     }
 
-    /// The fixed colours of the Windows tray dots (blue working, red-orange needs you).
-    pub fn tray() -> Self {
-        Self {
-            working: Rgb::new(0x2F, 0x80, 0xED),
-            needs_you: Rgb::new(0xF2, 0x54, 0x2D),
+    /// The colour of `state`; `None` for calm.
+    pub fn of(&self, state: TrayState) -> Option<Rgb> {
+        match state {
+            TrayState::Calm => None,
+            TrayState::Running => Some(self.running),
+            TrayState::Done => Some(self.done),
+            TrayState::Error => Some(self.error),
+            TrayState::Waiting(_) => Some(self.waiting),
         }
     }
 }
 
-/// Dot radius as a fraction of the icon size: working / needs you.
-const WORKING_RADIUS: f32 = 0.26;
-const NEEDS_YOU_RADIUS: f32 = 0.30;
+/// Dot radius as a fraction of the icon size, the same for every state (#144 D20, #158).
+const DOT_RADIUS: f32 = 0.30;
 /// Supersampling grid per edge pixel (`SUBSAMPLES` x `SUBSAMPLES` samples).
 const SUBSAMPLES: u32 = 4;
 
 /// `base` with the dot of `state` on top; `Calm` returns the base unchanged.
 pub fn compose_tray_icon(base: &IconImage, state: TrayState, colors: &IconColors) -> IconImage {
     let mut out = base.clone();
-    let size = base.size as f32;
-    match state {
-        TrayState::Calm => {}
-        TrayState::Working => paint_dot(&mut out, size * WORKING_RADIUS, colors.working),
-        TrayState::NeedsYou(_) => paint_dot(&mut out, size * NEEDS_YOU_RADIUS, colors.needs_you),
+    if let Some(color) = colors.of(state) {
+        paint_dot(&mut out, base.size as f32 * DOT_RADIUS, color);
     }
     out
 }
@@ -134,6 +146,8 @@ fn blend(under: [u8; 4], knock: f32, disc_bgr: [u8; 3], disc: f32) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    use noriba_config::{ThemeConcept, ThemeMode};
+
     use super::*;
 
     const BASE_PX: [u8; 4] = [10, 20, 30, 255];
@@ -159,76 +173,102 @@ mod tests {
         (0..img.size).filter(|&x| px(img, x, y) == colour).count() as u32
     }
 
+    fn sky(mode: ThemeMode) -> Palette {
+        Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode,
+        })
+    }
+
+    /// Every state but calm, with the colour it paints in `c`.
+    fn signalling(c: &IconColors) -> [(TrayState, Rgb); 4] {
+        [
+            (TrayState::Running, c.running),
+            (TrayState::Done, c.done),
+            (TrayState::Error, c.error),
+            (TrayState::Waiting(2), c.waiting),
+        ]
+    }
+
+    #[test]
+    fn tray_colors_follow_the_os_appearance_not_the_theme() {
+        for (dark, mode) in [(false, ThemeMode::Light), (true, ThemeMode::Dark)] {
+            let c = IconColors::for_os_appearance(dark);
+            let p = sky(mode);
+            assert_eq!(c.waiting, p.attention, "dark {dark}");
+            assert_eq!(c.error, p.status_failed, "dark {dark}");
+            assert_eq!(c.done, p.status_success, "dark {dark}");
+            assert_eq!(c.running, p.status_running, "dark {dark}");
+        }
+        assert_ne!(
+            IconColors::for_os_appearance(false),
+            IconColors::for_os_appearance(true)
+        );
+        // Spec section 4.5: Sky Light / Dark attention.
+        assert_eq!(
+            IconColors::for_os_appearance(false).waiting,
+            Rgb::new(0x9E, 0x5E, 0x00)
+        );
+        assert_eq!(
+            IconColors::for_os_appearance(true).waiting,
+            Rgb::new(0xFB, 0xBF, 0x24)
+        );
+    }
+
     #[test]
     fn calm_returns_the_base() {
         let b = base(16);
         assert_eq!(
-            compose_tray_icon(&b, TrayState::Calm, &IconColors::tray()),
+            compose_tray_icon(&b, TrayState::Calm, &IconColors::for_os_appearance(false)),
             b
         );
     }
 
     #[test]
-    fn working_paints_a_blue_bottom_right_dot() {
-        let c = IconColors::tray();
-        let img = compose_tray_icon(&base(32), TrayState::Working, &c);
-        // r = 0.26 * 32 = 8.32, centre (23.68, 23.68), ring = 2.
-        assert_eq!(px(&img, 23, 23), [0xED, 0x80, 0x2F, 255]);
-        assert_eq!(px(&img, 31, 0), BASE_PX);
-        assert_eq!(px(&img, 0, 0), BASE_PX);
-        assert_eq!(px(&img, 0, 31), BASE_PX);
-        // Pixel 14 on row 23 lies wholly in the transparent ring around the disc.
-        assert_eq!(px(&img, 14, 23), [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn needs_you_paints_a_bigger_red_orange_dot_without_digits() {
-        let c = IconColors::tray();
+    fn every_tray_state_but_calm_paints_one_dot_in_its_color() {
+        let c = IconColors::for_os_appearance(true);
         let size = 32u32;
-        let working = compose_tray_icon(&base(size), TrayState::Working, &c);
-        for n in [3usize, 12] {
-            let img = compose_tray_icon(&base(size), TrayState::NeedsYou(n), &c);
-            assert_eq!(px(&img, 22, 22), [0x2D, 0x54, 0xF2, 255]);
-            // r = 0.30 * 32 = 9.6, centre (22.4, 22.4); every pixel well inside is the colour.
-            let (cx, r) = (size as f32 - 9.6, 9.6f32);
+        // r = 0.30 * 32 = 9.6, centre (22.4, 22.4).
+        let (cx, r) = (size as f32 - 9.6, 9.6f32);
+        for (state, colour) in signalling(&c) {
+            let img = compose_tray_icon(&base(size), state, &c);
             for y in 0..size {
                 for x in 0..size {
                     let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cx);
-                    if (dx * dx + dy * dy).sqrt() <= r - 1.0 {
-                        assert_eq!(px(&img, x, y), [0x2D, 0x54, 0xF2, 255], "({x},{y})");
+                    let d = (dx * dx + dy * dy).sqrt();
+                    if d <= r - 1.0 {
+                        assert_eq!(px(&img, x, y), bgra(colour), "{state:?} ({x},{y})");
+                    } else if d > r + 1.0 {
+                        assert_ne!(px(&img, x, y), bgra(colour), "{state:?} ({x},{y})");
                     }
                 }
             }
-            let big = run_in_row(&img, 22, bgra(c.needs_you));
-            let small = run_in_row(&working, 23, bgra(c.working));
-            assert!(big > small, "{big} vs {small}");
+            assert_eq!(px(&img, 31, 0), BASE_PX);
+            assert_eq!(px(&img, 0, 0), BASE_PX);
+            assert_eq!(px(&img, 0, 31), BASE_PX);
+            // Pixel 11 on row 22 lies wholly in the transparent ring around the disc.
+            assert_eq!(px(&img, 11, 22), [0, 0, 0, 0], "{state:?}");
         }
     }
 
     #[test]
-    fn needs_you_looks_the_same_for_any_count() {
-        let c = IconColors::tray();
-        let one = compose_tray_icon(&base(16), TrayState::NeedsYou(1), &c);
+    fn waiting_looks_the_same_for_any_count() {
+        let c = IconColors::for_os_appearance(false);
+        let one = compose_tray_icon(&base(16), TrayState::Waiting(1), &c);
+        assert_eq!(one, compose_tray_icon(&base(16), TrayState::Waiting(3), &c));
         assert_eq!(
             one,
-            compose_tray_icon(&base(16), TrayState::NeedsYou(3), &c)
-        );
-        assert_eq!(
-            one,
-            compose_tray_icon(&base(16), TrayState::NeedsYou(12), &c)
+            compose_tray_icon(&base(16), TrayState::Waiting(12), &c)
         );
     }
 
     #[test]
     fn scales_to_16_20_24_32() {
-        let c = IconColors::tray();
+        let c = IconColors::for_os_appearance(false);
         for size in [16u32, 20, 24, 32] {
-            for (state, ratio, colour) in [
-                (TrayState::Working, 0.52f32, c.working),
-                (TrayState::NeedsYou(2), 0.60, c.needs_you),
-            ] {
+            for (state, colour) in signalling(&c) {
                 let img = compose_tray_icon(&base(size), state, &c);
-                let d = (size as f32 * ratio).round() as i64;
+                let d = (size as f32 * 0.60).round() as i64;
                 let row = (size as f32 - d as f32 / 2.0) as u32;
                 let got = run_in_row(&img, row, bgra(colour)) as i64;
                 assert!((got - d).abs() <= 1, "size {size} {state:?}: {got} vs {d}");
@@ -239,8 +279,8 @@ mod tests {
 
     #[test]
     fn edges_are_anti_aliased() {
-        let c = IconColors::tray();
-        for state in [TrayState::Working, TrayState::NeedsYou(1)] {
+        let c = IconColors::for_os_appearance(true);
+        for (state, _) in signalling(&c) {
             let img = compose_tray_icon(&base(32), state, &c);
             let soft = img
                 .bgra
@@ -251,20 +291,5 @@ mod tests {
                 .count();
             assert!(soft > 0, "{state:?} has no partially transparent pixel");
         }
-    }
-
-    #[test]
-    fn tray_colours_are_fixed() {
-        let c = IconColors::tray();
-        assert_eq!(c.working, Rgb::new(0x2F, 0x80, 0xED));
-        assert_eq!(c.needs_you, Rgb::new(0xF2, 0x54, 0x2D));
-    }
-
-    #[test]
-    fn default_colors_come_from_the_default_theme() {
-        let p = Palette::for_theme(AppTheme::default());
-        let c = IconColors::default_colors();
-        assert_eq!(c.working, p.status_running);
-        assert_eq!(c.needs_you, p.attention);
     }
 }
