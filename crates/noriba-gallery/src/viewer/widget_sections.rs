@@ -10,7 +10,7 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::viewer::status_popup_section;
+use crate::viewer::{status_marks_section, status_popup_section};
 use crate::widgets::{
     Badge, BadgeKind, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
     PanelSection, PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
@@ -81,6 +81,7 @@ pub fn calculate_total_height() -> f32 {
         + v0516
         + remote_input_section::MAX_HEIGHT
         + status_popup_section::HEIGHT
+        + status_marks_section::HEIGHT
         + buttons
         + sidebar
         + right
@@ -129,6 +130,16 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         elevation_shadows,
+        canvas_width,
+        y,
+    );
+
+    // ── #158 status marks ──
+    y += status_marks_section::draw_status_marks_section(
+        canvas,
+        fonts,
+        palette,
+        level1,
         canvas_width,
         y,
     );

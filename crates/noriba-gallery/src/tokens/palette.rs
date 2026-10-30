@@ -10,10 +10,6 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// The Windows logo blue (Microsoft's brand colour), used for the
-/// remote-terminal Windows badge in every theme.
-pub const BRAND_WINDOWS: Rgb = Rgb::new(0x00, 0x78, 0xD4);
-
 impl Rgb {
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }

@@ -298,6 +298,43 @@ impl ToastNotification {
         self.draw_dismiss_button(canvas, fonts, palette)
     }
 
+    /// The title line of the two crash cards: the Failed dot, then `title` in the header text color.
+    fn draw_crash_title(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        title: &str,
+    ) {
+        let title_lh = TextStyle::LabelMd.line_height_px();
+        let dis_rect = self.dismiss_button_rect();
+        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        let text_x = self.rect.x + 14.0 + STATUS_DOT_PX + LABEL_DOT_GAP_PX;
+        draw_status_dot(
+            canvas,
+            palette,
+            (
+                self.rect.x + 14.0 + STATUS_DOT_PX / 2.0,
+                self.rect.y + 10.0 + title_lh / 2.0,
+            ),
+            StatusDot::Failed,
+            DotSurface::Panel,
+            None,
+        );
+        Text::new(
+            Rect::new(
+                text_x,
+                self.rect.y + 10.0,
+                (title_width - STATUS_DOT_PX - LABEL_DOT_GAP_PX).max(0.0),
+                title_lh,
+            ),
+            title.to_string(),
+            TextStyle::LabelMd,
+            palette.terminal_fg,
+        )
+        .draw(canvas, fonts);
+    }
+
     fn draw_crash_body(
         &self,
         canvas: &mut dyn Canvas,
@@ -306,23 +343,9 @@ impl ToastNotification {
         exit_code: Option<u32>,
         signal: Option<&str>,
     ) {
-        // 1) Warning icon / title text
-        let title = format!("⚠ {}", self.terminal_name);
+        // 1) Failed dot + title text (#158: a drawn dot, not the warning emoji)
+        self.draw_crash_title(canvas, fonts, palette, &self.terminal_name);
         let title_lh = TextStyle::LabelMd.line_height_px();
-        let dis_rect = self.dismiss_button_rect();
-        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-        Text::new(
-            Rect::new(
-                self.rect.x + 14.0,
-                self.rect.y + 10.0,
-                title_width,
-                title_lh,
-            ),
-            title,
-            TextStyle::LabelMd,
-            palette.terminal_fg,
-        )
-        .draw(canvas, fonts);
 
         // 2) Subtitle text
         let subtitle = crash_toast_subtitle(exit_code, signal);
@@ -469,23 +492,9 @@ impl ToastNotification {
         palette: &Palette,
         summary: &str,
     ) {
-        // 1) Warning icon / title text
-        let title = "⚠ Previous session crashed";
+        // 1) Failed dot + title text (#158: a drawn dot, not the warning emoji)
+        self.draw_crash_title(canvas, fonts, palette, "Previous session crashed");
         let title_lh = TextStyle::LabelMd.line_height_px();
-        let dis_rect = self.dismiss_button_rect();
-        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-        Text::new(
-            Rect::new(
-                self.rect.x + 14.0,
-                self.rect.y + 10.0,
-                title_width,
-                title_lh,
-            ),
-            title,
-            TextStyle::LabelMd,
-            palette.terminal_fg,
-        )
-        .draw(canvas, fonts);
 
         // 2) Summary text (already truncated to 60 chars by the caller)
         let sub_lh = TextStyle::LabelXs.line_height_px();
