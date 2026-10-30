@@ -3270,3 +3270,9 @@ spike `docs/superpowers/spikes/2026-10-30-remote-preview-stale.md` (branch `spik
 - QA: MSG-042 to MSG-045 (auto, MSG-043 Windows only), MSG-046 (manual, two machines, `reason = "os-event"`).
 - Follow-ups (spike C and D): an old cached replay can overtake a newer screen, and a screen dropped on a full
   subscriber queue stays missing until the next output.
+- Gate 2: a whole-branch review after the inline implementation found a `Seen` written before the `Wants` that makes it
+  valid (the publisher dropped it whenever the activated terminal was not wanted yet, e.g. with the previews hidden),
+  a minimized viewer waking every second because the remote header age shares the `Mirror` deadline, and a pending
+  publish deadline never asked for behind a stale deadline of another kind while minimized; all fixed test-first.
+  Deferred minors: a ring brought back inside one epoch is not announced again, one flooding subscriber can fill the
+  shared `Seen` queue for a frame, `render.rs` (998 lines) and `messaging/mirror_publish.rs` (915) need a split next.

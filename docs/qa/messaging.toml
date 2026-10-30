@@ -785,7 +785,7 @@ expect = "After step 2 the carousel stays hidden and the peer's rows are back in
 
 [[item]]
 id = "MSG-042"
-title = "Fresh remote screens (#154): a subscriber's registration wakes the publisher's UI thread, a Wants that adds a terminal wakes it, and a Wants that adds nothing (the same list, or a smaller one) does not"
+title = "Fresh remote screens (#154): a subscriber's registration wakes the publisher's UI thread, a Wants that adds a terminal wakes it, and a Wants that adds nothing (the same list, or a smaller one) does not; a hidden window does not arm the remote header age, so a minimized viewer never wakes every second"
 introduced = "v0.5.31"
 os = ["windows", "macos"]
 kind = "auto"
@@ -793,17 +793,19 @@ tests = [
   "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_new_subscriber_wakes_the_ui_thread",
   "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_new_want_wakes_the_ui_thread",
   "noriba-gui[lib]::messaging::mirror_publish_wake_tests::a_want_that_adds_nothing_does_not_wake",
+  "noriba-gui[lib]::app::tests::remote_seen_viewer::a_hidden_window_does_not_arm_the_remote_header_age",
 ]
 
 [[item]]
 id = "MSG-043"
-title = "Fresh remote screens on a minimized publisher (#154): a due publish (Mirror) deadline on a minimized window asks for a Phase A wake-up and is disarmed, while a visible window still paints for it and keeps it until Phase B"
+title = "Fresh remote screens on a minimized publisher (#154): a due publish (Mirror) deadline on a minimized window asks for a Phase A wake-up and is disarmed, while a visible window still paints for it and keeps it until Phase B; a publish deadline not due yet is asked for itself when a stale deadline of another kind fired the wake-up"
 introduced = "v0.5.31"
 os = ["windows"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::mirror_publish::a_due_publish_deadline_wakes_a_minimized_window",
   "noriba-gui[lib]::app::tests::mirror_publish::a_due_publish_deadline_on_a_visible_window_still_paints",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized",
   "noriba-gui[lib]::app::tests::status_item::a_due_tray_age_wakes_a_minimized_window_and_is_rearmed_by_its_frame",
 ]
 
@@ -827,7 +829,7 @@ tests = [
 
 [[item]]
 id = "MSG-045"
-title = "Seen on the viewer (#155): activating a remote terminal with a wait sends Seen to a 0.5.31 peer and clears a Done ring at once, keeps a Permission or legacy ring for the publisher to decide, sends nothing to a 0.5.30 peer (a Done still clears locally) or without a wait, a wait that starts while the remote terminal is looked at stays, the same epoch turning into Permission brings a cleared ring back and a same-epoch Done does not; the outbox takes no Seen for an old peer and drops queued ones with the connection"
+title = "Seen on the viewer (#155): activating a remote terminal with a wait sends Seen to a 0.5.31 peer and clears a Done ring at once, keeps a Permission or legacy ring for the publisher to decide, sends nothing to a 0.5.30 peer (a Done still clears locally) or without a wait, a wait that starts while the remote terminal is looked at stays, the same epoch turning into Permission brings a cleared ring back and a same-epoch Done does not; the outbox takes no Seen for an old peer and drops queued ones with the connection, and a changed Wants goes out before a queued Seen"
 introduced = "v0.5.31"
 os = ["windows", "macos"]
 kind = "auto"
@@ -842,6 +844,7 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_seen_viewer::a_same_epoch_done_list_does_not_bring_the_ring_back",
   "noriba-gui[lib]::messaging::mirror_outbox::tests::an_old_peer_takes_no_seen",
   "noriba-gui[lib]::messaging::mirror_outbox::tests::seen_is_not_carried_to_a_new_connection",
+  "noriba-gui[lib]::messaging::mirror_watch::tests::a_changed_wants_goes_out_before_a_queued_seen",
 ]
 
 [[item]]
