@@ -432,8 +432,13 @@ impl App {
             .values()
             .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
         let interval_ms = self.spinner_tick_interval_ms();
-        // #140: while the deferred sidebar motion deadline runs (4 fps), it repaints the label too; a second invalidate here would double macOS frames. #158: the bounce burst leaves the tick alone.
+        // #140: while the deferred sidebar motion deadline runs (4 fps), it repaints the label too; a second invalidate here would double macOS frames. #158: the same during a bounce burst (the next hop frame is due within one BOUNCE_FRAME); at rest the tick keeps the label live.
+        let bursting = self
+            .frame_deadlines
+            .deadline_of(super::DeadlineKind::Bounce)
+            .is_some_and(|at| at <= Instant::now() + noriba_gallery::widgets::BOUNCE_FRAME);
         if any_running
+            && !bursting
             && self
                 .frame_deadlines
                 .deadline_of(super::DeadlineKind::SidebarMotion)

@@ -50,21 +50,7 @@ pub(super) fn draw_sidebar(
     });
 
     let rail = ProjectRail::new(Rect::default())
-        .with_tiles(
-            tiles
-                .iter()
-                .map(|t| RailTile {
-                    name: t.name.clone(),
-                    active: t.active,
-                    waiting: t.waiting,
-                    running: t.running,
-                    process: t.process,
-                    done: t.done,
-                    errors: t.errors,
-                    appeal: t.appeal,
-                })
-                .collect(),
-        )
+        .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
         .with_scroll_y(*rail_scroll_y)
         .with_motion(rail_motion);
     let mut panel = SidebarPanel::new(Rect::default());

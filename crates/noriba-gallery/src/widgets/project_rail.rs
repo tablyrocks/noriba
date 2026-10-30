@@ -67,6 +67,21 @@ impl RailTile {
         }
     }
 
+    /// #158: whether this tile's dot hops: it appeals and shows a wait, error or
+    /// done indicator (running and process never move). The draw path and the
+    /// frame scheduler both ask this.
+    pub fn bounces(&self) -> bool {
+        self.appeal
+            && matches!(
+                self.status_indicator(),
+                Some(
+                    RailStatusIndicator::Waiting(_)
+                        | RailStatusIndicator::Error
+                        | RailStatusIndicator::Done
+                )
+            )
+    }
+
     /// Resolves the highest-priority status indicator to present for this tile:
     /// 1. `waiting > 0`: amber count badge
     /// 2. `errors > 0`: red dot
@@ -438,7 +453,7 @@ fn draw_tile(
     );
 
     // #158: only an appealing wait / error / done mark hops; running and process never move.
-    let hop = motion.and_then(|m| m.bounce).filter(|_| tile.appeal);
+    let hop = motion.and_then(|m| m.bounce).filter(|_| tile.bounces());
     match tile.status_indicator() {
         Some(RailStatusIndicator::Waiting(count)) => {
             let dy = hop.map_or(0.0, |p| bounce(p).dy * RAIL_HOP_SCALE);
@@ -455,12 +470,6 @@ fn draw_tile(
             );
         }
         Some(indicator) => {
-            let hop = hop.filter(|_| {
-                matches!(
-                    indicator,
-                    RailStatusIndicator::Error | RailStatusIndicator::Done
-                )
-            });
             let b = hop.map(bounce);
             let dy = b.map_or(0.0, |b| b.dy * RAIL_HOP_SCALE);
             let (sx, sy) = b.map_or((1.0, 1.0), |b| (b.sx, b.sy));

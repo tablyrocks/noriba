@@ -466,6 +466,7 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_bounce_frame_is_full",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_deferred_motion_frame_is_full_and_skips_the_spinner_invalidate",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_bounce_burst_skips_the_spinner_invalidate_and_rest_keeps_it",
   "noriba-gui[lib]::app::tests::sidebar_motion::deferred_background_uses_the_250ms_ambient_grid",
   "noriba-gui[lib]::app::tests::sidebar_motion::leaving_the_deferred_state_swaps_the_deadline_kind",
   "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_card_arms_bounce_even_when_the_sidebar_is_collapsed",

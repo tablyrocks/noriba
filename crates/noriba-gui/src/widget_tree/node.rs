@@ -40,6 +40,23 @@ pub struct RailTileRow {
     pub appeal: bool,
 }
 
+impl RailTileRow {
+    /// The gallery tile this row draws; the draw walk and the #158 frame
+    /// scheduler both read the tile's rules (`RailTile::bounces`) through it.
+    pub fn rail_tile(&self) -> noriba_gallery::widgets::RailTile {
+        noriba_gallery::widgets::RailTile {
+            name: self.name.clone(),
+            active: self.active,
+            waiting: self.waiting,
+            running: self.running,
+            process: self.process,
+            done: self.done,
+            errors: self.errors,
+            appeal: self.appeal,
+        }
+    }
+}
+
 /// #87: what marks a row or card as a remote terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RemoteMark {

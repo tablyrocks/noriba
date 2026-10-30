@@ -137,6 +137,8 @@ fn rest_of_cycle_schedules_the_next_hop_start() {
 fn a_waiting_terminal_in_the_background_arms_bounce_frames() {
     let mut app = waiting_app();
     assert_eq!(armed(&app), (false, false), "nothing rendered yet");
+    // The frame must lie inside the hop, however long the setup took.
+    app.test_set_motion_origin(Instant::now());
     let window = frame(&mut app);
     assert!(
         within(app.test_bounce_deadline(), window, 33),
@@ -216,7 +218,8 @@ fn bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch() {
     app.test_state_mut().window_state.minimized = false;
     let window = frame(&mut app);
     assert!(
-        app.test_bounce_deadline().is_some_and(|at| at > window.0),
+        app.test_bounce_deadline()
+            .is_some_and(|at| at > window.0 && at <= window.1 + BOUNCE_PERIOD),
         "{:?}",
         app.test_bounce_deadline()
     );
@@ -259,6 +262,35 @@ fn a_due_deferred_motion_frame_is_full_and_skips_the_spinner_invalidate() {
     app.last_spinner_tick = stale;
     frame(&mut app);
     assert_eq!(app.test_last_spinner_tick(), stale);
+}
+
+#[test]
+fn a_bounce_burst_skips_the_spinner_invalidate_and_rest_keeps_it() {
+    let mut app = running_app();
+    frame(&mut app);
+    let stale = Instant::now() - Duration::from_secs(5);
+    // During the burst the next hop frame is due within one BOUNCE_FRAME.
+    app.frame_deadlines.arm(
+        DeadlineKind::Bounce,
+        Instant::now() + ms(10),
+        Instant::now(),
+    );
+    app.last_spinner_tick = stale;
+    frame(&mut app);
+    assert_eq!(
+        app.test_last_spinner_tick(),
+        stale,
+        "the burst repaints the label"
+    );
+    // At rest the next hop is far away: the tick keeps the label live.
+    app.frame_deadlines.arm(
+        DeadlineKind::Bounce,
+        Instant::now() + ms(1500),
+        Instant::now(),
+    );
+    app.last_spinner_tick = stale;
+    frame(&mut app);
+    assert_ne!(app.test_last_spinner_tick(), stale, "rest: the tick fires");
 }
 
 #[test]
