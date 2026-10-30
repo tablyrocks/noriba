@@ -21,7 +21,7 @@ use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, HostOs, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
     TerminalState, TerminalUuid, WaitKinds, WireCursor, apply_screen, derive_direction_keys,
-    supports_input,
+    supports_input, supports_seen,
 };
 use noriba_messaging::net::{
     DEFAULT_CONNECT_TIMEOUT, DeadlineStream, HandshakeKind, client_handshake_kind,
@@ -347,7 +347,11 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
     *lock(&ctx.seen) = Some(peer.clone());
     ctx.shared.heard(&peer);
     // Registered before the UI hears `Hello`, so an input sent on seeing it is queued.
-    let conn = ctx.shared.outbox.open(&peer, supports_input(&app_version));
+    let conn = ctx.shared.outbox.open(
+        &peer,
+        supports_input(&app_version),
+        supports_seen(&app_version),
+    );
     ctx.shared.push(InboxEvent::Hello {
         peer: peer.clone(),
         host,
@@ -511,7 +515,8 @@ fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, 
             MirrorFrame::Heartbeat
             | MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. } => {}
+            | MirrorFrame::Input { .. }
+            | MirrorFrame::Seen { .. } => {}
         }
     }
 }
@@ -559,27 +564,37 @@ fn write_loop(mut stream: TcpStream, mut writer: FrameWriter, ctl: TcpStream, tx
             continue;
         }
         let wanted = lock(&shared.desired).get(peer).cloned();
-        let frame = match wanted {
-            Some(list) if last_sent.as_ref() != Some(&list) => {
-                let frame = MirrorFrame::Wants {
-                    terminals: list.clone(),
-                };
-                last_sent = Some(list);
-                Some(frame)
-            }
-            _ if last_write.elapsed() >= MIRROR_HEARTBEAT => Some(MirrorFrame::Heartbeat),
-            _ => None,
-        };
-        if let Some(frame) = frame {
+        let idle = last_write.elapsed() >= MIRROR_HEARTBEAT;
+        if let Some(frame) = next_frame(conn, wanted, &mut last_sent, idle) {
             if writer.write(&mut stream, &frame.encode()).is_err() {
                 break;
             }
             last_write = Instant::now();
+            continue;
         }
         conn.wait(WRITER_TURN);
     }
     // Wakes the reader, whichever side ended first.
     let _ = ctl.shutdown(Shutdown::Both);
+}
+
+/// The next frame after the queued inputs: a `Wants` when the UI's list
+/// differs from the last one sent (#155: a `Seen` queued in the same turn is
+/// only valid for a wanted terminal), then a queued `Seen`, else a `Heartbeat` when `idle`.
+fn next_frame(
+    conn: &Conn,
+    wanted: Option<Vec<TerminalUuid>>,
+    last_sent: &mut Option<Vec<TerminalUuid>>,
+    idle: bool,
+) -> Option<MirrorFrame> {
+    if let Some(list) = wanted.filter(|list| last_sent.as_ref() != Some(list)) {
+        *last_sent = Some(list.clone());
+        return Some(MirrorFrame::Wants { terminals: list });
+    }
+    if let Some((terminal, epoch)) = conn.pop_seen() {
+        return Some(MirrorFrame::Seen { terminal, epoch });
+    }
+    idle.then_some(MirrorFrame::Heartbeat)
 }
 
 /// One endpoint is one noriba process: its records share a host name and a port,
@@ -840,6 +855,12 @@ impl MirrorWatcher {
         )
     }
 
+    /// #155: queues a `Seen` for `peer`'s live connection; false (nothing queued)
+    /// when there is none or its `Hello` shows it predates `Seen`.
+    pub fn send_seen(&self, peer: &PeerKey, terminal: TerminalUuid, epoch: u64) -> bool {
+        self.shared.outbox.send_seen(peer, terminal, epoch)
+    }
+
     /// While set, writers take no queued input (a test seam).
     #[doc(hidden)]
     pub fn test_hold_input_writers(&self, hold: bool) {
@@ -865,126 +886,5 @@ impl Drop for MirrorWatcher {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::{IpAddr, Ipv4Addr};
-
-    fn peer(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
-        DiscoveredPeer {
-            instance_name: name.into(),
-            project_hash: "h".into(),
-            terminal_id: "t".into(),
-            role: "r".into(),
-            host: host.into(),
-            desc: None,
-            port,
-            addresses: vec![IpAddr::V4(Ipv4Addr::from(ip))],
-        }
-    }
-
-    #[test]
-    fn records_of_one_process_merge_into_one_endpoint() {
-        let list = [
-            peer("a", "Box", 4000, [192, 168, 0, 5]),
-            peer("b", "box", 4000, [10, 0, 0, 9]),
-            peer("c", "box", 4001, [10, 0, 0, 9]),
-            peer("d", "other", 4000, [10, 0, 0, 9]),
-        ];
-        let eps = endpoints(&list, "me");
-        assert_eq!(eps.len(), 3);
-        assert_eq!(eps[0].1.len(), 2);
-    }
-
-    #[test]
-    fn a_rejected_peer_waits_the_old_peer_backoff_and_failures_climb_the_steps() {
-        assert_eq!(retry_delay(ClientEnd::Rejected, 1), OLD_PEER_BACKOFF);
-        assert_eq!(retry_delay(ClientEnd::Unreachable, 1), BACKOFF[0]);
-        assert_eq!(retry_delay(ClientEnd::Unreachable, 3), BACKOFF[2]);
-        assert_eq!(retry_delay(ClientEnd::Unreachable, 40), BACKOFF[3]);
-        assert_eq!(
-            retry_delay(ClientEnd::Ended { hello: true }, 0),
-            RECONNECT_DELAY
-        );
-    }
-
-    #[test]
-    fn dropping_the_watcher_stops_its_thread() {
-        let watcher = MirrorWatcher::start(
-            PeerTable::new(),
-            MasterKey::derive("p", "c"),
-            [1; 16],
-            "h".into(),
-            Arc::new(|| {}),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let exited = watcher.exited.clone();
-        assert!(!exited.load(Ordering::Acquire));
-        drop(watcher);
-        let end = Instant::now() + Duration::from_secs(2);
-        while !exited.load(Ordering::Acquire) {
-            assert!(
-                Instant::now() < end,
-                "the watch thread outlived its watcher"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    #[test]
-    fn forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one() {
-        let watcher = MirrorWatcher::start(
-            PeerTable::new(),
-            MasterKey::derive("p", "c"),
-            [1; 16],
-            "h".into(),
-            Arc::new(|| {}),
-            Arc::new(AtomicBool::new(false)),
-        );
-        for n in 0..300u16 {
-            let mut instance = [0u8; 16];
-            instance[..2].copy_from_slice(&n.to_be_bytes());
-            let peer = PeerKey { instance };
-            watcher.set_wants(&peer, vec![[7; 16]]);
-            assert_eq!(
-                lock(&watcher.shared.desired).get(&peer),
-                Some(&vec![[7; 16]]),
-                "peer {n} got no Wants"
-            );
-            watcher.forget_peer(&peer);
-            assert_eq!(watcher.test_desired_len(), 0);
-        }
-    }
-
-    #[test]
-    fn the_cursor_is_clamped_into_the_screen() {
-        let c = WireCursor {
-            col: 500,
-            row: 900,
-            visible: true,
-            style: 0,
-        };
-        let c = clamp_cursor(c, 80, 24);
-        assert_eq!((c.col, c.row), (79, 23));
-    }
-
-    #[test]
-    fn a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer() {
-        let shared = Shared {
-            inbox: Arc::new(Mutex::new(RemoteInbox::default())),
-            desired: Mutex::new(HashMap::new()),
-            last_heard: Mutex::new(HashMap::new()),
-            outbox: Outbox::default(),
-            wake: Arc::new(|| {}),
-        };
-        let p = PeerKey { instance: [1; 16] };
-        let q = PeerKey { instance: [2; 16] };
-        for peer in [&p, &q, &p] {
-            shared.push(InboxEvent::Terminals {
-                peer: peer.clone(),
-                all: Vec::new(),
-                kinds: Vec::new(),
-            });
-        }
-        assert_eq!(lock(&shared.inbox).events.len(), 2);
-    }
-}
+#[path = "mirror_watch_tests.rs"]
+mod tests;

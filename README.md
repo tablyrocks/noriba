@@ -88,6 +88,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
   `noriba-cli`, and only to noriba v0.5.17 or later.
+- Looking is seeing (v0.5.31): activating a remote terminal acknowledges its wait on the other
+  machine exactly as activating a local one does. A Done / Error ring clears on both machines,
+  while a permission, question or sign-in wait stays until it is answered. Needs noriba v0.5.31
+  or later on the other machine.
 - Otherwise a remote terminal is read-only. A terminal joined with `--no-screen` is listed
   with its state only: no screen, no notification text and no replies.
 

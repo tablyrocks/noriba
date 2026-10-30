@@ -16,6 +16,8 @@ mod previews_remote;
 mod remote_input;
 mod remote_input_apply;
 mod remote_input_panel;
+mod remote_seen;
+mod remote_seen_viewer;
 mod remote_select;
 mod remote_sync;
 mod remote_tree;

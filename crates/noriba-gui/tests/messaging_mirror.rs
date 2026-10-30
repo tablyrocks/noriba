@@ -80,7 +80,7 @@ fn snapshot(id: [u8; 16], generation: u64, text: [&str; 2]) -> Arc<ScreenSnapsho
     })
 }
 
-fn wait_until(what: &str, d: Duration, f: impl Fn() -> bool) {
+fn wait_until(what: &str, d: Duration, mut f: impl FnMut() -> bool) {
     let end = Instant::now() + d;
     while !f() {
         assert!(Instant::now() < end, "timed out waiting for {what}");
@@ -475,7 +475,7 @@ fn wanting_client(host: &MessagingHost, id: [u8; 16], instance: u8) -> TestMirro
 
 #[test]
 fn a_subscribers_claimed_host_name_is_cleaned_before_it_is_queued() {
-    let (mut host, wakes) = host();
+    let (mut host, _) = host();
     let id = join_terminal(&mut host, true);
     let mut c = TestMirrorClient::connect_as_host(
         host.listener_port(),
@@ -494,12 +494,13 @@ fn a_subscribers_claimed_host_name_is_cleaned_before_it_is_queued() {
     wait_until("wants applied", Duration::from_secs(3), || {
         host.mirror_wants().contains(&id)
     });
-    let before = wakes.load(Ordering::SeqCst);
     c.send(&input_frame(1, id));
+    // #154: a new want wakes the UI thread too, so wait for the input itself.
+    let mut got = Vec::new();
     wait_until("input queued", Duration::from_secs(3), || {
-        wakes.load(Ordering::SeqCst) > before
+        got.extend(host.take_remote_inputs());
+        !got.is_empty()
     });
-    let got = host.take_remote_inputs();
     assert_eq!(got.len(), 1);
     assert!(got[0].host.starts_with("ev[31mil"), "{:?}", got[0].host);
     assert!(!got[0].host.chars().any(char::is_control));
@@ -513,10 +514,16 @@ fn an_input_for_a_wanted_terminal_reaches_the_ui_queue_and_wakes() {
     let mut c = wanting_client(&host, id, 7);
     let before = wakes.load(Ordering::SeqCst);
     c.send(&input_frame(1, id));
+    // #154: a new want wakes the UI thread too, so wait for the input itself.
+    let mut got = Vec::new();
     wait_until("input queued", Duration::from_secs(3), || {
-        wakes.load(Ordering::SeqCst) > before
+        got.extend(host.take_remote_inputs());
+        !got.is_empty()
     });
-    let got = host.take_remote_inputs();
+    assert!(
+        wakes.load(Ordering::SeqCst) > before,
+        "the input woke the UI thread"
+    );
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].seq, 1);
     assert_eq!(got[0].host, "test");
@@ -560,16 +567,17 @@ fn the_twenty_first_input_in_a_second_is_refused() {
 
 #[test]
 fn reply_remote_input_reaches_only_that_subscriber() {
-    let (mut host, wakes) = host();
+    let (mut host, _) = host();
     let id = join_terminal(&mut host, true);
     let mut a = wanting_client(&host, id, 7);
     let mut b = wanting_client(&host, id, 8);
-    let before = wakes.load(Ordering::SeqCst);
     a.send(&input_frame(5, id));
+    // #154: registrations and new wants wake the UI thread too, so wait for the input itself.
+    let mut got: Vec<IncomingInput> = Vec::new();
     wait_until("input queued", Duration::from_secs(3), || {
-        wakes.load(Ordering::SeqCst) > before
+        got.extend(host.take_remote_inputs());
+        !got.is_empty()
     });
-    let got: Vec<IncomingInput> = host.take_remote_inputs();
     assert_eq!(got.len(), 1);
     host.reply_remote_input(got[0].subscriber, got[0].seq, InputOutcome::Delivered);
     match a.wait_for(Duration::from_secs(3), is_result) {

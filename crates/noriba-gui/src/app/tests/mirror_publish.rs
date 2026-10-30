@@ -469,3 +469,72 @@ fn a_no_screen_terminal_publishes_its_kind_but_no_text() {
     assert_eq!(kinds, vec![(id, WireWaitKind::Question)]);
     assert_eq!(all[0].waiting.as_ref().unwrap().text, None);
 }
+
+/// #154: a minimized window gets no `WM_PAINT`, so a due publish deadline wakes Phase A
+/// instead (and is disarmed: Phase A re-arms it while the throttle still holds a screen back).
+#[cfg(target_os = "windows")]
+#[test]
+fn a_due_publish_deadline_wakes_a_minimized_window() {
+    let (mut app, _tid, _fake) = fixture();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines.arm(DeadlineKind::Mirror, past, now);
+    let (full_before, _) = app.window().test_invalidation_counts();
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    let (full_after, _) = app.window().test_invalidation_counts();
+    assert_eq!(full_after, full_before + 1, "one wake-up was requested");
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Mirror),
+        None,
+        "the hidden wake-up took the deadline"
+    );
+}
+
+/// #154: a visible window still paints for a due publish deadline; Phase B clears it.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_due_publish_deadline_on_a_visible_window_still_paints() {
+    let (mut app, _tid, _fake) = fixture();
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines.arm(DeadlineKind::Mirror, past, now);
+    let (full_before, _) = app.window().test_invalidation_counts();
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    let (full_after, _) = app.window().test_invalidation_counts();
+    assert_eq!(full_after, full_before + 1);
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::Mirror)
+            .is_some()
+    );
+}
+
+/// #154 review: on a minimized window a stale deadline of another kind fires the
+/// wake-up first; the publish deadline that is not due yet must still be asked for.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized() {
+    let (mut app, _tid, _fake) = fixture();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+    app.frame_deadlines.arm(DeadlineKind::Mirror, later, now);
+    assert!(
+        app.window()
+            .test_pending_frame_at()
+            .is_none_or(|at| at > later),
+        "precondition: nothing earlier is pending"
+    );
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    assert_eq!(app.window().test_pending_frame_at(), Some(later));
+}

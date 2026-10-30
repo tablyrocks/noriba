@@ -173,4 +173,10 @@ impl Window {
     pub fn request_frame_at(&self, at: Instant) {
         arm(self.hwnd.0 as isize, at);
     }
+
+    /// Test seam: the deadline wake-up still pending for this window, if any.
+    #[doc(hidden)]
+    pub fn test_pending_frame_at(&self) -> Option<Instant> {
+        pending().get(&(self.hwnd.0 as isize)).copied()
+    }
 }

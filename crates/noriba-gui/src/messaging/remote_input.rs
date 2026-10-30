@@ -51,6 +51,16 @@ pub fn flatten_for_field(text: &str) -> String {
 /// `Input` frames queued for the UI thread at most.
 pub const MAX_PENDING_INPUTS: usize = 64;
 
+/// #155: one `Seen` frame accepted from a subscriber, waiting for the UI thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingSeen {
+    pub subscriber: u64,
+    /// The subscriber's `Hello` host name (the sender's claim).
+    pub host: String,
+    pub terminal: TerminalUuid,
+    pub epoch: u64,
+}
+
 /// One `Input` frame accepted from a subscriber, waiting for the UI thread.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IncomingInput {

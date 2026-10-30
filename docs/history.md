@@ -3242,3 +3242,41 @@ Branch `feat/hide-previews`, spec `docs/superpowers/specs/2026-10-29-noriba-issu
 - Gate 2: per-task reviews (spec + quality) on every task, then a whole-branch review that asked for a peer-blip test
   that builds frames during the blip, `window().invalidate()` in `toggle_previews`, a corrected limit in this entry,
   MSG-041 `os-event` and a viewer chord test; all fixed and re-reviewed clean.
+
+## v0.5.31 latest remote screens and Seen (issues #154, #155) (2026-10-30)
+
+Branch `feat/remote-fresh-and-seen`, spec `docs/superpowers/specs/2026-10-30-noriba-issue154-155-remote-fresh-and-seen-design.md`,
+spike `docs/superpowers/spikes/2026-10-30-remote-preview-stale.md` (branch `spike/remote-preview-stale`).
+
+- Why (#154): a remote preview sometimes kept an old screen. When a viewer started wanting a terminal again (another
+  project and back, the previews hidden and shown, a reconnect), the publisher replayed the screen cached when that
+  terminal was last wanted, and nothing woke its UI thread to publish a newer one; an idle terminal in an unfocused
+  publisher window could stay stale for minutes. On Windows a minimized publisher also never ran the 100 ms throttle's
+  held-back publish (`on_deadline` only invalidated, and a minimized window gets no `WM_PAINT`).
+- Fix (#154): the mirror reader wakes the UI thread after a subscriber registers and after a `Wants` that adds a
+  terminal; a due `Mirror` deadline on a hidden window runs Phase A through the wake path
+  (`wake_hidden_for_phase_a_deadlines`, which also keeps the #144 tray age) and is disarmed until Phase A re-arms it.
+  Drawing-only deadlines are left alone so #148's savings stay.
+- Why (#155): activating a remote terminal left its Done ring in place; the only way to clear it was sending an Enter
+  through the Type panel.
+- Seen (#155): a remote terminal that becomes looked at sends `MirrorFrame::Seen { terminal, epoch }` (last variant,
+  `supports_seen` >= 0.5.31, GUI only). The publisher takes it for a wanted terminal and applies it in Phase A
+  (`sync_remote_seen`) through `acknowledge_wait` only while the epoch is current, so the local rules decide: Done /
+  Error clear, Permission / Question / Auth stay. The viewer clears its own ring at once only for Done / Error and puts a
+  cleared ring back if the same wait turns into a kind looking does not clear. A wait that starts while the remote
+  terminal is in front stays, as locally.
+- Housekeeping: `messaging/host.rs` and `messaging/mirror_watch.rs` were near 1,000 lines; the mirror-facing host
+  methods moved to `host_mirror.rs` and the watcher tests to `mirror_watch_tests.rs`.
+- QA: MSG-042 to MSG-045 (auto, MSG-043 Windows only), MSG-046 (manual, two machines, `reason = "os-event"`).
+- Follow-ups (spike C and D): an old cached replay can overtake a newer screen, and a screen dropped on a full
+  subscriber queue stays missing until the next output.
+- Gate 2: a whole-branch review after the inline implementation found a `Seen` written before the `Wants` that makes it
+  valid (the publisher dropped it whenever the activated terminal was not wanted yet, e.g. with the previews hidden),
+  a minimized viewer waking every second because the remote header age shares the `Mirror` deadline, and a pending
+  publish deadline never asked for behind a stale deadline of another kind while minimized; all fixed test-first.
+  Deferred minors: a ring brought back inside one epoch is not announced again, one flooding subscriber can fill the
+  shared `Seen` queue for a frame, `render.rs` (998 lines) and `messaging/mirror_publish.rs` (915) need a split next.
+- Gate 1: Windows at `29a4e5e9` (gates 11/11, items 322 pass / 0 fail, tests 3872 passed / 0 failed / 10 ignored,
+  `254729e2`) and macOS at `254729e2` through `msg` (gates 11/11, items 401 pass / 0 fail, tests 3772 passed / 0 failed /
+  5 ignored, `f1ce7878`); a first macOS run at `29a4e5e9` failed one viewer surface test that is flaky under parallel lib
+  tests on `main` too (#156) and was not recorded. `qa merge` / `qa status v0.5.31`: 0 automated problems.

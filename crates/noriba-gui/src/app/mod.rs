@@ -314,6 +314,9 @@ pub struct App {
     /// Test seam (v0.5.17): when set, remote-input sends are recorded here
     /// instead of reaching a host. Inert (`None`) in production.
     remote_input_recorder: Option<remote_input_panel::SendRecorder>,
+    /// Test seam (#155): when set, `Seen` sends are recorded here instead of
+    /// reaching a host. Inert (`None`) in production.
+    remote_seen_recorder: Option<Vec<remote_seen::SeenSent>>,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -426,6 +429,7 @@ mod frame_deadlines;
 mod mirror_publish;
 mod remote_input_apply;
 mod remote_input_panel;
+mod remote_seen;
 pub use frame_deadlines::{DeadlineKind, ECHO_FALLBACK, FrameDeadlines};
 pub use mirror_publish::{MIRROR_MIN_INTERVAL, snapshot_of};
 mod badges;

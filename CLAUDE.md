@@ -4,7 +4,7 @@ Guidance for Claude Code (`claude.ai/code`) when working with code in this repos
 
 ## Project Overview
 
-**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.5.30** (hide the preview carousel per project and give its 140 px to the main terminal and the viewer, `Ctrl+Shift+P` / `Cmd+P`, #139; previous v0.5.29: background output, attention and previews draw on one shared ambient tick instead of waking a full frame each, CPU -49 % in a controlled A/B, #148; v0.5.28: the tray / menu bar shows what needs you and which agents work, #144).
+**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.5.31** (remote terminals always show the latest screen, also from an idle or minimized publisher, #154, and activating a remote terminal acknowledges its wait on the other machine, #155; previous v0.5.30: hide the preview carousel per project and give its 140 px to the main terminal and the viewer, `Ctrl+Shift+P` / `Cmd+P`, #139; v0.5.29: background output, attention and previews draw on one shared ambient tick instead of waking a full frame each, CPU -49 % in a controlled A/B, #148; v0.5.28: the tray / menu bar shows what needs you and which agents work, #144).
 - Historical release notes: `docs/history.md`.
 - Authoritative rules: `.agents/rules/`. Always consult these rules before modifying code or architecture.
 
