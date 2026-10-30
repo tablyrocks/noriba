@@ -118,11 +118,12 @@ impl App {
         }
         self.push_wants();
         self.sync_remote_input_panel(now);
-        // The header's "last update N s ago" changes by time alone.
-        if self
-            .state
-            .active_terminal
-            .is_some_and(|tid| self.state.remote.get(tid).is_some())
+        // The header's "last update N s ago" changes by time alone; a hidden window draws nothing, and restoring it draws.
+        if !self.state.window_state.is_hidden()
+            && self
+                .state
+                .active_terminal
+                .is_some_and(|tid| self.state.remote.get(tid).is_some())
         {
             self.arm_frame_deadline(DeadlineKind::Mirror, now + REMOTE_AGE_REFRESH);
         }

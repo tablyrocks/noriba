@@ -182,3 +182,30 @@ fn a_same_epoch_done_list_does_not_bring_the_ring_back() {
 
     assert!(!ringed(&app, rid));
 }
+
+/// #154 review: the header age of an active remote terminal is drawn only, so a
+/// hidden window does not arm it (the hidden publish wake-up would turn it into
+/// a Phase A every second).
+#[test]
+fn a_hidden_window_does_not_arm_the_remote_header_age() {
+    let (mut app, _local, rid, _inbox) = setup("0.5.31");
+    look_at(&mut app, rid);
+    app.frame_deadlines.disarm(crate::app::DeadlineKind::Mirror);
+    app.state_mut().window_state.minimized = true;
+
+    app.sync_remote_terminals(Instant::now());
+
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(crate::app::DeadlineKind::Mirror),
+        None
+    );
+    app.state_mut().window_state.minimized = false;
+    app.sync_remote_terminals(Instant::now());
+    assert!(
+        app.frame_deadlines
+            .deadline_of(crate::app::DeadlineKind::Mirror)
+            .is_some(),
+        "a visible window still refreshes the age"
+    );
+}
