@@ -84,9 +84,23 @@ fn status_item_updates_while_the_window_is_hidden() {
     app.state_mut().window_state.minimized = true;
     ask(&mut app, &fake);
     let view = app.window().test_status_item().expect("pushed in Phase A");
-    assert_eq!(view.state, TrayState::NeedsYou(1));
-    assert_eq!(view.tooltip, "noriba — 1 need you");
-    assert_eq!(view.popup.sections[0].header, "Needs you · 1");
+    assert_eq!(view.state, TrayState::Waiting(1));
+    assert_eq!(view.tooltip, "noriba — 1 waiting");
+    assert_eq!(view.popup.sections[0].header, "Waiting · 1");
+}
+
+#[test]
+fn an_os_appearance_change_pushes_the_same_view_again() {
+    let (mut app, _, _, fake) = two_project_app();
+    ask(&mut app, &fake);
+    let pushes = app.window().test_status_item_pushes();
+    let view = app.window().test_status_item();
+    app.on_os_appearance_changed();
+    assert_eq!(app.window().test_status_item_pushes(), pushes + 1);
+    assert_eq!(app.window().test_status_item(), view);
+    // A frame with nothing new still pushes nothing.
+    app.render().unwrap();
+    assert_eq!(app.window().test_status_item_pushes(), pushes + 1);
 }
 
 #[test]
@@ -273,7 +287,7 @@ fn opening_the_popup_does_not_end_a_wait() {
     assert!(app.state().attention.contains_key(&other));
     assert_eq!(
         app.window().test_status_item().unwrap().state,
-        TrayState::NeedsYou(1)
+        TrayState::Waiting(1)
     );
 }
 

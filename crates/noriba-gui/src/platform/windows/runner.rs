@@ -284,6 +284,9 @@ impl WindowHandler for Runner {
         self.app.on_os_notification_clicked(tid);
         self.invalidate();
     }
+    fn on_os_appearance_changed(&mut self) {
+        self.app.on_os_appearance_changed();
+    }
     fn on_status_item_input(&mut self, input: crate::status_item::StatusItemInput) {
         self.app.on_status_item_input(input);
     }

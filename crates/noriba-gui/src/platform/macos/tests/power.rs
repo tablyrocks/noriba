@@ -15,7 +15,7 @@ fn providing_power_source_type_maps_ac_and_battery_only() {
         power_source_from_type("Battery Power"),
         PowerSource::Battery
     );
-    // UPS and anything unrecognised stay on the safe 66 ms side.
+    // UPS and anything unrecognised stay on the safe AC side (100 ms ambient grid).
     assert_eq!(power_source_from_type("UPS Power"), PowerSource::Unknown);
     assert_eq!(power_source_from_type(""), PowerSource::Unknown);
     assert_eq!(power_source_from_type("ac power"), PowerSource::Unknown);
@@ -50,16 +50,16 @@ fn mac_host_applies_power_source_and_low_power_mode() {
         PowerSource::Battery
     );
     host.apply(PendingInput::Focus(false));
-    assert_eq!(host.app.spinner_tick_interval_ms(), 500, "battery + bg");
+    assert_eq!(host.app.ambient_frame_interval_ms(), 250, "battery + bg");
 
     host.apply(PendingInput::PowerSource(PowerSource::Ac));
-    assert_eq!(host.app.spinner_tick_interval_ms(), 66, "AC + bg");
+    assert_eq!(host.app.ambient_frame_interval_ms(), 100, "AC + bg");
 
     host.apply(PendingInput::LowPowerMode(true));
     assert!(host.app.state().window_state.low_power_mode);
-    assert_eq!(host.app.spinner_tick_interval_ms(), 500, "AC + bg + LPM");
+    assert_eq!(host.app.ambient_frame_interval_ms(), 250, "AC + bg + LPM");
 
     host.apply(PendingInput::LowPowerMode(false));
     assert!(!host.app.state().window_state.low_power_mode);
-    assert_eq!(host.app.spinner_tick_interval_ms(), 66);
+    assert_eq!(host.app.ambient_frame_interval_ms(), 100);
 }

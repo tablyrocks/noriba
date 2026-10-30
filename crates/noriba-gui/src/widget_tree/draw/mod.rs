@@ -20,7 +20,7 @@ use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
-    PanelSection, PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail, RailTile,
+    PanelSection, PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectRail,
     ScaledTerminalRenderer, Sidebar, SidebarPanel, Splitter, StatusLabel, TerminalBadges,
     TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };

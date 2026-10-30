@@ -202,7 +202,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-011"
-title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows, the running row's ring and the waiting row's and tile's ripple at motion phase 0 (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
+title = "Pixel: the expanded sidebar with remote and ELSEWHERE rows, the running row's dot and the waiting row's and tile's dots at motion phase 0 (the bounce rests there) (sidebar-expanded), the collapsed rail with a viewer (sidebar-collapsed), the default window (base) and the gallery's \"Sidebar v0.5.16\" section match the blessed baselines"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -215,7 +215,7 @@ tests = [
 # the sidebar-expanded scene has a running terminal (frozen at motion phase 0).
 [[item]]
 id = "SIDEBAR-012"
-title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the ✋ count dot, the running dot, the separator and the row texts look right at 100% and 150%"
+title = "With a real mouse: hovering a tile, a panel row, + / ⚙ and « / » shows the hover tint in the element's own shape; the amber count dot, the running dot, the separator and the row texts look right at 100% and 150%"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "manual"
@@ -237,7 +237,7 @@ expect = "Hover tints follow the tile / row shape; the waiting project's tile ha
 
 [[item]]
 id = "SIDEBAR-013"
-title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS badge (Windows / Apple as one Font Awesome Brands glyph, Linux an emoji), ✋ when waiting, a remote agent at work spins, a remote plain process shows the gear and a dead one shows dead (from the peer's status), 🔌 when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
+title = "Remote terminals (#87) follow the local ones in the panel rows and the carousel; a remote row shows `host · role` (the host alone without a role) and its host OS mark (Windows / Apple / Linux as one monochrome Font Awesome Brands glyph), the waiting dot when waiting, a remote agent at work shows the still running dot, a remote plain process shows the grey process dot and a dead one shows dead (from the peer's status), the link-off mark when stale, never a messaging badge and no close button (the remote and stale badges come first in the badge stack); a stale remote terminal of another project is listed under ELSEWHERE"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -247,13 +247,12 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::sidebar_tests::a_remote_row_without_a_role_shows_the_host_alone",
   "noriba-gui[lib]::widget_tree::elsewhere::tests::collect_notables_skips_the_active_project_and_includes_remote_terminals",
   "noriba-gui[lib]::app::tests::remote_tree::a_waiting_remote_terminal_shows_attention_and_its_os_icon",
-  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_spins",
+  "noriba-gui[lib]::app::tests::remote_tree::remote_running_is_a_process_and_agent_working_is_running",
   "noriba-gui[lib]::app::tests::remote_tree::a_stale_remote_terminal_shows_the_unplugged_badge",
   "noriba-gui[lib]::app::tests::remote_tree::a_remote_card_has_no_close_button",
   "noriba-gui[lib]::state::remote::tests::each_host_os_has_its_own_icon",
-  "noriba-gallery[lib]::widgets::status_badges::tests::brand_glyph_maps_only_windows_and_apple",
-  "noriba-gallery[lib]::widgets::status_badges::tests::windows_and_apple_are_one_brand_glyph_in_the_brands_font",
-  "noriba-gallery[lib]::widgets::status_badges::tests::linux_stays_an_emoji_in_the_body_font",
+  "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
+  "noriba-gallery[lib]::widgets::status_badges::tests::draw_mark_uses_the_given_color_without_color_glyphs",
   "noriba-gallery[lib]::widgets::terminal_list_item::tests::remote_and_stale_badges_come_first_in_the_stack",
   "noriba-gallery[lib]::widgets::preview_card::tests::a_card_that_is_not_closable_has_no_close_hit_and_badges_use_its_slot",
 ]
@@ -298,7 +297,7 @@ tests_windows = [
 
 [[item]]
 id = "SIDEBAR-016"
-title = "The ✋ wait age reads <1m / Nm / Nh / Nd (rounded down); the SidebarAge deadline (at most 60 s ahead) is armed only while ELSEWHERE shows a waiting terminal, never for a waiting terminal of the active project, and is disarmed once none is left; a frame run for the due deadline is a full frame"
+title = "The wait age reads <1m / Nm / Nh / Nd (rounded down); the SidebarAge deadline (at most 60 s ahead) is armed only while ELSEWHERE shows a waiting terminal, never for a waiting terminal of the active project, and is disarmed once none is left; a frame run for the due deadline is a full frame"
 introduced = "v0.5.16"
 os = ["windows", "macos"]
 kind = "auto"
@@ -403,37 +402,36 @@ tests_macos = [
 
 [[item]]
 id = "SIDEBAR-021"
-title = "Motion phase, ring, breathe and ripple geometry follow the spec values (1 s / 1.4 s periods, 6 px ring, 1.35× breathe, 7 px row ripple, 3 px tile ripple) and the ripple colour follows the wait kind"
+title = "The bounce cycle follows the spec values (2400 ms cycle, 650 ms hop, 33 ms hop frames, 7 px peak, squash on take-off and landing) and the motion phase runs from the origin"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::phase_wraps_within_the_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::periods_match_the_spec",
-  "noriba-gallery[lib]::widgets::status_motion::tests::spin_turns_once_per_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::breathe_peaks_mid_period",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_expands_and_fades",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_colors_follow_the_wait_kind",
-  "noriba-gallery[lib]::widgets::status_motion::tests::spin_badge_is_one_arc_centred_in_the_slot",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_circle_is_a_full_radius_rounded_rect_at_the_expanded_radius",
-  "noriba-gallery[lib]::widgets::status_motion::tests::ripple_rounded_grows_at_most_three_px_on_a_tile",
+  "noriba-gallery[lib]::widgets::status_motion::tests::the_bounce_cycle_matches_the_spec",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_is_still_outside_the_hop",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_peaks_seven_px_up",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_squashes_on_take_off_and_landing",
   "noriba-gui[lib]::animation::tests::motion_phase_runs_from_the_origin",
 ]
 
 [[item]]
 id = "SIDEBAR-022"
-title = "A running row draws the ring in place of ⏳ and a waiting row rings its attention badge inside the row height; a running tile breathes and an appealing tile rings its indicator inside the rail; without motion both draw as v0.5.26"
+title = "Only an appealing wait, error or done dot bounces, on a row, a card and a project tile (the tile's hop stays inside the list); a running or process dot is always still, the rail draws no ripple stroke (the ripple was removed in #158), and without motion the dots are still"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_with_spin_draws_an_arc_instead_of_the_hourglass",
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_running_row_without_motion_keeps_the_hourglass",
-  "noriba-gallery[lib]::widgets::status_motion::tests::a_waiting_row_with_ripple_draws_one_full_circle_around_the_attention_slot",
-  "noriba-gallery[lib]::widgets::status_motion::tests::motion_does_not_move_the_badge_geometry",
-  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_breathes_when_motion_is_on",
-  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail",
-  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::a_bouncing_row_moves_only_its_dot",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_active_row_in_a_background_window_hops_its_dot",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_inactive_appealing_dot_hops_and_a_running_dot_never_does",
+  "noriba-gallery[lib]::widgets::preview_card::tests::a_bouncing_card_dot_moves_and_nothing_else",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_bounces_its_dot",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_dot_is_still_even_with_motion",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_quiet_done_tile_dot_is_still_even_with_motion",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_wait_count_disc_bounces_with_its_digits",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_rail_draws_no_ripple_stroke",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_hop_stays_inside_the_list_clip",
   "noriba-gallery[lib]::widgets::project_rail::tests::motion_none_draws_exactly_what_v0_5_26_drew",
   "noriba-gallery[lib]::widgets::sidebar::tests::with_rail_keeps_the_motion_so_the_tiles_animate",
 ]
@@ -448,24 +446,33 @@ tests = [
   "noriba-gui[lib]::app::badges::tests::row_appeals_truth_table",
   "noriba-gui[lib]::app::badges::tests::appeal_follows_focus_for_a_wait_on_the_active_terminal",
   "noriba-gui[lib]::app::badges::tests::elsewhere_rows_always_appeal",
-  "noriba-gui[lib]::app::badges::tests::remote_rows_spin_and_ripple_like_local_ones",
+  "noriba-gui[lib]::app::badges::tests::remote_rows_show_working_and_waiting_like_local_ones",
 ]
 
 [[item]]
 id = "SIDEBAR-024"
-title = "The SidebarMotion deadline is armed one interval ahead while a row or tile moves (a tile only when the indicator it shows moves), disarmed the frame nothing moves, re-armed after a hidden stretch, full when due, 250 ms in the background on battery, and silences the v0.4.6 spinner invalidate"
+title = "The bounce draws frames every 33 ms only during the 650 ms hop of each 2400 ms cycle and none at rest (a Bounce deadline, off the ambient grid) while a row, visible card or tile with a wait, error or done indicator appeals, never for a running dot, a quiet or focused wait or a hidden carousel; it is disarmed the frame nothing appeals, re-armed after a hidden stretch, full when due, and falls back to the 250 ms ambient grid in the background on battery with the opt-in"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_arms_the_motion_deadline_one_interval_ahead",
-  "noriba-gui[lib]::app::tests::sidebar_motion::motion_deadline_is_disarmed_when_nothing_moves",
-  "noriba-gui[lib]::app::tests::sidebar_motion::motion_deadline_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_motion_frame_is_full_and_skips_the_spinner_invalidate",
-  "noriba-gui[lib]::app::tests::sidebar_motion::deferred_interval_applies_in_the_background_on_battery",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_tile_outranked_by_a_wait_count_does_not_arm_motion",
+  "noriba-gui[lib]::app::tests::sidebar_motion::hop_schedules_the_next_frame_33ms_later",
+  "noriba-gui[lib]::app::tests::sidebar_motion::rest_of_cycle_schedules_the_next_hop_start",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_waiting_terminal_in_the_background_arms_bounce_frames",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_alone_arms_no_motion_deadline",
+  "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_disarmed_when_nothing_appeals",
+  "noriba-gui[lib]::app::tests::sidebar_motion::no_bounce_frames_when_only_the_focused_terminal_waits",
+  "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_bounce_frame_is_full",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_due_deferred_motion_frame_is_full",
+  "noriba-gui[lib]::app::tests::sidebar_motion::deferred_background_uses_the_250ms_ambient_grid",
+  "noriba-gui[lib]::app::tests::sidebar_motion::leaving_the_deferred_state_swaps_the_deadline_kind",
+  "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_card_arms_bounce_even_when_the_sidebar_is_collapsed",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_hidden_carousels_appealing_card_arms_nothing",
+  "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_row_or_tile_arms_bounce",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_tile_only_bounces_when_a_wait_error_or_done_indicator_shows",
   "noriba-gui[lib]::app::frame_deadlines::tests::sidebar_motion_is_its_own_slot",
-  "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_defers_exactly_like_the_spinner_tick",
+  "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_full_matrix",
 ]
 
 [[item]]
@@ -478,12 +485,12 @@ tests = [
   "noriba-config[lib]::settings::v0_5_27_tests::sidebar_settings_default_enables_motion",
   "noriba-config[lib]::settings::v0_5_27_tests::settings_toml_without_sidebar_section_loads_with_motion_on",
   "noriba-config[lib]::settings::v0_5_27_tests::sidebar_motion_false_round_trips",
-  "noriba-gui[lib]::app::tests::sidebar_motion::motion_off_arms_no_deadline",
+  "noriba-gui[lib]::app::tests::sidebar_motion::motion_off_arms_nothing",
 ]
 
 [[item]]
 id = "SIDEBAR-026"
-title = "With real Claude Code the sidebar's ring turns while it works and the badges and tiles ripple while it waits, and `[sidebar] motion = false` restores the v0.5.26 look"
+title = "With real Claude Code the sidebar's running dots stay still while it works and the wait, error and done dots bounce on rows, cards and tiles until you look, and `[sidebar] motion = false` restores the v0.5.26 look"
 introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "manual"
@@ -505,7 +512,7 @@ steps = """
 3. Start another task, switch away with Alt+Tab / Cmd+Tab and let it finish, then come back
 4. Set `[sidebar] motion = false` in settings.toml and restart; check again at 150% and 200% DPI
 """
-expect = "While it works the row's ring turns about once a second and the project tile's dot breathes; a question ripples on the row and on the tile; activating that terminal with noriba focused makes it quiet; a ✅ finished while noriba was in the background ripples until you come back; with motion = false the sidebar looks as in v0.5.26; the rings stay inside the row and the rail at every DPI"
+expect = "While it works the row's blue dot and the project tile's dot stay still; a question bounces its dot on the row and on the tile; activating that terminal with noriba focused makes it quiet; a finished task's green dot bounces while noriba was in the background until you come back; with motion = false every dot is still; the hop stays inside the row and the rail at every DPI"
 
 [[item]]
 id = "SIDEBAR-027"
@@ -524,22 +531,22 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-028"
-title = "A plain running process shows a static gear badge on its row and card and a grey tile dot that never breathes and never arms the sidebar motion deadline, while an agent keeps the turning ring and the breathing dot and arms it; the process badge hides while the terminal waits and the tile dot ranks below an agent's"
+title = "A plain running process shows a static grey process dot on its row and card and a grey tile dot that never moves and never arms a motion deadline, and an agent's blue dot stays still and arms nothing on its own; the process dot gives way to the wait dot while the terminal waits and the tile dot ranks below an agent's"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::status_badges::tests::process_badge_is_a_gear",
-  "noriba-gallery[lib]::widgets::status_badges::tests::stack_puts_process_where_running_would_be_and_hides_it_while_waiting",
-  "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_breathes",
+  "noriba-gallery[lib]::widgets::status_badges::tests::only_waits_bounce",
+  "noriba-gallery[lib]::widgets::status_badges::tests::the_stack_leaves_process_running_and_wait_to_the_dot",
+  "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_moves",
   "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_gear_and_does_not_arm_motion",
-  "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_still_spins_and_arms_motion",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_grey_dot_and_does_not_arm_motion",
+  "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_alone_arms_nothing_though_its_row_and_tile_run",
 ]
 
 [[item]]
 id = "SIDEBAR-029"
-title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row shows a still gear and its project tile a grey dot, and only Claude Code's row turns and its tile breathes"
+title = "With a long-running server (for example `python -m http.server`) and with a real Claude Code at work side by side, the server's row and its project tile show a still grey dot, and neither dot ever moves while they only run (only a wait, error or done dot bounces)"
 introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "manual"
@@ -557,4 +564,4 @@ steps = """
 2. In another terminal run Claude Code and give it a task that takes a while
 3. Look at the sidebar rows and the project tiles; try `[sidebar] motion = false` too
 """
-expect = "The server's row shows a still gear and its project tile a grey dot that does not breathe, in either motion setting; Claude Code's row turns (motion on) and its tile breathes; neither confuses the other"
+expect = "The server's row and its project tile show a grey dot that does not move, in either motion setting; Claude Code's row shows a still blue dot while it works; neither confuses the other"

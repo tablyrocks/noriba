@@ -24,8 +24,13 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   any number of shells in parallel.
 - **Sidebar** (v0.5.16): a rail with one tile per project next to the active project's
   terminals. Below them, **ELSEWHERE** lists the other projects' terminals that need you
-  (✋ waiting, 🔺 failed, 👻 exited, 🔊 bell, 🔌 disconnected), waits showing their age. The rail and
+  (waiting, failed, exited, bell, disconnected), waits showing their age. The rail and
   the list scroll on their own, and a tile opens the terminal you last used in that project.
+- **Status marks** (v0.5.32): every surface shows a terminal's status as one colored dot —
+  amber waiting, green done, red error or failed, blue agent working, grey plain process — in
+  colors tuned per theme, and everything else (messaging, exited, bell, viewer, disconnected,
+  remote OS) as a monochrome icon. A wait that wants you bounces; nothing else moves. The tray
+  / menu bar dot uses the same colors and priority as the project rail.
 - **PreviewCarousel** with live previews of the other terminals, kept in sync with the
   sidebar row and the main terminal.
 - **Hide the previews**: `Ctrl+Shift+P` / `⌘P`, the double-arrow button in the main terminal's header
@@ -62,7 +67,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   agent point you at a place; `view open` also takes `file:12` or a whole copied quote, and
   `#` links in Markdown jump to their heading.
 - One viewer per terminal; opening a file from a background terminal never steals the
-  screen and shows a 📄 badge instead.
+  screen and shows a document icon instead.
 - `Ctrl+Shift+E` / `⌘E` moves focus between the terminal and the viewer.
 
 ### Terminal messaging (v0.5.4)
@@ -76,14 +81,14 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - A delivered message is pasted after a sender line
   (`[noriba msg from <role>@<host> <id>]`, v0.5.7) so the receiving agent knows whom to
   answer. The receiver decides whether Enter is pressed (`--auto-enter`).
-- Joined terminals show ⚡ (deliveries are executed) or ⏸️ (pasted only) on the sidebar
+- Joined terminals show a bolt icon (deliveries are executed) or a pause icon (pasted only) on the sidebar
   row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
 
 ### Remote terminals (v0.5.15, typing since v0.5.17)
 - Terminals that another machine's noriba joined to the same project (same passcode) appear
   in the local sidebar, PreviewCarousel and main area next to your own, with the host's OS
-  badge. Their screens follow live, and their waits raise ✋ badges and a local OS
-  notification; a lost machine shows 🔌 and is removed within about 2.5 minutes.
+  icon. Their screens follow live, and their waits raise the waiting dot and a local OS
+  notification; a lost machine shows a disconnected icon and is removed within about 2.5 minutes.
 - The `⌨ Type` button in a remote terminal's header opens a small floating panel: a
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
@@ -96,9 +101,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   with its state only: no screen, no notification text and no replies.
 
 ### AI agents and notifications
-- **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes and tracks execution state with detailed reasons (`✋` permission prompt, `❓` question prompt, `🔑` auth sign-in, `✅` turn complete, `❌` error) with full-color visual cues across the sidebar, preview cards, header labels and OS notifications.
+- **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes and tracks execution state with detailed reasons (permission prompt, question prompt, auth sign-in, turn complete, error) shown as status dots and header labels across the sidebar, preview cards and the main header, and in OS notifications.
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
-  …) is at a permission prompt or done with its turn gets an amber ✋ badge and highlight,
+  …) is at a permission prompt or done with its turn gets a bouncing status dot and a tinted row,
   with the waiting time in the header. `Ctrl+Shift+J` / `⌘J` jumps to the next waiting
   terminal. Detected from window titles, OSC 9 / 777 / 99 notifications, BEL and OSC 133.
 - **OS notifications** (v0.5.2): when a background terminal (or noriba itself, while it is
@@ -108,9 +113,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Shell integration** (OSC 133 / OSC 7) for PowerShell, WSL bash / zsh and macOS
   zsh / bash login shells, without changing your dotfiles' startup order: running state,
   completion toasts for background commands, and cwd tracking.
-- **Bell**: sound, visual flash, taskbar flash / Dock bounce and an unread badge on
+- **Bell**: sound, visual flash, taskbar flash / Dock bounce and an unread bell icon on
   background terminals (`All` / `Audible` / `Visual` / `Off`).
-- **Crash recovery**: a shell that dies keeps its output and gets a DEAD badge and a toast
+- **Crash recovery**: a shell that dies keeps its output and gets an exited icon and a toast
   with **Reconnect** / **Delete** / **Dismiss**.
 
 ### Input

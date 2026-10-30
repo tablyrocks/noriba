@@ -300,8 +300,6 @@ impl App {
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
             bell_sound_count: std::cell::Cell::new(0),
-            last_spinner_tick: Instant::now(),
-            last_waiting_label_minute: None,
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
             frame_deadlines: super::FrameDeadlines::default(),
@@ -518,7 +516,7 @@ impl App {
 
         // v0.4.7: baseline power probe + initial blink park decision.
         // WM_POWERBROADCAST only fires on transitions, so we sample the
-        // current state here so the spinner tick interval is correct
+        // current state here so the ambient tick interval is correct
         // even before the user unplugs / plugs in. Blink rate is
         // power-independent (see `set_power_source`'s doc), so the
         // ordering relative to `from_parts`'s own `refresh_blink_tick_awake`

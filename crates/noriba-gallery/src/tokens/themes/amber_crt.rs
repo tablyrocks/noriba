@@ -28,6 +28,13 @@ pub(super) const LIGHT: ThemeCore = ThemeCore {
     attention: Rgb::new(0x8A, 0x45, 0x00),
     attention_soft: Rgb::new(0xFA, 0xD4, 0x9B),
     danger: Rgb::new(0xC6, 0x28, 0x28),
+    status_running: Rgb::new(0x0B, 0x68, 0xDA),
+    status_success: Rgb::new(0x2B, 0x7B, 0x17),
+    status_failed: Rgb::new(0xCE, 0x2B, 0x12),
+    status_running_on_header: None,
+    status_success_on_header: None,
+    status_failed_on_header: None,
+    attention_on_header: Some(Rgb::new(0x9A, 0x4D, 0x00)),
 };
 
 pub(super) const DARK: ThemeCore = ThemeCore {
@@ -55,4 +62,11 @@ pub(super) const DARK: ThemeCore = ThemeCore {
     attention: Rgb::new(0xFF, 0xD0, 0x00),
     attention_soft: Rgb::new(0x38, 0x26, 0x00),
     danger: Rgb::new(0xFF, 0x66, 0x55),
+    status_running: Rgb::new(0x3B, 0x82, 0xF6),
+    status_success: Rgb::new(0x22, 0xC5, 0x5E),
+    status_failed: Rgb::new(0xEF, 0x44, 0x44),
+    status_running_on_header: None,
+    status_success_on_header: None,
+    status_failed_on_header: None,
+    attention_on_header: None,
 };

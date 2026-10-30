@@ -2,7 +2,7 @@
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
 use crate::state::ids::TerminalId;
-use noriba_gallery::widgets::{StatusLabel, StatusTone, WaitKind};
+use noriba_gallery::widgets::{StatusDot, StatusLabel, StatusTone, WaitKind};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Who is behind a `Running` status: an AI agent reporting via OSC 7501, or a
@@ -67,6 +67,7 @@ pub fn format_status_time(elapsed: Duration) -> String {
 /// v0.4.23: priority is waiting (`waiting_since`) > Running > Finished.
 pub fn main_terminal_status_label(
     status: &SessionStatus,
+    by: Option<RunBy>,
     waiting_since: Option<Instant>,
     wait_kind: Option<WaitKind>,
     now: Instant,
@@ -75,49 +76,62 @@ pub fn main_terminal_status_label(
     if let Some(since) = waiting_since {
         let elapsed = now.saturating_duration_since(since);
         let time_str = format_status_time(elapsed);
-        return Some(match wait_kind {
-            Some(WaitKind::Permission) => StatusLabel {
-                text: format!("✋ Action Required — {time_str}"),
-                tone: StatusTone::Waiting,
-            },
-            Some(WaitKind::Question) => StatusLabel {
-                text: format!("❓ Question — {time_str}"),
-                tone: StatusTone::Waiting,
-            },
-            Some(WaitKind::Auth) => StatusLabel {
-                text: format!("🔑 Sign-in required — {time_str}"),
-                tone: StatusTone::Waiting,
-            },
-            Some(WaitKind::Done) => StatusLabel {
-                text: format!("✅ Turn complete — {time_str}"),
-                tone: StatusTone::Success,
-            },
-            Some(WaitKind::Error) => StatusLabel {
-                text: format!("❌ Error — {time_str}"),
-                tone: StatusTone::Failed,
-            },
+        let (dot, text, tone) = match wait_kind {
+            Some(WaitKind::Permission) => (
+                StatusDot::Waiting,
+                format!("Action Required — {time_str}"),
+                StatusTone::Waiting,
+            ),
+            Some(WaitKind::Question) => (
+                StatusDot::Waiting,
+                format!("Question — {time_str}"),
+                StatusTone::Waiting,
+            ),
+            Some(WaitKind::Auth) => (
+                StatusDot::Waiting,
+                format!("Sign-in required — {time_str}"),
+                StatusTone::Waiting,
+            ),
+            Some(WaitKind::Done) => (
+                StatusDot::Done,
+                format!("Turn complete — {time_str}"),
+                StatusTone::Success,
+            ),
+            Some(WaitKind::Error) => (
+                StatusDot::Error,
+                format!("Error — {time_str}"),
+                StatusTone::Failed,
+            ),
             None => {
                 let minutes = elapsed.as_secs() / 60;
                 let text = if minutes == 0 {
-                    "✋ Waiting for input — <1m".to_string()
+                    "Waiting for input — <1m".to_string()
                 } else {
-                    format!("✋ Waiting for input — {minutes}m")
+                    format!("Waiting for input — {minutes}m")
                 };
-                StatusLabel {
-                    text,
-                    tone: StatusTone::Waiting,
-                }
+                (StatusDot::Waiting, text, StatusTone::Waiting)
             }
-        });
+        };
+        return Some(StatusLabel::with_dot(dot, text, tone));
     }
     match status {
         SessionStatus::Unknown | SessionStatus::Idle => None,
-        SessionStatus::Running { start, .. } => {
+        SessionStatus::Running {
+            start,
+            by: status_by,
+            ..
+        } => {
             let elapsed = now.saturating_duration_since(*start).as_secs();
-            Some(StatusLabel {
-                text: format!("⏳ Running — {elapsed}s"),
-                tone: StatusTone::Running,
-            })
+            // A plain process is grey, an agent blue (#158), its text too (R10).
+            let (dot, tone) = match by.unwrap_or(*status_by) {
+                RunBy::Agent => (StatusDot::Running, StatusTone::Running),
+                RunBy::Process => (StatusDot::Process, StatusTone::Neutral),
+            };
+            Some(StatusLabel::with_dot(
+                dot,
+                format!("Running — {elapsed}s"),
+                tone,
+            ))
         }
         SessionStatus::Finished {
             exit_code,
@@ -129,17 +143,18 @@ pub fn main_terminal_status_label(
             if since_finish > RESIDUAL_FADE_AFTER {
                 return None;
             }
-            let (glyph, tone) = match exit_code {
-                Some(0) | None => ("✓", StatusTone::Success),
-                Some(_) => ("🔺", StatusTone::Failed),
+            let (dot, tone) = match exit_code {
+                Some(0) | None => (StatusDot::Done, StatusTone::Success),
+                Some(_) => (StatusDot::Failed, StatusTone::Failed),
             };
             let code_str = exit_code
                 .map(|c| format!("exit {c}"))
                 .unwrap_or_else(|| "exit ?".to_string());
-            Some(StatusLabel {
-                text: format!("{glyph} {code_str} in {}s", duration.as_secs()),
+            Some(StatusLabel::with_dot(
+                dot,
+                format!("{code_str} in {}s", duration.as_secs()),
                 tone,
-            })
+            ))
         }
     }
 }
@@ -217,85 +232,190 @@ mod tests {
 #[cfg(test)]
 mod v0_4_6_main_terminal_tests {
     use super::*;
+    use noriba_gallery::widgets::LabelPart;
+
+    fn running(by: RunBy, start: Instant) -> SessionStatus {
+        SessionStatus::Running {
+            command: Some("ignored".into()),
+            start,
+            by,
+        }
+    }
 
     #[test]
     fn header_label_running_shows_running_and_seconds() {
-        let text = main_terminal_status_label(
-            &SessionStatus::Running {
-                command: Some("ignored".into()),
-                start: Instant::now() - Duration::from_secs(5),
-                by: RunBy::Process,
-            },
+        let now = Instant::now();
+        let label = main_terminal_status_label(
+            &running(RunBy::Process, now - Duration::from_secs(8)),
             None,
             None,
-            Instant::now(),
-        );
-        let t = text.unwrap().text;
-        assert!(t.starts_with("⏳ Running"));
-        assert!(t.contains("5s") || t.contains("6s"));
+            None,
+            now,
+        )
+        .unwrap();
+        assert_eq!(label.text(), "Running — 8s");
         assert!(
-            !t.contains("ignored"),
+            !label.text().contains("ignored"),
             "MainTerminal label must not repeat command (Q9)"
         );
     }
 
     #[test]
-    fn header_label_finished_success_residual_within_3s() {
-        let text = main_terminal_status_label(
-            &SessionStatus::Finished {
-                exit_code: Some(0),
-                duration: Duration::from_secs(12),
-                command: None,
-                finished_at: Instant::now() - Duration::from_secs(1),
-            },
+    fn a_plain_process_is_grey_and_an_agent_blue() {
+        let now = Instant::now();
+        let start = now - Duration::from_secs(8);
+        let process =
+            main_terminal_status_label(&running(RunBy::Process, start), None, None, None, now)
+                .unwrap();
+        assert_eq!(process.parts[0], LabelPart::Dot(StatusDot::Process));
+        // R10: blue means agent work on every surface; a process's text is neutral.
+        assert_eq!(process.tone, StatusTone::Neutral);
+        let agent =
+            main_terminal_status_label(&running(RunBy::Agent, start), None, None, None, now)
+                .unwrap();
+        assert_eq!(agent.parts[0], LabelPart::Dot(StatusDot::Running));
+        assert_eq!(agent.tone, StatusTone::Running);
+        // The caller's run kind wins over the session's.
+        let by = main_terminal_status_label(
+            &running(RunBy::Process, start),
+            Some(RunBy::Agent),
             None,
             None,
-            Instant::now(),
-        );
-        let t = text.unwrap().text;
-        assert!(t.starts_with("✓"));
-        assert!(t.contains("exit 0"));
+            now,
+        )
+        .unwrap();
+        assert_eq!(by.parts[0], LabelPart::Dot(StatusDot::Running));
+        assert_eq!(by.tone, StatusTone::Running);
+    }
+
+    #[test]
+    fn the_residual_exit_line_uses_done_and_failed_dots() {
+        let now = Instant::now();
+        let finished = |code, secs| SessionStatus::Finished {
+            exit_code: Some(code),
+            duration: Duration::from_secs(secs),
+            command: None,
+            finished_at: now - Duration::from_secs(1),
+        };
+        let ok = main_terminal_status_label(&finished(0, 21), None, None, None, now).unwrap();
+        assert_eq!(ok.parts[0], LabelPart::Dot(StatusDot::Done));
+        assert_eq!(ok.text(), "exit 0 in 21s");
+        let bad = main_terminal_status_label(&finished(101, 34), None, None, None, now).unwrap();
+        assert_eq!(bad.parts[0], LabelPart::Dot(StatusDot::Failed));
+        assert_eq!(bad.text(), "exit 101 in 34s");
+        assert_eq!(bad.tone, StatusTone::Failed);
     }
 
     #[test]
     fn header_label_idle_and_unknown_hidden() {
         assert!(
-            main_terminal_status_label(&SessionStatus::Idle, None, None, Instant::now()).is_none()
+            main_terminal_status_label(&SessionStatus::Idle, None, None, None, Instant::now())
+                .is_none()
         );
         assert!(
-            main_terminal_status_label(&SessionStatus::Unknown, None, None, Instant::now())
+            main_terminal_status_label(&SessionStatus::Unknown, None, None, None, Instant::now())
                 .is_none()
         );
     }
 
     #[test]
-    fn waiting_label_wins_and_counts_whole_minutes() {
+    fn wait_labels_lead_with_the_dot_and_keep_their_words() {
         let now = Instant::now();
-        let running = SessionStatus::Running {
-            command: None,
-            start: now,
-            by: RunBy::Process,
+        let t0 = now - Duration::from_secs(40);
+        let label = |kind| {
+            main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, now).unwrap()
         };
-        let label = main_terminal_status_label(&running, Some(now), None, now).unwrap();
-        assert_eq!(label.text, "✋ Waiting for input — <1m");
-        assert_eq!(label.tone, StatusTone::Waiting);
-        let label =
-            main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), None, now)
-                .unwrap();
-        assert_eq!(label.text, "✋ Waiting for input — 2m");
+        let q = label(Some(WaitKind::Question));
+        assert_eq!(q.parts[0], LabelPart::Dot(StatusDot::Waiting));
+        assert_eq!(q.text(), "Question — 40s");
+        assert_eq!(
+            label(Some(WaitKind::Permission)).text(),
+            "Action Required — 40s"
+        );
+        assert_eq!(label(Some(WaitKind::Auth)).text(), "Sign-in required — 40s");
+        let done = label(Some(WaitKind::Done));
+        assert_eq!(done.parts[0], LabelPart::Dot(StatusDot::Done));
+        assert_eq!(done.text(), "Turn complete — 40s");
+        assert_eq!(done.tone, StatusTone::Success);
+        let err = label(Some(WaitKind::Error));
+        assert_eq!(err.parts[0], LabelPart::Dot(StatusDot::Error));
+        assert_eq!(err.text(), "Error — 40s");
+        assert_eq!(err.tone, StatusTone::Failed);
+        let plain = main_terminal_status_label(
+            &SessionStatus::Idle,
+            None,
+            Some(now),
+            None,
+            now + Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(plain.parts[0], LabelPart::Dot(StatusDot::Waiting));
+        assert_eq!(plain.text(), "Waiting for input — <1m");
     }
 
     #[test]
-    fn failed_label_uses_the_red_triangle() {
+    fn waiting_label_wins_and_counts_whole_minutes() {
         let now = Instant::now();
-        let finished = SessionStatus::Finished {
-            exit_code: Some(1),
-            duration: Duration::from_secs(3),
-            command: None,
-            finished_at: now,
-        };
-        let label = main_terminal_status_label(&finished, None, None, now).unwrap();
-        assert_eq!(label.text, "🔺 exit 1 in 3s");
+        let running = running(RunBy::Process, now);
+        let label = main_terminal_status_label(&running, None, Some(now), None, now).unwrap();
+        assert_eq!(label.text(), "Waiting for input — <1m");
+        assert_eq!(label.tone, StatusTone::Waiting);
+        let label = main_terminal_status_label(
+            &running,
+            None,
+            Some(now - Duration::from_secs(150)),
+            None,
+            now,
+        )
+        .unwrap();
+        assert_eq!(label.text(), "Waiting for input — 2m");
+    }
+
+    #[test]
+    fn no_label_text_contains_an_emoji() {
+        let now = Instant::now();
+        let t0 = now - Duration::from_secs(40);
+        let mut labels = Vec::new();
+        for kind in [
+            None,
+            Some(WaitKind::Permission),
+            Some(WaitKind::Question),
+            Some(WaitKind::Auth),
+            Some(WaitKind::Done),
+            Some(WaitKind::Error),
+        ] {
+            labels.push(
+                main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, now)
+                    .unwrap(),
+            );
+        }
+        labels.push(
+            main_terminal_status_label(&running(RunBy::Agent, t0), None, None, None, now).unwrap(),
+        );
+        for code in [0, 1] {
+            labels.push(
+                main_terminal_status_label(
+                    &SessionStatus::Finished {
+                        exit_code: Some(code),
+                        duration: Duration::from_secs(3),
+                        command: None,
+                        finished_at: now,
+                    },
+                    None,
+                    None,
+                    None,
+                    now,
+                )
+                .unwrap(),
+            );
+        }
+        for l in labels {
+            assert!(
+                l.text().chars().all(|c| c.is_ascii() || "—·".contains(c)),
+                "{}",
+                l.text()
+            );
+        }
     }
 }
 

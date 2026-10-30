@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::attention::{Attention, AttentionSource};
+use crate::attention::Attention;
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
 use crate::state::RunBy;
@@ -130,6 +130,11 @@ pub(super) fn apply_session_badges(
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     card.attention = wait_kind;
                     card.is_waiting = wait_kind.is_some();
+                    card.appeal = row_appeals(
+                        wait_kind.is_some(),
+                        state.active_terminal == Some(card.tid),
+                        state.window_state.focused,
+                    );
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                     let by = run_kind_without_attention(attention, sessions, remote, card.tid);
@@ -156,15 +161,14 @@ pub(super) fn apply_session_badges(
                             .unwrap_or(&SessionStatus::Idle);
                         let attn = attention.get(&tid);
                         let waiting_since = attn.and_then(Attention::waiting_since);
-                        let wait_kind = attn.and_then(|a| match a {
-                            Attention::Waiting {
-                                source: AttentionSource::Osc7501,
-                                kind,
-                                ..
-                            } => Some(*kind),
-                            _ => None,
-                        });
-                        main_terminal_status_label(session_status, waiting_since, wait_kind, now)
+                        let wait_kind = attn.and_then(Attention::header_wait_kind);
+                        main_terminal_status_label(
+                            session_status,
+                            run_kind(sessions, remote, tid),
+                            waiting_since,
+                            wait_kind,
+                            now,
+                        )
                     };
                     header_status_label(session_label, crate::messaging::info_for(messaging, tid))
                 });
@@ -276,6 +280,7 @@ mod tests {
                 has_unseen_viewer: false,
                 messaging_badge: None,
                 remote: None,
+                appeal: false,
             })
             .collect();
 
@@ -438,6 +443,7 @@ mod tests {
         let t_done = TerminalId::new();
         let t_err = TerminalId::new();
         let t_work = TerminalId::new();
+        let t_proc = TerminalId::new();
 
         for &(tid, name) in &[
             (t_perm, "perm"),
@@ -446,6 +452,7 @@ mod tests {
             (t_done, "done"),
             (t_err, "err"),
             (t_work, "work"),
+            (t_proc, "proc"),
         ] {
             add_test_terminal(&mut state, pid, tid, name);
         }
@@ -499,20 +506,29 @@ mod tests {
         session_work.set_status(SessionStatus::Running {
             command: Some("agent".into()),
             start: Instant::now() - Duration::from_secs(45),
-            by: RunBy::Process,
+            by: RunBy::Agent,
         });
         sessions.insert(t_work, session_work);
+        let mut session_proc = Session::new_for_test();
+        session_proc.set_status(SessionStatus::Running {
+            command: Some("server".into()),
+            start: Instant::now() - Duration::from_secs(45),
+            by: RunBy::Process,
+        });
+        sessions.insert(t_proc, session_proc);
 
         let messaging = HashMap::new();
         let remote = RemoteHub::default();
 
         let cases = [
-            (t_perm, StatusTone::Waiting, "✋ Action Required — "),
-            (t_quest, StatusTone::Waiting, "❓ Question — "),
-            (t_auth, StatusTone::Waiting, "🔑 Sign-in required — "),
-            (t_done, StatusTone::Success, "✅ Turn complete — "),
-            (t_err, StatusTone::Failed, "❌ Error — "),
-            (t_work, StatusTone::Running, "⏳ Running — "),
+            (t_perm, StatusTone::Waiting, "Action Required — "),
+            (t_quest, StatusTone::Waiting, "Question — "),
+            (t_auth, StatusTone::Waiting, "Sign-in required — "),
+            (t_done, StatusTone::Success, "Turn complete — "),
+            (t_err, StatusTone::Failed, "Error — "),
+            (t_work, StatusTone::Running, "Running — "),
+            // R10: a plain process's label is neutral grey, not agent blue.
+            (t_proc, StatusTone::Neutral, "Running — "),
         ];
 
         for (tid, expected_tone, prefix) in cases {
@@ -545,9 +561,9 @@ mod tests {
 
             assert_eq!(label.tone, expected_tone);
             assert!(
-                label.text.starts_with(prefix),
+                label.text().starts_with(prefix),
                 "expected prefix '{prefix}', got '{}'",
-                label.text
+                label.text()
             );
         }
     }
@@ -817,6 +833,35 @@ mod tests {
     }
 
     #[test]
+    fn a_card_appeals_like_its_row() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let attention = waiting(tid, WaitKind::Done);
+        let remote = RemoteHub::default();
+        let card_appeal = |state: &AppState| {
+            let mut tree = make_test_tree(pid, tid, &[(tid, "active")]);
+            apply_session_badges(
+                &mut tree,
+                state,
+                &HashMap::new(),
+                &attention,
+                &HashMap::new(),
+                &remote,
+            );
+            tree.nodes
+                .iter()
+                .find_map(|n| match n {
+                    WidgetNode::PreviewCarousel { cards, .. } => Some(cards[0].appeal),
+                    _ => None,
+                })
+                .expect("carousel")
+        };
+        state.window_state.focused = true;
+        assert!(!card_appeal(&state), "active and focused: looked at");
+        state.window_state.focused = false;
+        assert!(card_appeal(&state), "noriba in the background");
+    }
+
+    #[test]
     fn elsewhere_rows_always_appeal() {
         let (mut state, pid, tid) = one_project_with_active_terminal();
         let other = state.add_project("other".into());
@@ -850,7 +895,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_rows_spin_and_ripple_like_local_ones() {
+    fn remote_rows_show_working_and_waiting_like_local_ones() {
         let (mut state, pid, tid) = one_project_with_active_terminal();
         state.window_state.focused = true;
         let rtid = TerminalId::new();
@@ -900,8 +945,8 @@ mod tests {
             let row = current.iter().find(|r| r.tid == rtid).unwrap();
             (row.is_running, row.appeal)
         };
-        assert!(rows_of(&HashMap::new()).0, "a remote agent spins");
+        assert!(rows_of(&HashMap::new()).0, "a remote agent works");
         let done = waiting(rtid, WaitKind::Done);
-        assert!(rows_of(&done).1, "a remote wait ripples");
+        assert!(rows_of(&done).1, "a remote wait appeals");
     }
 }

@@ -53,7 +53,7 @@ const BATTERY_POWER: &str = "Battery Power";
 
 /// Map `IOPSGetProvidingPowerSourceType`'s answer to a [`PowerSource`].
 /// Anything but the exact AC / battery keys (`"UPS Power"`, a future key,
-/// an empty string) is `Unknown`, which the spinner gate treats like AC —
+/// an empty string) is `Unknown`, which the ambient cadence treats like AC —
 /// the same safe default as Windows' `ACLineStatus == 255`.
 pub fn power_source_from_type(s: &str) -> PowerSource {
     match s {

@@ -2,16 +2,16 @@
 
 use std::time::Instant;
 
-use noriba_gallery::widgets::{BadgeKind, StatusLabel, StatusTone};
+use noriba_gallery::widgets::{BadgeKind, LabelPart, StatusLabel, StatusTone};
 
 use super::TerminalMessagingInfo;
-use crate::state::remote::{LinkState, RemoteTerminal, os_icon};
+use crate::state::remote::{LinkState, RemoteTerminal, badge_for_os};
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 
 impl TerminalMessagingInfo {
     /// The badge every surface (sidebar row, preview card, header) shows
-    /// for a joined terminal: ⚡ when deliveries execute, ⏸️ when they only
-    /// paste.
+    /// for a joined terminal: the bolt when deliveries execute, the pause
+    /// when they only paste.
     pub fn badge_kind(&self) -> BadgeKind {
         if self.auto_enter {
             BadgeKind::MsgAutoEnter
@@ -22,7 +22,7 @@ impl TerminalMessagingInfo {
 }
 
 /// The header status label of a terminal. The session / attention label
-/// (`main_terminal_status_label`: "✋ Waiting for input — 3m", the Running
+/// (`main_terminal_status_label`: "Waiting for input — 3m", the Running
 /// timer, the residual exit line) comes first and keeps its tone, so a join
 /// never hides what v0.5.2 shows for an agent terminal; the messaging role
 /// follows after " · ", or stands alone while there is no session label.
@@ -30,18 +30,20 @@ pub fn header_status_label(
     session: Option<StatusLabel>,
     info: Option<&TerminalMessagingInfo>,
 ) -> Option<StatusLabel> {
-    let role = info.map(|i| format!("{} {}", i.badge_kind().glyph(), i.role));
+    let role = info.map(|i| {
+        [
+            LabelPart::Mark(i.badge_kind()),
+            LabelPart::Text(i.role.clone()),
+        ]
+    });
     match (session, role) {
         (Some(mut label), Some(role)) => {
-            label.text.push_str(" · ");
-            label.text.push_str(&role);
+            label.parts.push(LabelPart::Text(" · ".to_string()));
+            label.parts.extend(role);
             Some(label)
         }
         (Some(label), None) => Some(label),
-        (None, Some(role)) => Some(StatusLabel {
-            text: role,
-            tone: StatusTone::Running,
-        }),
+        (None, Some(role)) => Some(StatusLabel::new(role.to_vec(), StatusTone::Running)),
         (None, None) => None,
     }
 }
@@ -56,34 +58,37 @@ pub fn remote_status_label(
 ) -> StatusLabel {
     let secs = now.saturating_duration_since(remote.last_frame).as_secs();
     let read_only = if accepts_input { "" } else { " · read-only" };
-    let mut text = format!(
-        "{} {} · {}{read_only} · updated {secs}s ago",
-        os_icon(remote.os),
-        remote.host,
-        remote.name
-    );
+    let host = LabelPart::Text(format!(
+        "{} · {}{read_only} · updated {secs}s ago",
+        remote.host, remote.name
+    ));
     let wait = main_terminal_status_label(
         &SessionStatus::Idle,
+        None,
         remote.waiting_since,
         remote.wait_kind,
         now,
     );
     let mut tone = StatusTone::Running;
+    let mut parts = Vec::new();
     if let Some(wait) = wait {
-        text = format!("{} · {text}", wait.text);
+        parts.extend(wait.parts);
+        parts.push(LabelPart::Text(" · ".to_string()));
         tone = wait.tone;
     }
+    parts.push(LabelPart::Mark(badge_for_os(remote.os)));
+    parts.push(host);
     if remote.link == LinkState::Stale {
         tone = StatusTone::Failed;
     }
-    StatusLabel { text, tone }
+    StatusLabel::new(parts, tone)
 }
 
 #[cfg(test)]
 mod remote_tests {
     use std::time::{Duration, Instant};
 
-    use noriba_gallery::widgets::{StatusTone, WaitKind};
+    use noriba_gallery::widgets::{BadgeKind, LabelPart, StatusDot, StatusTone, WaitKind};
     use noriba_messaging::mirror::{HostOs, WireCursor, WireStatus};
 
     use super::remote_status_label;
@@ -127,9 +132,10 @@ mod remote_tests {
         let now = Instant::now();
         let label = remote_status_label(&remote(now), false, now);
         assert_eq!(
-            label.text,
-            "🍎 penkichi-2860 · claude (mac) · read-only · updated 3s ago"
+            label.text(),
+            "penkichi-2860 · claude (mac) · read-only · updated 3s ago"
         );
+        assert_eq!(label.parts[0], LabelPart::Mark(BadgeKind::RemoteMac));
         assert_eq!(label.tone, StatusTone::Running);
     }
 
@@ -147,13 +153,15 @@ mod remote_tests {
         let mut r = remote(now);
         r.waiting_since = Some(now - Duration::from_secs(150));
         let label = remote_status_label(&r, false, now);
+        assert_eq!(label.parts[0], LabelPart::Dot(StatusDot::Waiting));
         assert!(
             label
-                .text
-                .starts_with("✋ Waiting for input — 2m · 🍎 penkichi-2860"),
+                .text()
+                .starts_with("Waiting for input — 2m · penkichi-2860"),
             "{}",
-            label.text
+            label.text()
         );
+        assert!(label.parts.contains(&LabelPart::Mark(BadgeKind::RemoteMac)));
         assert_eq!(label.tone, StatusTone::Waiting);
     }
 
@@ -164,12 +172,13 @@ mod remote_tests {
         r.waiting_since = Some(now - Duration::from_secs(150));
         r.wait_kind = Some(WaitKind::Done);
         let label = remote_status_label(&r, true, now);
+        assert_eq!(label.parts[0], LabelPart::Dot(StatusDot::Done));
         assert!(
             label
-                .text
-                .starts_with("✅ Turn complete — 2m · 🍎 penkichi-2860"),
+                .text()
+                .starts_with("Turn complete — 2m · penkichi-2860"),
             "{}",
-            label.text
+            label.text()
         );
         assert_eq!(label.tone, StatusTone::Success);
     }

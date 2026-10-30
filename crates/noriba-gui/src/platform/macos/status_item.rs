@@ -3,24 +3,29 @@
 //! `Window`'s contract records what App asks for on every window (headless and test windows
 //! show nothing else). The product's window is given a click target by `build_main_window`
 //! (`enable_status_item`) and then also shows an `NSStatusItem`: the app icon at 18 pt (not a
-//! template) with a coloured title for the tray state. Every AppKit change runs on a later
+//! template) with a coloured title for the tray state, in the colours of the menu bar's light /
+//! dark appearance (#158), re-shown when that changes. Every AppKit change runs on a later
 //! main-queue turn (`apply_status_item`), never while App is borrowed. The popup panel lives in
 //! `status_popup.rs`.
 
+use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::PoisonError;
+
+use block2::RcBlock;
 
 use dispatch2::DispatchQueue;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSCellImagePosition, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-    NSImage, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSCellImagePosition,
+    NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSStatusBar,
+    NSStatusBarButton, NSStatusItem, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSData, NSDictionary, NSObject,
-    NSSize, NSString,
+    MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSData, NSDictionary,
+    NSDistributedNotificationCenter, NSNotification, NSObject, NSOperationQueue, NSSize, NSString,
 };
 
 use noriba_gallery::tokens::Rgb;
@@ -205,6 +210,29 @@ impl Window {
         }
     }
 
+    /// Show `view` again even when it did not change, so the title takes the colours of the
+    /// menu bar's current appearance (#158).
+    pub fn refresh_status_item(&self, view: StatusItemView) {
+        self.set_status_item(Some(view));
+        self.reshow_status_item();
+    }
+
+    /// Forget what the menu bar item shows, so the next turn shows App's view again.
+    fn reshow_status_item(&self) {
+        let queue = self
+            .with_status_item_host(|h| match h.live.as_mut() {
+                Some(live) => {
+                    live.shown = None;
+                    h.wants_turn()
+                }
+                None => false,
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_status_item();
+        }
+    }
+
     /// Open the popup, or resize it when open, for content `content_height_dip` tall; the height
     /// is capped by the work area.
     pub fn show_status_popup(&self, content_height_dip: f32) {
@@ -259,6 +287,7 @@ impl Window {
     /// Give the product's window its menu bar item (`build_main_window`): from now on what App
     /// asks for is also shown. `target` is the item's click target, kept alive by `MainWindow`.
     pub fn enable_status_item(&self, target: Retained<StatusItemTarget>) {
+        install_appearance_observer(target.ivars().view.clone());
         let queue = self
             .with_status_item_host(|h| {
                 let want = h
@@ -410,12 +439,43 @@ fn app_icon_image() -> Option<Retained<NSImage>> {
     Some(image)
 }
 
+/// Re-show the menu bar item when the light / dark mode changes (#158). Installed once, for the
+/// product's window; the observer lives for the process lifetime and holds the view weakly
+/// (as `install_activation_observer` does), so it keeps no window alive.
+fn install_appearance_observer(view: Weak<TerminalView>) {
+    let block: RcBlock<dyn Fn(NonNull<NSNotification>)> =
+        RcBlock::new(move |_notification: NonNull<NSNotification>| {
+            if let Some(window) = view.load().and_then(|v| v.window_services_handle()) {
+                window.reshow_status_item();
+            }
+        });
+    let name = NSString::from_str("AppleInterfaceThemeChangedNotification");
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    let queue = NSOperationQueue::mainQueue();
+    // SAFETY: a valid name, any sender, the main queue (the block touches the status item
+    // host, which is main thread only).
+    let token = unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(&name), None, Some(&queue), &block)
+    };
+    std::mem::forget(token);
+}
+
+/// Whether the menu bar under `button` is dark (its effective appearance is Dark Aqua).
+fn menu_bar_is_dark(button: &NSStatusBarButton) -> bool {
+    // SAFETY: both names are immutable AppKit string constants.
+    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    button
+        .effectiveAppearance()
+        .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[aqua, dark]))
+        .is_some_and(|best| &*best == dark)
+}
+
 /// Show `state` as the item's title and `tooltip` as its tooltip.
 fn show_state(mtm: MainThreadMarker, item: &NSStatusItem, state: TrayState, tooltip: &str) {
     let Some(button) = item.button(mtm) else {
         return;
     };
-    match menu_bar_title(state) {
+    match menu_bar_title(state, menu_bar_is_dark(&button)) {
         None => {
             button.setTitle(&NSString::new());
             button.setImagePosition(NSCellImagePosition::ImageOnly);

@@ -16,7 +16,7 @@ tests = [
 
 [[item]]
 id = "SESS-002"
-title = "kill -SEGV $$: DEAD badge, and the long `Terminated by signal: Segmentation fault: 11` subtitle fits or ellipsizes cleanly inside the toast"
+title = "kill -SEGV $$: the exited mark, and the long `Terminated by signal: Segmentation fault: 11` subtitle fits or ellipsizes cleanly inside the toast"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "manual"
@@ -26,7 +26,7 @@ paths = ["crates/noriba-gallery/src/widgets/toast.rs"]
 steps = """
 1. In a zsh terminal run `kill -SEGV $$`
 """
-expect = "A DEAD badge appears; the toast subtitle `Terminated by signal: Segmentation fault: 11` fits inside the toast or is ellipsized cleanly (no overflow or drawing glitch)"
+expect = "The exited (power-off) mark appears; the toast subtitle `Terminated by signal: Segmentation fault: 11` fits inside the toast or is ellipsized cleanly (no overflow or drawing glitch)"
 
 [[item]]
 id = "SESS-003"

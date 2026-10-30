@@ -8,8 +8,8 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
-    HeaderAction, MainTerminalContainer, RemoteInputPanelLayout, RemoteInputPopover, StatusLabel,
-    StatusTone,
+    BadgeKind, HeaderAction, LabelPart, MainTerminalContainer, RemoteInputPanelLayout,
+    RemoteInputPopover, StatusLabel, StatusTone,
 };
 use noriba_render::Canvas;
 
@@ -26,8 +26,8 @@ const SAMPLE_COUNT: usize = 4;
 pub const MAX_HEIGHT: f32 = CAPTION_HEIGHT + CELL_H * SAMPLE_COUNT as f32 + SECTION_GAP;
 
 /// The remote header text, as `remote_status_label` words it.
-const HEADER: &str = "🪟 AKICHI · claude · updated 2s ago";
-const HEADER_OLD_PEER: &str = "🪟 AKICHI · claude · read-only · updated 2s ago";
+const HEADER: &str = "AKICHI · claude · updated 2s ago";
+const HEADER_OLD_PEER: &str = "AKICHI · claude · read-only · updated 2s ago";
 
 /// An open panel's content; a sample without one shows the closed header.
 struct OpenPanel {
@@ -80,10 +80,10 @@ pub fn draw_remote_input_section(
             Some(OpenPanel {
                 field: field("プッシュしてください", None),
                 enabled: true,
-                status: Some(StatusLabel {
-                    text: "Delivered".to_string(),
-                    tone: StatusTone::Success,
-                }),
+                status: Some(StatusLabel::plain(
+                    "Delivered".to_string(),
+                    StatusTone::Success,
+                )),
             }),
         ),
         (
@@ -101,10 +101,10 @@ pub fn draw_remote_input_section(
             Some(OpenPanel {
                 field: field("プッシュしてください", None),
                 enabled: false,
-                status: Some(StatusLabel {
-                    text: "Can't send: the remote noriba is too old (needs v0.5.17+)".to_string(),
-                    tone: StatusTone::Waiting,
-                }),
+                status: Some(StatusLabel::plain(
+                    "Can't send: the remote noriba is too old (needs v0.5.17+)".to_string(),
+                    StatusTone::Waiting,
+                )),
             }),
         ),
     ];
@@ -144,10 +144,13 @@ fn draw_sample(
     let container = MainTerminalContainer::new(card, "claude")
         .with_header_action(HeaderAction::Reply)
         .with_reply_open(open)
-        .with_status_label(Some(StatusLabel {
-            text: header.to_string(),
-            tone: StatusTone::Running,
-        }));
+        .with_status_label(Some(StatusLabel::new(
+            vec![
+                LabelPart::Mark(BadgeKind::RemoteWindows),
+                LabelPart::Text(header.to_string()),
+            ],
+            StatusTone::Running,
+        )));
     container.draw_below_body(canvas, fonts, palette, glow);
 
     // A Claude Code choice prompt as the remote screen.

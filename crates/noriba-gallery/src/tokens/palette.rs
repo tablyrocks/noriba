@@ -10,10 +10,6 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// The Windows logo blue (Microsoft's brand colour), used for the
-/// remote-terminal Windows badge in every theme.
-pub const BRAND_WINDOWS: Rgb = Rgb::new(0x00, 0x78, 0xD4);
-
 impl Rgb {
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
@@ -28,6 +24,13 @@ impl Rgb {
             self.b as f32 / 255.0,
             alpha.clamp(0.0, 1.0),
         ]
+    }
+
+    /// This colour blended at `alpha` over `bg` (straight alpha), opaque.
+    pub fn over(self, bg: Rgb, alpha: f32) -> Rgb {
+        let a = alpha.clamp(0.0, 1.0);
+        let mix = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
+        Rgb::new(mix(self.r, bg.r), mix(self.g, bg.g), mix(self.b, bg.b))
     }
 
     /// This colour at `alpha` as a Canvas `Color`. Goes through
@@ -98,6 +101,12 @@ pub struct Palette {
     pub status_running: Rgb,
     pub status_success: Rgb,
     pub status_failed: Rgb,
+    /// The same colors tuned for the dark `terminal_header` (equal to the
+    /// base value when that already reads there).
+    pub status_running_on_header: Rgb,
+    pub status_success_on_header: Rgb,
+    pub status_failed_on_header: Rgb,
+    pub attention_on_header: Rgb,
     /// Tints of the elevation shadows (alpha lives in `elevation.rs`).
     pub shadow_primary: Rgb,
     pub shadow_secondary: Rgb,

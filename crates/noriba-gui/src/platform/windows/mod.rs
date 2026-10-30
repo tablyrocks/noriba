@@ -249,6 +249,8 @@ pub trait WindowHandler {
     fn on_status_item_input(&mut self, _input: crate::status_item::StatusItemInput) {}
     /// #144: the tray popup window needs painting (`App::render_status_popup`).
     fn on_status_popup_paint(&mut self) {}
+    /// #158: the light / dark mode changed (`WM_SETTINGCHANGE` "ImmersiveColorSet").
+    fn on_os_appearance_changed(&mut self) {}
 }
 
 mod appearance;
@@ -260,8 +262,10 @@ mod os_notify;
 mod status_icon;
 mod status_item;
 mod status_popup;
+mod taskbar_theme;
 pub use status_item::{
-    remove_status_item_for_crash, shutdown_status_item, test_status_item_shell_calls, tray_guid,
+    remove_status_item_for_crash, shutdown_status_item, test_status_item_recolor_requests,
+    test_status_item_shell_calls, tray_guid,
 };
 pub use status_popup::{RectPx, popup_origin};
 mod wsl_registry;
@@ -676,8 +680,9 @@ impl Window {
 
     /// v0.4.7: query the OS for AC vs battery power. Called at App::new
     /// (baseline probe) and on every WM_POWERBROADCAST(PBT_APMPOWERSTATUSCHANGE).
-    /// Failure returns `PowerSource::Unknown`, which the spinner-tick
-    /// gate treats as "AC-equivalent" (no throttle) — safe default per
+    /// Failure returns `PowerSource::Unknown`, which the ambient cadence
+    /// (`WindowState::motion_frame_interval_ms`) treats as "AC-equivalent"
+    /// (no throttle) — safe default per
     /// spec §5.1 Review Focus #4.
     #[cfg(target_os = "windows")]
     pub fn query_power_source() -> PowerSource {

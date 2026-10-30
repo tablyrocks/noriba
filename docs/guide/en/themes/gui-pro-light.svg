@@ -1,10 +1,10 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="100%">
-  <rect x="0" y="0" width="960" height="430" rx="12" fill="#16181D"/>
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="100%">
+  <rect x="0" y="0" width="960" height="568" rx="12" fill="#16181D"/>
   <text x="18" y="27" font-family="Segoe UI, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#F8FAFC">Light Pro (pro-light) - Live UI Preview &amp; 24 Core Tokens</text>
   <text x="476" y="27" font-family="Segoe UI, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94A3B8">Palette Tokens (Surface / Brand / Text / Terminal Chrome / Status)</text>
 
   <g transform="translate(16, 40)">
-    <rect x="0" y="0" width="446" height="374" rx="12" fill="#E2E6EE" stroke="#475569" stroke-width="1"/>
+    <rect x="0" y="0" width="446" height="512" rx="12" fill="#E2E6EE" stroke="#475569" stroke-width="1"/>
     <text x="12" y="16" font-family="Consolas, monospace" font-size="10" fill="#424A54">canvas: #E2E6EE</text>
 
     <g transform="translate(10, 24)">
@@ -16,7 +16,7 @@
       <rect x="8" y="48" width="32" height="32" rx="8" fill="none" stroke="#C6DAFA" stroke-width="1"/>
       <text x="24" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#424A54">Ap</text>
       <circle cx="38" cy="78" r="6" fill="#EEF1F6"/>
-      <circle cx="38" cy="78" r="4" fill="#3B82F6"/>
+      <circle cx="38" cy="78" r="4" fill="#1E68F3"/>
 
       <rect x="8" y="86" width="32" height="32" rx="8" fill="none" stroke="#C6DAFA" stroke-width="1"/>
       <text x="24" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#424A54">Do</text>
@@ -51,9 +51,9 @@
 
       <g transform="translate(56, 128)">
         <rect x="0" y="0" width="192" height="32" rx="10" fill="#F8EAC8"/>
-        <rect x="5" y="6" width="3" height="20" rx="1.5" fill="#965A00"/>
-        <text x="14" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#161A20">3. codex</text>
-        <text x="70" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#424A54">[Waiting]</text>
+        <circle cx="16" cy="16" r="4" fill="#965A00"/>
+        <text x="26" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#161A20">3. codex</text>
+        <text x="82" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#424A54">[Waiting]</text>
         <text x="162" y="20" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#965A00">2m</text>
       </g>
 
@@ -65,7 +65,7 @@
       <g transform="translate(56, 206)">
         <rect x="0" y="0" width="192" height="122" rx="8" fill="#E2E6EE" stroke="#CBD2DC" stroke-width="1"/>
         <text x="8" y="16" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#161A20">Active Diagnostics (Sidebar)</text>
-        <circle cx="14" cy="31" r="4" fill="#22C55E"/>
+        <circle cx="14" cy="31" r="4" fill="#18833F"/>
         <text x="22" y="34" font-family="Consolas, monospace" font-size="9.5" fill="#161A20">ActiveFill/Surface: 1.40:1</text>
         <text x="10" y="50" font-family="Consolas, monospace" font-size="9.5" fill="#424A54">ActiveBdr/Fill:    3.64:1</text>
         <text x="10" y="66" font-family="Consolas, monospace" font-size="9.5" fill="#424A54">ActiveBdr/Surface: 5.11:1</text>
@@ -96,9 +96,9 @@
         <rect x="0" y="0" width="160" height="74" rx="12" fill="#1E1F22" stroke="#393B40" stroke-width="1"/>
         <path d="M 0 12 Q 0 0 12 0 L 148 0 Q 160 0 160 12 L 160 24 L 0 24 Z" fill="#2B2D30"/>
         <text x="10" y="16" font-family="Segoe UI, sans-serif" font-size="10" fill="#DFE1E5">2. pwsh (Idle)</text>
-        <circle cx="122" cy="12" r="4" fill="#3B82F6"/>
-        <circle cx="134" cy="12" r="4" fill="#22C55E"/>
-        <circle cx="146" cy="12" r="4" fill="#EF4444"/>
+        <circle cx="122" cy="12" r="4" fill="#276EF3"/>
+        <circle cx="134" cy="12" r="4" fill="#198842"/>
+        <circle cx="146" cy="12" r="4" fill="#EA1515"/>
         <text x="10" y="44" font-family="Consolas, monospace" font-size="9.5" fill="#DFE1E5">terminal_bg: #1E1F22</text>
         <text x="10" y="60" font-family="Consolas, monospace" font-size="9.5" fill="#6CB6FF">border: #393B40</text>
       </g>
@@ -220,5 +220,41 @@
     <rect x="0" y="0" width="150" height="40" rx="7" fill="#BF2E2A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">danger</text>
     <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#BF2E2A</text>
+  </g>
+  <!-- status-swatches -->
+  <g transform="translate(476, 412)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#1E68F3" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">status_running</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#1E68F3</text>
+  </g>
+  <g transform="translate(634, 412)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#18833F" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">status_success</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#18833F</text>
+  </g>
+  <g transform="translate(792, 412)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#E11414" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">status_failed</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#E11414</text>
+  </g>
+  <g transform="translate(476, 458)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#276EF3" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#F8FAFC">status_running (on header)</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#276EF3</text>
+  </g>
+  <g transform="translate(634, 458)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#198842" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#F8FAFC">status_success (on header)</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#198842</text>
+  </g>
+  <g transform="translate(792, 458)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#EA1515" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#F8FAFC">status_failed (on header)</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#EA1515</text>
+  </g>
+  <g transform="translate(476, 504)">
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#AA6600" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#F8FAFC">attention (on header)</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#AA6600</text>
   </g>
 </svg>

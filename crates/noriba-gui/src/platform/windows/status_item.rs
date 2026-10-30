@@ -73,6 +73,12 @@ impl Window {
         }
     }
 
+    /// Push `view` again even when it did not change: the light / dark mode changed (#158). On
+    /// Windows the icon itself is recomposed by `recolor`, which `wnd_proc` calls directly.
+    pub fn refresh_status_item(&self, view: StatusItemView) {
+        self.set_status_item(Some(view));
+    }
+
     /// Open the popup, or resize it when open, for content `content_height_dip` tall; the height
     /// is capped by the work area.
     pub fn show_status_popup(&self, content_height_dip: f32) {
@@ -268,6 +274,10 @@ thread_local! {
     static PENDING: RefCell<Option<Want>> = const { RefCell::new(None) };
     /// Explorer restarted (`TaskbarCreated`): the icon must be added again.
     static RECREATE: Cell<bool> = const { Cell::new(false) };
+    /// The taskbar's light / dark mode changed: the icon must be redrawn (#158).
+    static RECOLOR: Cell<bool> = const { Cell::new(false) };
+    /// How many times `recolor` was asked for on this thread (test seam).
+    static RECOLOR_REQUESTS: Cell<usize> = const { Cell::new(0) };
     static HOST: RefCell<Host> = RefCell::new(Host::default());
     /// `flush` is running (a shell call may let a nested `flush` run, which then returns).
     static FLUSHING: Cell<bool> = const { Cell::new(false) };
@@ -283,6 +293,23 @@ pub(super) fn recreate() {
     }
 }
 
+/// `wnd_proc` got `WM_SETTINGCHANGE` "ImmersiveColorSet": redraw the icon in the taskbar's new
+/// colours, now unless a handler is running (#158). Not routed through App, so a suspended
+/// handler cannot drop it; `flush` re-applies the last wanted view.
+pub(super) fn recolor() {
+    RECOLOR.set(true);
+    RECOLOR_REQUESTS.set(RECOLOR_REQUESTS.get() + 1);
+    if super::wnd_proc::dispatch_depth() == 0 {
+        flush();
+    }
+}
+
+/// Test-only: how many icon recolours this thread asked for.
+#[doc(hidden)]
+pub fn test_status_item_recolor_requests() -> usize {
+    RECOLOR_REQUESTS.get()
+}
+
 /// Apply what the real window asked for. Called by `wnd_proc` after the outermost handler call
 /// returns, so no `&mut App` is alive while the shell is called.
 pub(super) fn flush() {
@@ -292,7 +319,8 @@ pub(super) fn flush() {
     loop {
         let pending = PENDING.with(|p| p.borrow_mut().take());
         let re_add = RECREATE.replace(false);
-        if pending.is_none() && !re_add {
+        let recolor = RECOLOR.replace(false);
+        if pending.is_none() && !re_add && !recolor {
             break;
         }
         HOST.with(|h| {
@@ -303,14 +331,14 @@ pub(super) fn flush() {
             if re_add {
                 host.gave_up = false;
             }
-            apply(&mut host, re_add);
+            apply(&mut host, re_add, recolor);
         });
     }
     FLUSHING.set(false);
     status_popup::flush();
 }
 
-fn apply(host: &mut Host, re_add: bool) {
+fn apply(host: &mut Host, re_add: bool, recolor: bool) {
     let Some((hwnd, want)) = host.want.clone() else {
         return;
     };
@@ -326,11 +354,13 @@ fn apply(host: &mut Host, re_add: bool) {
         }
         host.shown = None;
     }
-    if host.gave_up || host.shown.as_ref() == Some(&(state, tooltip.clone())) {
+    if host.gave_up || (!recolor && host.shown.as_ref() == Some(&(state, tooltip.clone()))) {
         return;
     }
-    // A re-add redraws the icon too: the taskbar's DPI may have changed.
-    let redraw = re_add || host.icon.is_none() || host.shown.as_ref().map(|s| s.0) != Some(state);
+    // A re-add redraws the icon too: the taskbar's DPI may have changed; a recolour does as
+    // the taskbar's light / dark mode changed.
+    let redraw =
+        re_add || recolor || host.icon.is_none() || host.shown.as_ref().map(|s| s.0) != Some(state);
     let new_icon = if redraw {
         status_icon::tray_hicon(state)
     } else {

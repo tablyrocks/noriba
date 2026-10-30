@@ -1,0 +1,147 @@
+area = "status-marks"
+title = "Unified status marks (#158): one status dot with per-theme colors, monochrome glyph marks, one bounce, and no color emoji on any surface"
+
+[[item]]
+id = "MARKS-001"
+title = "Every theme's status_running, status_success, status_failed and attention (and their header variants) keep 3:1 against every surface a dot sits on (surface, the row's hover and active backgrounds, its own wait tint, the terminal header), and the status colors differ between themes (no status color is one value shared by all 24 themes, and each concept's Light and Dark differ), and the theme guide's status_colors.json equals the palette for all 24 themes"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::tokens::themes::tests::status_colors_and_attention_read_on_every_dot_surface",
+  "noriba-gallery[lib]::tokens::themes::tests::status_colors_differ_per_theme",
+  "noriba-gallery[test:guide_status_colors]::guide_status_colors_match_the_palette_for_every_theme",
+  "noriba-gallery[test:guide_status_colors]::the_reader_sees_a_changed_color",
+]
+
+[[item]]
+id = "MARKS-002"
+title = "The dot takes its color from the palette (panel and header variants), a still dot is one 8 px disc, a bouncing dot hops and squashes on the ground, only a wait, error or done dot bounces, and every mark is a monochrome icon-font glyph drawn without color glyphs"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::dot_colors_come_from_the_palette",
+  "noriba-gallery[lib]::widgets::status_badges::tests::dot_colors_on_the_terminal_header_use_the_header_tuned_colors",
+  "noriba-gallery[lib]::widgets::status_badges::tests::process_dot_on_terminal_header_uses_dimmed_terminal_fg",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_still_dot_is_one_8px_disc_centred",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_bouncing_dot_hops_up_and_squashes_on_the_ground",
+  "noriba-gallery[lib]::widgets::status_badges::tests::for_wait_maps_kinds_to_dots",
+  "noriba-gallery[lib]::widgets::status_badges::tests::only_waits_bounce",
+  "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
+  "noriba-gallery[lib]::widgets::status_badges::tests::draw_mark_uses_the_given_color_without_color_glyphs",
+  "noriba-gallery[lib]::widgets::status_badges::tests::bounced_dot_bounds_scales_only_the_hop",
+  "noriba-gallery[lib]::widgets::project_rail::tests::each_indicator_is_a_status_dot_in_its_panel_color",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_tile_dot_is_the_shared_status_dot_with_half_the_hop",
+]
+
+[[item]]
+id = "MARKS-003"
+title = "A status label leads with its dot, then the glyph marks and the text, and measures the dot and mark slots"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_label::tests::status_label_measure_counts_dot_and_mark_slots",
+  "noriba-gallery[lib]::widgets::status_label::tests::text_joins_the_text_parts_only",
+]
+
+[[item]]
+id = "MARKS-004"
+title = "No sidebar row, rail tile, preview card, main header label, toast or tray popup draws a color emoji (no text run in the emoji ranges) for any state, mark, wait kind or toast kind, in a Light and a Dark theme"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[test:no_emoji_in_status_paths]::rows_draw_no_emoji_for_every_state",
+  "noriba-gallery[test:no_emoji_in_status_paths]::cards_draw_no_emoji_for_every_state",
+  "noriba-gallery[test:no_emoji_in_status_paths]::rail_draws_no_emoji_for_every_state",
+  "noriba-gallery[test:no_emoji_in_status_paths]::header_labels_draw_no_emoji_for_every_state",
+  "noriba-gallery[test:no_emoji_in_status_paths]::toasts_draw_no_emoji_for_every_kind",
+  "noriba-gallery[test:no_emoji_in_status_paths]::popup_draws_no_emoji_for_every_mark",
+  "noriba-gallery[test:no_emoji_in_status_paths]::the_guard_catches_an_emoji",
+]
+
+[[item]]
+id = "MARKS-005"
+title = "The bounce curve (one hop per 2.4 s cycle, 7 px peak, squash on take-off and landing) and the frame schedule (a frame every 33 ms during the 650 ms hop, none while resting) match the design"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_motion::tests::the_bounce_cycle_matches_the_spec",
+  "noriba-gallery[lib]::widgets::status_motion::tests::bounce_peaks_seven_px_up",
+  "noriba-gui[lib]::app::tests::sidebar_motion::hop_schedules_the_next_frame_33ms_later",
+  "noriba-gui[lib]::app::tests::sidebar_motion::rest_of_cycle_schedules_the_next_hop_start",
+]
+
+[[item]]
+id = "MARKS-006"
+title = "The tray state follows the rail priority and the tray and menu bar dots use the Sky Light or Sky Dark status colors by the OS appearance, never the app theme"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::status_item::summary::tests::tray_state_follows_the_rail_priority",
+  "noriba-gui[lib]::status_item::icon::tests::tray_colors_follow_the_os_appearance_not_the_theme",
+  "noriba-gui[lib]::status_item::icon::tests::every_tray_state_but_calm_paints_one_dot_in_its_color",
+]
+
+[[item]]
+id = "MARKS-007"
+title = "Light and Dark theme look on both OSes: the status dot and the glyph marks on a row, a rail tile, a preview card, the main header, the tray / menu bar and the popup read clearly and consistently"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/widgets/status_badges.rs",
+  "crates/noriba-gallery/src/widgets/status_motion.rs",
+  "crates/noriba-gallery/src/widgets/status_label.rs",
+  "crates/noriba-gallery/src/widgets/terminal_list_item.rs",
+  "crates/noriba-gallery/src/widgets/preview_card.rs",
+  "crates/noriba-gallery/src/widgets/project_rail.rs",
+  "crates/noriba-gallery/src/tokens/themes/mod.rs",
+  "crates/noriba-gui/src/status_item/icon.rs",
+]
+steps = """
+1. Run `cargo run -p noriba-gallery -- --theme sky-light` and `--theme cool-dark`; scroll to "Status marks (#158)" and check the dots on the panel and on the terminal header, the glyph marks and the bounce apex row and card
+2. In noriba with a Light and a Dark theme, make agents wait (permission), finish and fail so the sidebar row, the rail tile, the preview card and the main header each show the dots; add a plain `sleep 600` for the grey dot
+3. Look at the tray icon / menu bar item and its popup in a light and a dark OS appearance
+"""
+expect = "Each dot is a clean 8 px disc in a color that reads on its surface (waiting amber, done green, error and failed red, working blue, process grey), the wait, done and error dots bounce about every 2.4 s on rows, tiles and cards while the working and process dots stay still, the marks are monochrome glyphs in the surface's ink, no emoji appears anywhere, and the tray and menu bar follow the OS appearance with the Sky colors"
+
+[[item]]
+id = "MARKS-008"
+title = "The main header's \"Running — Ns\" label advances once a second through the StatusLabel deadline on the ambient grid (never an invalidate inside render, also in an unfocused window with no output and during a bounce burst; a wait that wins the label re-arms it from the wait's start), and a plain process's label is neutral grey like its dot while an agent's stays blue"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::status_label_tick::tests::the_next_label_second_is_the_next_whole_second_from_the_start",
+  "noriba-gui[lib]::app::tests::running_label::a_running_agent_asks_for_frames_only_at_second_boundaries",
+  "noriba-gui[lib]::app::tests::running_label::the_label_second_advances_in_an_unfocused_window_with_no_output",
+  "noriba-gui[lib]::app::tests::running_label::a_wait_wins_the_label_and_its_deadline_counts_from_the_wait",
+  "noriba-gui[lib]::app::tests::running_label::a_bounce_burst_leaves_the_label_tick_alone",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",
+  "noriba-gallery[lib]::widgets::preview_card::tests::the_neutral_tone_matches_the_process_dot_on_every_surface",
+]
+
+[[item]]
+id = "MARKS-009"
+title = "The main header's wait label is kept live by the same StatusLabel deadline at its next visible change counted from the wait's start: an OSC 7501 wait (\"Question — 3s\") advances 3s to 4s in an unfocused window with no output, then arms the next minute after 60 s and the next hour after an hour, a plain wait (\"Waiting for input — <1m\") arms the next minute, an idle terminal arms none, an active remote terminal relies on its one-second age refresh alone, and a hidden window keeps no label deadline until its first visible frame"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::status_label_tick::tests::a_status_time_label_changes_at_seconds_then_minute_hour_and_day_boundaries",
+  "noriba-gui[lib]::app::status_label_tick::tests::a_minutes_label_changes_at_each_minute",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_advances_its_seconds_in_an_unfocused_window_with_no_output",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_past_a_minute_arms_the_next_minute_not_the_next_second",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_past_an_hour_arms_the_next_hour",
+  "noriba-gui[lib]::app::tests::wait_label::a_plain_wait_arms_the_next_minute",
+  "noriba-gui[lib]::app::tests::wait_label::an_idle_terminal_arms_no_label_deadline",
+  "noriba-gui[lib]::app::tests::wait_label::a_hidden_window_keeps_no_label_deadline_and_the_first_visible_frame_rearms_it",
+  "noriba-gui[lib]::app::tests::remote_sync::an_active_remote_wait_is_ticked_by_the_age_refresh_alone",
+]

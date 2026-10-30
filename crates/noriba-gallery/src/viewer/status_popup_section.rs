@@ -5,10 +5,11 @@
 use crate::tokens::Palette;
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::widgets::BadgeKind;
 use crate::widgets::status_popup::{
-    POPUP_WIDTH_DIP, PopupInteraction, PopupItem, StatusPopup, StatusPopupRow, StatusPopupSection,
+    POPUP_WIDTH_DIP, PopupInteraction, PopupItem, PopupMark, StatusPopup, StatusPopupRow,
+    StatusPopupSection,
 };
+use crate::widgets::{BadgeKind, StatusDot};
 use noriba_render::{Affine, Canvas};
 
 /// Room for the tallest sample (the full popup is about 390 DIP tall).
@@ -19,14 +20,14 @@ const SAMPLE_GAP: f32 = 24.0;
 pub const HEIGHT: f32 = CAPTION_HEIGHT + SAMPLE_H + SECTION_GAP;
 
 fn row(
-    badge: BadgeKind,
+    mark: PopupMark,
     title: &str,
     host: Option<&str>,
     detail: Option<&str>,
     age: Option<&str>,
 ) -> StatusPopupRow {
     StatusPopupRow {
-        badge,
+        mark,
         title: title.to_string(),
         host: host.map(str::to_string),
         detail: detail.map(str::to_string),
@@ -39,17 +40,17 @@ pub fn sample_popup() -> StatusPopup {
     StatusPopup {
         sections: vec![
             StatusPopupSection {
-                header: "Needs you · 2".into(),
+                header: "Waiting · 2".into(),
                 rows: vec![
                     row(
-                        BadgeKind::Attention,
+                        PopupMark::Dot(StatusDot::Waiting),
                         "noriba / claude",
                         None,
                         Some("Allow Bash: cargo test --workspace ?"),
                         Some("12m"),
                     ),
                     row(
-                        BadgeKind::AttentionQuestion,
+                        PopupMark::Dot(StatusDot::Waiting),
                         "noriba / mac",
                         Some("penkichi"),
                         Some("Which branch should I merge?"),
@@ -60,21 +61,39 @@ pub fn sample_popup() -> StatusPopup {
             StatusPopupSection {
                 header: "Agent working · 2".into(),
                 rows: vec![
-                    row(BadgeKind::Running, "remap / codex", None, None, None),
-                    row(BadgeKind::Running, "noriba / build", None, None, None),
+                    row(
+                        PopupMark::Dot(StatusDot::Running),
+                        "remap / codex",
+                        None,
+                        None,
+                        None,
+                    ),
+                    row(
+                        PopupMark::Dot(StatusDot::Running),
+                        "noriba / build",
+                        None,
+                        None,
+                        None,
+                    ),
                 ],
             },
             StatusPopupSection {
                 header: "Other · 2".into(),
                 rows: vec![
                     row(
-                        BadgeKind::Failed,
+                        PopupMark::Badge(BadgeKind::Dead),
                         "blog / shell",
                         None,
-                        Some("exited 1"),
+                        None,
                         None,
                     ),
-                    row(BadgeKind::Process, "noriba / dev server", None, None, None),
+                    row(
+                        PopupMark::Dot(StatusDot::Process),
+                        "noriba / dev server",
+                        None,
+                        None,
+                        None,
+                    ),
                 ],
             },
         ],

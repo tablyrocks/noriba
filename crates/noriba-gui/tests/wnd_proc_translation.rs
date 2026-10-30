@@ -571,6 +571,7 @@ fn key_state_guard_resets_the_thread_keyboard_state() {
 use noriba_gui::window::test_synth::make_lparam;
 use noriba_gui::window::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
+    test_status_item_recolor_requests,
 };
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{GetUpdateRect, InvalidateRect};
@@ -683,6 +684,36 @@ fn setting_change_reacts_only_to_wheel_scroll_lines() {
         h.handler_mut().take(),
         vec![RecordedOp::SettingsWheelChanged]
     );
+}
+
+#[test]
+fn setting_change_reports_the_os_appearance_only_for_immersive_color_set() {
+    let mut h = harness();
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let colors = wide("ImmersiveColorSet");
+    let policy = wide("Policy");
+    h.send(WM_SETTINGCHANGE, 0, policy.as_ptr() as isize);
+    h.send(WM_SETTINGCHANGE, 0, 0);
+    let recolors = test_status_item_recolor_requests();
+    h.send(WM_SETTINGCHANGE, 0, colors.as_ptr() as isize);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::OsAppearanceChanged]
+    );
+    assert_eq!(test_status_item_recolor_requests(), recolors + 1);
+}
+
+#[test]
+fn an_appearance_change_recolors_the_tray_even_while_the_handler_is_suspended() {
+    let mut h = harness();
+    let colors: Vec<u16> = "ImmersiveColorSet".encode_utf16().chain([0]).collect();
+    let recolors = test_status_item_recolor_requests();
+    h.send_with_handler_suspended(WM_SETTINGCHANGE, 0, colors.as_ptr() as isize);
+    assert!(
+        h.handler_mut().take().is_empty(),
+        "the handler is not called"
+    );
+    assert_eq!(test_status_item_recolor_requests(), recolors + 1);
 }
 
 #[test]

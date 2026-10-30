@@ -513,6 +513,40 @@ fn an_active_remote_terminal_arms_the_header_age_refresh() {
 }
 
 #[test]
+fn an_active_remote_wait_is_ticked_by_the_age_refresh_alone() {
+    use crate::app::frame_deadlines::DeadlineKind;
+
+    let (mut app, pid, _inbox) = fixture();
+    app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    let now = Instant::now();
+    let tid = app
+        .state()
+        .active_terminal
+        .expect("the remote terminal is active");
+    app.test_state_mut().attention.insert(
+        tid,
+        Attention::Waiting {
+            since: now - Duration::from_secs(3),
+            source: crate::attention::AttentionSource::Osc7501,
+            kind: WaitKind::Question,
+        },
+    );
+    app.sync_remote_terminals(now);
+    app.sync_status_label_deadline(now);
+    // #158: the one-second age refresh also redraws "Question — 3s"; a label
+    // deadline of another phase would double the frames.
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::Mirror)
+            .is_some()
+    );
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::StatusLabel),
+        None
+    );
+}
+
+#[test]
 fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
     let (mut app, pid, inbox) = fixture();
     app.set_window_active_for_test(false);
@@ -634,9 +668,9 @@ fn a_wait_with_a_kind_enters_attention_with_that_kind_and_the_header_says_it() {
     );
     let label = remote_status_label(rt, true, Instant::now());
     assert!(
-        label.text.starts_with("✅ Turn complete — 2m"),
+        label.text().starts_with("Turn complete — 2m"),
         "{}",
-        label.text
+        label.text()
     );
     assert_eq!(label.tone, StatusTone::Success);
     assert_eq!(posts(&app), vec!["Turn complete".to_string()]);
@@ -753,9 +787,9 @@ fn a_wait_without_a_kind_is_a_plain_hand() {
     );
     let label = remote_status_label(rt, true, Instant::now());
     assert!(
-        label.text.starts_with("✋ Waiting for input"),
+        label.text().starts_with("Waiting for input"),
         "{}",
-        label.text
+        label.text()
     );
 }
 

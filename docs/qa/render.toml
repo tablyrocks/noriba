@@ -115,7 +115,7 @@ tests = [
 
 [[item]]
 id = "RENDER-010"
-title = "Power and frame-stats measurement (before 337ef63 / after): focused idle, unfocused idle, hidden, background spinner, `yes` flood; blink leaves about 25 partial frames per 10 s"
+title = "Power and frame-stats measurement (before 337ef63 / after): focused idle, unfocused idle, hidden, background Running label, `yes` flood; blink leaves about 25 partial frames per 10 s"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "measure"
@@ -128,7 +128,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/timer.rs",
 ]
 steps = """
-1. S1 focused idle (cursor blink on), S2 unfocused idle, S3 fully hidden, S4 `sleep 600` unfocused (spinner), S5 `yes` for 10 s then Ctrl+C: measure each with the before build (337ef63) and the current build
+1. S1 focused idle (cursor blink on), S2 unfocused idle, S3 fully hidden, S4 `sleep 600` unfocused (Running label), S5 `yes` for 10 s then Ctrl+C: measure each with the before build (337ef63) and the current build
 2. Launch with `NORIBA_FRAME_STATS=1`, leave the cursor blinking for 25 s
 """
 expect = "Energy / CPU per scenario recorded for both builds; `partial` is about 25 per 10 s with few `full` frames"
@@ -152,7 +152,7 @@ os = ["macos"]
 kind = "auto"
 tests_macos = [
   "noriba-gui[test:partial_redraw_macos]::frame_after_a_status_label_is_full",
-  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::header_label_finished_success_residual_within_3s",
+  "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::the_residual_exit_line_uses_done_and_failed_dots",
 ]
 
 [[item]]
@@ -485,7 +485,7 @@ tests = [
   "noriba-gui[lib]::app::frame_deadlines::tests::ambient_output_is_cleared_by_any_presented_frame",
   "noriba-gui[lib]::app::frame_deadlines::tests::is_ambient_covers_exactly_three_kinds",
   "noriba-gui[lib]::app::preview_cache::tests::a_wake_up_a_few_ms_early_of_the_throttle_still_refreshes",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_arms_the_motion_deadline_one_interval_ahead",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_waiting_terminal_in_the_background_arms_bounce_frames",
   "noriba-gui[lib]::platform::frame_cause::tests::take_reads_and_clears_both_flags",
   "noriba-gui[lib]::app::tests::ambient_frames::test_window_records_wake_and_explicit",
   "noriba-gui[lib]::app::tests::ambient_frames::may_defer_only_a_wake_with_nothing_active_and_nothing_due",

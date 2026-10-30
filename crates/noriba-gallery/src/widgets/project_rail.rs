@@ -11,8 +11,8 @@ use crate::primitives::{IconName, Rect, RoundedRect, StrokeSpec, Text, hit_test_
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, MotionPhase, RailMotion, TILE_RIPPLE_SCALE,
-    breathe, draw_ripple_circle, draw_ripple_rounded,
+    DotSurface, IconButton, IconButtonSize, IconButtonVariant, RailMotion, StatusDot, bounce,
+    bounced_dot_bounds,
 };
 use noriba_render::{Bounds, Canvas, ClipShape};
 
@@ -39,7 +39,7 @@ pub struct RailTile {
 /// 1. `Waiting(usize)`: amber count badge (`palette.attention`)
 /// 2. `Error`: red dot (`palette.status_failed`)
 /// 3. `Done`: green dot (`palette.status_success`)
-/// 4. `Running`: teal running dot (`palette.status_running`)
+/// 4. `Running`: blue running dot (`palette.status_running`)
 /// 5. `Process`: static grey dot (`palette.on_surface_variant`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RailStatusIndicator {
@@ -51,14 +51,20 @@ pub enum RailStatusIndicator {
 }
 
 impl RailStatusIndicator {
-    pub fn color(self, palette: &Palette) -> Rgb {
+    /// The status dot this indicator shows (#158: one mapping, one palette).
+    pub fn dot(self) -> StatusDot {
         match self {
-            RailStatusIndicator::Waiting(_) => palette.attention,
-            RailStatusIndicator::Error => palette.status_failed,
-            RailStatusIndicator::Done => palette.status_success,
-            RailStatusIndicator::Running => palette.status_running,
-            RailStatusIndicator::Process => palette.on_surface_variant,
+            RailStatusIndicator::Waiting(_) => StatusDot::Waiting,
+            RailStatusIndicator::Error => StatusDot::Error,
+            RailStatusIndicator::Done => StatusDot::Done,
+            RailStatusIndicator::Running => StatusDot::Running,
+            RailStatusIndicator::Process => StatusDot::Process,
         }
+    }
+
+    /// The indicator's color: its dot's on the panel.
+    pub fn color(self, palette: &Palette) -> Rgb {
+        self.dot().color(palette, DotSurface::Panel)
     }
 }
 
@@ -70,11 +76,18 @@ impl RailTile {
         }
     }
 
+    /// #158: whether this tile's dot hops: it appeals and shows a wait, error or
+    /// done indicator (running and process never move). The draw path and the
+    /// frame scheduler both ask this.
+    pub fn bounces(&self) -> bool {
+        self.appeal && self.status_indicator().is_some_and(|i| i.dot().bounces())
+    }
+
     /// Resolves the highest-priority status indicator to present for this tile:
     /// 1. `waiting > 0`: amber count badge
     /// 2. `errors > 0`: red dot
     /// 3. `done > 0`: green dot
-    /// 4. `running`: teal running dot
+    /// 4. `running`: blue running dot (`status_running`)
     /// 5. `process`: static grey dot
     pub fn status_indicator(&self) -> Option<RailStatusIndicator> {
         if self.waiting > 0 {
@@ -107,7 +120,7 @@ pub struct ProjectRail {
     pub tiles: Vec<RailTile>,
     pub scroll_y: f32,
     pub collapsed: bool,
-    /// #140: the motion phases to draw this frame.
+    /// #158: the bounce phase to draw this frame.
     pub motion: Option<RailMotion>,
 }
 
@@ -155,7 +168,7 @@ impl ProjectRail {
         self
     }
 
-    /// #140: the motion phases to draw this frame.
+    /// #158: the bounce phase to draw this frame.
     pub fn with_motion(mut self, motion: Option<RailMotion>) -> Self {
         self.motion = motion;
         self
@@ -399,28 +412,9 @@ fn disc(canvas: &mut dyn Canvas, rect: Rect, color: Rgb, alpha: f32) {
     .draw(canvas);
 }
 
-/// The ripple of a done / error dot; a running dot never ripples.
-fn ripple_indicator(
-    canvas: &mut dyn Canvas,
-    palette: &Palette,
-    indicator: RailStatusIndicator,
-    center: (f32, f32),
-    phase: MotionPhase,
-) {
-    if matches!(
-        indicator,
-        RailStatusIndicator::Done | RailStatusIndicator::Error
-    ) {
-        draw_ripple_circle(
-            canvas,
-            center,
-            ProjectRail::RUN_DOT_PX / 2.0,
-            TILE_RIPPLE_SCALE,
-            phase,
-            indicator.color(palette),
-        );
-    }
-}
+/// How much of the 7 px hop the rail keeps: the first tile's count disc sits 3 px inside the
+/// list top, so a full hop would be clipped; 0.5 keeps the whole disc inside the list.
+const RAIL_HOP_SCALE: f32 = 0.5;
 
 fn draw_tile(
     canvas: &mut dyn Canvas,
@@ -459,10 +453,19 @@ fn draw_tile(
         color,
     );
 
+    // #158: only an appealing wait / error / done mark hops; running and process never move.
+    let hop = motion.and_then(|m| m.bounce).filter(|_| tile.bounces());
     match tile.status_indicator() {
         Some(RailStatusIndicator::Waiting(count)) => {
-            let dot = ProjectRail::wait_dot_rect(rect);
-            disc(canvas, dot, palette.attention, 1.0);
+            let dy = hop.map_or(0.0, |p| bounce(p).dy * RAIL_HOP_SCALE);
+            let mut dot = ProjectRail::wait_dot_rect(rect);
+            dot.y += dy;
+            disc(
+                canvas,
+                dot,
+                RailStatusIndicator::Waiting(count).color(palette),
+                1.0,
+            );
             centered_text(
                 canvas,
                 fonts,
@@ -473,50 +476,40 @@ fn draw_tile(
             );
         }
         Some(indicator) => {
+            let b = hop.map(bounce);
+            let dy = b.map_or(0.0, |b| b.dy * RAIL_HOP_SCALE);
             let dot = ProjectRail::run_dot_rect(rect);
             let halo = ProjectRail::RUN_HALO_PX;
-            let (cx, cy) = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
+            let center = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
             disc(
                 canvas,
-                Rect::new(cx - halo / 2.0, cy - halo / 2.0, halo, halo),
+                Rect::new(
+                    center.0 - halo / 2.0,
+                    center.1 + dy - halo / 2.0,
+                    halo,
+                    halo,
+                ),
                 palette.surface,
                 1.0,
             );
-            let mut dot_rect = dot;
-            let mut alpha = 1.0;
-            if let (RailStatusIndicator::Running, Some(phase)) =
-                (indicator, motion.and_then(|m| m.breathe))
-            {
-                let (scale, a) = breathe(phase);
-                let s = dot.width * scale;
-                dot_rect = Rect::new(cx - s / 2.0, cy - s / 2.0, s, s);
-                alpha = a;
-            }
-            disc(canvas, dot_rect, indicator.color(palette), alpha);
-            if let (true, Some(phase)) = (tile.appeal, motion.and_then(|m| m.ripple)) {
-                ripple_indicator(canvas, palette, indicator, (cx, cy), phase);
-            }
+            // The status dot's own geometry (squash anchored on its bottom edge, like the
+            // rows' dot), with the rail's shorter hop.
+            let d = bounced_dot_bounds(center, dot.width, b, RAIL_HOP_SCALE);
+            disc(
+                canvas,
+                Rect::new(d.left, d.top, d.right - d.left, d.bottom - d.top),
+                indicator.color(palette),
+                1.0,
+            );
         }
         None => {}
-    }
-    if let (Some(RailStatusIndicator::Waiting(_)), true, Some(phase)) = (
-        tile.status_indicator(),
-        tile.appeal,
-        motion.and_then(|m| m.ripple),
-    ) {
-        draw_ripple_rounded(
-            canvas,
-            ProjectRail::wait_dot_rect(rect),
-            ProjectRail::WAIT_DOT_PX / 2.0,
-            phase,
-            palette.attention,
-        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::{BOUNCE_HOP, BOUNCE_PERIOD, MotionPhase};
     use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
     use std::rc::Rc;
 
@@ -766,73 +759,132 @@ mod tests {
             .expect("a disc near the rect")
     }
 
-    fn count_strokes(cmds: &[DrawCmd], rounded: bool) -> usize {
+    fn count_strokes(cmds: &[DrawCmd]) -> usize {
         cmds.iter()
             .filter(|c| {
-                if rounded {
-                    matches!(c, DrawCmd::StrokeRoundedRect { .. })
-                } else {
-                    matches!(c, DrawCmd::StrokeArc { .. })
-                }
+                matches!(
+                    c,
+                    DrawCmd::StrokeRoundedRect { .. } | DrawCmd::StrokeArc { .. }
+                )
             })
             .count()
     }
 
+    /// Bounds of the last filled rounded rect whose width is `width` (+-1).
+    fn disc_of_width(cmds: &[DrawCmd], width: f32) -> Bounds {
+        cmds.iter()
+            .rev()
+            .find_map(|c| match c {
+                DrawCmd::FillRoundedRect { bounds, .. }
+                    if ((bounds.right - bounds.left) - width).abs() <= 1.0 =>
+                {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .expect("a disc of that width")
+    }
+
+    /// The phase where the hop peaks (keyframe 0.42 of the hop).
+    fn peak_phase() -> MotionPhase {
+        MotionPhase(0.42 * BOUNCE_HOP.as_secs_f32() / BOUNCE_PERIOD.as_secs_f32())
+    }
+
+    fn bouncing() -> Option<RailMotion> {
+        Some(RailMotion {
+            bounce: Some(peak_phase()),
+        })
+    }
+
     #[test]
-    fn a_running_tile_breathes_when_motion_is_on() {
+    fn an_appealing_done_tile_bounces_its_dot() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].done = 1;
+        r.tiles[0].appeal = true;
+        let still = disc_of_width(&draw_rail(&r.clone().with_motion(None)), 8.0);
+        let hop = disc_of_width(&draw_rail(&r.with_motion(bouncing())), 8.0);
+        let rise = still.top - hop.top;
+        assert!(
+            rise > 3.0 && rise <= 7.0 * RAIL_HOP_SCALE + 1.0,
+            "dot rose {rise}"
+        );
+    }
+
+    #[test]
+    fn a_running_tile_dot_is_still_even_with_motion() {
         let mut r = rail(1, 600.0);
         r.tiles[0].running = true;
-        let r = r.with_motion(Some(RailMotion {
-            breathe: Some(MotionPhase(0.5)),
-            ripple: None,
-        }));
-        let cmds = draw_rail(&r);
-        let dot = topmost_round_rect_near(&cmds, ProjectRail::run_dot_rect(r.tile_rects()[0]));
-        assert!(dot.width > 10.7 && dot.width < 10.9, "8 px * 1.35");
+        r.tiles[0].appeal = true;
+        let still = draw_rail(&r.clone().with_motion(None));
+        let hop = draw_rail(&r.with_motion(bouncing()));
+        assert_eq!(still, hop);
     }
 
     #[test]
-    fn an_appealing_waiting_tile_draws_a_rounded_ripple_inside_the_rail() {
+    fn a_quiet_done_tile_dot_is_still_even_with_motion() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].done = 1;
+        let still = draw_rail(&r.clone().with_motion(None));
+        let hop = draw_rail(&r.with_motion(bouncing()));
+        assert_eq!(still, hop);
+    }
+
+    #[test]
+    fn an_appealing_wait_count_disc_bounces_with_its_digits() {
         let mut r = rail(1, 600.0);
         r.tiles[0].waiting = 2;
-        // The tile's own border is one stroked rounded rect; the ripple adds a second.
-        let quiet = count_strokes(&draw_rail(&r), true);
         r.tiles[0].appeal = true;
-        let r = r.with_motion(Some(RailMotion {
-            breathe: None,
-            ripple: Some(MotionPhase(0.999)),
-        }));
-        let cmds = draw_rail(&r);
-        assert_eq!(count_strokes(&cmds, true), quiet + 1);
-        let DrawCmd::StrokeRoundedRect { bounds, .. } = cmds
-            .iter()
-            .rfind(|c| matches!(c, DrawCmd::StrokeRoundedRect { .. }))
-            .unwrap()
-        else {
-            unreachable!()
+        let still = draw_rail(&r.clone().with_motion(None));
+        let hop = draw_rail(&r.with_motion(bouncing()));
+        let (d0, d1) = (disc_of_width(&still, 14.0), disc_of_width(&hop, 14.0));
+        let dy = d1.top - d0.top;
+        assert!(dy < -3.0, "disc rose {dy}");
+        let digit = |cmds: &[DrawCmd]| {
+            cmds.iter()
+                .rev()
+                .find_map(|c| match c {
+                    DrawCmd::Text { text, bounds, .. } if text == "2" => Some(*bounds),
+                    _ => None,
+                })
+                .expect("the count digit")
         };
-        assert!(bounds.left >= 0.0 && bounds.right <= ProjectRail::WIDTH_PX && bounds.top >= 0.0);
+        let (t0, t1) = (digit(&still), digit(&hop));
+        assert!(((t1.top - t0.top) - dy).abs() < 1e-3, "digits move with it");
     }
 
     #[test]
-    fn an_appealing_done_tile_ripples_its_dot_and_a_quiet_tile_draws_no_ring() {
-        let mut r = rail(2, 600.0);
-        r.tiles[0].done = 1;
-        r.tiles[1].done = 1;
-        let motion = Some(RailMotion {
-            breathe: None,
-            ripple: Some(MotionPhase(0.0)),
-        });
-        let quiet = count_strokes(&draw_rail(&r.clone().with_motion(motion)), true);
+    fn the_rail_draws_no_ripple_stroke() {
+        for (waiting, done, errors, running) in [
+            (2, 0, 0, false),
+            (0, 1, 0, false),
+            (0, 0, 1, false),
+            (0, 0, 0, true),
+        ] {
+            let mut r = rail(1, 600.0);
+            r.tiles[0].waiting = waiting;
+            r.tiles[0].done = done;
+            r.tiles[0].errors = errors;
+            r.tiles[0].running = running;
+            r.tiles[0].appeal = true;
+            let cmds = draw_rail(&r.with_motion(bouncing()));
+            let strokes = cmds
+                .iter()
+                .filter(|c| matches!(c, DrawCmd::StrokeRoundedRect { .. }))
+                .count();
+            assert_eq!(strokes, 1, "only the tile border");
+            assert_eq!(count_strokes(&cmds), 1);
+        }
+    }
+
+    #[test]
+    fn the_hop_stays_inside_the_list_clip() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].waiting = 2;
         r.tiles[0].appeal = true;
-        let r = r.with_motion(motion);
-        let cmds = draw_rail(&r);
-        assert_eq!(
-            count_strokes(&cmds, true),
-            quiet + 1,
-            "only the appealing tile rings"
-        );
-        assert_eq!(count_strokes(&cmds, false), 0);
+        let list = r.list_rect();
+        let hop = draw_rail(&r.with_motion(bouncing()));
+        let disc = disc_of_width(&hop, 14.0);
+        assert!(disc.top >= list.y, "the first tile's disc is not clipped");
     }
 
     #[test]
@@ -841,12 +893,11 @@ mod tests {
         r.tiles[0].running = true;
         r.tiles[0].appeal = true;
         let plain = draw_rail(&r.clone().with_motion(None));
-        assert_eq!(count_strokes(&plain, false), 0);
-        assert_eq!(count_strokes(&plain, true), 1, "only the tile border");
+        assert_eq!(count_strokes(&plain), 1, "only the tile border");
     }
 
     #[test]
-    fn process_dot_ranks_below_running_and_never_breathes() {
+    fn process_dot_ranks_below_running_and_never_moves() {
         let t = RailTile {
             process: true,
             ..Default::default()
@@ -870,15 +921,65 @@ mod tests {
 
         let mut r = rail(1, 600.0);
         r.tiles[0].process = true;
-        let r = r.with_motion(Some(RailMotion {
-            breathe: Some(MotionPhase(0.5)),
-            ripple: None,
-        }));
+        r.tiles[0].appeal = true;
+        let r = r.with_motion(bouncing());
         let cmds = draw_rail(&r);
         let dot = topmost_round_rect_near(&cmds, ProjectRail::run_dot_rect(r.tile_rects()[0]));
         assert!(
             (dot.width - ProjectRail::RUN_DOT_PX).abs() < 0.01,
             "a process dot keeps its resting size"
         );
+    }
+
+    #[test]
+    fn each_indicator_is_a_status_dot_in_its_panel_color() {
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        for (indicator, dot) in [
+            (RailStatusIndicator::Waiting(3), StatusDot::Waiting),
+            (RailStatusIndicator::Error, StatusDot::Error),
+            (RailStatusIndicator::Done, StatusDot::Done),
+            (RailStatusIndicator::Running, StatusDot::Running),
+            (RailStatusIndicator::Process, StatusDot::Process),
+        ] {
+            assert_eq!(indicator.dot(), dot);
+            assert_eq!(
+                indicator.color(&palette),
+                dot.color(&palette, DotSurface::Panel)
+            );
+            let bounces = RailTile {
+                waiting: usize::from(dot == StatusDot::Waiting),
+                errors: usize::from(dot == StatusDot::Error),
+                done: usize::from(dot == StatusDot::Done),
+                running: dot == StatusDot::Running,
+                process: dot == StatusDot::Process,
+                appeal: true,
+                ..Default::default()
+            }
+            .bounces();
+            assert_eq!(
+                bounces,
+                dot.bounces(),
+                "{dot:?}: the tile hops like the dot"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tile_dot_is_the_shared_status_dot_with_half_the_hop() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].done = 1;
+        r.tiles[0].appeal = true;
+        let r = r.with_motion(bouncing());
+        let tile = r.tile_rects()[0];
+        let dot = ProjectRail::run_dot_rect(tile);
+        let center = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
+        let hop = disc_of_width(&draw_rail(&r), 8.0);
+        let expected = bounced_dot_bounds(
+            center,
+            dot.width,
+            Some(bounce(peak_phase())),
+            RAIL_HOP_SCALE,
+        );
+        assert_eq!(hop, expected);
     }
 }

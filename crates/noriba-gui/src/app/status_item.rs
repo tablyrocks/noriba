@@ -34,7 +34,14 @@ impl App {
         let old_tids = std::mem::replace(&mut self.status_item_tids, tids);
         let followed =
             old_tids != self.status_item_tids && self.follow_status_popup_rows(&old_tids);
-        let waiting: Vec<TerminalId> = summary.needs_you.iter().map(|r| r.tid).collect();
+        // Every wait row shows an age: waiting, error and done (an unread failure has none).
+        let waiting: Vec<TerminalId> = summary
+            .waiting
+            .iter()
+            .chain(&summary.error)
+            .chain(&summary.done)
+            .map(|r| r.tid)
+            .collect();
         self.sync_status_item_age_deadline(&waiting, now);
 
         let view = StatusItemView::from_summary(&summary);
@@ -48,6 +55,14 @@ impl App {
         self.status_item_last = Some(view);
         if self.status_popup.is_some() {
             self.reshow_status_popup();
+        }
+    }
+
+    /// The OS switched between light and dark (#158): push the last view again, even though it
+    /// did not change, so the platform recomposes the icon / title in the new appearance's colours.
+    pub fn on_os_appearance_changed(&mut self) {
+        if let Some(view) = self.status_item_last.clone() {
+            self.window().refresh_status_item(view);
         }
     }
 

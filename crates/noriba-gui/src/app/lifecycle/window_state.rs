@@ -108,7 +108,7 @@ impl App {
     /// v0.4.7: apply a power-source change from WM_POWERBROADCAST (Windows),
     /// the IOKit power-source notification (macOS, v0.5.0-mac.5a) or the
     /// startup probe. No `refresh_blink_tick_awake` — blink rate is
-    /// power-independent (spec §1.2). `spinner_tick_interval_ms` reads
+    /// power-independent (spec §1.2). `ambient_frame_interval_ms` reads
     /// this fresh at each render, no cache invalidation needed.
     pub fn set_power_source(&mut self, src: PowerSource) {
         self.state.window_state.power_source = src;
@@ -117,19 +117,20 @@ impl App {
     /// v0.5.0-mac.5a: apply a macOS Low Power Mode change
     /// (`NSProcessInfoPowerStateDidChangeNotification` or the startup
     /// probe). Idempotent; like `set_power_source` it touches neither the
-    /// blink thread nor the view — only the spinner cadence reads it.
+    /// blink thread nor the view — only the ambient cadence reads it.
     /// Never called on Windows, where the flag stays `false`.
     pub fn set_window_low_power_mode(&mut self, on: bool) {
         self.state.window_state.low_power_mode = on;
     }
 
-    /// v0.4.7: spinner tick interval for the v0.4.6 Running-elapsed
-    /// counter. Foreground OR not power-saving OR opt-out -> 66 ms;
-    /// background AND (battery OR Low Power Mode) AND opt-in -> 500 ms
-    /// (decision in `WindowState::spinner_tick_interval_ms`).
-    pub fn spinner_tick_interval_ms(&self) -> u64 {
+    /// #148 / #158: interval of the ambient grid, which carries background
+    /// output, preview refreshes and the header label's deadline (it took
+    /// over v0.4.7's deferred spinner tick). Foreground OR not power-saving OR
+    /// opt-out -> 100 ms; background AND (battery OR Low Power Mode) AND
+    /// opt-in -> 250 ms (decision in `WindowState::motion_frame_interval_ms`).
+    pub fn ambient_frame_interval_ms(&self) -> u64 {
         self.state
             .window_state
-            .spinner_tick_interval_ms(self.settings.power.battery_defer_background_ticks)
+            .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks)
     }
 }

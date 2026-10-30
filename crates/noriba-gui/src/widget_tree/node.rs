@@ -40,6 +40,23 @@ pub struct RailTileRow {
     pub appeal: bool,
 }
 
+impl RailTileRow {
+    /// The gallery tile this row draws; the draw walk and the #158 frame
+    /// scheduler both read the tile's rules (`RailTile::bounces`) through it.
+    pub fn rail_tile(&self) -> noriba_gallery::widgets::RailTile {
+        noriba_gallery::widgets::RailTile {
+            name: self.name.clone(),
+            active: self.active,
+            waiting: self.waiting,
+            running: self.running,
+            process: self.process,
+            done: self.done,
+            errors: self.errors,
+            appeal: self.appeal,
+        }
+    }
+}
+
 /// #87: what marks a row or card as a remote terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RemoteMark {
@@ -70,11 +87,11 @@ pub struct TerminalRow {
     /// remote `AgentWorking`), a plain process is `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_session_badges`). Drives the static
-    /// Hourglass badge in the sidebar row.
+    /// tree is built (see `apply_session_badges`). Drives the running
+    /// dot in the sidebar row.
     pub is_running: bool,
     /// #144: a plain process (`Running { by: Process }` or a remote `Running`, not an agent)
-    /// runs; draws the static gear.
+    /// runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
@@ -106,12 +123,12 @@ pub struct PreviewCardLayout {
     /// `is_process`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_session_badges`). Drives the static
-    /// Hourglass badge in the preview card header — the original v0.4.6
+    /// tree is built (see `apply_session_badges`). Drives the running
+    /// dot in the preview card header — the original v0.4.6
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
-    /// #144: a plain process (not an agent) runs; draws the static gear.
+    /// #144: a plain process (not an agent) runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
@@ -123,6 +140,8 @@ pub struct PreviewCardLayout {
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
+    /// #158: the card's wait appeals (the dot bounces); filled by `apply_session_badges`.
+    pub appeal: bool,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by

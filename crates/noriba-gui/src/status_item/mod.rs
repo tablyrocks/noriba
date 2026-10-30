@@ -61,10 +61,13 @@ pub enum StatusItemInput {
     Dismissed,
 }
 
-/// The popup content of `summary`: "Needs you", "Agent working", "Other", empty sections omitted.
+/// The popup content of `summary`: "Waiting", "Error", "Done", "Agent working", "Other" (the
+/// rail's order, #158), empty sections omitted.
 pub fn to_popup(summary: &StatusSummary) -> StatusPopup {
     let sections = [
-        ("Needs you", &summary.needs_you),
+        ("Waiting", &summary.waiting),
+        ("Error", &summary.error),
+        ("Done", &summary.done),
         ("Agent working", &summary.agent_working),
         ("Other", &summary.other),
     ]
@@ -80,7 +83,7 @@ pub fn to_popup(summary: &StatusSummary) -> StatusPopup {
 
 fn to_popup_row(row: &StatusRow) -> StatusPopupRow {
     StatusPopupRow {
-        badge: row.badge,
+        mark: row.mark,
         title: row.title.clone(),
         host: row.host.clone(),
         detail: row.detail.clone(),
@@ -90,15 +93,16 @@ fn to_popup_row(row: &StatusRow) -> StatusPopupRow {
 
 #[cfg(test)]
 mod tests {
-    use noriba_gallery::widgets::BadgeKind;
+    use noriba_gallery::widgets::status_popup::PopupMark;
+    use noriba_gallery::widgets::{BadgeKind, StatusDot};
 
     use super::*;
     use crate::state::ids::TerminalId;
 
-    fn row(title: &str, badge: BadgeKind) -> StatusRow {
+    fn row(title: &str, mark: PopupMark) -> StatusRow {
         StatusRow {
             tid: TerminalId::new(),
-            badge,
+            mark,
             title: title.to_string(),
             host: Some("mac".to_string()),
             detail: Some("Allow?".to_string()),
@@ -107,27 +111,52 @@ mod tests {
     }
 
     #[test]
-    fn to_popup_names_the_sections_and_omits_empty_ones() {
+    fn popup_sections_are_waiting_error_done_agent_working_other() {
         let summary = StatusSummary {
-            needs_you: vec![
-                row(
-                    "a / one",
-                    BadgeKind::for_wait(noriba_gallery::widgets::WaitKind::Question),
-                ),
-                row("b / two", BadgeKind::Failed),
-            ],
-            agent_working: Vec::new(),
-            other: vec![row("c / three", BadgeKind::Process)],
+            waiting: vec![row("a / one", PopupMark::Dot(StatusDot::Waiting))],
+            error: vec![row("b / two", PopupMark::Dot(StatusDot::Failed))],
+            done: vec![row("c / three", PopupMark::Dot(StatusDot::Done))],
+            agent_working: vec![row("d / four", PopupMark::Dot(StatusDot::Running))],
+            other: vec![row("e / five", PopupMark::Badge(BadgeKind::Dead))],
         };
         let popup = to_popup(&summary);
         let headers: Vec<&str> = popup.sections.iter().map(|s| s.header.as_str()).collect();
-        assert_eq!(headers, vec!["Needs you · 2", "Other · 1"]);
+        assert_eq!(
+            headers,
+            vec![
+                "Waiting · 1",
+                "Error · 1",
+                "Done · 1",
+                "Agent working · 1",
+                "Other · 1"
+            ]
+        );
         let first = &popup.sections[0].rows[0];
         assert_eq!(first.title, "a / one");
         assert_eq!(first.host.as_deref(), Some("mac"));
         assert_eq!(first.detail.as_deref(), Some("Allow?"));
         assert_eq!(first.age.as_deref(), Some("3m"));
-        assert_eq!(popup.sections[1].rows[0].badge, BadgeKind::Process);
+        assert_eq!(first.mark, PopupMark::Dot(StatusDot::Waiting));
+        assert_eq!(
+            popup.sections[1].rows[0].mark,
+            PopupMark::Dot(StatusDot::Failed)
+        );
+        assert_eq!(
+            popup.sections[4].rows[0].mark,
+            PopupMark::Badge(BadgeKind::Dead)
+        );
+    }
+
+    #[test]
+    fn empty_sections_are_omitted() {
+        let summary = StatusSummary {
+            error: vec![row("b / two", PopupMark::Dot(StatusDot::Error))],
+            other: vec![row("c / three", PopupMark::Dot(StatusDot::Process))],
+            ..StatusSummary::default()
+        };
+        let popup = to_popup(&summary);
+        let headers: Vec<&str> = popup.sections.iter().map(|s| s.header.as_str()).collect();
+        assert_eq!(headers, vec!["Error · 1", "Other · 1"]);
     }
 
     #[test]

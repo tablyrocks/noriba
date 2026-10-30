@@ -13,9 +13,12 @@ use crate::primitives::{
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
+use crate::widgets::status_badges::{
+    BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, StatusDot, draw_mark, draw_status_dot,
+};
+use crate::widgets::status_motion::MotionPhase;
 use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges, WaitKind,
+    IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
 use noriba_render::{Bounds, Canvas, GradientStop, Paint, Point};
 
@@ -36,6 +39,9 @@ pub enum StatusTone {
     Success,
     Failed,
     Waiting,
+    /// #158 (R10): a plain process's label, grey like `StatusDot::Process`,
+    /// so blue means agent work on every surface.
+    Neutral,
 }
 
 impl StatusTone {
@@ -45,6 +51,22 @@ impl StatusTone {
             StatusTone::Success => palette.status_success,
             StatusTone::Failed => palette.status_failed,
             StatusTone::Waiting => palette.attention,
+            StatusTone::Neutral => StatusDot::Process.color(palette, DotSurface::Panel),
+        }
+    }
+
+    /// The tone's color on `on`: the `_on_header` variants keep 3:1 on the
+    /// always-dark terminal header (#158).
+    pub fn color_on(self, palette: &Palette, on: DotSurface) -> Rgb {
+        match on {
+            DotSurface::Panel => self.color(palette),
+            DotSurface::TerminalHeader => match self {
+                StatusTone::Running => palette.status_running_on_header,
+                StatusTone::Success => palette.status_success_on_header,
+                StatusTone::Failed => palette.status_failed_on_header,
+                StatusTone::Waiting => palette.attention_on_header,
+                StatusTone::Neutral => StatusDot::Process.color(palette, on),
+            },
         }
     }
 }
@@ -68,6 +90,8 @@ pub struct PreviewCard {
     /// every caller that never calls `with_gradient_alpha` (the gallery
     /// bin, this module's own tests) keeps its exact pre-Task-13 look.
     gradient_alpha: Option<f32>,
+    /// #158: bounce phase of an appealing status dot; `None` = a still dot.
+    motion: Option<MotionPhase>,
 }
 
 impl PreviewCard {
@@ -80,6 +104,8 @@ impl PreviewCard {
     pub const GRADIENT_BAR_BOTTOM_GAP: f32 = 6.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelSm;
+    /// Gap between the status dot and the name; the dot's slot is reserved without a dot so names align.
+    pub const STATUS_GAP_PX: f32 = 8.0;
 
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
@@ -91,6 +117,7 @@ impl PreviewCard {
             badges: TerminalBadges::default(),
             closable: true,
             gradient_alpha: None,
+            motion: None,
         }
     }
 
@@ -129,6 +156,22 @@ impl PreviewCard {
         self.has_unread_bell = badges.bell;
         self.badges = badges;
         self
+    }
+
+    /// #158: the bounce phase of this frame; only an appealing dot (Waiting, Done, Error) hops.
+    pub fn with_motion(mut self, motion: Option<MotionPhase>) -> Self {
+        self.motion = motion;
+        self
+    }
+
+    /// Centre of the status dot, left of the name in the header; `None` without a dot.
+    pub fn status_dot_center(&self) -> Option<(f32, f32)> {
+        self.badges.status_dot()?;
+        let header = self.header_rect();
+        Some((
+            header.x + Self::HEADER_PAD_X + STATUS_DOT_PX / 2.0,
+            header.y + header.height / 2.0,
+        ))
     }
 
     /// Drive the accent bar's alpha from an animation rather than the
@@ -184,8 +227,8 @@ impl PreviewCard {
         ))
     }
 
-    /// v0.4.23: header badge slots right to left from the close button
-    /// (16px each, 6px apart): 👻 🔺 ✋ 🔊 ⏳ (see `TerminalBadges::stack`).
+    /// v0.4.23: header mark slots right to left from the close button
+    /// (16px each, 6px apart; see `TerminalBadges::stack`).
     pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
         let header = self.header_rect();
         let top = header.y + (header.height - BADGE_SIZE_PX) / 2.0;
@@ -217,16 +260,8 @@ impl PreviewCard {
         self.badge_rect(BadgeKind::Dead)
     }
 
-    pub fn failed_badge_rect(&self) -> Option<Rect> {
-        self.badge_rect(BadgeKind::Failed)
-    }
-
     pub fn unread_bell_rect(&self) -> Option<Rect> {
         self.badge_rect(BadgeKind::Bell)
-    }
-
-    pub fn running_badge_rect(&self) -> Option<Rect> {
-        self.badge_rect(BadgeKind::Running)
     }
 
     /// Where the live grid (or fake backdrop) should be painted. The
@@ -271,31 +306,10 @@ impl PreviewCard {
     }
 }
 
-/// Border treatment per state. Active gets the secondary ring; a card
-/// waiting or reporting status (OSC 7501) that is not active gets a colored
-/// 2px border ring (amber for Permission / Question / Auth, green for Done,
-/// red for Error); hover warms the border to teal; idle is the quiet terminal
-/// border.
-fn resolve_border(
-    state: InteractionState,
-    attention: Option<WaitKind>,
-    palette: &Palette,
-) -> StrokeSpec {
-    if state != InteractionState::Active
-        && let Some(kind) = attention
-    {
-        let color = match kind {
-            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
-            WaitKind::Done => palette.status_success,
-            WaitKind::Error => palette.status_failed,
-        };
-        return StrokeSpec {
-            color,
-            alpha: 1.0,
-            width_px: 2.0,
-        };
-    }
-
+/// Border treatment per state. Active gets the secondary ring; hover warms
+/// the border to `primary_soft`; idle is the quiet terminal border. A wait does not
+/// touch the border (#158): the status dot says it.
+fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
     match state {
         InteractionState::Active => StrokeSpec {
             color: palette.secondary,
@@ -396,6 +410,7 @@ impl PreviewCard {
         let name_color = resolve_name_color(self.state, palette);
         let lh = Self::NAME_STYLE.line_height_px();
         let close = self.close_button();
+        let name_left = header.x + Self::HEADER_PAD_X + STATUS_DOT_PX + Self::STATUS_GAP_PX;
         let text_right = self.badge_rects().last().map_or(
             if self.closable {
                 close.rect.x
@@ -406,9 +421,9 @@ impl PreviewCard {
         ) - Self::HEADER_PAD_X;
         Text::new(
             Rect::new(
-                header.x + Self::HEADER_PAD_X,
+                name_left,
                 header.y + (header.height - lh) / 2.0,
-                (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
+                (text_right - name_left).max(0.0),
                 lh,
             ),
             self.session_name.clone(),
@@ -422,8 +437,19 @@ impl PreviewCard {
                 .draw(canvas, fonts, palette);
         }
 
+        if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
+            let bounce = self.motion.filter(|_| dot.bounces());
+            draw_status_dot(
+                canvas,
+                palette,
+                center,
+                dot,
+                DotSurface::TerminalHeader,
+                bounce,
+            );
+        }
         for (kind, rect) in self.badge_rects() {
-            draw_badge(canvas, fonts, palette, rect, kind);
+            draw_mark(canvas, fonts, rect, kind, palette.terminal_fg);
         }
 
         // Hover wash — the mockup's `brightness-110`, approximated
@@ -447,7 +473,7 @@ impl PreviewCard {
             rect: self.rect,
             radius: Self::RADIUS,
             fill: None,
-            stroke: Some(resolve_border(self.state, self.badges.attention, palette)),
+            stroke: Some(resolve_border(self.state, palette)),
         }
         .draw(canvas);
         if let Some(bar) = self.gradient_bar_rect() {
@@ -522,6 +548,31 @@ mod draw_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::WaitKind;
+    use crate::widgets::status_badges::StatusDot;
+
+    #[test]
+    fn the_neutral_tone_matches_the_process_dot_on_every_surface() {
+        use crate::widgets::DotSurface;
+        use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+        for concept in ThemeConcept::ALL {
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                let theme = AppTheme { concept, mode };
+                let palette = Palette::for_theme(theme);
+                for on in [DotSurface::Panel, DotSurface::TerminalHeader] {
+                    assert_eq!(
+                        StatusTone::Neutral.color_on(&palette, on),
+                        StatusDot::Process.color(&palette, on),
+                        "{theme:?} {on:?}"
+                    );
+                }
+                assert_eq!(
+                    StatusTone::Neutral.color(&palette),
+                    palette.on_surface_variant
+                );
+            }
+        }
+    }
 
     fn card() -> PreviewCard {
         PreviewCard::new(
@@ -675,24 +726,24 @@ mod tests {
     #[test]
     fn active_border_is_wider_than_idle() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let active = resolve_border(InteractionState::Active, None, &palette);
-        let idle = resolve_border(InteractionState::Idle, None, &palette);
+        let active = resolve_border(InteractionState::Active, &palette);
+        let idle = resolve_border(InteractionState::Idle, &palette);
         assert!(active.width_px > idle.width_px);
     }
 
     #[test]
     fn active_border_color_differs_from_idle() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let active = resolve_border(InteractionState::Active, None, &palette);
-        let idle = resolve_border(InteractionState::Idle, None, &palette);
+        let active = resolve_border(InteractionState::Active, &palette);
+        let idle = resolve_border(InteractionState::Idle, &palette);
         assert_ne!(active.color, idle.color);
     }
 
     #[test]
     fn hover_and_pressed_resolve_to_the_same_stroke() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let hover = resolve_border(InteractionState::Hover, None, &palette);
-        let pressed = resolve_border(InteractionState::Pressed, None, &palette);
+        let hover = resolve_border(InteractionState::Hover, &palette);
+        let pressed = resolve_border(InteractionState::Pressed, &palette);
         assert_eq!(hover.color, pressed.color);
         assert_eq!(hover.alpha, pressed.alpha);
         assert_eq!(hover.width_px, pressed.width_px);
@@ -701,9 +752,9 @@ mod tests {
     #[test]
     fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let idle = resolve_border(InteractionState::Idle, None, &palette);
-        let focused = resolve_border(InteractionState::Focused, None, &palette);
-        let disabled = resolve_border(InteractionState::Disabled, None, &palette);
+        let idle = resolve_border(InteractionState::Idle, &palette);
+        let focused = resolve_border(InteractionState::Focused, &palette);
+        let disabled = resolve_border(InteractionState::Disabled, &palette);
         assert_eq!(idle.color, focused.color);
         assert_eq!(idle.alpha, focused.alpha);
         assert_eq!(idle.width_px, focused.width_px);
@@ -723,64 +774,147 @@ mod tests {
     }
 
     #[test]
-    fn attention_badge_sits_left_of_failed() {
+    fn the_status_states_stay_out_of_the_glyph_stack() {
         let c = card().with_badges(TerminalBadges {
             attention: Some(WaitKind::Permission),
             bell: true,
             failed: true,
+            running: true,
+            dead: true,
             ..TerminalBadges::default()
         });
-        let failed = c.badge_rect(BadgeKind::Failed).unwrap();
-        let attention = c.badge_rect(BadgeKind::Attention).unwrap();
-        assert!(attention.x < failed.x);
-        assert!(c.badge_rect(BadgeKind::Bell).is_none());
+        assert_eq!(c.badges.stack(), vec![BadgeKind::Dead]);
+        assert!(c.unread_bell_rect().is_none());
+        assert_eq!(c.badges.status_dot(), Some(StatusDot::Waiting));
     }
 
     #[test]
-    fn a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue() {
-        let palette = Palette::for_theme(noriba_config::AppTheme::default());
-        let waiting = resolve_border(InteractionState::Idle, Some(WaitKind::Permission), &palette);
-        assert_eq!(waiting.color, palette.attention);
-        assert_eq!(waiting.width_px, 2.0);
-        let active = resolve_border(
-            InteractionState::Active,
-            Some(WaitKind::Permission),
-            &palette,
+    fn a_waiting_card_keeps_the_idle_border() {
+        let p = Palette::for_theme(noriba_config::AppTheme::default());
+        // The wait no longer reaches `resolve_border`: only the state picks the border.
+        let waiting = card().with_badges(TerminalBadges {
+            attention: Some(WaitKind::Done),
+            ..TerminalBadges::default()
+        });
+        let (got, idle) = (
+            resolve_border(waiting.state, &p),
+            resolve_border(InteractionState::Idle, &p),
         );
-        assert_eq!(active.color, palette.secondary);
+        assert_eq!(
+            (got.color, got.alpha, got.width_px),
+            (idle.color, idle.alpha, idle.width_px)
+        );
+        let active = resolve_border(InteractionState::Active, &p);
+        assert_eq!(active.color, p.secondary);
+        assert_eq!(active.width_px, 2.0);
+    }
+
+    fn draw_cmds(card: &PreviewCard, palette: &Palette) -> Vec<noriba_render::DrawCmd> {
+        use noriba_render::{FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let mut canvas = RecordingCanvas::new(1.0);
+        card.draw_above_body(&mut canvas, &fonts, palette);
+        canvas.cmds
     }
 
     #[test]
-    fn preview_card_borders_reflect_wait_kind() {
+    fn the_card_dot_sits_left_of_the_name_and_glyphs_use_terminal_fg() {
+        use noriba_render::DrawCmd;
         let p = Palette::cool_dark();
-        let b_perm = resolve_border(InteractionState::Idle, Some(WaitKind::Permission), &p);
-        assert_eq!(b_perm.color, p.attention);
-        assert_eq!(b_perm.width_px, 2.0);
+        let c = PreviewCard::new(Rect::new(0.0, 0.0, 240.0, PreviewCard::HEIGHT_PX), "codex")
+            .with_badges(TerminalBadges {
+                attention: Some(WaitKind::Done),
+                dead: true,
+                ..TerminalBadges::default()
+            });
+        let header = c.header_rect();
+        let centre = c.status_dot_center().expect("dot");
+        assert_eq!(centre.0, header.x + PreviewCard::HEADER_PAD_X + 4.0);
+        assert_eq!(centre.1, header.y + header.height / 2.0);
+        let cmds = draw_cmds(&c, &p);
+        let name = cmds
+            .iter()
+            .find_map(|cmd| match cmd {
+                DrawCmd::Text { text, bounds, .. } if *text == c.session_name => Some(*bounds),
+                _ => None,
+            })
+            .expect("name");
+        assert_eq!(name.left, header.x + PreviewCard::HEADER_PAD_X + 16.0);
+        // Marks are the texts that are neither the name nor the close icon.
+        let close_font = c.close_button().rect;
+        let marks: Vec<_> = cmds
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCmd::Text {
+                    text,
+                    color,
+                    bounds,
+                    ..
+                } if *text != c.session_name
+                    && !(bounds.left >= close_font.x - 1.0
+                        && bounds.right <= close_font.right() + 1.0) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marks.len(), c.badges.stack().len());
+        assert!(
+            marks
+                .iter()
+                .all(|col| *col == p.terminal_fg.with_alpha(1.0))
+        );
+    }
 
-        let b_q = resolve_border(InteractionState::Idle, Some(WaitKind::Question), &p);
-        assert_eq!(b_q.color, p.attention);
-        assert_eq!(b_q.width_px, 2.0);
+    #[test]
+    fn a_process_card_dot_is_visible_on_the_dark_header() {
+        use noriba_render::{DrawCmd, Paint};
+        let p = Palette::for_theme(noriba_config::AppTheme {
+            concept: noriba_config::ThemeConcept::Sky,
+            mode: noriba_config::ThemeMode::Light,
+        });
+        let c = card().with_badges(TerminalBadges {
+            process: true,
+            ..TerminalBadges::default()
+        });
+        let want = StatusDot::Process
+            .color(&p, DotSurface::TerminalHeader)
+            .with_alpha(1.0);
+        let dot = draw_cmds(&c, &p).into_iter().any(|cmd| match cmd {
+            DrawCmd::FillRoundedRect {
+                bounds,
+                paint: Paint::Solid(color),
+                ..
+            } => bounds.right - bounds.left == STATUS_DOT_PX && color == want,
+            _ => false,
+        });
+        assert!(dot);
+    }
 
-        let b_auth = resolve_border(InteractionState::Idle, Some(WaitKind::Auth), &p);
-        assert_eq!(b_auth.color, p.attention);
-        assert_eq!(b_auth.width_px, 2.0);
-
-        let b_done = resolve_border(InteractionState::Idle, Some(WaitKind::Done), &p);
-        assert_eq!(b_done.color, p.status_success);
-        assert_eq!(b_done.width_px, 2.0);
-
-        let b_err = resolve_border(InteractionState::Idle, Some(WaitKind::Error), &p);
-        assert_eq!(b_err.color, p.status_failed);
-        assert_eq!(b_err.width_px, 2.0);
-
-        // Active state always preserves the secondary border regardless of wait kind.
-        let b_act_done = resolve_border(InteractionState::Active, Some(WaitKind::Done), &p);
-        assert_eq!(b_act_done.color, p.secondary);
-        assert_eq!(b_act_done.width_px, 2.0);
-
-        let b_act_err = resolve_border(InteractionState::Active, Some(WaitKind::Error), &p);
-        assert_eq!(b_act_err.color, p.secondary);
-        assert_eq!(b_act_err.width_px, 2.0);
+    #[test]
+    fn a_bouncing_card_dot_moves_and_nothing_else() {
+        use crate::widgets::status_motion::MotionPhase;
+        let p = Palette::cool_dark();
+        let waiting = card().with_badges(TerminalBadges {
+            attention: Some(WaitKind::Permission),
+            dead: true,
+            ..TerminalBadges::default()
+        });
+        let moved = waiting.clone().with_motion(Some(MotionPhase(0.1)));
+        assert_eq!(waiting.badge_rects(), moved.badge_rects());
+        assert_eq!(waiting.status_dot_center(), moved.status_dot_center());
+        assert_ne!(draw_cmds(&waiting, &p), draw_cmds(&moved, &p));
+        // Running never hops, motion or not.
+        let running = card().with_badges(TerminalBadges {
+            running: true,
+            ..TerminalBadges::default()
+        });
+        assert_eq!(
+            draw_cmds(&running, &p),
+            draw_cmds(&running.clone().with_motion(Some(MotionPhase(0.1))), &p)
+        );
     }
 
     #[test]
@@ -806,7 +940,8 @@ mod tests {
 /// original v0.4.6 status-overlay strip was removed in the v0.4.6
 /// revision (the strip occluded terminal output — see the module docs);
 /// what remains here is the `grid_area_rect == body_rect` invariant and
-/// the extended header badge stack (👻 > 🔺 > ✋ > 🔊 > ⏳).
+/// how the unified badges mirror dead and bell onto the legacy fields (#158:
+/// the status is the dot, the stack holds only monochrome glyph marks).
 #[cfg(test)]
 mod v0_4_6_tests {
     use super::*;
@@ -842,43 +977,5 @@ mod v0_4_6_tests {
         assert!(c.has_unread_bell);
         assert!(c.badges.dead);
         assert!(c.badges.bell);
-    }
-
-    #[test]
-    fn failed_badge_sits_left_of_dead_badge() {
-        let c = card().with_badges(TerminalBadges {
-            viewer_unseen: false,
-            running: false,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: true,
-            dead: true,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        });
-        let failed = c.failed_badge_rect().expect("failed badge present");
-        let dead = c.dead_badge_rect().expect("dead badge present");
-        assert!(failed.right() < dead.x);
-    }
-
-    #[test]
-    fn running_badge_sits_left_of_bell_badge() {
-        let c = card().with_badges(TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: true,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        });
-        let running = c.running_badge_rect().expect("running badge present");
-        let bell = c.unread_bell_rect().expect("bell badge present");
-        assert!(running.right() < bell.x);
     }
 }

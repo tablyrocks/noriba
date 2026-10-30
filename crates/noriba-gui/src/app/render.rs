@@ -17,10 +17,8 @@ use super::badges::{apply_session_badges, tree_has_status_label};
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
-use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
 use crate::shadows::PhaseShadows;
-use crate::state::session_status::SessionStatus;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree_at;
 use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
@@ -409,6 +407,12 @@ impl App {
         self.sync_viewer_documents();
         self.sync_link_probes();
         self.sync_status_item(Instant::now());
+        // v0.4.6 kept the Running elapsed-second counter live by invalidating
+        // in Phase B (66 ms, v0.4.7: 500 ms deferred). #158 (R9): an
+        // invalidate during render queued a second full macOS frame, so the
+        // header label's next visible change is a deadline instead
+        // (`status_label_tick`), disarmed here while the window is hidden.
+        self.sync_status_label_deadline(Instant::now());
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -422,48 +426,6 @@ impl App {
         }
 
         // === Phase B: GPU rendering pipeline ===
-
-        // Spinner tick: v0.4.6 kept the Running elapsed-second counter live
-        // by invalidating at 66 ms. v0.4.7 defers to 500 ms on DC + bg per
-        // spinner_tick_interval_ms. v0.5.10 keeps a plain invalidate (spec
-        // §5): on Windows it rides on other repaints, never a 15 fps loop.
-        let any_running = self
-            .sessions
-            .values()
-            .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
-        let interval_ms = self.spinner_tick_interval_ms();
-        // #140: while the sidebar motion deadline runs (10 fps), it repaints the label too; a second invalidate here would double macOS frames.
-        if any_running
-            && self
-                .frame_deadlines
-                .deadline_of(super::DeadlineKind::SidebarMotion)
-                .is_none()
-            && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(interval_ms)
-        {
-            self.last_spinner_tick = Instant::now();
-            self.window().invalidate();
-        }
-
-        // v0.4.23: the waiting label changes once a minute. While a
-        // command runs the spinner tick already repaints; otherwise
-        // repaint when the shown minute changes (the cursor blink keeps
-        // frames coming while the window is focused).
-        let waiting_minute = self
-            .state
-            .active_terminal
-            .and_then(|tid| self.state.attention.get(&tid))
-            .and_then(Attention::waiting_since)
-            .map(|since| {
-                let s = since.elapsed().as_secs();
-                if s < 60 { s } else { 60 + s / 60 }
-            });
-        if !any_running
-            && waiting_minute.is_some()
-            && waiting_minute != self.last_waiting_label_minute
-        {
-            self.window().request_frame_after_render();
-        }
-        self.last_waiting_label_minute = waiting_minute;
 
         // Sync watchdog (existing behavior).
         let now = Instant::now();
@@ -565,7 +527,7 @@ impl App {
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
         self.sync_sidebar_age_deadline(&tree, now);
-        self.sync_sidebar_motion_deadline(&tree, now);
+        self.sync_status_motion_deadline(&tree, now);
         // v0.5.0-mac.5b final review: the dirt above is still taken (so it
         // cannot leak into a later frame), but a frame whose Phase A or
         // predecessor changed something no request covered is full. Only

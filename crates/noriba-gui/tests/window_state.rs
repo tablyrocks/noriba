@@ -82,37 +82,37 @@ fn set_window_minimized_is_idempotent_on_restore_when_already_visible() {
 }
 
 #[test]
-fn spinner_tick_interval_matrix() {
+fn ambient_frame_interval_matrix() {
     let mut app = App::new_test_app().unwrap();
-    // AC + fg → 66
+    // AC + fg → 100
     app.set_window_focus(true);
     app.set_power_source(PowerSource::Ac);
-    assert_eq!(app.spinner_tick_interval_ms(), 66);
-    // AC + bg → 66
+    assert_eq!(app.ambient_frame_interval_ms(), 100);
+    // AC + bg → 100
     app.set_window_focus(false);
     app.set_power_source(PowerSource::Ac);
-    assert_eq!(app.spinner_tick_interval_ms(), 66);
-    // DC + fg → 66 (UX priority)
+    assert_eq!(app.ambient_frame_interval_ms(), 100);
+    // DC + fg → 100 (UX priority)
     app.set_window_focus(true);
     app.set_power_source(PowerSource::Battery);
-    assert_eq!(app.spinner_tick_interval_ms(), 66);
-    // DC + bg + defer=on → 500
+    assert_eq!(app.ambient_frame_interval_ms(), 100);
+    // DC + bg + defer=on → 250
     app.set_window_focus(false);
     app.set_power_source(PowerSource::Battery);
     assert!(app.settings().power.battery_defer_background_ticks);
-    assert_eq!(app.spinner_tick_interval_ms(), 500);
-    // DC + bg + defer=off → 66 (opt-out respected)
+    assert_eq!(app.ambient_frame_interval_ms(), 250);
+    // DC + bg + defer=off → 100 (opt-out respected)
     let mut opt_out = SettingsState::default();
     opt_out.power.battery_defer_background_ticks = false;
     let mut app2 = App::new_test_app_with_settings(opt_out).unwrap();
     app2.set_window_focus(false);
     app2.set_power_source(PowerSource::Battery);
-    assert_eq!(app2.spinner_tick_interval_ms(), 66);
-    // Unknown power → 66 (Review Focus #4 fallback)
+    assert_eq!(app2.ambient_frame_interval_ms(), 100);
+    // Unknown power → 100 (Review Focus #4 fallback)
     let mut app3 = App::new_test_app().unwrap();
     app3.set_window_focus(false);
     app3.set_power_source(PowerSource::Unknown);
-    assert_eq!(app3.spinner_tick_interval_ms(), 66);
+    assert_eq!(app3.ambient_frame_interval_ms(), 100);
 }
 
 #[test]

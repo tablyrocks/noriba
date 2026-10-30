@@ -7,7 +7,9 @@ use crate::primitives::{Rect, RoundedRect, StrokeSpec, Text, TextAlign, Truncate
 use crate::text_layout::{TextMeasure, end_truncate};
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
+use crate::widgets::status_badges::{
+    BADGE_SIZE_PX, BadgeKind, DotSurface, StatusDot, draw_mark, draw_status_dot,
+};
 use noriba_render::{Bounds, Canvas, ClipShape, HAlign, TextRun, VAlign};
 
 /// Width of the popup (DIP).
@@ -22,7 +24,7 @@ const ROW_TWO_LINE_H: f32 = 48.0;
 const SEPARATOR_H: f32 = 9.0;
 const FOOTER_H: f32 = 36.0;
 const ALL_QUIET_H: f32 = 34.0;
-/// Inside a row: left inset of the badge, and the gap after the badge / before the age.
+/// Inside a row: left inset of the mark, and the gap after the mark / before the age.
 const ROW_INSET: f32 = 8.0;
 const BADGE_GAP: f32 = 8.0;
 const TEXT_LINE_H: f32 = 20.0;
@@ -33,17 +35,25 @@ const HOST_GAP: f32 = 6.0;
 /// Weight of a row's title: the "bold body" of the mockup.
 const TITLE_WEIGHT: u16 = 700;
 
+/// What a row shows left of its title (#158): the status dot, or the glyph mark of a terminal
+/// without a status (dead, bell, stale).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopupMark {
+    Dot(StatusDot),
+    Badge(BadgeKind),
+}
+
 /// One terminal row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusPopupRow {
-    pub badge: BadgeKind,
+    pub mark: PopupMark,
     /// `"{project} / {terminal}"`.
     pub title: String,
     /// The host tag of a remote terminal.
     pub host: Option<String>,
     /// The small grey second line; a row with one is two lines tall.
     pub detail: Option<String>,
-    /// Right-aligned age (needs-you rows).
+    /// Right-aligned age (wait rows).
     pub age: Option<String>,
 }
 
@@ -333,13 +343,23 @@ fn draw_row(
 ) {
     let title_top = rect.y + if row.detail.is_some() { 5.0 } else { 7.0 };
     let left = rect.x + ROW_INSET;
-    draw_badge(
-        canvas,
-        fonts,
-        palette,
-        Rect::new(left, title_top + 2.0, BADGE_SIZE_PX, BADGE_SIZE_PX),
-        row.badge,
-    );
+    let title_color = if selected {
+        palette.on_primary_soft
+    } else {
+        palette.on_surface
+    };
+    let slot = Rect::new(left, title_top + 2.0, BADGE_SIZE_PX, BADGE_SIZE_PX);
+    match row.mark {
+        PopupMark::Dot(dot) => draw_status_dot(
+            canvas,
+            palette,
+            (slot.x + slot.width / 2.0, slot.y + slot.height / 2.0),
+            dot,
+            DotSurface::Panel,
+            None,
+        ),
+        PopupMark::Badge(kind) => draw_mark(canvas, fonts, slot, kind, title_color),
+    }
     let text_x = left + BADGE_SIZE_PX + BADGE_GAP;
     let right = rect.right() - ROW_INSET;
 
@@ -379,11 +399,6 @@ fn draw_row(
     };
     let shown = end_truncate(&row.title, title_w_max, measure);
     let shown_w = measure(&shown);
-    let title_color = if selected {
-        palette.on_primary_soft
-    } else {
-        palette.on_surface
-    };
     canvas.draw_text(&TextRun {
         text: &shown,
         font,
@@ -502,13 +517,13 @@ mod tests {
     use crate::primitives::Rect;
     use crate::tokens::Palette;
     use crate::ui_fonts::UiFonts;
-    use crate::widgets::BadgeKind;
-    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use crate::widgets::status_badges::STATUS_DOT_PX;
+    use noriba_render::{DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
     use std::rc::Rc;
 
     fn row(title: &str, detail: Option<&str>) -> StatusPopupRow {
         StatusPopupRow {
-            badge: BadgeKind::Attention,
+            mark: PopupMark::Dot(StatusDot::Waiting),
             title: title.to_string(),
             host: None,
             detail: detail.map(str::to_string),
@@ -528,7 +543,7 @@ mod tests {
         StatusPopup {
             sections: vec![
                 section(
-                    "Needs you · 2",
+                    "Waiting · 2",
                     vec![row("a / one", Some("Allow?")), row("a / two", None)],
                 ),
                 section("Agent working · 1", vec![row("b / three", None)]),
@@ -764,10 +779,10 @@ mod tests {
         let long = "x".repeat(200);
         let p = StatusPopup {
             sections: vec![section(
-                "Needs you · 2",
+                "Waiting · 2",
                 vec![
                     StatusPopupRow {
-                        badge: BadgeKind::Attention,
+                        mark: PopupMark::Dot(StatusDot::Waiting),
                         title: long.clone(),
                         host: Some("penkichi".into()),
                         detail: Some("Allow?".into()),
@@ -792,7 +807,7 @@ mod tests {
             t.iter().any(|s| s.starts_with('x') && s.ends_with('…')),
             "{t:?}"
         );
-        for expected in ["Needs you · 2", "penkichi", "Allow?", "3m", "Open noriba"] {
+        for expected in ["Waiting · 2", "penkichi", "Allow?", "3m", "Open noriba"] {
             assert!(t.contains(&expected.to_string()), "{expected} in {t:?}");
         }
         // The selected row is filled with the Active fill from the theme.
@@ -822,5 +837,69 @@ mod tests {
                 .iter()
                 .any(|d| matches!(d, DrawCmd::PushClip(_)))
         );
+    }
+
+    #[test]
+    fn popup_rows_draw_a_dot_or_a_mark_never_an_emoji() {
+        let (fonts, palette) = fonts();
+        let with = |mark| StatusPopupRow {
+            mark,
+            ..row("p / t", None)
+        };
+        let p = StatusPopup {
+            sections: vec![section(
+                "Error · 2",
+                vec![
+                    with(PopupMark::Dot(StatusDot::Failed)),
+                    with(PopupMark::Badge(BadgeKind::Bell)),
+                ],
+            )],
+        };
+        let mut c = RecordingCanvas::new(1.0);
+        p.draw(
+            &mut c,
+            &fonts,
+            &palette,
+            (360.0, p.content_height()),
+            &PopupInteraction::default(),
+        );
+        // The dot row: one 8 px disc in the panel colour of the dot, inside the 16 px slot.
+        let failed = Paint::Solid(palette.status_failed.with_alpha(1.0));
+        let discs: Vec<_> = c
+            .cmds
+            .iter()
+            .filter_map(|d| match d {
+                DrawCmd::FillRoundedRect { bounds, paint, .. } if *paint == failed => Some(*bounds),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(discs.len(), 1, "{:?}", c.cmds);
+        let rect = p.item_rects(360.0, 0.0)[0].1;
+        let disc = discs[0];
+        assert_eq!(disc.right - disc.left, STATUS_DOT_PX);
+        assert!(
+            disc.left >= rect.x + ROW_INSET && disc.right <= rect.x + ROW_INSET + BADGE_SIZE_PX
+        );
+        // The mark row: its monochrome glyph without colour glyphs.
+        let bell = BadgeKind::Bell.mark_glyph().0.to_string();
+        assert!(
+            c.cmds.iter().any(|d| matches!(
+                d,
+                DrawCmd::Text { text, color_glyphs: false, .. } if *text == bell
+            )),
+            "no bell glyph in {:?}",
+            c.cmds
+        );
+        // No emoji anywhere: every text is the row copy or a private-use icon glyph.
+        for d in &c.cmds {
+            if let DrawCmd::Text { text, .. } = d {
+                assert!(
+                    text.chars().all(|ch| ch.is_ascii()
+                        || ch == '·'
+                        || ('\u{E000}'..='\u{F8FF}').contains(&ch)),
+                    "{text:?}"
+                );
+            }
+        }
     }
 }

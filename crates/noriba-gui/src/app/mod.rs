@@ -247,16 +247,6 @@ pub struct App {
     /// Test-only count of `play_bell_sound` calls made by the bell
     /// pipeline (`sync_bell_events`).
     bell_sound_count: std::cell::Cell<u32>,
-    /// v0.4.6: last time `App::render` invalidated for the Running
-    /// elapsed-second tick (~66ms cadence while any session is Running;
-    /// no invalidation while idle) — see `render`'s tick check. The
-    /// original v0.4.6 spinner rotation was retired in the same
-    /// revision, but the tick still drives the MainTerminal header's
-    /// elapsed counter.
-    last_spinner_tick: Instant,
-    /// v0.4.23: the whole-minute count of the waiting label last shown
-    /// for the active terminal (`None` when it is not waiting).
-    last_waiting_label_minute: Option<u64>,
     /// v0.5.0-mac.5b: per-kind frame counters for the render debug log.
     frame_stats: frame_stats::FrameStats,
     /// v0.5.0-mac.5b final review: state `render` changes without a
@@ -441,6 +431,7 @@ mod remote;
 mod render;
 mod sidebar;
 mod status_item;
+mod status_label_tick;
 
 impl App {
     /// Push the current `AppState` snapshot to the background save thread,

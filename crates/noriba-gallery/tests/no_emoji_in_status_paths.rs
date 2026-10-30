@@ -1,0 +1,332 @@
+//! #158 guard: no status, badge, label, toast or popup draw path emits a color emoji.
+//!
+//! Every surface is drawn for every state into a `RecordingCanvas`; no recorded text run may
+//! contain a char of the emoji ranges. Marks are monochrome icon-font glyphs (private use area).
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use noriba_config::AppTheme;
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::tokens::{Palette, TextStyle};
+use noriba_gallery::ui_fonts::UiFonts;
+use noriba_gallery::widgets::status_label::{LabelPart, draw_status_label};
+use noriba_gallery::widgets::status_motion::{MotionPhase, RowMotion};
+use noriba_gallery::widgets::status_popup::{
+    PopupInteraction, PopupMark, StatusPopup, StatusPopupRow, StatusPopupSection,
+};
+use noriba_gallery::widgets::{
+    BadgeKind, DotSurface, MainTerminalContainer, PreviewCard, ProjectRail, RailTile, StatusDot,
+    StatusLabel, StatusTone, TerminalBadges, TerminalListItem, ToastNotification, WaitKind,
+};
+use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+
+const WAITS: [WaitKind; 5] = [
+    WaitKind::Permission,
+    WaitKind::Question,
+    WaitKind::Auth,
+    WaitKind::Done,
+    WaitKind::Error,
+];
+
+const DOTS: [StatusDot; 6] = [
+    StatusDot::Waiting,
+    StatusDot::Done,
+    StatusDot::Error,
+    StatusDot::Failed,
+    StatusDot::Running,
+    StatusDot::Process,
+];
+
+const MARKS: [BadgeKind; 10] = [
+    BadgeKind::MsgAutoEnter,
+    BadgeKind::MsgManual,
+    BadgeKind::Dead,
+    BadgeKind::Bell,
+    BadgeKind::ViewerOpened,
+    BadgeKind::RemoteStale,
+    BadgeKind::RemoteMac,
+    BadgeKind::RemoteWindows,
+    BadgeKind::RemoteLinux,
+    BadgeKind::RemoteOther,
+];
+
+fn is_emoji(c: char) -> bool {
+    matches!(c,
+        '\u{1F000}'..='\u{1FAFF}'
+            | '\u{2600}'..='\u{27BF}'
+            | '\u{2B00}'..='\u{2BFF}'
+            | '\u{FE0F}'
+            // Watch / hourglass and the media-control emoji (not the whole U+2300 block:
+            // the command and keyboard symbols appear in non-status labels).
+            | '\u{231A}'..='\u{231B}'
+            | '\u{23E9}'..='\u{23FA}')
+}
+
+fn has_emoji_run(c: &RecordingCanvas) -> Option<String> {
+    c.cmds.iter().find_map(|d| match d {
+        DrawCmd::Text { text, .. } if text.chars().any(is_emoji) => Some(text.clone()),
+        _ => None,
+    })
+}
+
+fn assert_no_emoji(what: &str, c: &RecordingCanvas) {
+    if let Some(t) = has_emoji_run(c) {
+        panic!("{what}: emoji in text run {t:?}");
+    }
+}
+
+fn fonts() -> UiFonts {
+    UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts")
+}
+
+/// Every `TerminalBadges` shape the sidebar row and the card header draw.
+fn all_badges() -> Vec<TerminalBadges> {
+    let mut v: Vec<TerminalBadges> = WAITS
+        .iter()
+        .map(|&k| TerminalBadges {
+            attention: Some(k),
+            ..Default::default()
+        })
+        .collect();
+    v.push(TerminalBadges {
+        failed: true,
+        ..Default::default()
+    });
+    v.push(TerminalBadges {
+        running: true,
+        ..Default::default()
+    });
+    v.push(TerminalBadges {
+        process: true,
+        ..Default::default()
+    });
+    for &m in &MARKS {
+        let mut b = TerminalBadges {
+            bell: true,
+            dead: true,
+            viewer_unseen: true,
+            stale: true,
+            ..Default::default()
+        };
+        match m {
+            BadgeKind::MsgAutoEnter | BadgeKind::MsgManual => b.messaging_badge = Some(m),
+            _ => b.remote = Some(m),
+        }
+        v.push(b);
+    }
+    v
+}
+
+fn palettes() -> [Palette; 2] {
+    [
+        Palette::for_theme(AppTheme::parse("sky-light").expect("theme")),
+        Palette::for_theme(AppTheme::parse("sky-dark").expect("theme")),
+    ]
+}
+
+#[test]
+fn rows_draw_no_emoji_for_every_state() {
+    let fonts = fonts();
+    for palette in palettes() {
+        for badges in all_badges() {
+            for motion in [None, Some(MotionPhase(0.2))] {
+                let mut c = RecordingCanvas::new(1.0);
+                TerminalListItem::new(Rect::new(0.0, 0.0, 400.0, 34.0), "codex")
+                    .with_badges(badges)
+                    .with_motion(motion.map(|p| RowMotion { bounce: Some(p) }))
+                    .draw(&mut c, &fonts, &palette);
+                assert_no_emoji("row", &c);
+            }
+        }
+    }
+}
+
+#[test]
+fn cards_draw_no_emoji_for_every_state() {
+    let fonts = fonts();
+    for palette in palettes() {
+        for badges in all_badges() {
+            let mut c = RecordingCanvas::new(1.0);
+            PreviewCard::new(Rect::new(0.0, 0.0, 240.0, PreviewCard::HEIGHT_PX), "codex")
+                .with_badges(badges)
+                .with_motion(Some(MotionPhase(0.2)))
+                .draw_above_body(&mut c, &fonts, &palette);
+            assert_no_emoji("card", &c);
+        }
+    }
+}
+
+#[test]
+fn rail_draws_no_emoji_for_every_state() {
+    let fonts = fonts();
+    for palette in palettes() {
+        let tiles = vec![
+            RailTile {
+                name: "noriba".into(),
+                active: true,
+                waiting: 3,
+                errors: 1,
+                done: 2,
+                running: true,
+                process: true,
+                appeal: true,
+            },
+            RailTile {
+                name: "blog".into(),
+                active: false,
+                waiting: 0,
+                errors: 0,
+                done: 0,
+                running: false,
+                process: true,
+                appeal: false,
+            },
+        ];
+        let mut c = RecordingCanvas::new(1.0);
+        ProjectRail::new(Rect::new(0.0, 0.0, 48.0, 400.0))
+            .with_tiles(tiles)
+            .draw(&mut c, &fonts, &palette);
+        assert_no_emoji("rail", &c);
+    }
+}
+
+#[test]
+fn header_labels_draw_no_emoji_for_every_state() {
+    let fonts = fonts();
+    for palette in palettes() {
+        for on in [DotSurface::Panel, DotSurface::TerminalHeader] {
+            for &dot in &DOTS {
+                for tone in [
+                    StatusTone::Running,
+                    StatusTone::Success,
+                    StatusTone::Failed,
+                    StatusTone::Waiting,
+                ] {
+                    let mut parts = vec![LabelPart::Dot(dot)];
+                    parts.extend(MARKS.iter().map(|&m| LabelPart::Mark(m)));
+                    parts.push(LabelPart::Text("Action Required - 12s".into()));
+                    let mut c = RecordingCanvas::new(1.0);
+                    draw_status_label(
+                        &mut c,
+                        &fonts,
+                        &palette,
+                        Rect::new(0.0, 0.0, 600.0, 20.0),
+                        &StatusLabel::new(parts, tone),
+                        TextStyle::LabelSm,
+                        on,
+                    );
+                    assert_no_emoji("label", &c);
+                }
+            }
+        }
+        // And the same labels inside the main terminal header.
+        for &dot in &DOTS {
+            let mut c = RecordingCanvas::new(1.0);
+            MainTerminalContainer::new(Rect::new(0.0, 0.0, 400.0, 90.0), "claude")
+                .with_status_label(Some(StatusLabel::with_dot(
+                    dot,
+                    "Turn complete - 5s",
+                    StatusTone::Success,
+                )))
+                .draw_above_body(&mut c, &fonts, &palette);
+            assert_no_emoji("main header", &c);
+        }
+    }
+}
+
+#[test]
+fn toasts_draw_no_emoji_for_every_kind() {
+    let fonts = fonts();
+    let rect = Rect::new(0.0, 0.0, 360.0, 72.0);
+    for palette in palettes() {
+        let toasts = [
+            ToastNotification::new_crash(rect, "codex", Some(1), None),
+            ToastNotification::new_crash(rect, "codex", None, Some("SIGSEGV".into())),
+            ToastNotification::new_completion(
+                rect,
+                "build",
+                Some("cargo test".into()),
+                Some(0),
+                Duration::from_secs(12),
+            ),
+            ToastNotification::new_completion(
+                rect,
+                "build",
+                Some("cargo test".into()),
+                Some(2),
+                Duration::from_secs(12),
+            ),
+            ToastNotification::new_startup_crash(rect, "panic at startup"),
+            ToastNotification::new_notice(rect, "Copied the path"),
+        ];
+        for t in &toasts {
+            let mut c = RecordingCanvas::new(1.0);
+            t.draw(&mut c, &fonts, &palette);
+            assert_no_emoji("toast", &c);
+        }
+    }
+}
+
+#[test]
+fn popup_draws_no_emoji_for_every_mark() {
+    let fonts = fonts();
+    let row = |mark| StatusPopupRow {
+        mark,
+        title: "noriba / claude".into(),
+        host: Some("penkichi".into()),
+        detail: Some("Allow Bash: cargo test ?".into()),
+        age: Some("3m".into()),
+    };
+    let rows: Vec<StatusPopupRow> = DOTS
+        .iter()
+        .map(|&d| row(PopupMark::Dot(d)))
+        .chain(MARKS.iter().map(|&m| row(PopupMark::Badge(m))))
+        .collect();
+    let popup = StatusPopup {
+        sections: vec![StatusPopupSection {
+            header: "Everything".into(),
+            rows,
+        }],
+    };
+    for palette in palettes() {
+        let mut c = RecordingCanvas::new(1.0);
+        popup.draw(
+            &mut c,
+            &fonts,
+            &palette,
+            (360.0, popup.content_height()),
+            &PopupInteraction::default(),
+        );
+        assert_no_emoji("popup", &c);
+    }
+}
+
+#[test]
+fn the_guard_catches_an_emoji() {
+    let fonts = fonts();
+    let mut c = RecordingCanvas::new(1.0);
+    ToastNotification::new_notice(Rect::new(0.0, 0.0, 360.0, 72.0), "done \u{2705}").draw(
+        &mut c,
+        &fonts,
+        &Palette::cool_dark(),
+    );
+    assert!(
+        has_emoji_run(&c).is_some(),
+        "the guard must flag the check mark emoji"
+    );
+    // The hourglass and media-control emoji of the old status stack (U+231A-U+231B,
+    // U+23E9-U+23FA) are caught too, while the command and keyboard symbols are not.
+    for emoji in ['\u{23F3}', '\u{231B}', '\u{23F8}', '\u{23F9}'] {
+        let mut c = RecordingCanvas::new(1.0);
+        ToastNotification::new_notice(Rect::new(0.0, 0.0, 360.0, 72.0), format!("waiting {emoji}"))
+            .draw(&mut c, &fonts, &Palette::cool_dark());
+        assert!(has_emoji_run(&c).is_some(), "the guard must flag {emoji:?}");
+    }
+    for symbol in ['\u{2318}', '\u{2328}'] {
+        assert!(
+            !is_emoji(symbol),
+            "{symbol:?} is a label symbol, not an emoji"
+        );
+    }
+}

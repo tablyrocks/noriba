@@ -113,7 +113,7 @@ fn a_waiting_remote_terminal_shows_attention_and_its_os_icon() {
 }
 
 #[test]
-fn remote_running_is_a_process_and_agent_working_spins() {
+fn remote_running_is_a_process_and_agent_working_is_running() {
     let (mut app, pid, inbox) = fixture();
     let mut running = state([1; 16], "build", None);
     running.status = WireStatus::Running;
@@ -228,6 +228,6 @@ fn an_active_remote_terminal_names_the_header_and_marks_an_old_peer_read_only() 
         .expect("a main terminal container");
     assert_eq!(name.as_deref(), Some("claude (mac)"));
     let label = label.expect("a header label");
-    assert!(label.text.contains("read-only"), "{}", label.text);
-    assert!(label.text.contains("penkichi-2860"), "{}", label.text);
+    assert!(label.text().contains("read-only"), "{}", label.text());
+    assert!(label.text().contains("penkichi-2860"), "{}", label.text());
 }

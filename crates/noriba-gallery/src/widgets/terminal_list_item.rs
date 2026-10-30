@@ -12,97 +12,12 @@ use crate::primitives::{
 use crate::text_layout::{ELLIPSIS, TextMeasure};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_badge};
-use crate::widgets::status_motion::{
-    RIPPLE_BASE_RADIUS_PX, RowMotion, draw_ripple_circle, draw_spin_badge, ripple_color,
+use crate::widgets::status_badges::{
+    BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, draw_mark, draw_status_dot,
 };
+use crate::widgets::status_motion::RowMotion;
+pub use crate::widgets::terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
 use noriba_render::Canvas;
-
-/// The kind of attention/waiting state reported by a terminal or process (OSC 7501).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitKind {
-    Permission, // ✋
-    Question,   // ❓
-    Auth,       // 🔑
-    Done,       // ✅
-    Error,      // ❌
-}
-
-/// Which status badges a terminal shows, at the right edge of a
-/// `TerminalListItem` and in a `PreviewCard` header. Since v0.4.23 they
-/// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋ (waiting for input),
-/// 🔊 (unread bell), ⏳ (running), ⚙️ (a plain process, in the ⏳ slot). OSC 7501 expands ✋ to ✋ / ❓ / 🔑 / ✅ / ❌.
-/// While a terminal waits, ⏳, ⚙️ and 🔊 are hidden (spec §3.2).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct TerminalBadges {
-    pub running: bool,
-    /// #144: a plain running process (⚙️), shown only when nothing else runs or waits.
-    pub process: bool,
-    pub attention: Option<WaitKind>,
-    pub bell: bool,
-    pub failed: bool,
-    pub dead: bool,
-    /// A viewer was opened in this (inactive) terminal and not yet seen.
-    pub viewer_unseen: bool,
-    /// v0.5.4: LAN messaging status badge (⚡ auto-enter or ⏸️ manual).
-    pub messaging_badge: Option<BadgeKind>,
-    /// #87: the OS icon of a remote terminal (`BadgeKind::Remote*`).
-    pub remote: Option<BadgeKind>,
-    /// #87: the remote terminal's connection is stale (🔌).
-    pub stale: bool,
-}
-
-impl TerminalBadges {
-    /// Whether this terminal has any waiting / attention state.
-    pub fn has_attention(&self) -> bool {
-        self.attention.is_some()
-    }
-
-    /// The badges to draw, right to left. An attention badge hides ⏳ and 🔊
-    /// (spec §3.2: a waiting terminal gets no bell badge, even for a bell that rang
-    /// before the wait began).
-    pub fn stack(&self) -> Vec<BadgeKind> {
-        let mut out = Vec::with_capacity(9);
-        if let Some(remote) = self.remote {
-            out.push(remote);
-        }
-        if self.stale {
-            out.push(BadgeKind::RemoteStale);
-        }
-        if let Some(msg_badge) = self.messaging_badge {
-            out.push(msg_badge);
-        }
-        if self.dead {
-            out.push(BadgeKind::Dead);
-        }
-        if self.failed {
-            out.push(BadgeKind::Failed);
-        }
-        if let Some(kind) = self.attention {
-            out.push(BadgeKind::for_wait(kind));
-        }
-        if self.bell && self.attention.is_none() {
-            out.push(BadgeKind::Bell);
-        }
-        if self.running && self.attention.is_none() {
-            out.push(BadgeKind::Running);
-        }
-        if self.process && self.attention.is_none() && !self.running {
-            out.push(BadgeKind::Process);
-        }
-        if self.viewer_unseen {
-            out.push(BadgeKind::ViewerOpened);
-        }
-        out
-    }
-}
-
-/// Width the badge stack takes from the row's text area: 20px per visible
-/// badge (16px slot + 4px gap).
-pub fn elision_margin_for(b: TerminalBadges) -> u32 {
-    const PER_BADGE: u32 = 20;
-    b.stack().len() as u32 * PER_BADGE
-}
 
 /// Where the texts of one row go (see `TerminalListItem::text_layout`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,7 +42,7 @@ pub struct TerminalListItem {
     pub secondary_truncate: TruncateMode,
     /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
     pub trailing: Option<String>,
-    /// #140: spin / ripple phases of this frame; None = static badges.
+    /// #158: the bounce phase of this frame; None = a still dot.
     pub motion: Option<RowMotion>,
 }
 
@@ -142,6 +57,10 @@ impl TerminalListItem {
     pub const SECONDARY_GAP_PX: f32 = 6.0;
     /// Gap between the secondary text and the trailing text.
     pub const TRAILING_GAP_PX: f32 = 6.0;
+    /// Width of the status dot's slot at the left of the text area (#158).
+    pub const STATUS_SLOT_PX: f32 = STATUS_DOT_PX;
+    /// Gap between the status dot's slot and the name; the slot is reserved even without a dot so names align.
+    pub const STATUS_GAP_PX: f32 = 8.0;
 
     pub fn new(rect: Rect, name: impl Into<String>) -> Self {
         Self {
@@ -173,15 +92,15 @@ impl TerminalListItem {
     /// Name / secondary / trailing rects for `measure`. Pure: `draw` uses
     /// the same result, so geometry and painting cannot drift apart.
     ///
-    /// The text area runs from `x + PAD_X` to `right - PAD_X` minus the
-    /// badge stack. Left to right: the name (natural width, capped at what
+    /// The text area runs from `x + PAD_X` plus the status dot's slot to
+    /// `right - PAD_X` minus the mark stack. Left to right: the name (natural width, capped at what
     /// the trailing text leaves), the secondary text (all the room that is
     /// left, dropped when not even an ellipsis fits), the trailing text
     /// (natural width, flush with the area's right edge).
     pub fn text_layout(&self, measure: &dyn TextMeasure) -> RowTextLayout {
         let name_style = name_text_style(self.state);
         let small = TextStyle::LabelSm;
-        let left = self.rect.x + Self::PAD_X;
+        let left = self.rect.x + Self::PAD_X + Self::STATUS_SLOT_PX + Self::STATUS_GAP_PX;
         let right = self.rect.right() - Self::PAD_X - elision_margin_for(self.badges) as f32;
         let area_w = (right - left).max(0.0);
         let row_rect = |style: TextStyle, x: f32, w: f32| {
@@ -258,7 +177,7 @@ impl TerminalListItem {
             .map(|(_, r)| r)
     }
 
-    /// Badge slots, right to left (16px each, 4px apart).
+    /// Mark slots, right to left (16px each, 4px apart).
     pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
         const GAP: f32 = 4.0;
         let cy = self.rect.y + self.rect.height / 2.0;
@@ -279,34 +198,13 @@ impl TerminalListItem {
             .collect()
     }
 
-    /// v0.4.23: the amber bar at the left edge of a waiting row that is
-    /// not the active one (the active row keeps its blue look). Inset from
-    /// the left edge so the bar stays inside the row's rounded corners.
-    pub fn attention_bar_rect(&self) -> Option<Rect> {
-        if !self.badges.has_attention() || self.state == InteractionState::Active {
-            return None;
-        }
-        const INSET_X: f32 = 5.0;
-        const INSET_Y: f32 = 7.0;
-        Some(Rect::new(
-            self.rect.x + INSET_X,
-            self.rect.y + INSET_Y,
-            3.0,
-            (self.rect.height - INSET_Y * 2.0).max(0.0),
+    /// Centre of the status dot, in its fixed slot left of the name; `None` without a dot.
+    pub fn status_dot_center(&self) -> Option<(f32, f32)> {
+        self.badges.status_dot()?;
+        Some((
+            self.rect.x + Self::PAD_X + Self::STATUS_SLOT_PX / 2.0,
+            self.rect.y + self.rect.height / 2.0,
         ))
-    }
-
-    /// Inset rect and solid theme color for the accent bar at the left
-    /// edge of a waiting row that is not the active one.
-    pub fn colored_attention_bar(&self, palette: &Palette) -> Option<(Rect, Rgb)> {
-        let rect = self.attention_bar_rect()?;
-        let kind = self.badges.attention?;
-        let color = match kind {
-            WaitKind::Permission | WaitKind::Question | WaitKind::Auth => palette.attention,
-            WaitKind::Done => palette.status_success,
-            WaitKind::Error => palette.status_failed,
-        };
-        Some((rect, color))
     }
 
     /// Soft background fill for a waiting row that is not the active one.
@@ -398,20 +296,13 @@ impl TerminalListItem {
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         let look = resolve_look(self.state, palette);
 
-        if let Some((bar, bar_color)) = self.colored_attention_bar(palette) {
+        if let Some(fill) = self.attention_fill(palette) {
             // A waiting row keeps its soft fill on hover too (no mint
             // wash), so the highlight never flickers under the mouse.
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
-                fill: self.attention_fill(palette),
-                stroke: None,
-            }
-            .draw(canvas);
-            RoundedRect {
-                rect: bar,
-                radius: Radius::Full,
-                fill: Some((bar_color, 1.0)),
+                fill: Some(fill),
                 stroke: None,
             }
             .draw(canvas);
@@ -464,44 +355,30 @@ impl TerminalListItem {
             .draw(canvas, fonts);
         }
 
-        self.draw_badges(canvas, fonts, palette);
+        self.draw_badges(canvas, fonts, palette, look.text_color);
 
         if self.state == InteractionState::Focused {
             FocusRing::new(self.rect, Self::RADIUS).draw(canvas, palette);
         }
     }
 
-    /// Right-to-left badge stack (see `TerminalBadges::stack`),
-    /// one 16px slot + 4px gap each, matching `elision_margin_for`.
-    fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-        use BadgeKind::*;
-        let motion = self.motion.unwrap_or_default();
-        let rects = self.badge_rects();
-        for &(kind, rect) in &rects {
-            match (kind, motion.spin) {
-                (Running, Some(phase)) => draw_spin_badge(canvas, palette, rect, phase),
-                _ => draw_badge(canvas, fonts, palette, rect, kind),
-            }
+    /// The status dot in its slot left of the name, then the right-to-left mark stack
+    /// (see `TerminalBadges::stack`), one 16px slot + 4px gap each, matching
+    /// `elision_margin_for`. The dot bounces when a phase is passed and it `bounces()`;
+    /// the gui passes one only for an appealing row.
+    fn draw_badges(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        mark_color: Rgb,
+    ) {
+        if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
+            let bounce = self.motion.and_then(|m| m.bounce).filter(|_| dot.bounces());
+            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, bounce);
         }
-        let (Some(phase), Some(wait)) = (motion.ripple, self.badges.attention) else {
-            return;
-        };
-        let is_att = |k: &BadgeKind| {
-            matches!(
-                k,
-                Attention | AttentionQuestion | AttentionAuth | AttentionDone | AttentionError
-            )
-        };
-        if let Some((_, r)) = rects.iter().find(|(k, _)| is_att(k)) {
-            let c = (r.x + r.width / 2.0, r.y + r.height / 2.0);
-            draw_ripple_circle(
-                canvas,
-                c,
-                RIPPLE_BASE_RADIUS_PX,
-                1.0,
-                phase,
-                ripple_color(wait, palette),
-            );
+        for (kind, rect) in self.badge_rects() {
+            draw_mark(canvas, fonts, rect, kind, mark_color);
         }
     }
 }
@@ -529,11 +406,6 @@ mod tests {
         let stack = b.stack();
         assert_eq!(stack[0], BadgeKind::RemoteMac);
         assert_eq!(stack[1], BadgeKind::RemoteStale);
-        assert_eq!(BadgeKind::RemoteStale.glyph(), "🔌");
-        assert_eq!(BadgeKind::RemoteLinux.glyph(), "🐧");
-        assert_eq!(BadgeKind::RemoteWindows.glyph(), "🪟");
-        assert_eq!(BadgeKind::RemoteOther.glyph(), "🖥️");
-        assert_eq!(BadgeKind::RemoteMac.glyph(), "🍎");
         assert_eq!(elision_margin_for(b), stack.len() as u32 * 20);
         // `stale` without a remote icon still shows the unplugged badge.
         let only_stale = TerminalBadges {
@@ -659,357 +531,8 @@ mod tests {
 }
 
 #[cfg(test)]
-mod v0_4_6_badge_tests {
-    use super::*;
-
-    #[test]
-    fn elision_margin_grows_with_visible_badge_count() {
-        let none = TerminalBadges {
-            viewer_unseen: false,
-            running: false,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        let one = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        let three = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: true,
-            failed: true,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        assert!(elision_margin_for(one) > elision_margin_for(none));
-        assert!(elision_margin_for(three) > elision_margin_for(one));
-    }
-
-    #[test]
-    fn elision_margin_is_zero_when_no_badges_visible() {
-        let none = TerminalBadges {
-            viewer_unseen: false,
-            running: false,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        // The badge stack takes nothing without badges.
-        assert_eq!(elision_margin_for(none), 0);
-    }
-
-    #[test]
-    fn elision_margin_adds_20_per_badge() {
-        // 16px icon + 4px gap = 20px per badge
-        let one = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: false,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        assert_eq!(elision_margin_for(one), 20);
-        let two = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: None,
-            bell: true,
-            failed: false,
-            dead: false,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        assert_eq!(elision_margin_for(two), 40);
-    }
-
-    #[test]
-    fn with_badges_mirrors_bell_onto_has_unread_bell() {
-        let i = TerminalListItem::new(Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX), "x")
-            .with_badges(TerminalBadges {
-                viewer_unseen: false,
-                running: false,
-                process: false,
-                attention: None,
-                bell: true,
-                failed: false,
-                dead: false,
-                messaging_badge: None,
-                remote: None,
-                stale: false,
-            });
-        assert!(i.has_unread_bell);
-        assert!(i.badges.bell);
-    }
-
-    #[test]
-    fn badge_stack_is_right_to_left_and_waiting_hides_running_and_bell() {
-        let all = TerminalBadges {
-            viewer_unseen: false,
-            running: true,
-            process: false,
-            attention: Some(WaitKind::Permission),
-            bell: true,
-            failed: true,
-            dead: true,
-            messaging_badge: None,
-            remote: None,
-            stale: false,
-        };
-        assert_eq!(
-            all.stack(),
-            vec![BadgeKind::Dead, BadgeKind::Failed, BadgeKind::Attention]
-        );
-        let running = TerminalBadges {
-            running: true,
-            ..TerminalBadges::default()
-        };
-        assert_eq!(running.stack(), vec![BadgeKind::Running]);
-        let bell = TerminalBadges {
-            bell: true,
-            attention: None,
-            ..TerminalBadges::default()
-        };
-        assert_eq!(bell.stack(), vec![BadgeKind::Bell]);
-    }
-
-    #[test]
-    fn elision_margin_counts_the_attention_badge() {
-        let b = TerminalBadges {
-            attention: Some(WaitKind::Permission),
-            ..TerminalBadges::default()
-        };
-        assert_eq!(elision_margin_for(b), 20);
-    }
-
-    #[test]
-    fn glyphs_are_the_agreed_emoji() {
-        assert_eq!(BadgeKind::Dead.glyph(), "👻");
-        assert_eq!(BadgeKind::Failed.glyph(), "🔺");
-        assert_eq!(BadgeKind::Attention.glyph(), "✋");
-        assert_eq!(BadgeKind::Bell.glyph(), "🔊");
-        assert_eq!(BadgeKind::Running.glyph(), "⏳");
-    }
-
-    fn item() -> TerminalListItem {
-        TerminalListItem::new(
-            Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX),
-            "Next.js (:3000)",
-        )
-    }
-
-    #[test]
-    fn attention_bar_shows_on_an_inactive_waiting_row_only() {
-        let waiting = TerminalBadges {
-            attention: Some(WaitKind::Permission),
-            ..TerminalBadges::default()
-        };
-        let idle = item().with_badges(waiting);
-        let bar = idle
-            .attention_bar_rect()
-            .expect("bar on an idle waiting row");
-        assert_eq!(bar.width, 3.0);
-        // Both ends of both edges sit inside the rounded row, so the bar never
-        // overhangs the corners.
-        for point in [
-            (bar.x, bar.y),
-            (bar.x, bar.bottom()),
-            (bar.right(), bar.y),
-            (bar.right(), bar.bottom()),
-        ] {
-            assert!(idle.hit_test(point), "bar corner {point:?} outside the row");
-        }
-        let active = item()
-            .with_badges(waiting)
-            .with_state(InteractionState::Active);
-        assert!(active.attention_bar_rect().is_none());
-        assert!(item().attention_bar_rect().is_none());
-    }
-
-    #[test]
-    fn badge_rects_march_left_from_the_padding() {
-        let b = TerminalBadges {
-            dead: true,
-            attention: Some(WaitKind::Permission),
-            ..TerminalBadges::default()
-        };
-        let i = item().with_badges(b);
-        let rects = i.badge_rects();
-        assert_eq!(rects.len(), 2);
-        assert_eq!(rects[0].0, BadgeKind::Dead);
-        assert_eq!(rects[0].1.right(), i.rect.right() - TerminalListItem::PAD_X);
-        assert_eq!(rects[1].1.right(), rects[0].1.x - 4.0);
-    }
-
-    #[test]
-    fn viewer_badge_is_last_and_coexists_with_attention() {
-        let b = TerminalBadges {
-            attention: Some(WaitKind::Permission),
-            viewer_unseen: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            b.stack(),
-            vec![BadgeKind::Attention, BadgeKind::ViewerOpened]
-        );
-        let only = TerminalBadges {
-            viewer_unseen: true,
-            ..Default::default()
-        };
-        assert_eq!(only.stack(), vec![BadgeKind::ViewerOpened]);
-        assert_eq!(elision_margin_for(only), 20);
-    }
-
-    #[test]
-    fn wait_kind_emits_corresponding_badge_and_hides_running_and_bell() {
-        let mut b = TerminalBadges {
-            running: true,
-            bell: true,
-            attention: Some(WaitKind::Question),
-            ..Default::default()
-        };
-        let s = b.stack();
-        assert!(s.contains(&BadgeKind::AttentionQuestion));
-        assert!(!s.contains(&BadgeKind::Running));
-        assert!(!s.contains(&BadgeKind::Bell));
-
-        b.attention = Some(WaitKind::Done);
-        assert!(b.stack().contains(&BadgeKind::AttentionDone));
-    }
-
-    #[test]
-    fn item_shows_colored_accent_bar_and_fill_for_wait_kinds() {
-        let mut item = item();
-        let p = Palette::cool_dark();
-
-        item.badges.attention = Some(WaitKind::Done);
-        assert!(item.attention_bar_rect().is_some());
-        let (bar, bar_color) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar, item.attention_bar_rect().unwrap());
-        assert_eq!(bar_color, p.status_success);
-        assert_eq!(item.attention_fill(&p), Some((p.status_success, 0.15)));
-
-        item.badges.attention = Some(WaitKind::Error);
-        let (_, bar_color_err) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_err, p.status_failed);
-        assert_eq!(item.attention_fill(&p), Some((p.status_failed, 0.15)));
-
-        item.badges.attention = Some(WaitKind::Permission);
-        let (_, bar_color_perm) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_perm, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        item.badges.attention = Some(WaitKind::Question);
-        let (_, bar_color_q) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_q, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        item.badges.attention = Some(WaitKind::Auth);
-        let (_, bar_color_auth) = item.colored_attention_bar(&p).unwrap();
-        assert_eq!(bar_color_auth, p.attention);
-        assert_eq!(item.attention_fill(&p), Some((p.attention_soft, 1.0)));
-
-        // Active row must suppress attention bar and fill, retaining active styling
-        let active = item.with_state(InteractionState::Active);
-        assert!(active.colored_attention_bar(&p).is_none());
-        assert!(active.attention_fill(&p).is_none());
-    }
-
-    #[test]
-    fn draw_renders_colored_fill_and_accent_bar_for_wait_kinds() {
-        use noriba_render::{Bounds, DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
-        use std::rc::Rc;
-
-        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
-        let palette = Palette::cool_dark();
-
-        // Test Done: soft green fill (alpha 0.15) and solid green accent bar (alpha 1.0)
-        let done_item = item().with_badges(TerminalBadges {
-            attention: Some(WaitKind::Done),
-            ..Default::default()
-        });
-        let mut canvas = RecordingCanvas::new(1.0);
-        done_item.draw(&mut canvas, &fonts, &palette);
-
-        let fills: Vec<(Bounds, noriba_render::Color)> = canvas
-            .cmds
-            .iter()
-            .filter_map(|c| match c {
-                DrawCmd::FillRoundedRect {
-                    bounds,
-                    paint: Paint::Solid(color),
-                    ..
-                } => Some((*bounds, *color)),
-                _ => None,
-            })
-            .collect();
-
-        assert!(fills.len() >= 2);
-        assert_eq!(fills[0].0, Bounds::from(done_item.rect));
-        assert_eq!(fills[0].1, palette.status_success.with_alpha(0.15));
-        let bar_rect = done_item.attention_bar_rect().unwrap();
-        assert_eq!(fills[1].0, Bounds::from(bar_rect));
-        assert_eq!(fills[1].1, palette.status_success.with_alpha(1.0));
-
-        // Test Error: soft red fill (alpha 0.15) and solid red accent bar (alpha 1.0)
-        let error_item = item().with_badges(TerminalBadges {
-            attention: Some(WaitKind::Error),
-            ..Default::default()
-        });
-        let mut canvas_err = RecordingCanvas::new(1.0);
-        error_item.draw(&mut canvas_err, &fonts, &palette);
-
-        let err_fills: Vec<(Bounds, noriba_render::Color)> = canvas_err
-            .cmds
-            .iter()
-            .filter_map(|c| match c {
-                DrawCmd::FillRoundedRect {
-                    bounds,
-                    paint: Paint::Solid(color),
-                    ..
-                } => Some((*bounds, *color)),
-                _ => None,
-            })
-            .collect();
-
-        assert!(err_fills.len() >= 2);
-        assert_eq!(err_fills[0].0, Bounds::from(error_item.rect));
-        assert_eq!(err_fills[0].1, palette.status_failed.with_alpha(0.15));
-        let bar_err_rect = error_item.attention_bar_rect().unwrap();
-        assert_eq!(err_fills[1].0, Bounds::from(bar_err_rect));
-        assert_eq!(err_fills[1].1, palette.status_failed.with_alpha(1.0));
-    }
-}
+#[path = "terminal_list_item_badge_tests.rs"]
+mod v0_4_6_badge_tests;
 
 #[cfg(test)]
 mod v0_5_16_text_tests {
@@ -1022,7 +545,7 @@ mod v0_5_16_text_tests {
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 200.0, 34.0), "noriba")
             .with_secondary("~/projects/noriba", TruncateMode::Start)
             .with_badges(TerminalBadges {
-                attention: Some(WaitKind::Permission),
+                bell: true,
                 ..Default::default()
             });
         let l = row.text_layout(&m);
@@ -1041,7 +564,7 @@ mod v0_5_16_text_tests {
         let m = FixedAdvance::new(8.0);
         let row = TerminalListItem::new(Rect::new(0.0, 0.0, 260.0, 34.0), "codex")
             .with_badges(TerminalBadges {
-                attention: Some(WaitKind::Permission),
+                bell: true,
                 ..Default::default()
             })
             .with_trailing("11m");

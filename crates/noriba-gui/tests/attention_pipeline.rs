@@ -414,8 +414,8 @@ fn a_waiting_running_terminal_shows_waiting_not_running() {
                 saw_card = true;
             }
             WidgetNode::MainTerminalContainer { status_label, .. } => {
-                let text = &status_label.as_ref().expect("label").text;
-                assert!(text.starts_with("✋ Waiting for input"), "{text}");
+                let text = status_label.as_ref().expect("label").text();
+                assert!(text.starts_with("Waiting for input"), "{text}");
             }
             _ => {}
         }
@@ -588,23 +588,24 @@ fn a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it() 
     let mut f = fx();
     join_active(&mut f, true);
     let label = header_label(&mut f).expect("a joined idle terminal shows its role");
-    assert_eq!(label.text, "⚡ dev");
+    assert_eq!(label.text(), "dev");
 
     let a = f.active.clone();
     f.feed(&a, b"\x1b]133;C\x1b\\");
     let label = header_label(&mut f).expect("running");
-    assert!(label.text.starts_with("⏳ Running — "), "{}", label.text);
-    assert!(label.text.ends_with(" · ⚡ dev"), "{}", label.text);
-    assert_eq!(label.tone, noriba_gallery::widgets::StatusTone::Running);
+    assert!(label.text().starts_with("Running — "), "{}", label.text());
+    assert!(label.text().ends_with(" · dev"), "{}", label.text());
+    // #158 R10: an OSC 133 command is a plain process, so its label is neutral grey.
+    assert_eq!(label.tone, noriba_gallery::widgets::StatusTone::Neutral);
 
     f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07"); // "✳ Claude Code": waiting
     let label = header_label(&mut f).expect("waiting");
     assert!(
-        label.text.starts_with("✋ Waiting for input — "),
+        label.text().starts_with("Waiting for input — "),
         "the v0.5.2 attention label survives a join: {}",
-        label.text
+        label.text()
     );
-    assert!(label.text.ends_with(" · ⚡ dev"), "{}", label.text);
+    assert!(label.text().ends_with(" · dev"), "{}", label.text());
     assert_eq!(
         label.tone,
         noriba_gallery::widgets::StatusTone::Waiting,
@@ -616,7 +617,7 @@ fn a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it() 
 fn a_manual_join_shows_the_pause_badge_in_the_header() {
     let mut f = fx();
     join_active(&mut f, false);
-    assert_eq!(header_label(&mut f).expect("label").text, "⏸️ dev");
+    assert_eq!(header_label(&mut f).expect("label").text(), "dev");
 }
 
 #[test]

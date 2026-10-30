@@ -10,8 +10,8 @@ use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant, StatusTone,
-    TerminalBackdrop,
+    DotSurface, IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant,
+    StatusLabel, TerminalBackdrop, draw_status_label,
 };
 use noriba_render::Canvas;
 
@@ -25,18 +25,6 @@ pub enum MainTerminalContainerHit {
     /// The terminal viewport — P3 routes clicks here into selection /
     /// mouse-reporting.
     Body,
-}
-
-/// v0.4.6: one line of status text drawn in the header, 8px right of the
-/// `name_pill`, derived from `SessionStatus` by `noriba-gui`'s
-/// `main_terminal_status_label` (that conversion cannot live here —
-/// `SessionStatus` lives in `noriba-gui`, and the dependency direction
-/// only runs `noriba-gui` -> `noriba-gallery`, never the reverse; see
-/// `PreviewStatusOverlay`'s identical split).
-#[derive(Debug, Clone, PartialEq)]
-pub struct StatusLabel {
-    pub text: String,
-    pub tone: StatusTone,
 }
 
 /// v0.5.17: what sits at the right end of the header.
@@ -238,9 +226,7 @@ impl MainTerminalContainer {
         let close_x = self.header_limit_x();
         let x = pill.right() + Self::STATUS_LABEL_GAP_PX;
         let available = (close_x - Self::PAD_X - x).max(0.0);
-        let width = m
-            .measure(Self::STATUS_LABEL_STYLE, &label.text)
-            .min(available);
+        let width = label.measure(m, Self::STATUS_LABEL_STYLE).min(available);
         let lh = Self::STATUS_LABEL_STYLE.line_height_px();
         Some(Rect::new(x, pill.y + (pill.height - lh) / 2.0, width, lh))
     }
@@ -432,13 +418,15 @@ impl MainTerminalContainer {
 
         if let (Some(label), Some(label_rect)) = (&self.status_label, self.status_label_rect(fonts))
         {
-            Text::new(
+            draw_status_label(
+                canvas,
+                fonts,
+                palette,
                 label_rect,
-                label.text.clone(),
+                label,
                 Self::STATUS_LABEL_STYLE,
-                label.tone.color(palette),
-            )
-            .draw(canvas, fonts);
+                DotSurface::TerminalHeader,
+            );
         }
 
         match self.header_action {
@@ -490,6 +478,7 @@ impl MainTerminalContainer {
 mod tests {
     use super::*;
     use crate::text_layout::FixedAdvance;
+    use crate::widgets::StatusTone;
 
     fn container() -> MainTerminalContainer {
         MainTerminalContainer::new(Rect::new(0.0, 0.0, 900.0, 500.0), "Next.js :3000")
@@ -571,10 +560,10 @@ mod tests {
         let m = FixedAdvance::new(10.0);
         let c = container()
             .with_header_action(HeaderAction::Reply)
-            .with_status_label(Some(StatusLabel {
-                text: "x".repeat(200),
-                tone: StatusTone::Running,
-            }));
+            .with_status_label(Some(StatusLabel::plain(
+                "x".repeat(200),
+                StatusTone::Running,
+            )));
         let reply = c.reply_button().rect;
         assert_eq!(reply.right(), c.close_button().rect.right());
         assert_eq!(reply.width, MainTerminalContainer::REPLY_BUTTON_WIDTH_PX);
@@ -600,10 +589,7 @@ mod tests {
         for action in [HeaderAction::None, HeaderAction::Close, HeaderAction::Reply] {
             let base = MainTerminalContainer::new(Rect::new(0.0, 0.0, 300.0, 500.0), long)
                 .with_header_action(action)
-                .with_status_label(Some(StatusLabel {
-                    text: "running".into(),
-                    tone: StatusTone::Running,
-                }));
+                .with_status_label(Some(StatusLabel::plain("running", StatusTone::Running)));
             let none = base.clone().with_previews_button(None);
             assert!(none.previews_button().is_none());
             // The v0.5.29 clamp: stop PAD_X short of the action slot.
@@ -646,10 +632,10 @@ mod tests {
         let m = FixedAdvance::new(10.0);
         let c = MainTerminalContainer::new(Rect::new(0.0, 0.0, 300.0, 500.0), "n".repeat(200))
             .with_previews_button(Some(PreviewsButton::Hide))
-            .with_status_label(Some(StatusLabel {
-                text: "x".repeat(200),
-                tone: StatusTone::Running,
-            }));
+            .with_status_label(Some(StatusLabel::plain(
+                "x".repeat(200),
+                StatusTone::Running,
+            )));
         let b = c.previews_button().expect("button").rect;
         assert!(c.name_pill_rect(&m).right() <= b.x - MainTerminalContainer::PAD_X + 0.01);
         let label = c.status_label_rect(&m).expect("label");
@@ -714,10 +700,8 @@ mod tests {
     #[test]
     fn status_label_rect_sits_gap_right_of_the_name_pill_and_is_vertically_centred() {
         let m = FixedAdvance::new(10.0);
-        let c = container().with_status_label(Some(StatusLabel {
-            text: "running".into(),
-            tone: StatusTone::Running,
-        }));
+        let c =
+            container().with_status_label(Some(StatusLabel::plain("running", StatusTone::Running)));
         let pill = c.name_pill_rect(&m);
         let label = c.status_label_rect(&m).expect("label rect present");
         assert_eq!(
@@ -746,10 +730,7 @@ mod tests {
             StatusTone::Failed,
             StatusTone::Running,
         ] {
-            let c = container().with_status_label(Some(StatusLabel {
-                text: "Status".into(),
-                tone,
-            }));
+            let c = container().with_status_label(Some(StatusLabel::plain("Status", tone)));
             assert!(c.status_label_rect(&m).is_some());
             assert_eq!(c.status_label.as_ref().unwrap().tone, tone);
         }
