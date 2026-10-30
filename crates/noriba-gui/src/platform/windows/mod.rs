@@ -680,8 +680,9 @@ impl Window {
 
     /// v0.4.7: query the OS for AC vs battery power. Called at App::new
     /// (baseline probe) and on every WM_POWERBROADCAST(PBT_APMPOWERSTATUSCHANGE).
-    /// Failure returns `PowerSource::Unknown`, which the spinner-tick
-    /// gate treats as "AC-equivalent" (no throttle) — safe default per
+    /// Failure returns `PowerSource::Unknown`, which the ambient cadence
+    /// (`WindowState::motion_frame_interval_ms`) treats as "AC-equivalent"
+    /// (no throttle) — safe default per
     /// spec §5.1 Review Focus #4.
     #[cfg(target_os = "windows")]
     pub fn query_power_source() -> PowerSource {

@@ -453,7 +453,6 @@ mod tests {
             (t_err, "err"),
             (t_work, "work"),
             (t_proc, "proc"),
-            (t_proc, "proc"),
         ] {
             add_test_terminal(&mut state, pid, tid, name);
         }

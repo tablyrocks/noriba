@@ -15,7 +15,7 @@ fn providing_power_source_type_maps_ac_and_battery_only() {
         power_source_from_type("Battery Power"),
         PowerSource::Battery
     );
-    // UPS and anything unrecognised stay on the safe 66 ms side.
+    // UPS and anything unrecognised stay on the safe AC side (100 ms ambient grid).
     assert_eq!(power_source_from_type("UPS Power"), PowerSource::Unknown);
     assert_eq!(power_source_from_type(""), PowerSource::Unknown);
     assert_eq!(power_source_from_type("ac power"), PowerSource::Unknown);

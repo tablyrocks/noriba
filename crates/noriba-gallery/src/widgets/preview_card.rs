@@ -14,7 +14,7 @@ use crate::primitives::{
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
-    BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, draw_mark, draw_status_dot,
+    BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, StatusDot, draw_mark, draw_status_dot,
 };
 use crate::widgets::status_motion::MotionPhase;
 use crate::widgets::{
@@ -51,7 +51,7 @@ impl StatusTone {
             StatusTone::Success => palette.status_success,
             StatusTone::Failed => palette.status_failed,
             StatusTone::Waiting => palette.attention,
-            StatusTone::Neutral => palette.on_surface_variant,
+            StatusTone::Neutral => StatusDot::Process.color(palette, DotSurface::Panel),
         }
     }
 
@@ -65,7 +65,7 @@ impl StatusTone {
                 StatusTone::Success => palette.status_success_on_header,
                 StatusTone::Failed => palette.status_failed_on_header,
                 StatusTone::Waiting => palette.attention_on_header,
-                StatusTone::Neutral => palette.terminal_fg.over(palette.terminal_header, 0.55),
+                StatusTone::Neutral => StatusDot::Process.color(palette, on),
             },
         }
     }
