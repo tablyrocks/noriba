@@ -563,38 +563,38 @@ fn write_loop(mut stream: TcpStream, mut writer: FrameWriter, ctl: TcpStream, tx
             last_write = Instant::now();
             continue;
         }
-        if let Some((terminal, epoch)) = conn.pop_seen() {
-            if writer
-                .write(&mut stream, &MirrorFrame::Seen { terminal, epoch }.encode())
-                .is_err()
-            {
+        let wanted = lock(&shared.desired).get(peer).cloned();
+        let idle = last_write.elapsed() >= MIRROR_HEARTBEAT;
+        if let Some(frame) = next_frame(conn, wanted, &mut last_sent, idle) {
+            if writer.write(&mut stream, &frame.encode()).is_err() {
                 break;
             }
             last_write = Instant::now();
             continue;
         }
-        let wanted = lock(&shared.desired).get(peer).cloned();
-        let frame = match wanted {
-            Some(list) if last_sent.as_ref() != Some(&list) => {
-                let frame = MirrorFrame::Wants {
-                    terminals: list.clone(),
-                };
-                last_sent = Some(list);
-                Some(frame)
-            }
-            _ if last_write.elapsed() >= MIRROR_HEARTBEAT => Some(MirrorFrame::Heartbeat),
-            _ => None,
-        };
-        if let Some(frame) = frame {
-            if writer.write(&mut stream, &frame.encode()).is_err() {
-                break;
-            }
-            last_write = Instant::now();
-        }
         conn.wait(WRITER_TURN);
     }
     // Wakes the reader, whichever side ended first.
     let _ = ctl.shutdown(Shutdown::Both);
+}
+
+/// The next frame after the queued inputs: a `Wants` when the UI's list
+/// differs from the last one sent (#155: a `Seen` queued in the same turn is
+/// only valid for a wanted terminal), then a queued `Seen`, else a `Heartbeat` when `idle`.
+fn next_frame(
+    conn: &Conn,
+    wanted: Option<Vec<TerminalUuid>>,
+    last_sent: &mut Option<Vec<TerminalUuid>>,
+    idle: bool,
+) -> Option<MirrorFrame> {
+    if let Some(list) = wanted.filter(|list| last_sent.as_ref() != Some(list)) {
+        *last_sent = Some(list.clone());
+        return Some(MirrorFrame::Wants { terminals: list });
+    }
+    if let Some((terminal, epoch)) = conn.pop_seen() {
+        return Some(MirrorFrame::Seen { terminal, epoch });
+    }
+    idle.then_some(MirrorFrame::Heartbeat)
 }
 
 /// One endpoint is one noriba process: its records share a host name and a port,

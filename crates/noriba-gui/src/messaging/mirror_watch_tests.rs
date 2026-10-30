@@ -121,3 +121,37 @@ fn a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer() {
     }
     assert_eq!(lock(&shared.inbox).events.len(), 2);
 }
+
+/// #155: a `Seen` is only valid for a wanted terminal, so a changed `Wants`
+/// queued in the same turn goes out first.
+#[test]
+fn a_changed_wants_goes_out_before_a_queued_seen() {
+    let outbox = Outbox::default();
+    let peer = PeerKey { instance: [1; 16] };
+    let conn = outbox.open(&peer, true, true);
+    assert!(outbox.send_seen(&peer, [2; 16], 3));
+    let mut last_sent = None;
+
+    let first = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
+    let second = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
+    let third = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
+
+    assert_eq!(
+        first,
+        Some(MirrorFrame::Wants {
+            terminals: vec![[2; 16]]
+        })
+    );
+    assert_eq!(
+        second,
+        Some(MirrorFrame::Seen {
+            terminal: [2; 16],
+            epoch: 3
+        })
+    );
+    assert_eq!(third, None);
+    assert_eq!(
+        next_frame(&conn, None, &mut last_sent, true),
+        Some(MirrorFrame::Heartbeat)
+    );
+}
