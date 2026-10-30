@@ -83,13 +83,14 @@ impl App {
     /// (#154) through a wake-up and keep a pending tray age asked for. `true` when the wake-up
     /// was handled here.
     pub(super) fn wake_hidden_for_phase_a_deadlines(&mut self, now: Instant) -> bool {
-        // #154: Phase A re-arms the publish deadline while the throttle still holds a screen back.
-        let mirror_due = self
-            .frame_deadlines
-            .deadline_of(DeadlineKind::Mirror)
-            .is_some_and(|at| at <= now);
+        // #154: Phase A re-arms the publish deadline while the throttle still holds a screen back;
+        // one not due yet is asked for itself, as a stale deadline of another kind may have fired this wake-up.
+        let mirror = self.frame_deadlines.deadline_of(DeadlineKind::Mirror);
+        let mirror_due = mirror.is_some_and(|at| at <= now);
         if mirror_due {
             self.frame_deadlines.disarm(DeadlineKind::Mirror);
+        } else if let Some(at) = mirror {
+            self.window().request_frame_at(at);
         }
         let age = self
             .frame_deadlines

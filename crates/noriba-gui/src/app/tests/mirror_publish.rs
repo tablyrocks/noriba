@@ -513,3 +513,28 @@ fn a_due_publish_deadline_on_a_visible_window_still_paints() {
             .is_some()
     );
 }
+
+/// #154 review: on a minimized window a stale deadline of another kind fires the
+/// wake-up first; the publish deadline that is not due yet must still be asked for.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized() {
+    let (mut app, _tid, _fake) = fixture();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+    app.frame_deadlines.arm(DeadlineKind::Mirror, later, now);
+    assert!(
+        app.window()
+            .test_pending_frame_at()
+            .is_none_or(|at| at > later),
+        "precondition: nothing earlier is pending"
+    );
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    assert_eq!(app.window().test_pending_frame_at(), Some(later));
+}
