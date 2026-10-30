@@ -3276,3 +3276,7 @@ spike `docs/superpowers/spikes/2026-10-30-remote-preview-stale.md` (branch `spik
   publish deadline never asked for behind a stale deadline of another kind while minimized; all fixed test-first.
   Deferred minors: a ring brought back inside one epoch is not announced again, one flooding subscriber can fill the
   shared `Seen` queue for a frame, `render.rs` (998 lines) and `messaging/mirror_publish.rs` (915) need a split next.
+- Gate 1: Windows at `29a4e5e9` (gates 11/11, items 322 pass / 0 fail, tests 3872 passed / 0 failed / 10 ignored,
+  `254729e2`) and macOS at `254729e2` through `msg` (gates 11/11, items 401 pass / 0 fail, tests 3772 passed / 0 failed /
+  5 ignored, `f1ce7878`); a first macOS run at `29a4e5e9` failed one viewer surface test that is flaky under parallel lib
+  tests on `main` too (#156) and was not recorded. `qa merge` / `qa status v0.5.31`: 0 automated problems.
