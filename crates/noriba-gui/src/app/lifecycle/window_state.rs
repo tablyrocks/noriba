@@ -124,8 +124,8 @@ impl App {
     }
 
     /// #148 / #158: interval of the ambient grid, which carries background
-    /// output, preview refreshes and the Running label's whole-second tick
-    /// (v0.4.7's deferred spinner tick). Foreground OR not power-saving OR
+    /// output, preview refreshes and the header label's deadline (it took
+    /// over v0.4.7's deferred spinner tick). Foreground OR not power-saving OR
     /// opt-out -> 100 ms; background AND (battery OR Low Power Mode) AND
     /// opt-in -> 250 ms (decision in `WindowState::motion_frame_interval_ms`).
     pub fn ambient_frame_interval_ms(&self) -> u64 {

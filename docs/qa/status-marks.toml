@@ -114,7 +114,7 @@ expect = "Each dot is a clean 8 px disc in a color that reads on its surface (wa
 
 [[item]]
 id = "MARKS-008"
-title = "The main header's \"Running — Ns\" label advances once a second through a RunningLabel deadline on the ambient grid (never an invalidate inside render, also in an unfocused window with no output and during a bounce burst), and a plain process's label is neutral grey like its dot while an agent's stays blue"
+title = "The main header's \"Running — Ns\" label advances once a second through the StatusLabel deadline on the ambient grid (never an invalidate inside render, also in an unfocused window with no output and during a bounce burst; a wait that wins the label re-arms it from the wait's start), and a plain process's label is neutral grey like its dot while an agent's stays blue"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
@@ -122,8 +122,26 @@ tests = [
   "noriba-gui[lib]::app::status_label_tick::tests::the_next_label_second_is_the_next_whole_second_from_the_start",
   "noriba-gui[lib]::app::tests::running_label::a_running_agent_asks_for_frames_only_at_second_boundaries",
   "noriba-gui[lib]::app::tests::running_label::the_label_second_advances_in_an_unfocused_window_with_no_output",
-  "noriba-gui[lib]::app::tests::running_label::no_running_label_disarms_the_tick",
+  "noriba-gui[lib]::app::tests::running_label::a_wait_wins_the_label_and_its_deadline_counts_from_the_wait",
   "noriba-gui[lib]::app::tests::running_label::a_bounce_burst_leaves_the_label_tick_alone",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",
   "noriba-gallery[lib]::widgets::preview_card::tests::the_neutral_tone_matches_the_process_dot_on_every_surface",
+]
+
+[[item]]
+id = "MARKS-009"
+title = "The main header's wait label is kept live by the same StatusLabel deadline at its next visible change counted from the wait's start: an OSC 7501 wait (\"Question — 3s\") advances 3s to 4s in an unfocused window with no output, then arms the next minute after 60 s and the next hour after an hour, a plain wait (\"Waiting for input — <1m\") arms the next minute, an idle terminal arms none, an active remote terminal relies on its one-second age refresh alone, and a hidden window keeps no label deadline until its first visible frame"
+introduced = "v0.5.32"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::status_label_tick::tests::a_status_time_label_changes_at_seconds_then_minute_hour_and_day_boundaries",
+  "noriba-gui[lib]::app::status_label_tick::tests::a_minutes_label_changes_at_each_minute",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_advances_its_seconds_in_an_unfocused_window_with_no_output",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_past_a_minute_arms_the_next_minute_not_the_next_second",
+  "noriba-gui[lib]::app::tests::wait_label::a_question_wait_past_an_hour_arms_the_next_hour",
+  "noriba-gui[lib]::app::tests::wait_label::a_plain_wait_arms_the_next_minute",
+  "noriba-gui[lib]::app::tests::wait_label::an_idle_terminal_arms_no_label_deadline",
+  "noriba-gui[lib]::app::tests::wait_label::a_hidden_window_keeps_no_label_deadline_and_the_first_visible_frame_rearms_it",
+  "noriba-gui[lib]::app::tests::remote_sync::an_active_remote_wait_is_ticked_by_the_age_refresh_alone",
 ]

@@ -1,97 +1,117 @@
 //! #158 (Ruling R9): keep the elapsed time of the main terminal's header
 //! label live without repainting from inside `render`.
 //!
-//! The "Running — Ns" label of the active terminal changes once a second, so
-//! a frame is asked for at the next whole second of the label actually shown,
-//! on the shared ambient grid (#148): an agent at work usually emits output,
-//! whose `AmbientOutput` frames land on the same grid, so the second tick
-//! mostly shares a frame instead of adding one, and it is at most one grid
-//! interval late (100 ms, 250 ms when background ticks are deferred). A deadline
-//! wakes an unfocused window with no output too, and nothing invalidates while
-//! a frame renders (on macOS that queued a second full frame).
+//! The label of the active terminal counts from its own start: "Running — Ns"
+//! changes every second, an OSC 7501 wait ("Question — 3s") every second
+//! under a minute and then at each minute, hour and day boundary
+//! (`format_status_time`), and the plain "Waiting for input — Nm" every
+//! minute. One `DeadlineKind::StatusLabel` deadline asks for a frame at the
+//! label's next visible change, on the shared ambient grid (#148): an agent at
+//! work usually emits output, whose `AmbientOutput` frames land on the same
+//! grid, so the tick mostly shares a frame instead of adding one, and it is at
+//! most one grid interval late (100 ms, 250 ms when background ticks are
+//! deferred). A deadline wakes an unfocused window with no output too, and
+//! nothing invalidates while a frame renders (on macOS that queued a second
+//! full frame).
 //!
-//! The waiting label (v0.4.23) changes once a minute and is re-requested when
-//! the shown minute changes.
+//! A remote terminal's header ("Question — 3s · host · updated 2s ago") is
+//! not ticked here: Phase A re-arms its age refresh every second while it is
+//! the active terminal (`sync_remote_terminals`), which also redraws the wait
+//! counter, so a second deadline would double its frames.
+//!
+//! A hidden window keeps no label deadline: a past-due one would be replaced
+//! by every later `arm` and wake the hidden window for nothing. The first
+//! visible frame arms it again.
 
 use std::time::{Duration, Instant};
 
 use super::frame_deadlines::AMBIENT_SNAP_SLACK;
 use super::{App, DeadlineKind};
-use crate::attention::Attention;
 use crate::state::session_status::SessionStatus;
 
-/// The next instant after `now` at which a label counting whole seconds
-/// from `start` shows a new value (pure).
-pub(crate) fn next_label_second(start: Instant, now: Instant) -> Instant {
+/// How the header label shows the time elapsed since its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LabelClock {
+    /// "Running — Ns": whole seconds.
+    Seconds,
+    /// An OSC 7501 wait: `format_status_time` (s under a minute, then m, h, d).
+    StatusTime,
+    /// The plain wait: "<1m", then whole minutes.
+    Minutes,
+}
+
+/// The next instant after `now` at which a label counting from `start` with
+/// `clock` shows a new value (pure).
+pub(crate) fn next_label_change(start: Instant, now: Instant, clock: LabelClock) -> Instant {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 3_600;
+    const DAY: u64 = 86_400;
     let secs = now.saturating_duration_since(start).as_secs();
-    start + Duration::from_secs(secs + 1)
+    let unit = match clock {
+        LabelClock::Seconds => 1,
+        LabelClock::Minutes => MINUTE,
+        LabelClock::StatusTime if secs < MINUTE => 1,
+        LabelClock::StatusTime if secs < HOUR => MINUTE,
+        LabelClock::StatusTime if secs < DAY => HOUR,
+        LabelClock::StatusTime => DAY,
+    };
+    start + Duration::from_secs((secs / unit + 1) * unit)
 }
 
 impl App {
-    /// When the active terminal's header shows "Running — Ns": the start of
-    /// the command it counts from. `None` for a remote terminal, a waiting
-    /// one (the wait label wins, as in `main_terminal_status_label`) or one
-    /// that does not run.
-    pub(super) fn running_label_start(&self) -> Option<Instant> {
+    /// What the active terminal's header label counts from, and how, as
+    /// `main_terminal_status_label` words it (a wait wins over Running).
+    /// `None` for a remote terminal (see the module docs) or a label without
+    /// a counter.
+    pub(super) fn shown_label_clock(&self) -> Option<(Instant, LabelClock)> {
         let tid = self.state.active_terminal?;
-        let session = self.sessions.get(&tid)?;
-        if self
-            .state
-            .attention
-            .get(&tid)
-            .and_then(Attention::waiting_since)
-            .is_some()
-        {
+        let session = self.sessions.get(&tid);
+        if session.is_none() && self.state.remote.get(tid).is_some() {
             return None;
         }
-        match session.status() {
-            SessionStatus::Running { start, .. } => Some(*start),
+        if let Some(attn) = self.state.attention.get(&tid)
+            && let Some(since) = attn.waiting_since()
+        {
+            let clock = match attn.header_wait_kind() {
+                Some(_) => LabelClock::StatusTime,
+                None => LabelClock::Minutes,
+            };
+            return Some((since, clock));
+        }
+        match session?.status() {
+            SessionStatus::Running { start, .. } => Some((*start, LabelClock::Seconds)),
             _ => None,
         }
     }
 
-    /// Arm `DeadlineKind::RunningLabel` at the first ambient grid point at or
-    /// after the next whole second of the shown Running label, or disarm it
-    /// when no Running label shows.
-    pub(super) fn sync_running_label_deadline(&mut self, now: Instant) {
-        let Some(start) = self.running_label_start() else {
-            self.frame_deadlines.disarm(DeadlineKind::RunningLabel);
+    /// Arm `DeadlineKind::StatusLabel` at the first ambient grid point at or
+    /// after the shown label's next change, or disarm it when no counting
+    /// label shows or the window is hidden. Runs before the hidden gate.
+    pub(super) fn sync_status_label_deadline(&mut self, now: Instant) {
+        let clock = if self.state.window_state.is_hidden() {
+            None
+        } else {
+            self.shown_label_clock()
+        };
+        let Some((start, clock)) = clock else {
+            self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
             return;
         };
-        let boundary = next_label_second(start, now);
+        let boundary = next_label_change(start, now, clock);
         let interval_ms = self.ambient_frame_interval_ms();
         // `snap_ambient` may round down by its slack; a frame before the
-        // boundary would still show the old second.
+        // boundary would still show the old value.
         let at = self.frame_deadlines.snap_ambient(
             boundary + AMBIENT_SNAP_SLACK,
             Duration::from_millis(interval_ms),
         );
-        if self.frame_deadlines.deadline_of(DeadlineKind::RunningLabel) == Some(at) {
+        if self.frame_deadlines.deadline_of(DeadlineKind::StatusLabel) == Some(at) {
             return;
         }
         // Replace (not keep the earlier): a label of another start must not
-        // wake a frame at a second it never shows.
-        self.frame_deadlines.disarm(DeadlineKind::RunningLabel);
-        self.arm_frame_deadline(DeadlineKind::RunningLabel, at);
-    }
-
-    /// v0.4.23: the waiting label changes once a minute. Repaint when the
-    /// shown minute changes (the cursor blink keeps frames coming while the
-    /// window is focused).
-    pub(super) fn sync_waiting_label_frame(&mut self) {
-        let waiting_minute = self
-            .state
-            .active_terminal
-            .and_then(|tid| self.state.attention.get(&tid))
-            .and_then(Attention::waiting_since)
-            .map(|since| {
-                let s = since.elapsed().as_secs();
-                if s < 60 { s } else { 60 + s / 60 }
-            });
-        if waiting_minute.is_some() && waiting_minute != self.last_waiting_label_minute {
-            self.window().request_frame_after_render();
-        }
-        self.last_waiting_label_minute = waiting_minute;
+        // wake a frame at a change it never shows.
+        self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
+        self.arm_frame_deadline(DeadlineKind::StatusLabel, at);
     }
 }
 
@@ -99,18 +119,48 @@ impl App {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::next_label_second;
+    use super::{LabelClock, next_label_change};
 
     #[test]
     fn the_next_label_second_is_the_next_whole_second_from_the_start() {
         let start = Instant::now();
         let s = Duration::from_secs;
         let ms = Duration::from_millis;
-        assert_eq!(next_label_second(start, start), start + s(1));
-        assert_eq!(next_label_second(start, start + ms(999)), start + s(1));
-        assert_eq!(next_label_second(start, start + s(1)), start + s(2));
-        assert_eq!(next_label_second(start, start + ms(4500)), start + s(5));
+        let next = |now| next_label_change(start, now, LabelClock::Seconds);
+        assert_eq!(next(start), start + s(1));
+        assert_eq!(next(start + ms(999)), start + s(1));
+        assert_eq!(next(start + s(1)), start + s(2));
+        assert_eq!(next(start + ms(4500)), start + s(5));
         // A clock read before the start counts from zero.
-        assert_eq!(next_label_second(start + s(3), start), start + s(4));
+        assert_eq!(
+            next_label_change(start + s(3), start, LabelClock::Seconds),
+            start + s(4)
+        );
+    }
+
+    #[test]
+    fn a_status_time_label_changes_at_seconds_then_minute_hour_and_day_boundaries() {
+        let start = Instant::now();
+        let s = Duration::from_secs;
+        let next = |at: u64| next_label_change(start, start + s(at), LabelClock::StatusTime);
+        assert_eq!(next(3), start + s(4));
+        assert_eq!(next(59), start + s(60));
+        assert_eq!(next(60), start + s(120));
+        assert_eq!(next(90), start + s(120));
+        assert_eq!(next(3_599), start + s(3_600));
+        assert_eq!(next(3_600), start + s(7_200));
+        assert_eq!(next(86_399), start + s(86_400));
+        assert_eq!(next(86_400 + 5), start + s(172_800));
+    }
+
+    #[test]
+    fn a_minutes_label_changes_at_each_minute() {
+        let start = Instant::now();
+        let s = Duration::from_secs;
+        let next = |at: u64| next_label_change(start, start + s(at), LabelClock::Minutes);
+        assert_eq!(next(0), start + s(60));
+        assert_eq!(next(10), start + s(60));
+        assert_eq!(next(60), start + s(120));
+        assert_eq!(next(4_000), start + s(4_020));
     }
 }

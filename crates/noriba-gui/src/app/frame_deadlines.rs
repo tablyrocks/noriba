@@ -54,9 +54,10 @@ pub enum DeadlineKind {
     /// #148: draw background output, or anything a deferred frame left
     /// undrawn, on the shared ambient tick.
     AmbientOutput,
-    /// #158: the next whole second of the active terminal's "Running — Ns"
-    /// header label, on the ambient grid (`App::sync_running_label_deadline`).
-    RunningLabel,
+    /// #158: the next visible change of the active terminal's header label
+    /// ("Running — Ns", "Question — 3s", "Waiting for input — 2m"), on the
+    /// ambient grid (`App::sync_status_label_deadline`).
+    StatusLabel,
 }
 
 impl DeadlineKind {
@@ -67,7 +68,7 @@ impl DeadlineKind {
             DeadlineKind::AmbientOutput
                 | DeadlineKind::PreviewRefresh
                 | DeadlineKind::SidebarMotion
-                | DeadlineKind::RunningLabel
+                | DeadlineKind::StatusLabel
         )
     }
 }
@@ -84,7 +85,7 @@ pub struct FrameDeadlines {
     bounce: Option<Instant>,
     status_item_age: Option<Instant>,
     ambient_output: Option<Instant>,
-    running_label: Option<Instant>,
+    status_label: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -109,7 +110,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
-            DeadlineKind::RunningLabel => &mut self.running_label,
+            DeadlineKind::StatusLabel => &mut self.status_label,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -170,7 +171,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => &mut self.bounce,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
-            DeadlineKind::RunningLabel => &mut self.running_label,
+            DeadlineKind::StatusLabel => &mut self.status_label,
         };
         *slot = None;
     }
@@ -190,7 +191,7 @@ impl FrameDeadlines {
             &mut self.sidebar_motion,
             &mut self.bounce,
             &mut self.status_item_age,
-            &mut self.running_label,
+            &mut self.status_label,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -235,7 +236,7 @@ impl FrameDeadlines {
             DeadlineKind::Bounce => self.bounce,
             DeadlineKind::StatusItemAge => self.status_item_age,
             DeadlineKind::AmbientOutput => self.ambient_output,
-            DeadlineKind::RunningLabel => self.running_label,
+            DeadlineKind::StatusLabel => self.status_label,
         }
     }
 
@@ -251,7 +252,7 @@ impl FrameDeadlines {
             self.bounce,
             self.status_item_age,
             self.ambient_output,
-            self.running_label,
+            self.status_label,
         ]
         .into_iter()
         .flatten()

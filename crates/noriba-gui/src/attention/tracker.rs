@@ -50,6 +50,20 @@ impl Attention {
         }
     }
 
+    /// The wait kind the main header words ("Question — 3s"): only an OSC
+    /// 7501 wait reports one; a wait seen from a title, notification or bell
+    /// reads "Waiting for input".
+    pub fn header_wait_kind(&self) -> Option<WaitKind> {
+        match self {
+            Attention::Waiting {
+                source: AttentionSource::Osc7501,
+                kind,
+                ..
+            } => Some(*kind),
+            _ => None,
+        }
+    }
+
     pub fn is_waiting(&self) -> bool {
         matches!(self, Attention::Waiting { .. })
     }

@@ -300,7 +300,6 @@ impl App {
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
             bell_sound_count: std::cell::Cell::new(0),
-            last_waiting_label_minute: None,
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
             frame_deadlines: super::FrameDeadlines::default(),

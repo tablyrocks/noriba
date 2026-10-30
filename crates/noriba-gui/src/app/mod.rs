@@ -247,9 +247,6 @@ pub struct App {
     /// Test-only count of `play_bell_sound` calls made by the bell
     /// pipeline (`sync_bell_events`).
     bell_sound_count: std::cell::Cell<u32>,
-    /// v0.4.23: the whole-minute count of the waiting label last shown
-    /// for the active terminal (`None` when it is not waiting).
-    last_waiting_label_minute: Option<u64>,
     /// v0.5.0-mac.5b: per-kind frame counters for the render debug log.
     frame_stats: frame_stats::FrameStats,
     /// v0.5.0-mac.5b final review: state `render` changes without a

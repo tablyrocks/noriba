@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::attention::{Attention, AttentionSource};
+use crate::attention::Attention;
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
 use crate::state::RunBy;
@@ -161,14 +161,7 @@ pub(super) fn apply_session_badges(
                             .unwrap_or(&SessionStatus::Idle);
                         let attn = attention.get(&tid);
                         let waiting_since = attn.and_then(Attention::waiting_since);
-                        let wait_kind = attn.and_then(|a| match a {
-                            Attention::Waiting {
-                                source: AttentionSource::Osc7501,
-                                kind,
-                                ..
-                            } => Some(*kind),
-                            _ => None,
-                        });
+                        let wait_kind = attn.and_then(Attention::header_wait_kind);
                         main_terminal_status_label(
                             session_status,
                             run_kind(sessions, remote, tid),

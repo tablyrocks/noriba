@@ -1,5 +1,5 @@
-//! #158 (Ruling R9): the "Running — Ns" header label is kept live by a
-//! `RunningLabel` deadline at the next whole second of the label shown, on
+//! #158 (Ruling R9): the "Running — Ns" header label is kept live by the
+//! `StatusLabel` deadline at the next whole second of the label shown, on
 //! the ambient grid; `render` never invalidates for it.
 //!
 //! The "no invalidate" half is observable only on Windows test windows
@@ -38,7 +38,7 @@ fn header_label(app: &App) -> Option<StatusLabel> {
 }
 
 fn label_deadline(app: &App) -> Option<Instant> {
-    app.frame_deadlines.deadline_of(DeadlineKind::RunningLabel)
+    app.frame_deadlines.deadline_of(DeadlineKind::StatusLabel)
 }
 
 /// The deadline lies on or after the second boundary and at most one grid
@@ -55,7 +55,7 @@ fn assert_at_boundary(at: Instant, boundary: Instant, interval: Duration) {
 #[test]
 fn a_running_agent_asks_for_frames_only_at_second_boundaries() {
     let mut app = running_app();
-    let start = app.running_label_start().expect("the active agent runs");
+    let (start, _) = app.shown_label_clock().expect("the active agent runs");
     app.render().unwrap();
     // Well past the old 66 ms spinner interval, nothing else changes.
     std::thread::sleep(Duration::from_millis(80));
@@ -101,22 +101,29 @@ fn the_label_second_advances_in_an_unfocused_window_with_no_output() {
 }
 
 #[test]
-fn no_running_label_disarms_the_tick() {
+fn a_wait_wins_the_label_and_its_deadline_counts_from_the_wait() {
     let mut app = running_app();
     app.render().unwrap();
     assert!(label_deadline(&app).is_some());
-    // A wait wins the label (spec §3.1 priority): no seconds to count.
+    // A wait wins the label (spec §3.1 priority): the deadline now counts
+    // from the wait's start, not the command's.
+    let since = Instant::now() - Duration::from_millis(1_500);
     let tid = app.test_state_mut().active_terminal.unwrap();
     app.test_state_mut().attention.insert(
         tid,
         Attention::Waiting {
-            since: Instant::now(),
+            since,
             source: AttentionSource::Osc7501,
             kind: WaitKind::Question,
         },
     );
     app.render().unwrap();
-    assert_eq!(label_deadline(&app), None);
+    let at = label_deadline(&app).expect("the wait label counts too");
+    assert_at_boundary(
+        at,
+        since + Duration::from_secs(2),
+        Duration::from_millis(MOTION_FRAME_MS),
+    );
 }
 
 #[test]

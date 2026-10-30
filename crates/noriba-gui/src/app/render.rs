@@ -407,6 +407,12 @@ impl App {
         self.sync_viewer_documents();
         self.sync_link_probes();
         self.sync_status_item(Instant::now());
+        // v0.4.6 kept the Running elapsed-second counter live by invalidating
+        // in Phase B (66 ms, v0.4.7: 500 ms deferred). #158 (R9): an
+        // invalidate during render queued a second full macOS frame, so the
+        // header label's next visible change is a deadline instead
+        // (`status_label_tick`), disarmed here while the window is hidden.
+        self.sync_status_label_deadline(Instant::now());
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -420,13 +426,6 @@ impl App {
         }
 
         // === Phase B: GPU rendering pipeline ===
-
-        // v0.4.6 kept the Running elapsed-second counter live by invalidating
-        // here (66 ms, v0.4.7: 500 ms deferred). #158 (R9): an invalidate
-        // during render queued a second full macOS frame, so the label's next
-        // whole second is a deadline instead (`status_label_tick`).
-        self.sync_running_label_deadline(Instant::now());
-        self.sync_waiting_label_frame();
 
         // Sync watchdog (existing behavior).
         let now = Instant::now();
