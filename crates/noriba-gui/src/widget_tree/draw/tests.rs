@@ -135,3 +135,62 @@ fn terminal_row_to_item_carries_the_secondary_and_trailing_text() {
     assert_eq!(item.trailing.as_deref(), Some("2m"));
     assert_eq!(item.state, InteractionState::Active);
 }
+
+#[test]
+fn draw_preview_carousel_clip_expands_horizontally_by_nav_gap() {
+    use noriba_gallery::widgets::PreviewCarousel;
+    use noriba_render::{
+        ClipShape, DrawCmd, FakeFontLoader, RecordingCanvas, RenderError, ShadowFactory, ShadowId,
+        ShadowSpec,
+    };
+    use std::rc::Rc;
+    struct DummyShadowFactory;
+    impl ShadowFactory for DummyShadowFactory {
+        fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+            Ok(ShadowId(1))
+        }
+    }
+    let mut factory = DummyShadowFactory;
+    let palette = Palette::cool_dark();
+    let shadows = crate::shadows::bake_all(&mut factory, &palette).expect("shadows");
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let animations = AnimationState::default();
+    let mut hits = HitTestMap::default();
+    let mut canvas = RecordingCanvas::new(1.0);
+    let rect = Rect::new(0.0, 0.0, 1000.0, 112.0);
+    let viewport = Rect::new(36.0, 0.0, 928.0, 112.0);
+    let prev_rect = Rect::new(0.0, 42.0, 28.0, 28.0);
+    let next_rect = Rect::new(972.0, 42.0, 28.0, 28.0);
+    draw_preview_carousel(
+        &mut canvas,
+        &fonts,
+        &palette,
+        &shadows,
+        &animations,
+        Instant::now(),
+        &mut hits,
+        None,
+        rect,
+        viewport,
+        prev_rect,
+        next_rect,
+        &[],
+        false,
+        false,
+    );
+    let clip_cmd = canvas
+        .cmds
+        .iter()
+        .find_map(|cmd| match cmd {
+            DrawCmd::PushClip(ClipShape::Rect { bounds, .. }) => Some(*bounds),
+            _ => None,
+        })
+        .expect("PushClip");
+    assert_eq!(clip_cmd.left, viewport.x - PreviewCarousel::NAV_GAP_PX);
+    assert_eq!(
+        clip_cmd.right,
+        viewport.right() + PreviewCarousel::NAV_GAP_PX
+    );
+    assert_eq!(clip_cmd.top, viewport.y - 24.0);
+    assert_eq!(clip_cmd.bottom, viewport.bottom() + 24.0);
+}
