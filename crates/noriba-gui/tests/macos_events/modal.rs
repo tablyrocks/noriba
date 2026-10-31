@@ -1,5 +1,8 @@
 //! v0.4.20: modal sheets through the real main window and run loop.
 
+mod open_external;
+pub use open_external::*;
+
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -203,7 +206,7 @@ fn sheet_view(h: &MacHarness) -> Retained<NSView> {
 
 /// `keyDown:` straight on the sheet's view (the path AppKit takes for a
 /// non-Command key in the key sheet).
-fn sheet_key(h: &MacHarness, flags: F, chars: &str, ignoring: &str, code: u16) {
+pub(super) fn sheet_key(h: &MacHarness, flags: F, chars: &str, ignoring: &str, code: u16) {
     let sheet = h.sheet(0).expect("sheet");
     let ev = events::key_down(sheet.windowNumber(), flags, chars, ignoring, code);
     sheet_view(h).keyDown(&ev);
@@ -244,7 +247,7 @@ fn outgoing(fake: &std::sync::Mutex<noriba_pty::FakePty>) -> Vec<u8> {
 
 /// Pump until the top sheet has painted `id` into the modal hit map; its
 /// centre, in the sheet view's window coordinates (bottom-left origin).
-fn sheet_widget_point(h: &MacHarness, id: &WidgetId) -> NSPoint {
+pub(super) fn sheet_widget_point(h: &MacHarness, id: &WidgetId) -> NSPoint {
     h.pump_until("the sheet painted the widget", |h| {
         h.with_app(|app| app.test_modal_widget_center_px(id).is_some())
     });
@@ -792,7 +795,7 @@ pub fn mev023_the_attached_sheet_read_goes_through_os_state() {
 use noriba_gui::platform::macos::side_effects::{self, SideEffect};
 use objc2_app_kit::NSApplicationTerminateReply;
 
-fn top_modal_kind(h: &MacHarness) -> Option<&'static str> {
+pub(super) fn top_modal_kind(h: &MacHarness) -> Option<&'static str> {
     h.with_app(|a| a.modal_stack().last().map(|m| m.form.kind_name()))
 }
 
@@ -981,58 +984,4 @@ pub fn sheet_open_time_measurement() {
         ));
     }
     eprint!("{report}");
-}
-
-fn open_external_sheet(h: &MacHarness) {
-    h.with_app(|app| {
-        app.push_modal(Modal::open_external(
-            noriba_viewer::link::ExternalKind::Url,
-            "https://a.example/x".into(),
-        ))
-    });
-    h.wait_for_sheets(1);
-    assert_eq!(top_modal_kind(h), Some("OpenExternal"));
-}
-
-/// OpenExternal starts on Cancel, so Enter closes the sheet and opens nothing.
-pub fn open_external_enter_is_cancel_and_opens_nothing() {
-    let h = MacHarness::new();
-    h.seed_fake_session();
-    open_external_sheet(&h);
-    side_effects::take_for_test();
-    sheet_key(&h, F::empty(), "\r", "\r", kc::RETURN);
-    h.pump_until("closed", |h| {
-        h.render();
-        h.main.window.attachedSheet().is_none()
-    });
-    assert!(h.with_app(|app| app.modal_stack().is_empty()));
-    let effects = side_effects::take_for_test();
-    assert!(
-        !effects
-            .iter()
-            .any(|e| matches!(e, SideEffect::OpenUrl(_) | SideEffect::OpenPath(_))),
-        "{effects:?}"
-    );
-}
-
-/// Clicking Open ends the sheet and opens the URL exactly once.
-pub fn open_external_open_button_opens_the_url() {
-    let h = MacHarness::new();
-    h.seed_fake_session();
-    open_external_sheet(&h);
-    let p = sheet_widget_point(&h, &WidgetId::ModalDestructiveButton);
-    side_effects::take_for_test();
-    let sheet = h.sheet(0).expect("sheet");
-    for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-        sheet.sendEvent(&events::mouse(kind, sheet.windowNumber(), p, F::empty(), 1));
-    }
-    h.pump_until("sheet ended", |h| {
-        h.render();
-        h.with_app(|a| a.modal_stack().is_empty()) && h.main.window.attachedSheet().is_none()
-    });
-    let opened: Vec<_> = side_effects::take_for_test()
-        .into_iter()
-        .filter(|e| matches!(e, SideEffect::OpenUrl(_)))
-        .collect();
-    assert_eq!(opened, [SideEffect::OpenUrl("https://a.example/x".into())]);
 }
