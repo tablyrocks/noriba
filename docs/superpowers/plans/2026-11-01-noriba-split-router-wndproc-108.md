@@ -49,23 +49,24 @@
 
 **Files:**
 - Create: `crates/noriba-gui/src/app/input/project_cycle.rs`
+- Create: `crates/noriba-gui/src/app/input/char_input.rs`
 - Modify: `crates/noriba-gui/src/app/input/links.rs`
 - Modify: `crates/noriba-gui/src/app/input/router.rs`
 - Modify: `crates/noriba-gui/src/app/input/mod.rs`
 
-- [ ] **Step 1: Extract project cycling logic into `app/input/project_cycle.rs`**
+- [x] **Step 1: Extract project cycling logic into `app/input/project_cycle.rs`**
   Move `CycleDirection`, `ProjectCycle`, and cycling state management methods (`step`, `on_key_up`) into `project_cycle.rs`.
   Integrate with `InputRouter` so `self.cycling_project` delegates smoothly.
 
-- [ ] **Step 2: Streamline link press bookkeeping into `app/input/links.rs`**
+- [x] **Step 2: Streamline link press bookkeeping into `app/input/links.rs`**
   Provide helper methods in `links.rs` to encapsulate link click / release state handling so `router.rs` does not repeat redundant boilerplate.
 
-- [ ] **Step 3: Verify line count and tests**
+- [x] **Step 3: Verify line count and tests**
   Check `router.rs` line count (< 1,000 lines, target ~950 lines).
   Run `cargo check-win` and `cargo check-mac`.
   Run `cargo test -p noriba-gui --test input_router`.
 
-- [ ] **Step 4: Commit changes**
+- [x] **Step 4: Commit changes**
   Commit with message: `refactor(gui): extract project cycling and link press helpers from router.rs (#108)`
 
 ---

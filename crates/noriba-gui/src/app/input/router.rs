@@ -19,11 +19,10 @@ use noriba_gallery::primitives::KeyMods;
 use noriba_input::{CharDecoder, KeyEvent, Modifiers};
 
 use crate::dispatch;
-use crate::input::{char_to_key_event, vk_to_key_event};
+use crate::input::vk_to_key_event;
 use crate::shortcut::{
     ShortcutAction, ShortcutScheme, is_copy_chord, is_paste_chord, key_to_shortcut,
 };
-use crate::state::ids::ProjectId;
 use crate::state::modal::ModalKeyAction;
 use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
 use crate::widget_id::WidgetId;
@@ -38,6 +37,7 @@ use super::super::{
 };
 use super::links;
 use super::mouse_clipboard::should_copy_on_release;
+use super::project_cycle::{CycleDirection, ProjectCycle};
 
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
 const VK_PRIOR: u32 = 0x21;
@@ -140,28 +140,8 @@ pub enum KeyRouted {
     NotConsumed,
 }
 
-/// Direction of a Ctrl+Shift+↑/↓ project-cycle step.
-#[derive(Debug, Clone, Copy)]
-enum CycleDirection {
-    Prev,
-    Next,
-}
-
-/// In-progress Ctrl+Shift+↑/↓ project cycle. Created on the first press
-/// and dropped once committed (Ctrl release, Task 17) or superseded by a
-/// modal-opening shortcut (spec §3.4).
-struct ProjectCycle {
-    /// Display order (`App::project_cycle_order`) captured at cycle start
-    /// and frozen for its duration, so successive presses index into a
-    /// stable list.
-    snapshot: Vec<ProjectId>,
-    /// Index into `snapshot` of the project the cycle is currently
-    /// previewing. Advances by +/-1 with wraparound per press.
-    current: usize,
-}
-
 pub struct InputRouter {
-    char_decoder: CharDecoder,
+    pub(super) char_decoder: CharDecoder,
     /// The C0 control unit expected as the `WM_CHAR` of a Windows
     /// Ctrl+Shift+letter keydown the router handled (a shortcut, or the
     /// copy / paste chord). `TranslateMessage` still turns the key into a
@@ -170,7 +150,7 @@ pub struct InputRouter {
     /// quoted-insert, a tmux prefix). Only a matching unit is dropped, so
     /// a layout that produces no `WM_CHAR` never loses the next real key.
     /// Cleared by the next `on_char` and by the next routed keydown.
-    swallow_char: Option<u16>,
+    pub(super) swallow_char: Option<u16>,
     /// Most recent left-click info, used to detect double / triple
     /// clicks against `InputHost::double_click_interval` /
     /// `double_click_slop`.
@@ -320,9 +300,7 @@ impl InputRouter {
             }
         }
         // #3: Phase A may have shown or dropped a link hover without a move.
-        if let Some(hand) = app.take_link_cursor_change() {
-            host.set_cursor(links::cursor(hand));
-        }
+        links::take_cursor_change(app, host);
     }
 
     /// #3: the modifier keys changed without a pointer move (Windows
@@ -330,10 +308,7 @@ impl InputRouter {
     /// the link hover under the still pointer.
     pub fn on_modifiers_changed(&mut self, app: &mut App, host: &mut impl InputHost, mods: u32) {
         let busy = self.press_in_flight(app);
-        if let Some(hand) = links::modifiers_changed(app, self.scheme, if busy { 0 } else { mods })
-        {
-            host.set_cursor(links::cursor(hand));
-        }
+        links::on_modifiers_changed(app, host, self.scheme, mods, busy);
     }
 
     /// Shared key-routing path for both `WM_KEYDOWN` (`is_syskey = false`)
@@ -508,118 +483,14 @@ impl InputRouter {
     /// progress yet. No-ops when fewer than 2 projects exist (nothing to
     /// cycle to).
     fn step_project_cycle(&mut self, app: &mut App, dir: CycleDirection) {
-        let cycle = self.cycling_project.get_or_insert_with(|| {
-            let snapshot = app.project_cycle_order();
-            let active = app.state().active_project;
-            let current = active
-                .and_then(|pid| snapshot.iter().position(|p| *p == pid))
-                .unwrap_or(0);
-            ProjectCycle { snapshot, current }
-        });
-        let n = cycle.snapshot.len();
-        if n < 2 {
-            return;
-        }
-        cycle.current = match dir {
-            CycleDirection::Next => (cycle.current + 1) % n,
-            CycleDirection::Prev => (cycle.current + n - 1) % n,
-        };
-        let pid = cycle.snapshot[cycle.current];
-        app.cycle_step(pid);
+        ProjectCycle::step(&mut self.cycling_project, app, dir);
     }
 
     /// Key release: releasing the scheme's primary modifier (Windows Ctrl,
     /// Mac Command — reported as `ShortcutScheme::primary_release_vk`)
     /// commits an in-progress project cycle's MRU reorder.
     pub fn on_key_up(&mut self, app: &mut App, vk: u32) {
-        if self.scheme.is_primary_release(vk) && self.cycling_project.take().is_some() {
-            app.commit_cycle_mru();
-            app.invalidate();
-        }
-    }
-
-    /// One UTF-16 code unit from Windows `WM_CHAR`. Astral scalars (emoji,
-    /// higher-plane CJK) arrive as a surrogate pair across two messages;
-    /// the decoder buffers the high half until the low half lands, then
-    /// the scalar goes through `on_scalar`. `repeat` is the message's
-    /// repeat count: a swallowed control character is dropped whole.
-    pub fn on_char(&mut self, app: &mut App, ch: u16, repeat: u16) {
-        // One-shot: a non-matching unit clears the expectation and is
-        // processed normally.
-        if self.swallow_char.take() == Some(ch) {
-            // Also drop any partially-buffered surrogate half so the next
-            // real character starts from a clean state.
-            self.char_decoder = CharDecoder::new();
-            return;
-        }
-        let Some(scalar) = self.char_decoder.feed(ch) else {
-            return;
-        };
-        Self::send_scalar(app, scalar, repeat);
-    }
-
-    /// One UTF-16 code unit from Windows `WM_SYSCHAR`: the character of an
-    /// Alt+key, sent to the shell as `ESC` + the character (readline Meta).
-    /// Control characters (Alt+Backspace / Enter / Tab / Escape) were
-    /// already encoded from their `WM_SYSKEYDOWN`, and a modal never takes
-    /// Alt input, so both are dropped.
-    pub fn on_sys_char(&mut self, app: &mut App, ch: u16) {
-        if !app.modal_stack().is_empty() {
-            return;
-        }
-        let Some(scalar) = char::from_u32(u32::from(ch)) else {
-            return;
-        };
-        if char_to_key_event(scalar, 0).is_some() {
-            self.on_meta_scalar(app, scalar);
-        }
-    }
-
-    /// One already-decoded scalar (macOS `insertText:`, or `on_char` once
-    /// its surrogate pair is complete). Deliberately ignores
-    /// `swallow_char`: that expectation compensates for the WM_CHAR that
-    /// Win32 `TranslateMessage` generates after a handled keydown, which
-    /// has no macOS counterpart.
-    pub fn on_scalar(&mut self, app: &mut App, scalar: char) {
-        Self::send_scalar(app, scalar, 1);
-    }
-
-    /// A scalar typed `repeat` times: a modal takes it once, the shell
-    /// gets every repeat.
-    fn send_scalar(app: &mut App, scalar: char, repeat: u16) {
-        if app.dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar)) {
-            app.invalidate();
-            return;
-        }
-        if app.remote_input_char(scalar) {
-            return;
-        }
-        if let Some(ev) = char_to_key_event(scalar, 0) {
-            app.send_key_repeated(ev, repeat);
-        }
-    }
-
-    /// One scalar typed with an Option key acting as Meta (macOS, spec
-    /// §1-4): the PTY gets `ESC` + the scalar through the same encoder path
-    /// as a Windows Alt+char. A modal still receives it as a character.
-    pub fn on_meta_scalar(&mut self, app: &mut App, scalar: char) {
-        let alt = KeyMods {
-            alt: true,
-            ..KeyMods::default()
-        };
-        if app.dispatch_key_maybe_modal(0, alt, Some(scalar)) {
-            app.invalidate();
-            return;
-        }
-        if app.remote_input_char(scalar) {
-            return;
-        }
-        let ev = KeyEvent::char(scalar).with_modifiers(Modifiers {
-            alt: true,
-            ..Modifiers::default()
-        });
-        let sent = app.handle_key(ev);
-        app.schedule_frame_after_key(sent);
+        ProjectCycle::on_key_up(&mut self.cycling_project, app, self.scheme, vk);
     }
 
     /// macOS Option+←/→ (spec §1-4): readline word motion, `ESC b` /
@@ -927,7 +798,7 @@ impl InputRouter {
             return;
         }
         // #3: the release of a press that opened a link goes nowhere.
-        if button == MouseButton::Left && std::mem::take(&mut self.link_pressed) {
+        if links::take_link_release(button, &mut self.link_pressed) {
             return;
         }
         // v0.4.15 (spec §4.1): route a non-left release before the
