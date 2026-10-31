@@ -16,7 +16,8 @@ use noriba_terminal::{LinkHit, LinkTarget, MouseTrackingMode};
 use noriba_viewer::link::{Probe, Probed};
 
 use super::super::App;
-use super::router::{CursorShape, key_mods_from_bits};
+use super::router::{CursorShape, InputHost, key_mods_from_bits};
+use crate::platform::MouseButton;
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::TerminalId;
 use crate::widget_id::WidgetId;
@@ -284,5 +285,30 @@ impl App {
             self.link_hover_state.cursor_change = Some(false);
             self.window().invalidate();
         }
+    }
+}
+
+/// #3: the release of a press that opened a link goes nowhere (#108).
+pub(in crate::app) fn take_link_release(button: MouseButton, link_pressed: &mut bool) -> bool {
+    button == MouseButton::Left && std::mem::take(link_pressed)
+}
+
+/// #3: Phase A may have shown or dropped a link hover without a move (#108).
+pub(in crate::app) fn take_cursor_change(app: &mut App, host: &mut impl InputHost) {
+    if let Some(hand) = app.take_link_cursor_change() {
+        host.set_cursor(cursor(hand));
+    }
+}
+
+/// #3: modifier keys changed without a pointer move (#108).
+pub(in crate::app) fn on_modifiers_changed(
+    app: &mut App,
+    host: &mut impl InputHost,
+    scheme: ShortcutScheme,
+    mods: u32,
+    busy: bool,
+) {
+    if let Some(hand) = modifiers_changed(app, scheme, if busy { 0 } else { mods }) {
+        host.set_cursor(cursor(hand));
     }
 }
