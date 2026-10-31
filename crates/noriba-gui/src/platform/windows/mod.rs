@@ -1617,6 +1617,7 @@ mod leave_tracking;
 mod menu;
 pub use ime_reader::{ImeReader, ImeReaderGuard, ImeStringKind, override_ime_reader_for_test};
 pub use menu::menu_item_label;
+mod dispatcher;
 mod wnd_proc;
 pub use wnd_proc::run_event_loop;
 #[doc(hidden)]

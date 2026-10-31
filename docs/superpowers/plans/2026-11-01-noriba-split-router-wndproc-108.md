@@ -74,20 +74,20 @@
 ### Task 3: Split `crates/noriba-gui/src/platform/windows/wnd_proc.rs`
 
 **Files:**
-- Create: `crates/noriba-gui/src/platform/windows/wnd_proc/dispatcher.rs` (or sibling module)
+- Create: `crates/noriba-gui/src/platform/windows/dispatcher.rs`
 - Modify: `crates/noriba-gui/src/platform/windows/wnd_proc.rs`
-- Modify: `crates/noriba-gui/src/platform/windows/mod.rs` (if necessary)
+- Modify: `crates/noriba-gui/src/platform/windows/mod.rs`
 
-- [ ] **Step 1: Extract `DispatchOp` and `set_dispatcher` into `dispatcher.rs`**
-  Move `DispatchOp` enum and the dispatcher trampoline `set_dispatcher<H: WindowHandler>` into `crates/noriba-gui/src/platform/windows/wnd_proc/dispatcher.rs` (or `crates/noriba-gui/src/platform/windows/dispatcher.rs`).
+- [x] **Step 1: Extract `DispatchOp` and `set_dispatcher` into `dispatcher.rs`**
+  Move `DispatchOp` enum and the dispatcher trampoline `set_dispatcher<H: WindowHandler>` into `crates/noriba-gui/src/platform/windows/dispatcher.rs`.
   Re-export public items in `wnd_proc.rs` so callers see no change.
 
-- [ ] **Step 2: Verify line count and tests**
+- [x] **Step 2: Verify line count and tests**
   Check `wnd_proc.rs` line count (< 1,000 lines, target ~800 lines).
   Run `cargo check-win`.
-  Run `cargo test -p noriba-gui --test window_events_windows`.
+  Run `cargo test -p noriba-gui --test wnd_proc_translation`.
 
-- [ ] **Step 3: Commit changes**
+- [x] **Step 3: Commit changes**
   Commit with message: `refactor(gui): extract DispatchOp and dispatcher trampoline from wnd_proc.rs (#108)`
 
 ---
