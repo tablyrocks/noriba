@@ -94,10 +94,10 @@
 
 ### Task 4: Full cross-platform verification and manifest lint
 
-- [ ] **Step 1: Verify all file line counts**
+- [x] **Step 1: Verify all file line counts**
   Verify that `router.rs`, `wnd_proc.rs`, and `macos_events/modal.rs` are all strictly < 1,000 lines.
 
-- [ ] **Step 2: Run all checks and tests**
+- [x] **Step 2: Run all checks and tests**
   Run `cargo fmt --all --check`
   Run `cargo check-win`
   Run `cargo check-mac`
