@@ -1,16 +1,18 @@
 //! Viewer header operations on `App` (v0.5.0). The `noriba-cli msg`
 //! requests the same IPC server carries are answered in `app/messaging.rs`.
 
+mod page_messages;
+
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage, PdfErrorKind};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{
-    PDF_UNSUPPORTED_TEXT, ViewerSurfaceSpec, page_theme_with_font, status_text,
+    ViewerSurfaceSpec, page_theme_with_font, status_text,
 };
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
@@ -532,110 +534,27 @@ impl App {
                 pages,
                 y_ratio,
                 zoom,
-            } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version == s.version
-                {
-                    s.pdf_view = Some(
-                        crate::viewer::state::PdfView {
-                            page,
-                            pages,
-                            y_ratio,
-                            zoom,
-                        }
-                        .sanitized(),
-                    );
-                    self.mark_dirty();
-                    self.invalidate(); // the header's page indicator
-                }
-            }
+            } => self.on_viewer_pdf_position(tid, version, page, pages, y_ratio, zoom),
             PageMessage::PdfInfo { version, pages } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version == s.version
-                {
-                    if let Some(v) = s.pdf_view.as_mut() {
-                        v.pages = pages;
-                    } else {
-                        s.pdf_view = Some(crate::viewer::state::PdfView {
-                            page: 1,
-                            pages,
-                            y_ratio: 0.0,
-                            zoom: None,
-                        });
-                    }
-                    self.invalidate();
-                }
+                self.on_viewer_pdf_info(tid, version, pages);
             }
             PageMessage::ImageInfo {
                 version,
                 width,
                 height,
-            } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version == s.version
-                {
-                    let zoom = s.image_view.and_then(|v| v.zoom);
-                    s.image_view = Some(crate::viewer::state::ImageView {
-                        width,
-                        height,
-                        zoom,
-                        x_ratio: s.image_view.map_or(0.0, |v| v.x_ratio),
-                        y_ratio: s.image_view.map_or(0.0, |v| v.y_ratio),
-                    });
-                    self.invalidate(); // the header's zoom
-                }
-            }
+            } => self.on_viewer_image_info(tid, version, width, height),
             PageMessage::ImageView {
                 version,
                 zoom,
                 x_ratio,
                 y_ratio,
-            } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version == s.version
-                {
-                    let (width, height) = s.image_view.map_or((0, 0), |v| (v.width, v.height));
-                    s.image_view = Some(
-                        crate::viewer::state::ImageView {
-                            width,
-                            height,
-                            zoom,
-                            x_ratio,
-                            y_ratio,
-                        }
-                        .sanitized(),
-                    );
-                    self.invalidate();
-                }
-            }
-            PageMessage::ImageError { version } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version == s.version
-                {
-                    s.status = DocStatus::NotImage;
-                    self.invalidate();
-                }
-            }
+            } => self.on_viewer_image_view(tid, version, zoom, x_ratio, y_ratio),
+            PageMessage::ImageError { version } => self.on_viewer_image_error(tid, version),
             PageMessage::PdfError {
                 version,
                 error,
                 message,
-            } => {
-                if let Some(s) = self.state.viewer.get_mut(tid)
-                    && version.is_none_or(|v| v == s.version)
-                {
-                    s.status = DocStatus::Error(match error {
-                        PdfErrorKind::Unsupported => PDF_UNSUPPORTED_TEXT.to_string(),
-                        PdfErrorKind::Open => message,
-                    });
-                    // Spec §3.7: warned once, not on every report.
-                    if error == PdfErrorKind::Unsupported && !self.state.viewer.unsupported_warned {
-                        self.state.viewer.unsupported_warned = true;
-                        tracing::warn!("viewer: the WebKit is too old for pdf.js");
-                    }
-                    self.invalidate();
-                }
-            }
+            } => self.on_viewer_pdf_error(tid, version, error, message),
         }
     }
 
