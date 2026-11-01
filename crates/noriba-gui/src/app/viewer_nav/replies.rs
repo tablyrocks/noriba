@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use noriba_viewer::find::{FindError, find_in_text, fold};
 pub(super) use noriba_viewer::find::MAX_MATCHES;
+use noriba_viewer::find::{FindError, find_in_text, fold};
 use noriba_viewer::location::{Location, format_location};
 use noriba_viewer::protocol::{JumpTarget, OutlineItem, PdfMatch};
 use noriba_viewer::resolve::{DocumentKind, document_kind};
@@ -15,7 +15,8 @@ pub(super) const LOADING: &str = "the document is still loading, retry";
 pub(super) const NOT_ON_SCREEN: &str = "the PDF is not on screen (switch to this terminal and show the window), so it cannot be searched";
 pub(super) const NO_ANSWER: &str = "the viewer page did not answer";
 pub(super) const PDF_BY_PAGE: &str = "a PDF is addressed by page (p.3), not by line";
-pub(super) const TEXT_BY_LINE: &str = "a Markdown or source file is addressed by line (12), not by page";
+pub(super) const TEXT_BY_LINE: &str =
+    "a Markdown or source file is addressed by line (12), not by page";
 pub(super) const IMAGE_NO_PLACE: &str = "an image has no lines or pages to address";
 pub(super) const NO_PREVIOUS_FIND: &str = "no previous find";
 pub(super) const BACKGROUND: &str = " (shown when this terminal is active)";

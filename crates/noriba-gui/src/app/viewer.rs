@@ -11,9 +11,7 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
-use crate::viewer::surface::{
-    ViewerSurfaceSpec, page_theme_with_font, status_text,
-};
+use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
