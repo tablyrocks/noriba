@@ -1445,3 +1445,33 @@ steps = """
 5. Zoom and pan the image, quit noriba and start it again
 """
 expect = "1: the whole image shows with no upscaling; 2: the detail under the pointer stays under it while the zoom changes (0.25x to 5x); 3: the cursor is a grabbing hand and the whole image stays reachable; 4: the transparent PNG sits on white paper and is readable; 5: the image opens fitted (the zoom and position are not saved)"
+
+[[item]]
+id = "VIEW-069"
+title = "Mermaid diagram rendering: diagrams in Markdown fenced code blocks (```mermaid) render as inline SVG fitted to container width, standalone .mmd and .mermaid files load as Mermaid documents and display via image view with zoom and pan, syntax errors display an error banner and original source, and the mermaid.min.js asset is served on demand"
+introduced = "v0.5.33"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::resolve::tests::mermaid_extension_detection",
+  "noriba-viewer[lib]::shell::tests::mermaid_min_js_is_served_as_a_script",
+  "noriba-viewer[lib]::shell::tests::mermaid_expansion_styling_and_script_logic",
+  "noriba-gui[lib]::app::tests::viewer_documents::standalone_mermaid_loads_as_mermaid_kind",
+]
+
+[[item]]
+id = "VIEW-070"
+title = "Mermaid diagram click-to-expand: clicking an inline diagram toggles between fitting the container and rendering at natural full size with document-wide horizontal scrolling, cursor indicates zoom-in and zoom-out, and re-clicking restores container fit without blanking or collapsing"
+introduced = "v0.5.33"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/viewer.js", "crates/noriba-viewer/assets/viewer.css"]
+steps = """
+1. Open a Markdown document containing a wide Mermaid diagram (`noriba-cli view open doc.md`)
+2. Verify the diagram fits within the container width (cursor: zoom-in)
+3. Click the diagram; verify it expands to 100% natural width, text is crisp, and the page scrolls horizontally
+4. Click the diagram again; verify it shrinks back to fit the container without blanking out
+"""
+expect = "1: diagram fits container; 2: cursor is zoom-in; 3: diagram expands to natural width with horizontal scroll, no disappearing; 4: diagram returns to container fit"

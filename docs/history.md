@@ -3321,3 +3321,26 @@ plan `docs/superpowers/plans/2026-10-30-noriba-issue158-status-marks.md`.
   5 ignored, `6d04dd55`; macOS pixel baselines re-blessed at `3d0e49ad`). `qa merge` / `qa status v0.5.32`: 0 automated
   problems. Manual (owner): CPU while an agent works, the menu bar dot recoloring on a light / dark switch, the bounce,
   and the 24 themes' status colors in the gallery and the theme guide.
+
+
+## v0.5.33 Mermaid diagram rendering (issue #138) (2026-11-02)
+
+Branch `feat/viewer-mermaid-138`, spec `docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md`,
+plan `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`.
+
+- Why: Markdown documents frequently contain architectural flowcharts, sequence diagrams, and class diagrams
+  expressed in Mermaid (```mermaid) code blocks. Previously, noriba displayed them as raw code. Additionally,
+  standalone diagram files (.mmd, .mermaid) lacked native preview capabilities.
+- Inline Markdown rendering: fenced code blocks with language mermaid are rendered as responsive inline SVG
+  elements that automatically scale down to fit container width.
+- Standalone .mmd & .mermaid files: recognized as DocumentKind::Mermaid and rendered as vector graphics
+  hosted within image-view.js. Supports full zoom (25% to 500%), pan dragging, and window fit, fully integrating
+  with noriba's native image viewer capabilities.
+- Graceful error handling: syntax errors do not blank out the document; an error banner is displayed alongside
+  the original diagram source for easy debugging.
+- Offline & Secure: bundles standalone mermaid.min.js (MIT license) within the embedded asset table. Strictly offline
+  with zero external network requests, adhering to the sandbox CSP.
+- Lazy-loaded performance: mermaid.min.js is dynamically injected only when a Mermaid block or .mmd file is
+  encountered, preserving fast initial render times for regular Markdown and code documents.
+- QA: docs/qa/viewer.toml gained item VIEW-069 covering file extension detection, embedded asset serving, and
+  viewer document loading.

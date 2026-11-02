@@ -15,8 +15,50 @@
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const inCode = () => !!document.getElementById('code');
   // v0.5.26: an image (or its decode notice) is shown; it has no text or lines.
-  const inImage = () => docKind === 'image';
-  let docKind = null;     // the pushed document's kind ('pdf', 'code', 'image' or Markdown)
+  // v0.5.33: a standalone Mermaid diagram also uses image-view.
+  const inImage = () => docKind === 'image' || docKind === 'mermaid';
+  let docKind = null;     // the pushed document's kind ('pdf', 'code', 'image', 'mermaid' or Markdown)
+  let mermaidReady = null;
+  const isDarkTheme = () => {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (!bg) return true;
+    if (bg.startsWith('#')) {
+      const hex = bg.slice(1);
+      const r = parseInt(hex.length === 3 ? hex[0] + hex[0] : hex.slice(0, 2), 16) || 0;
+      const g = parseInt(hex.length === 3 ? hex[1] + hex[1] : hex.slice(2, 4), 16) || 0;
+      const b = parseInt(hex.length === 3 ? hex[2] + hex[2] : hex.slice(4, 6), 16) || 0;
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
+    }
+    const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (m) {
+      const r = +m[1], g = +m[2], b = +m[3];
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
+    }
+    return true;
+  };
+  const ensureMermaid = () => {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (mermaidReady) return mermaidReady;
+    mermaidReady = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'mermaid.min.js';
+      s.onload = () => {
+        try {
+          window.mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            theme: isDarkTheme() ? 'dark' : 'default',
+          });
+          resolve(window.mermaid);
+        } catch (e) {
+          reject(e);
+        }
+      };
+      s.onerror = (e) => reject(new Error('Failed to load mermaid.min.js: ' + (e && e.message || e)));
+      document.head.appendChild(s);
+    });
+    return mermaidReady;
+  };
   // v0.5.14: PDF-bound jumps and requests wait here (with their version)
   // until the module is imported and shows that version (spec §3.1).
   let pendingPdfJump = null;
@@ -80,12 +122,13 @@
       pendingPdfFind = pendingPdfFind.filter(same);
       pendingPdfOutline = pendingPdfOutline.filter(same);
       // Any other kind of document leaves image mode (a PDF included).
-      if (args.kind !== 'image' && window.noribaImage.shown()) noribaImage.close();
+      if (args.kind !== 'image' && args.kind !== 'mermaid' && window.noribaImage.shown()) noribaImage.close();
       if (args.kind === 'pdf') { this.setPdfDocument(args, pdfReq); return; }
       if (pdf) pdf.close();
       pdfOpened = null;
       if (args.kind === 'code') { this.setCodeDocument(args); return; }
       if (args.kind === 'image') { this.setImageDocument(args); return; }
+      if (args.kind === 'mermaid') { this.setMermaidDocument(args); return; }
       const { html, raw, mode: m, scroll, version } = args;
       const keep = scroll ?? scrollRatio();
       docVersion = version ?? null;
@@ -93,6 +136,7 @@
       $('raw').innerHTML = '';
       raw.split('\n').forEach((line, i) => { const e = document.createElement('span'); e.className = 'l'; e.dataset.line = i + 1; e.textContent = line; $('raw').appendChild(e); });
       document.querySelectorAll('#doc pre code').forEach((c) => window.hljs && hljs.highlightElement(c));
+      this.renderMermaidDiagrams(version);
       this.setMode(m);
       $('status').hidden = true;
       // Restore now (reading scrollHeight lays the new content out): a
@@ -121,6 +165,108 @@
       $('status').hidden = true;
       noribaImage.open({ version, mime, position: position || null, host: $('doc'), post });
       postScroll();
+    },
+    renderMermaidDiagrams(version) {
+      const blocks = Array.from(document.querySelectorAll('#doc pre code.language-mermaid'));
+      if (blocks.length === 0) return;
+      ensureMermaid().then(async (m) => {
+        if (docVersion !== version) return;
+        m.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: isDarkTheme() ? 'dark' : 'default',
+        });
+        let index = 0;
+        for (const code of Array.from(document.querySelectorAll('#doc pre code.language-mermaid'))) {
+          if (docVersion !== version) return;
+          const pre = code.closest('pre');
+          if (!pre) continue;
+          const text = code.textContent;
+          const id = 'mermaid-md-' + Date.now() + '-' + (index++);
+          try {
+            const { svg } = await m.render(id, text);
+            if (docVersion !== version) return;
+            const div = document.createElement('div');
+            div.className = 'mermaid-diagram';
+            div.innerHTML = svg;
+            const svgEl = div.querySelector('svg');
+            if (svgEl) {
+              let w = 0;
+              const vb = svgEl.getAttribute('viewBox');
+              if (vb) {
+                const parts = vb.trim().split(/[\s,]+/);
+                if (parts.length >= 4) w = parseFloat(parts[2]);
+              }
+              if (!w && svgEl.style && svgEl.style.maxWidth) {
+                w = parseFloat(svgEl.style.maxWidth);
+              }
+              if (w > 0) {
+                div.style.setProperty('--natural-width', w + 'px');
+              }
+            }
+            div.title = 'Click to view full size';
+            div.addEventListener('click', (e) => {
+              if (e.target.closest && e.target.closest('a')) return;
+              div.classList.toggle('expanded');
+              div.title = div.classList.contains('expanded') ? 'Click to fit container' : 'Click to view full size';
+              postScroll();
+            });
+            pre.replaceWith(div);
+          } catch (err) {
+            if (docVersion !== version) return;
+            const errDiv = document.createElement('div');
+            errDiv.className = 'mermaid-error';
+            const banner = document.createElement('div');
+            banner.className = 'mermaid-error-banner';
+            banner.textContent = 'Mermaid syntax error: ' + (err.message || String(err));
+            errDiv.appendChild(banner);
+            pre.replaceWith(errDiv);
+            errDiv.appendChild(pre);
+            const stray = document.getElementById('d' + id) || document.getElementById(id);
+            if (stray) stray.remove();
+          }
+        }
+        postScroll();
+      }).catch((e) => {
+        console.error('Failed to render Mermaid diagrams', e);
+      });
+    },
+    /// v0.5.33: standalone .mmd / .mermaid file rendered via image-view
+    async setMermaidDocument({ text, version }) {
+      docVersion = version ?? null;
+      $('raw').innerHTML = '';
+      $('doc').replaceChildren();
+      $('doc').hidden = false; $('raw').hidden = true;
+      $('status').hidden = true;
+      const id = 'mermaid-standalone-' + Date.now();
+      try {
+        const m = await ensureMermaid();
+        if (docVersion !== version) return;
+        m.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: isDarkTheme() ? 'dark' : 'default',
+        });
+        const { svg } = await m.render(id, text);
+        if (docVersion !== version) return;
+        const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        noribaImage.open({ version, mime: 'image/svg+xml', src: dataUrl, position: null, host: $('doc'), post });
+      } catch (err) {
+        if (docVersion !== version) return;
+        const errDiv = document.createElement('div');
+        errDiv.className = 'mermaid-error';
+        const banner = document.createElement('div');
+        banner.className = 'mermaid-error-banner';
+        banner.textContent = 'Mermaid syntax error: ' + (err.message || String(err));
+        errDiv.appendChild(banner);
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        errDiv.appendChild(pre);
+        $('doc').replaceChildren(errDiv);
+        const stray = document.getElementById('d' + id) || document.getElementById(id);
+        if (stray) stray.remove();
+        postScroll();
+      }
     },
     async setPdfDocument({ version, position }, req) {
       docVersion = version ?? null;

@@ -461,6 +461,15 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
             );
             DocContent::Markdown { html, raw }
         }
+        DocumentKind::Mermaid => {
+            let text = noriba_viewer::markdown::normalize_source(&bytes);
+            if let Some(DocContent::Mermaid { text: last }) = e.last.as_deref()
+                && *last == text
+            {
+                return None;
+            }
+            DocContent::Mermaid { text }
+        }
     };
     let content = Arc::new(content);
     e.last = Some(content.clone());

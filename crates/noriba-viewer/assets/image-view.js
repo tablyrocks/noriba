@@ -208,7 +208,7 @@
       };
       bind();
       if (!ro) { ro = new ResizeObserver(onResize); ro.observe(document.documentElement); }
-      img.src = 'image/' + encodeURIComponent(String(opts.version));
+      img.src = opts.src || ('image/' + encodeURIComponent(String(opts.version)));
     },
     /// Leaves image mode (another kind of document was pushed): the image,
     /// the observer and the listeners go.

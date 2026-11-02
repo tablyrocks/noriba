@@ -70,6 +70,7 @@ pub(super) fn kind_name(path: &Path, content: Option<&DocContent>) -> &'static s
         Some(DocContent::Pdf { .. }) => DocumentKind::Pdf,
         Some(DocContent::Code { .. }) => DocumentKind::Code,
         Some(DocContent::Image { .. }) => DocumentKind::Image,
+        Some(DocContent::Mermaid { .. }) => DocumentKind::Mermaid,
         None => document_kind(path),
     };
     kind.label(path)
@@ -80,7 +81,7 @@ pub(super) fn source_text(content: &DocContent) -> Option<&str> {
     match content {
         DocContent::Markdown { raw, .. } => Some(raw),
         DocContent::Code { text, .. } => Some(text),
-        DocContent::Pdf { .. } | DocContent::Image { .. } => None,
+        DocContent::Pdf { .. } | DocContent::Image { .. } | DocContent::Mermaid { .. } => None,
     }
 }
 
@@ -105,7 +106,7 @@ pub(super) fn location_text(path: &str, loc: Location) -> String {
 /// so a file not loaded yet is refused too).
 pub(super) fn check_unit(path: &Path, at: Location) -> Result<(), String> {
     let kind = document_kind(path);
-    if kind == DocumentKind::Image {
+    if matches!(kind, DocumentKind::Image | DocumentKind::Mermaid) {
         return Err(IMAGE_NO_PLACE.into());
     }
     match (kind.has_pages(), at.is_pages()) {

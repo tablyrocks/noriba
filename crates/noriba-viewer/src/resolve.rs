@@ -18,12 +18,17 @@ pub enum DocumentKind {
     Code,
     /// v0.5.26: a PNG / JPEG / GIF / WebP / SVG file (shown as an image).
     Image,
+    /// v0.5.33: a Mermaid diagram (.mmd / .mermaid file).
+    Mermaid,
 }
 
 impl DocumentKind {
     pub fn max_bytes(self) -> u64 {
         match self {
-            DocumentKind::Markdown | DocumentKind::Code | DocumentKind::Image => MAX_FILE_BYTES,
+            DocumentKind::Markdown
+            | DocumentKind::Code
+            | DocumentKind::Image
+            | DocumentKind::Mermaid => MAX_FILE_BYTES,
             DocumentKind::Pdf => MAX_PDF_BYTES,
         }
     }
@@ -45,6 +50,7 @@ impl DocumentKind {
             DocumentKind::Markdown => "Markdown",
             DocumentKind::Pdf => "PDF",
             DocumentKind::Code => crate::code::language_for(path).name,
+            DocumentKind::Mermaid => "Mermaid",
             DocumentKind::Image => {
                 let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 match ext.to_ascii_lowercase().as_str() {
@@ -60,9 +66,9 @@ impl DocumentKind {
 }
 
 /// The kind from the extension (case-insensitive): `md` / `markdown` ->
-/// Markdown, `pdf` -> PDF, an image extension (including `.svg`, which the
-/// page shows as an image, never handing it to a default app) -> Image,
-/// anything else (including no extension) -> Code.
+/// Markdown, `pdf` -> PDF, `mmd` / `mermaid` -> Mermaid, an image extension
+/// (including `.svg`, which the page shows as an image, never handing it to
+/// a default app) -> Image, anything else (including no extension) -> Code.
 pub fn document_kind(path: &Path) -> DocumentKind {
     let ext = path.extension().and_then(|e| e.to_str());
     match ext {
@@ -70,6 +76,9 @@ pub fn document_kind(path: &Path) -> DocumentKind {
             DocumentKind::Markdown
         }
         Some(e) if e.eq_ignore_ascii_case("pdf") => DocumentKind::Pdf,
+        Some(e) if e.eq_ignore_ascii_case("mmd") || e.eq_ignore_ascii_case("mermaid") => {
+            DocumentKind::Mermaid
+        }
         Some(e) if IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)) => {
             DocumentKind::Image
         }
@@ -244,6 +253,20 @@ mod tests {
         assert_eq!(document_kind(Path::new("pdf")), DocumentKind::Code);
         assert_eq!(MAX_PDF_BYTES, 50 * 1024 * 1024);
         assert_eq!(MAX_FILE_BYTES, 10 * 1024 * 1024);
+    }
+
+    #[test]
+    fn mermaid_extension_detection() {
+        for p in ["a.mmd", "A.MMD", "diagram.mermaid", "DIAGRAM.MERMAID"] {
+            assert_eq!(document_kind(Path::new(p)), DocumentKind::Mermaid, "{p}");
+        }
+        assert_eq!(
+            document_kind(Path::new("a.mmd")).label(Path::new("a.mmd")),
+            "Mermaid"
+        );
+        assert!(!DocumentKind::Mermaid.has_lines());
+        assert!(!DocumentKind::Mermaid.has_pages());
+        assert_eq!(DocumentKind::Mermaid.max_bytes(), MAX_FILE_BYTES);
     }
 
     #[test]
