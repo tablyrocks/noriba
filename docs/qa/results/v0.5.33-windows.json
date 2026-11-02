@@ -3,9 +3,9 @@
   "release": "v0.5.33",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "118066b8b449c1999c284687052a426d20963bff",
+  "commit": "09c0755311bcfb98bd045b7f48d295d24a7c2e30",
   "dirty": false,
-  "started_at": "2026-11-02T05:50:58Z",
+  "started_at": "2026-11-02T11:14:40Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -4227,8 +4227,13 @@
       "tests": {
         "noriba-gui[lib]::app::tests::viewer_documents::standalone_mermaid_loads_as_mermaid_kind": "ok",
         "noriba-viewer[lib]::resolve::tests::mermaid_extension_detection": "ok",
+        "noriba-viewer[lib]::shell::tests::mermaid_expansion_styling_and_script_logic": "ok",
         "noriba-viewer[lib]::shell::tests::mermaid_min_js_is_served_as_a_script": "ok"
       }
+    },
+    "VIEW-070": {
+      "status": "manual",
+      "tests": {}
     },
     "VT-001": {
       "status": "pass",
@@ -4722,7 +4727,7 @@
     }
   },
   "test_totals": {
-    "passed": 3931,
+    "passed": 3932,
     "failed": 0,
     "ignored": 10
   }
