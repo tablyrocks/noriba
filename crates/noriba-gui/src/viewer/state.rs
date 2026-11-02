@@ -60,6 +60,10 @@ pub enum DocContent {
         mime: &'static str,
         digest: u64,
     },
+    /// v0.5.33: a Mermaid diagram's text, rendered on the page by mermaid.js.
+    Mermaid {
+        text: String,
+    },
 }
 
 impl DocContent {
@@ -118,6 +122,7 @@ impl PartialEq for DocContent {
                     ..
                 },
             ) => x == y && a.len() == b.len(),
+            (DocContent::Mermaid { text: a }, DocContent::Mermaid { text: b }) => a == b,
             _ => false,
         }
     }

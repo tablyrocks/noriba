@@ -35,7 +35,9 @@ impl ServedBytes {
             ServedBytes::Static(s) => s,
             ServedBytes::Pdf(c) => match &**c {
                 DocContent::Pdf { bytes, .. } | DocContent::Image { bytes, .. } => bytes,
-                DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
+                DocContent::Markdown { .. }
+                | DocContent::Code { .. }
+                | DocContent::Mermaid { .. } => &[],
             },
         }
     }

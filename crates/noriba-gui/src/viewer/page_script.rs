@@ -76,6 +76,19 @@ pub fn set_image_document(
     format!("window.noriba.setDocument({arg});")
 }
 
+/// v0.5.33: a Mermaid diagram document; rendered to SVG on the page and
+/// passed to noribaImage (shares ImageView position for zoom / pan).
+pub fn set_mermaid_document(
+    text: &str,
+    position: Option<crate::viewer::state::ImageView>,
+    version: Option<u64>,
+) -> String {
+    let position =
+        position.map(|p| json!({ "x_ratio": p.x_ratio, "y_ratio": p.y_ratio, "zoom": p.zoom }));
+    let arg = json!({ "kind": "mermaid", "text": text, "position": position, "scroll": null, "version": version });
+    format!("window.noriba.setDocument({arg});")
+}
+
 /// v0.5.13: a source file; `highlight` is false for files too large to
 /// colour. `scroll` follows the Markdown rule (`None` keeps the page's own).
 pub fn set_code_document(

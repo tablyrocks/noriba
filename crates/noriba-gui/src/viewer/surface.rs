@@ -33,7 +33,9 @@ impl PdfBytes {
     pub fn bytes(&self) -> &[u8] {
         match &*self.content {
             DocContent::Pdf { bytes, .. } | DocContent::Image { bytes, .. } => bytes,
-            DocContent::Markdown { .. } | DocContent::Code { .. } => &[],
+            DocContent::Markdown { .. } | DocContent::Code { .. } | DocContent::Mermaid { .. } => {
+                &[]
+            }
         }
     }
 }
@@ -125,9 +127,10 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
         DocStatus::NotFound => Some("Not found".to_string()),
         DocStatus::Deleted => Some("Deleted".to_string()),
         DocStatus::TooLarge(kind) => Some(match kind {
-            DocumentKind::Markdown | DocumentKind::Code | DocumentKind::Image => {
-                "Too large (max 10 MB)".to_string()
-            }
+            DocumentKind::Markdown
+            | DocumentKind::Code
+            | DocumentKind::Image
+            | DocumentKind::Mermaid => "Too large (max 10 MB)".to_string(),
             DocumentKind::Pdf => "Too large (PDFs max 50 MB)".to_string(),
         }),
         DocStatus::Binary => Some("Not a text file".to_string()),

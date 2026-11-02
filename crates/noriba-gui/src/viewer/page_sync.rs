@@ -103,6 +103,13 @@ impl PageSync {
                                 restore.then(|| spec.image_view.unwrap_or(IMAGE_START)),
                             ));
                         }
+                        DocContent::Mermaid { text } => {
+                            out.push(page_script::set_mermaid_document(
+                                text,
+                                restore.then(|| spec.image_view.unwrap_or(IMAGE_START)),
+                                Some(spec.doc_version),
+                            ));
+                        }
                     }
                     self.scroll_pending = false;
                     self.bytes_shown = c.has_bytes();

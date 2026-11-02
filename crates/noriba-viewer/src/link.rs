@@ -398,8 +398,8 @@ pub fn classify(path: &Path, probe: &Probe, line: Option<u32>) -> LinkAction {
             path: path.to_path_buf(),
             line,
         },
-        // 5. image (including `.svg`): an image has no lines, so the line is dropped
-        DocumentKind::Image => LinkAction::Viewer {
+        // 5. image (including `.svg`) and Mermaid diagrams: no lines, so the line is dropped
+        DocumentKind::Image | DocumentKind::Mermaid => LinkAction::Viewer {
             path: path.to_path_buf(),
             line: None,
         },

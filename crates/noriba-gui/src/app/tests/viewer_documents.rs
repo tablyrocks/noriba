@@ -7,7 +7,10 @@ use crate::viewer::watch::{LoadEvent, WatchKey};
 fn markdown_raw(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { raw, .. } => raw,
-        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+        DocContent::Pdf { .. }
+        | DocContent::Code { .. }
+        | DocContent::Image { .. }
+        | DocContent::Mermaid { .. } => {
             panic!("expected Markdown content")
         }
     }
@@ -16,7 +19,10 @@ fn markdown_raw(c: &DocContent) -> &str {
 fn markdown_html(c: &DocContent) -> &str {
     match c {
         DocContent::Markdown { html, .. } => html,
-        DocContent::Pdf { .. } | DocContent::Code { .. } | DocContent::Image { .. } => {
+        DocContent::Pdf { .. }
+        | DocContent::Code { .. }
+        | DocContent::Image { .. }
+        | DocContent::Mermaid { .. } => {
             panic!("expected Markdown content")
         }
     }
@@ -237,4 +243,30 @@ fn a_binary_load_event_sets_the_binary_status_and_keeps_the_content() {
     let s = app.state().viewer.get(tid).unwrap();
     assert_eq!(s.status, DocStatus::Binary);
     assert!(s.content.is_some());
+}
+
+#[test]
+fn standalone_mermaid_loads_as_mermaid_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mmd = dir.path().join("arch.mmd");
+    std::fs::write(&mmd, b"graph TD\nA-->B").unwrap();
+    let kind = noriba_viewer::resolve::document_kind(&mmd);
+    assert_eq!(kind, noriba_viewer::resolve::DocumentKind::Mermaid);
+    assert_eq!(kind.label(&mmd), "Mermaid");
+    assert!(!kind.has_lines());
+
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let g = app.test_state_mut().viewer.open(tid, mmd, true);
+    let key = WatchKey { tid, generation: g };
+    let content = Arc::new(DocContent::Mermaid {
+        text: "graph TD\nA-->B".into(),
+    });
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key,
+        content: content.clone(),
+    });
+    let s = app.state().viewer.get(tid).unwrap();
+    assert_eq!(s.status, DocStatus::Ready);
+    assert_eq!(s.content, Some(content));
 }

@@ -171,8 +171,11 @@ impl App {
         let Some(s) = self.state.viewer.get(tid) else {
             return IpcStep::Reply(IpcResponse::err(NO_FILE));
         };
-        // An image has no text to search (by extension, like `check_unit`).
-        if document_kind(&s.path) == DocumentKind::Image {
+        // An image or Mermaid diagram has no text to search (by extension, like `check_unit`).
+        if matches!(
+            document_kind(&s.path),
+            DocumentKind::Image | DocumentKind::Mermaid
+        ) {
             return IpcStep::Reply(IpcResponse::err(IMAGE_NO_PLACE));
         }
         let Some(content) = s.content.clone() else {
@@ -347,6 +350,9 @@ impl App {
             (_, Some(DocContent::Image { .. })) | (DocumentKind::Image, None) => {
                 IpcResponse::ok_with_data("no outline (image)")
             }
+            (_, Some(DocContent::Mermaid { .. })) | (DocumentKind::Mermaid, None) => {
+                IpcResponse::ok_with_data("no outline (Mermaid diagram)")
+            }
             (_, None) => IpcResponse::err(LOADING),
             (_, Some(DocContent::Markdown { raw, .. })) => {
                 let items = noriba_viewer::markdown::outline(raw);
@@ -373,7 +379,7 @@ impl App {
         };
         let reply = match source_text(content) {
             None => match (content, s.pdf_view) {
-                (DocContent::Image { .. }, _) => {
+                (DocContent::Image { .. } | DocContent::Mermaid { .. }, _) => {
                     let kind = kind_name(&s.path, Some(content));
                     match (&s.status, s.image_view) {
                         (DocStatus::NotImage, _) => format!("{path} ({kind}; cannot be decoded)"),
