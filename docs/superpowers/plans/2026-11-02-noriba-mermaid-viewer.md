@@ -211,7 +211,7 @@
 
 ---
 
-### Task 7: Release Preparation for v0.5.33 (Dual-Gate Release)
+### Task 7: Release Preparation for v0.5.34 (Dual-Gate Release)
 
 **Files:**
 - Modify: `crates/noriba-gui/Cargo.toml`
@@ -219,14 +219,14 @@
 - Modify: `crates/noriba-messaging/Cargo.toml`
 - Modify: `docs/history.md`
 
-- [x] **Step 1: Bump version to 0.5.33**
-  Bump version across product crates from `0.5.32` to `0.5.33`.
+- [x] **Step 1: Bump version to 0.5.34**
+  Bump version across product crates from `0.5.32` to `0.5.34`.
 
 - [x] **Step 2: Add release notes to `docs/history.md`**
-  Record release summary for `v0.5.33 Mermaid diagram rendering (issue #138)`.
+  Record release summary for `v0.5.34 Mermaid diagram rendering (issue #138)`.
 
 - [x] **Step 3: Run Gate 1 automated QA recording**
-  Run `cargo xtask qa run --record v0.5.33` on a clean git tree.
+  Run `cargo xtask qa run --record v0.5.34` on a clean git tree.
 
 - [x] **Step 4: Commit release preparation**
-  Commit with message: `chore(release): prepare v0.5.33 release (#138)`
+  Commit with message: `chore(release): prepare v0.5.34 release (#138)`

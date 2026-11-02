@@ -15,7 +15,7 @@
   const isPdf = () => !!(pdf && document.getElementById('pdf-root'));
   const inCode = () => !!document.getElementById('code');
   // v0.5.26: an image (or its decode notice) is shown; it has no text or lines.
-  // v0.5.33: a standalone Mermaid diagram also uses image-view.
+  // v0.5.34: a standalone Mermaid diagram also uses image-view.
   const inImage = () => docKind === 'image' || docKind === 'mermaid';
   let docKind = null;     // the pushed document's kind ('pdf', 'code', 'image', 'mermaid' or Markdown)
   let mermaidReady = null;
@@ -231,7 +231,7 @@
         console.error('Failed to render Mermaid diagrams', e);
       });
     },
-    /// v0.5.33: standalone .mmd / .mermaid file rendered via image-view
+    /// v0.5.34: standalone .mmd / .mermaid file rendered via image-view
     async setMermaidDocument({ text, version }) {
       docVersion = version ?? null;
       $('raw').innerHTML = '';

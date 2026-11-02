@@ -205,7 +205,7 @@ Add a new item to `docs/qa/viewer.toml`:
 [[item]]
 id = "VIEW-014"
 title = "Mermaid diagrams in Markdown render as responsive SVGs in place of fenced code blocks; invalid diagrams show parse errors and source; standalone .mmd and .mermaid files open with zoom and pan; offline execution with no network requests"
-introduced = "v0.5.33"
+introduced = "v0.5.34"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

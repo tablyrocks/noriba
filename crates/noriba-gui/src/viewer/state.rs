@@ -60,7 +60,7 @@ pub enum DocContent {
         mime: &'static str,
         digest: u64,
     },
-    /// v0.5.33: a Mermaid diagram's text, rendered on the page by mermaid.js.
+    /// v0.5.34: a Mermaid diagram's text, rendered on the page by mermaid.js.
     Mermaid {
         text: String,
     },
