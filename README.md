@@ -44,8 +44,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   restored on the next launch; only one main window runs per executable (a second launch
   brings the running one to the front).
 
-### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13)
-- `noriba-cli view open <file>` shows a Markdown, PDF or source code file to the right of the
+### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13, Mermaid since v0.5.34)
+- `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
   terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
 - GitHub Flavored Markdown with local images and highlighted code blocks, a
@@ -60,8 +60,14 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   pages). A saved change reloads at the same page, and the page and zoom are restored on
   the next launch.
 - **Source code** (v0.5.13): any other text file (`src/main.rs`, `Cargo.toml`, `.gitignore`, …)
-  opens with line numbers and syntax highlighting; binary files are refused. Images are not
-  supported yet.
+  opens with line numbers and syntax highlighting; binary files are refused.
+- **Images** (v0.5.26): PNG, JPEG, GIF, WebP and SVG open on their own, fitted to the viewer,
+  with zoom (`Ctrl` / `⌘` + wheel, pinch or `+` / `-` / `0`) and drag to pan.
+- **Mermaid diagrams** (v0.5.34): ```` ```mermaid ```` blocks in Markdown are drawn as diagrams
+  that fit the page width (click one to see it at full size), and `.mmd` / `.mermaid` files
+  open on their own with the same zoom and pan as an image. The diagrams follow the light /
+  dark theme, a syntax error shows the message next to the source, and the bundled
+  mermaid.js works offline.
 - **Jumps and search** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`, `view find <text>`
   (`--next` / `--prev`), `view outline` (headings or PDF bookmarks) and `view status` let an
   agent point you at a place; `view open` also takes `file:12` or a whole copied quote, and
@@ -207,6 +213,7 @@ Inside a noriba terminal:
 noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
 noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
+noriba-cli view open flow.mmd    # a Mermaid diagram, drawn like an image
 noriba-cli view goto p.3         # move to a line, a line range or a PDF page
 noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
 noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
@@ -215,7 +222,8 @@ noriba-cli view close            # close it
 ```
 
 - `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
-- Markdown (`.md` / `.markdown`) and source code up to 10 MB, PDF (`.pdf`) up to 50 MB.
+- Markdown (`.md` / `.markdown`), images, Mermaid (`.mmd` / `.mermaid`) and source code up
+  to 10 MB, PDF (`.pdf`) up to 50 MB.
   WSL paths (`/mnt/c/...`, `/home/...`) are translated automatically.
 - Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error or not run
   inside a noriba terminal.

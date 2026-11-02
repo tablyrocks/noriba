@@ -24,13 +24,15 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - ターミナルの名前は、カレントディレクトリ (OSC 7) か、実行中のプログラムが設定したタイトルのうち、最後に変わったほうに追従します。
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
 
-### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13 から)
-- `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
+### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、Mermaid は v0.5.34 から)
+- `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、画像、Mermaid、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
 - GitHub Flavored Markdown に対応し、ローカルの画像やシンタックスハイライト付きのコードブロックも表示します。**Preview | Raw** の切り替えがあり、色とフォントサイズはターミナルのテーマに合わせます。
 - **ライブリロード**: エージェントがファイルを保存すると、スクロール位置を保ったままページがその場で更新され、ヘッダに ✨ Updated と表示されます。
 - **引用としてコピー**: 文字を選択すると `README.md:12-15 "引用した文字"` の形 (または普通のテキスト) でコピーされます。右クリックでエージェントのプロンプトに貼り付けられます。
 - **PDF** (v0.5.8、pdf.js): ページを幅に合わせて表示し、文字も選択できます。ヘッダに `p.N / M` のページ表示があり、`Ctrl` / `⌘` + ホイール、または `+` / `-` / `0` でズームできます。注釈のアイコンはホバー / クリックでポップアップを表示し、引用は `spec.pdf p.3 "引用した文字"` の形になります (ページをまたぐと `p.3-4`)。保存し直されたときは同じページのまま再読み込みし、ページとズームは次回の起動時に復元されます。
-- **ソースコード** (v0.5.13): それ以外のテキストファイル (`src/main.rs`、`Cargo.toml`、`.gitignore` など) は、行番号とシンタックスハイライト付きで開きます。バイナリファイルは開きません。画像にはまだ対応していません。
+- **ソースコード** (v0.5.13): それ以外のテキストファイル (`src/main.rs`、`Cargo.toml`、`.gitignore` など) は、行番号とシンタックスハイライト付きで開きます。バイナリファイルは開きません。
+- **画像** (v0.5.26): PNG、JPEG、GIF、WebP、SVG を、ビューアの大きさに収めて単独で開きます。ズーム (`Ctrl` / `⌘` + ホイール、ピンチ、`+` / `-` / `0`) とドラッグでの移動ができます。
+- **Mermaid の図** (v0.5.34): Markdown の ```` ```mermaid ```` ブロックを、ページの幅に収まる図として描きます (クリックすると原寸で表示)。`.mmd` / `.mermaid` ファイルは単独で開き、画像と同じようにズームと移動ができます。図の色はライト / ダークのテーマに合わせ、文法の誤りがあればソースと一緒にエラーを表示します。mermaid.js を同梱しているのでオフラインでも描けます。
 - **ジャンプと検索** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`、`view find <text>` (`--next` / `--prev`)、`view outline` (見出しまたは PDF のしおり)、`view status` で、エージェントが文書の中の場所を示せます。`view open` には `file:12` や、コピーした引用をそのまま渡すこともでき、Markdown の `#` リンクはその見出しへジャンプします。
 - ビューアはターミナルごとに 1 つです。裏にあるターミナルからファイルを開いても画面を奪わず、代わりに文書のアイコンを表示します。
 - `Ctrl+Shift+E` / `⌘E` でターミナルとビューアの間でフォーカスを移します。
@@ -124,6 +126,7 @@ noriba のターミナルの中で:
 noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
 noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
+noriba-cli view open flow.mmd    # a Mermaid diagram, drawn like an image
 noriba-cli view goto p.3         # move to a line, a line range or a PDF page
 noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
 noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
@@ -131,10 +134,10 @@ noriba-cli view status           # which file and which line / page is on screen
 noriba-cli view close            # close it
 ```
 
-`view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF やソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
+`view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF、画像、Mermaid の図、ソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
-- Markdown (`.md` / `.markdown`) とソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
+- Markdown (`.md` / `.markdown`)、画像、Mermaid (`.mmd` / `.mermaid`)、ソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
 - 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤りか noriba のターミナルの外で実行した場合です。
 - ビューアの中では、`Esc` でターミナルにフォーカスを戻し、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクはブラウザーで開き、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
 - 詳しい使い方: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)

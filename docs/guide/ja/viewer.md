@@ -46,10 +46,12 @@ noriba-cli view close              # ビューアを閉じる
 | Markdown | `.md`、`.markdown` | 10 MB |
 | PDF | `.pdf` | 50 MB |
 | 画像 | `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg` | 10 MB |
-| ソースコードなどのテキスト | 画像以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
+| Mermaid の図 (v0.5.34) | `.mmd`、`.mermaid` | 10 MB |
+| ソースコードなどのテキスト | 画像と Mermaid の図以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
 
 - 拡張子の大文字小文字は区別しません (`README.MD` も開けます)。
 - 画像 (`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`。10 MB まで) は、ビューアの大きさに収めて単独で開きます。`Ctrl` / `⌘` + ホイール、ピンチ、`Ctrl` / `⌘` + `+` / `-` / `0` でズームし、ドラッグで動かせます。画像には行もページもないので、`x.png:12`、`goto`、`find` は断られ (`an image has no lines or pages to address`)、`outline` は `no outline (image)` と表示します。
+- Mermaid の図 (`.mmd`、`.mermaid`、v0.5.34) は、図に描いてから画像と同じように表示します。ビューアの大きさに収め、ズームと移動も画像と同じです。`x.mmd:12`、`goto`、`find` も同じように断られます (`outline` は `no outline (Mermaid diagram)` と表示)。文法に誤りがあるときは、図の代わりに `Mermaid syntax error: …` とソースを表示します。
 - 上限を超えるファイルも開くことはできますが、ビューアには `Too large (max 10 MB)` (PDF は `Too large (PDFs max 50 MB)`) と表示されます。
 - バイナリに見えるソースファイルやテキストファイル (先頭 8 KiB に NUL バイトがあるもの。UTF-16 のテキストも含みます) は、中身の代わりに `Not a text file` と表示されます。
 
@@ -84,8 +86,9 @@ noriba-cli view close              # ビューアを閉じる
 - URL の自動リンク
 - 脚注
 - コードブロックの色分け (シンタックスハイライト)
+- ```` ```mermaid ```` のコードブロックに書いた Mermaid の図 (v0.5.34): ページの幅に収めて描きます。図をクリックすると原寸で表示し、もう一度クリックすると幅に戻ります。色はライト / ダークの配色に合わせます。文法に誤りがあるブロックはソースの上に `Mermaid syntax error: …` を表示し、文書の残りはそのまま表示します。mermaid.js を同梱しているので、ネットワークは要りません。
 
-数式や Mermaid の図には対応していません。Markdown の中に書いた HTML は表示されず、取り除かれます。
+数式には対応していません。Markdown の中に書いた HTML は表示されず、取り除かれます。
 
 ヘッダーの `Preview | Raw` で、整形した表示 (`Preview`) と、行番号付きのソースそのまま (`Raw`) を切り替えられます。
 
