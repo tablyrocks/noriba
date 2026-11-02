@@ -183,4 +183,19 @@ mod tests {
         assert!(!bytes.is_empty());
         assert!(shell_asset("LICENSE-mermaid", WINDOWS_ORIGIN).is_none());
     }
+
+    #[test]
+    fn mermaid_expansion_styling_and_script_logic() {
+        let (css_bytes, _) = shell_asset("viewer.css", WINDOWS_ORIGIN).unwrap();
+        let css = String::from_utf8(css_bytes).unwrap();
+        assert!(css.contains(".mermaid-diagram.expanded"));
+        assert!(css.contains("var(--natural-width"));
+        // Never allow `width: auto` on expanded svg, which causes 0px collapse in max-content container.
+        assert!(!css.contains(".mermaid-diagram.expanded svg { max-width:none; width:auto;"));
+
+        let (js_bytes, _) = shell_asset("viewer.js", WINDOWS_ORIGIN).unwrap();
+        let js = String::from_utf8(js_bytes).unwrap();
+        assert!(js.contains("--natural-width"));
+        assert!(js.contains("div.classList.toggle('expanded')"));
+    }
 }

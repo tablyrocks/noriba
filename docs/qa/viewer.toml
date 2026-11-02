@@ -1455,5 +1455,23 @@ kind = "auto"
 tests = [
   "noriba-viewer[lib]::resolve::tests::mermaid_extension_detection",
   "noriba-viewer[lib]::shell::tests::mermaid_min_js_is_served_as_a_script",
+  "noriba-viewer[lib]::shell::tests::mermaid_expansion_styling_and_script_logic",
   "noriba-gui[lib]::app::tests::viewer_documents::standalone_mermaid_loads_as_mermaid_kind",
 ]
+
+[[item]]
+id = "VIEW-070"
+title = "Mermaid diagram click-to-expand: clicking an inline diagram toggles between fitting the container and rendering at natural full size with document-wide horizontal scrolling, cursor indicates zoom-in and zoom-out, and re-clicking restores container fit without blanking or collapsing"
+introduced = "v0.5.33"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["crates/noriba-viewer/assets/viewer.js", "crates/noriba-viewer/assets/viewer.css"]
+steps = """
+1. Open a Markdown document containing a wide Mermaid diagram (`noriba-cli view open doc.md`)
+2. Verify the diagram fits within the container width (cursor: zoom-in)
+3. Click the diagram; verify it expands to 100% natural width, text is crisp, and the page scrolls horizontally
+4. Click the diagram again; verify it shrinks back to fit the container without blanking out
+"""
+expect = "1: diagram fits container; 2: cursor is zoom-in; 3: diagram expands to natural width with horizontal scroll, no disappearing; 4: diagram returns to container fit"
