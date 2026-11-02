@@ -225,8 +225,8 @@
 - [x] **Step 2: Add release notes to `docs/history.md`**
   Record release summary for `v0.5.33 Mermaid diagram rendering (issue #138)`.
 
-- [ ] **Step 3: Run Gate 1 automated QA recording**
-  Run `cargo xtask qa run --record 0.5.33` on a clean git tree.
+- [x] **Step 3: Run Gate 1 automated QA recording**
+  Run `cargo xtask qa run --record v0.5.33` on a clean git tree.
 
-- [ ] **Step 4: Commit release preparation**
+- [x] **Step 4: Commit release preparation**
   Commit with message: `chore(release): prepare v0.5.33 release (#138)`
