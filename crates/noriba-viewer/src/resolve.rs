@@ -18,7 +18,7 @@ pub enum DocumentKind {
     Code,
     /// v0.5.26: a PNG / JPEG / GIF / WebP / SVG file (shown as an image).
     Image,
-    /// v0.5.33: a Mermaid diagram (.mmd / .mermaid file).
+    /// v0.5.34: a Mermaid diagram (.mmd / .mermaid file).
     Mermaid,
 }
 

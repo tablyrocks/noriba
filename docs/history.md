@@ -3323,10 +3323,25 @@ plan `docs/superpowers/plans/2026-10-30-noriba-issue158-status-marks.md`.
   and the 24 themes' status colors in the gallery and the theme guide.
 
 
-## v0.5.33 Mermaid diagram rendering (issue #138) (2026-11-02)
+## v0.5.33 carousel clip keeps the leftmost card's border (issue #161) (2026-10-31)
 
-Branch `feat/viewer-mermaid-138`, spec `docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md`,
-plan `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`.
+Branch `fix/carousel-preview-clip`, PR #162 (merge `b99ea10e`, tagged `v0.5.33`). Recorded after the fact: the tag
+was pushed without a version bump (the crates still read 0.5.32) or a history entry.
+
+- Why: strokes are centered on the path, so the leftmost preview card (at `viewport_rect.x`) lost the outer half of its
+  border (1 px of an active card's 2 px) and its left Level 1 shadow to the carousel clip.
+- Fix: the carousel clip widens horizontally by `NAV_GAP_PX` (8 px) on both sides in the gallery widget and in
+  `widget_tree/draw/preview.rs`, matching the vertical headroom; the 8 px gap keeps it off the chevrons.
+- Tests: `carousel_draw_clip_expands_horizontally_by_nav_gap` (gallery) and
+  `draw_preview_carousel_clip_expands_horizontally_by_nav_gap` (gui). No `qa run --record` was made for this tag.
+
+
+## v0.5.34 Mermaid diagram rendering (issue #138) (2026-11-02)
+
+Branch `feat/viewer-mermaid-138`, PR #166 (merge `e7f14d46`), spec
+`docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md`,
+plan `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`. Built and gated as v0.5.33, then renumbered to
+v0.5.34 because the `v0.5.33` tag was already on #162 (crate versions, `introduced`, QA result files and this entry).
 
 - Why: Markdown documents frequently contain architectural flowcharts, sequence diagrams, and class diagrams
   expressed in Mermaid (```mermaid) code blocks. Previously, noriba displayed them as raw code. Additionally,
@@ -3344,3 +3359,5 @@ plan `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`.
   encountered, preserving fast initial render times for regular Markdown and code documents.
 - QA: docs/qa/viewer.toml gained item VIEW-069 covering file extension detection, embedded asset serving, and
   viewer document loading.
+- Gate 1: Windows and macOS at `09c07553` (Windows tests 3932 passed / 0 failed / 10 ignored, macOS 3828 passed /
+  0 failed / 5 ignored), recorded as `docs/qa/results/v0.5.34-{windows,macos}.json` (renamed from v0.5.33).

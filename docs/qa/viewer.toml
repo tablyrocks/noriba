@@ -1449,7 +1449,7 @@ expect = "1: the whole image shows with no upscaling; 2: the detail under the po
 [[item]]
 id = "VIEW-069"
 title = "Mermaid diagram rendering: diagrams in Markdown fenced code blocks (```mermaid) render as inline SVG fitted to container width, standalone .mmd and .mermaid files load as Mermaid documents and display via image view with zoom and pan, syntax errors display an error banner and original source, and the mermaid.min.js asset is served on demand"
-introduced = "v0.5.33"
+introduced = "v0.5.34"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1462,7 +1462,7 @@ tests = [
 [[item]]
 id = "VIEW-070"
 title = "Mermaid diagram click-to-expand: clicking an inline diagram toggles between fitting the container and rendering at natural full size with document-wide horizontal scrolling, cursor indicates zoom-in and zoom-out, and re-clicking restores container fit without blanking or collapsing"
-introduced = "v0.5.33"
+introduced = "v0.5.34"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "other"

@@ -76,7 +76,7 @@ pub fn set_image_document(
     format!("window.noriba.setDocument({arg});")
 }
 
-/// v0.5.33: a Mermaid diagram document; rendered to SVG on the page and
+/// v0.5.34: a Mermaid diagram document; rendered to SVG on the page and
 /// passed to noribaImage (shares ImageView position for zoom / pan).
 pub fn set_mermaid_document(
     text: &str,

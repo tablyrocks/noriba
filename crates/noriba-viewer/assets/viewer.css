@@ -44,7 +44,7 @@ a.anchor { display: none; }
 #image-error { color:var(--muted); padding:24px 0; }
 /* The host shows the same words in the header and in #status: the in-body notice is enough. */
 #doc:has(#image-error) ~ #status { display:none; }
-/* v0.5.33: Mermaid diagram rendering */
+/* v0.5.34: Mermaid diagram rendering */
 .mermaid-diagram { margin:1em 0; display:flex; justify-content:center; cursor:zoom-in; user-select:none; max-width:100%; overflow-x:auto; }
 .mermaid-diagram svg { max-width:100%; height:auto; display:block; }
 .mermaid-diagram.expanded { cursor:zoom-out; justify-content:flex-start; width:max-content; min-width:100%; max-width:none; overflow-x:visible; }
