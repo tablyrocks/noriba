@@ -136,25 +136,25 @@
 - Consumes: `mermaid.min.js` served at `/mermaid.min.js`
 - Produces: Inline SVG rendering for Markdown `code.language-mermaid` with width fit and error handling
 
-- [ ] **Step 1: Implement lazy `ensureMermaid()` in `viewer.js`**
+- [x] **Step 1: Implement lazy `ensureMermaid()` in `viewer.js`**
   Add async helper to inject `<script src="mermaid.min.js">` only when Mermaid is required.
   Configure Mermaid with `securityLevel: 'strict'` and active dark/light theme.
 
-- [ ] **Step 2: Implement Markdown inline rendering loop**
+- [x] **Step 2: Implement Markdown inline rendering loop**
   When document is Markdown, query all `#doc pre code.language-mermaid`.
   Call `mermaid.render()`, replacing the `<pre>` container with `<div class="mermaid-diagram">...</div>`.
   On parse error, render `.mermaid-error` banner followed by the formatted code block.
 
-- [ ] **Step 3: Add CSS styles in `viewer.css`**
+- [x] **Step 3: Add CSS styles in `viewer.css`**
   Style `.mermaid-diagram` with `max-width: 100%; height: auto; display: flex; justify-content: center;`
   Style `.mermaid-error` with warning badge styling.
 
-- [ ] **Step 4: Verify WebView rendering via test**
+- [x] **Step 4: Verify WebView rendering via test**
   Run `cargo test -p noriba-gui --lib app::tests::viewer_messages`
   Run `cargo check-win`
   Run `cargo check-mac`
 
-- [ ] **Step 5: Commit changes**
+- [x] **Step 5: Commit changes**
   Commit with message: `feat(viewer): render inline Mermaid diagrams in Markdown (#138)`
 
 ---
@@ -169,22 +169,22 @@
 - Consumes: Rendered SVG string from Mermaid
 - Produces: Interactive zoom/pan/fit canvas for standalone `.mmd` files
 
-- [ ] **Step 1: Enable inline SVG source in `image-view.js`**
+- [x] **Step 1: Enable inline SVG source in `image-view.js`**
   In `noribaImage.open(opts)`, allow `opts.src` to be set directly (e.g. data URL or blob URL) instead of strictly `'image/' + version`.
 
-- [ ] **Step 2: Handle `docKind === 'mermaid'` in `viewer.js`**
+- [x] **Step 2: Handle `docKind === 'mermaid'` in `viewer.js`**
   Implement `this.setMermaidDocument(args)` in `viewer.js`:
   - Call `ensureMermaid()`.
   - Render SVG from `args.text`.
   - If valid: convert to data URL and invoke `noribaImage.open({ src: dataUrl, mime: 'image/svg+xml', version, host: $('doc'), post })`.
   - If error: show syntax error container with raw code.
 
-- [ ] **Step 3: Test standalone Mermaid loading and interaction**
+- [x] **Step 3: Test standalone Mermaid loading and interaction**
   Run `cargo test -p noriba-gui --lib app::tests::viewer_`
   Run `cargo check-win`
   Run `cargo check-mac`
 
-- [ ] **Step 4: Commit changes**
+- [x] **Step 4: Commit changes**
   Commit with message: `feat(viewer): render standalone .mmd files via image viewer (#138)`
 
 ---
