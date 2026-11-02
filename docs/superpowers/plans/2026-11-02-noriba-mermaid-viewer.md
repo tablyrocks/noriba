@@ -195,17 +195,17 @@
 - Modify: `docs/qa/viewer.toml`
 - Modify: `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`
 
-- [ ] **Step 1: Add `VIEW-014` item to `docs/qa/viewer.toml`**
+- [x] **Step 1: Add `VIEW-069` item to `docs/qa/viewer.toml`**
   Register automated tests verifying Mermaid file resolution, content loading, and inline rendering.
 
-- [ ] **Step 2: Run all checks and full test suite**
+- [x] **Step 2: Run all checks and full test suite**
   Run `cargo fmt --all --check`
   Run `cargo check-win`
   Run `cargo check-mac`
   Run `cargo xtask qa lint`
   Run `cargo test --workspace`
 
-- [ ] **Step 3: Mark plan complete and commit**
+- [x] **Step 3: Mark plan complete and commit**
   Check all boxes in `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`.
   Commit with message: `docs(plan): complete implementation plan for issue #138 (#138)`
 
@@ -219,10 +219,10 @@
 - Modify: `crates/noriba-messaging/Cargo.toml`
 - Modify: `docs/history.md`
 
-- [ ] **Step 1: Bump version to 0.5.33**
+- [x] **Step 1: Bump version to 0.5.33**
   Bump version across product crates from `0.5.32` to `0.5.33`.
 
-- [ ] **Step 2: Add release notes to `docs/history.md`**
+- [x] **Step 2: Add release notes to `docs/history.md`**
   Record release summary for `v0.5.33 Mermaid diagram rendering (issue #138)`.
 
 - [ ] **Step 3: Run Gate 1 automated QA recording**
