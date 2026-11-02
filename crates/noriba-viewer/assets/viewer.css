@@ -45,8 +45,10 @@ a.anchor { display: none; }
 /* The host shows the same words in the header and in #status: the in-body notice is enough. */
 #doc:has(#image-error) ~ #status { display:none; }
 /* v0.5.33: Mermaid diagram rendering */
-.mermaid-diagram { max-width:100%; margin:1em 0; display:flex; justify-content:center; overflow-x:auto; }
-.mermaid-diagram svg { max-width:100%; height:auto; }
+.mermaid-diagram { margin:1em 0; display:flex; justify-content:center; cursor:zoom-in; user-select:none; }
+.mermaid-diagram svg { max-width:100%; height:auto; display:block; }
+.mermaid-diagram.expanded { cursor:zoom-out; justify-content:flex-start; width:max-content; max-width:none; }
+.mermaid-diagram.expanded svg { max-width:none; width:auto; height:auto; }
 .mermaid-error { margin:1em 0; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
 .mermaid-error .mermaid-error-banner { background:rgba(239,68,68,.15); color:#f87171; padding:6px 12px; font-size:.9em; font-family:var(--mono-font); display:flex; align-items:center; gap:8px; }
 .mermaid-error pre { margin:0; border-radius:0; border-top:1px solid var(--border); }

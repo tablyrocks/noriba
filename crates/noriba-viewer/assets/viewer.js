@@ -189,6 +189,12 @@
             const div = document.createElement('div');
             div.className = 'mermaid-diagram';
             div.innerHTML = svg;
+            div.title = 'Click to view full size';
+            div.addEventListener('click', () => {
+              div.classList.toggle('expanded');
+              div.title = div.classList.contains('expanded') ? 'Click to fit container' : 'Click to view full size';
+              postScroll();
+            });
             pre.replaceWith(div);
           } catch (err) {
             if (docVersion !== version) return;
