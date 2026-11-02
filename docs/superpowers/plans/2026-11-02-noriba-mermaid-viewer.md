@@ -208,3 +208,25 @@
 - [ ] **Step 3: Mark plan complete and commit**
   Check all boxes in `docs/superpowers/plans/2026-11-02-noriba-mermaid-viewer.md`.
   Commit with message: `docs(plan): complete implementation plan for issue #138 (#138)`
+
+---
+
+### Task 7: Release Preparation for v0.5.33 (Dual-Gate Release)
+
+**Files:**
+- Modify: `crates/noriba-gui/Cargo.toml`
+- Modify: `crates/noriba-viewer/Cargo.toml`
+- Modify: `crates/noriba-messaging/Cargo.toml`
+- Modify: `docs/history.md`
+
+- [ ] **Step 1: Bump version to 0.5.33**
+  Bump version across product crates from `0.5.32` to `0.5.33`.
+
+- [ ] **Step 2: Add release notes to `docs/history.md`**
+  Record release summary for `v0.5.33 Mermaid diagram rendering (issue #138)`.
+
+- [ ] **Step 3: Run Gate 1 automated QA recording**
+  Run `cargo xtask qa run --record 0.5.33` on a clean git tree.
+
+- [ ] **Step 4: Commit release preparation**
+  Commit with message: `chore(release): prepare v0.5.33 release (#138)`
