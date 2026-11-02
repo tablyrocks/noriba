@@ -12,6 +12,7 @@ const CODE_VIEW_JS: &[u8] = include_bytes!("../assets/code-view.js");
 const IMAGE_VIEW_JS: &[u8] = include_bytes!("../assets/image-view.js");
 const NAV_JS: &[u8] = include_bytes!("../assets/nav.js");
 const HLJS: &[u8] = include_bytes!("../assets/highlight.min.js");
+const MERMAID_JS: &[u8] = include_bytes!("../assets/mermaid.min.js");
 
 const PDF_VIEW_JS: &[u8] = include_bytes!("../assets/pdf-view.js");
 
@@ -59,6 +60,7 @@ pub fn shell_asset(path: &str, origin: &str) -> Option<(Vec<u8>, &'static str)> 
         "image-view.js" => Some((IMAGE_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
         "nav.js" => Some((NAV_JS.to_vec(), "text/javascript; charset=utf-8")),
         "pdf-view.js" => Some((PDF_VIEW_JS.to_vec(), "text/javascript; charset=utf-8")),
+        "mermaid.min.js" => Some((MERMAID_JS.to_vec(), "text/javascript; charset=utf-8")),
         _ => None,
     }
 }
@@ -172,5 +174,13 @@ mod tests {
                 .unwrap()
                 .contains("<script src=\"image-view.js\">")
         );
+    }
+
+    #[test]
+    fn mermaid_min_js_is_served_as_a_script() {
+        let (bytes, mime) = shell_asset("mermaid.min.js", WINDOWS_ORIGIN).unwrap();
+        assert_eq!(mime, "text/javascript; charset=utf-8");
+        assert!(!bytes.is_empty());
+        assert!(shell_asset("LICENSE-mermaid", WINDOWS_ORIGIN).is_none());
     }
 }
