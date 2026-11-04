@@ -24,22 +24,22 @@
 **Files:**
 - Modify: `crates/noriba-gui/src/viewer/session_env.rs`
 
-- [ ] **Step 1: Write failing unit tests for default injection, custom override preservation, and WSLENV inclusion**
+- [x] **Step 1: Write failing unit tests for default injection, custom override preservation, and WSLENV inclusion**
   Add test functions to `mod tests` in `crates/noriba-gui/src/viewer/session_env.rs`:
   - `agy_cli_osc7501_is_added_by_default()`
   - `agy_cli_osc7501_preserves_existing_value()`
   - Update `wsl_sessions_extend_wslenv_keeping_the_users_entries()` to verify `AGY_CLI_OSC7501` is part of `WSLENV`.
 
-- [ ] **Step 2: Run tests to confirm test failure (Red)**
+- [x] **Step 2: Run tests to confirm test failure (Red)**
   Run: `cargo test -p noriba-gui --lib viewer::session_env`
   Confirm failure due to missing `AGY_CLI_OSC7501`.
 
-- [ ] **Step 3: Implement `AGY_CLI_OSC7501` injection in `apply_session_env` (Green)**
+- [x] **Step 3: Implement `AGY_CLI_OSC7501` injection in `apply_session_env` (Green)**
   In `crates/noriba-gui/src/viewer/session_env.rs`:
   - Append `("AGY_CLI_OSC7501".into(), "on".into())` if `spec.env` does not already contain `"AGY_CLI_OSC7501"`.
   - Add `"AGY_CLI_OSC7501"` to `entries` when `is_wsl` is true.
 
-- [ ] **Step 4: Run tests to confirm pass (Green)**
+- [x] **Step 4: Run tests to confirm pass (Green)**
   Run: `cargo test -p noriba-gui --lib viewer::session_env`
   Confirm all unit tests in `session_env.rs` pass.
 
@@ -51,17 +51,17 @@
 - Modify: `crates/noriba-gui/tests/viewer_session_env.rs`
 - Modify: `docs/qa/viewer.toml`
 
-- [ ] **Step 1: Add assertions for `AGY_CLI_OSC7501` to integration tests in `viewer_session_env.rs`**
+- [x] **Step 1: Add assertions for `AGY_CLI_OSC7501` to integration tests in `viewer_session_env.rs`**
   - Verify `env_of(&spec, "AGY_CLI_OSC7501") == Some("on")` in `spawned_terminals_get_their_own_id_in_the_env`.
   - Verify `env_of(&spec, "AGY_CLI_OSC7501") == Some("on")` in `reconnect_keeps_the_same_terminal_id`.
   - Verify `env_of(spec, "AGY_CLI_OSC7501") == Some("on")` in `restored_and_first_run_terminals_get_env`.
   - Verify `env_of(&specs[0], "AGY_CLI_OSC7501").is_none()` in `without_a_viewer_env_nothing_is_added`.
 
-- [ ] **Step 2: Run integration tests**
+- [x] **Step 2: Run integration tests**
   Run: `cargo test -p noriba-gui --test viewer_session_env`
   Confirm all tests pass.
 
-- [ ] **Step 3: Update QA Manifest item `VIEW-013`**
+- [x] **Step 3: Update QA Manifest item `VIEW-013`**
   Update `docs/qa/viewer.toml` item `VIEW-013` title to reflect `AGY_CLI_OSC7501` and `WSLENV` extension.
   Run: `cargo xtask qa lint`
   Confirm QA manifest validation passes.
@@ -73,14 +73,14 @@
 **Files:**
 - Verify workspace integrity.
 
-- [ ] **Step 1: Run cross-target compilation checks**
+- [x] **Step 1: Run cross-target compilation checks**
   Run: `cargo check-win`
   Run: `cargo check-mac`
 
-- [ ] **Step 2: Run linter and formatting checks**
+- [x] **Step 2: Run linter and formatting checks**
   Run: `cargo clippy --workspace --all-targets -- -D warnings`
   Run: `cargo fmt --all --check`
 
-- [ ] **Step 3: Run full workspace test suite**
+- [x] **Step 3: Run full workspace test suite**
   Run: `cargo test -p noriba-gui --lib viewer::session_env`
   Run: `cargo test -p noriba-gui --test viewer_session_env`

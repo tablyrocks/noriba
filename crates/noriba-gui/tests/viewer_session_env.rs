@@ -25,6 +25,7 @@ fn spawned_terminals_get_their_own_id_in_the_env() {
         Some(tid.into_uuid().to_string().as_str())
     );
     assert_eq!(env_of(&spec, "NORIBA_IPC"), Some("EP"));
+    assert_eq!(env_of(&spec, "AGY_CLI_OSC7501"), Some("on"));
 }
 
 #[test]
@@ -37,6 +38,7 @@ fn reconnect_keeps_the_same_terminal_id() {
         Some(tid.into_uuid().to_string().as_str())
     );
     assert_eq!(env_of(&spec, "NORIBA_IPC"), Some("EP"));
+    assert_eq!(env_of(&spec, "AGY_CLI_OSC7501"), Some("on"));
 }
 
 #[test]
@@ -52,6 +54,7 @@ fn restored_and_first_run_terminals_get_env() {
         env_of(&specs[0], "NORIBA_TERMINAL_ID"),
         Some(tid.into_uuid().to_string().as_str())
     );
+    assert_eq!(env_of(&specs[0], "AGY_CLI_OSC7501"), Some("on"));
     // Restore: every persisted terminal keeps its own id.
     let ws = noriba_gui::state::persist::snapshot(&state);
     let (restored, specs) = App::test_restore_specs(&ws, Some(&base));
@@ -68,6 +71,7 @@ fn restored_and_first_run_terminals_get_env() {
             Some(t.id.into_uuid().to_string().as_str())
         );
         assert_eq!(env_of(spec, "NORIBA_IPC"), Some("EP"));
+        assert_eq!(env_of(spec, "AGY_CLI_OSC7501"), Some("on"));
     }
 }
 
@@ -75,4 +79,5 @@ fn restored_and_first_run_terminals_get_env() {
 fn without_a_viewer_env_nothing_is_added() {
     let (_, specs) = App::test_first_run_specs(None);
     assert!(env_of(&specs[0], "NORIBA_TERMINAL_ID").is_none());
+    assert!(env_of(&specs[0], "AGY_CLI_OSC7501").is_none());
 }

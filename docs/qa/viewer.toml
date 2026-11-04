@@ -337,7 +337,7 @@ tests_windows = [
 
 [[item]]
 id = "VIEW-013"
-title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions get NORIBA_CLI (the exe path) and extend WSLENV with NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p keeping the user's entries, nothing is added without an IPC server (Windows also: the exe folder is appended when only noriba's own PATH has it, since portable-pty rebuilds the child's environment from the registry)"
+title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect), NORIBA_IPC and AGY_CLI_OSC7501=on (preserving pre-existing values), the exe folder is appended to PATH once, WSL sessions get NORIBA_CLI (the exe path) and extend WSLENV with NORIBA_TERMINAL_ID:NORIBA_IPC:AGY_CLI_OSC7501:NORIBA_CLI/p keeping the user's entries, nothing is added without an IPC server (Windows also: the exe folder is appended when only noriba's own PATH has it, since portable-pty rebuilds the child's environment from the registry)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -347,6 +347,8 @@ tests_windows = [
   "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id",
   "noriba-gui[test:viewer_session_env]::without_a_viewer_env_nothing_is_added",
   "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept",
+  "noriba-gui[lib]::viewer::session_env::tests::agy_cli_osc7501_is_added_by_default",
+  "noriba-gui[lib]::viewer::session_env::tests::agy_cli_osc7501_preserves_existing_value",
   "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once",
   "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries",
   "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_get_the_cli_path_translated_through_wslenv",
@@ -358,6 +360,8 @@ tests_macos = [
   "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id",
   "noriba-gui[test:viewer_session_env]::without_a_viewer_env_nothing_is_added",
   "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept",
+  "noriba-gui[lib]::viewer::session_env::tests::agy_cli_osc7501_is_added_by_default",
+  "noriba-gui[lib]::viewer::session_env::tests::agy_cli_osc7501_preserves_existing_value",
   "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once",
   "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries",
   "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_get_the_cli_path_translated_through_wslenv",
