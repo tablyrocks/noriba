@@ -18,6 +18,7 @@ fn terminal(state: &mut AppState, project: usize) -> TerminalId {
         name: "t".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     id
 }

@@ -3,20 +3,14 @@
 use noriba_gallery::primitives::Rect;
 use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
+use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::widget_tree::WidgetTree;
 use noriba_gui::widget_tree::build::build_widget_tree;
 use noriba_gui::widget_tree::node::{RailTileRow, WidgetNode};
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
-    TerminalSpec {
-        id,
-        shell: ShellChoice::PowerShell5,
-        name: "shell".into(),
-        cwd: None,
-        status: TerminalStatus::Alive,
-    }
+    TerminalSpec::plant_with_id(id, ShellChoice::PowerShell5, None)
 }
 
 fn seeded_viewport() -> (AppState, Rect) {

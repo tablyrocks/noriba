@@ -81,6 +81,7 @@ fn push_local(app: &mut App, pid: ProjectId, name: &str) -> TerminalId {
             name: name.into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     id
 }

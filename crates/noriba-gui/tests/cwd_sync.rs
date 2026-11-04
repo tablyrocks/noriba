@@ -29,6 +29,7 @@ fn project_with_terminal(tid: TerminalId) -> Project {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     project
 }

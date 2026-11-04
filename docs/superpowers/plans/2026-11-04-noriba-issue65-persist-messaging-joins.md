@@ -31,20 +31,20 @@
 **Files:**
 - Modify: `crates/noriba-config/src/workspace.rs`
 
-- [ ] **Step 1: Write failing unit test for `PersistedMessagingJoin` round-trip in `workspace.rs`**
+- [x] **Step 1: Write failing unit test for `PersistedMessagingJoin` round-trip in `workspace.rs`**
   Add `messaging_join_round_trips_and_is_optional()` test to `crates/noriba-config/src/workspace.rs` verifying that:
   - `PersistedMessagingJoin` serializes and deserializes accurately with all fields (`role`, `desc`, `auto_enter`, `raw`, `share_screen`).
   - An older TOML without `messaging` deserializes with `messaging = None`.
 
-- [ ] **Step 2: Run test to confirm failure (Red)**
+- [x] **Step 2: Run test to confirm failure (Red)**
   Run: `cargo test -p noriba-config --lib workspace::tests::messaging_join`
   Confirm compilation/test failure.
 
-- [ ] **Step 3: Define `PersistedMessagingJoin` and update `PersistedTerminalSpec` (Green)**
+- [x] **Step 3: Define `PersistedMessagingJoin` and update `PersistedTerminalSpec` (Green)**
   Add `PersistedMessagingJoin` struct and `messaging: Option<PersistedMessagingJoin>` field with `#[serde(default, skip_serializing_if = "Option::is_none")]` in `crates/noriba-config/src/workspace.rs`.
   Add `fn default_true() -> bool { true }`.
 
-- [ ] **Step 4: Run tests to confirm pass (Green)**
+- [x] **Step 4: Run tests to confirm pass (Green)**
   Run: `cargo test -p noriba-config`
   Confirm all tests pass.
 
@@ -56,18 +56,18 @@
 - Modify: `crates/noriba-gui/src/state/project.rs`
 - Modify: `crates/noriba-gui/src/state/persist.rs`
 
-- [ ] **Step 1: Write failing unit test in `persist.rs`**
+- [x] **Step 1: Write failing unit test in `persist.rs`**
   Add unit test in `crates/noriba-gui/src/state/persist.rs` asserting that `TerminalSpec` with `messaging: Some(...)` survives a `snapshot` and `from_workspace` round-trip.
 
-- [ ] **Step 2: Run test to confirm failure (Red)**
+- [x] **Step 2: Run test to confirm failure (Red)**
   Run: `cargo test -p noriba-gui --lib state::persist::tests::messaging_join`
   Confirm failure.
 
-- [ ] **Step 3: Add `messaging` to `TerminalSpec` and map in `persist.rs` (Green)**
+- [x] **Step 3: Add `messaging` to `TerminalSpec` and map in `persist.rs` (Green)**
   - In `crates/noriba-gui/src/state/project.rs`: add `pub messaging: Option<PersistedMessagingJoin>` to `TerminalSpec` and initialize as `None` in `plant_with_id`.
   - In `crates/noriba-gui/src/state/persist.rs`: map `messaging` in `persisted_terminal` and `terminal_from_persisted`.
 
-- [ ] **Step 4: Run tests to confirm pass (Green)**
+- [x] **Step 4: Run tests to confirm pass (Green)**
   Run: `cargo test -p noriba-gui --lib state::persist`
   Confirm all tests pass.
 
@@ -79,21 +79,21 @@
 - Modify: `crates/noriba-gui/src/app/messaging.rs`
 - Modify: `crates/noriba-gui/src/app/tests/messaging_hosts.rs`
 
-- [ ] **Step 1: Write failing integration tests in `messaging_hosts.rs`**
+- [x] **Step 1: Write failing integration tests in `messaging_hosts.rs`**
   - `a_joined_terminal_is_persisted_in_workspace_and_leave_clears_it`
   - `a_restored_workspace_rejoins_terminals_when_messaging_host_installs`
 
-- [ ] **Step 2: Run test to confirm failure (Red)**
+- [x] **Step 2: Run test to confirm failure (Red)**
   Run: `cargo test -p noriba-gui --lib app::tests::messaging_hosts`
   Confirm failure.
 
-- [ ] **Step 3: Implement join saving, leaving, and host installation re-join (Green)**
+- [x] **Step 3: Implement join saving, leaving, and host installation re-join (Green)**
   In `crates/noriba-gui/src/app/messaging.rs`:
   - In `IpcRequest::MsgJoin`: set `t.messaging = Some(PersistedMessagingJoin { role, desc, auto_enter, raw, share_screen })` and call `self.mark_dirty()`.
   - In `IpcRequest::MsgLeave`: set `t.messaging = None` and call `self.mark_dirty()`.
   - In `install_messaging_host`: for a newly installed host, re-join any terminal in that project where `t.messaging.is_some()`.
 
-- [ ] **Step 4: Run tests to confirm pass (Green)**
+- [x] **Step 4: Run tests to confirm pass (Green)**
   Run: `cargo test -p noriba-gui --lib app::tests::messaging_hosts`
   Confirm all tests pass.
 
@@ -104,19 +104,19 @@
 **Files:**
 - Modify: `docs/qa/messaging.toml`
 
-- [ ] **Step 1: Update QA Manifest `MSG-013`**
-  Update `docs/qa/messaging.toml` item `MSG-013` with the new tests.
+- [x] **Step 1: Update QA Manifest `MSG-003` & `MSG-010`**
+  Update `docs/qa/messaging.toml` items with the new tests.
   Run: `cargo xtask qa lint`
   Confirm validation passes.
 
-- [ ] **Step 2: Cross-target compilation checks**
+- [x] **Step 2: Cross-target compilation checks**
   Run: `cargo check-win`
   Run: `cargo check-mac`
 
-- [ ] **Step 3: Clippy and Formatting**
+- [x] **Step 3: Clippy and Formatting**
   Run: `cargo clippy --workspace --all-targets -- -D warnings`
   Run: `cargo fmt --all --check`
 
-- [ ] **Step 4: Workspace test run**
+- [x] **Step 4: Workspace test run**
   Run: `cargo test -p noriba-config`
   Run: `cargo test -p noriba-gui --lib app::tests::messaging_hosts`

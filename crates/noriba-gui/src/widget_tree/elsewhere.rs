@@ -243,6 +243,7 @@ mod tests {
             name: "t".into(),
             cwd: None,
             status,
+            messaging: None,
         });
         id
     }

@@ -52,9 +52,29 @@ pub struct PersistedTerminalSpec {
     pub cwd: Option<PathBuf>,
     pub shell: PersistedShellChoice,
     /// v0.5.0: the file viewer this terminal had open (spec §3.6).
-    /// Keep this the last field: TOML cannot place a value after a table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewer: Option<PersistedViewer>,
+    /// Issue #65: terminal messaging join state persisted across noriba restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messaging: Option<PersistedMessagingJoin>,
+}
+
+/// Issue #65 terminal messaging join state persisted per terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersistedMessagingJoin {
+    pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+    #[serde(default)]
+    pub auto_enter: bool,
+    #[serde(default)]
+    pub raw: bool,
+    #[serde(default = "default_true")]
+    pub share_screen: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// v0.5.0 file viewer state persisted per terminal.
@@ -119,6 +139,7 @@ mod tests {
                         distro: Some("Ubuntu".into()),
                     },
                     viewer: None,
+                    messaging: None,
                 }],
             }],
         }
@@ -143,6 +164,29 @@ mod tests {
         assert!(!old.contains("viewer"), "{old}");
         let parsed_old: WorkspaceState = toml::from_str(&old).unwrap();
         assert!(parsed_old.projects[0].terminals[0].viewer.is_none());
+    }
+
+    #[test]
+    fn messaging_join_round_trips_and_is_optional() {
+        let mut ws = sample();
+        ws.projects[0].terminals[0].messaging = Some(PersistedMessagingJoin {
+            role: "dev".into(),
+            desc: Some("builder terminal".into()),
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+        });
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(text.contains("role = \"dev\""), "{text}");
+        assert!(text.contains("desc = \"builder terminal\""), "{text}");
+        assert!(text.contains("auto_enter = true"), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert_eq!(parsed, ws);
+
+        let old = toml::to_string_pretty(&sample()).unwrap();
+        assert!(!old.contains("messaging"), "{old}");
+        let parsed_old: WorkspaceState = toml::from_str(&old).unwrap();
+        assert!(parsed_old.projects[0].terminals[0].messaging.is_none());
     }
 
     #[test]

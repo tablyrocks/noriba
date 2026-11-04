@@ -626,7 +626,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::project::{TerminalSpec, TerminalStatus};
+    use crate::state::project::TerminalSpec;
     use crate::state::shell_choice::ShellChoice;
 
     #[test]
@@ -682,20 +682,16 @@ mod tests {
         let tid1 = TerminalId::new();
         let tid2 = TerminalId::new();
         let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
-        proj.terminals.push(TerminalSpec {
-            id: tid1,
-            shell: ShellChoice::PowerShell7,
-            name: "sh".into(),
-            cwd: None,
-            status: TerminalStatus::Alive,
-        });
-        proj.terminals.push(TerminalSpec {
-            id: tid2,
-            shell: ShellChoice::PowerShell7,
-            name: "sh".into(),
-            cwd: None,
-            status: TerminalStatus::Alive,
-        });
+        proj.terminals.push(TerminalSpec::plant_with_id(
+            tid1,
+            ShellChoice::PowerShell7,
+            None,
+        ));
+        proj.terminals.push(TerminalSpec::plant_with_id(
+            tid2,
+            ShellChoice::PowerShell7,
+            None,
+        ));
         let removed = state.delete_project_cascade(pid);
         assert_eq!(removed.len(), 2);
         assert!(removed.contains(&tid1));
@@ -707,13 +703,11 @@ mod tests {
         let (mut state, pid_a) = AppState::seeded();
         let pid_b = state.add_project("b".into());
         for p in state.projects.iter_mut() {
-            p.terminals.push(TerminalSpec {
-                id: TerminalId::new(),
-                shell: ShellChoice::PowerShell7,
-                name: "sh".into(),
-                cwd: None,
-                status: TerminalStatus::Alive,
-            });
+            p.terminals.push(TerminalSpec::plant_with_id(
+                TerminalId::new(),
+                ShellChoice::PowerShell7,
+                None,
+            ));
         }
         let _ = (pid_a, pid_b);
         assert_eq!(state.live_terminal_count(), 2);
@@ -870,7 +864,7 @@ mod cycle_api_tests {
 #[cfg(test)]
 mod dispatch_shortcut_tests {
     use super::*;
-    use crate::state::project::{TerminalSpec, TerminalStatus};
+    use crate::state::project::TerminalSpec;
     use crate::state::shell_choice::ShellChoice;
 
     fn state_with_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
@@ -878,13 +872,9 @@ mod dispatch_shortcut_tests {
         let mut ids = Vec::with_capacity(count);
         for i in 0..count {
             let tid = TerminalId::new();
-            state.projects[0].terminals.push(TerminalSpec {
-                id: tid,
-                shell: ShellChoice::PowerShell5,
-                name: format!("terminal-{}", i),
-                cwd: None,
-                status: TerminalStatus::Alive,
-            });
+            let mut spec = TerminalSpec::plant_with_id(tid, ShellChoice::PowerShell5, None);
+            spec.name = format!("terminal-{}", i);
+            state.projects[0].terminals.push(spec);
             ids.push(tid);
         }
         (state, ids)

@@ -71,6 +71,7 @@ fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminal
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
         viewer: viewer.persisted(t.id),
+        messaging: t.messaging.clone(),
     }
 }
 
@@ -183,6 +184,7 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
         cwd: t.cwd.clone(),
         shell: shell_from_persisted(&t.shell),
         status: TerminalStatus::Alive,
+        messaging: t.messaging.clone(),
     };
     // Repair legacy/empty or path-like persisted names (e.g. a v0.4.2 workspace.toml
     // entry written before the plant-on-spawn path or pathlike title filter landed)
@@ -400,6 +402,7 @@ mod tests {
             name: "wsl".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         };
         state
             .projects
@@ -542,6 +545,36 @@ mod tests {
     }
 
     #[test]
+    fn messaging_join_survives_snapshot_and_restore() {
+        let (mut state, _) = AppState::seeded();
+        let tid = TerminalId::new();
+        let mut spec = TerminalSpec::plant_with_id(tid, ShellChoice::PowerShell7, None);
+        spec.messaging = Some(noriba_config::workspace::PersistedMessagingJoin {
+            role: "worker".into(),
+            desc: Some("CI worker".into()),
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+        });
+        state.projects[0].terminals.push(spec);
+        let ws = snapshot(&state);
+        assert_eq!(
+            ws.projects[0].terminals[0].messaging.as_ref().unwrap().role,
+            "worker"
+        );
+        let restored = AppState::from_workspace(&ws);
+        let restored_join = restored.projects[0].terminals[0]
+            .messaging
+            .as_ref()
+            .unwrap();
+        assert_eq!(restored_join.role, "worker");
+        assert_eq!(restored_join.desc.as_deref(), Some("CI worker"));
+        assert!(restored_join.auto_enter);
+        assert!(!restored_join.raw);
+        assert!(restored_join.share_screen);
+    }
+
+    #[test]
     fn an_old_width_of_216_is_raised_to_256() {
         let (state, _) = AppState::seeded();
         let mut ws = snapshot(&state);
@@ -594,6 +627,7 @@ mod tests {
                     name: (*name).to_string(),
                     cwd: Some(std::path::PathBuf::from(cwd)),
                     status: TerminalStatus::Alive,
+                    messaging: None,
                 });
         }
         // A non-first terminal of the non-first project is active.

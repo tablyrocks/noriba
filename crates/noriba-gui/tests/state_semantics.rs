@@ -13,13 +13,7 @@ use noriba_terminal::ShellIntegrationEvent;
 use std::time::{Duration, Instant};
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
-    TerminalSpec {
-        id,
-        shell: ShellChoice::PowerShell5,
-        name: String::new(),
-        cwd: None,
-        status: TerminalStatus::Alive,
-    }
+    TerminalSpec::plant_with_id(id, ShellChoice::PowerShell5, None)
 }
 
 #[test]
@@ -466,6 +460,7 @@ fn setup_test_app_with_terminal(name: &str) -> (App, TerminalId) {
         name: name.to_string(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     app.state_mut().projects[0].terminals.push(spec);
     app.state_mut().set_active_terminal(tid);

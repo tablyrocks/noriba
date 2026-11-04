@@ -42,6 +42,7 @@ fn ring(
             name: String::new(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     }
     app.state_mut().set_active_terminal(active);

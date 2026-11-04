@@ -28,6 +28,7 @@ fn local(state: &mut AppState, project: usize, name: &str, status: TerminalStatu
         name: name.into(),
         cwd: None,
         status,
+        messaging: None,
     });
     id
 }

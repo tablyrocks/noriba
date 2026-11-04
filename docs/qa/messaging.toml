@@ -32,13 +32,15 @@ tests = [
 
 [[item]]
 id = "MSG-003"
-title = "Config persistence: PersistedProject optional passcode serde, roundtrip, backward compatibility"
+title = "Config persistence: PersistedProject optional passcode serde, roundtrip, backward compatibility; PersistedTerminalSpec optional messaging join serde and snapshot restore"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-config[lib]::workspace::tests::passcode_round_trips_through_toml",
   "noriba-config[lib]::workspace::tests::missing_passcode_defaults_to_none_backward_compatible",
+  "noriba-config[lib]::workspace::tests::messaging_join_round_trips_and_is_optional",
+  "noriba-gui[lib]::state::persist::tests::messaging_join_survives_snapshot_and_restore",
 ]
 
 [[item]]
@@ -165,7 +167,7 @@ tests = [
 
 [[item]]
 id = "MSG-010"
-title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it, and a host that cannot start is reported to the CLI as such, distinct from a missing passcode"
+title = "Hosts are keyed by project: a msg request uses the terminal's own project passcode (not the active project), joins survive an active-project switch and workspace restart, Phase A drops the host of a cleared passcode or deleted project, a rename rebuilds the host with its joins, closing a joined terminal leaves it, and a host that cannot start is reported to the CLI as such, distinct from a missing passcode"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -177,6 +179,8 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_hosts::deleting_a_project_drops_its_host",
   "noriba-gui[lib]::app::tests::messaging_hosts::closing_a_joined_terminal_leaves_its_host",
   "noriba-gui[lib]::app::tests::messaging_hosts::a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_joined_terminal_is_persisted_in_workspace_and_leave_clears_it",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_restored_workspace_rejoins_terminals_when_messaging_host_installs",
 ]
 
 [[item]]
