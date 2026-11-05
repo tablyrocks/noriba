@@ -164,17 +164,17 @@
 - Modify: `crates/noriba-gui/tests/remote_view_e2e.rs`
 - Modify: `docs/qa/messaging.toml`
 
-- [ ] **Step 1: E2E テスト作成**
+- [x] **Step 1: E2E テスト作成**
   `remote_view_e2e.rs` に、リモート端末で `PageUp` が PTY に届くこと、および `ScrollUp` で過去行スナップショットが配信されて手元の画面に反映されることの E2E シナリオを追加。
-- [ ] **Step 2: テスト実行・通過確認**
+- [x] **Step 2: テスト実行・通過確認**
   `cargo test -p noriba-gui --test remote_view_e2e` を実行して通過を確認。
-- [ ] **Step 3: QA マニフェスト更新**
+- [x] **Step 3: QA マニフェスト更新**
   `docs/qa/messaging.toml` にリモートスクロールバック（`MSG-035` 等）を追加し、`cargo xtask qa lint` をパスさせる。
-- [ ] **Step 4: クロスプラットフォーム型チェック & Clippy**
+- [x] **Step 4: クロスプラットフォーム型チェック & Clippy**
   `cargo fmt --all --check`
   `cargo clippy --workspace --all-targets -- -D warnings`
   `cargo check-win`
   `cargo check-mac`
   `cargo test --workspace`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `test(messaging): add remote scrollback e2e tests and qa manifest items (#174)`
