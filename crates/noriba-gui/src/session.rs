@@ -508,6 +508,11 @@ impl Session {
         self.osc7501_active
     }
 
+    /// Whether an agent reporting via OSC 7501 is currently connected and in standby.
+    pub fn is_osc7501_idle(&self) -> bool {
+        self.osc7501_active && matches!(self.osc7501_state, Some(ProgramState::Idle))
+    }
+
     /// Current OSC 7501 program state, if active.
     pub fn osc7501_state(&self) -> Option<&ProgramState> {
         self.osc7501_state.as_ref()
@@ -1284,5 +1289,6 @@ mod v0_4_6_tests {
         s.set_status(running_by_process());
         push_7501(&mut s, &fake, b"idle");
         assert!(matches!(s.status(), SessionStatus::Idle));
+        assert!(s.is_osc7501_idle());
     }
 }

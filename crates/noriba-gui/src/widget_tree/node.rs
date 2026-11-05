@@ -49,6 +49,7 @@ impl RailTileRow {
             active: self.active,
             waiting: self.waiting,
             running: self.running,
+            agent_idle: false,
             process: self.process,
             done: self.done,
             errors: self.errors,

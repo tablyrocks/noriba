@@ -162,11 +162,13 @@ pub(super) fn apply_session_badges(
                         let attn = attention.get(&tid);
                         let waiting_since = attn.and_then(Attention::waiting_since);
                         let wait_kind = attn.and_then(Attention::header_wait_kind);
+                        let agent_idle = sessions.get(&tid).is_some_and(Session::is_osc7501_idle);
                         main_terminal_status_label(
                             session_status,
                             run_kind(sessions, remote, tid),
                             waiting_since,
                             wait_kind,
+                            agent_idle,
                             now,
                         )
                     };
@@ -445,6 +447,7 @@ mod tests {
         let t_err = TerminalId::new();
         let t_work = TerminalId::new();
         let t_proc = TerminalId::new();
+        let t_idle = TerminalId::new();
 
         for &(tid, name) in &[
             (t_perm, "perm"),
@@ -454,6 +457,7 @@ mod tests {
             (t_err, "err"),
             (t_work, "work"),
             (t_proc, "proc"),
+            (t_idle, "idle"),
         ] {
             add_test_terminal(&mut state, pid, tid, name);
         }
@@ -517,6 +521,16 @@ mod tests {
             by: RunBy::Process,
         });
         sessions.insert(t_proc, session_proc);
+        let mut session_idle = Session::new_for_test();
+        session_idle.apply_program_status_event(&noriba_terminal::ProgramStatusEvent {
+            state: noriba_terminal::ProgramState::Idle,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        sessions.insert(t_idle, session_idle);
 
         let messaging = HashMap::new();
         let remote = RemoteHub::default();
@@ -530,6 +544,7 @@ mod tests {
             (t_work, StatusTone::Running, "Running — "),
             // R10: a plain process's label is neutral grey, not agent blue.
             (t_proc, StatusTone::Neutral, "Running — "),
+            (t_idle, StatusTone::Running, "Ready"),
         ];
 
         for (tid, expected_tone, prefix) in cases {
@@ -544,6 +559,8 @@ mod tests {
                     (t_done, "done"),
                     (t_err, "err"),
                     (t_work, "work"),
+                    (t_proc, "proc"),
+                    (t_idle, "idle"),
                 ],
             );
 

@@ -70,6 +70,7 @@ pub fn main_terminal_status_label(
     by: Option<RunBy>,
     waiting_since: Option<Instant>,
     wait_kind: Option<WaitKind>,
+    agent_idle: bool,
     now: Instant,
 ) -> Option<StatusLabel> {
     const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
@@ -113,6 +114,13 @@ pub fn main_terminal_status_label(
             }
         };
         return Some(StatusLabel::with_dot(dot, text, tone));
+    }
+    if agent_idle {
+        return Some(StatusLabel::with_dot(
+            StatusDot::AgentIdle,
+            "Ready".to_string(),
+            StatusTone::Running,
+        ));
     }
     match status {
         SessionStatus::Unknown | SessionStatus::Idle => None,
@@ -250,6 +258,7 @@ mod v0_4_6_main_terminal_tests {
             None,
             None,
             None,
+            false,
             now,
         )
         .unwrap();
@@ -264,14 +273,20 @@ mod v0_4_6_main_terminal_tests {
     fn a_plain_process_is_grey_and_an_agent_blue() {
         let now = Instant::now();
         let start = now - Duration::from_secs(8);
-        let process =
-            main_terminal_status_label(&running(RunBy::Process, start), None, None, None, now)
-                .unwrap();
+        let process = main_terminal_status_label(
+            &running(RunBy::Process, start),
+            None,
+            None,
+            None,
+            false,
+            now,
+        )
+        .unwrap();
         assert_eq!(process.parts[0], LabelPart::Dot(StatusDot::Process));
         // R10: blue means agent work on every surface; a process's text is neutral.
         assert_eq!(process.tone, StatusTone::Neutral);
         let agent =
-            main_terminal_status_label(&running(RunBy::Agent, start), None, None, None, now)
+            main_terminal_status_label(&running(RunBy::Agent, start), None, None, None, false, now)
                 .unwrap();
         assert_eq!(agent.parts[0], LabelPart::Dot(StatusDot::Running));
         assert_eq!(agent.tone, StatusTone::Running);
@@ -281,6 +296,7 @@ mod v0_4_6_main_terminal_tests {
             Some(RunBy::Agent),
             None,
             None,
+            false,
             now,
         )
         .unwrap();
@@ -297,24 +313,75 @@ mod v0_4_6_main_terminal_tests {
             command: None,
             finished_at: now - Duration::from_secs(1),
         };
-        let ok = main_terminal_status_label(&finished(0, 21), None, None, None, now).unwrap();
+        let ok =
+            main_terminal_status_label(&finished(0, 21), None, None, None, false, now).unwrap();
         assert_eq!(ok.parts[0], LabelPart::Dot(StatusDot::Done));
         assert_eq!(ok.text(), "exit 0 in 21s");
-        let bad = main_terminal_status_label(&finished(101, 34), None, None, None, now).unwrap();
+        let bad =
+            main_terminal_status_label(&finished(101, 34), None, None, None, false, now).unwrap();
         assert_eq!(bad.parts[0], LabelPart::Dot(StatusDot::Failed));
         assert_eq!(bad.text(), "exit 101 in 34s");
         assert_eq!(bad.tone, StatusTone::Failed);
     }
 
     #[test]
+    fn header_label_shows_ready_when_agent_idle() {
+        let now = Instant::now();
+        let label = main_terminal_status_label(
+            &SessionStatus::Idle,
+            None,
+            None,
+            None,
+            true, // agent_idle
+            now,
+        );
+        let l = label.expect("label present");
+        assert_eq!(l.tone, StatusTone::Running);
+        assert_eq!(
+            l.parts,
+            vec![
+                LabelPart::Dot(StatusDot::AgentIdle),
+                LabelPart::Text("Ready".to_string()),
+            ]
+        );
+
+        // A waiting state overrides agent_idle
+        let waiting = main_terminal_status_label(
+            &SessionStatus::Idle,
+            None,
+            Some(now),
+            Some(WaitKind::Question),
+            true, // agent_idle
+            now,
+        )
+        .expect("waiting label present");
+        assert_eq!(waiting.tone, StatusTone::Waiting);
+        assert_eq!(waiting.parts[0], LabelPart::Dot(StatusDot::Waiting));
+    }
+
+    #[test]
     fn header_label_idle_and_unknown_hidden() {
         assert!(
-            main_terminal_status_label(&SessionStatus::Idle, None, None, None, Instant::now())
-                .is_none()
+            main_terminal_status_label(
+                &SessionStatus::Idle,
+                None,
+                None,
+                None,
+                false,
+                Instant::now()
+            )
+            .is_none()
         );
         assert!(
-            main_terminal_status_label(&SessionStatus::Unknown, None, None, None, Instant::now())
-                .is_none()
+            main_terminal_status_label(
+                &SessionStatus::Unknown,
+                None,
+                None,
+                None,
+                false,
+                Instant::now()
+            )
+            .is_none()
         );
     }
 
@@ -323,7 +390,8 @@ mod v0_4_6_main_terminal_tests {
         let now = Instant::now();
         let t0 = now - Duration::from_secs(40);
         let label = |kind| {
-            main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, now).unwrap()
+            main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, false, now)
+                .unwrap()
         };
         let q = label(Some(WaitKind::Question));
         assert_eq!(q.parts[0], LabelPart::Dot(StatusDot::Waiting));
@@ -346,6 +414,7 @@ mod v0_4_6_main_terminal_tests {
             None,
             Some(now),
             None,
+            false,
             now + Duration::from_secs(10),
         )
         .unwrap();
@@ -357,7 +426,8 @@ mod v0_4_6_main_terminal_tests {
     fn waiting_label_wins_and_counts_whole_minutes() {
         let now = Instant::now();
         let running = running(RunBy::Process, now);
-        let label = main_terminal_status_label(&running, None, Some(now), None, now).unwrap();
+        let label =
+            main_terminal_status_label(&running, None, Some(now), None, false, now).unwrap();
         assert_eq!(label.text(), "Waiting for input — <1m");
         assert_eq!(label.tone, StatusTone::Waiting);
         let label = main_terminal_status_label(
@@ -365,6 +435,7 @@ mod v0_4_6_main_terminal_tests {
             None,
             Some(now - Duration::from_secs(150)),
             None,
+            false,
             now,
         )
         .unwrap();
@@ -385,12 +456,13 @@ mod v0_4_6_main_terminal_tests {
             Some(WaitKind::Error),
         ] {
             labels.push(
-                main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, now)
+                main_terminal_status_label(&SessionStatus::Idle, None, Some(t0), kind, false, now)
                     .unwrap(),
             );
         }
         labels.push(
-            main_terminal_status_label(&running(RunBy::Agent, t0), None, None, None, now).unwrap(),
+            main_terminal_status_label(&running(RunBy::Agent, t0), None, None, None, false, now)
+                .unwrap(),
         );
         for code in [0, 1] {
             labels.push(
@@ -404,6 +476,7 @@ mod v0_4_6_main_terminal_tests {
                     None,
                     None,
                     None,
+                    false,
                     now,
                 )
                 .unwrap(),

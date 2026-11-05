@@ -397,6 +397,7 @@ fn build_sidebar_node(
                 active: state.active_project == Some(project.id),
                 waiting,
                 running: false,
+                agent_idle: false,
                 process: false,
                 done,
                 errors,
