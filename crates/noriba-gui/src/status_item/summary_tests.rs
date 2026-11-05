@@ -94,6 +94,16 @@ fn running_session(by: RunBy) -> Session {
     s
 }
 
+fn idle_agent_session() -> Session {
+    let (mut s, fake) = session_with_fake(80, 24);
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7501;state=idle\x07");
+    s.pump();
+    s.sync_program_status();
+    s
+}
+
 fn summarize(
     state: &AppState,
     sessions: &HashMap<TerminalId, Session>,
@@ -405,8 +415,9 @@ fn each_terminal_is_listed_once_in_rail_order() {
     let waiting = local(&mut state, 0, "waiting", TerminalStatus::Alive);
     let errored = local(&mut state, 0, "errored", TerminalStatus::Alive);
     let done = local(&mut state, 1, "done", TerminalStatus::Alive);
+    let standby = local(&mut state, 1, "standby", TerminalStatus::Alive);
     let process = local(&mut state, 1, "make", TerminalStatus::Alive);
-    for tid in [agent, waiting, errored, done, process] {
+    for tid in [agent, waiting, errored, done, standby, process] {
         state.unread_bells.insert(tid);
     }
     // A wait outranks an unread failure, an Error an unread Done, an unread failure a Done.
@@ -419,6 +430,7 @@ fn each_terminal_is_listed_once_in_rail_order() {
     sessions.insert(agent, running_session(RunBy::Agent));
     sessions.insert(waiting, running_session(RunBy::Agent));
     sessions.insert(done, running_session(RunBy::Agent));
+    sessions.insert(standby, idle_agent_session());
     sessions.insert(process, running_session(RunBy::Process));
     let summary = summarize(&state, &sessions, &HashMap::new(), false, now);
     assert_eq!(
@@ -438,9 +450,39 @@ fn each_terminal_is_listed_once_in_rail_order() {
         [(agent, PopupMark::Dot(StatusDot::Running))]
     );
     assert_eq!(
+        marks(&summary.agent_standby),
+        [(standby, PopupMark::Dot(StatusDot::AgentIdle))]
+    );
+    assert_eq!(
         marks(&summary.other),
         [(process, PopupMark::Badge(BadgeKind::Bell))]
     );
     let tids: Vec<_> = summary.rows().map(|r| r.tid).collect();
-    assert_eq!(tids, [waiting, errored, done, agent, process]);
+    assert_eq!(tids, [waiting, errored, done, agent, standby, process]);
+}
+
+#[test]
+fn agent_standby_from_local_and_remote_are_agent_standby() {
+    let now = Instant::now();
+    let mut state = two_projects();
+    let local_idle = local(&mut state, 0, "claude", TerminalStatus::Alive);
+    let remote_idle = remote(
+        &mut state,
+        1,
+        "remote_agent",
+        WireStatus::AgentIdle,
+        LinkState::Live,
+    );
+    let mut sessions = HashMap::new();
+    sessions.insert(local_idle, idle_agent_session());
+
+    let summary = summarize(&state, &sessions, &HashMap::new(), false, now);
+    assert_eq!(
+        marks(&summary.agent_standby),
+        [
+            (local_idle, PopupMark::Dot(StatusDot::AgentIdle)),
+            (remote_idle, PopupMark::Dot(StatusDot::AgentIdle)),
+        ]
+    );
+    assert_eq!(summary.tooltip(), "noriba — 2 agent standby");
 }

@@ -61,14 +61,15 @@ pub enum StatusItemInput {
     Dismissed,
 }
 
-/// The popup content of `summary`: "Waiting", "Error", "Done", "Agent working", "Other" (the
-/// rail's order, #158), empty sections omitted.
+/// The popup content of `summary`: "Waiting", "Error", "Done", "Agent working", "Agent standby",
+/// "Other" (the rail's order, #158, #177), empty sections omitted.
 pub fn to_popup(summary: &StatusSummary) -> StatusPopup {
     let sections = [
         ("Waiting", &summary.waiting),
         ("Error", &summary.error),
         ("Done", &summary.done),
         ("Agent working", &summary.agent_working),
+        ("Agent standby", &summary.agent_standby),
         ("Other", &summary.other),
     ]
     .into_iter()
@@ -111,13 +112,14 @@ mod tests {
     }
 
     #[test]
-    fn popup_sections_are_waiting_error_done_agent_working_other() {
+    fn popup_sections_are_waiting_error_done_agent_working_agent_standby_other() {
         let summary = StatusSummary {
             waiting: vec![row("a / one", PopupMark::Dot(StatusDot::Waiting))],
             error: vec![row("b / two", PopupMark::Dot(StatusDot::Failed))],
             done: vec![row("c / three", PopupMark::Dot(StatusDot::Done))],
             agent_working: vec![row("d / four", PopupMark::Dot(StatusDot::Running))],
-            other: vec![row("e / five", PopupMark::Badge(BadgeKind::Dead))],
+            agent_standby: vec![row("e / five", PopupMark::Dot(StatusDot::AgentIdle))],
+            other: vec![row("f / six", PopupMark::Badge(BadgeKind::Dead))],
         };
         let popup = to_popup(&summary);
         let headers: Vec<&str> = popup.sections.iter().map(|s| s.header.as_str()).collect();
@@ -128,6 +130,7 @@ mod tests {
                 "Error · 1",
                 "Done · 1",
                 "Agent working · 1",
+                "Agent standby · 1",
                 "Other · 1"
             ]
         );
@@ -143,6 +146,10 @@ mod tests {
         );
         assert_eq!(
             popup.sections[4].rows[0].mark,
+            PopupMark::Dot(StatusDot::AgentIdle)
+        );
+        assert_eq!(
+            popup.sections[5].rows[0].mark,
             PopupMark::Badge(BadgeKind::Dead)
         );
     }
