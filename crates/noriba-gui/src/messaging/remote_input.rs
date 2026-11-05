@@ -133,6 +133,16 @@ pub fn key_event_for(key: InputKey) -> KeyEvent {
             ctrl: true,
             ..Modifiers::default()
         }),
+        InputKey::PageUp => KeyEvent::special(KeyCode::PageUp),
+        InputKey::PageDown => KeyEvent::special(KeyCode::PageDown),
+        InputKey::ScrollUp => KeyEvent::special(KeyCode::PageUp).with_modifiers(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        }),
+        InputKey::ScrollDown => KeyEvent::special(KeyCode::PageDown).with_modifiers(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        }),
     }
 }
 
@@ -207,5 +217,9 @@ mod tests {
         assert_eq!(b(InputKey::Escape, false), b"\x1b");
         assert_eq!(b(InputKey::Tab, false), b"\t");
         assert_eq!(b(InputKey::CtrlC, false), vec![0x03]);
+        assert_eq!(b(InputKey::PageUp, false), b"\x1b[5~");
+        assert_eq!(b(InputKey::PageDown, false), b"\x1b[6~");
+        assert_eq!(b(InputKey::ScrollUp, false), b"\x1b[5;2~");
+        assert_eq!(b(InputKey::ScrollDown, false), b"\x1b[6;2~");
     }
 }

@@ -538,3 +538,50 @@ fn a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized() 
 
     assert_eq!(app.window().test_pending_frame_at(), Some(later));
 }
+
+#[test]
+fn snapshot_of_scrolled_session_delivers_visible_rows_and_hidden_cursor() {
+    let (mut app, tid, fake) = fixture();
+    for i in 0..50 {
+        fake.lock()
+            .unwrap()
+            .push_incoming(format!("line {i:02}\r\n").as_bytes());
+    }
+    app.test_pump_all_sessions();
+
+    let session = app.sessions.get_mut(&tid).unwrap();
+    let id = tid.into_uuid().into_bytes();
+
+    let snap_text = |rows: &[noriba_terminal::Row]| -> Vec<String> {
+        rows.iter()
+            .map(|r| r.cells.iter().map(|c| c.ch).collect())
+            .collect()
+    };
+
+    let live_snap = crate::app::snapshot_of(session, id);
+    assert!(!session.is_scrolled());
+    assert!(live_snap.cursor.visible);
+    let live_text = snap_text(&live_snap.rows);
+    assert!(live_text.iter().any(|line| line.contains("line 49")));
+
+    session.scroll_by(10);
+    assert!(session.is_scrolled());
+    let scrolled_snap = crate::app::snapshot_of(session, id);
+    assert!(
+        !scrolled_snap.cursor.visible,
+        "cursor should be hidden when scrolled"
+    );
+    let scrolled_text = snap_text(&scrolled_snap.rows);
+    assert_ne!(live_text, scrolled_text);
+    assert!(!scrolled_text.iter().any(|line| line.contains("line 49")));
+
+    session.scroll_by(-10);
+    assert!(!session.is_scrolled());
+    let back_to_live_snap = crate::app::snapshot_of(session, id);
+    assert!(
+        back_to_live_snap.cursor.visible,
+        "cursor should be visible when back to live"
+    );
+    let back_to_live_text = snap_text(&back_to_live_snap.rows);
+    assert_eq!(live_text, back_to_live_text);
+}

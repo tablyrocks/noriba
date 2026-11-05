@@ -5,7 +5,7 @@
 //! reply. The wait the reply answers is acknowledged here, because
 //! `note_user_input` leaves a title-driven wait (Claude Code's star) alone.
 
-use noriba_messaging::mirror::{InputAction, InputOutcome};
+use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
 use super::App;
 use crate::messaging::remote_input::{IncomingInput, clean_reply_text, key_event_for};
@@ -57,6 +57,24 @@ impl App {
         }
 
         let (kind, len, outcome) = match &input.action {
+            InputAction::Key(key @ (InputKey::ScrollUp | InputKey::ScrollDown)) => {
+                let outcome = if let Some(session) = self.sessions.get_mut(&tid) {
+                    let rows = session.rows() as i32;
+                    let delta = if *key == InputKey::ScrollUp {
+                        rows
+                    } else {
+                        -rows
+                    };
+                    session.scroll_by(delta);
+                    if self.state.active_terminal == Some(tid) {
+                        self.invalidate();
+                    }
+                    InputOutcome::Delivered
+                } else {
+                    InputOutcome::NotRunning
+                };
+                ("scroll", 1, outcome)
+            }
             InputAction::Key(key) => {
                 let sent = self.send_key_to(tid, key_event_for(*key));
                 let outcome = if sent.sent {
@@ -90,7 +108,13 @@ impl App {
                 ("text", text.len(), outcome)
             }
         };
-        if outcome == InputOutcome::Delivered {
+        let is_scroll_or_page = matches!(
+            &input.action,
+            InputAction::Key(
+                InputKey::PageUp | InputKey::PageDown | InputKey::ScrollUp | InputKey::ScrollDown
+            )
+        );
+        if outcome == InputOutcome::Delivered && !is_scroll_or_page {
             self.acknowledge_wait(tid);
         }
         // Length only: the reply text never reaches a log.

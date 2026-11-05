@@ -46,15 +46,15 @@
   pub fn supports_scroll_input(app_version: &str) -> bool;
   ```
 
-- [ ] **Step 1: テスト作成**
+- [x] **Step 1: テスト作成**
   `crates/noriba-messaging/src/mirror/wire.rs` の `tests` モジュールに、12 キーすべてのシリアライズ・デシリアライズ往復テストと `supports_scroll_input` の境界値テストを追加。
-- [ ] **Step 2: テスト実行（失敗確認）**
+- [x] **Step 2: テスト実行（失敗確認）**
   `cargo test -p noriba-messaging` を実行し、コンパイルエラーになることを確認。
-- [ ] **Step 3: 実装**
+- [x] **Step 3: 実装**
   `InputKey` に `PageUp`, `PageDown`, `ScrollUp`, `ScrollDown` を追加し、`ALL` を 12 要素に更新。`SCROLL_INPUT_MIN_VERSION` と `supports_scroll_input` を実装。
-- [ ] **Step 4: テスト通過確認**
+- [x] **Step 4: テスト通過確認**
   `cargo test -p noriba-messaging` を実行し、全テスト通過を確認。
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `feat(messaging): add PageUp, PageDown, and Scroll keys to InputKey (#174)`
 
 ---
@@ -74,16 +74,16 @@
 - Modifies: `apply_remote_input` が `ScrollUp` / `ScrollDown` で `session.scroll_by` を呼び、`acknowledge` をスキップ。
 - Modifies: `snapshot_of` が `session.is_scrolled()` 時に `visible_row(r)` を配信。
 
-- [ ] **Step 1: テスト作成**
+- [x] **Step 1: テスト作成**
   - `remote_input_apply.rs`: `ScrollUp` / `ScrollDown` で PTY に届かず `session.scroll_by` が動作すること、および `PageUp` / `PageDown` が PTY に届くことのテスト。
   - `mirror_publish.rs`: `session.scroll_by` 後に `snapshot_of` が過去行と非表示カーソルを返すことのテスト。
-- [ ] **Step 2: テスト実行（失敗確認）**
+- [x] **Step 2: テスト実行（失敗確認）**
   `cargo test -p noriba-gui --lib app::tests::remote_input_apply` 等で失敗を確認。
-- [ ] **Step 3: 実装**
+- [x] **Step 3: 実装**
   `key_event_for` に `PageUp` / `PageDown` を追加。`remote_input_apply.rs` で `ScrollUp` / `ScrollDown` を分岐処理。`mirror_publish.rs` の `snapshot_of` で `session.is_scrolled()` を参照して可視行とカーソル可視性を設定。
-- [ ] **Step 4: テスト通過確認**
+- [x] **Step 4: テスト通過確認**
   `cargo test -p noriba-gui --lib app::tests::remote_input_apply` と `app::tests::mirror_publish` が通過することを確認。
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `feat(gui): apply remote scroll keys and publish visible rows when scrolled (#174)`
 
 ---

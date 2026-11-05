@@ -31,21 +31,35 @@ fn uuid_of(tid: TerminalId) -> TerminalUuid {
     tid.into_uuid().into_bytes()
 }
 
-/// The live screen of `session` as the publisher takes it (the viewport's
-/// scroll position does not matter).
+/// The screen of `session` as the publisher takes it. When the session is
+/// scrolled into history, the visible rows are captured and the cursor is
+/// hidden; otherwise live rows are captured with the live cursor visibility.
 pub fn snapshot_of(session: &Session, id: TerminalUuid) -> ScreenSnapshot {
     let terminal = session.terminal();
     let cursor = terminal.cursor();
+    let (rows, visible) = if session.is_scrolled() {
+        (
+            (0..session.rows())
+                .filter_map(|r| terminal.visible_row(r).cloned())
+                .collect(),
+            false,
+        )
+    } else {
+        (
+            terminal.live_rows().cloned().collect(),
+            terminal.cursor_visible(),
+        )
+    };
     ScreenSnapshot {
         id,
         generation: session.content_generation(),
         cols: session.cols(),
         lines: session.rows(),
-        rows: terminal.live_rows().cloned().collect(),
+        rows,
         cursor: WireCursor {
             col: cursor.col,
             row: cursor.row,
-            visible: terminal.cursor_visible(),
+            visible,
             style: cursor_style_to_wire(session.cursor_style()),
         },
     }
