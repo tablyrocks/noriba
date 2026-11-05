@@ -3361,3 +3361,34 @@ v0.5.34 because the `v0.5.33` tag was already on #162 (crate versions, `introduc
   viewer document loading.
 - Gate 1: Windows and macOS at `09c07553` (Windows tests 3932 passed / 0 failed / 10 ignored, macOS 3828 passed /
   0 failed / 5 ignored), recorded as `docs/qa/results/v0.5.34-{windows,macos}.json` (renamed from v0.5.33).
+
+
+## v0.5.35 remote scrollback, join persistence and agy osc7501 (issues #174, #65, #114) (2026-11-05)
+
+Merged via PR #170 (issue #114, merge `fc38d7d0`), PR #171 (issue #65, merge `8eaf90ab`), and PR #175 (issue #174, merge `9a48fb8e`). Specs and plans under `docs/superpowers/specs/` and `docs/superpowers/plans/`:
+- Issue #174: `2026-11-05-noriba-remote-scrollback-design.md`, `2026-11-05-noriba-remote-scrollback.md`.
+- Issue #65: `2026-11-04-noriba-issue65-persist-messaging-joins-design.md`, `2026-11-04-noriba-issue65-persist-messaging-joins.md`.
+- Issue #114: `2026-11-04-noriba-issue114-agy-osc7501-env-design.md`, `2026-11-04-noriba-issue114-agy-osc7501-env.md`.
+
+- Why (#174): Running AI coding agents in a remote terminal streams extensive command outputs, diffs, and tool logs that scroll past the viewport into history. Viewing machines had no way to inspect past terminal history because `InputKey` lacked scroll keys and the publisher only broadcast `live_rows()`.
+- Remote scrollback (#174):
+  - `InputKey` gained `PageUp`, `PageDown`, `ScrollUp`, and `ScrollDown` (12 wire variants total, capability-negotiated via `supports_scroll_input` >= 0.5.35).
+  - Standalone `PageUp` / `PageDown` on an active remote session send PTY escape sequences (`\x1b[5~` / `\x1b[6~` for TUI agents like Claude Code).
+  - `Shift+PageUp` / `Shift+PageDown` and mouse wheel scroll the publisher's session scrollback buffer (`session.scroll_by(...)`) without PTY injection (for streaming stdout agents like Antigravity CLI and standard shells).
+  - Neither Page nor Scroll keys clear waiting marks (✋).
+  - Mirror snapshot publisher transmits `visible_row(...)` with cursor hidden while scrolled back, smoothly returning to `live_rows()` and cursor when at the live tail.
+  - Remote Input popover (`⌨ Type`) layout updated to two ergonomic rows: 8 base keys on row 1, `PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼` on row 2.
+- Why (#65): LAN terminal messaging joins were held only in in-memory `MessagingHost`. Restarting noriba lost all joins, requiring manual `msg join` on every terminal after each launch.
+- Persist messaging joins (#65):
+  - `PersistedTerminalSpec` in `workspace.toml` gained optional `messaging: Option<PersistedMessagingJoin>` (`role`, `desc`, `auto_enter`, `raw`, `share_screen`).
+  - Terminal spec state tracks joins on `IpcRequest::MsgJoin` and clears on `IpcRequest::MsgLeave`.
+  - When noriba starts or restores a project, `install_messaging_host` automatically restores and rejoins all saved terminals.
+- Why (#114): ConPTY bidirectional capability queries (`ESC ] 7501 ; ? BEL`) can experience timing races on Windows before terminal status handlers initialize. Antigravity CLI supports `AGY_CLI_OSC7501=on` for deterministic status reporting without probe timing dependencies.
+- Antigravity CLI OSC 7501 environment (#114):
+  - `apply_session_env` automatically injects `("AGY_CLI_OSC7501", "on")` into `PtySpec.env` across spawned, restored, first-run, and reconnect scenarios while preserving user overrides.
+  - Forwards `AGY_CLI_OSC7501` to WSL sessions via `WSLENV`.
+- QA:
+  - `docs/qa/messaging.toml`: added `MSG-047` (remote scrollback, snapshots, popover keys, keyboard shortcuts, mouse wheel, and E2E), updated `MSG-003` and `MSG-010` (join persistence serde & host re-join).
+  - `docs/qa/viewer.toml`: updated `VIEW-013` (AGY_CLI_OSC7501 default injection, preservation, and WSLENV forwarding).
+- Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-05-v0.5.35-review.md`. Zero blocking defects.
+- Gate 1: Windows and macOS recorded as `docs/qa/results/v0.5.35-{windows,macos}.json`.
