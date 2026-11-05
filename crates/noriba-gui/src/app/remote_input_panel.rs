@@ -21,8 +21,8 @@ pub type RecordedSend = (PeerKey, u64, TerminalUuid, InputAction);
 /// The test seam behind `App::test_record_remote_input_sends`.
 #[derive(Debug)]
 pub struct SendRecorder {
-    accept: bool,
-    sends: Vec<RecordedSend>,
+    pub(crate) accept: bool,
+    pub(crate) sends: Vec<RecordedSend>,
 }
 
 impl App {
@@ -47,7 +47,9 @@ impl App {
                     self.set_focused_widget(WidgetId::RemoteInputField);
                 }
             }
-            RemoteInputAction::Key(key) => self.send_remote_input_key(key),
+            RemoteInputAction::Key(key) => {
+                self.send_remote_input_key(key);
+            }
             RemoteInputAction::Send => self.send_remote_input_text(),
             RemoteInputAction::Close => self.close_remote_input(),
         }
@@ -147,8 +149,8 @@ impl App {
         reply_blocked(&self.state.remote, self.state.remote_input.as_ref()?)
     }
 
-    pub(crate) fn send_remote_input_key(&mut self, key: InputKey) {
-        self.send_remote_input_action(InputAction::Key(key));
+    pub(crate) fn send_remote_input_key(&mut self, key: InputKey) -> bool {
+        self.send_remote_input_action(InputAction::Key(key))
     }
 
     /// Send the field's text. An empty field does nothing; the field is emptied

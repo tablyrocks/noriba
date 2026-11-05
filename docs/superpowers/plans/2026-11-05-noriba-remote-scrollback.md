@@ -110,15 +110,15 @@
   }
   ```
 
-- [ ] **Step 1: テスト作成**
+- [x] **Step 1: テスト作成**
   `remote_input_panel.rs` のレイアウト計算テストで、上段 8 キー・下段 4 キーの 2 段レイアウトの座標・幅が正しく計算されることをテスト。
-- [ ] **Step 2: テスト実行（失敗確認）**
+- [x] **Step 2: テスト実行（失敗確認）**
   `cargo test -p noriba-gallery` で失敗を確認。
-- [ ] **Step 3: 実装**
+- [x] **Step 3: 実装**
   `RemoteInputPanelLayout::new` を更新し、上段 8 キー・下段 4 キーの 2 段構成に配置。`keys` を 12 要素に拡張。`draw_remote_input_panel` で 12 個のボタンをヒットテストと描画に登録。
-- [ ] **Step 4: テスト通過確認**
+- [x] **Step 4: テスト通過確認**
   `cargo test -p noriba-gallery` が通過することを確認。
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `feat(gallery): add two-row key layout with scroll buttons to remote input panel (#174)`
 
 ---
@@ -143,15 +143,15 @@
     - `VK_NEXT` (`PgDn`) → `InputKey::PageDown` 送信
     - リモート端末上のマウスホイール → `InputKey::ScrollUp` / `InputKey::ScrollDown` 送信
 
-- [ ] **Step 1: テスト作成**
+- [x] **Step 1: テスト作成**
   リモート端末がアクティブな状態で `Shift+PgUp`、`PgUp`、マウスホイールを入力した際に、対応する `InputKey` が相手のキューへ送信されることのテスト。
-- [ ] **Step 2: テスト実行（失敗確認）**
+- [x] **Step 2: テスト実行（失敗確認）**
   `cargo test -p noriba-gui --lib app::tests::remote_input_panel` 等で失敗を確認。
-- [ ] **Step 3: 実装**
+- [x] **Step 3: 実装**
   `remote_scroll.rs` ヘルパーを作成し、`router.rs` と `mouse.rs` から呼び出す。`remote_input_panel.rs` のクリック処理で 12 キーをディスパッチ。
-- [ ] **Step 4: テスト通過確認**
+- [x] **Step 4: テスト通過確認**
   `cargo test -p noriba-gui` が通過することを確認。
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `feat(gui): route remote keyboard shortcuts and mouse wheel to scroll keys (#174)`
 
 ---

@@ -8,6 +8,7 @@ use noriba_input::{
     MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode_mouse_event, encode_wheel,
 };
+use noriba_messaging::mirror::InputKey;
 use noriba_terminal::{MouseTrackingMode, SelectionMode};
 
 use crate::animation::SplitterDrag;
@@ -429,7 +430,16 @@ impl App {
             }
         }
         if self.active_is_remote() && !modal_open {
-            return WheelOutcome::NoOp;
+            let key = if notches > 0 {
+                InputKey::ScrollUp
+            } else {
+                InputKey::ScrollDown
+            };
+            return if self.send_remote_active_key(key) {
+                WheelOutcome::LocalScrolled
+            } else {
+                WheelOutcome::NoOp
+            };
         }
         if !self.state.modal_stack.is_empty() {
             let s = self.input_scale();

@@ -10,7 +10,7 @@ use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 use noriba_gallery::primitives::{BodyMdCaretMetrics, Rect};
 use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
 
-use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, WheelOutcome};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::TerminalId;
@@ -1110,4 +1110,103 @@ fn keys_after_a_terminal_switch_and_before_phase_a_stay_out_of_the_field() {
     assert!(!app.remote_input_has_focus());
     app.test_type_into_remote_input("x");
     assert_eq!(field_text(&app), "");
+}
+
+#[test]
+fn clicking_scroll_and_page_buttons_sends_those_keys() {
+    let (mut app, rid, _inbox) = setup();
+    app.state_mut()
+        .remote
+        .peer_mut(&peer())
+        .unwrap()
+        .app_version = "0.5.35".into();
+    panel_open(&mut app, rid);
+    app.render().unwrap();
+
+    for key in [
+        InputKey::PageUp,
+        InputKey::PageDown,
+        InputKey::ScrollUp,
+        InputKey::ScrollDown,
+    ] {
+        let at = hit_centre(&app, &WidgetId::RemoteInputKey(key));
+        click(&mut app, at);
+    }
+
+    let sent: Vec<InputAction> = app
+        .test_remote_input_sends()
+        .into_iter()
+        .map(|s| s.3)
+        .collect();
+    assert_eq!(
+        sent,
+        vec![
+            InputAction::Key(InputKey::PageUp),
+            InputAction::Key(InputKey::PageDown),
+            InputAction::Key(InputKey::ScrollUp),
+            InputAction::Key(InputKey::ScrollDown),
+        ]
+    );
+}
+
+#[test]
+fn remote_active_keyboard_and_wheel_send_scroll_keys() {
+    let (mut app, rid, _inbox) = setup();
+    app.state_mut()
+        .remote
+        .peer_mut(&peer())
+        .unwrap()
+        .app_version = "0.5.35".into();
+    assert_eq!(app.state().active_terminal, Some(rid));
+    assert!(app.active_is_remote());
+    assert!(app.state().remote_input.is_none());
+
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mut host = QuietHost;
+
+    // Shift+PgUp -> ScrollUp
+    let res = r.route_key(&mut app, &mut host, 0x21, MOD_SHIFT, false, 1);
+    assert_eq!(res, KeyRouted::Consumed);
+
+    // Shift+PgDn -> ScrollDown
+    let res = r.route_key(&mut app, &mut host, 0x22, MOD_SHIFT, false, 1);
+    assert_eq!(res, KeyRouted::Consumed);
+
+    // Standalone PgUp (VK_PRIOR) -> PageUp
+    let res = r.route_key(&mut app, &mut host, 0x21, 0, false, 1);
+    assert_eq!(res, KeyRouted::Consumed);
+
+    // Standalone PgDn (VK_NEXT) -> PageDown
+    let res = r.route_key(&mut app, &mut host, 0x22, 0, false, 1);
+    assert_eq!(res, KeyRouted::Consumed);
+
+    // Mouse wheel up -> ScrollUp
+    app.render().unwrap();
+    let body = app.main_terminal_body_rect().expect("body");
+    let s = app.present_scale();
+    let bx = ((body.x + body.width / 2.0) * s) as i32;
+    let by = ((body.y + body.height / 2.0) * s) as i32;
+    let wheel_res = app.handle_wheel(120, bx, by, 0);
+    assert_eq!(wheel_res, WheelOutcome::LocalScrolled);
+
+    // Mouse wheel down -> ScrollDown
+    let wheel_res = app.handle_wheel(-120, bx, by, 0);
+    assert_eq!(wheel_res, WheelOutcome::LocalScrolled);
+
+    let sent: Vec<InputAction> = app
+        .test_remote_input_sends()
+        .into_iter()
+        .map(|s| s.3)
+        .collect();
+    assert_eq!(
+        sent,
+        vec![
+            InputAction::Key(InputKey::ScrollUp),
+            InputAction::Key(InputKey::ScrollDown),
+            InputAction::Key(InputKey::PageUp),
+            InputAction::Key(InputKey::PageDown),
+            InputAction::Key(InputKey::ScrollUp),
+            InputAction::Key(InputKey::ScrollDown),
+        ]
+    );
 }
