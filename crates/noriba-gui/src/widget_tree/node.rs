@@ -29,6 +29,9 @@ pub struct RailTileRow {
     /// #144: an agent works (not waiting) in a terminal of this project; a plain process is
     /// `process`. Filled by `apply_session_badges` (Session state); `false` at build.
     pub running: bool,
+    /// #177: an agent is in standby (`OSC 7501; state=idle`) in a terminal of this project.
+    /// Filled by `apply_session_badges`; `false` at build.
+    pub agent_idle: bool,
     /// #144: a plain process (no agent) runs in a terminal of this project.
     /// Filled by `apply_session_badges`; `false` at build.
     pub process: bool,
@@ -49,7 +52,7 @@ impl RailTileRow {
             active: self.active,
             waiting: self.waiting,
             running: self.running,
-            agent_idle: false,
+            agent_idle: self.agent_idle,
             process: self.process,
             done: self.done,
             errors: self.errors,
@@ -91,6 +94,9 @@ pub struct TerminalRow {
     /// tree is built (see `apply_session_badges`). Drives the running
     /// dot in the sidebar row.
     pub is_running: bool,
+    /// #177: an agent is in standby (`OSC 7501; state=idle`) in this terminal.
+    /// Draws the still blue `StatusDot::AgentIdle`.
+    pub is_agent_idle: bool,
     /// #144: a plain process (`Running { by: Process }` or a remote `Running`, not an agent)
     /// runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
@@ -129,6 +135,9 @@ pub struct PreviewCardLayout {
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
+    /// #177: an agent is in standby (`OSC 7501; state=idle`) in this terminal.
+    /// Draws the still blue `StatusDot::AgentIdle`.
+    pub is_agent_idle: bool,
     /// #144: a plain process (not an agent) runs; draws the still grey `StatusDot::Process`.
     pub is_process: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).

@@ -116,6 +116,12 @@ impl App {
         self.animations.motion_origin = origin;
     }
 
+    /// Test-only (#177): enable or disable sidebar motion in tests.
+    #[doc(hidden)]
+    pub fn test_set_sidebar_motion(&mut self, on: bool) {
+        self.animations.sidebar_motion = on;
+    }
+
     /// Test-only: push the current workspace and settings snapshots and
     /// write both files now instead of after the 500 ms debounce.
     #[doc(hidden)]

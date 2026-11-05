@@ -16,14 +16,12 @@ use crate::state::run_kind::run_kind;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_gallery::widgets::WaitKind;
+use noriba_messaging::mirror::WireStatus;
 
-/// #140: a wait appeals unless it sits on the active terminal while noriba has focus (spec §3.3).
-pub(crate) fn row_appeals(
-    is_waiting: bool,
-    is_active_terminal: bool,
-    window_focused: bool,
-) -> bool {
-    is_waiting && !(is_active_terminal && window_focused)
+/// #177: a row or card appeals whenever it has a waiting status or an agent is running.
+/// Active-terminal focus suppression is removed so that running and waiting appeal always.
+pub(crate) fn row_appeals(is_waiting: bool, is_running: bool) -> bool {
+    is_waiting || is_running
 }
 
 /// #144: who runs in `tid`, unless it waits for the user (a wait hides the running badge).
@@ -69,11 +67,13 @@ pub(super) fn apply_session_badges(
                     let mut errors = 0;
                     let mut done = 0;
                     let mut is_running = false;
+                    let mut is_agent_idle = false;
                     let mut is_process = false;
                     let mut appeal = false;
                     for tid in state.terminal_rows(tile.pid) {
                         let attn = attention.get(&tid);
-                        if let Some(kind) = attn.and_then(Attention::wait_kind) {
+                        let wait_kind = attn.and_then(Attention::wait_kind);
+                        if let Some(kind) = wait_kind {
                             match kind {
                                 WaitKind::Permission | WaitKind::Question | WaitKind::Auth => {
                                     waiting += 1;
@@ -83,27 +83,32 @@ pub(super) fn apply_session_badges(
                             }
                         }
                         if state.unread_failures.contains_key(&tid)
-                            && !matches!(attn.and_then(Attention::wait_kind), Some(WaitKind::Error))
+                            && !matches!(wait_kind, Some(WaitKind::Error))
                         {
                             errors += 1;
                         }
+                        let mut term_running = false;
                         if attn.is_none() {
                             match run_kind(sessions, remote, tid) {
-                                Some(RunBy::Agent) => is_running = true,
+                                Some(RunBy::Agent) => {
+                                    is_running = true;
+                                    term_running = true;
+                                }
                                 Some(RunBy::Process) => is_process = true,
                                 None => {}
                             }
                         }
-                        appeal |= row_appeals(
-                            attn.and_then(Attention::wait_kind).is_some(),
-                            state.active_terminal == Some(tid),
-                            state.window_state.focused,
-                        );
+                        is_agent_idle |= sessions.get(&tid).is_some_and(Session::is_osc7501_idle)
+                            || remote
+                                .get(tid)
+                                .is_some_and(|r| r.status == WireStatus::AgentIdle);
+                        appeal |= row_appeals(wait_kind.is_some(), term_running);
                     }
                     tile.waiting = waiting;
                     tile.errors = errors;
                     tile.done = done;
                     tile.running = is_running;
+                    tile.agent_idle = is_agent_idle;
                     tile.process = is_process;
                     tile.appeal = appeal;
                 }
@@ -112,14 +117,16 @@ pub(super) fn apply_session_badges(
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     terminal.attention = wait_kind;
                     terminal.is_waiting = wait_kind.is_some();
-                    terminal.appeal = row_appeals(
-                        wait_kind.is_some(),
-                        state.active_terminal == Some(terminal.tid),
-                        state.window_state.focused,
-                    );
                     let by = run_kind_without_attention(attention, sessions, remote, terminal.tid);
                     terminal.is_running = by == Some(RunBy::Agent);
                     terminal.is_process = by == Some(RunBy::Process);
+                    terminal.is_agent_idle = sessions
+                        .get(&terminal.tid)
+                        .is_some_and(Session::is_osc7501_idle)
+                        || remote
+                            .get(terminal.tid)
+                            .is_some_and(|r| r.status == WireStatus::AgentIdle);
+                    terminal.appeal = row_appeals(wait_kind.is_some(), terminal.is_running);
                     terminal.messaging_badge = crate::messaging::info_for(messaging, terminal.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                 }
@@ -130,16 +137,18 @@ pub(super) fn apply_session_badges(
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     card.attention = wait_kind;
                     card.is_waiting = wait_kind.is_some();
-                    card.appeal = row_appeals(
-                        wait_kind.is_some(),
-                        state.active_terminal == Some(card.tid),
-                        state.window_state.focused,
-                    );
                     card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
                         .map(TerminalMessagingInfo::badge_kind);
                     let by = run_kind_without_attention(attention, sessions, remote, card.tid);
                     card.is_running = by == Some(RunBy::Agent);
                     card.is_process = by == Some(RunBy::Process);
+                    card.is_agent_idle = sessions
+                        .get(&card.tid)
+                        .is_some_and(Session::is_osc7501_idle)
+                        || remote
+                            .get(card.tid)
+                            .is_some_and(|r| r.status == WireStatus::AgentIdle);
+                    card.appeal = row_appeals(wait_kind.is_some(), card.is_running);
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -238,6 +247,7 @@ mod tests {
             active: true,
             waiting: 0,
             running: false,
+            agent_idle: false,
             process: false,
             done: 0,
             errors: 0,
@@ -257,6 +267,7 @@ mod tests {
                 has_unread_failure: false,
                 is_dead: false,
                 is_running: false,
+                is_agent_idle: false,
                 is_process: false,
                 is_waiting: false,
                 attention: None,
@@ -277,6 +288,7 @@ mod tests {
                 has_unread_bell: false,
                 has_unread_failure: false,
                 is_running: false,
+                is_agent_idle: false,
                 is_process: false,
                 is_waiting: false,
                 attention: None,
@@ -817,37 +829,28 @@ mod tests {
     }
 
     #[test]
-    fn row_appeals_truth_table() {
-        assert!(!row_appeals(false, true, true));
-        assert!(!row_appeals(false, false, false));
-        assert!(
-            !row_appeals(true, true, true),
-            "looked at: active and focused"
-        );
-        assert!(
-            row_appeals(true, true, false),
-            "active but noriba is in the background"
-        );
-        assert!(row_appeals(true, false, true));
-        assert!(row_appeals(true, false, false));
+    fn row_appeals_always_for_waiting_and_running() {
+        // Both active and non-active terminals appeal when waiting or running
+        assert!(row_appeals(true, true));
+        assert!(row_appeals(true, false));
+        assert!(row_appeals(false, true));
+        assert!(!row_appeals(false, false));
     }
 
     #[test]
-    fn appeal_follows_focus_for_a_wait_on_the_active_terminal() {
+    fn active_terminal_appeals_when_waiting_even_if_focused() {
         let (mut state, pid, tid) = one_project_with_active_terminal();
         let attention = waiting(tid, WaitKind::Question);
         let remote = RemoteHub::default();
-        state.window_state.focused = true;
-        let tree = make_test_tree(pid, tid, &[(tid, "active")]);
-        let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
-        assert!(!rows[&tid] && !tiles[&pid], "looked at: active and focused");
-        state.window_state.focused = false;
-        let tree = make_test_tree(pid, tid, &[(tid, "active")]);
-        let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
-        assert!(
-            rows[&tid] && tiles[&pid],
-            "noriba in the background: the active row appeals"
-        );
+        for focused in [true, false] {
+            state.window_state.focused = focused;
+            let tree = make_test_tree(pid, tid, &[(tid, "active")]);
+            let (rows, tiles) = appeal_after_badges(tree, &state, &attention, &remote);
+            assert!(
+                rows[&tid] && tiles[&pid],
+                "active terminal waiting appeals regardless of focus"
+            );
+        }
     }
 
     #[test]
@@ -874,9 +877,58 @@ mod tests {
                 .expect("carousel")
         };
         state.window_state.focused = true;
-        assert!(!card_appeal(&state), "active and focused: looked at");
+        assert!(card_appeal(&state), "active and focused: appeals");
         state.window_state.focused = false;
-        assert!(card_appeal(&state), "noriba in the background");
+        assert!(card_appeal(&state), "noriba in the background: appeals");
+    }
+
+    #[test]
+    fn agent_idle_and_running_badges() {
+        let (mut state, pid, tid) = one_project_with_active_terminal();
+        let run_tid = TerminalId::new();
+        add_test_terminal(&mut state, pid, run_tid, "running");
+
+        let mut s_idle = Session::new_for_test();
+        s_idle.apply_program_status_event(&noriba_terminal::ProgramStatusEvent {
+            state: noriba_terminal::ProgramState::Idle,
+            kind: None,
+            title: None,
+            message: None,
+            progress: None,
+            id: None,
+        });
+        let mut s_run = Session::new_for_test();
+        s_run.set_status(SessionStatus::Running {
+            command: Some("agent".into()),
+            start: Instant::now(),
+            by: RunBy::Agent,
+        });
+        let sessions = HashMap::from([(tid, s_idle), (run_tid, s_run)]);
+        let mut tree = make_test_tree(pid, tid, &[(tid, "idle"), (run_tid, "running")]);
+        apply_session_badges(
+            &mut tree,
+            &state,
+            &sessions,
+            &HashMap::new(),
+            &HashMap::new(),
+            &RemoteHub::default(),
+        );
+        let WidgetNode::Sidebar { current, tiles, .. } = &tree.nodes[0] else {
+            panic!("unexpected layout");
+        };
+        let WidgetNode::PreviewCarousel { cards, .. } = &tree.nodes[1] else {
+            panic!("unexpected layout");
+        };
+        let row_idle = current.iter().find(|r| r.tid == tid).unwrap();
+        let row_run = current.iter().find(|r| r.tid == run_tid).unwrap();
+        let card_idle = cards.iter().find(|c| c.tid == tid).unwrap();
+        let card_run = cards.iter().find(|c| c.tid == run_tid).unwrap();
+
+        assert!(row_idle.is_agent_idle && !row_idle.is_running && !row_idle.appeal);
+        assert!(card_idle.is_agent_idle && !card_idle.is_running && !card_idle.appeal);
+        assert!(row_run.is_running && !row_run.is_agent_idle && row_run.appeal);
+        assert!(card_run.is_running && !card_run.is_agent_idle && card_run.appeal);
+        assert!(tiles[0].running && tiles[0].agent_idle && tiles[0].appeal);
     }
 
     #[test]

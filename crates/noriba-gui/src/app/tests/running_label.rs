@@ -71,10 +71,19 @@ fn a_running_agent_asks_for_frames_only_at_second_boundaries() {
     let secs = now.saturating_duration_since(start).as_secs();
     let boundary = start + Duration::from_secs(secs + 1);
     assert_at_boundary(at, boundary, Duration::from_millis(MOTION_FRAME_MS));
+    // #177: Running dot bounces, so Bounce deadline is armed alongside the label's second.
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::Bounce)
+            .is_some()
+    );
+    // When sidebar motion is disabled, only the second boundary deadline is armed.
+    app.test_set_sidebar_motion(false);
+    app.render().unwrap();
     assert_eq!(
         app.frame_deadlines.earliest(),
         Some(at),
-        "no other frame is wanted while nothing else changes"
+        "no other frame is wanted while motion is off"
     );
 }
 

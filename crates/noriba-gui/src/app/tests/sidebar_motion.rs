@@ -16,6 +16,7 @@ use crate::widget_tree::{WidgetNode, WidgetTree};
 
 const COMMAND: &[u8] = b"\x1b]133;C\x1b\\";
 const WORKING: &[u8] = b"\x1b]7501;state=working\x07";
+const IDLE: &[u8] = b"\x1b]7501;state=idle\x07";
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -32,11 +33,28 @@ fn start_agent(app: &mut App, fake: &std::sync::Arc<std::sync::Mutex<noriba_pty:
     app.sync_shell_integration_events();
 }
 
+fn set_agent_idle(app: &mut App, fake: &std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>) {
+    fake.lock().unwrap().push_incoming(COMMAND);
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+    fake.lock().unwrap().push_incoming(IDLE);
+    app.test_pump_all_sessions();
+    app.sync_shell_integration_events();
+}
+
 /// An app whose active terminal is running a command as an agent (#144: OSC 7501 working).
 pub(super) fn running_app() -> App {
     let mut app = App::new_test_app().unwrap();
     let (_, fake) = app.test_seed_fake_session();
     start_agent(&mut app, &fake);
+    app
+}
+
+/// An app whose active terminal has an agent in standby (#177: OSC 7501 idle).
+pub(super) fn idle_agent_app() -> App {
+    let mut app = App::new_test_app().unwrap();
+    let (_, fake) = app.test_seed_fake_session();
+    set_agent_idle(&mut app, &fake);
     app
 }
 
@@ -149,26 +167,20 @@ fn a_waiting_terminal_in_the_background_arms_bounce_frames() {
 }
 
 #[test]
-fn a_running_terminal_alone_arms_no_motion_deadline() {
+fn a_running_agent_arms_bounce_motion_deadline() {
     let mut app = running_app();
+    let window = frame(&mut app);
+    assert_eq!(armed(&app), (true, false), "running agent dot bounces");
+    assert!(within(app.test_bounce_deadline(), window, 33));
+}
+
+#[test]
+fn an_idle_agent_arms_no_motion_deadline() {
+    let mut app = idle_agent_app();
     frame(&mut app);
-    assert_eq!(armed(&app), (false, false));
-    let mut tree = tree_with(&mut app, false, false, false);
-    for n in &mut tree.nodes {
-        match n {
-            WidgetNode::Sidebar { current, tiles, .. } => {
-                current.iter_mut().for_each(|r| r.is_running = true);
-                tiles.iter_mut().for_each(|t| t.running = true);
-            }
-            WidgetNode::PreviewCarousel { cards, .. } => {
-                cards.iter_mut().for_each(|c| c.is_running = true);
-            }
-            _ => {}
-        }
-    }
-    assert!(!tree_has_bounce(&tree), "running dots never move");
-    app.sync_status_motion_deadline(&tree, Instant::now());
-    assert_eq!(armed(&app), (false, false));
+    assert_eq!(armed(&app), (false, false), "idle standby dot stays still");
+    let tree = app.test_build_widget_tree();
+    assert!(!tree_has_bounce(&tree));
 }
 
 #[test]
@@ -176,14 +188,14 @@ fn bounce_is_disarmed_when_nothing_appeals() {
     let mut app = waiting_app();
     frame(&mut app);
     assert!(app.test_bounce_deadline().is_some());
-    // Looking at the waiting active terminal quiets it.
-    app.set_window_focus(true);
+    // Disarm by clearing all attention and ensuring nothing runs.
+    app.test_state_mut().attention.clear();
     frame(&mut app);
     assert_eq!(armed(&app), (false, false));
 }
 
 #[test]
-fn no_bounce_frames_when_only_the_focused_terminal_waits() {
+fn no_bounce_frames_when_tree_has_no_appeal() {
     let mut app = waiting_app();
     let mut tree = tree_with(&mut app, false, false, false);
     for n in &mut tree.nodes {
@@ -342,7 +354,12 @@ fn an_appealing_row_or_tile_arms_bounce() {
 }
 
 /// A tree holding one tile and no rows, to isolate what the tile arms.
-fn tile_only_tree(running: bool, waiting: usize, appeal: bool) -> crate::widget_tree::WidgetTree {
+fn tile_only_tree(
+    running: bool,
+    agent_idle: bool,
+    waiting: usize,
+    appeal: bool,
+) -> crate::widget_tree::WidgetTree {
     use crate::state::ids::ProjectId;
     use crate::widget_tree::node::RailTileRow;
     use crate::widget_tree::{WidgetNode, WidgetTree};
@@ -359,6 +376,7 @@ fn tile_only_tree(running: bool, waiting: usize, appeal: bool) -> crate::widget_
                 active: false,
                 waiting,
                 running,
+                agent_idle,
                 process: false,
                 errors: 0,
                 done: 0,
@@ -375,13 +393,20 @@ fn tile_only_tree(running: bool, waiting: usize, appeal: bool) -> crate::widget_
 }
 
 #[test]
-fn a_tile_only_bounces_when_a_wait_error_or_done_indicator_shows() {
-    assert!(!tree_has_bounce(&tile_only_tree(true, 0, false)), "running");
+fn a_tile_only_bounces_when_an_animated_indicator_shows() {
     assert!(
-        !tree_has_bounce(&tile_only_tree(true, 0, true)),
-        "appeal without an indicator that moves"
+        !tree_has_bounce(&tile_only_tree(true, false, 0, false)),
+        "running without appeal"
     );
-    assert!(tree_has_bounce(&tile_only_tree(true, 1, true)));
+    assert!(
+        tree_has_bounce(&tile_only_tree(true, false, 0, true)),
+        "running with appeal bounces"
+    );
+    assert!(
+        !tree_has_bounce(&tile_only_tree(false, true, 0, true)),
+        "agent_idle does not bounce even with appeal"
+    );
+    assert!(tree_has_bounce(&tile_only_tree(false, false, 1, true)));
 }
 
 #[test]
@@ -416,18 +441,30 @@ fn a_plain_process_shows_a_grey_dot_and_does_not_arm_motion() {
 }
 
 #[test]
-fn an_agent_alone_arms_nothing_though_its_row_and_tile_run() {
+fn an_agent_working_arms_bounce_while_standby_arms_nothing() {
     use crate::widget_tree::WidgetNode;
-    let mut app = running_app();
-    frame(&mut app);
-    assert_eq!(armed(&app), (false, false));
-    let tree = app.test_build_widget_tree();
+    let mut run_app = running_app();
+    frame(&mut run_app);
+    assert_eq!(armed(&run_app), (true, false), "working agent bounces");
+
+    let mut idle_app = idle_agent_app();
+    frame(&mut idle_app);
+    assert_eq!(armed(&idle_app), (false, false), "idle agent stays still");
+
+    let tree = idle_app.test_build_widget_tree();
     let any = tree.nodes.iter().any(|n| match n {
         WidgetNode::Sidebar { current, tiles, .. } => {
-            current.iter().any(|r| r.is_running && !r.is_process)
-                && tiles.iter().any(|t| t.running && !t.process)
+            current
+                .iter()
+                .any(|r| r.is_agent_idle && !r.is_running && !r.is_process)
+                && tiles
+                    .iter()
+                    .any(|t| t.agent_idle && !t.running && !t.process)
         }
         _ => false,
     });
-    assert!(any, "agent row and tile run, neither is a process");
+    assert!(
+        any,
+        "agent row and tile are agent_idle, neither is running or process"
+    );
 }
