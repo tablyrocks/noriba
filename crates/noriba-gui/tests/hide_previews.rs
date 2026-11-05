@@ -231,6 +231,7 @@ fn a_change_in_a_background_project_resets_on_return() {
             name: "late".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     f.app.state_mut().set_active_project(a);
     f.frame();

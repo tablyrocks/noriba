@@ -197,6 +197,15 @@ impl App {
                 };
                 match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw, share_screen) {
                     Ok(()) => {
+                        if let Some(t) = self.state.find_terminal_mut(tid) {
+                            t.messaging = Some(noriba_config::workspace::PersistedMessagingJoin {
+                                role: role.clone(),
+                                desc: desc.clone(),
+                                auto_enter,
+                                raw,
+                                share_screen,
+                            });
+                        }
                         self.mark_dirty();
                         self.invalidate();
                         IpcResponse::ok()
@@ -209,6 +218,9 @@ impl App {
                     return IpcResponse::err("unknown terminal");
                 };
                 self.mirror_terminal_left(tid);
+                if let Some(t) = self.state.find_terminal_mut(tid) {
+                    t.messaging = None;
+                }
                 if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
                     self.mark_dirty();
@@ -370,6 +382,24 @@ Viewers: {}",
                     info.share_screen,
                 ) {
                     tracing::warn!("failed to re-join a terminal after a project change: {e}");
+                }
+            }
+        } else if let Some(proj) = self.state.projects.iter().find(|p| p.id == pid) {
+            let joins: Vec<_> = proj
+                .terminals
+                .iter()
+                .filter_map(|t| t.messaging.as_ref().map(|m| (t.id, m.clone())))
+                .collect();
+            for (tid, info) in joins {
+                if let Err(e) = host.join(
+                    tid,
+                    &info.role,
+                    info.desc.as_deref(),
+                    info.auto_enter,
+                    info.raw,
+                    info.share_screen,
+                ) {
+                    tracing::warn!("failed to re-join a terminal from saved state: {e}");
                 }
             }
         }

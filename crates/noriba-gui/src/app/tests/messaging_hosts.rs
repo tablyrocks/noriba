@@ -448,3 +448,59 @@ fn a_rename_during_startup_keeps_the_joins() {
     assert_eq!(host.project_name(), "Beta2");
     assert!(host.get_info(f.beta_term).is_some());
 }
+
+#[test]
+fn a_joined_terminal_is_persisted_in_workspace_and_leave_clears_it() {
+    let mut f = fixture();
+    let resp = join(&mut f.app, f.alpha_term);
+    assert!(resp.ok, "{resp:?}");
+
+    let term = f
+        .app
+        .state()
+        .find_terminal(f.alpha_term)
+        .expect("alpha_term exists");
+    let join_info = term.messaging.as_ref().expect("join info is persisted");
+    assert_eq!(join_info.role, "dev");
+    assert!(join_info.auto_enter);
+
+    let leave_resp = f.app.handle_ipc_request(IpcRequest::MsgLeave {
+        terminal: f.alpha_term.into_uuid().to_string(),
+    });
+    assert!(leave_resp.ok, "{leave_resp:?}");
+
+    let term_after = f
+        .app
+        .state()
+        .find_terminal(f.alpha_term)
+        .expect("alpha_term exists");
+    assert!(
+        term_after.messaging.is_none(),
+        "leave clears persisted join"
+    );
+}
+
+#[test]
+fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.alpha_term).ok);
+
+    let ws = crate::state::persist::snapshot(f.app.state());
+    let mut restored_app = App::new_test_app().unwrap();
+    *restored_app.state_mut() = crate::state::app_state::AppState::from_workspace(&ws);
+
+    assert!(restored_app.messaging_hosts().is_empty());
+    restored_app.sync_messaging_hosts();
+
+    let hosts = restored_app.messaging_hosts();
+    let host = hosts.get(&f.alpha).expect("host for alpha project");
+    let info = host
+        .get_info(f.alpha_term)
+        .expect("alpha_term was auto-rejoined");
+    assert_eq!(info.role, "dev");
+    assert!(info.auto_enter);
+
+    let st = status(&mut restored_app, f.alpha_term);
+    assert!(st.ok);
+    assert!(st.data.as_deref().unwrap().contains("Joined: true"));
+}

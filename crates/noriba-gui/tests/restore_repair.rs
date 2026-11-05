@@ -27,6 +27,7 @@ fn display_name_falls_back_to_cwd_when_name_empty() {
         name: String::new(),
         cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "noriba");
 }
@@ -39,6 +40,7 @@ fn display_name_falls_back_to_shell_when_name_and_cwd_empty() {
         name: String::new(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "PowerShell 7");
 }
@@ -51,6 +53,7 @@ fn display_name_prefers_nonempty_name_over_cwd() {
         name: "custom".to_string(),
         cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "custom");
 }
@@ -63,6 +66,7 @@ fn display_name_falls_back_to_cwd_when_name_is_pathlike() {
         name: r"C:\Program Files\PowerShell\7\pwsh.exe".to_string(),
         cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "noriba");
 }
@@ -75,6 +79,7 @@ fn display_name_falls_back_to_cwd_when_name_has_trailing_space_pathlike() {
         name: r"C:\WINDOWS\system32\cmd.exe ".to_string(),
         cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "noriba");
 }
@@ -87,6 +92,7 @@ fn display_name_falls_back_to_shell_when_name_is_pathlike_and_cwd_none() {
         name: r"C:\Program Files\PowerShell\7\pwsh.exe".to_string(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     };
     assert_eq!(spec.display_name(), "PowerShell 7");
 }

@@ -56,6 +56,8 @@ pub struct TerminalSpec {
     pub name: String,
     pub cwd: Option<PathBuf>,
     pub status: TerminalStatus,
+    /// Issue #65: persisted messaging join state across restarts.
+    pub messaging: Option<noriba_config::workspace::PersistedMessagingJoin>,
 }
 
 impl TerminalSpec {
@@ -81,6 +83,7 @@ impl TerminalSpec {
             name,
             cwd: pty_cwd,
             status: TerminalStatus::Alive,
+            messaging: None,
         }
     }
 
@@ -154,6 +157,7 @@ mod tests {
             name: "shell".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         };
         let moved = spec;
         assert_eq!(moved.name, "shell");
@@ -167,6 +171,7 @@ mod tests {
             name: "test".into(),
             cwd: None,
             status: TerminalStatus::default(),
+            messaging: None,
         };
         assert_eq!(spec.status, TerminalStatus::Alive);
     }

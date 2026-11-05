@@ -331,6 +331,7 @@ mod tests {
                     name: "t".into(),
                     cwd: None,
                     status: TerminalStatus::Alive,
+                    messaging: None,
                 });
         }
     }
@@ -451,6 +452,7 @@ mod tests {
             name: "t".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
         state.active_terminal = Some(tid);
         state

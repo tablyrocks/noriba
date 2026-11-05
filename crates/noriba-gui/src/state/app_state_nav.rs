@@ -48,6 +48,7 @@ mod tests {
             name: String::new(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
         tid
     }

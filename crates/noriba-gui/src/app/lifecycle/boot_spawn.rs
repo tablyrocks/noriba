@@ -323,6 +323,7 @@ mod tests {
                 name: "100%".into(),
                 cwd: Some(cwd.clone()),
                 status: TerminalStatus::Alive,
+                messaging: None,
             });
         state.active_terminal = Some(tid);
 

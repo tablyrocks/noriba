@@ -122,6 +122,7 @@ fn delete_project_cascades_to_child_terminals() {
         name: "sh".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     proj.terminals.push(TerminalSpec {
         id: tid2,
@@ -129,6 +130,7 @@ fn delete_project_cascades_to_child_terminals() {
         name: "sh".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     let removed = state.delete_project_cascade(pid);
     assert_eq!(removed, vec![tid1, tid2]);
@@ -155,6 +157,7 @@ fn delete_project_activates_first_terminal_of_remaining_project() {
         name: "seed_sh".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     let pid = state.add_project("temp".into());
     let temp_tid = TerminalId::new();
@@ -170,6 +173,7 @@ fn delete_project_activates_first_terminal_of_remaining_project() {
             name: "temp_sh".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     state.active_project = Some(pid);
     state.active_terminal = Some(temp_tid);
@@ -206,6 +210,7 @@ fn close_terminal_via_modal_pops_and_removes_from_state() {
         name: "sh".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     // Push CloseTerminal modal, then simulate on_complete removing the terminal.
     state
@@ -244,6 +249,7 @@ fn exit_app_with_one_terminal_would_push_modal() {
         name: "sh".into(),
         cwd: None,
         status: TerminalStatus::Alive,
+        messaging: None,
     });
     assert_eq!(state.live_terminal_count(), 1);
     // The branch chosen by on_close_request is live_terminal_count > 0.

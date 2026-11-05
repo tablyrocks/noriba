@@ -383,6 +383,7 @@ mod tests {
                     cwd: None,
                     shell: unavailable_persisted_shell(),
                     viewer: None,
+                    messaging: None,
                 }],
             }],
             ..empty_workspace()

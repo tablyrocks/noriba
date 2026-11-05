@@ -220,6 +220,7 @@ mod tests {
             name: name.into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     }
 

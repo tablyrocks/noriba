@@ -176,6 +176,7 @@ fn a_remote_card_has_no_close_button() {
             name: "local".into(),
             cwd: None,
             status: TerminalStatus::Alive,
+            messaging: None,
         });
     feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
     let rid = remote_id(&app, pid);

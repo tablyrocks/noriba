@@ -4,17 +4,11 @@ use noriba_config::BellStyle;
 use noriba_gui::app::{App, BellDispatchActions, BellFlashAnim, evaluate_bell_dispatch};
 use noriba_gui::session::session_with_fake;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
+use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::ShellChoice;
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
-    TerminalSpec {
-        id,
-        shell: ShellChoice::PowerShell5,
-        name: String::new(),
-        cwd: None,
-        status: TerminalStatus::Alive,
-    }
+    TerminalSpec::plant_with_id(id, ShellChoice::PowerShell5, None)
 }
 
 #[test]

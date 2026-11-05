@@ -66,6 +66,7 @@ fn a_restored_power_shell5_terminal_opens_the_login_shell_and_logs_the_warning()
                 cwd: None,
                 shell: PersistedShellChoice::PowerShell5,
                 viewer: None,
+                messaging: None,
             }],
         }],
     };

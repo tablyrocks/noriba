@@ -85,6 +85,7 @@ mod tests {
                 name: "t".into(),
                 cwd: None,
                 status: TerminalStatus::Alive,
+                messaging: None,
             });
         id
     }
