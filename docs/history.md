@@ -3391,4 +3391,4 @@ Merged via PR #170 (issue #114, merge `fc38d7d0`), PR #171 (issue #65, merge `8e
   - `docs/qa/messaging.toml`: added `MSG-047` (remote scrollback, snapshots, popover keys, keyboard shortcuts, mouse wheel, and E2E), updated `MSG-003` and `MSG-010` (join persistence serde & host re-join).
   - `docs/qa/viewer.toml`: updated `VIEW-013` (AGY_CLI_OSC7501 default injection, preservation, and WSLENV forwarding).
 - Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-05-v0.5.35-review.md`. Zero blocking defects.
-- Gate 1: Windows at `37e89488` (gates 11/11, items 334 pass / 0 fail, tests 3948 passed / 0 failed / 10 ignored), recorded as `docs/qa/results/v0.5.35-windows.json`.
+- Gate 1: Windows at `37e89488` (gates 11/11, items 334 pass / 0 fail, tests 3948 passed / 0 failed / 10 ignored) and macOS at `7ec0fc00` through `msg` (gates 11/11, items 412 pass / 0 fail, tests 3844 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.35-{windows,macos}.json`; `qa merge` / `qa status v0.5.35`: 0 automated problems.

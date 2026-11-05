@@ -3,7 +3,7 @@
   "release": "v0.5.35",
   "os": "windows",
   "os_version": "10.0.26300.9711",
-  "commit": "37e8948842ad832963567fd7eb99cd45563fe2fb",
+  "commit": "733b83be07921bac0d8ede5952ab727e64b9c8fb",
   "dirty": false,
   "started_at": "2026-11-05T07:24:10Z",
   "gates": {
