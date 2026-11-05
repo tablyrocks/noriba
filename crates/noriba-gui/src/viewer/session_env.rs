@@ -45,6 +45,9 @@ pub fn apply_session_env(
         .push(("NORIBA_TERMINAL_ID".into(), tid.into_uuid().to_string()));
     spec.env
         .push(("NORIBA_IPC".into(), base.ipc_endpoint.clone()));
+    if !spec.env.iter().any(|(k, _)| k == "AGY_CLI_OSC7501") {
+        spec.env.push(("AGY_CLI_OSC7501".into(), "on".into()));
+    }
     if let Some(dir) = &base.exe_dir {
         let current: Vec<PathBuf> = current_path
             .map(|p| std::env::split_paths(p).collect())
@@ -76,7 +79,7 @@ pub fn apply_session_env(
                     .collect()
             })
             .unwrap_or_default();
-        let entries = ["NORIBA_TERMINAL_ID", "NORIBA_IPC"]
+        let entries = ["NORIBA_TERMINAL_ID", "NORIBA_IPC", "AGY_CLI_OSC7501"]
             .into_iter()
             .chain(cli.is_some().then_some("NORIBA_CLI/p"));
         for entry in entries {
@@ -167,6 +170,21 @@ mod tests {
     }
 
     #[test]
+    fn agy_cli_osc7501_is_added_by_default() {
+        let mut s = spec();
+        apply_session_env(&mut s, TerminalId::new(), &base(), false, None, None);
+        assert_eq!(get(&s, "AGY_CLI_OSC7501"), Some("on"));
+    }
+
+    #[test]
+    fn agy_cli_osc7501_preserves_existing_value() {
+        let mut s = spec();
+        s.env.push(("AGY_CLI_OSC7501".into(), "off".into()));
+        apply_session_env(&mut s, TerminalId::new(), &base(), false, None, None);
+        assert_eq!(get(&s, "AGY_CLI_OSC7501"), Some("off"));
+    }
+
+    #[test]
     fn exe_dir_is_appended_to_path_once() {
         let sep = if cfg!(windows) { ";" } else { ":" };
         let mut s = spec();
@@ -208,13 +226,13 @@ mod tests {
         );
         assert_eq!(
             get(&s, "WSLENV"),
-            Some("FOO/u:NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p")
+            Some("FOO/u:NORIBA_TERMINAL_ID:NORIBA_IPC:AGY_CLI_OSC7501:NORIBA_CLI/p")
         );
         let mut s = spec();
         apply_session_env(&mut s, TerminalId::new(), &base(), true, None, None);
         assert_eq!(
             get(&s, "WSLENV"),
-            Some("NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p")
+            Some("NORIBA_TERMINAL_ID:NORIBA_IPC:AGY_CLI_OSC7501:NORIBA_CLI/p")
         );
         let mut s = spec();
         apply_session_env(
@@ -270,7 +288,7 @@ mod tests {
         assert_eq!(get(&s, "NORIBA_CLI"), None);
         assert_eq!(
             get(&s, "WSLENV"),
-            Some("NORIBA_TERMINAL_ID:NORIBA_IPC"),
+            Some("NORIBA_TERMINAL_ID:NORIBA_IPC:AGY_CLI_OSC7501"),
             "nothing to translate without an exe folder"
         );
     }
