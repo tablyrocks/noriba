@@ -906,14 +906,22 @@ mod tests {
         assert_eq!(waiting.badge_rects(), moved.badge_rects());
         assert_eq!(waiting.status_dot_center(), moved.status_dot_center());
         assert_ne!(draw_cmds(&waiting, &p), draw_cmds(&moved, &p));
-        // Running never hops, motion or not.
+        // Running hops with motion (#177); an agent in idle standby stays still.
         let running = card().with_badges(TerminalBadges {
             running: true,
             ..TerminalBadges::default()
         });
-        assert_eq!(
+        assert_ne!(
             draw_cmds(&running, &p),
             draw_cmds(&running.clone().with_motion(Some(MotionPhase(0.1))), &p)
+        );
+        let idle = card().with_badges(TerminalBadges {
+            agent_idle: true,
+            ..TerminalBadges::default()
+        });
+        assert_eq!(
+            draw_cmds(&idle, &p),
+            draw_cmds(&idle.clone().with_motion(Some(MotionPhase(0.1))), &p)
         );
     }
 
@@ -964,6 +972,7 @@ mod v0_4_6_tests {
         let c = card().with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
+            agent_idle: false,
             process: false,
             attention: None,
             bell: true,

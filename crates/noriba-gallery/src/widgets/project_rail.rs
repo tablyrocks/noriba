@@ -811,9 +811,23 @@ mod tests {
     }
 
     #[test]
-    fn a_running_tile_dot_is_still_even_with_motion() {
+    fn an_appealing_running_tile_bounces_its_dot() {
         let mut r = rail(1, 600.0);
         r.tiles[0].running = true;
+        r.tiles[0].appeal = true;
+        let still = disc_of_width(&draw_rail(&r.clone().with_motion(None)), 8.0);
+        let hop = disc_of_width(&draw_rail(&r.with_motion(bouncing())), 8.0);
+        let rise = still.top - hop.top;
+        assert!(
+            rise > 3.0 && rise <= 7.0 * RAIL_HOP_SCALE + 1.0,
+            "dot rose {rise}"
+        );
+    }
+
+    #[test]
+    fn a_process_tile_dot_is_still_even_with_motion() {
+        let mut r = rail(1, 600.0);
+        r.tiles[0].process = true;
         r.tiles[0].appeal = true;
         let still = draw_rail(&r.clone().with_motion(None));
         let hop = draw_rail(&r.with_motion(bouncing()));

@@ -18,6 +18,8 @@ pub enum WaitKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub running: bool,
+    /// #177: an agent in standby / ready state.
+    pub agent_idle: bool,
     /// #144: a plain running process, shown as the grey dot only when nothing else runs or waits.
     pub process: bool,
     pub attention: Option<WaitKind>,
@@ -41,7 +43,7 @@ impl TerminalBadges {
     }
 
     /// The one status dot, with the rail's priority: a wait, else a failure, else an agent at
-    /// work, else a plain process, else nothing.
+    /// work, else an idle agent, else a plain process, else nothing (#177).
     pub fn status_dot(&self) -> Option<StatusDot> {
         if let Some(kind) = self.attention {
             return Some(StatusDot::for_wait(kind));
@@ -50,6 +52,8 @@ impl TerminalBadges {
             Some(StatusDot::Failed)
         } else if self.running {
             Some(StatusDot::Running)
+        } else if self.agent_idle {
+            Some(StatusDot::AgentIdle)
         } else if self.process {
             Some(StatusDot::Process)
         } else {
@@ -143,5 +147,26 @@ mod tests {
                 BadgeKind::ViewerOpened
             ]
         );
+    }
+
+    #[test]
+    fn agent_idle_dot_ranks_between_running_and_process() {
+        let mut b = TerminalBadges {
+            agent_idle: true,
+            ..Default::default()
+        };
+        assert_eq!(b.status_dot(), Some(StatusDot::AgentIdle));
+
+        b.process = true;
+        assert_eq!(b.status_dot(), Some(StatusDot::AgentIdle));
+
+        b.running = true;
+        assert_eq!(b.status_dot(), Some(StatusDot::Running));
+    }
+
+    #[test]
+    fn running_bounces_and_agent_idle_stays_still() {
+        assert!(StatusDot::Running.bounces());
+        assert!(!StatusDot::AgentIdle.bounces());
     }
 }

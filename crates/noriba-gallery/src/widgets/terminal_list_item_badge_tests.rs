@@ -8,6 +8,7 @@ fn elision_margin_grows_with_visible_badge_count() {
     let none = TerminalBadges {
         viewer_unseen: false,
         running: false,
+        agent_idle: false,
         process: false,
         attention: None,
         bell: false,
@@ -36,6 +37,7 @@ fn elision_margin_is_zero_when_no_badges_visible() {
     let none = TerminalBadges {
         viewer_unseen: false,
         running: false,
+        agent_idle: false,
         process: false,
         attention: None,
         bell: false,
@@ -71,6 +73,7 @@ fn with_badges_mirrors_bell_onto_has_unread_bell() {
         .with_badges(TerminalBadges {
             viewer_unseen: false,
             running: false,
+            agent_idle: false,
             process: false,
             attention: None,
             bell: true,
@@ -89,6 +92,7 @@ fn mark_stack_is_right_to_left_and_the_dot_states_stay_out_of_it() {
     let all = TerminalBadges {
         viewer_unseen: false,
         running: true,
+        agent_idle: false,
         process: false,
         attention: Some(WaitKind::Permission),
         bell: true,
@@ -237,7 +241,7 @@ fn an_active_row_in_a_background_window_hops_its_dot() {
 }
 
 #[test]
-fn an_inactive_appealing_dot_hops_and_a_running_dot_never_does() {
+fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
     use crate::widgets::status_motion::MotionPhase;
     let p = Palette::cool_dark();
     let hop = Some(RowMotion {
@@ -249,11 +253,19 @@ fn an_inactive_appealing_dot_hops_and_a_running_dot_never_does() {
         dot_cmds(&draw_cmds(&waiting, &p)),
         dot_cmds(&draw_cmds(&moved, &p))
     );
+    let idle = item().with_badges(TerminalBadges {
+        agent_idle: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        dot_cmds(&draw_cmds(&idle, &p)),
+        dot_cmds(&draw_cmds(&idle.clone().with_motion(hop), &p))
+    );
     let running = item().with_badges(TerminalBadges {
         running: true,
         ..Default::default()
     });
-    assert_eq!(
+    assert_ne!(
         dot_cmds(&draw_cmds(&running, &p)),
         dot_cmds(&draw_cmds(&running.clone().with_motion(hop), &p))
     );
