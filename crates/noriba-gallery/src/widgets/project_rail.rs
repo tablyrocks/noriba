@@ -29,6 +29,8 @@ pub struct RailTile {
     pub done: usize,
     /// Any terminal of this project runs a command (waiting ones excluded).
     pub running: bool,
+    /// #177: an agent in this project is in standby (waiting for input).
+    pub agent_idle: bool,
     /// #144: a terminal of this project runs a plain process (not an agent).
     pub process: bool,
     /// A terminal of this project asks for attention (#140).
@@ -40,13 +42,15 @@ pub struct RailTile {
 /// 2. `Error`: red dot (`palette.status_failed`)
 /// 3. `Done`: green dot (`palette.status_success`)
 /// 4. `Running`: blue running dot (`palette.status_running`)
-/// 5. `Process`: static grey dot (`palette.on_surface_variant`)
+/// 5. `AgentIdle`: teal standby dot (`palette.agent_idle`) (#177)
+/// 6. `Process`: static grey dot (`palette.on_surface_variant`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RailStatusIndicator {
     Waiting(usize),
     Error,
     Done,
     Running,
+    AgentIdle,
     Process,
 }
 
@@ -58,6 +62,7 @@ impl RailStatusIndicator {
             RailStatusIndicator::Error => StatusDot::Error,
             RailStatusIndicator::Done => StatusDot::Done,
             RailStatusIndicator::Running => StatusDot::Running,
+            RailStatusIndicator::AgentIdle => StatusDot::AgentIdle,
             RailStatusIndicator::Process => StatusDot::Process,
         }
     }
@@ -88,7 +93,8 @@ impl RailTile {
     /// 2. `errors > 0`: red dot
     /// 3. `done > 0`: green dot
     /// 4. `running`: blue running dot (`status_running`)
-    /// 5. `process`: static grey dot
+    /// 5. `agent_idle`: teal standby dot (`agent_idle`) (#177)
+    /// 6. `process`: static grey dot
     pub fn status_indicator(&self) -> Option<RailStatusIndicator> {
         if self.waiting > 0 {
             Some(RailStatusIndicator::Waiting(self.waiting))
@@ -98,6 +104,8 @@ impl RailTile {
             Some(RailStatusIndicator::Done)
         } else if self.running {
             Some(RailStatusIndicator::Running)
+        } else if self.agent_idle {
+            Some(RailStatusIndicator::AgentIdle)
         } else if self.process {
             Some(RailStatusIndicator::Process)
         } else {
@@ -523,6 +531,7 @@ mod tests {
                     errors: 0,
                     done: 0,
                     running: false,
+                    agent_idle: false,
                     process: false,
                     appeal: false,
                 })
@@ -698,6 +707,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                agent_idle: false,
                 process: false,
                 appeal: false,
             },
@@ -708,6 +718,7 @@ mod tests {
                 errors: 0,
                 done: 0,
                 running: false,
+                agent_idle: false,
                 process: false,
                 appeal: false,
             },
@@ -946,6 +957,19 @@ mod tests {
     }
 
     #[test]
+    fn agent_idle_dot_ranks_between_running_and_process_on_tile() {
+        let mut t = RailTile {
+            agent_idle: true,
+            process: true,
+            ..Default::default()
+        };
+        assert_eq!(t.status_indicator(), Some(RailStatusIndicator::AgentIdle));
+        assert_eq!(t.status_indicator().unwrap().dot(), StatusDot::AgentIdle);
+        t.running = true;
+        assert_eq!(t.status_indicator(), Some(RailStatusIndicator::Running));
+    }
+
+    #[test]
     fn each_indicator_is_a_status_dot_in_its_panel_color() {
         let palette = Palette::for_theme(noriba_config::AppTheme::default());
         for (indicator, dot) in [
@@ -953,6 +977,7 @@ mod tests {
             (RailStatusIndicator::Error, StatusDot::Error),
             (RailStatusIndicator::Done, StatusDot::Done),
             (RailStatusIndicator::Running, StatusDot::Running),
+            (RailStatusIndicator::AgentIdle, StatusDot::AgentIdle),
             (RailStatusIndicator::Process, StatusDot::Process),
         ] {
             assert_eq!(indicator.dot(), dot);
@@ -965,6 +990,7 @@ mod tests {
                 errors: usize::from(dot == StatusDot::Error),
                 done: usize::from(dot == StatusDot::Done),
                 running: dot == StatusDot::Running,
+                agent_idle: dot == StatusDot::AgentIdle,
                 process: dot == StatusDot::Process,
                 appeal: true,
                 ..Default::default()

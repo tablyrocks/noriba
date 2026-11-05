@@ -196,6 +196,7 @@ mod tests {
             errors: 0,
             done: 0,
             running: false,
+            agent_idle: false,
             process: false,
             appeal: false,
         }

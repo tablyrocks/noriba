@@ -24,6 +24,8 @@ pub enum WireStatus {
     Dead,
     /// An AI agent reports work (OSC 7501); appended last to keep postcard indices.
     AgentWorking,
+    /// An AI agent is in standby / awaiting user input (#177).
+    AgentIdle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +302,14 @@ mod tests {
     fn agent_working_round_trips() {
         let mut s = state(1);
         s.status = WireStatus::AgentWorking;
+        let frame = MirrorFrame::Terminals { all: vec![s] };
+        assert_eq!(MirrorFrame::decode(&frame.encode()).unwrap(), frame);
+    }
+
+    #[test]
+    fn agent_idle_round_trips() {
+        let mut s = state(1);
+        s.status = WireStatus::AgentIdle;
         let frame = MirrorFrame::Terminals { all: vec![s] };
         assert_eq!(MirrorFrame::decode(&frame.encode()).unwrap(), frame);
     }
