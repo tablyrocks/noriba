@@ -302,3 +302,57 @@ fn every_input_gets_exactly_one_result() {
         "no fourth result"
     );
 }
+
+#[test]
+fn page_up_and_down_send_escape_sequences_to_pty() {
+    let mut f = fx();
+    assert_eq!(f.send(InputAction::Key(InputKey::PageUp)), b"\x1b[5~");
+    assert_eq!(f.send(InputAction::Key(InputKey::PageDown)), b"\x1b[6~");
+}
+
+#[test]
+fn scroll_up_and_down_scroll_session_without_sending_to_pty() {
+    let mut f = fx();
+    for i in 0..50 {
+        f.feed(format!("line {i}\r\n").as_bytes());
+    }
+    assert!(!f.app.sessions.get(&f.tid).unwrap().is_scrolled());
+
+    let bytes = f.send(InputAction::Key(InputKey::ScrollUp));
+    assert!(bytes.is_empty(), "ScrollUp must not write to PTY");
+    assert!(
+        f.app.sessions.get(&f.tid).unwrap().is_scrolled(),
+        "session must be scrolled"
+    );
+
+    let bytes = f.send(InputAction::Key(InputKey::ScrollDown));
+    assert!(bytes.is_empty(), "ScrollDown must not write to PTY");
+}
+
+#[test]
+fn scroll_and_page_keys_do_not_clear_wait_mark() {
+    let mut f = fx();
+    f.app.set_window_active_for_test(true);
+    f.feed(b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    f.app.test_run_notification_syncs();
+    assert!(f.app.state().attention.contains_key(&f.tid), "waiting");
+
+    for key in [
+        InputKey::PageUp,
+        InputKey::PageDown,
+        InputKey::ScrollUp,
+        InputKey::ScrollDown,
+    ] {
+        f.send(InputAction::Key(key));
+        assert!(
+            f.app.state().attention.contains_key(&f.tid),
+            "{key:?} should not clear wait mark"
+        );
+    }
+
+    f.send(InputAction::Key(InputKey::Enter));
+    assert!(
+        !f.app.state().attention.contains_key(&f.tid),
+        "enter cleared the wait"
+    );
+}

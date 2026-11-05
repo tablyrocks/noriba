@@ -15,16 +15,30 @@ use crate::widgets::{
 };
 use noriba_render::Canvas;
 
-/// The key buttons' labels, in button order (↑ ↓ ← → Enter Esc Tab Ctrl+C).
-pub const REMOTE_INPUT_KEY_LABELS: [&str; 8] =
-    ["↑", "↓", "←", "→", "Enter", "Esc", "Tab", "Ctrl+C"];
+/// The key buttons' labels, in button order (↑ ↓ ← → Enter Esc Tab Ctrl+C PgUp PgDn Scroll ▲ Scroll ▼).
+pub const REMOTE_INPUT_KEY_LABELS: [&str; 12] = [
+    "↑",
+    "↓",
+    "←",
+    "→",
+    "Enter",
+    "Esc",
+    "Tab",
+    "Ctrl+C",
+    "PgUp",
+    "PgDn",
+    "Scroll ▲",
+    "Scroll ▼",
+];
 
 /// The send button's label.
 pub const REMOTE_INPUT_SEND_LABEL: &str = "Send";
 
-/// Relative widths of the key buttons: the arrows are narrow, the named keys
-/// get room for their label.
-const KEY_WEIGHTS: [f32; 8] = [1.0, 1.0, 1.0, 1.0, 1.6, 1.2, 1.2, 1.8];
+/// Relative widths of the key buttons:
+/// Row 1 (8 keys): the arrows are narrow, the named keys get room for their label.
+const ROW1_WEIGHTS: [f32; 8] = [1.0, 1.0, 1.0, 1.0, 1.6, 1.2, 1.2, 1.8];
+/// Row 2 (4 keys): PageUp/PageDown, and slightly wider scroll buttons.
+const ROW2_WEIGHTS: [f32; 4] = [1.0, 1.0, 1.2, 1.2];
 
 /// Every part of the panel, in the same coordinates as the anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -33,7 +47,7 @@ pub struct RemoteInputPanelLayout {
     /// The one-line text field.
     pub field: Rect,
     /// The key buttons, in `REMOTE_INPUT_KEY_LABELS` order.
-    pub keys: [Rect; 8],
+    pub keys: [Rect; 12],
     pub send: Rect,
     /// The close button.
     pub close: Rect,
@@ -60,6 +74,8 @@ impl RemoteInputPanelLayout {
     pub const STATUS_HEIGHT_PX: f32 = 16.0;
     pub const HEIGHT_PX: f32 = Self::PAD_PX * 2.0
         + Self::FIELD_HEIGHT_PX
+        + Self::ROW_GAP_PX
+        + Self::KEY_HEIGHT_PX
         + Self::ROW_GAP_PX
         + Self::KEY_HEIGHT_PX
         + Self::ROW_GAP_PX
@@ -108,21 +124,32 @@ impl RemoteInputPanelLayout {
             Self::FIELD_HEIGHT_PX,
         );
 
-        // Row 2: the eight keys, left to right.
+        // Row 2: the eight upper keys, left to right.
         let row2_y = row1_y + Self::FIELD_HEIGHT_PX + Self::ROW_GAP_PX;
-        let gaps = Self::KEY_GAP_PX * (KEY_WEIGHTS.len() - 1) as f32;
-        let total_weight: f32 = KEY_WEIGHTS.iter().sum();
-        let unit = ((inner_w - gaps).max(0.0) / total_weight).min(Self::KEY_UNIT_MAX_PX);
-        let mut keys = [Rect::default(); 8];
-        let mut kx = inner_x;
-        for (slot, weight) in keys.iter_mut().zip(KEY_WEIGHTS) {
-            *slot = Rect::new(kx, row2_y, unit * weight, Self::KEY_HEIGHT_PX);
-            kx += unit * weight + Self::KEY_GAP_PX;
+        let gaps1 = Self::KEY_GAP_PX * (ROW1_WEIGHTS.len() - 1) as f32;
+        let total_weight1: f32 = ROW1_WEIGHTS.iter().sum();
+        let unit1 = ((inner_w - gaps1).max(0.0) / total_weight1).min(Self::KEY_UNIT_MAX_PX);
+        let mut keys = [Rect::default(); 12];
+        let mut kx1 = inner_x;
+        for (slot, weight) in keys[..8].iter_mut().zip(ROW1_WEIGHTS) {
+            *slot = Rect::new(kx1, row2_y, unit1 * weight, Self::KEY_HEIGHT_PX);
+            kx1 += unit1 * weight + Self::KEY_GAP_PX;
         }
 
-        // Row 3: the status line.
+        // Row 3: the four lower keys, left to right.
         let row3_y = row2_y + Self::KEY_HEIGHT_PX + Self::ROW_GAP_PX;
-        let status = Rect::new(inner_x, row3_y, inner_w, Self::STATUS_HEIGHT_PX);
+        let gaps2 = Self::KEY_GAP_PX * (ROW2_WEIGHTS.len() - 1) as f32;
+        let total_weight2: f32 = ROW2_WEIGHTS.iter().sum();
+        let unit2 = ((inner_w - gaps2).max(0.0) / total_weight2).min(Self::KEY_UNIT_MAX_PX * 2.0);
+        let mut kx2 = inner_x;
+        for (slot, weight) in keys[8..12].iter_mut().zip(ROW2_WEIGHTS) {
+            *slot = Rect::new(kx2, row3_y, unit2 * weight, Self::KEY_HEIGHT_PX);
+            kx2 += unit2 * weight + Self::KEY_GAP_PX;
+        }
+
+        // Row 4: the status line.
+        let row4_y = row3_y + Self::KEY_HEIGHT_PX + Self::ROW_GAP_PX;
+        let status = Rect::new(inner_x, row4_y, inner_w, Self::STATUS_HEIGHT_PX);
 
         Self {
             frame,
@@ -307,11 +334,27 @@ mod tests {
     }
 
     #[test]
-    fn the_eight_key_buttons_do_not_overlap() {
+    fn the_twelve_key_buttons_do_not_overlap_and_sit_in_two_rows() {
         for width in [200.0, 360.0, 580.0, 1600.0] {
             let viewport = Rect::new(0.0, 0.0, width, 600.0);
             let anchor = Rect::new(width - 100.0, 8.0, 84.0, 28.0);
             let l = layout(anchor, viewport);
+            assert_eq!(l.keys.len(), 12);
+            for key in &l.keys[..8] {
+                assert!((key.y - l.keys[0].y).abs() < 0.01, "upper row on row2_y");
+            }
+            for key in &l.keys[8..12] {
+                assert!((key.y - l.keys[8].y).abs() < 0.01, "lower row on row3_y");
+            }
+            assert!(
+                l.keys[8].y >= l.keys[0].bottom() + RemoteInputPanelLayout::ROW_GAP_PX - 0.01,
+                "lower row below upper row"
+            );
+            assert!(
+                l.status.y >= l.keys[8].bottom() + RemoteInputPanelLayout::ROW_GAP_PX - 0.01,
+                "status below lower row"
+            );
+
             for (i, a) in l.keys.iter().enumerate() {
                 assert!(a.width > 0.0 && a.height > 0.0);
                 for b in &l.keys[i + 1..] {

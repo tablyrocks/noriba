@@ -102,6 +102,39 @@ impl Publisher {
         self.host.leave(self.tid).expect("leave");
         self.host.publish_terminals(vec![], Vec::new());
     }
+
+    /// Apply an incoming input from a viewer: scroll the session or inject into PTY,
+    /// publish the new screen snapshot if scrolled, and reply with Delivered.
+    fn apply_input(&mut self, input: &noriba_gui::messaging::remote_input::IncomingInput) {
+        use noriba_gui::messaging::remote_input::key_event_for;
+        use noriba_input::encode;
+        use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
+
+        let outcome = match &input.action {
+            InputAction::Key(key @ (InputKey::ScrollUp | InputKey::ScrollDown)) => {
+                let rows = self.session.rows() as i32;
+                let delta = if *key == InputKey::ScrollUp {
+                    rows
+                } else {
+                    -rows
+                };
+                self.session.scroll_by(delta);
+                self.host
+                    .publish_screen(Arc::new(snapshot_of(&self.session, self.id)));
+                InputOutcome::Delivered
+            }
+            InputAction::Key(key) => {
+                let ev = key_event_for(*key);
+                let app_mode = self.session.terminal().cursor_key_app_mode();
+                let bytes = encode(&ev, app_mode);
+                let _ = self.session.send(&bytes);
+                InputOutcome::Delivered
+            }
+            InputAction::Text(_) => InputOutcome::Delivered,
+        };
+        self.host
+            .reply_remote_input(input.subscriber, input.seq, outcome);
+    }
 }
 
 /// The watching machine: a test app whose seeded project has the passcode,
@@ -588,4 +621,90 @@ fn a_viewer_never_sends_input_to_a_publisher_that_says_0_5_16() {
     frames_until(&mut b, "the next line", APPEAR_WITHIN, |b| {
         remote_lines(b, rid).get(1).is_some_and(|l| l == "still")
     });
+}
+
+/// #174: Remote terminal scrollback.
+/// Viewer sends `ScrollUp` -> Publisher scrolls session into history and publishes
+/// past rows with hidden cursor -> Viewer displays scrolled screen.
+/// Viewer sends `ScrollDown` -> Publisher scrolls back to live -> Viewer shows live screen.
+/// Viewer sends `PageUp` -> Publisher injects escape sequence `\x1b[5~` into PTY.
+#[test]
+fn remote_scrollback_e2e_scrolling_and_page_up() {
+    use noriba_messaging::mirror::{InputAction, InputKey};
+
+    let mut a = Publisher::new("General");
+    a.host.test_set_mirror_app_version("0.5.35");
+    let (mut b, pid) = viewer(&a);
+    frames_until(&mut b, "the remote row", APPEAR_WITHIN, |b| {
+        remote_ids(b, pid).len() == 1
+    });
+    let rid = remote_ids(&b, pid)[0];
+    b.set_active_terminal(rid);
+    frames_until(
+        &mut b,
+        "A to be asked for the screen",
+        APPEAR_WITHIN,
+        |_| a.host.mirror_wants().contains(&a.id),
+    );
+
+    for i in 0..50 {
+        a.output(format!("line{i}\r\n").as_bytes());
+    }
+
+    frames_until(&mut b, "the screen showing line48", APPEAR_WITHIN, |b| {
+        remote_lines(b, rid).iter().any(|l| l.contains("line48"))
+    });
+    assert!(
+        !remote_lines(&b, rid).iter().any(|l| l.contains("line10")),
+        "live screen does not show scrolled-away line10"
+    );
+
+    b.test_open_remote_input(rid);
+    assert!(b.state().remote_input.is_some(), "the panel opens");
+
+    // ScrollUp: publisher scrolls into history and sends visible rows without cursor
+    b.test_send_remote_input_key(InputKey::ScrollUp);
+    let inputs = take_inputs_until(&a, &mut b, 1);
+    assert_eq!(inputs[0].action, InputAction::Key(InputKey::ScrollUp));
+    a.apply_input(&inputs[0]);
+
+    frames_until(
+        &mut b,
+        "the scrolled screen showing line10",
+        APPEAR_WITHIN,
+        |b| remote_lines(b, rid).iter().any(|l| l.contains("line10")),
+    );
+    assert!(
+        !remote_lines(&b, rid).iter().any(|l| l.contains("line48")),
+        "scrolled screen does not show line48"
+    );
+
+    // ScrollDown: publisher scrolls back to live and sends live rows
+    b.test_send_remote_input_key(InputKey::ScrollDown);
+    let inputs = take_inputs_until(&a, &mut b, 1);
+    assert_eq!(inputs[0].action, InputAction::Key(InputKey::ScrollDown));
+    a.apply_input(&inputs[0]);
+
+    frames_until(
+        &mut b,
+        "the live screen showing line48 again",
+        APPEAR_WITHIN,
+        |b| remote_lines(b, rid).iter().any(|l| l.contains("line48")),
+    );
+    assert!(
+        !remote_lines(&b, rid).iter().any(|l| l.contains("line10")),
+        "back to live screen: line10 is hidden again"
+    );
+
+    // PageUp: publisher injects \x1b[5~ into PTY without scrolling session
+    b.test_send_remote_input_key(InputKey::PageUp);
+    let inputs = take_inputs_until(&a, &mut b, 1);
+    assert_eq!(inputs[0].action, InputAction::Key(InputKey::PageUp));
+    a.apply_input(&inputs[0]);
+
+    let outgoing = a.fake.lock().unwrap().outgoing().to_vec();
+    assert!(
+        outgoing.windows(4).any(|w| w == b"\x1b[5~"),
+        "PTY received PageUp escape sequence: {outgoing:?}"
+    );
 }

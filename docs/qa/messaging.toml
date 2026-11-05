@@ -875,3 +875,21 @@ steps = """
 3. Minimize noriba on B, let B's terminal print something, then on A switch to another project and back
 """
 expect = "After step 2 the ring is gone on A at once and on B (sidebar and tray) within a moment, with no key sent to B; after step 3 A's preview of B shows B's latest output"
+
+[[item]]
+id = "MSG-047"
+title = "Remote scrollback (#174): PageUp and PageDown keys send escape sequences to the PTY, ScrollUp and ScrollDown scroll the publisher's terminal session without PTY injection, snapshot_of publishes visible past rows with hidden cursor when scrolled and live rows when at live, active remote terminal routes keyboard shortcuts (PgUp/Dn, Shift+PgUp/Dn) and mouse wheel to scroll keys, and remote input panel popover provides 12 buttons in a two-row layout"
+introduced = "v0.5.35"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::input_keys_all_twelve_round_trip",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_scroll_input_compares_numbers_only",
+  "noriba-gui[lib]::app::tests::remote_input_apply::page_up_and_down_send_escape_sequences_to_pty",
+  "noriba-gui[lib]::app::tests::remote_input_apply::scroll_up_and_down_scroll_session_without_sending_to_pty",
+  "noriba-gui[lib]::app::tests::remote_input_apply::scroll_and_page_keys_do_not_clear_wait_mark",
+  "noriba-gui[lib]::app::tests::mirror_publish::snapshot_of_scrolled_session_delivers_visible_rows_and_hidden_cursor",
+  "noriba-gui[lib]::app::tests::remote_input_panel::clicking_scroll_and_page_buttons_sends_those_keys",
+  "noriba-gui[lib]::app::tests::remote_input_panel::remote_active_keyboard_and_wheel_send_scroll_keys",
+  "noriba-gui[test:remote_view_e2e]::remote_scrollback_e2e_scrolling_and_page_up",
+]

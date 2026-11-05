@@ -116,6 +116,18 @@ fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
         let m = xterm_modifier_param(&event.modifiers);
         return format!("\x1b[1;{m}{letter}").into_bytes();
     }
+    // xterm-style CSI ~ parameterized encoding for PageUp, PageDown, Insert, Delete
+    // when any modifier is held. Format: `ESC [ <num> ; <mods> ~` per xterm ctlseqs.
+    if let Some(num) = match event.code {
+        KeyCode::PageUp => Some(5),
+        KeyCode::PageDown => Some(6),
+        KeyCode::Insert => Some(2),
+        KeyCode::Delete => Some(3),
+        _ => None,
+    } {
+        let m = xterm_modifier_param(&event.modifiers);
+        return format!("\x1b[{num};{m}~").into_bytes();
+    }
     let mut base = match event.code {
         KeyCode::Char(ch) if event.modifiers.ctrl => {
             let lowered = ch.to_ascii_lowercase();
@@ -411,6 +423,20 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(encode(&ev, false), b"\x1b[1;5F".to_vec());
+    }
+
+    #[test]
+    fn shift_page_up_down_encode_as_xterm_csi_2_tilde() {
+        let ev = KeyEvent::special(KeyCode::PageUp).with_modifiers(Modifiers {
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[5;2~".to_vec());
+        let ev = KeyEvent::special(KeyCode::PageDown).with_modifiers(Modifiers {
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[6;2~".to_vec());
     }
 
     #[test]

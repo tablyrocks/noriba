@@ -11,4 +11,5 @@ pub(in crate::app) mod mouse_clipboard;
 mod project_cycle;
 mod remote_input_ime;
 mod remote_input_keys;
+pub(in crate::app) mod remote_scroll;
 pub(in crate::app) mod router;

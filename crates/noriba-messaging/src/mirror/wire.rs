@@ -107,6 +107,9 @@ pub const WAIT_KIND_MIN_VERSION: (u64, u64, u64) = (0, 5, 25);
 /// First app version whose host accepts `Seen` frames (#155).
 pub const SEEN_MIN_VERSION: (u64, u64, u64) = (0, 5, 31);
 
+/// First app version whose host accepts scroll input keys (#174).
+pub const SCROLL_INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 35);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
@@ -124,10 +127,14 @@ pub enum InputKey {
     Escape,
     Tab,
     CtrlC,
+    PageUp,
+    PageDown,
+    ScrollUp,
+    ScrollDown,
 }
 
 impl InputKey {
-    pub const ALL: [InputKey; 8] = [
+    pub const ALL: [InputKey; 12] = [
         InputKey::Up,
         InputKey::Down,
         InputKey::Left,
@@ -136,6 +143,10 @@ impl InputKey {
         InputKey::Escape,
         InputKey::Tab,
         InputKey::CtrlC,
+        InputKey::PageUp,
+        InputKey::PageDown,
+        InputKey::ScrollUp,
+        InputKey::ScrollDown,
     ];
 }
 
@@ -161,6 +172,11 @@ pub fn supports_wait_kind(app_version: &str) -> bool {
 /// True when `app_version` is at least `SEEN_MIN_VERSION`; same rules as `supports_input`.
 pub fn supports_seen(app_version: &str) -> bool {
     version_at_least(app_version, SEEN_MIN_VERSION)
+}
+
+/// True when `app_version` is at least `SCROLL_INPUT_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_scroll_input(app_version: &str) -> bool {
+    version_at_least(app_version, SCROLL_INPUT_MIN_VERSION)
 }
 
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
@@ -440,6 +456,26 @@ mod tests {
         }
         for no in ["0.5.16", "test", "", "0.5"] {
             assert!(!supports_input(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn input_keys_all_twelve_round_trip() {
+        assert_eq!(InputKey::ALL.len(), 12);
+        for key in InputKey::ALL {
+            let encoded = postcard::to_allocvec(&key).unwrap();
+            let decoded: InputKey = postcard::from_bytes(&encoded).unwrap();
+            assert_eq!(decoded, key);
+        }
+    }
+
+    #[test]
+    fn supports_scroll_input_compares_numbers_only() {
+        for yes in ["0.5.35", "0.5.36", "0.6.0", "0.5.35-rc1", "1.0.0"] {
+            assert!(supports_scroll_input(yes), "{yes}");
+        }
+        for no in ["0.5.34", "0.5.0", "test", "", "0.5"] {
+            assert!(!supports_scroll_input(no), "{no}");
         }
     }
 

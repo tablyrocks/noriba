@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::KeyMods;
 use noriba_input::{CharDecoder, KeyEvent, Modifiers};
+use noriba_messaging::mirror::InputKey;
 
 use crate::dispatch;
 use crate::input::vk_to_key_event;
@@ -439,11 +440,19 @@ impl InputRouter {
         // search) and they specifically do NOT snap the viewport back to
         // live — that's the whole point of using them.
         if is_scroll_page_up_shortcut(vk, mods_bits) {
+            if app.active_is_remote() {
+                app.send_remote_active_key(InputKey::ScrollUp);
+                return KeyRouted::Consumed;
+            }
             app.scroll_page_up();
             app.invalidate();
             return KeyRouted::Consumed;
         }
         if is_scroll_page_down_shortcut(vk, mods_bits) {
+            if app.active_is_remote() {
+                app.send_remote_active_key(InputKey::ScrollDown);
+                return KeyRouted::Consumed;
+            }
             app.scroll_page_down();
             app.invalidate();
             return KeyRouted::Consumed;
@@ -454,6 +463,16 @@ impl InputRouter {
         // MOD_CMD, so this is unreachable there.
         if mods_bits & MOD_CMD != 0 {
             return KeyRouted::NotConsumed;
+        }
+        if app.active_is_remote() {
+            if vk == VK_PRIOR && (mods_bits & (MOD_SHIFT | MOD_CTRL | MOD_ALT | MOD_CMD) == 0) {
+                app.send_remote_active_key(InputKey::PageUp);
+                return KeyRouted::Consumed;
+            }
+            if vk == VK_NEXT && (mods_bits & (MOD_SHIFT | MOD_CTRL | MOD_ALT | MOD_CMD) == 0) {
+                app.send_remote_active_key(InputKey::PageDown);
+                return KeyRouted::Consumed;
+            }
         }
         if let Some(ev) = vk_to_key_event(vk, mods_bits) {
             app.send_key_repeated(ev, repeat);
