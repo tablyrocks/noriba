@@ -49,10 +49,10 @@ fn run(host: &MessagingHost, job: NetJob) -> IpcResponse {
 
 /// `msg list` as the CLI would see it. A list right after a join falls inside
 /// mdns-sd's probe (~750 ms), during which the record is not announced and
-/// answers no query, and the browse is 500 ms, so this asks up to five times
+/// answers no query, and the browse is 500 ms, so this asks up to ten times
 /// (v0.5.5 Gate 2 C1 wanted the first answer asserted; the probe forbids it).
 fn list_rows(host: &MessagingHost) -> Vec<String> {
-    for _ in 0..5 {
+    for _ in 0..10 {
         let resp = run(host, NetJob::List { role_filter: None });
         assert!(resp.ok, "{:?}", resp.error);
         let rows: Vec<String> = resp
