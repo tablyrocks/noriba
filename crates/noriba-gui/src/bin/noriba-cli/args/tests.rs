@@ -1,0 +1,514 @@
+//! Unit tests for `parse_args`.
+
+use super::{Cli, UsageError, parse_args};
+use crate::usage::USAGE;
+use noriba_viewer::location::Location;
+use std::ffi::OsString;
+use std::path::Path;
+
+fn parse(line: &[&str]) -> Result<Cli, UsageError> {
+    let args: Vec<OsString> = line.iter().map(OsString::from).collect();
+    parse_args(&args)
+}
+
+fn ok(line: &[&str]) -> Cli {
+    parse(line).unwrap_or_else(|e| panic!("{line:?}: {e:?}"))
+}
+
+#[test]
+fn send_with_a_positional_message_never_needs_stdin() {
+    // The agent case: stdin is a pipe or /dev/null, the message is an argument.
+    assert_eq!(
+        ok(&["msg", "send", "--role", "mac", "cargo check"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: Some("mac".into()),
+            message: Some("cargo check".into()),
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+}
+
+#[test]
+fn send_without_a_message_defers_to_stdin() {
+    assert_eq!(
+        ok(&["msg", "send", "term-1"]),
+        Cli::MsgSend {
+            target_id: Some("term-1".into()),
+            target_role: None,
+            message: None,
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+}
+
+#[test]
+fn flag_values_are_never_taken_as_positionals() {
+    let expected = Cli::MsgSend {
+        target_id: Some("term-1".into()),
+        target_role: None,
+        message: Some("hi".into()),
+        no_enter: true,
+        all: false,
+        wait_secs: Some(5),
+    };
+    assert_eq!(
+        ok(&["msg", "send", "term-1", "hi", "--wait", "5", "--no-enter"]),
+        expected
+    );
+    assert_eq!(
+        ok(&["msg", "send", "--wait", "5", "--no-enter", "term-1", "hi"]),
+        expected
+    );
+    assert_eq!(
+        ok(&["msg", "send", "term-1", "--wait=5", "--no-enter", "hi"]),
+        expected
+    );
+    assert_eq!(
+        ok(&["msg", "send", "--role", "x", "msg", "--wait", "3"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: Some("x".into()),
+            message: Some("msg".into()),
+            no_enter: false,
+            all: false,
+            wait_secs: Some(3),
+        }
+    );
+}
+
+#[test]
+fn send_needs_a_target_unless_all() {
+    assert!(parse(&["msg", "send"]).is_err());
+    assert_eq!(
+        ok(&["msg", "send", "--all", "hi"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: None,
+            message: Some("hi".into()),
+            no_enter: false,
+            all: true,
+            wait_secs: None,
+        }
+    );
+}
+
+#[test]
+fn send_rejects_a_target_id_together_with_a_role_and_extra_positionals() {
+    assert!(parse(&["msg", "send", "term-1", "--role", "x", "hi"]).is_err());
+    assert!(parse(&["msg", "send", "term-1", "a", "b"]).is_err());
+    assert!(parse(&["msg", "send", "--role", "x", "a", "b"]).is_err());
+}
+
+#[test]
+fn wait_must_be_a_number_and_a_value_flag_needs_its_value() {
+    assert!(parse(&["msg", "send", "term-1", "hi", "--wait", "abc"]).is_err());
+    assert!(parse(&["msg", "send", "term-1", "hi", "--wait"]).is_err());
+    assert!(parse(&["msg", "join", "--role", "--auto-enter"]).is_err());
+    assert!(parse(&["msg", "join", "--role"]).is_err());
+}
+
+#[test]
+fn double_dash_ends_flag_parsing() {
+    assert_eq!(
+        ok(&["msg", "send", "term-1", "--", "-v"]),
+        Cli::MsgSend {
+            target_id: Some("term-1".into()),
+            target_role: None,
+            message: Some("-v".into()),
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+    assert_eq!(
+        ok(&["msg", "send", "--role", "x", "--", "--no-enter"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: Some("x".into()),
+            message: Some("--no-enter".into()),
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+}
+
+#[test]
+fn unknown_flags_subcommands_and_stray_arguments_are_usage_errors() {
+    assert!(parse(&["msg", "frob"]).is_err());
+    assert!(parse(&["msg"]).is_err());
+    assert!(parse(&["bogus"]).is_err());
+    assert!(parse(&[]).is_err());
+    assert!(parse(&["msg", "send", "term-1", "hi", "--bogus"]).is_err());
+    assert!(parse(&["msg", "leave", "junk"]).is_err());
+    assert!(parse(&["msg", "status", "junk"]).is_err());
+    assert!(parse(&["msg", "join", "--role", "dev", "junk"]).is_err());
+    assert!(parse(&["view", "close", "junk"]).is_err());
+    assert!(parse(&["close", "junk"]).is_err());
+    assert!(parse(&["open"]).is_err());
+    assert!(parse(&["open", "a.md", "b.md"]).is_err());
+}
+
+#[test]
+fn json_is_refused_as_not_implemented() {
+    let e = parse(&["msg", "list", "--json"]).unwrap_err();
+    assert!(e.0.contains("--json"), "{e:?}");
+    assert!(parse(&["msg", "status", "--json"]).is_err());
+}
+
+#[test]
+fn join_takes_role_desc_and_auto_enter() {
+    assert_eq!(
+        ok(&[
+            "msg",
+            "join",
+            "--role",
+            "win-dev",
+            "--desc",
+            "Windows UI",
+            "--auto-enter"
+        ]),
+        Cli::MsgJoin {
+            role: "win-dev".into(),
+            desc: Some("Windows UI".into()),
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+        }
+    );
+    assert_eq!(
+        ok(&["msg", "join", "--role=dev"]),
+        Cli::MsgJoin {
+            role: "dev".into(),
+            desc: None,
+            auto_enter: false,
+            raw: false,
+            share_screen: true,
+        }
+    );
+    assert!(parse(&["msg", "join"]).is_err());
+}
+
+/// v0.5.7: `--raw` is a switch; it takes no value and leaves no positional.
+#[test]
+fn join_takes_raw_as_a_switch() {
+    assert_eq!(
+        ok(&["msg", "join", "--role", "shell", "--auto-enter", "--raw"]),
+        Cli::MsgJoin {
+            role: "shell".into(),
+            desc: None,
+            auto_enter: true,
+            raw: true,
+            share_screen: true,
+        }
+    );
+    assert_eq!(
+        ok(&["msg", "join", "--raw", "--role=shell"]),
+        Cli::MsgJoin {
+            role: "shell".into(),
+            desc: None,
+            auto_enter: false,
+            raw: true,
+            share_screen: true,
+        }
+    );
+    assert!(parse(&["msg", "join", "--role", "shell", "--raw=1"]).is_err());
+    assert!(parse(&["msg", "join", "--role", "shell", "--raw", "extra"]).is_err());
+}
+
+/// #87: `--no-screen` is a switch; without it the screen is shared.
+#[test]
+fn join_takes_no_screen_as_a_switch() {
+    assert_eq!(
+        ok(&["msg", "join", "--role", "mac", "--no-screen"]),
+        Cli::MsgJoin {
+            role: "mac".into(),
+            desc: None,
+            auto_enter: false,
+            raw: false,
+            share_screen: false,
+        }
+    );
+    assert!(matches!(
+        ok(&["msg", "join", "--role", "mac"]),
+        Cli::MsgJoin {
+            share_screen: true,
+            ..
+        }
+    ));
+    assert!(parse(&["msg", "join", "--role", "mac", "--no-screen=1"]).is_err());
+}
+
+#[test]
+fn leave_status_and_list_parse() {
+    assert_eq!(ok(&["msg", "leave"]), Cli::MsgLeave);
+    assert_eq!(ok(&["msg", "status"]), Cli::MsgStatus);
+    assert_eq!(ok(&["msg", "list"]), Cli::MsgList { role_filter: None });
+    assert_eq!(
+        ok(&["msg", "list", "--role", "mac"]),
+        Cli::MsgList {
+            role_filter: Some("mac".into())
+        }
+    );
+}
+
+#[test]
+fn viewer_aliases_parse_like_the_namespaced_form() {
+    let plain = Cli::Open {
+        path: OsString::from("a.md"),
+        at: None,
+    };
+    assert_eq!(ok(&["open", "a.md"]), plain);
+    assert_eq!(ok(&["view", "open", "a.md"]), plain);
+    assert_eq!(ok(&["close"]), Cli::Close);
+    assert_eq!(ok(&["view", "close"]), Cli::Close);
+}
+
+#[test]
+fn view_subcommands_parse() {
+    let lines = |first, last| Location::Lines { first, last };
+    let page = |n| Location::Pages { first: n, last: n };
+    assert_eq!(ok(&["view", "goto", "12-20"]), Cli::Goto(lines(12, 20)));
+    assert_eq!(ok(&["view", "goto", "p.3"]), Cli::Goto(page(3)));
+    assert!(parse(&["view", "goto", "x"]).is_err());
+    assert!(parse(&["view", "goto"]).is_err());
+    assert_eq!(
+        ok(&["view", "find", "quick", "brown", "--nth", "2"]),
+        Cli::Find {
+            query: "quick brown".into(),
+            list: false,
+            nth: Some(2)
+        }
+    );
+    assert_eq!(
+        ok(&["view", "find", "--list", "--", "--dashes"]),
+        Cli::Find {
+            query: "--dashes".into(),
+            list: true,
+            nth: None
+        }
+    );
+    assert_eq!(
+        ok(&["view", "find", "--next"]),
+        Cli::FindStep { forward: true }
+    );
+    assert_eq!(
+        ok(&["view", "find", "--prev"]),
+        Cli::FindStep { forward: false }
+    );
+    assert!(parse(&["view", "find"]).is_err());
+    assert!(parse(&["view", "find", "x", "--list", "--nth", "2"]).is_err());
+    assert!(parse(&["view", "find", "x", "--next"]).is_err());
+    assert!(parse(&["view", "find", "--nth", "abc", "x"]).is_err());
+    assert!(parse(&["view", "find", "--bogus", "x"]).is_err());
+    assert_eq!(ok(&["view", "outline"]), Cli::Outline);
+    assert_eq!(ok(&["view", "status"]), Cli::ViewStatus);
+    assert!(parse(&["view", "outline", "junk"]).is_err());
+    assert!(parse(&["view", "status", "junk"]).is_err());
+    assert!(parse(&["view", "frob"]).is_err());
+    assert_eq!(
+        ok(&["view", "open", "docs/plan.md:12"]),
+        Cli::Open {
+            path: "docs/plan.md".into(),
+            at: Some(lines(12, 12))
+        }
+    );
+    assert_eq!(
+        ok(&["view", "open", r#"paper.pdf p.3 "quoted""#]),
+        Cli::Open {
+            path: "paper.pdf".into(),
+            at: Some(page(3))
+        }
+    );
+    assert_eq!(
+        ok(&["view", "open", "paper.pdf", "p.3"]),
+        Cli::Open {
+            path: "paper.pdf".into(),
+            at: Some(page(3))
+        }
+    );
+    assert_eq!(
+        ok(&["open", "docs/plan.md:12"]),
+        Cli::Open {
+            path: "docs/plan.md:12".into(),
+            at: None
+        },
+        "the bare alias takes no location"
+    );
+    assert!(parse(&["view", "open", "a.md", "b.md"]).is_err());
+    assert!(parse(&["view", "open", "a.md", "12"]).is_err());
+}
+
+#[test]
+fn errors_name_their_namespace() {
+    let e = parse(&["view", "goto", "x"]).unwrap_err();
+    assert!(e.0.contains("view goto"), "{e:?}");
+    let e = parse(&["msg", "leave", "junk"]).unwrap_err();
+    assert!(e.0.contains("msg leave"), "{e:?}");
+    let e = parse(&["terminal", "close"]).unwrap_err();
+    assert!(e.0.contains("terminal close"), "{e:?}");
+}
+
+#[test]
+fn usage_mentions_every_view_subcommand() {
+    for s in [
+        "view goto <line>[-<line>] | p.<n>",
+        "view find <text>... [--list | --nth <n>]",
+        "view find --next | --prev",
+        "view outline",
+        "view status",
+        "view open <file>[:<line>[-<line>]]",
+        "view open <file> p.<n>",
+    ] {
+        assert!(USAGE.contains(s), "{s}");
+    }
+}
+
+#[test]
+fn help_and_version_parse_first() {
+    assert_eq!(ok(&["--help"]), Cli::Help);
+    assert_eq!(ok(&["-h"]), Cli::Help);
+    assert_eq!(ok(&["--version"]), Cli::Version);
+}
+
+fn to_os(args: Vec<&str>) -> Vec<OsString> {
+    args.into_iter().map(OsString::from).collect()
+}
+
+#[test]
+fn parse_args_terminal_open_full_options() {
+    let args = vec![
+        "terminal",
+        "open",
+        "--shell",
+        "pwsh",
+        "--cwd",
+        "C:\\test",
+        "--role",
+        "coder",
+        "--desc",
+        "worker",
+        "--close-on-exit",
+        "--no-screen",
+        "--",
+        "claude",
+        "--model",
+        "sonnet",
+    ];
+    let cli = parse_args(&to_os(args)).unwrap();
+    match cli {
+        Cli::TerminalOpen {
+            shell,
+            cwd,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+            command,
+        } => {
+            assert_eq!(shell.as_deref(), Some("pwsh"));
+            assert_eq!(cwd.as_deref(), Some(Path::new("C:\\test")));
+            assert!(close_on_exit);
+            assert_eq!(role.as_deref(), Some("coder"));
+            assert_eq!(desc.as_deref(), Some("worker"));
+            assert!(auto_enter);
+            assert!(!raw);
+            assert!(!share_screen);
+            assert_eq!(command, vec!["claude", "--model", "sonnet"]);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_args_terminal_close_with_id() {
+    let args = vec!["term", "close", "4c5ce1f8-ecb6-40a1-bfa5-578f2638fb2d"];
+    let cli = parse_args(&to_os(args)).unwrap();
+    assert_eq!(
+        cli,
+        Cli::TerminalClose {
+            target_id: "4c5ce1f8-ecb6-40a1-bfa5-578f2638fb2d".into(),
+        }
+    );
+}
+
+#[test]
+fn parse_args_terminal_open_defaults() {
+    let args = vec!["terminal", "open"];
+    let cli = parse_args(&to_os(args)).unwrap();
+    match cli {
+        Cli::TerminalOpen {
+            shell,
+            cwd,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+            command,
+        } => {
+            assert_eq!(shell, None);
+            assert_eq!(cwd, None);
+            assert!(!close_on_exit);
+            assert_eq!(role, None);
+            assert_eq!(desc, None);
+            assert!(!auto_enter);
+            assert!(!raw);
+            assert!(share_screen);
+            assert!(command.is_empty());
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_args_terminal_open_auto_enter_without_role() {
+    let args = vec!["term", "open", "--auto-enter", "--raw"];
+    let cli = parse_args(&to_os(args)).unwrap();
+    match cli {
+        Cli::TerminalOpen {
+            auto_enter,
+            raw,
+            share_screen,
+            ..
+        } => {
+            assert!(auto_enter);
+            assert!(raw);
+            assert!(share_screen);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_args_terminal_close_variants_and_errors() {
+    assert_eq!(
+        ok(&["terminal", "close", "abc-123"]),
+        Cli::TerminalClose {
+            target_id: "abc-123".into(),
+        }
+    );
+    assert!(parse(&["terminal", "close"]).is_err());
+    assert!(parse(&["term", "close", "id1", "id2"]).is_err());
+    assert!(parse(&["terminal", "frob"]).is_err());
+}
+
+#[test]
+fn usage_mentions_terminal_subcommands() {
+    for s in [
+        "terminal open",
+        "terminal close <ID>",
+        "term open",
+        "term close",
+    ] {
+        assert!(USAGE.contains(s), "{s}");
+    }
+}

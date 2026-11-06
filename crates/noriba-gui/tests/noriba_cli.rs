@@ -472,3 +472,39 @@ fn the_cli_has_no_way_to_send_remote_input() {
     }
     assert!(server.try_recv().is_none(), "no request may reach the host");
 }
+
+/// `terminal open --cwd <PATH>`: a relative path is resolved against the
+/// CLI's own working directory (where the user typed it), not left for noriba
+/// to resolve against its own; an absolute path is sent as is.
+#[test]
+fn terminal_open_resolves_a_relative_cwd_against_the_cli_cwd() {
+    let cwd_of = |req: IpcRequest| match req {
+        IpcRequest::TerminalOpen { cwd, .. } => cwd,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let (req, out, base) = run_view(
+        &["terminal", "open", "--cwd", "sub/dir"],
+        IpcResponse::ok_with_data("tid-2"),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(cwd_of(req), Some(base.join("sub").join("dir")));
+
+    let (req, out, base) = run_view(
+        &["term", "open", "--cwd=."],
+        IpcResponse::ok_with_data("tid-2"),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(cwd_of(req), Some(base.join(".")));
+
+    let abs = std::env::temp_dir();
+    let abs_arg = abs.to_str().unwrap();
+    let (req, out, _) = run_view(
+        &["terminal", "open", "--cwd", abs_arg],
+        IpcResponse::ok_with_data("tid-2"),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(cwd_of(req), Some(abs));
+
+    let (req, _, _) = run_view(&["terminal", "open"], IpcResponse::ok_with_data("tid-2"));
+    assert_eq!(cwd_of(req), None, "no --cwd: noriba picks the caller's cwd");
+}

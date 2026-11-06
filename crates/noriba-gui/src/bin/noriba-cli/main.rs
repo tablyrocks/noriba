@@ -1,0 +1,309 @@
+//! `noriba-cli`: console front end for file viewer and cross-machine messaging.
+//! A console-subsystem program so PowerShell and cmd wait for it and see
+//! its output and exit code (the GUI `noriba.exe` is GUI-subsystem).
+//!
+//! The command line is parsed by `parse_args` into a `Cli` before anything
+//! else is consulted (no environment, no stdin), so every form is unit
+//! tested; `main` only maps the result onto an `IpcRequest`.
+//!
+//! Child modules: `usage` (the help text), `args` (the parser), `paths`
+//! (making path arguments absolute) and `ipc` (the round trip to noriba).
+
+mod args;
+mod ipc;
+mod paths;
+mod usage;
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
+
+use args::{Cli, UsageError, parse_args};
+use ipc::round_trip_retrying;
+use paths::{resolve_cwd, resolve_path};
+use usage::USAGE;
+
+/// How long past the host's own reply deadline the CLI keeps waiting.
+const TIMEOUT_SLACK_SECS: u64 = 5;
+
+fn emit(w: &mut impl Write, text: &str) {
+    let _ = w.write_all(text.as_bytes());
+    let _ = w.flush();
+}
+
+fn out(text: &str) {
+    emit(&mut std::io::stdout(), text);
+}
+
+fn err(text: &str) {
+    emit(&mut std::io::stderr(), text);
+}
+
+/// A message piped through stdin: `echo` and most shells add one newline the
+/// user did not type, so exactly one trailing newline is dropped.
+fn message_from_stdin(raw: String) -> String {
+    let trimmed = raw
+        .strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(&raw);
+    trimmed.to_string()
+}
+
+fn main() -> ExitCode {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let cli = match parse_args(&args) {
+        Ok(cli) => cli,
+        Err(UsageError(text)) => {
+            err(&text);
+            return ExitCode::from(2);
+        }
+    };
+    match cli {
+        Cli::Help => {
+            out(USAGE);
+            return ExitCode::SUCCESS;
+        }
+        Cli::Version => {
+            out(&format!("noriba-cli {}\n", env!("CARGO_PKG_VERSION")));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+
+    let (Ok(terminal), Ok(endpoint)) = (
+        std::env::var("NORIBA_TERMINAL_ID"),
+        std::env::var("NORIBA_IPC"),
+    ) else {
+        err(
+            "noriba-cli: run this inside a noriba terminal (NORIBA_TERMINAL_ID / NORIBA_IPC are not set)\n",
+        );
+        return ExitCode::from(2);
+    };
+
+    // The viewer subcommand as typed, for naming it when an older noriba
+    // rejects the op; and whether a location was asked for on `open`.
+    let view_sub = match &cli {
+        Cli::Open { .. } => Some("open"),
+        Cli::Close => Some("close"),
+        Cli::Goto(_) => Some("goto"),
+        Cli::Find { .. } | Cli::FindStep { .. } => Some("find"),
+        Cli::Outline => Some("outline"),
+        Cli::ViewStatus => Some("status"),
+        _ => None,
+    };
+    let terminal_sub = match &cli {
+        Cli::TerminalOpen { .. } => Some("open"),
+        Cli::TerminalClose { .. } => Some("close"),
+        _ => None,
+    };
+    let is_terminal_open = matches!(cli, Cli::TerminalOpen { .. });
+    let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
+
+    let request = match cli {
+        Cli::Help | Cli::Version => unreachable!("answered above"),
+        Cli::Open { path, at } => {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let distro = std::env::var("WSL_DISTRO_NAME").ok();
+            IpcRequest::Open {
+                terminal,
+                path: resolve_path(&path, &cwd, distro.as_deref()),
+                at,
+            }
+        }
+        Cli::Goto(at) => IpcRequest::Goto { terminal, at },
+        Cli::Find { query, list, nth } => IpcRequest::Find {
+            terminal,
+            query,
+            list,
+            nth,
+        },
+        Cli::FindStep { forward } => IpcRequest::FindStep { terminal, forward },
+        Cli::Outline => IpcRequest::Outline { terminal },
+        Cli::ViewStatus => IpcRequest::ViewStatus { terminal },
+        Cli::Close => IpcRequest::Close { terminal },
+        Cli::MsgJoin {
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+        } => IpcRequest::MsgJoin {
+            terminal,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+        },
+        Cli::MsgLeave => IpcRequest::MsgLeave { terminal },
+        Cli::MsgStatus => IpcRequest::MsgStatus { terminal },
+        Cli::MsgList { role_filter } => IpcRequest::MsgList {
+            terminal,
+            role_filter,
+        },
+        Cli::MsgSend {
+            target_id,
+            target_role,
+            message,
+            no_enter,
+            all,
+            wait_secs,
+        } => {
+            // A message given as an argument is used as is, whatever stdin
+            // is: agents and scripts never have a TTY on stdin.
+            let message = match message {
+                Some(m) => m,
+                None if atty_stdin() => {
+                    err(
+                        "noriba-cli msg send: missing message text (give it as an argument or pipe it on stdin)\n",
+                    );
+                    return ExitCode::from(2);
+                }
+                None => {
+                    let mut raw = String::new();
+                    let _ = std::io::stdin().read_to_string(&mut raw);
+                    message_from_stdin(raw)
+                }
+            };
+            if message.is_empty() {
+                err("noriba-cli msg send: the message is empty\n");
+                return ExitCode::from(2);
+            }
+            IpcRequest::MsgSend {
+                terminal,
+                target_id,
+                target_role,
+                message,
+                no_enter,
+                all,
+                wait_secs,
+            }
+        }
+        Cli::TerminalOpen {
+            shell,
+            cwd,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+            command,
+        } => IpcRequest::TerminalOpen {
+            terminal,
+            shell,
+            // A relative `--cwd` means relative to where the user typed it,
+            // which only this process knows.
+            cwd: cwd.map(|c| {
+                let here = std::env::current_dir().unwrap_or_default();
+                let distro = std::env::var("WSL_DISTRO_NAME").ok();
+                resolve_cwd(&c, &here, distro.as_deref())
+            }),
+            command,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+        },
+        Cli::TerminalClose { target_id } => IpcRequest::TerminalClose {
+            terminal,
+            target_id,
+        },
+    };
+
+    let line = match encode_request(&request) {
+        Ok(line) => line,
+        Err(e) => {
+            err(&format!("noriba-cli: {e}\n"));
+            return ExitCode::from(1);
+        }
+    };
+
+    let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
+    match round_trip_retrying(&endpoint, &line, timeout) {
+        Ok(answer) => match decode_response(answer.trim_end()) {
+            Ok(r) if r.ok => {
+                match r.data {
+                    Some(data) => out(&format!("{}\n", data)),
+                    None if is_terminal_open => out("\n"),
+                    // An older noriba drops the unknown `at` field and opens
+                    // the file without answering where it landed.
+                    None if asked_location => {
+                        err("noriba-cli: this noriba ignored the location (update noriba)\n");
+                    }
+                    None => {}
+                }
+                ExitCode::SUCCESS
+            }
+            Ok(r) => {
+                let error = r.error.unwrap_or_else(|| "refused".into());
+                match (view_sub, terminal_sub) {
+                    // An older noriba does not know the op at all.
+                    (Some(sub), _) if error.starts_with("bad request: unknown variant") => {
+                        err(&format!(
+                            "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
+                        ))
+                    }
+                    (_, Some(sub)) if error.starts_with("bad request: unknown variant") => {
+                        err(&format!(
+                            "noriba-cli: this noriba does not support `terminal {sub}` (update noriba)\n"
+                        ))
+                    }
+                    _ => err(&format!("noriba-cli: {error}\n")),
+                }
+                ExitCode::from(1)
+            }
+            Err(e) => {
+                err(&format!(
+                    "noriba-cli: corrupted response from noriba: {e}\n"
+                ));
+                ExitCode::from(1)
+            }
+        },
+        Err(e) => {
+            err(&format!(
+                "noriba-cli: cannot communicate with noriba: {e}\n"
+            ));
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn atty_stdin() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{emit, message_from_stdin};
+
+    struct Broken;
+    impl std::io::Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn emit_ignores_write_errors() {
+        emit(&mut Broken, "hello\n");
+    }
+
+    #[test]
+    fn a_piped_message_drops_exactly_one_trailing_newline() {
+        assert_eq!(message_from_stdin("foo\n".into()), "foo");
+        assert_eq!(message_from_stdin("foo\r\n".into()), "foo");
+        assert_eq!(message_from_stdin("a\n\n".into()), "a\n");
+        assert_eq!(message_from_stdin("line1\nline2".into()), "line1\nline2");
+        assert_eq!(message_from_stdin(String::new()), "");
+    }
+}
