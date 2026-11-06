@@ -10,7 +10,7 @@ use crate::state::shell_choice::ShellChoice;
 use crate::widget_tree::node::{PreviewCardLayout, RailTileRow, TerminalRow};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 use noriba_gallery::primitives::{Rect, TruncateMode};
-use noriba_gallery::widgets::{HeaderAction, StatusTone, WaitKind};
+use noriba_gallery::widgets::{HeaderAction, LabelPart, StatusDot, StatusTone, WaitKind};
 use noriba_messaging::mirror::WireStatus;
 use std::time::Duration;
 
@@ -717,6 +717,96 @@ fn agent_idle_and_running_badges() {
     assert!(row_run.is_running && !row_run.is_agent_idle && row_run.appeal);
     assert!(card_run.is_running && !card_run.is_agent_idle && card_run.appeal);
     assert!(tiles[0].running && tiles[0].agent_idle && tiles[0].appeal);
+}
+
+#[test]
+fn acknowledged_done_agent_terminal_presents_agent_idle_badge() {
+    let (state, pid, tid) = one_project_with_active_terminal();
+    let mut session_waiting = Session::new_for_test();
+    // Simulate OSC 7501 working -> done -> acknowledged (seen)
+    session_waiting.apply_program_status_event(&noriba_terminal::ProgramStatusEvent {
+        state: noriba_terminal::ProgramState::Done,
+        kind: None,
+        title: None,
+        message: None,
+        progress: None,
+        id: None,
+    });
+    // While attention was active, attention is present
+    let attention_done = HashMap::from([(
+        tid,
+        Attention::Waiting {
+            since: Instant::now(),
+            source: AttentionSource::Osc7501,
+            kind: WaitKind::Done,
+        },
+    )]);
+    let mut tree_waiting = make_test_tree(pid, tid, &[(tid, "claude")]);
+    apply_session_badges(
+        &mut tree_waiting,
+        &state,
+        &HashMap::from([(tid, session_waiting)]),
+        &attention_done,
+        &HashMap::new(),
+        &RemoteHub::default(),
+    );
+    let WidgetNode::Sidebar { current, .. } = &tree_waiting.nodes[0] else {
+        panic!("unexpected layout");
+    };
+    assert_eq!(current[0].attention, Some(WaitKind::Done));
+    assert!(current[0].appeal);
+
+    // Now user looks at it / acknowledges it (seen) -> attention cleared, session acknowledged
+    let mut session_seen = Session::new_for_test();
+    session_seen.apply_program_status_event(&noriba_terminal::ProgramStatusEvent {
+        state: noriba_terminal::ProgramState::Done,
+        kind: None,
+        title: None,
+        message: None,
+        progress: None,
+        id: None,
+    });
+    session_seen.acknowledge_attention();
+    let attention_cleared = HashMap::new();
+    let mut tree_seen = make_test_tree(pid, tid, &[(tid, "claude")]);
+    apply_session_badges(
+        &mut tree_seen,
+        &state,
+        &HashMap::from([(tid, session_seen)]),
+        &attention_cleared,
+        &HashMap::new(),
+        &RemoteHub::default(),
+    );
+    let WidgetNode::Sidebar {
+        current: current_seen,
+        tiles,
+        ..
+    } = &tree_seen.nodes[0]
+    else {
+        panic!("unexpected layout");
+    };
+    let WidgetNode::PreviewCarousel { cards, .. } = &tree_seen.nodes[1] else {
+        panic!("unexpected layout");
+    };
+    let WidgetNode::MainTerminalContainer { status_label, .. } = &tree_seen.nodes[2] else {
+        panic!("unexpected layout");
+    };
+    assert!(current_seen[0].is_agent_idle);
+    assert!(!current_seen[0].is_running);
+    assert!(!current_seen[0].appeal);
+    assert!(cards[0].is_agent_idle);
+    assert!(!cards[0].is_running);
+    assert!(!cards[0].appeal);
+    assert!(tiles[0].agent_idle);
+    assert!(!tiles[0].appeal);
+    let label = status_label.as_ref().expect("status label present");
+    assert_eq!(
+        label.parts,
+        vec![
+            LabelPart::Dot(StatusDot::AgentIdle),
+            LabelPart::Text("Ready".to_string()),
+        ]
+    );
 }
 
 #[test]

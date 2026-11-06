@@ -237,6 +237,8 @@ impl App {
         let info = self.messaging.values().find_map(|h| h.get_info(tid))?;
         let status = if matches!(spec.status, TerminalStatus::Dead { .. }) {
             WireStatus::Dead
+        } else if session.is_osc7501_idle() {
+            WireStatus::AgentIdle
         } else {
             wire_status(session.status())
         };
