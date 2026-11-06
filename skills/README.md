@@ -10,6 +10,7 @@ Code, Codex CLI and Antigravity CLI.
 |---|---|
 | [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown or PDF file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it; read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`). |
 | [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
+| [`noriba-terminal`](noriba-terminal/SKILL.md) | Open a new terminal tab in the project window (`noriba-cli terminal open`) to visibly run processes, dev servers or auxiliary AI coding agents, and close them when finished (`noriba-cli terminal close <id>`). |
 
 The skills only work inside a noriba terminal: noriba puts `noriba-cli` on the
 `PATH` of every shell it starts (PowerShell, WSL, zsh / bash). Messaging also
@@ -40,7 +41,7 @@ of your agent):
 
 ```sh
 mkdir -p ~/.claude/skills
-for s in noriba-viewer noriba-messaging; do
+for s in noriba-viewer noriba-messaging noriba-terminal; do
   ln -s "$PWD/skills/$s" ~/.claude/skills/$s
 done
 ```
@@ -54,7 +55,7 @@ From the root of this repository. Creating symbolic links needs Developer Mode
 ```powershell
 $dest = "$HOME\.claude\skills"
 New-Item -ItemType Directory -Force $dest | Out-Null
-foreach ($s in 'noriba-viewer', 'noriba-messaging') {
+foreach ($s in 'noriba-viewer', 'noriba-messaging', 'noriba-terminal') {
   New-Item -ItemType SymbolicLink -Path "$dest\$s" -Target "$PWD\skills\$s"
 }
 ```
