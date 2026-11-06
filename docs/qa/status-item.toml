@@ -48,7 +48,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::status_item::summary::tests::tooltip_counts_each_state",
-  "noriba-gui[lib]::status_item::tests::popup_sections_are_waiting_error_done_agent_working_other",
+  "noriba-gui[lib]::status_item::tests::popup_sections_are_waiting_error_done_agent_working_agent_standby_other",
   "noriba-gui[lib]::status_item::tests::empty_sections_are_omitted",
   "noriba-gui[lib]::status_item::tests::an_empty_summary_is_an_all_quiet_popup",
 ]
