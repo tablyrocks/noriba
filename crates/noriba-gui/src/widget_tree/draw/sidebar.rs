@@ -229,6 +229,7 @@ pub(super) fn terminal_row_to_item(
 fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
     TerminalBadges {
         running: row.is_running,
+        agent_idle: row.is_agent_idle,
         process: row.is_process,
         attention: row.attention,
         bell: row.has_unread_bell,

@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use noriba_gallery::widgets::{BadgeKind, LabelPart, StatusLabel, StatusTone};
+use noriba_messaging::mirror::WireStatus;
 
 use super::TerminalMessagingInfo;
 use crate::state::remote::{LinkState, RemoteTerminal, badge_for_os};
@@ -67,6 +68,7 @@ pub fn remote_status_label(
         None,
         remote.waiting_since,
         remote.wait_kind,
+        remote.status == WireStatus::AgentIdle,
         now,
     );
     let mut tone = StatusTone::Running;
@@ -181,5 +183,20 @@ mod remote_tests {
             label.text()
         );
         assert_eq!(label.tone, StatusTone::Success);
+    }
+
+    #[test]
+    fn an_agent_idle_remote_header_shows_ready() {
+        let now = Instant::now();
+        let mut r = remote(now);
+        r.status = WireStatus::AgentIdle;
+        let label = remote_status_label(&r, true, now);
+        assert_eq!(label.parts[0], LabelPart::Dot(StatusDot::AgentIdle));
+        assert!(
+            label.text().starts_with("Ready · penkichi-2860"),
+            "{}",
+            label.text()
+        );
+        assert_eq!(label.tone, StatusTone::Running);
     }
 }

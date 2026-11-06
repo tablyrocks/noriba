@@ -29,12 +29,13 @@ const WAITS: [WaitKind; 5] = [
     WaitKind::Error,
 ];
 
-const DOTS: [StatusDot; 6] = [
+const DOTS: [StatusDot; 7] = [
     StatusDot::Waiting,
     StatusDot::Done,
     StatusDot::Error,
     StatusDot::Failed,
     StatusDot::Running,
+    StatusDot::AgentIdle,
     StatusDot::Process,
 ];
 
@@ -169,6 +170,7 @@ fn rail_draws_no_emoji_for_every_state() {
                 errors: 1,
                 done: 2,
                 running: true,
+                agent_idle: false,
                 process: true,
                 appeal: true,
             },
@@ -179,6 +181,7 @@ fn rail_draws_no_emoji_for_every_state() {
                 errors: 0,
                 done: 0,
                 running: false,
+                agent_idle: false,
                 process: true,
                 appeal: false,
             },

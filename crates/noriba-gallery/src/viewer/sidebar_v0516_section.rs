@@ -89,6 +89,7 @@ pub(super) fn draw_sidebar_v0516_section(
         errors: 0,
         done: 0,
         running,
+        agent_idle: false,
         process: false,
         appeal: false,
     };

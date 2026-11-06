@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use noriba_gallery::widgets::status_popup::PopupMark;
 use noriba_gallery::widgets::{BadgeKind, StatusDot, WaitKind};
+use noriba_messaging::mirror::WireStatus;
 
 use crate::os_notify::NotificationText;
 use crate::os_notify::text::body_for;
@@ -38,8 +39,8 @@ pub struct StatusRow {
     pub age: Option<String>,
 }
 
-/// One section per rail state, in rail order (#158 spec §4.5); each terminal is listed once, in
-/// the first section that applies.
+/// One section per rail state, in rail order (#158 spec §4.5, #177); each terminal is listed once,
+/// in the first section that applies.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatusSummary {
     /// Permission / Question / Auth waits.
@@ -48,6 +49,7 @@ pub struct StatusSummary {
     pub error: Vec<StatusRow>,
     pub done: Vec<StatusRow>,
     pub agent_working: Vec<StatusRow>,
+    pub agent_standby: Vec<StatusRow>,
     /// Dead, bell and stale terminals, then plain processes.
     pub other: Vec<StatusRow>,
 }
@@ -88,7 +90,7 @@ impl StatusSummary {
         }
     }
 
-    /// `"noriba"` when calm, else `"noriba — n waiting · e error · d done · m agent working"`
+    /// `"noriba"` when calm, else `"noriba — n waiting · e error · d done · m agent working · s agent standby"`
     /// minus the zero parts.
     pub fn tooltip(&self) -> String {
         let parts: Vec<String> = [
@@ -96,6 +98,7 @@ impl StatusSummary {
             (self.error.len(), "error"),
             (self.done.len(), "done"),
             (self.agent_working.len(), "agent working"),
+            (self.agent_standby.len(), "agent standby"),
         ]
         .into_iter()
         .filter(|(n, _)| *n > 0)
@@ -108,13 +111,14 @@ impl StatusSummary {
         }
     }
 
-    /// Every row in display order: waiting, error, done, agent working, other.
+    /// Every row in display order: waiting, error, done, agent working, agent standby, other.
     pub fn rows(&self) -> impl Iterator<Item = &StatusRow> {
         self.waiting
             .iter()
             .chain(&self.error)
             .chain(&self.done)
             .chain(&self.agent_working)
+            .chain(&self.agent_standby)
             .chain(&self.other)
     }
 }
@@ -151,6 +155,7 @@ pub fn build_status_summary(input: &SummaryInput<'_>, now: Instant) -> StatusSum
     let mut error: Vec<Timed> = Vec::new();
     let mut done: Vec<Timed> = Vec::new();
     let mut agent_working = Vec::new();
+    let mut agent_standby = Vec::new();
     let mut other = Vec::new();
     let mut processes = Vec::new();
     let mut order = 0usize;
@@ -219,6 +224,18 @@ pub fn build_status_summary(input: &SummaryInput<'_>, now: Instant) -> StatusSum
                 agent_working.push(row(PopupMark::Dot(StatusDot::Running), None, None));
                 continue;
             }
+            let is_agent_idle = input
+                .sessions
+                .get(&tid)
+                .is_some_and(Session::is_osc7501_idle)
+                || state
+                    .remote
+                    .get(tid)
+                    .is_some_and(|r| r.status == WireStatus::AgentIdle);
+            if is_agent_idle {
+                agent_standby.push(row(PopupMark::Dot(StatusDot::AgentIdle), None, None));
+                continue;
+            }
             let badges = state_badges(state, tid);
             let badge = if badges.dead {
                 Some(BadgeKind::Dead)
@@ -250,6 +267,7 @@ pub fn build_status_summary(input: &SummaryInput<'_>, now: Instant) -> StatusSum
         error: sorted(error),
         done: sorted(done),
         agent_working,
+        agent_standby,
         other,
     }
 }

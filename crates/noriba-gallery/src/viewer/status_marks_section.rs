@@ -24,12 +24,13 @@ const APEX: MotionPhase = MotionPhase(0.114);
 pub const HEIGHT: f32 =
     CAPTION_HEIGHT + (STRIP_H + STRIP_GAP) * 3.0 + PreviewCard::HEIGHT_PX + 16.0 + SECTION_GAP;
 
-const DOTS: [(StatusDot, &str); 6] = [
+const DOTS: [(StatusDot, &str); 7] = [
     (StatusDot::Waiting, "Waiting"),
     (StatusDot::Done, "Done"),
     (StatusDot::Error, "Error"),
     (StatusDot::Failed, "Failed"),
     (StatusDot::Running, "Running"),
+    (StatusDot::AgentIdle, "AgentIdle"),
     (StatusDot::Process, "Process"),
 ];
 

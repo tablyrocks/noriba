@@ -48,6 +48,8 @@ pub enum StatusDot {
     Failed,
     /// An agent works.
     Running,
+    /// An agent is in standby / ready for work (#177).
+    AgentIdle,
     /// A plain running process (not an agent).
     Process,
 }
@@ -76,25 +78,29 @@ impl StatusDot {
             (DotSurface::Panel, StatusDot::Waiting) => palette.attention,
             (DotSurface::Panel, StatusDot::Done) => palette.status_success,
             (DotSurface::Panel, StatusDot::Error | StatusDot::Failed) => palette.status_failed,
-            (DotSurface::Panel, StatusDot::Running) => palette.status_running,
+            (DotSurface::Panel, StatusDot::Running | StatusDot::AgentIdle) => {
+                palette.status_running
+            }
             (DotSurface::Panel, StatusDot::Process) => palette.on_surface_variant,
             (DotSurface::TerminalHeader, StatusDot::Waiting) => palette.attention_on_header,
             (DotSurface::TerminalHeader, StatusDot::Done) => palette.status_success_on_header,
             (DotSurface::TerminalHeader, StatusDot::Error | StatusDot::Failed) => {
                 palette.status_failed_on_header
             }
-            (DotSurface::TerminalHeader, StatusDot::Running) => palette.status_running_on_header,
+            (DotSurface::TerminalHeader, StatusDot::Running | StatusDot::AgentIdle) => {
+                palette.status_running_on_header
+            }
             (DotSurface::TerminalHeader, StatusDot::Process) => {
                 palette.terminal_fg.over(palette.terminal_header, 0.55)
             }
         }
     }
 
-    /// Only the dots that ask for the user bounce.
+    /// Only the dots that ask for the user or represent active agent work bounce (#177).
     pub fn bounces(self) -> bool {
         matches!(
             self,
-            StatusDot::Waiting | StatusDot::Done | StatusDot::Error
+            StatusDot::Waiting | StatusDot::Done | StatusDot::Error | StatusDot::Running
         )
     }
 }
@@ -232,13 +238,16 @@ mod tests {
     }
 
     #[test]
-    fn only_waits_bounce() {
+    fn waits_and_running_bounce() {
         assert!(
-            StatusDot::Waiting.bounces() && StatusDot::Done.bounces() && StatusDot::Error.bounces()
+            StatusDot::Waiting.bounces()
+                && StatusDot::Done.bounces()
+                && StatusDot::Error.bounces()
+                && StatusDot::Running.bounces()
         );
         assert!(
             !StatusDot::Failed.bounces()
-                && !StatusDot::Running.bounces()
+                && !StatusDot::AgentIdle.bounces()
                 && !StatusDot::Process.bounces()
         );
     }
@@ -264,6 +273,10 @@ mod tests {
             p.status_running
         );
         assert_eq!(
+            StatusDot::AgentIdle.color(&p, DotSurface::Panel),
+            p.status_running
+        );
+        assert_eq!(
             StatusDot::Process.color(&p, DotSurface::Panel),
             p.on_surface_variant
         );
@@ -278,6 +291,10 @@ mod tests {
         assert_eq!(StatusDot::Error.color(&p, h), p.status_failed_on_header);
         assert_eq!(StatusDot::Failed.color(&p, h), p.status_failed_on_header);
         assert_eq!(StatusDot::Running.color(&p, h), p.status_running_on_header);
+        assert_eq!(
+            StatusDot::AgentIdle.color(&p, h),
+            p.status_running_on_header
+        );
     }
 
     #[test]
