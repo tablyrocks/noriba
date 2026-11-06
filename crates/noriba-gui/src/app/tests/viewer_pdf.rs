@@ -174,6 +174,7 @@ fn a_markdown_surface_declares_no_pdf_bytes() {
         .viewer
         .open(tid, std::path::PathBuf::from("/w/a.md"), true);
     app.resize(1600, 900);
+    app.invalidate();
     app.render().expect("render");
     assert!(app.viewer_surface().unwrap().pdf.is_none());
 }
