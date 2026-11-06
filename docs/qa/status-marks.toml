@@ -27,7 +27,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::a_still_dot_is_one_8px_disc_centred",
   "noriba-gallery[lib]::widgets::status_badges::tests::a_bouncing_dot_hops_up_and_squashes_on_the_ground",
   "noriba-gallery[lib]::widgets::status_badges::tests::for_wait_maps_kinds_to_dots",
-  "noriba-gallery[lib]::widgets::status_badges::tests::only_waits_bounce",
+  "noriba-gallery[lib]::widgets::status_badges::tests::waits_and_running_bounce",
   "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
   "noriba-gallery[lib]::widgets::status_badges::tests::draw_mark_uses_the_given_color_without_color_glyphs",
   "noriba-gallery[lib]::widgets::status_badges::tests::bounced_dot_bounds_scales_only_the_hop",

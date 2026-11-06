@@ -424,10 +424,10 @@ kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::a_bouncing_row_moves_only_its_dot",
   "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_active_row_in_a_background_window_hops_its_dot",
-  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_inactive_appealing_dot_hops_and_a_running_dot_never_does",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does",
   "noriba-gallery[lib]::widgets::preview_card::tests::a_bouncing_card_dot_moves_and_nothing_else",
   "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_done_tile_bounces_its_dot",
-  "noriba-gallery[lib]::widgets::project_rail::tests::a_running_tile_dot_is_still_even_with_motion",
+  "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_running_tile_bounces_its_dot",
   "noriba-gallery[lib]::widgets::project_rail::tests::a_quiet_done_tile_dot_is_still_even_with_motion",
   "noriba-gallery[lib]::widgets::project_rail::tests::an_appealing_wait_count_disc_bounces_with_its_digits",
   "noriba-gallery[lib]::widgets::project_rail::tests::the_rail_draws_no_ripple_stroke",
@@ -443,8 +443,8 @@ introduced = "v0.5.27"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::badges::tests::row_appeals_truth_table",
-  "noriba-gui[lib]::app::badges::tests::appeal_follows_focus_for_a_wait_on_the_active_terminal",
+  "noriba-gui[lib]::app::badges::tests::row_appeals_always_for_waiting_and_running",
+  "noriba-gui[lib]::app::badges::tests::active_terminal_appeals_when_waiting_even_if_focused",
   "noriba-gui[lib]::app::badges::tests::elsewhere_rows_always_appeal",
   "noriba-gui[lib]::app::badges::tests::remote_rows_show_working_and_waiting_like_local_ones",
 ]
@@ -459,9 +459,9 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::hop_schedules_the_next_frame_33ms_later",
   "noriba-gui[lib]::app::tests::sidebar_motion::rest_of_cycle_schedules_the_next_hop_start",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_waiting_terminal_in_the_background_arms_bounce_frames",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_terminal_alone_arms_no_motion_deadline",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_agent_arms_bounce_motion_deadline",
   "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_disarmed_when_nothing_appeals",
-  "noriba-gui[lib]::app::tests::sidebar_motion::no_bounce_frames_when_only_the_focused_terminal_waits",
+  "noriba-gui[lib]::app::tests::sidebar_motion::no_bounce_frames_when_tree_has_no_appeal",
   "noriba-gui[lib]::app::tests::sidebar_motion::bounce_is_rearmed_by_the_first_frame_after_a_hidden_stretch",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_bounce_frame_is_full",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_due_deferred_motion_frame_is_full",
@@ -470,7 +470,7 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_card_arms_bounce_even_when_the_sidebar_is_collapsed",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_hidden_carousels_appealing_card_arms_nothing",
   "noriba-gui[lib]::app::tests::sidebar_motion::an_appealing_row_or_tile_arms_bounce",
-  "noriba-gui[lib]::app::tests::sidebar_motion::a_tile_only_bounces_when_a_wait_error_or_done_indicator_shows",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_tile_only_bounces_when_an_animated_indicator_shows",
   "noriba-gui[lib]::app::frame_deadlines::tests::sidebar_motion_is_its_own_slot",
   "noriba-gui[lib]::state::window_state::tests::motion_frame_interval_full_matrix",
 ]
@@ -521,10 +521,10 @@ introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_working_is_running_by_agent",
-  "noriba-gui[lib]::session::v0_4_6_tests::osc133_command_is_running_by_process",
-  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_working_inside_a_shell_command_is_agent",
-  "noriba-gui[lib]::session::v0_4_6_tests::osc7501_idle_inside_a_shell_command_is_idle_not_process",
+  "noriba-gui[lib]::session::tests::v0_4_6_tests::osc7501_working_is_running_by_agent",
+  "noriba-gui[lib]::session::tests::v0_4_6_tests::osc133_command_is_running_by_process",
+  "noriba-gui[lib]::session::tests::v0_4_6_tests::osc7501_working_inside_a_shell_command_is_agent",
+  "noriba-gui[lib]::session::tests::v0_4_6_tests::osc7501_idle_inside_a_shell_command_is_idle_not_process",
   "noriba-gui[lib]::state::run_kind::tests::local_agent_and_process_and_idle",
   "noriba-gui[lib]::state::run_kind::tests::unknown_terminal_is_none",
 ]
@@ -536,12 +536,12 @@ introduced = "v0.5.28"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gallery[lib]::widgets::status_badges::tests::only_waits_bounce",
+  "noriba-gallery[lib]::widgets::status_badges::tests::waits_and_running_bounce",
   "noriba-gallery[lib]::widgets::status_badges::tests::the_stack_leaves_process_running_and_wait_to_the_dot",
   "noriba-gallery[lib]::widgets::project_rail::tests::process_dot_ranks_below_running_and_never_moves",
   "noriba-gui[lib]::app::badges::tests::preview_card_marks_process_and_agent_apart",
   "noriba-gui[lib]::app::tests::sidebar_motion::a_plain_process_shows_a_grey_dot_and_does_not_arm_motion",
-  "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_alone_arms_nothing_though_its_row_and_tile_run",
+  "noriba-gui[lib]::app::tests::sidebar_motion::an_agent_working_arms_bounce_while_standby_arms_nothing",
 ]
 
 [[item]]
