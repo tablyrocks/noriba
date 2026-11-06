@@ -41,7 +41,7 @@ Shell-neutral (developers use both Windows and macOS hosts).
 # Run app / gallery
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]
 cargo run -p noriba-gallery
-cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg); needs a running noriba
+cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg / terminal); needs a running noriba
 
 # Type checking & linting
 cargo check-win                                     # Windows clippy (-D warnings)

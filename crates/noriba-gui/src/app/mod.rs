@@ -405,6 +405,7 @@ mod overlay;
 
 mod links;
 mod messaging;
+mod terminal_ipc;
 mod terminal_ops;
 mod viewer;
 pub use viewer::ClipboardChord;

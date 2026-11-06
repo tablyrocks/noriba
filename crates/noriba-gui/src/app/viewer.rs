@@ -176,6 +176,9 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
+            IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
+                self.answer_terminal_request(req)
+            }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }

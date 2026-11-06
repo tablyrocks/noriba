@@ -10,6 +10,7 @@ use noriba_pty::PtySpec;
 
 use crate::widget_id::NewTerminalShell;
 
+pub mod command_spec;
 mod login_shell;
 mod picker;
 mod windows_args;
