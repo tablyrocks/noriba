@@ -3394,12 +3394,17 @@ Merged via PR #170 (issue #114, merge `fc38d7d0`), PR #171 (issue #65, merge `8e
 - Gate 1: Windows at `37e89488` (gates 11/11, items 334 pass / 0 fail, tests 3948 passed / 0 failed / 10 ignored) and macOS at `7ec0fc00` through `msg` (gates 11/11, items 412 pass / 0 fail, tests 3844 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.35-{windows,macos}.json`; `qa merge` / `qa status v0.5.35`: 0 automated problems.
 
 
-## v0.5.36 CLI terminal open/close (issue #178) (2026-11-06)
+## v0.5.36 CLI terminal open/close (issue #178) and Agent Standby Motion (issue #177) (2026-11-06)
 
-Merged via PR #181 (issue #178). Spec `docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`, plan `docs/superpowers/plans/2026-11-06-noriba-issue178-terminal-open-close.md`.
+Merged via PR #179 (issue #177) and PR #181 (issue #178).
+Specs: `docs/superpowers/specs/2026-11-06-noriba-issue177-agent-standby-motion-design.md`, `docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`.
+Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.md`, `docs/superpowers/plans/2026-11-06-noriba-issue178-terminal-open-close.md`.
 
-- Why: Enabling automated AI coding agents and external automation scripts to spawn, orchestrate, and tear down visible terminal sessions within noriba's project-centric tab hierarchy.
-- Terminal Lifecycle via CLI:
+- Agent Standby Motion (#177):
+  - Added `AgentIdle` status mark dot and animation support for AI coding agent sessions awaiting user turn or on standby.
+  - Always-bouncing motion for active/working states across project rail, preview cards, and sidebar list rows.
+  - Extended wire mirroring protocol (`WireStatus::AgentIdle`) for LAN remote terminal monitoring.
+- Terminal Lifecycle via CLI (#178):
   - `noriba-cli terminal open` (alias `term open`): creates a new terminal session in the caller's project, returning its 36-character UUID on stdout (`<UUID>\n`). Supports `--shell`, `--cwd`, `--close-on-exit`, and arbitrary commands via `-- <cmd>...`.
   - Command quoting preservation: safely passes commands and parameters across shell backends (PowerShell, WSL, macOS login shells) without loss of quotes or whitespace.
   - Synchronous messaging bus join: `--role <role>` registers the new session on the local messaging bus before the CLI command returns, preventing delivery race conditions.
