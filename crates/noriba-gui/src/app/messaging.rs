@@ -266,6 +266,9 @@ Viewers: {}",
             IpcRequest::Open { .. } | IpcRequest::Close { .. } => {
                 unreachable!("viewer requests are answered by answer_ipc_request")
             }
+            IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
+                unreachable!("terminal requests are answered by answer_terminal_request")
+            }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }
