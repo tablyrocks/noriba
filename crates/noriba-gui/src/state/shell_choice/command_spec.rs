@@ -29,10 +29,15 @@ pub fn synthesize_powershell_command(prefix: &str, command: &[String]) -> String
     }
 }
 
+/// `command` as one POSIX command line, every word single-quoted.
+pub fn posix_command_line(command: &[String]) -> String {
+    let quoted: Vec<String> = command.iter().map(|s| posix_quote_arg(s)).collect();
+    quoted.join(" ")
+}
+
 /// Synthesize a POSIX shell command string, protecting Ctrl+C and chaining `exec $SHELL -l` unless `close_on_exit`.
 pub fn synthesize_posix_command(command: &[String], close_on_exit: bool) -> String {
-    let quoted: Vec<String> = command.iter().map(|s| posix_quote_arg(s)).collect();
-    let inner = quoted.join(" ");
+    let inner = posix_command_line(command);
     if close_on_exit {
         inner
     } else {

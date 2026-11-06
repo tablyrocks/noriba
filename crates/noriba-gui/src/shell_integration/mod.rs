@@ -208,20 +208,49 @@ pub fn install_hook_files_at(integration_enabled: bool, dir: Option<PathBuf>) ->
 /// contain spaces but not single quotes (Win32 account name rules),
 /// so no additional escaping is required.
 pub fn wsl_sh_c_wrapper(hook_dir: &Path) -> Option<String> {
+    let (path_export, dispatch) = wsl_wrapper_parts(hook_dir)?;
+    Some(format!("{path_export}{dispatch}"))
+}
+
+/// The [`wsl_sh_c_wrapper`] body for a tab that runs `command_line` (an
+/// already quoted POSIX command, `noriba-cli terminal open -- <cmd>`): the
+/// PATH export comes first so the command can run `noriba-cli`; then,
+/// unless `close_on_exit`, the wrapper's own dispatch replaces the exited
+/// command with the integrated interactive shell (OSC 133 / OSC 7 hooks).
+/// `None` exactly when [`wsl_sh_c_wrapper`] is `None`.
+pub fn wsl_sh_c_command_wrapper(
+    hook_dir: &Path,
+    command_line: &str,
+    close_on_exit: bool,
+) -> Option<String> {
+    let (path_export, dispatch) = wsl_wrapper_parts(hook_dir)?;
+    Some(if close_on_exit {
+        format!("{path_export}{command_line}")
+    } else {
+        format!("{path_export}( {command_line} ) || true; {dispatch}")
+    })
+}
+
+/// The two halves of [`wsl_sh_c_wrapper`]: the PATH export (ending in
+/// `"; "`) and the login-shell dispatch.
+fn wsl_wrapper_parts(hook_dir: &Path) -> Option<(String, String)> {
     let wsl_hook_dir = wsl_path_from_win(hook_dir)?;
     let bash_path = format!("{wsl_hook_dir}/bash-rcfile.sh");
     let zdotdir_path = format!("{wsl_hook_dir}/zdotdir");
     // `noriba-cli` as a real command for every shell and the agents they
     // start (non-interactive shells read no hooks), last on PATH.
     let bin_path = format!("{wsl_hook_dir}/bin");
-    Some(format!(
-        "export PATH=\"$PATH\":'{bin_path}'; \
-         SHELL_PATH=\"${{SHELL:-$(getent passwd \"$USER\" 2>/dev/null | cut -d: -f7)}}\"; \
+    let path_export = format!("export PATH=\"$PATH\":'{bin_path}'; ");
+    Some((
+        path_export,
+        format!(
+            "SHELL_PATH=\"${{SHELL:-$(getent passwd \"$USER\" 2>/dev/null | cut -d: -f7)}}\"; \
          case \"$SHELL_PATH\" in \
          */bash) exec bash --rcfile '{bash_path}' -i ;; \
          */zsh) [ -n \"${{ZDOTDIR+x}}\" ] && export NORIBA_USER_ZDOTDIR=\"$ZDOTDIR\"; export ZDOTDIR='{zdotdir_path}'; exec zsh -i ;; \
          *) printf 'noriba: shell integration not supported for %s; running plain shell\\n' \"${{SHELL_PATH##*/}}\" >&2; exec \"${{SHELL_PATH:-/bin/sh}}\" -i ;; \
          esac"
+        ),
     ))
 }
 
@@ -364,6 +393,28 @@ mod tests {
         ));
         assert!(w.contains("shell integration not supported"));
         assert!(w.contains(">&2"));
+    }
+
+    /// `terminal open -- <cmd>` on WSL: the command runs after the PATH
+    /// export and, unless the tab closes on exit, before the very dispatch
+    /// a plain launch uses.
+    #[test]
+    fn wsl_sh_c_command_wrapper_wraps_the_command_in_the_plain_wrapper() {
+        let dir = Path::new(r"C:\Users\yoichiro\AppData\Local\noriba\shell-integration");
+        let plain = wsl_sh_c_wrapper(dir).unwrap();
+        let export = "export PATH=\"$PATH\":'/mnt/c/Users/yoichiro/AppData/Local/noriba/shell-integration/bin'; ";
+        let dispatch = plain
+            .strip_prefix(export)
+            .expect("plain wrapper starts with the export");
+        assert_eq!(
+            wsl_sh_c_command_wrapper(dir, "'make' 'it'", false).unwrap(),
+            format!("{export}( 'make' 'it' ) || true; {dispatch}")
+        );
+        assert_eq!(
+            wsl_sh_c_command_wrapper(dir, "'make'", true).unwrap(),
+            format!("{export}'make'")
+        );
+        assert!(wsl_sh_c_command_wrapper(Path::new(r"\\wsl$\Ubuntu\hook"), "'x'", false).is_none());
     }
 
     #[test]

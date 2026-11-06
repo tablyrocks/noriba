@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use noriba_gui::shell_integration::{write_hook_files_to, wsl_sh_c_wrapper};
+use noriba_gui::shell_integration::{
+    write_hook_files_to, wsl_sh_c_command_wrapper, wsl_sh_c_wrapper,
+};
 use noriba_gui::state::shell_choice::login_shell_pty_spec;
 use noriba_pty::{NativePty, Pty, PtyError, PtySpec};
 
@@ -1001,4 +1003,36 @@ fn wsl_wrapper_is_valid_posix_sh() {
         .status()
         .expect("run /bin/sh -n");
     assert!(status.success(), "sh -n rejected the wrapper:\n{w}");
+}
+
+/// The WSL wrapper around a `terminal open -- <cmd>` command is valid POSIX
+/// sh in both forms, and the closing form runs the command with the hook
+/// `bin` folder appended to PATH.
+#[test]
+fn wsl_command_wrapper_is_valid_posix_sh_and_runs_the_command() {
+    let hook = Path::new(r"C:\Users\me\AppData\Local\noriba\shell-integration");
+    for close_on_exit in [false, true] {
+        let w = wsl_sh_c_command_wrapper(hook, "'echo' 'it'\''s'", close_on_exit)
+            .expect("drive-letter path translates");
+        let status = Command::new("/bin/sh")
+            .arg("-n")
+            .arg("-c")
+            .arg(&w)
+            .status()
+            .expect("run /bin/sh -n");
+        assert!(status.success(), "sh -n rejected the wrapper:\n{w}");
+    }
+    let w = wsl_sh_c_command_wrapper(hook, "'sh' '-c' 'echo \"$PATH\"'", true).unwrap();
+    let out = Command::new("/bin/sh")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .arg("-c")
+        .arg(&w)
+        .output()
+        .expect("run the wrapper");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "/usr/bin:/bin:/mnt/c/Users/me/AppData/Local/noriba/shell-integration/bin\n"
+    );
 }
