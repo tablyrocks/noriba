@@ -67,13 +67,13 @@
     <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0D2036">Light Sky</text>
     <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#384A61">surf #DCF0FF</text>
 
-    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFBA91" stroke="#B84818" stroke-width="1"/>
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FEF08A" stroke="#B45309" stroke-width="1"/>
     <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#0A2E5C">Ac</text>
 
     <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#B8DCFA" stroke-width="1"/>
     <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#384A61">In</text>
 
-    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFBA91" stroke="#B84818" stroke-width="1"/>
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FEF08A" stroke="#B45309" stroke-width="1"/>
     <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#0A2E5C">1. Active Row</text>
 
     <rect x="298" y="11" width="82" height="32" rx="10" fill="#E9F5FF"/>
@@ -107,13 +107,13 @@
     <text x="10" y="21" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#09212B">Light Ocean</text>
     <text x="10" y="39" font-family="Consolas, monospace" font-size="9.5" fill="#324D57">surf #D8F3F6</text>
 
-    <rect x="112" y="11" width="32" height="32" rx="8" fill="#FFB8AA" stroke="#BA3922" stroke-width="1"/>
+    <rect x="112" y="11" width="32" height="32" rx="8" fill="#CFFAFE" stroke="#BA3922" stroke-width="1"/>
     <text x="128" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#042E42">Ac</text>
 
     <rect x="150" y="11" width="32" height="32" rx="8" fill="none" stroke="#B0DEE8" stroke-width="1"/>
     <text x="166" y="31" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#324D57">In</text>
 
-    <rect x="190" y="11" width="102" height="32" rx="10" fill="#FFB8AA" stroke="#BA3922" stroke-width="1"/>
+    <rect x="190" y="11" width="102" height="32" rx="10" fill="#CFFAFE" stroke="#BA3922" stroke-width="1"/>
     <text x="200" y="31" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#042E42">1. Active Row</text>
 
     <rect x="298" y="11" width="82" height="32" rx="10" fill="#E6F8F9"/>

@@ -34,7 +34,7 @@ Restrained IDE-like greys and blue for everyday professional use
 
 ### Sky Theme (Dark Sky / Light Sky)
 
-Pale sky blue, white clouds and sunrise peach (Light Sky is the default theme)
+Clear cerulean sky, white clouds and sunlight gold (Light Sky is the default theme)
 
 #### Dark Sky (`sky-dark`)
 
@@ -46,7 +46,7 @@ Pale sky blue, white clouds and sunrise peach (Light Sky is the default theme)
 
 ### Ocean Theme (Dark Ocean / Light Ocean)
 
-Deep marine blue, coral and wave teal
+Deep cobalt ocean, vast open sea and white wave aqua
 
 #### Dark Ocean (`ocean-dark`)
 
