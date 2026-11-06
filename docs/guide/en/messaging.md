@@ -243,6 +243,7 @@ The main header shows the badge with the role, such as `⚡ worker`.
 
 - **Join both terminals with `--auto-enter`.** Otherwise a delivered request stays pasted and the agent does nothing until a person presses Enter.
 - **Join the requesting terminal too.** If it has not joined, the other side cannot reply.
+- **Spawn missing helper roles via CLI.** If a destination worker terminal is not yet running, open it directly with `noriba-cli terminal open --role <role> [-- <command>...]` (or let the `noriba-terminal` skill handle it).
 - Pick clear role names: `win` / `mac` to split by machine, or `claude` / `codex` to split by agent.
 - Write a request that stands on its own: what to do, where (repository, branch), and how and where to return the result ("reply to role win"). The agent on the other side then does not have to guess.
 - Delivered text runs automatically, so take extra care when asking for destructive operations (deletions, force pushes and so on). An agent with the skill installed asks its own user before carrying out such a request.

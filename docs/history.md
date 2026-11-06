@@ -3392,3 +3392,20 @@ Merged via PR #170 (issue #114, merge `fc38d7d0`), PR #171 (issue #65, merge `8e
   - `docs/qa/viewer.toml`: updated `VIEW-013` (AGY_CLI_OSC7501 default injection, preservation, and WSLENV forwarding).
 - Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-05-v0.5.35-review.md`. Zero blocking defects.
 - Gate 1: Windows at `37e89488` (gates 11/11, items 334 pass / 0 fail, tests 3948 passed / 0 failed / 10 ignored) and macOS at `7ec0fc00` through `msg` (gates 11/11, items 412 pass / 0 fail, tests 3844 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.35-{windows,macos}.json`; `qa merge` / `qa status v0.5.35`: 0 automated problems.
+
+
+## v0.5.36 CLI terminal open/close (issue #178) (unreleased)
+
+Merged via PR #181 (issue #178). Spec `docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`, plan `docs/superpowers/plans/2026-11-06-noriba-issue178-terminal-open-close.md`.
+
+- Why: Enabling automated AI coding agents and external automation scripts to spawn, orchestrate, and tear down visible terminal sessions within noriba's project-centric tab hierarchy.
+- Terminal Lifecycle via CLI:
+  - `noriba-cli terminal open` (alias `term open`): creates a new terminal session in the caller's project, returning its 36-character UUID on stdout (`<UUID>\n`). Supports `--shell`, `--cwd`, `--close-on-exit`, and arbitrary commands via `-- <cmd>...`.
+  - Command quoting preservation: safely passes commands and parameters across shell backends (PowerShell, WSL, macOS login shells) without loss of quotes or whitespace.
+  - Synchronous messaging bus join: `--role <role>` registers the new session on the local messaging bus before the CLI command returns, preventing delivery race conditions.
+  - `noriba-cli terminal close <id>` (alias `term close`): terminates the specified session (by full UUID or 8+ char prefix) and removes it from AppState. Local intra-machine boundary strictly enforced.
+- Agent Skills:
+  - Added `skills/noriba-terminal/SKILL.md` for AI coding agents to manage terminal tabs and auxiliary agents visibly.
+  - Updated `skills/noriba-messaging/SKILL.md` to reference `terminal open --role` for missing helper roles.
+- QA:
+  - `docs/qa/session-lifecycle.toml`: added `SESS-008` (CLI terminal open and ID output), `SESS-009` (CLI terminal open with synchronous messaging role), and `SESS-010` (CLI terminal close and session termination).

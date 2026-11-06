@@ -43,6 +43,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - Workspace (projects, terminals, open viewer files, layout) and window geometry are
   restored on the next launch; only one main window runs per executable (a second launch
   brings the running one to the front).
+- **CLI terminal lifecycle** (v0.5.36, #178): `noriba-cli terminal open` opens a new terminal
+  tab in the current project window (optionally running a command, specifying shell/directory,
+  or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
+  terminates the session and removes the tab.
 
 ### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13, Mermaid since v0.5.34)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
@@ -260,14 +264,33 @@ noriba-cli msg leave
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
 
+### Opening and closing terminals (v0.5.36)
+
+Inside a noriba terminal, create and tear down terminal sessions in the current project window:
+
+```sh
+noriba-cli terminal open                                    # open a new terminal in current working directory
+noriba-cli terminal open --cwd "src"                        # open in a specific directory
+noriba-cli terminal open --shell wsl                        # open with a specific shell (pwsh, wsl, login)
+noriba-cli terminal open --role worker -- cargo test        # run a command and join messaging bus with a role
+noriba-cli terminal open --close-on-exit -- cargo build     # close the tab automatically when command finishes
+noriba-cli terminal close <TERMINAL_ID>                     # close a terminal by full UUID or 8+ char prefix
+```
+
+- `noriba-cli term open` and `noriba-cli term close` are shortcuts for the same commands.
+- `terminal open` prints the newly created terminal's unique 36-character UUID to stdout, making it easy to capture in scripts (`TID=$(noriba-cli terminal open ...)`).
+- When `--role` is specified, the new terminal registers on the local messaging bus synchronously before returning, preventing message delivery races.
+- Arguments after `--` are safely passed to the shell without loss of quotes or whitespace.
+
 ### Agent skills
 
-[`skills/`](skills/README.md) holds two skills that teach an AI coding agent (Claude Code,
+[`skills/`](skills/README.md) holds three skills that teach an AI coding agent (Claude Code,
 Codex CLI, Antigravity CLI) running in a noriba terminal to use `noriba-cli`:
 `noriba-viewer` opens and closes the viewer when you ask ("open the plan in the viewer"),
-and `noriba-messaging` joins, lists, sends to and replies to other terminals. Install them
-in your agent's user skills directory (`~/.claude/skills/`, `~/.agents/skills/` or
-`~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
+`noriba-messaging` joins, lists, sends to and replies to other terminals, and `noriba-terminal`
+opens new terminal tabs to visibly run builds, dev servers or auxiliary agents and closes them
+when finished. Install them in your agent's user skills directory (`~/.claude/skills/`,
+`~/.agents/skills/` or `~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
 
 ### OS notifications
 

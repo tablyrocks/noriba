@@ -23,6 +23,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - **サイドバーの折りたたみ**: `Ctrl+Shift+B` / `⌘B`、`«` / `»` ボタン、または View ▸ Toggle Sidebar で、レールだけに折りたためます。展開すると元の幅に戻ります。
 - ターミナルの名前は、カレントディレクトリ (OSC 7) か、実行中のプログラムが設定したタイトルのうち、最後に変わったほうに追従します。
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
+- **CLI によるターミナル管理** (v0.5.36, #178): `noriba-cli terminal open` で現在のプロジェクトウィンドウに新しいターミナルタブを開き（コマンド実行、シェルやディレクトリの指定、`--role` によるメッセージング参加が可能）、一意な ID を返します。`noriba-cli terminal close <id>` でセッションを終了してタブを閉じます。
 
 ### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、Mermaid は v0.5.34 から)
 - `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、画像、Mermaid、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
@@ -167,9 +168,27 @@ noriba-cli msg leave
 - noriba は IPv4 でのみ待ち受けます。また、マシン間の LAN が mDNS (マルチキャスト) を通す必要があります。
 - 詳しい使い方: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)
 
+### ターミナルを開く・閉じる (v0.5.36)
+
+noriba のターミナルの中から、現在のプロジェクトウィンドウに新しいターミナルを作成・終了できます:
+
+```sh
+noriba-cli terminal open                                    # カレントディレクトリで新しいターミナルを開く
+noriba-cli terminal open --cwd "src"                        # 特定のディレクトリで開く
+noriba-cli terminal open --shell wsl                        # 特定のシェル (pwsh, wsl, login) で開く
+noriba-cli terminal open --role worker -- cargo test        # コマンドを実行し、ロール名でメッセージングに参加
+noriba-cli terminal open --close-on-exit -- cargo build     # コマンド終了時に自動でタブを閉じる
+noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID または 8 文字以上の前方一致で閉じる
+```
+
+- `noriba-cli term open` / `noriba-cli term close` は同じコマンドの短縮形です。
+- `terminal open` は新しく作成されたターミナルの 36 文字の UUID を標準出力に 1 行で返すため、スクリプト内で変数にキャプチャして利用できます (`TID=$(noriba-cli terminal open ...)` )。
+- `--role` を指定すると、復帰する前にローカルのメッセージングバスへ同期的に参加するため、起動直後のメッセージ送信競合が起きません。
+- `--` 以降に渡したコマンドと引数は、空白や引用符を保持したまま安全にシェルへ渡されます。
+
 ### エージェント用スキル
 
-[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教える 2 つのスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行います。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
+[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教える 3 つのスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行い、`noriba-terminal` はビルドや補助エージェントを実行するターミナルタブを開閉します。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
 
 ### OS 通知
 
