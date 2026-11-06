@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "noriba-cli"
-path = "src/bin/noriba-cli.rs"
+path = "src/bin/noriba-cli/main.rs"
 
 [dependencies]
 noriba-terminal = { path = "../noriba-terminal" }

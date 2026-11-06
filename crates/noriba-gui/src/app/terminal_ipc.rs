@@ -1,6 +1,6 @@
 //! IPC handlers for opening and closing terminals from `noriba-cli`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use noriba_pty::PtySpec;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
@@ -11,7 +11,7 @@ use crate::state::ids::TerminalId;
 use crate::state::project::Project;
 use crate::state::shell_choice::ShellChoice;
 use crate::state::shell_choice::command_spec::{
-    synthesize_posix_command, synthesize_powershell_command,
+    posix_command_line, synthesize_posix_command, synthesize_powershell_command,
 };
 
 impl App {
@@ -112,7 +112,14 @@ impl App {
             self.launch_spec(&shell_choice, cols, rows, target_cwd.as_deref());
 
         if !command.is_empty() {
-            apply_command_to_pty_spec(&mut pty_spec, &shell_choice, &command, close_on_exit);
+            let hook_dir = crate::shell_integration::hook_dir_if_complete(self.hook_dir.as_deref());
+            apply_command_to_pty_spec(
+                &mut pty_spec,
+                &shell_choice,
+                &command,
+                close_on_exit,
+                hook_dir,
+            );
         }
 
         let new_tid = match self.spawn_terminal_custom(pid, shell_choice, pty_spec, init) {
@@ -196,11 +203,15 @@ fn parse_shell_choice(
     }
 }
 
+/// Make the launch in `pty_spec` run `command`. `wsl_hook_dir` is the
+/// shell-integration hook folder (`hook_dir_if_complete`), used to rebuild
+/// the WSL wrapper around the command when the launch carries one.
 fn apply_command_to_pty_spec(
     pty_spec: &mut PtySpec,
     shell_choice: &ShellChoice,
     command: &[String],
     close_on_exit: bool,
+    wsl_hook_dir: Option<&Path>,
 ) {
     match shell_choice {
         ShellChoice::PowerShell5 | ShellChoice::PowerShell7 => {
@@ -230,15 +241,27 @@ fn apply_command_to_pty_spec(
             ];
         }
         ShellChoice::Wsl { .. } => {
-            if let Some(pos) = pty_spec.args.iter().position(|a| a == "--exec") {
+            // `--exec sh -c <wrapper>` is there only when the launch has
+            // shell integration; the wrapper is then rebuilt around the
+            // command so its PATH export and integrated shell survive.
+            let wrapped = pty_spec.args.iter().position(|a| a == "--exec");
+            if let Some(pos) = wrapped {
                 pty_spec.args.truncate(pos);
             }
+            let body = wrapped
+                .and(wsl_hook_dir)
+                .and_then(|dir| {
+                    crate::shell_integration::wsl_sh_c_command_wrapper(
+                        dir,
+                        &posix_command_line(command),
+                        close_on_exit,
+                    )
+                })
+                .unwrap_or_else(|| synthesize_posix_command(command, close_on_exit));
             pty_spec.args.push("--exec".into());
             pty_spec.args.push("sh".into());
             pty_spec.args.push("-c".into());
-            pty_spec
-                .args
-                .push(synthesize_posix_command(command, close_on_exit).into());
+            pty_spec.args.push(body.into());
         }
     }
 }
@@ -636,5 +659,103 @@ mod tests {
             .unwrap();
         let cmd_str2 = last_spawn2.args[cmd_arg2 + 1].to_str().unwrap();
         assert!(cmd_str2.ends_with("& 'echo' 'done'"));
+    }
+
+    const HOOK: &str = r"C:\Users\me\AppData\Local\noriba\shell-integration";
+    const BIN_EXPORT: &str =
+        "export PATH=\"$PATH\":'/mnt/c/Users/me/AppData/Local/noriba/shell-integration/bin'; ";
+
+    /// A WSL launch spec as `launch_spec` builds it, with or without the
+    /// shell-integration wrapper.
+    fn wsl_spec(integration: bool) -> PtySpec {
+        let shell = ShellChoice::Wsl {
+            distribution: Some("Ubuntu".into()),
+        };
+        let cwd = std::path::Path::new("/home/me");
+        shell
+            .to_pty_spec(
+                80,
+                24,
+                Some(cwd),
+                integration,
+                Some(std::path::Path::new(HOOK)),
+                None,
+            )
+            .0
+    }
+
+    fn wsl_body(spec: &PtySpec) -> String {
+        let execs = spec.args.iter().filter(|a| *a == "--exec").count();
+        assert_eq!(execs, 1, "{:?}", spec.args);
+        let pos = spec.args.iter().position(|a| a == "--exec").unwrap();
+        assert_eq!(spec.args[pos + 1], "sh");
+        assert_eq!(spec.args[pos + 2], "-c");
+        assert_eq!(spec.args.len(), pos + 4, "{:?}", spec.args);
+        spec.args[pos + 3].to_str().unwrap().to_string()
+    }
+
+    /// With the integration wrapper, a command keeps the wrapper's PATH
+    /// export (`noriba-cli` stays runnable) and, unless the tab closes on
+    /// exit, returns to the integrated shell (OSC 133 / OSC 7 hooks) rather
+    /// than a plain `exec $SHELL -l`.
+    #[test]
+    fn wsl_command_keeps_the_integration_wrapper() {
+        let mut spec = wsl_spec(true);
+        let cmd = vec![
+            "claude".to_string(),
+            "--model".to_string(),
+            "it's".to_string(),
+        ];
+        apply_command_to_pty_spec(
+            &mut spec,
+            &ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into()),
+            },
+            &cmd,
+            false,
+            Some(std::path::Path::new(HOOK)),
+        );
+        assert_eq!(&spec.args[..4], ["--cd", "/home/me", "-d", "Ubuntu"]);
+        let body = wsl_body(&spec);
+        assert!(
+            body.starts_with(&format!(
+                "{BIN_EXPORT}( 'claude' '--model' 'it'\\''s' ) || true; "
+            )),
+            "{body}"
+        );
+        assert!(body.contains("case \"$SHELL_PATH\""), "{body}");
+        assert!(body.contains("--rcfile '"), "{body}");
+        assert!(!body.contains("exec $SHELL -l"), "{body}");
+    }
+
+    #[test]
+    fn wsl_command_closing_on_exit_keeps_only_the_path_export() {
+        let mut spec = wsl_spec(true);
+        apply_command_to_pty_spec(
+            &mut spec,
+            &ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into()),
+            },
+            &["make".to_string()],
+            true,
+            Some(std::path::Path::new(HOOK)),
+        );
+        assert_eq!(wsl_body(&spec), format!("{BIN_EXPORT}'make'"));
+    }
+
+    /// Without the wrapper (integration off) the command runs as before.
+    #[test]
+    fn wsl_command_without_the_wrapper_runs_plainly() {
+        let mut spec = wsl_spec(false);
+        apply_command_to_pty_spec(
+            &mut spec,
+            &ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into()),
+            },
+            &["make".to_string()],
+            false,
+            Some(std::path::Path::new(HOOK)),
+        );
+        assert_eq!(wsl_body(&spec), "( 'make' ) || true; exec $SHELL -l");
     }
 }
