@@ -102,3 +102,33 @@ tests_macos = [
   "noriba-gui[lib]::state::shell_choice::tests::new_terminal_plan_tests::single_candidate_spawns_it_immediately",
   "noriba-gui[test:macos_events]::keys::menu005_bound_chords_run_exactly_once",
 ]
+
+[[item]]
+id = "SESS-008"
+title = "noriba-cli terminal open opens a new terminal in the caller's project and prints its unique id"
+introduced = "v0.5.18"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_terminal]::terminal_open_spawns_session_in_active_project_and_outputs_id",
+]
+
+[[item]]
+id = "SESS-009"
+title = "noriba-cli terminal open with --role joins the messaging bus immediately on spawn"
+introduced = "v0.5.18"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_terminal]::terminal_open_with_role_joins_messaging_synchronously",
+]
+
+[[item]]
+id = "SESS-010"
+title = "noriba-cli terminal close <id> terminates the session and removes it from AppState"
+introduced = "v0.5.18"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_terminal]::terminal_close_removes_session_cleanly",
+]
