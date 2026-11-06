@@ -173,6 +173,20 @@ impl App {
         self.messaging_test_failure = Some(reason.to_string());
     }
 
+    /// Test helper: construct an `App` with a fake spawn seam and a seeded active terminal in
+    /// a default project configured with a passcode for messaging tests.
+    #[doc(hidden)]
+    pub fn create_test() -> Self {
+        let mut app = Self::new_test_app().expect("App::new_test_app");
+        app.enable_fake_spawn_for_test();
+        let pid = app.state.active_project.expect("active project");
+        if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
+            p.passcode = Some("test-passcode".to_string());
+        }
+        app.test_seed_active_terminal();
+        app
+    }
+
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]

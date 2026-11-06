@@ -50,7 +50,7 @@ pub(crate) struct ParkedTicket {
 
 /// The terminal a `noriba-cli msg` request names and the project it belongs
 /// to: messaging is always the terminal's own project, never the active one.
-fn tid_and_project_of(
+pub(super) fn tid_and_project_of(
     s: &str,
     state: &crate::state::app_state::AppState,
 ) -> Option<(TerminalId, ProjectId)> {
@@ -150,6 +150,9 @@ impl App {
                         wait_secs,
                     },
                 )
+            }
+            IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
+                IpcStep::Reply(self.answer_terminal_request(req))
             }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }

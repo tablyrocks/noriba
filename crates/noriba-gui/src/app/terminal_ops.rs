@@ -112,27 +112,20 @@ impl App {
         crate::viewer::session_env::apply_for_shell(spec, tid, shell, self.viewer_env.as_ref());
     }
 
-    /// Spawn a new terminal running `shell`: build its `ShellChoice` +
-    /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
-    /// `TerminalSpec` to the active project, and make it the active
-    /// terminal (spec §5.5) — mirrors what `App::new` does for the
-    /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
-    /// button instead of process start. Falls back to an 80x24 grid when
-    /// there is no active session to inherit dimensions from (e.g. every
-    /// terminal has been closed).
-    pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
-        let shell_choice = ShellChoice::from_new_shell(shell);
+    /// Spawn a terminal with custom `PtySpec`, `ShellInit`, `ShellChoice` in project `pid`.
+    pub(crate) fn spawn_terminal_custom(
+        &mut self,
+        pid: ProjectId,
+        shell_choice: ShellChoice,
+        mut pty_spec: PtySpec,
+        init: ShellInit,
+    ) -> Result<TerminalId, AppError> {
         let (cols, rows) = self
             .active_session()
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((80, 24));
 
-        // Task 5: reuses the free-function wake-closure + spawn helper that
-        // `restore_from_workspace` / `first_run` also call, instead of
-        // duplicating it here. v0.5.0-mac.5a: the launch itself comes from
-        // `launch_spec`, shared with `reconnect_terminal`.
         let tid = TerminalId::new();
-        let (mut pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
         self.session_env(&mut pty_spec, tid, &shell_choice);
         let spec = TerminalSpec::plant_with_id(tid, shell_choice.clone(), pty_spec.cwd.clone());
         debug_assert!(
@@ -140,9 +133,6 @@ impl App {
             "fresh TerminalId collided with an existing session"
         );
 
-        // Same wake-fallback rule as `reconnect_terminal`: prefer the
-        // startup `WakeFn` (always `Some` outside of headless test
-        // constructors), else build a fresh one from the current window.
         let wake = self
             .wake_fn
             .clone()
@@ -160,13 +150,7 @@ impl App {
             )?,
         };
 
-        let active_pid = self.state.active_project;
-        if let Some(project) = self
-            .state
-            .projects
-            .iter_mut()
-            .find(|p| Some(p.id) == active_pid)
-        {
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
             project.terminals.push(spec);
         }
 
@@ -176,6 +160,33 @@ impl App {
         self.state.set_active_terminal(tid);
         self.start_gradient_transition(prev_active, self.state.active_terminal);
         self.mark_dirty();
+        self.refresh_blink_tick_awake();
+        Ok(tid)
+    }
+
+    /// Spawn a new terminal running `shell`: build its `ShellChoice` +
+    /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
+    /// `TerminalSpec` to the active project, and make it the active
+    /// terminal (spec §5.5) — mirrors what `App::new` does for the
+    /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
+    /// button instead of process start. Falls back to an 80x24 grid when
+    /// there is no active session to inherit dimensions from (e.g. every
+    /// terminal has been closed).
+    pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
+        let shell_choice = ShellChoice::from_new_shell(shell);
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        let (pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
+        let active_pid = self
+            .state
+            .active_project
+            .or_else(|| self.state.projects.first().map(|p| p.id))
+            .unwrap_or_else(ProjectId::new);
+        let tid = self.spawn_terminal_custom(active_pid, shell_choice, pty_spec, init)?;
+
         // Task 10: record the shell choice. Task 19's integration test verifies
         // this recording end-to-end. mark_dirty() already queued workspace
         // persistence; mark_settings_dirty() below persists it into
@@ -183,7 +194,6 @@ impl App {
         // same shell.
         self.state.last_spawned_shell = Some(shell);
         self.mark_settings_dirty();
-        self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         Ok(tid)
     }
 
