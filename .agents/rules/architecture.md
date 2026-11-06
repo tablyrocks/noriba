@@ -5,26 +5,31 @@
 Noriba consists of nine product crates (plus the dev-only QA runner `xtask`, which sits outside the product graph). Dependency arrows point strictly downward; a crate never depends on one above it.
 
 ```text
-noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
+noriba-gui       (bins: `noriba` + `noriba-cli`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
   ├── noriba-gallery (OS-neutral Canvas draw impls; pure data structs compile everywhere)
   │     └── noriba-render, noriba-terminal, noriba-config
   ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend traits + pure-Rust grid; Direct2D on Windows, Metal / CoreText on macOS)
-  │     └── noriba-terminal
+  │     └── noriba-terminal, noriba-config
   ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote; shared by `noriba` and `noriba-cli`)
-  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery)
+  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery, mirror wire)
+  │     └── noriba-terminal
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
+  │     └── noriba-terminal
   ├── noriba-input    (pure Rust)
-  ├── noriba-terminal (pure Rust)
+  ├── noriba-terminal (pure Rust; depends on no other noriba crate)
   └── noriba-config   (pure Rust: TOML schema + CLI overrides)
+        └── noriba-terminal
 ```
+
+The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`noriba-gui` depends on all eight others; `noriba-input` and `noriba-viewer` depend on none). `docs/crate-structure.md` draws the same graph.
 
 ### Crate Roles and Responsibilities
 
-- **`noriba-gui`**: Application entry point (`noriba` binary). Wires the reactive UI, state management, windowing, and input dispatch across Windows and macOS platform backends.
+- **`noriba-gui`**: Application entry point (`noriba` binary) and the companion console CLI (`noriba-cli` binary, `src/bin/noriba-cli.rs`: `view` / `msg` / `terminal` subcommands over the local IPC endpoint). Wires the reactive UI, state management, windowing, and input dispatch across Windows and macOS platform backends.
 - **`noriba-gallery`**: Owns the design tokens, primitives, composed widgets, and showcase binary (`cargo run -p noriba-gallery`).
 - **`noriba-render`**: Defines OS-neutral rendering abstractions (`Canvas`, `FontLoader`, `RenderBackend` traits) and the pure-Rust cell grid. Direct2D implementation for Windows; Metal and CoreText implementation for macOS.
 - **`noriba-viewer`**: Pure-Rust IPC protocol, Markdown resolution, and quote handling. Shared between `noriba` and `noriba-cli`.
-- **`noriba-messaging`**: Pure-Rust terminal messaging bus: Argon2id master key derivation, HMAC handshake, AEAD encrypted frames, and mDNS discovery.
+- **`noriba-messaging`**: Pure-Rust terminal messaging bus: Argon2id master key derivation, HMAC handshake, AEAD encrypted frames, mDNS discovery, and the remote terminal view's mirror wire format (`mirror::MirrorFrame`, `WireStatus`, `InputKey`).
 - **`noriba-pty`**: PTY abstraction wrapping `portable-pty` (ConPTY on Windows, openpty on macOS) with bounded backpressure reader and in-memory `FakePty` for unit tests.
 - **`noriba-input`**: Pure-Rust keyboard, mouse, and terminal escape sequence encoding.
 - **`noriba-terminal`**: Pure-Rust VT parser, screen buffer, selection state, and ANSI/VT emulation engine.
@@ -69,7 +74,10 @@ The application core (`App` in `crates/noriba-gui/src/app/mod.rs`) wires all sub
 - **Never compute window dimensions** from the current terminal grid; columns and rows derive dynamically from the container dimensions, not vice versa.
 
 ### 6. Terminal Grid Resize
-- Terminal grid resize discards existing cell content while preserving the cursor position, SGR graphic rendition state, and scrollback history (`Terminal::resize`).
+- `Terminal::resize(cols, viewport_rows)` (`noriba-terminal/src/terminal/ops.rs`) treats the two axes independently:
+  - A **column** change reflows the whole buffer (scrollback included): every logical line is reassembled from its `wrapped` chain, trimmed of trailing blanks (coloured blanks count as content), and re-chunked at the new width. The cursor rides along in `(logical_line, char_offset)` space.
+  - A **row** (viewport height) change never touches the buffer (Windows Terminal parity): the cursor stays on its absolute buffer row, so shrinking first drops blank rows below the cursor, then hides top rows, and growing reveals scrollback above without moving the cursor.
+  - Any size change resets both screens' scroll regions to the whole screen (xterm).
 - `resize_all_project_sessions_to_layout` debounces layout resizing at 1-cell granularity to prevent layout thrashing.
 
 ### 7. WindowHandler Monomorphisation

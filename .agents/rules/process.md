@@ -44,7 +44,7 @@ Before altering or adding to core architecture, review the foundational design d
 
 ### 5. Agent Skills Synchronization
 - Agent skills are shipped in the `skills/` directory (one canonical folder per skill, never duplicate per-agent copies).
-- Any user-facing CLI command change (e.g., `noriba-cli view`, `noriba-cli msg`) must update its matching skill definition (`skills/<skill-name>/SKILL.md`) in the same release.
+- Any user-facing CLI command change (e.g., `noriba-cli view`, `noriba-cli msg`, `noriba-cli terminal`) must update its matching skill definition (`skills/<skill-name>/SKILL.md`) in the same release.
 - Project-only skills (process helpers for this repository, such as `noriba-issue-tracking`) live in `.claude/skills/<skill-name>/SKILL.md`; they are not shipped in `skills/` and are not installed as user-level skills.
 
 ---
@@ -54,7 +54,7 @@ Before altering or adding to core architecture, review the foundational design d
 Noriba uses declarative, manifest-driven quality assurance to track test coverage, behavioral guarantees, and manual verification requirements across all product areas.
 
 ### 1. Manifest Files Structure
-- Manifests are organized by functional area under `docs/qa/<area>.toml` (covering ~26 areas such as `app-bundle.toml`, `ime.toml`, `mouse.toml`, `terminal-stream.toml`, `viewer-ipc.toml`, etc.).
+- Manifests are organized by functional area under `docs/qa/<area>.toml` (27 area manifests as of v0.5.36, such as `app-bundle.toml`, `ime.toml`, `mouse.toml`, `terminal-stream.toml`, `viewer-ipc.toml`, etc.).
 - Each manifest defines:
   ```toml
   area = "area-name"
@@ -135,7 +135,7 @@ A release branch is complete and ready to merge into `main` **only** when both G
 
 ### Gate 1: Mechanical QA Gate
 1. **Automated Suite Execution**:
-   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~3,500 tests, 0 failures).
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~4,000 tests, 0 failures; v0.5.36: 3,991 on Windows, 3,887 on macOS).
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:
    - Run `cargo xtask qa merge <ver>` to merge OS test records.

@@ -1,10 +1,10 @@
 # File viewer guide
 
-How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, and jumping and searching in v0.5.14.
+How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF, images, Mermaid diagrams and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, jumping and searching in v0.5.14, standalone images in v0.5.26, and Mermaid diagrams in v0.5.34.
 
 ## 1. What the file viewer does
 
-- It shows Markdown (`.md` / `.markdown`), PDF (`.pdf`) and source code or other text files (`main.rs`, `Cargo.toml`, `.gitignore` and so on) to the right of the terminal.
+- It shows Markdown (`.md` / `.markdown`), PDF (`.pdf`), images (`.png`, `.jpg`, `.svg`, …), Mermaid diagrams (`.mmd`, `.mermaid`) and source code or other text files (`main.rs`, `Cargo.toml`, `.gitignore` and so on) to the right of the terminal.
 - There is **one viewer per terminal**. Switching terminals switches to that terminal's viewer.
 - When the file you are viewing is saved, the viewer **reloads it by itself**. There is no need to open it again.
 - You can copy selected text as a quote that carries the file name and the line number (the page number for a PDF), and paste it straight to an AI agent to ask about it.

@@ -1,9 +1,11 @@
 # noriba runtime architecture
 
-Moved out of `CLAUDE.md` on 2026-10-08 (verbatim) to keep the always-loaded context small.
-The diagram shows the P3 composition pipeline as of v0.3.0 on Windows; the "Key patterns"
-that must not be broken stay in `CLAUDE.md`. For later changes (InputRouter, macOS host,
-native modals, viewer) see `CLAUDE.md` and `docs/history.md`.
+Moved out of `CLAUDE.md` on 2026-10-08 (verbatim) to keep the always-loaded context small,
+and brought up to date for v0.5.36. The first diagram shows the P3 composition pipeline as of
+v0.3.0 on Windows; the runtime key patterns that must not be broken live in
+`.agents/rules/architecture.md`, and the subsystem invariants in `.agents/rules/invariants.md`.
+The crate graph is in `docs/crate-structure.md`. For the reasons behind each change see
+`docs/history.md`.
 
 ## Runtime data flow (P3 composition, v0.3.0)
 
@@ -54,7 +56,31 @@ Win32 message loop (platform/windows/wnd_proc.rs)
                     └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
-## Terminal messaging threads (v0.5.4, discovery / delivery updated in v0.5.5 / v0.5.6, sender header in v0.5.7)
+## `noriba-cli` requests (v0.5.0, `msg` since v0.5.4, `terminal` since v0.5.36)
+
+`noriba-cli` (`crates/noriba-gui/src/bin/noriba-cli.rs`) is a separate console binary. It
+finds the hosting noriba through the `NORIBA_IPC` / `NORIBA_TERMINAL_ID` environment of the
+terminal it runs in, sends one `IpcRequest` (`noriba_viewer::protocol`) per connection over the
+current-user-only endpoint (named pipe on Windows, unix socket on macOS), and prints the reply.
+
+```
+noriba-cli view … / msg … / terminal …
+   └─ IPC server thread (viewer/ipc.rs) ─→ channel + WakeFn
+         └─ Phase A: sync_viewer_requests → App::dispatch_ipc_request (app/messaging.rs)
+               ├─ view open / close / goto / find / outline / status → viewer (app/viewer*.rs);
+               │     a PDF find / outline is parked until the page answers
+               ├─ msg join / leave / status   → answered on the UI thread
+               ├─ msg list / send             → MessagingHost::submit(NetJob) (below)
+               └─ terminal open / close       → App::answer_terminal_request (app/terminal_ipc.rs)
+                     open:  launch_spec + spawn_terminal_custom (+ quoted `-- <cmd>`),
+                            optional synchronous msg join, reply = new terminal UUID
+                     close: exact UUID or ≥ 8-char prefix in the caller's project → close_terminal
+```
+
+`terminal open` / `close` exist only on this local endpoint: no messaging or mirror frame can
+open or close a terminal.
+
+## Terminal messaging threads (v0.5.4, discovery / delivery updated in v0.5.5 / v0.5.6, sender header in v0.5.7, join persistence in v0.5.35)
 
 Per project with a passcode, `App.messaging` holds one `MessagingHost`
 (`crates/noriba-gui/src/messaging/host.rs`); the `App` side is `app/messaging.rs`.
@@ -63,6 +89,7 @@ Per project with a passcode, `App.messaging` holds one `MessagingHost`
 noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_requests pumps it in Phase A)
                         └─ App::dispatch_ipc_request
                               ├─ join / leave / status  → answered on the UI thread
+                              │                           (join / leave also update TerminalSpec.messaging)
                               └─ list / send            → MessagingHost::submit(NetJob)
                                                               │
                               worker thread (one per host) ←──┘
@@ -79,7 +106,34 @@ peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ M
                                                               (bare text for a --raw join) → paste_into
 ```
 
-## Viewer assets and the PDF path (v0.5.8)
+Joins survive a restart (v0.5.35, #65): a join is mirrored on `TerminalSpec.messaging`
+(`PersistedMessagingJoin` in `workspace.toml`), and `install_messaging_host` re-joins every saved
+terminal when the project's host is built at boot / restore (or carries the old host's joins over
+when a rename or passcode change rebuilds it).
+
+## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
+
+Mirror connections share the messaging port but are their own connection kind
+(`MIRROR-CLIENT` / `MIRROR-SERVER`); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
+live in `noriba-messaging/src/mirror/`, the GUI side in `crates/noriba-gui/src/messaging/`
+(`host_mirror.rs`, `mirror_publish.rs`, `mirror_watch.rs`, `remote_input.rs`) and `app/`.
+
+```
+publisher (the machine running the terminal)            viewer (another machine)
+  Phase A sync_mirror_publish ─→ screens / terminal list    mirror_watch thread ─→ RemoteHub (AppState.remote)
+     (snapshot_of: live rows, or the visible rows                └─ Phase A sync_remote_terminals
+      with the cursor hidden while scrolled back)                      → sidebar rows / cards / header,
+                                                                         remote attention (one `since` per wait epoch)
+  Phase A sync_remote_input  ←── Input (keys / text) ────── ⌨ Type panel (GUI only, never noriba-cli)
+     keys → PTY; ScrollUp / Down → Session::scroll_by           PageUp / PageDown / Scroll ▲▼ need
+     (no PTY bytes, no wait acknowledged)                       supports_scroll_input (>= 0.5.35)
+  Phase A sync_remote_seen   ←── Seen { terminal, epoch } ── looking at a remote wait (>= 0.5.31)
+```
+
+New frames and enum variants are appended last and sent only to peers whose `Hello.app_version`
+passes the matching `supports_*` check; `MIRROR_VERSION` stays 1.
+
+## Viewer assets and the PDF path (v0.5.8; code v0.5.13, images v0.5.26, Mermaid v0.5.34)
 
 The viewer page is one WebView per window. Its shell files (`index.html`, `viewer.js`, `pdf-view.js`,
 CSS) live in `crates/noriba-viewer/assets/` and are served by `noriba_viewer::shell`. The bundled pdf.js
@@ -90,3 +144,11 @@ reachable. The document itself is never read from disk by the page: the loader t
 served to the page at `pdf/<version>`; the page `fetch`es it and calls `getDocument({data})`. `PageSync`
 decides what to push (`setDocument({kind: "pdf"}, position)`); `pdf-position`,
 `pdf-info` and `pdf-error` messages come back and are applied in Phase A.
+
+`noriba_viewer::resolve::document_kind` picks the path by extension: Markdown, PDF, image
+(`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` / `.svg`), Mermaid (`.mmd` / `.mermaid`), and source /
+text for everything else (line numbers plus highlighting by `noriba_viewer::code::language_for`).
+Images and Mermaid diagrams are shown fitted, with zoom and pan, and have no lines or pages.
+`mermaid.min.js` is embedded and served by `noriba_viewer::shell` like the other shell files;
+the page loads it only when a document has a ```` ```mermaid ```` block or is a Mermaid file,
+and renders the diagram to inline SVG (a syntax error shows a banner with the source).

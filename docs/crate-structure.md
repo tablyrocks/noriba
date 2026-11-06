@@ -56,6 +56,8 @@ flowchart TD
 
     MESSAGING --> TERMINAL
 
+    PTY --> TERMINAL
+
     %% Styling & Classes
     classDef appNode fill:#3b2d54,stroke:#a855f7,stroke-width:2px,color:#f8fafc;
     classDef galleryNode fill:#1e3a5f,stroke:#38bdf8,stroke-width:2px,color:#f8fafc;
@@ -115,11 +117,11 @@ flowchart LR
 
 | Crate | Kind | Primary Roles & Key Responsibilities |
 | :--- | :--- | :--- |
-| **`noriba-gui`** | `bin` + `lib` | Application entry point (`noriba` binary) and companion CLI (`noriba-cli`). Manages reactive UI state, native Win32/Cocoa window loops, `InputRouter` event routing, Taffy layout computation, and session lifecycles. |
+| **`noriba-gui`** | `bin` + `lib` | Application entry point (`noriba` binary) and companion CLI (`noriba-cli`: `view`, `msg` and `terminal` subcommands over the local IPC endpoint). Manages reactive UI state, native Win32/Cocoa window loops, `InputRouter` event routing, Taffy layout computation, and session lifecycles. |
 | **`noriba-gallery`** | `bin` + `lib` | Design system tokens, color palettes, visual primitives (Sidebar, Preview Carousel, Splitter, Tabs), and standalone showcase runner (`cargo run -p noriba-gallery`). |
 | **`noriba-render`** | `lib` | OS-neutral render traits (`Canvas`, `FontLoader`, `RenderBackend`), font metrics, and cell grid painter. Implements Direct2D/DirectWrite on Windows and Metal/CoreText on macOS. |
-| **`noriba-viewer`** | `lib` | Built-in file viewer IPC protocol, Markdown resolution, and document quote formatters. Embeds bundled viewer assets (HTML/CSS/JS) and the modern PDF.js distribution. |
-| **`noriba-messaging`** | `lib` | P2P encrypted terminal bus. Derives project keys via Argon2id, negotiates secure HMAC handshakes, transmits AEAD encrypted frames, and discovers local peers using mDNS (`mdns-sd`). |
+| **`noriba-viewer`** | `lib` | Built-in file viewer and `noriba-cli` IPC protocol (`IpcRequest` / `IpcResponse`, including `TerminalOpen` / `TerminalClose`), document kind detection (Markdown, PDF, image, Mermaid, source code), Markdown resolution, and document quote formatters. Embeds bundled viewer assets (HTML/CSS/JS), the modern PDF.js distribution, and `mermaid.min.js`. |
+| **`noriba-messaging`** | `lib` | P2P encrypted terminal bus. Derives project keys via Argon2id, negotiates secure HMAC handshakes, transmits AEAD encrypted frames, discovers local peers using mDNS (`mdns-sd`), and defines the remote terminal view's mirror wire format (`MirrorFrame`, `WireStatus`, `InputKey`). |
 | **`noriba-pty`** | `lib` | Platform PTY abstractions wrapping `portable-pty` (Windows ConPTY, macOS openpty) with bounded backpressure flow control and an in-memory `FakePty` for hermetic testing. |
 | **`noriba-config`** | `lib` | Pure-Rust configuration TOML schema, file loader, validation, and command-line argument overrides. |
 | **`noriba-input`** | `lib` | Pure-Rust keyboard, mouse, and ANSI/VT escape sequence encoder. Transforms semantic events into terminal byte streams. |

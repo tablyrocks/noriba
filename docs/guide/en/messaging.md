@@ -1,6 +1,6 @@
 # Terminal messaging guide
 
-How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, v0.5.7 added a header that names the sender, v0.5.15 shows the joined terminals of other machines in your own noriba, and v0.5.17 lets you type a reply into them.
+How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, v0.5.7 added a header that names the sender, v0.5.15 shows the joined terminals of other machines in your own noriba, v0.5.17 lets you type a reply into them, v0.5.31 synchronizes seen/acknowledgment status, v0.5.35 persists joins and adds remote scrollback, and v0.5.36 supports synchronous joining via `noriba-cli terminal open --role`.
 
 ## 1. What messaging does
 
@@ -101,7 +101,7 @@ Joins this terminal to messaging. **Only a joined terminal receives messages.**
 | `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen or the agent's notification text and cannot type replies into it (see "8. Remote terminals") |
 
 - Running `join` again in the same terminal replaces its earlier registration. To change the role or `--auto-enter`, just `join` again.
-- Joins are lost when noriba quits. After restarting noriba, run `join` again (the passcode is kept).
+- Joins are saved per terminal in `workspace.toml` (v0.5.35). When noriba starts or restores a project, all saved joined terminals automatically rejoin messaging.
 - Closing a terminal removes its join automatically. When you change the project's name or passcode to another value, the joined terminals are registered again with the new settings and stay joined. Clearing the passcode removes every join of that project.
 - There is no rule on the characters of a role, but spaces, `@` and `]` make the header hard to read, so letters, digits and `-` are the safe choice.
 
@@ -271,9 +271,11 @@ When another machine's noriba has joined terminals to a project with the same na
 
 Your side does not need to join; the project just needs the same name and passcode.
 
-- The screen follows the other machine live. It is scaled down to fit when the other terminal is larger, never up. There is no scrollback.
+- The screen follows the other machine live. It is scaled down to fit when the other terminal is larger, never up.
+- **Remote scrollback** (v0.5.35): inspect past output using `PageUp` / `PageDown` (sends PTY keys for TUI agents like Claude Code), `Shift+PageUp` / `Shift+PageDown` and mouse wheel (scrolls the publisher's history buffer directly for stdout agents like Antigravity CLI and standard shells). While scrolled back, the cursor is hidden and the view smoothly snaps back to live tail upon reaching the bottom. Scrolling does not clear waiting marks (✋).
+- Looking is seeing (v0.5.31): activating a remote terminal acknowledges Done / Error waits on both machines in sync.
 - When the remote terminal's agent waits for you, it gets the ✋ badge and your noriba shows an OS notification with the other agent's message (the title starts with the OS icon and the machine name). Clicking it selects that terminal, and `Ctrl+Shift+J` / `⌘J` jumps to it as to a local one.
-- Keys, paste, drag and drop and the mouse do nothing in a remote terminal; only the reply panel below sends input.
+- Regular typing, paste, and drag and drop do not inject directly into the shell; use the reply panel below or remote scrollback keys.
 - When the other machine can no longer be reached, its terminals keep their last screen with 🔌 and disappear within about 2.5 minutes. A terminal that leaves, or a noriba that quits, disappears at once.
 - A remote terminal cannot be closed from your side, and it is not saved in your workspace.
 - A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait still carries its kind, but the agent's text is not sent: the notification says only the kind of wait (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete` or `Error`).
@@ -283,7 +285,7 @@ Your side does not need to join; the project just needs the same name and passco
 The header of a remote terminal has a `⌨ Type` button. It opens a small panel under the button (nothing else is dimmed or blocked):
 
 - **A one-line text field**: type, and press Enter or `Send` to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
-- **Eight key buttons**: ↑ ↓ ← → Enter Esc Tab Ctrl+C, for choice lists and prompts.
+- **Twelve key buttons in two rows** (v0.5.35): row 1 has ↑ ↓ ← → Enter Esc Tab Ctrl+C for prompts and choice lists; row 2 has `PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼` for navigating TUI history and scrolling the remote screen buffer.
 - `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
 
 Below the buttons the panel shows how the last reply went: `Delivered`, `Not delivered (...)` (with the reason) or `Delivery not confirmed` (no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
@@ -343,7 +345,7 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 
 ### `msg list` does not show the other terminal
 
-1. Run `noriba-cli msg status` in the other terminal and check that it says `Joined: true` (restarting noriba removes joins).
+1. Run `noriba-cli msg status` in the other terminal and check that it says `Joined: true`.
 2. Check that the project name and passcode are exactly the same on both sides (including letter case and spaces).
 3. Check that both machines are on the same LAN and that mDNS (UDP 5353) gets through. Guest Wi-Fi and settings that isolate devices from each other (AP isolation) prevent discovery.
 4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
