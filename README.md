@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.25**: remote viewers see the OSC 7501 wait kinds and notifications name what the agent waits for (#129), bundled ConPTY console host so Claude Code's OSC 7501 status reaches Windows sessions (#124), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
+Currently at **v0.5.36**: CLI terminal lifecycle (`noriba-cli terminal open`/`close`, #178), remote scrollback and join persistence (#174, #65), Mermaid diagram rendering in Markdown and standalone `.mmd` files (#138), unified status marks with theme-tuned colors and bouncing motion (#158, #92), system tray (Windows) and menu bar (macOS) status item with interactive popup (#144), standalone image viewer (#47), remote wait kinds (#129), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), bundled ConPTY console host (#124), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -31,6 +31,11 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   colors tuned per theme, and everything else (messaging, exited, bell, viewer, disconnected,
   remote OS) as a monochrome icon. A wait that wants you bounces; nothing else moves. The tray
   / menu bar dot uses the same colors and priority as the project rail.
+- **Tray and menu bar status** (v0.5.28, #144): an always-on notification-area icon on Windows
+  and menu bar item on macOS show calm, agent working (blue dot), or needs-you (amber/red dot with
+  count). Clicking it opens a `StatusPopup` widget listing Waiting, Error, Done, Agent working and
+  Other sessions across all projects and remote peers; selecting any row activates that terminal from
+  the outside.
 - **PreviewCarousel** with live previews of the other terminals, kept in sync with the
   sidebar row and the main terminal.
 - **Hide the previews**: `Ctrl+Shift+P` / `⌘P`, the double-arrow button in the main terminal's header
@@ -48,7 +53,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
 
-### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13, Mermaid since v0.5.34)
+### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
   terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
@@ -93,6 +98,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   answer. The receiver decides whether Enter is pressed (`--auto-enter`).
 - Joined terminals show a bolt icon (deliveries are executed) or a pause icon (pasted only) on the sidebar
   row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
+- **Persistent joins** (v0.5.35, #65): joined terminals and their roles are saved in `workspace.toml`
+  and automatically restored when noriba launches or restores a project.
 
 ### Remote terminals (v0.5.15, typing since v0.5.17)
 - Terminals that another machine's noriba joined to the same project (same passcode) appear
@@ -103,15 +110,20 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
   `noriba-cli`, and only to noriba v0.5.17 or later.
+- **Remote scrollback** (v0.5.35, #174): inspect past output on a remote session using `PageUp` / `PageDown`
+  (sends PTY escape sequences for TUI agents like Claude Code), `Shift+PageUp` / `Shift+PageDown` and mouse
+  wheel (scrolls the publisher's history buffer directly for stdout agents like Antigravity CLI and standard shells).
+  The `⌨ Type` popover includes a second row of navigation keys (`PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼`).
+  Scrolling does not clear waiting marks.
 - Looking is seeing (v0.5.31): activating a remote terminal acknowledges its wait on the other
   machine exactly as activating a local one does. A Done / Error ring clears on both machines,
   while a permission, question or sign-in wait stays until it is answered. Needs noriba v0.5.31
   or later on the other machine.
-- Otherwise a remote terminal is read-only. A terminal joined with `--no-screen` is listed
+- Otherwise a remote terminal is read-only (except for the Type panel and remote scrollback). A terminal joined with `--no-screen` is listed
   with its state only: no screen, no notification text and no replies.
 
 ### AI agents and notifications
-- **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes and tracks execution state with detailed reasons (permission prompt, question prompt, auth sign-in, turn complete, error) shown as status dots and header labels across the sidebar, preview cards and the main header, and in OS notifications.
+- **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes, injects `AGY_CLI_OSC7501=on` by default (v0.5.35, #114), and tracks execution state with detailed reasons (permission prompt, question prompt, auth sign-in, turn complete, error) shown as status dots and header labels across the sidebar, preview cards and the main header, and in OS notifications.
 - **Waiting for input** (v0.4.23): a terminal whose agent (Claude Code, Codex, Gemini CLI,
   …) is at a permission prompt or done with its turn gets a bouncing status dot and a tinted row,
   with the waiting time in the header. `Ctrl+Shift+J` / `⌘J` jumps to the next waiting
@@ -444,8 +456,15 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 - Terminal messaging: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md),
   sender header: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
 - Remote terminal view: [`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`](docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md),
-  remote input: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md)
-- Sidebar rail: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md)
+  remote input: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md),
+  remote scrollback: [`docs/superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md`](docs/superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md)
+- Sidebar rail: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md),
+  sidebar motion: [`docs/superpowers/specs/2026-10-28-noriba-issue140-sidebar-motion-design.md`](docs/superpowers/specs/2026-10-28-noriba-issue140-sidebar-motion-design.md),
+  status marks: [`docs/superpowers/specs/2026-10-30-noriba-issue158-status-marks-design.md`](docs/superpowers/specs/2026-10-30-noriba-issue158-status-marks-design.md)
+- Tray status: [`docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md`](docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md)
+- Standalone image viewer: [`docs/superpowers/specs/2026-10-26-noriba-issue47-image-viewer-design.md`](docs/superpowers/specs/2026-10-26-noriba-issue47-image-viewer-design.md)
+- Mermaid diagram rendering: [`docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md`](docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md)
+- Terminal open and close CLI: [`docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`](docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md)
 - ADRs: [`docs/adr/`](docs/adr/)
 
 ## Roadmap

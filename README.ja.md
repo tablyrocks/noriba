@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.25** です。リモートから見ている端末にも OSC 7501 の待ち種別が出て、通知が何を待っているかを言うようになりました (#129)。Claude Code の OSC 7501 ステータスが Windows でも届くようにする同梱 ConPTY コンソールホスト (#124)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント稼働状態・待機状態のリアルタイム検知 (#112)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
+現在のバージョンは **v0.5.36** です。CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -18,6 +18,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - ターミナルのセッションを**プロジェクト**にまとめられます。プロジェクトの作成・名前の変更・削除ができ、シェルはいくつでも並行して動かせます。
 - **サイドバー** (v0.5.16): プロジェクトごとに 1 つのタイルが並ぶレールと、その隣のアクティブなプロジェクトのターミナル一覧でできています。一覧の下の **ELSEWHERE** には、ほかのプロジェクトで対応が必要なターミナル (入力待ち、失敗、終了、ベル、切断) が並び、入力待ちには待ち時間が出ます。レールと一覧はそれぞれ別にスクロールし、タイルをクリックするとそのプロジェクトで最後に使ったターミナルを開きます。
 - **ステータスの印** (v0.5.32): ターミナルの状態は、どの画面でも色のついたドット 1 つで表します。琥珀は入力待ち、緑は完了、赤はエラーや失敗、青はエージェントの作業中、灰色は普通のプロセスで、色はテーマごとに調整しています。それ以外の印 (メッセージング、終了、ベル、ビューア、切断、リモートの OS) は単色のアイコンです。対応してほしい待ちだけがバウンドし、ほかは動きません。トレイ / メニューバーの点も、レールと同じ色と優先順位で表示します。
+- **トレイ／メニューバーのステータス** (v0.5.28, #144): Windows の通知領域や macOS のメニューバーに常駐するアイコンで、平常、エージェント作業中 (青い点)、要対応 (琥珀や赤の点と件数) を表示します。クリックすると全プロジェクトやリモートのターミナルを一覧する `StatusPopup` が開き、項目をクリックして外部から直接そのターミナルを前面に呼び出せます。
 - ほかのターミナルをライブでプレビューする **PreviewCarousel** が、サイドバーの行、メインのターミナルと連動します。
 - **プレビューを隠す**: `Ctrl+Shift+P` / `⌘P`、メインのターミナルのヘッダーにある二重矢印のボタン、または View ▸ Toggle Previews で、いまのプロジェクトのカルーセルを隠し、その 140 px をターミナルとビューアに回せます。そのプロジェクトのターミナルの顔ぶれが変わると、また表示されます。
 - **サイドバーの折りたたみ**: `Ctrl+Shift+B` / `⌘B`、`«` / `»` ボタン、または View ▸ Toggle Sidebar で、レールだけに折りたためます。展開すると元の幅に戻ります。
@@ -25,7 +26,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
 - **CLI によるターミナル管理** (v0.5.36, #178): `noriba-cli terminal open` で現在のプロジェクトウィンドウに新しいターミナルタブを開き（コマンド実行、シェルやディレクトリの指定、`--role` によるメッセージング参加が可能）、一意な ID を返します。`noriba-cli terminal close <id>` でセッションを終了してタブを閉じます。
 
-### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、Mermaid は v0.5.34 から)
+### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、画像は v0.5.26、Mermaid は v0.5.34 から)
 - `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、画像、Mermaid、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
 - GitHub Flavored Markdown に対応し、ローカルの画像やシンタックスハイライト付きのコードブロックも表示します。**Preview | Raw** の切り替えがあり、色とフォントサイズはターミナルのテーマに合わせます。
 - **ライブリロード**: エージェントがファイルを保存すると、スクロール位置を保ったままページがその場で更新され、ヘッダに ✨ Updated と表示されます。
@@ -43,15 +44,17 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、相互 HMAC ハンドシェイク、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
 - 届いたメッセージは送信者の行 (`[noriba msg from <role>@<host> <id>]`、v0.5.7) の後に貼り付けられるので、受け取ったエージェントは誰に返事をすればよいか分かります。Enter を押すかどうかは受信側が決めます (`--auto-enter`)。
 - 参加中のターミナルには、サイドバーの行、プレビューカード、メインのヘッダに稲妻のアイコン (届いたら実行) または一時停止のアイコン (貼り付けだけ) が表示されます。[ターミナル間メッセージングを使う](#ターミナル間メッセージングを使う) も見てください。
+- **参加の永続化** (v0.5.35, #65): 参加中のターミナルとロールは `workspace.toml` に保存され、noriba の次回起動時やプロジェクト復元時に自動的に再参加します。
 
 ### リモートのターミナル (v0.5.15、打ち込みは v0.5.17 から)
 - 別のマシンの noriba が同じプロジェクト (同じパスコード) に参加させたターミナルが、自分のターミナルと並んで、サイドバー、PreviewCarousel、メイン領域に、そのマシンの OS のアイコン付きで表示されます。画面はライブで追従し、入力待ちになると入力待ちのドットと手元の OS 通知が出ます。つながらなくなったマシンには切断のアイコンが付き、遅くとも約 2.5 分で消えます。
 - リモートのターミナルのヘッダにある `⌨ Type` ボタンを押すと、小さなフローティングパネルが開きます。1 行のテキスト欄 (Enter 付きで送信) と ↑ ↓ ← → Enter Esc Tab Ctrl+C のキーがあり、エージェントの確認や選択肢に答えられます。返事は GUI からだけ送れ (`noriba-cli` からは送れません)、相手が noriba v0.5.17 以降の場合だけ届きます。
+- **リモートスクロールバック** (v0.5.35, #174): `PageUp` / `PageDown` (Claude Code などの TUI エージェント用)、`Shift+PageUp` / `Shift+PageDown` やマウスホイール (Antigravity CLI やシェルの標準出力履歴を直接スクロール) で、リモートターミナルの過去ログを確認できます。`⌨ Type` ポップオーバーには 2 行目の操作キー (`PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼`) も備わっています。スクロール操作を行っても待ちマークは解除されません。
 - 見たら既読 (v0.5.31): リモートのターミナルをアクティブにすると、手元のターミナルと同じように相手のマシンでも待ちが既読になります。Done / Error の枠は両方のマシンで消え、許可・質問・サインインの待ちは答えるまで残ります。相手のマシンも noriba v0.5.31 以降である必要があります。
-- それ以外の操作はできず、リモートのターミナルは読み取り専用です。`--no-screen` を付けて参加したターミナルは、一覧と状態だけが表示され、画面・通知の本文・返事はありません。
+- それ以外の操作はできず、リモートのターミナルは読み取り専用です (Type パネルとリモートスクロールバックを除く)。`--no-screen` を付けて参加したターミナルは、一覧と状態だけが表示され、画面・通知の本文・返事はありません。
 
 ### AI エージェントと通知
-- **Program Status Protocol (OSC 7501)** (v0.5.21): Antigravity CLI (`agy`) や Claude Code (`claude`) などの AI コーディングエージェントの実行状態・待機状態をゼロコンフィグで遅延なくリアルタイム検知します。機能確認プローブへ自動応答し、状態や理由 (承認待ち、質問待ち、認証待ち、ターン完了、エラー) を、サイドバー、プレビューカード、メインのヘッダのステータスドットとラベル、OS 通知で伝えます。
+- **Program Status Protocol (OSC 7501)** (v0.5.21): Antigravity CLI (`agy`) や Claude Code (`claude`) などの AI コーディングエージェントの実行状態・待機状態をゼロコンフィグで遅延なくリアルタイム検知します。機能確認プローブへ自動応答し、`AGY_CLI_OSC7501=on` を標準で自動注入するほか (v0.5.35, #114)、状態や理由 (承認待ち、質問待ち、認証待ち、ターン完了、エラー) を、サイドバー、プレビューカード、メインのヘッダのステータスドットとラベル、OS 通知で伝えます。
 - **入力待ち** (v0.4.23): エージェント (Claude Code、Codex、Gemini CLI など) が許可の確認で止まっているか、自分の番を終えたターミナルには、バウンドするステータスドットと色のついた行が付き、ヘッダに待ち時間が表示されます。`Ctrl+Shift+J` / `⌘J` で次の入力待ちのターミナルへ移動します。ウィンドウタイトル、OSC 9 / 777 / 99 の通知、BEL、OSC 133 から検出します。
 - **OS 通知** (v0.5.2): 裏にあるターミナル (または noriba 自体が裏にあるときのターミナル) が入力待ちになると、`<プロジェクト> / <ターミナル>` とエージェントのメッセージを OS の通知で表示します。クリックするとそのターミナルへ移動し、待ちが終わると通知は消えます。[OS 通知](#os-通知) も見てください。
 - PowerShell、WSL の bash / zsh、macOS の zsh / bash ログインシェル向けの**シェル統合** (OSC 133 / OSC 7): dotfiles の起動順を変えずに、実行中の状態、裏のコマンドが終わったときのトースト、カレントディレクトリの追跡を提供します。
@@ -335,8 +338,12 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 - ターミナル間メッセージング: [`docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](docs/superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md)、送信者のヘッダ: [`docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](docs/superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md)
 - ソースコードの表示: [`docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md`](docs/superpowers/specs/2026-10-19-noriba-v0.5.13-code-viewer-design.md)
 - ビューアのジャンプと検索: [`docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md`](docs/superpowers/specs/2026-10-20-noriba-v0.5.14-viewer-goto-find-design.md)
-- リモートのターミナルの表示: [`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`](docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md)、返事の入力: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md)
-- サイドバーのレール: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md)
+- リモートのターミナルの表示: [`docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md`](docs/superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md)、返事の入力: [`docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md`](docs/superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md)、リモートスクロールバック: [`docs/superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md`](docs/superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md)
+- サイドバーのレール: [`docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md`](docs/superpowers/specs/2026-10-21-noriba-v0.5.16-sidebar-rail-design.md)、アニメーション: [`docs/superpowers/specs/2026-10-28-noriba-issue140-sidebar-motion-design.md`](docs/superpowers/specs/2026-10-28-noriba-issue140-sidebar-motion-design.md)、ステータスドット: [`docs/superpowers/specs/2026-10-30-noriba-issue158-status-marks-design.md`](docs/superpowers/specs/2026-10-30-noriba-issue158-status-marks-design.md)
+- トレイステータス: [`docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md`](docs/superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md)
+- 画像ビューア: [`docs/superpowers/specs/2026-10-26-noriba-issue47-image-viewer-design.md`](docs/superpowers/specs/2026-10-26-noriba-issue47-image-viewer-design.md)
+- Mermaid 図の描画: [`docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md`](docs/superpowers/specs/2026-11-02-noriba-mermaid-viewer-design.md)
+- ターミナルの作成と終了 CLI: [`docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`](docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md)
 - ADR: [`docs/adr/`](docs/adr/)
 
 ## ロードマップ

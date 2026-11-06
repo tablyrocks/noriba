@@ -8,20 +8,20 @@ Code, Codex CLI and Antigravity CLI.
 
 | Skill | What the agent learns |
 |---|---|
-| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown or PDF file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it; read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`). |
+| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown, PDF, image, Mermaid diagram (`.mmd` / `.mermaid`) or source / text file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it; jump to a line, page or text match and tell you what is on screen (`noriba-cli view goto` / `find` / `outline` / `status`); read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`, `src/main.rs:12-20 "…"`). |
 | [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
 | [`noriba-terminal`](noriba-terminal/SKILL.md) | Open a new terminal tab in the project window (`noriba-cli terminal open`) to visibly run processes, dev servers or auxiliary AI coding agents, and close them when finished (`noriba-cli terminal close <id>`). |
 
 The skills only work inside a noriba terminal: noriba puts `noriba-cli` on the
-`PATH` of every shell it starts (PowerShell, WSL, zsh / bash). Messaging also
-needs a passcode on the noriba project (the same one on every machine); see
-[Terminal messaging](../README.md#terminal-messaging).
+`PATH` of every shell it starts (PowerShell, WSL, zsh / bash). Messaging, and
+`terminal open --role`, also need a passcode on the noriba project (the same one
+on every machine); see [Terminal messaging](../README.md#terminal-messaging).
 
 ## Installing
 
 Install the skills for your user, not for one repository: the agent should be
 able to use them whatever project it is working in. Put each skill folder
-(`noriba-viewer/`, `noriba-messaging/`) in your agent's user skills directory:
+(`noriba-viewer/`, `noriba-messaging/`, `noriba-terminal/`) in your agent's user skills directory:
 
 | Agent | User skills directory |
 |---|---|
