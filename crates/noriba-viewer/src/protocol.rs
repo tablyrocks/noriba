@@ -91,6 +91,31 @@ pub enum IpcRequest {
         all: bool,
         wait_secs: Option<u64>,
     },
+    TerminalOpen {
+        terminal: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        command: Vec<String>,
+        #[serde(default)]
+        close_on_exit: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desc: Option<String>,
+        #[serde(default = "default_true")]
+        auto_enter: bool,
+        #[serde(default)]
+        raw: bool,
+        #[serde(default = "default_true")]
+        share_screen: bool,
+    },
+    TerminalClose {
+        terminal: String,
+        target_id: String,
+    },
 }
 
 impl IpcRequest {
@@ -863,5 +888,64 @@ mod tests {
             serde_json::to_value(JumpTarget::Page { page: 9 }).unwrap(),
             serde_json::json!({"kind":"page","page":9})
         );
+    }
+
+    #[test]
+    fn ipc_request_terminal_open_round_trips_json() {
+        let req = IpcRequest::TerminalOpen {
+            terminal: "term-123".into(),
+            shell: Some("pwsh".into()),
+            cwd: Some(PathBuf::from(r"C:\work")),
+            command: vec!["claude".into(), "--model".into(), "sonnet".into()],
+            close_on_exit: true,
+            role: Some("coder".into()),
+            desc: Some("auxiliary worker".into()),
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+        };
+        let json = serde_json::to_string(&req).expect("serialize");
+        let back: IpcRequest = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(req, back);
+
+        let encoded = encode_request(&req).expect("encode");
+        assert!(encoded.contains(r#""op":"terminalopen""#));
+        let decoded = decode_request(encoded.trim_end()).expect("decode");
+        assert_eq!(req, decoded);
+
+        // Test minimal fields with defaults
+        let minimal_json = r#"{"v":1,"op":"terminalopen","terminal":"term-minimal"}"#;
+        let decoded_minimal = decode_request(minimal_json).expect("decode minimal");
+        assert_eq!(
+            decoded_minimal,
+            IpcRequest::TerminalOpen {
+                terminal: "term-minimal".into(),
+                shell: None,
+                cwd: None,
+                command: vec![],
+                close_on_exit: false,
+                role: None,
+                desc: None,
+                auto_enter: true,
+                raw: false,
+                share_screen: true,
+            }
+        );
+    }
+
+    #[test]
+    fn ipc_request_terminal_close_round_trips_json() {
+        let req = IpcRequest::TerminalClose {
+            terminal: "term-123".into(),
+            target_id: "target-456".into(),
+        };
+        let json = serde_json::to_string(&req).expect("serialize");
+        let back: IpcRequest = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(req, back);
+
+        let encoded = encode_request(&req).expect("encode");
+        assert!(encoded.contains(r#""op":"terminalclose""#));
+        let decoded = decode_request(encoded.trim_end()).expect("decode");
+        assert_eq!(req, decoded);
     }
 }
