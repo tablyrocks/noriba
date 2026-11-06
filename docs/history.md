@@ -3394,7 +3394,7 @@ Merged via PR #170 (issue #114, merge `fc38d7d0`), PR #171 (issue #65, merge `8e
 - Gate 1: Windows at `37e89488` (gates 11/11, items 334 pass / 0 fail, tests 3948 passed / 0 failed / 10 ignored) and macOS at `7ec0fc00` through `msg` (gates 11/11, items 412 pass / 0 fail, tests 3844 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.35-{windows,macos}.json`; `qa merge` / `qa status v0.5.35`: 0 automated problems.
 
 
-## v0.5.36 CLI terminal open/close (issue #178) (unreleased)
+## v0.5.36 CLI terminal open/close (issue #178) (2026-11-06)
 
 Merged via PR #181 (issue #178). Spec `docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`, plan `docs/superpowers/plans/2026-11-06-noriba-issue178-terminal-open-close.md`.
 
