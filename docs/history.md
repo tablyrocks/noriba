@@ -3409,3 +3409,5 @@ Merged via PR #181 (issue #178). Spec `docs/superpowers/specs/2026-11-06-noriba-
   - Updated `skills/noriba-messaging/SKILL.md` to reference `terminal open --role` for missing helper roles.
 - QA:
   - `docs/qa/session-lifecycle.toml`: added `SESS-008` (CLI terminal open and ID output), `SESS-009` (CLI terminal open with synchronous messaging role), and `SESS-010` (CLI terminal close and session termination).
+- Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-06-v0.5.36-review.md`. Zero blocking defects.
+- Gate 1: Windows at `c3155f3a` (gates 11/11, items 337 pass / 0 fail, tests 3991 passed / 0 failed / 10 ignored) and macOS at `c3155f3a` through msg (gates 11/11, items 415 pass / 0 fail, tests 3887 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.36-{windows,macos}.json`; `qa merge` / `qa status v0.5.36`: 0 automated problems.
