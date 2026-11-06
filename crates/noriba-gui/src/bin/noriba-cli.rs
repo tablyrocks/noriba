@@ -35,6 +35,17 @@ USAGE:
     noriba-cli open <file>            (shortcut for view open)
     noriba-cli close                  (shortcut for view close)
 
+  Terminal management:
+    noriba-cli terminal open [--shell <SHELL>] [--cwd <PATH>] [--close-on-exit]
+                             [--role <ROLE>] [--desc <TEXT>] [--auto-enter]
+                             [--raw] [--no-screen] [-- <command>...]
+                                      open a new terminal tab in this project and print
+                                      its ID; if --role is given, joins messaging
+                                      bus synchronously upon creation
+    noriba-cli terminal close <ID>    close a terminal tab by ID or prefix
+    noriba-cli term open ...          (shortcut for terminal open)
+    noriba-cli term close ...         (shortcut for terminal close)
+
   Cross-machine terminal messaging:
     noriba-cli msg join --role <ROLE> [--desc <TEXT>] [--auto-enter] [--raw] [--no-screen]
                                       join terminal messaging bus; a delivered
@@ -120,6 +131,20 @@ enum Cli {
         no_enter: bool,
         all: bool,
         wait_secs: Option<u64>,
+    },
+    TerminalOpen {
+        shell: Option<String>,
+        cwd: Option<PathBuf>,
+        close_on_exit: bool,
+        role: Option<String>,
+        desc: Option<String>,
+        auto_enter: bool,
+        raw: bool,
+        share_screen: bool,
+        command: Vec<String>,
+    },
+    TerminalClose {
+        target_id: String,
     },
 }
 
@@ -427,6 +452,52 @@ fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, UsageError> {
     }
 }
 
+fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
+    match sub {
+        "open" => {
+            let t = tokenize(
+                "terminal",
+                sub,
+                rest,
+                &["--shell", "--cwd", "--role", "--desc"],
+                &["--close-on-exit", "--auto-enter", "--raw", "--no-screen"],
+            )?;
+            let shell = t.value("--shell").map(str::to_string);
+            let cwd = t.value("--cwd").map(PathBuf::from);
+            let close_on_exit = t.switch("--close-on-exit");
+            let role = t.value("--role").map(str::to_string);
+            let desc = t.value("--desc").map(str::to_string);
+            let auto_enter = t.switch("--auto-enter") || role.is_some();
+            let raw = t.switch("--raw");
+            let share_screen = !t.switch("--no-screen");
+            let command = t.positionals;
+            Ok(Cli::TerminalOpen {
+                shell,
+                cwd,
+                close_on_exit,
+                role,
+                desc,
+                auto_enter,
+                raw,
+                share_screen,
+                command,
+            })
+        }
+        "close" => {
+            let t = tokenize("terminal", sub, rest, &[], &[])?;
+            let [target_id] = t.positionals.as_slice() else {
+                return Err(usage_err("terminal close: expected <TERMINAL_ID>"));
+            };
+            Ok(Cli::TerminalClose {
+                target_id: target_id.clone(),
+            })
+        }
+        other => Err(usage_err(format!(
+            "terminal: unknown subcommand {other:?} (open, close)"
+        ))),
+    }
+}
+
 /// Parse the command line (without the program name).
 fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
     let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
@@ -443,6 +514,13 @@ fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
         [Some("close")] => Ok(Cli::Close),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
+        [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
+            let rest: Option<Vec<String>> = rest.iter().map(|w| w.map(str::to_string)).collect();
+            let Some(rest) = rest else {
+                return Err(usage_err("terminal: arguments must be valid UTF-8"));
+            };
+            parse_terminal(sub, &rest)
+        }
         [Some("msg"), Some(sub), rest @ ..] => {
             let rest: Option<Vec<String>> = rest.iter().map(|w| w.map(str::to_string)).collect();
             let Some(rest) = rest else {
@@ -506,6 +584,12 @@ fn main() -> ExitCode {
         Cli::ViewStatus => Some("status"),
         _ => None,
     };
+    let terminal_sub = match &cli {
+        Cli::TerminalOpen { .. } => Some("open"),
+        Cli::TerminalClose { .. } => Some("close"),
+        _ => None,
+    };
+    let is_terminal_open = matches!(cli, Cli::TerminalOpen { .. });
     let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
 
     let request = match cli {
@@ -588,6 +672,32 @@ fn main() -> ExitCode {
                 wait_secs,
             }
         }
+        Cli::TerminalOpen {
+            shell,
+            cwd,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+            command,
+        } => IpcRequest::TerminalOpen {
+            terminal,
+            shell,
+            cwd,
+            command,
+            close_on_exit,
+            role,
+            desc,
+            auto_enter,
+            raw,
+            share_screen,
+        },
+        Cli::TerminalClose { target_id } => IpcRequest::TerminalClose {
+            terminal,
+            target_id,
+        },
     };
 
     let line = match encode_request(&request) {
@@ -604,6 +714,7 @@ fn main() -> ExitCode {
             Ok(r) if r.ok => {
                 match r.data {
                     Some(data) => out(&format!("{}\n", data)),
+                    None if is_terminal_open => out("\n"),
                     // An older noriba drops the unknown `at` field and opens
                     // the file without answering where it landed.
                     None if asked_location => {
@@ -615,11 +726,16 @@ fn main() -> ExitCode {
             }
             Ok(r) => {
                 let error = r.error.unwrap_or_else(|| "refused".into());
-                match view_sub {
+                match (view_sub, terminal_sub) {
                     // An older noriba does not know the op at all.
-                    Some(sub) if error.starts_with("bad request: unknown variant") => {
+                    (Some(sub), _) if error.starts_with("bad request: unknown variant") => {
                         err(&format!(
                             "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
+                        ))
+                    }
+                    (_, Some(sub)) if error.starts_with("bad request: unknown variant") => {
+                        err(&format!(
+                            "noriba-cli: this noriba does not support `terminal {sub}` (update noriba)\n"
                         ))
                     }
                     _ => err(&format!("noriba-cli: {error}\n")),
@@ -744,6 +860,7 @@ mod tests {
     use super::{Cli, USAGE, UsageError, emit, message_from_stdin, parse_args};
     use noriba_viewer::location::Location;
     use std::ffi::OsString;
+    use std::path::Path;
 
     /// v0.5.8: from WSL, `noriba-cli.exe` runs with the Windows form of the
     /// shell's cwd (`\\wsl.localhost\<distro>\…` or `C:\…`) and gets the
@@ -1160,6 +1277,8 @@ mod tests {
         assert!(e.0.contains("view goto"), "{e:?}");
         let e = parse(&["msg", "leave", "junk"]).unwrap_err();
         assert!(e.0.contains("msg leave"), "{e:?}");
+        let e = parse(&["terminal", "close"]).unwrap_err();
+        assert!(e.0.contains("terminal close"), "{e:?}");
     }
 
     #[test]
@@ -1191,5 +1310,142 @@ mod tests {
         assert_eq!(message_from_stdin("a\n\n".into()), "a\n");
         assert_eq!(message_from_stdin("line1\nline2".into()), "line1\nline2");
         assert_eq!(message_from_stdin(String::new()), "");
+    }
+
+    fn to_os(args: Vec<&str>) -> Vec<OsString> {
+        args.into_iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn parse_args_terminal_open_full_options() {
+        let args = vec![
+            "terminal",
+            "open",
+            "--shell",
+            "pwsh",
+            "--cwd",
+            "C:\\test",
+            "--role",
+            "coder",
+            "--desc",
+            "worker",
+            "--close-on-exit",
+            "--no-screen",
+            "--",
+            "claude",
+            "--model",
+            "sonnet",
+        ];
+        let cli = parse_args(&to_os(args)).unwrap();
+        match cli {
+            Cli::TerminalOpen {
+                shell,
+                cwd,
+                close_on_exit,
+                role,
+                desc,
+                auto_enter,
+                raw,
+                share_screen,
+                command,
+            } => {
+                assert_eq!(shell.as_deref(), Some("pwsh"));
+                assert_eq!(cwd.as_deref(), Some(Path::new("C:\\test")));
+                assert!(close_on_exit);
+                assert_eq!(role.as_deref(), Some("coder"));
+                assert_eq!(desc.as_deref(), Some("worker"));
+                assert!(auto_enter);
+                assert!(!raw);
+                assert!(!share_screen);
+                assert_eq!(command, vec!["claude", "--model", "sonnet"]);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_args_terminal_close_with_id() {
+        let args = vec!["term", "close", "4c5ce1f8-ecb6-40a1-bfa5-578f2638fb2d"];
+        let cli = parse_args(&to_os(args)).unwrap();
+        assert_eq!(
+            cli,
+            Cli::TerminalClose {
+                target_id: "4c5ce1f8-ecb6-40a1-bfa5-578f2638fb2d".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_args_terminal_open_defaults() {
+        let args = vec!["terminal", "open"];
+        let cli = parse_args(&to_os(args)).unwrap();
+        match cli {
+            Cli::TerminalOpen {
+                shell,
+                cwd,
+                close_on_exit,
+                role,
+                desc,
+                auto_enter,
+                raw,
+                share_screen,
+                command,
+            } => {
+                assert_eq!(shell, None);
+                assert_eq!(cwd, None);
+                assert!(!close_on_exit);
+                assert_eq!(role, None);
+                assert_eq!(desc, None);
+                assert!(!auto_enter);
+                assert!(!raw);
+                assert!(share_screen);
+                assert!(command.is_empty());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_args_terminal_open_auto_enter_without_role() {
+        let args = vec!["term", "open", "--auto-enter", "--raw"];
+        let cli = parse_args(&to_os(args)).unwrap();
+        match cli {
+            Cli::TerminalOpen {
+                auto_enter,
+                raw,
+                share_screen,
+                ..
+            } => {
+                assert!(auto_enter);
+                assert!(raw);
+                assert!(share_screen);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_args_terminal_close_variants_and_errors() {
+        assert_eq!(
+            ok(&["terminal", "close", "abc-123"]),
+            Cli::TerminalClose {
+                target_id: "abc-123".into(),
+            }
+        );
+        assert!(parse(&["terminal", "close"]).is_err());
+        assert!(parse(&["term", "close", "id1", "id2"]).is_err());
+        assert!(parse(&["terminal", "frob"]).is_err());
+    }
+
+    #[test]
+    fn usage_mentions_terminal_subcommands() {
+        for s in [
+            "terminal open",
+            "terminal close <ID>",
+            "term open",
+            "term close",
+        ] {
+            assert!(USAGE.contains(s), "{s}");
+        }
     }
 }
