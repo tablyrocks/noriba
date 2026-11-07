@@ -34,7 +34,7 @@ noriba のウィンドウ全体を彩る **GUI テーマ（12 コンセプト ×
 
 ### Sky テーマ（Dark Sky / Light Sky）
 
-澄んだ空のペールブルー・白い雲・朝焼けピーチ（noriba のデフォルトテーマは Light Sky）
+快晴のスカイブルー・白い雲・太陽の光ゴールド（noriba のデフォルトテーマは Light Sky）
 
 #### Dark Sky (`sky-dark`)
 
@@ -46,7 +46,7 @@ noriba のウィンドウ全体を彩る **GUI テーマ（12 コンセプト ×
 
 ### Ocean テーマ（Dark Ocean / Light Ocean）
 
-深いマリンブルー・コーラル・波のティール
+深遠なコバルトブルー・大海原・白波と水面のアクア
 
 #### Dark Ocean (`ocean-dark`)
 

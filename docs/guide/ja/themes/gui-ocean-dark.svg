@@ -4,210 +4,210 @@
   <text x="476" y="27" font-family="Segoe UI, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94A3B8">Palette Tokens (Surface / Brand / Text / Terminal Chrome / Status)</text>
 
   <g transform="translate(16, 40)">
-    <rect x="0" y="0" width="446" height="420" rx="12" fill="#061A24" stroke="#475569" stroke-width="1"/>
-    <text x="12" y="16" font-family="Consolas, monospace" font-size="10" fill="#8FB0B8">canvas: #061A24</text>
+    <rect x="0" y="0" width="446" height="420" rx="12" fill="#020D1A" stroke="#475569" stroke-width="1"/>
+    <text x="12" y="16" font-family="Consolas, monospace" font-size="10" fill="#7DACCE">canvas: #020D1A</text>
 
     <g transform="translate(10, 24)">
-      <rect x="0" y="0" width="256" height="338" rx="14" fill="#0B2532" stroke="#0F4050" stroke-width="1"/>
+      <rect x="0" y="0" width="256" height="338" rx="14" fill="#06172B" stroke="#07345C" stroke-width="1"/>
 
-      <rect x="8" y="10" width="32" height="32" rx="8" fill="#663028" stroke="#FF8A73" stroke-width="1"/>
-      <text x="24" y="30" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#C7F3F8">No</text>
+      <rect x="8" y="10" width="32" height="32" rx="8" fill="#0A2E4D" stroke="#67E8F9" stroke-width="1"/>
+      <text x="24" y="30" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#C7F0FF">No</text>
 
-      <rect x="8" y="48" width="32" height="32" rx="8" fill="none" stroke="#0F4050" stroke-width="1"/>
-      <text x="24" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#8FB0B8">Ap</text>
-      <circle cx="38" cy="78" r="6" fill="#0B2532"/>
+      <rect x="8" y="48" width="32" height="32" rx="8" fill="none" stroke="#07345C" stroke-width="1"/>
+      <text x="24" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#7DACCE">Ap</text>
+      <circle cx="38" cy="78" r="6" fill="#06172B"/>
       <circle cx="38" cy="78" r="4" fill="#3D9FF5"/>
 
-      <rect x="8" y="86" width="32" height="32" rx="8" fill="none" stroke="#0F4050" stroke-width="1"/>
-      <text x="24" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#8FB0B8">Do</text>
+      <rect x="8" y="86" width="32" height="32" rx="8" fill="none" stroke="#07345C" stroke-width="1"/>
+      <text x="24" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#7DACCE">Do</text>
       <circle cx="37" cy="89" r="7" fill="#FBBF24"/>
-      <text x="37" y="93" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9" font-weight="700" fill="#032027">2</text>
+      <text x="37" y="93" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9" font-weight="700" fill="#011A30">2</text>
 
-      <rect x="8" y="124" width="32" height="32" rx="8" fill="none" stroke="#0F4050" stroke-width="1"/>
-      <text x="24" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#8FB0B8">We</text>
+      <rect x="8" y="124" width="32" height="32" rx="8" fill="none" stroke="#07345C" stroke-width="1"/>
+      <text x="24" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#7DACCE">We</text>
 
-      <line x1="8" y1="246" x2="40" y2="246" stroke="#15394A" stroke-width="1"/>
+      <line x1="8" y1="246" x2="40" y2="246" stroke="#112E4C" stroke-width="1"/>
       <rect x="10" y="254" width="28" height="24" rx="12" fill="#0D3233"/>
-      <text x="24" y="270" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#8FB0B8">+</text>
-      <text x="24" y="296" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#8FB0B8">*</text>
-      <text x="24" y="322" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#8FB0B8">&lt;&lt;</text>
+      <text x="24" y="270" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#7DACCE">+</text>
+      <text x="24" y="296" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#7DACCE">*</text>
+      <text x="24" y="322" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#7DACCE">&lt;&lt;</text>
 
-      <line x1="48" y1="0" x2="48" y2="338" stroke="#15394A" stroke-width="1"/>
+      <line x1="48" y1="0" x2="48" y2="338" stroke="#112E4C" stroke-width="1"/>
 
-      <text x="58" y="24" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#DDF0F3">noriba</text>
-      <text x="58" y="44" font-family="Segoe UI, sans-serif" font-size="10" font-weight="600" fill="#8FB0B8">Terminals (Current Project)</text>
+      <text x="58" y="24" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#E0F2FE">noriba</text>
+      <text x="58" y="44" font-family="Segoe UI, sans-serif" font-size="10" font-weight="600" fill="#7DACCE">Terminals (Current Project)</text>
 
       <g transform="translate(56, 52)">
-        <rect x="0" y="0" width="192" height="32" rx="10" fill="#663028" stroke="#FF8A73" stroke-width="1"/>
-        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#C7F3F8">1. claude</text>
-        <text x="72" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#8FB0B8">~/noriba [Active]</text>
+        <rect x="0" y="0" width="192" height="32" rx="10" fill="#0A2E4D" stroke="#67E8F9" stroke-width="1"/>
+        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#C7F0FF">1. claude</text>
+        <text x="72" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#7DACCE">~/noriba [Active]</text>
       </g>
 
       <g transform="translate(56, 90)">
         <rect x="0" y="0" width="192" height="32" rx="10" fill="#0D3233"/>
-        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#DDF0F3">2. pwsh</text>
-        <text x="64" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#8FB0B8">~/noriba [Hover]</text>
+        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#E0F2FE">2. pwsh</text>
+        <text x="64" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#7DACCE">~/noriba [Hover]</text>
       </g>
 
       <g transform="translate(56, 128)">
         <rect x="0" y="0" width="192" height="32" rx="10" fill="#2F2D1A"/>
         <circle cx="16" cy="16" r="4" fill="#FBBF24"/>
-        <text x="26" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#DDF0F3">3. codex</text>
-        <text x="82" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#8FB0B8">[Waiting]</text>
+        <text x="26" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#E0F2FE">3. codex</text>
+        <text x="82" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#7DACCE">[Waiting]</text>
         <text x="162" y="20" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#FBBF24">2m</text>
       </g>
 
       <g transform="translate(56, 166)">
-        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#DDF0F3">4. cargo-watch</text>
-        <text x="98" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#8FB0B8">[Idle]</text>
+        <text x="10" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="500" fill="#E0F2FE">4. cargo-watch</text>
+        <text x="98" y="20" font-family="Segoe UI, sans-serif" font-size="10" fill="#7DACCE">[Idle]</text>
       </g>
 
       <g transform="translate(56, 206)">
-        <rect x="0" y="0" width="192" height="122" rx="8" fill="#061A24" stroke="#15394A" stroke-width="1"/>
-        <text x="8" y="16" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#DDF0F3">Active Diagnostics (Sidebar)</text>
+        <rect x="0" y="0" width="192" height="122" rx="8" fill="#020D1A" stroke="#112E4C" stroke-width="1"/>
+        <text x="8" y="16" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#E0F2FE">Active Diagnostics (Sidebar)</text>
         <circle cx="14" cy="31" r="4" fill="#22C55E"/>
-        <text x="22" y="34" font-family="Consolas, monospace" font-size="9.5" fill="#DDF0F3">ActiveFill/Surface: 1.52:1</text>
-        <text x="10" y="50" font-family="Consolas, monospace" font-size="9.5" fill="#8FB0B8">ActiveBdr/Fill:    4.53:1</text>
-        <text x="10" y="66" font-family="Consolas, monospace" font-size="9.5" fill="#8FB0B8">ActiveBdr/Surface: 6.89:1</text>
-        <text x="10" y="82" font-family="Consolas, monospace" font-size="9.5" fill="#8FB0B8">InactBdr/Surface:  1.41:1</text>
-        <text x="10" y="98" font-family="Consolas, monospace" font-size="9.5" fill="#8FB0B8">ActiveTxt/Fill:    8.72:1</text>
-        <text x="10" y="114" font-family="Consolas, monospace" font-size="9" fill="#8FB0B8">surface: #0B2532</text>
+        <text x="22" y="34" font-family="Consolas, monospace" font-size="9.5" fill="#E0F2FE">ActiveFill/Surface: 1.52:1</text>
+        <text x="10" y="50" font-family="Consolas, monospace" font-size="9.5" fill="#7DACCE">ActiveBdr/Fill:    4.53:1</text>
+        <text x="10" y="66" font-family="Consolas, monospace" font-size="9.5" fill="#7DACCE">ActiveBdr/Surface: 6.89:1</text>
+        <text x="10" y="82" font-family="Consolas, monospace" font-size="9.5" fill="#7DACCE">InactBdr/Surface:  1.41:1</text>
+        <text x="10" y="98" font-family="Consolas, monospace" font-size="9.5" fill="#7DACCE">ActiveTxt/Fill:    8.72:1</text>
+        <text x="10" y="114" font-family="Consolas, monospace" font-size="9" fill="#7DACCE">surface: #06172B</text>
       </g>
     </g>
 
     <g transform="translate(276, 24)">
       <defs>
         <linearGradient id="grad-ocean-dark" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#3CC4D6"/>
-          <stop offset="50%" stop-color="#FF8A73"/>
-          <stop offset="100%" stop-color="#5ED6B0"/>
+          <stop offset="0%" stop-color="#38BDF8"/>
+          <stop offset="50%" stop-color="#67E8F9"/>
+          <stop offset="100%" stop-color="#38BDF8"/>
         </linearGradient>
       </defs>
 
-      <rect x="0" y="0" width="160" height="96" rx="12" fill="#03111A" stroke="#FF8A73" stroke-width="2"/>
-      <path d="M 0 12 Q 0 0 12 0 L 148 0 Q 160 0 160 12 L 160 26 L 0 26 Z" fill="#082030"/>
-      <text x="10" y="17" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#FFA894">1. claude (Active)</text>
-      <text x="10" y="44" font-family="Consolas, monospace" font-size="10" fill="#CFE7EC">&gt; cargo test</text>
-      <text x="10" y="59" font-family="Consolas, monospace" font-size="10" fill="#FFA894">PASS 124 tests</text>
-      <text x="10" y="74" font-family="Consolas, monospace" font-size="10" fill="#6FE3F0">ready in 0.4s</text>
+      <rect x="0" y="0" width="160" height="96" rx="12" fill="#010A14" stroke="#67E8F9" stroke-width="2"/>
+      <path d="M 0 12 Q 0 0 12 0 L 148 0 Q 160 0 160 12 L 160 26 L 0 26 Z" fill="#041424"/>
+      <text x="10" y="17" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#38BDF8">1. claude (Active)</text>
+      <text x="10" y="44" font-family="Consolas, monospace" font-size="10" fill="#CFE7F8">&gt; cargo test</text>
+      <text x="10" y="59" font-family="Consolas, monospace" font-size="10" fill="#38BDF8">PASS 124 tests</text>
+      <text x="10" y="74" font-family="Consolas, monospace" font-size="10" fill="#7DD3FC">ready in 0.4s</text>
       <rect x="14" y="86" width="132" height="4" rx="2" fill="url(#grad-ocean-dark)"/>
 
       <g transform="translate(0, 106)">
-        <rect x="0" y="0" width="160" height="74" rx="12" fill="#03111A" stroke="#15394A" stroke-width="1"/>
-        <path d="M 0 12 Q 0 0 12 0 L 148 0 Q 160 0 160 12 L 160 24 L 0 24 Z" fill="#082030"/>
-        <text x="10" y="16" font-family="Segoe UI, sans-serif" font-size="10" fill="#CFE7EC">2. pwsh (Idle)</text>
+        <rect x="0" y="0" width="160" height="74" rx="12" fill="#010A14" stroke="#112E4C" stroke-width="1"/>
+        <path d="M 0 12 Q 0 0 12 0 L 148 0 Q 160 0 160 12 L 160 24 L 0 24 Z" fill="#041424"/>
+        <text x="10" y="16" font-family="Segoe UI, sans-serif" font-size="10" fill="#CFE7F8">2. pwsh (Idle)</text>
         <circle cx="122" cy="12" r="4" fill="#3D9FF5"/>
         <circle cx="134" cy="12" r="4" fill="#22C55E"/>
         <circle cx="146" cy="12" r="4" fill="#F05751"/>
-        <text x="10" y="44" font-family="Consolas, monospace" font-size="9.5" fill="#CFE7EC">terminal_bg: #03111A</text>
-        <text x="10" y="60" font-family="Consolas, monospace" font-size="9.5" fill="#6FE3F0">border: #15394A</text>
+        <text x="10" y="44" font-family="Consolas, monospace" font-size="9.5" fill="#CFE7F8">terminal_bg: #010A14</text>
+        <text x="10" y="60" font-family="Consolas, monospace" font-size="9.5" fill="#7DD3FC">border: #112E4C</text>
       </g>
 
       <g transform="translate(0, 190)">
-        <rect x="0" y="0" width="160" height="148" rx="12" fill="#0B2532" stroke="#15394A" stroke-width="1"/>
-        <text x="10" y="18" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#DDF0F3">Buttons &amp; Chips</text>
+        <rect x="0" y="0" width="160" height="148" rx="12" fill="#06172B" stroke="#112E4C" stroke-width="1"/>
+        <text x="10" y="18" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700" fill="#E0F2FE">Buttons &amp; Chips</text>
 
-        <rect x="10" y="26" width="66" height="26" rx="7" fill="#3CC4D6"/>
-        <text x="43" y="43" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#032027">Primary</text>
+        <rect x="10" y="26" width="66" height="26" rx="7" fill="#38BDF8"/>
+        <text x="43" y="43" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#011A30">Primary</text>
 
         <rect x="84" y="26" width="66" height="26" rx="7" fill="#F87171"/>
         <text x="117" y="43" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700" fill="#1F0A0A">Danger</text>
 
-        <rect x="10" y="60" width="140" height="24" rx="6" fill="#0F4050"/>
-        <text x="80" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" font-weight="600" fill="#C7F3F8">primary_soft + on_primary_soft</text>
+        <rect x="10" y="60" width="140" height="24" rx="6" fill="#07345C"/>
+        <text x="80" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" font-weight="600" fill="#C7F0FF">primary_soft + on_primary_soft</text>
 
         <rect x="10" y="90" width="140" height="24" rx="6" fill="#3B3012" stroke="#FBBF24" stroke-width="1"/>
         <text x="80" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" font-weight="600" fill="#FBBF24">attention_soft + attention</text>
 
-        <rect x="10" y="120" width="140" height="22" rx="5" fill="none" stroke="#4F7480" stroke-width="1"/>
-        <text x="80" y="135" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#8FB0B8">outline: #4F7480</text>
+        <rect x="10" y="120" width="140" height="22" rx="5" fill="none" stroke="#3B6E94" stroke-width="1"/>
+        <text x="80" y="135" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#7DACCE">outline: #3B6E94</text>
       </g>
     </g>
   </g>
   <g transform="translate(476, 44)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#061A24" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#020D1A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">canvas</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#061A24</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#020D1A</text>
   </g>  <g transform="translate(634, 44)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#0B2532" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#06172B" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">surface</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#0B2532</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#06172B</text>
   </g>  <g transform="translate(792, 44)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#0F3A33" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#0B213B" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">surface_subtle</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#0F3A33</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#0B213B</text>
   </g>  <g transform="translate(476, 90)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#663028" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#0A2E4D" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">surface_secondary_subtle</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#663028</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#0A2E4D</text>
   </g>  <g transform="translate(634, 90)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#3CC4D6" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#38BDF8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">primary</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#3CC4D6</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#38BDF8</text>
   </g>  <g transform="translate(792, 90)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#0F4050" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#07345C" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">primary_soft</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#0F4050</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#07345C</text>
   </g>  <g transform="translate(476, 136)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#032027" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#011A30" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">on_primary</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#032027</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#011A30</text>
   </g>  <g transform="translate(634, 136)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#C7F3F8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#C7F0FF" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">on_primary_soft</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#C7F3F8</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#C7F0FF</text>
   </g>  <g transform="translate(792, 136)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#FF8A73" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#67E8F9" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">secondary</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#FF8A73</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#67E8F9</text>
   </g>  <g transform="translate(476, 182)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#FF8A73" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#67E8F9" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">secondary_soft</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#FF8A73</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#67E8F9</text>
   </g>  <g transform="translate(634, 182)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#5ED6B0" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#38BDF8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">tertiary</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#5ED6B0</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#38BDF8</text>
   </g>  <g transform="translate(792, 182)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#DDF0F3" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#E0F2FE" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">on_surface</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#DDF0F3</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#E0F2FE</text>
   </g>  <g transform="translate(476, 228)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#8FB0B8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#7DACCE" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">on_surface_variant</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#8FB0B8</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#7DACCE</text>
   </g>  <g transform="translate(634, 228)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#4F7480" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#3B6E94" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">outline</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#4F7480</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#3B6E94</text>
   </g>  <g transform="translate(792, 228)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#15394A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#112E4C" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">outline_variant</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#15394A</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#112E4C</text>
   </g>  <g transform="translate(476, 274)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#03111A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#010A14" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">terminal_bg</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#03111A</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#010A14</text>
   </g>  <g transform="translate(634, 274)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#082030" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#041424" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">terminal_header</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#082030</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#041424</text>
   </g>  <g transform="translate(792, 274)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#15394A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#112E4C" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#F8FAFC">terminal_border</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#15394A</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#F8FAFC" fill-opacity="0.9">#112E4C</text>
   </g>  <g transform="translate(476, 320)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#CFE7EC" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#CFE7F8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">terminal_fg</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#CFE7EC</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#CFE7F8</text>
   </g>  <g transform="translate(634, 320)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#FFA894" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#38BDF8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">terminal_accent_1</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#FFA894</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#38BDF8</text>
   </g>  <g transform="translate(792, 320)">
-    <rect x="0" y="0" width="150" height="40" rx="7" fill="#6FE3F0" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="150" height="40" rx="7" fill="#7DD3FC" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">terminal_accent_2</text>
-    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#6FE3F0</text>
+    <text x="8" y="32" font-family="Consolas, monospace" font-size="11" fill="#111418" fill-opacity="0.9">#7DD3FC</text>
   </g>  <g transform="translate(476, 366)">
     <rect x="0" y="0" width="150" height="40" rx="7" fill="#FBBF24" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="8" y="16" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#111418">attention</text>
