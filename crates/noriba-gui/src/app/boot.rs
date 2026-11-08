@@ -134,16 +134,17 @@ pub fn plan_boot(
     }
 }
 
-/// Load `workspace.toml` and `settings.toml` from `paths`, validate
-/// `--shell`, and decide via [`plan_boot`]. A missing or broken file is
+/// Validate `--shell` first, then load `workspace.toml` and `settings.toml`
+/// from `paths` and decide via [`plan_boot`]. An invalid `--shell` returns
+/// `Err` before any file is read, so a broken workspace is never quarantined
+/// by a run that is going to exit anyway. A missing or broken file is
 /// silent / quarantined inside the `noriba-config` loaders and comes back
-/// as `None` (first-run mode / default settings). The order — workspace,
-/// then `--shell`, then settings — is the pre-mac.4 Windows order.
+/// as `None` (first-run mode / default settings).
 pub fn load_boot(paths: &BootPaths, cli: &Cli) -> Result<BootPlan, String> {
+    let cli_shell = resolve_cli_shell(cli)?;
     let workspace = workspace_io::load(&workspace_io::WorkspacePath {
         file: paths.workspace.clone(),
     });
-    let cli_shell = resolve_cli_shell(cli)?;
     let settings = settings_io::load(&paths.settings);
     let plan = plan_boot(workspace, settings, cli_shell, paths);
     for warning in &plan.warnings {
@@ -357,11 +358,51 @@ mod tests {
         assert!(!paths.settings.exists(), "loading must not create files");
     }
 
+    /// Content of the broken TOML written to both files. If either loader
+    /// ran, it would quarantine the file (rename it to `<name>.broken.<ts>`).
+    const BROKEN_TOML: &[u8] = b"invalid toml {{{";
+
     #[test]
-    fn load_boot_rejects_an_unavailable_cli_shell() {
+    fn load_boot_rejects_unavailable_cli_shell_without_touching_workspace_on_disk() {
         let dir = tempfile::TempDir::new().expect("tempdir");
+        let paths = paths_in(dir.path());
+        write_broken_files(&paths);
+
         let cli = Cli::parse_from(["noriba", "--shell", unavailable_shell_flag()]);
-        assert!(load_boot(&paths_in(dir.path()), &cli).is_err());
+        let err = load_boot(&paths, &cli).expect_err("unavailable shell must fail");
+        assert!(err.contains("--shell"), "got: {err}");
+
+        assert_broken_files_untouched(dir.path(), &paths);
+    }
+
+    /// Write the broken TOML to both `workspace.toml` and `settings.toml`.
+    fn write_broken_files(paths: &BootPaths) {
+        std::fs::write(&paths.workspace, BROKEN_TOML).expect("write broken workspace");
+        std::fs::write(&paths.settings, BROKEN_TOML).expect("write broken settings");
+    }
+
+    /// Assert both broken files survived byte-for-byte and that no quarantine
+    /// sibling was created: the directory holds exactly the two originals.
+    fn assert_broken_files_untouched(dir: &Path, paths: &BootPaths) {
+        for file in [&paths.workspace, &paths.settings] {
+            assert_eq!(
+                std::fs::read(file).expect("read broken file"),
+                BROKEN_TOML,
+                "{} must NOT be quarantined on invalid CLI arguments",
+                file.display()
+            );
+        }
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .expect("read_dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["settings.toml", "workspace.toml"],
+            "no quarantine file may appear next to the originals"
+        );
     }
 
     #[test]
