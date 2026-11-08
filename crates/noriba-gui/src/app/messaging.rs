@@ -5,6 +5,7 @@
 //! `MessagingHost` per project in step with the project list and injects the
 //! messages the hosts received.
 
+use noriba_messaging::discovery::validate_role;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use super::App;
@@ -189,6 +190,9 @@ impl App {
                 raw,
                 share_screen,
             } => {
+                if let Err(e) = validate_role(&role) {
+                    return IpcResponse::err(format!("invalid role: {e}"));
+                }
                 let Some((tid, pid)) = tid_and_project_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };

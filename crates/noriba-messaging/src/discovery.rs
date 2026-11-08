@@ -57,9 +57,41 @@ pub const MAX_TXT_VALUE_CHARS: usize = 64;
 /// C0 controls, DEL, the C1 range incl. an 8-bit CSI) and cap the length.
 pub fn txt_value(raw: &str) -> String {
     raw.chars()
-        .filter(|&c| !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
+        .filter(|&c| !is_control_char(c))
         .take(MAX_TXT_VALUE_CHARS)
         .collect()
+}
+
+/// C0 controls, DEL and the C1 range (incl. the 8-bit CSI): the characters
+/// [`txt_value`] strips and [`validate_role`] refuses.
+fn is_control_char(c: char) -> bool {
+    c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)
+}
+
+/// Checks a terminal role before it is advertised or stored (#44). A role
+/// is one short token: non-empty, at most [`MAX_TXT_VALUE_CHARS`] characters,
+/// no whitespace, no `@`, no `[` or `]`, and no control or C1 characters.
+/// The `Err` text is a bare reason; callers add their own context.
+pub fn validate_role(role: &str) -> Result<(), &'static str> {
+    if role.is_empty() {
+        return Err("must not be empty");
+    }
+    if role.chars().count() > MAX_TXT_VALUE_CHARS {
+        return Err("must be at most 64 characters");
+    }
+    if role.chars().any(char::is_whitespace) {
+        return Err("must not contain whitespace");
+    }
+    if role.contains('@') {
+        return Err("must not contain \"@\"");
+    }
+    if role.contains(['[', ']']) {
+        return Err("must not contain \"[\" or \"]\"");
+    }
+    if role.chars().any(is_control_char) {
+        return Err("must not contain control characters");
+    }
+    Ok(())
 }
 
 /// `{terminal_id}_{port}` (spec §3.1).
@@ -339,6 +371,47 @@ mod tests {
         assert_eq!(txt_value("札幌-mac"), "札幌-mac");
         let long = "x".repeat(MAX_TXT_VALUE_CHARS + 10);
         assert_eq!(txt_value(&long).chars().count(), MAX_TXT_VALUE_CHARS);
+    }
+
+    /// #44 cycle 2: each refusal names its own reason.
+    #[test]
+    fn validate_role_refuses_each_bad_shape_with_its_reason() {
+        assert_eq!(validate_role(""), Err("must not be empty"));
+        assert_eq!(
+            validate_role(&"a".repeat(65)),
+            Err("must be at most 64 characters")
+        );
+        assert_eq!(
+            validate_role("bad role"),
+            Err("must not contain whitespace")
+        );
+        assert_eq!(validate_role(" "), Err("must not contain whitespace"));
+        assert_eq!(validate_role("bad@role"), Err("must not contain \"@\""));
+        assert_eq!(
+            validate_role("bad[role"),
+            Err("must not contain \"[\" or \"]\"")
+        );
+        assert_eq!(
+            validate_role("bad]role"),
+            Err("must not contain \"[\" or \"]\"")
+        );
+        assert_eq!(
+            validate_role("dev\u{7}"),
+            Err("must not contain control characters")
+        );
+        assert_eq!(
+            validate_role("dev\u{9b}"),
+            Err("must not contain control characters")
+        );
+    }
+
+    /// #44 cycle 2: ordinary roles pass, and 64 characters is the inclusive limit.
+    #[test]
+    fn validate_role_accepts_plain_roles_and_the_64_character_limit() {
+        assert_eq!(validate_role("architect"), Ok(()));
+        assert_eq!(validate_role("builder-2.x"), Ok(()));
+        assert_eq!(validate_role("札幌-dev"), Ok(()));
+        assert_eq!(validate_role(&"a".repeat(MAX_TXT_VALUE_CHARS)), Ok(()));
     }
 
     #[test]

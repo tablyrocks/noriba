@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use noriba_messaging::discovery::validate_role;
 use noriba_pty::PtySpec;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
@@ -63,6 +64,11 @@ impl App {
         raw: bool,
         share_screen: bool,
     ) -> IpcResponse {
+        if let Some(r) = role.as_deref()
+            && let Err(e) = validate_role(r)
+        {
+            return IpcResponse::err(format!("invalid role: {e}"));
+        }
         let Some((caller_tid, pid)) = tid_and_project_of(terminal, &self.state) else {
             return IpcResponse::err("unknown terminal");
         };

@@ -194,6 +194,56 @@ fn join_takes_role_desc_and_auto_enter() {
     assert!(parse(&["msg", "join"]).is_err());
 }
 
+/// #44 cycle 2: roles that must be refused by every `--role` flag.
+fn invalid_roles() -> Vec<String> {
+    vec![
+        String::new(),
+        " ".into(),
+        "bad role".into(),
+        "  padded".into(),
+        "bad@role".into(),
+        "@".into(),
+        "bad[role".into(),
+        "bad]role".into(),
+        "dev\u{7}".into(),
+        "dev\u{1b}[0m".into(),
+        "dev\u{0}".into(),
+        "a".repeat(65),
+    ]
+}
+
+/// #44 cycle 2: `msg join --role` refuses every invalid role shape.
+#[test]
+fn join_rejects_every_invalid_role_shape() {
+    for role in invalid_roles() {
+        assert!(
+            parse(&["msg", "join", "--role", role.as_str()]).is_err(),
+            "msg join role {role:?} should be rejected"
+        );
+    }
+}
+
+/// #44 cycle 2: `terminal open --role` refuses the same invalid roles.
+#[test]
+fn terminal_open_rejects_invalid_roles() {
+    for role in invalid_roles() {
+        assert!(
+            parse(&["terminal", "open", "--role", role.as_str()]).is_err(),
+            "terminal open role {role:?} should be rejected"
+        );
+    }
+}
+
+/// #44 cycle 2: the 64-character limit is inclusive; 64 is still a valid role.
+#[test]
+fn join_accepts_a_role_of_exactly_64_characters() {
+    let role = "a".repeat(64);
+    assert!(
+        parse(&["msg", "join", "--role", role.as_str()]).is_ok(),
+        "a 64-character role should be accepted"
+    );
+}
+
 /// v0.5.7: `--raw` is a switch; it takes no value and leaves no positional.
 #[test]
 fn join_takes_raw_as_a_switch() {

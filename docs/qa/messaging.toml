@@ -893,3 +893,19 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_panel::remote_active_keyboard_and_wheel_send_scroll_keys",
   "noriba-gui[test:remote_view_e2e]::remote_scrollback_e2e_scrolling_and_page_up",
 ]
+
+[[item]]
+id = "MSG-048"
+title = "Role validation (#44): msg join and terminal open --role refuse empty, >64 chars, whitespace, @, [ ], control/C1 at CLI parser and at host IPC handlers"
+introduced = "v0.5.37"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::discovery::tests::validate_role_accepts_plain_roles_and_the_64_character_limit",
+  "noriba-messaging[lib]::discovery::tests::validate_role_refuses_each_bad_shape_with_its_reason",
+  "noriba-gui[bin:noriba-cli]::args::tests::join_rejects_every_invalid_role_shape",
+  "noriba-gui[bin:noriba-cli]::args::tests::terminal_open_rejects_invalid_roles",
+  "noriba-gui[bin:noriba-cli]::args::tests::join_accepts_a_role_of_exactly_64_characters",
+  "noriba-gui[lib]::app::tests::messaging_hosts::msg_join_with_an_invalid_role_returns_an_error_response",
+  "noriba-gui[lib]::app::tests::messaging_hosts::terminal_open_with_an_invalid_role_returns_an_error_response_and_spawns_no_terminal",
+]
