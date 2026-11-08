@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::process::ExitCode;
-use xtask::{bundle, manifest, merge, pixel, repo_root, run};
+use xtask::{bundle, manifest, merge, pixel, repo_meta, repo_root, run};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
@@ -76,20 +76,24 @@ fn qa(args: &[String]) -> Result<u8, String> {
 }
 
 fn lint(root: &Path) -> u8 {
-    let errors = match manifest::load_dir(&root.join("docs").join("qa")) {
+    let mut errors: Vec<String> = Vec::new();
+    match manifest::load_dir(&root.join("docs").join("qa")) {
         Ok(m) => {
-            let errors = manifest::lint(&m);
-            if errors.is_empty() {
+            let lint_errors = manifest::lint(&m);
+            if lint_errors.is_empty() {
                 println!(
                     "qa lint: {} items in {} files, ok",
                     m.items().count(),
                     m.files.len()
                 );
             }
-            errors
+            errors.extend(lint_errors.iter().map(ToString::to_string));
         }
-        Err(errors) => errors,
-    };
+        Err(lint_errors) => errors.extend(lint_errors.iter().map(ToString::to_string)),
+    }
+    if let Err(e) = repo_meta::check_workspace_manifest(root) {
+        errors.push(e);
+    }
     for e in &errors {
         eprintln!("{e}");
     }

@@ -11,6 +11,7 @@ pub mod link;
 pub mod manifest;
 pub mod merge;
 pub mod pixel;
+pub mod repo_meta;
 pub mod report;
 pub mod results;
 pub mod run;

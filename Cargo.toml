@@ -17,7 +17,7 @@ members = [
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
-repository = "https://github.com/yoichiro/noriba"
+repository = "https://github.com/tablyrocks/noriba"
 
 [workspace.dependencies]
 windows = "=0.62.2"
