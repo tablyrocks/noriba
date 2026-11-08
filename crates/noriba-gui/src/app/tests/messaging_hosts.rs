@@ -7,6 +7,7 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::Project;
 
 struct Fixture {
     app: App,
@@ -14,6 +15,18 @@ struct Fixture {
     alpha_term: TerminalId,
     beta: ProjectId,
     beta_term: TerminalId,
+}
+
+impl Fixture {
+    /// The Alpha project, which owns `alpha_term`.
+    fn project(&self) -> &Project {
+        self.app
+            .state()
+            .projects
+            .iter()
+            .find(|p| p.id == self.alpha)
+            .expect("alpha project")
+    }
 }
 
 /// Two projects with a passcode and one terminal each; Alpha is active.
@@ -65,6 +78,52 @@ fn join_full(app: &mut App, tid: TerminalId, raw: bool, share_screen: bool) -> I
         raw,
         share_screen,
     })
+}
+
+/// #44 cycle 2: the host re-checks the role, so a raw IPC client that skips
+/// the CLI parser still gets an error response for an invalid role.
+#[test]
+fn msg_join_with_an_invalid_role_returns_an_error_response() {
+    let mut f = fixture();
+    for role in ["bad role", "bad@role", "bad]role"] {
+        let resp = f.app.handle_ipc_request(IpcRequest::MsgJoin {
+            terminal: f.alpha_term.into_uuid().to_string(),
+            role: role.into(),
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+        });
+        assert!(
+            !resp.ok && resp.error.is_some(),
+            "role {role:?} should get an error response, got {resp:?}"
+        );
+    }
+}
+
+/// #44 cycle 2: `terminal open` with an invalid role answers with an error
+/// response and spawns no terminal, so the project's terminal list is unchanged.
+#[test]
+fn terminal_open_with_an_invalid_role_returns_an_error_response_and_spawns_no_terminal() {
+    let mut f = fixture();
+    let count = f.project().terminals.len();
+    let resp = f.app.handle_ipc_request(IpcRequest::TerminalOpen {
+        terminal: f.alpha_term.into_uuid().to_string(),
+        shell: None,
+        cwd: None,
+        command: vec![],
+        close_on_exit: false,
+        role: Some("bad role".into()),
+        desc: None,
+        auto_enter: false,
+        raw: false,
+        share_screen: true,
+    });
+    assert!(
+        !resp.ok && resp.error.is_some(),
+        "an invalid role should get an error response, got {resp:?}"
+    );
+    assert_eq!(f.project().terminals.len(), count);
 }
 
 #[test]

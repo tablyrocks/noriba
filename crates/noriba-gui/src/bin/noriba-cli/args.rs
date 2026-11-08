@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use noriba_messaging::discovery::validate_role;
 use noriba_viewer::location::{Location, parse_location, split_quote};
 
 use crate::usage::USAGE;
@@ -181,6 +182,9 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
             let Some(role) = t.value("--role") else {
                 return Err(usage_err("msg join: missing required flag --role <ROLE>"));
             };
+            if let Err(reason) = validate_role(role) {
+                return Err(usage_err(format!("msg join: invalid --role: {reason}")));
+            }
             Ok(Cli::MsgJoin {
                 role: role.to_string(),
                 desc: t.value("--desc").map(str::to_string),
@@ -384,6 +388,13 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
             let cwd = t.value("--cwd").map(PathBuf::from);
             let close_on_exit = t.switch("--close-on-exit");
             let role = t.value("--role").map(str::to_string);
+            if let Some(r) = role.as_deref()
+                && let Err(reason) = validate_role(r)
+            {
+                return Err(usage_err(format!(
+                    "terminal open: invalid --role: {reason}"
+                )));
+            }
             let desc = t.value("--desc").map(str::to_string);
             let auto_enter = t.switch("--auto-enter") || role.is_some();
             let raw = t.switch("--raw");
