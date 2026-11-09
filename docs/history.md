@@ -3420,6 +3420,10 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
 
 ## Unreleased / Next Release
 
+- SDD Model Selection & Privacy Boundary (#191):
+  - Updated `noriba-subagent-driven-development` skill to enforce mandatory model selection, eliminating silent fallbacks to unconstrained heavyweight models (e.g. Claude Opus 5.5).
+  - Added upfront Phase 0 privacy assessment to separate work-related confidential development from non-work/OSS development, prohibiting consumer tiers that train on user prompts (such as Google AI Pro with Antigravity CLI) on work tasks.
+  - Documented role-based reasoning tierings (Worker: Sonnet/Flash/Sol with low effort; Reviewers: Opus/Argon/Astra with high effort) across Claude Code, Antigravity CLI, and OpenAI Codex CLI.
 - Links: expand `~/` in clicked paths (#107):
   - `resolve_link_path` in `noriba-viewer` now accepts `home: Option<&str>` and automatically expands leading `~/` and `~\` (and `~` alone) to the user's home directory.
   - Native sessions on Windows and macOS expand `~` using the app's cached home directory (`dirs::home_dir()`).
