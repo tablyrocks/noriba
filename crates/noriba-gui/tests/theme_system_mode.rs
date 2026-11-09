@@ -36,6 +36,12 @@ fn test_theme_system_mode_dynamic_switch() {
     );
     assert_eq!(app.window().test_dark_chrome_requests(), vec![false]);
 
+    // 3.5. Calling on_os_theme_changed with identical value should short-circuit (no extra chrome requests or rebakes)
+    let bakes_before = app.test_shadow_bakes();
+    app.on_os_theme_changed(false);
+    assert_eq!(app.test_shadow_bakes(), bakes_before);
+    assert!(app.window().test_dark_chrome_requests().is_empty());
+
     // 4. When mode is explicit Light or Dark, on_os_theme_changed updates state but does NOT change active theme
     app.settings.appearance.mode = ThemeMode::Light;
     let _ = app.window().test_dark_chrome_requests();

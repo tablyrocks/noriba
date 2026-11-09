@@ -534,6 +534,13 @@ impl Window {
         }
     }
 
+    /// Whether this window's OS dark mode is active.
+    /// Consults hermetic test override or defaults to false for headless test windows,
+    /// querying NSApp for production windows.
+    pub fn os_apps_use_dark(&self) -> bool {
+        super::os_theme::os_apps_use_dark_for(self)
+    }
+
     #[doc(hidden)]
     pub fn test_dark_chrome_requests(&self) -> Vec<bool> {
         match &*self.inner {

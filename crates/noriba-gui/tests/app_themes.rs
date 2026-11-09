@@ -16,7 +16,7 @@ fn a_test_window_records_dark_chrome_requests() {
     );
 }
 
-use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+use noriba_config::{AppTheme, ConcreteThemeMode, ThemeConcept, ThemeMode};
 use noriba_gallery::tokens::Palette;
 use noriba_gui::state::modal::ModalAnimation;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
@@ -45,7 +45,10 @@ fn top_modal_is_closing(app: &App) -> bool {
 #[test]
 fn a_new_app_uses_sky_light() {
     let app = App::new_test_app().expect("test app");
-    assert_eq!(app.test_palette(), Palette::for_theme(AppTheme::default()));
+    assert_eq!(
+        app.test_palette(),
+        Palette::for_concrete_theme(ThemeConcept::Sky, ConcreteThemeMode::Light)
+    );
     assert_eq!(app.window().test_dark_chrome_requests(), vec![false]);
 }
 

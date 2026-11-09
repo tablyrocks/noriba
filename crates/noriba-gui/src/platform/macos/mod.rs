@@ -41,7 +41,7 @@ pub use geometry::dip_to_px;
 pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 pub use open_path::platform_is_package;
 pub use os_notify::set_instance_key as init_os_notifications;
-pub use os_theme::{os_apps_use_dark, set_os_apps_use_dark_for_test};
+pub use os_theme::{os_apps_use_dark, os_apps_use_dark_for, set_os_apps_use_dark_for_test};
 pub use redraw::RedrawScheduler;
 pub use timer::{
     anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, clear_tick_callbacks,

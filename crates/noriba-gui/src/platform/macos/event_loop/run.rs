@@ -262,7 +262,13 @@ pub fn build_main_window(
     // sets the appearance before the window is ordered on screen. No `App`
     // borrow exists yet; test boots keep the system appearance.
     if let AppBoot::Production(args) = &boot {
-        let dark = args.settings.appearance.app_theme().mode == noriba_config::ThemeMode::Dark;
+        let dark = args
+            .settings
+            .appearance
+            .app_theme()
+            .mode
+            .resolve(crate::platform::os_apps_use_dark())
+            == noriba_config::ConcreteThemeMode::Dark;
         crate::platform::macos::window::set_ns_appearance(&window, dark);
     }
     view.boot_with(mtm, boot)?;

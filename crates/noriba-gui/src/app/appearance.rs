@@ -30,6 +30,9 @@ impl App {
 
     /// OS light / dark appearance changed (spec §2.3).
     pub fn on_os_theme_changed(&mut self, is_dark: bool) {
+        if self.os_apps_use_dark == is_dark {
+            return;
+        }
         self.os_apps_use_dark = is_dark;
         if self.settings.appearance.mode == ThemeMode::System {
             self.apply_theme(self.settings.appearance.app_theme());

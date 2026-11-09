@@ -1,17 +1,18 @@
 //! #158 (spec §4.5): the taskbar's light / dark mode, which picks the tray icon's colours, and
 //! the `WM_SETTINGCHANGE` that says it changed.
 
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::cell::Cell;
 
-use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::core::w;
 
-/// Test hook override for `os_apps_use_dark()`.
-/// -1: no override (real registry query)
-///  0: force light (false)
-///  1: force dark (true)
-static TEST_APPS_USE_DARK: AtomicI32 = AtomicI32::new(-1);
+thread_local! {
+    /// Test hook override for `os_apps_use_dark()`.
+    /// `None`: no override (query real registry or default for test windows)
+    /// `Some(b)`: forced value
+    static TEST_APPS_USE_DARK: Cell<Option<bool>> = const { Cell::new(None) };
+}
 
 /// The `WM_SETTINGCHANGE` area name Windows sends when the light / dark mode changes.
 const IMMERSIVE_COLOR_SET: &str = "ImmersiveColorSet";
@@ -22,9 +23,8 @@ const IMMERSIVE_COLOR_SET: &str = "ImmersiveColorSet";
 /// If `AppsUseLightTheme == 0`, dark mode is enabled.
 /// If the value is missing or an error occurs, falls back to `taskbar_uses_dark()`.
 pub fn app_uses_dark() -> bool {
-    let test_override = TEST_APPS_USE_DARK.load(Ordering::Relaxed);
-    if test_override >= 0 {
-        return test_override != 0;
+    if let Some(forced) = TEST_APPS_USE_DARK.with(|c| c.get()) {
+        return forced;
     }
 
     let mut value = 0u32;
@@ -45,6 +45,22 @@ pub fn app_uses_dark() -> bool {
     app_dark_from(read.is_ok().then_some(value))
 }
 
+/// Whether OS applications use dark mode for the given window.
+///
+/// If a test override is set via `set_os_apps_use_dark_for_test`, that override is used.
+/// Otherwise, if the window was created as a test window, defaults to `false` (Light)
+/// without reading the host registry (ensuring hermetic test execution).
+/// For production windows, queries the live registry via `app_uses_dark()`.
+pub fn app_uses_dark_for(hwnd: HWND) -> bool {
+    if let Some(forced) = TEST_APPS_USE_DARK.with(|c| c.get()) {
+        return forced;
+    }
+    if super::is_test_window(hwnd) {
+        return false;
+    }
+    app_uses_dark()
+}
+
 /// Computes whether app mode is dark given an optional `AppsUseLightTheme` registry value.
 /// If `AppsUseLightTheme` is present, 0 means dark mode, non-zero means light.
 /// If missing, falls back to `taskbar_uses_dark()`.
@@ -59,12 +75,7 @@ pub(super) fn app_dark_from(apps_use_light_theme: Option<u32>) -> bool {
 /// Passing `None` clears the override.
 #[doc(hidden)]
 pub fn set_os_apps_use_dark_for_test(dark: Option<bool>) {
-    let val = match dark {
-        None => -1,
-        Some(false) => 0,
-        Some(true) => 1,
-    };
-    TEST_APPS_USE_DARK.store(val, Ordering::Relaxed);
+    TEST_APPS_USE_DARK.with(|c| c.set(dark));
 }
 
 /// Whether the taskbar is dark: HKCU `...\Themes\Personalize` `SystemUsesLightTheme` is 0.

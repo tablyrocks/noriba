@@ -150,7 +150,7 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
         let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let os_apps_use_dark = crate::platform::os_apps_use_dark();
+        let os_apps_use_dark = window.os_apps_use_dark();
         let app_theme = settings.appearance.app_theme();
         let concrete_mode = app_theme.mode.resolve(os_apps_use_dark);
         let palette = Palette::for_concrete_theme(app_theme.concept, concrete_mode);
