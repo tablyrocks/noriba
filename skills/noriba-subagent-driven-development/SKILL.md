@@ -20,6 +20,8 @@ allowed-tools: Bash(noriba-cli *), Bash(cargo *), Bash(git *)
 5. **Hierarchical Orchestration with Sub-Controllers**: For large multi-milestone or cross-platform architectures, the Root Controller can delegate localized sub-plans to Sub-Controllers (Area Leads), decentralizing execution while preserving unified progress tracking.
 6. **Strict Cost Controls & Mandatory Model Tiering**: Subagents must never be spawned without an explicit `--model <MODEL>` flag. Multi-turn implementation loops are constrained to fast, low-cost models (`--model sonnet --effort low`, `gemini-3.8-flash-low`, `gpt-6-sol`), while deep single-turn evaluation is reserved for capable reasoning models (`--model opus --effort high`, `gemini-4-argon-high`, `gpt-6-astra`).
 7. **Data Privacy & Training Boundaries**: Phase 0 enforces a mandatory human gate to assess Work vs Non-Work context. Consumer tiers that train on user inputs (e.g. Google AI Pro) are strictly excluded on work-related tasks, while child subagent CLI engines are decoupled from the parent controller.
+8. **Three-Phase Quality Lifecycle**: Execution proceeds strictly through three disciplined phases: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
+9. **Zero Autonomous Merge Invariant**: The agent must NEVER autonomously merge pull requests into `main` or any protected branch. All branch integration decisions belong exclusively to the human partner.
 
 ---
 
@@ -33,8 +35,10 @@ sequenceDiagram
     actor Controller as Controller (Root / Lead)
     participant Worker as Worker Tab (Implementer)
     participant Reviewer as Reviewer Tab (Fresh Session)
+    actor Human as Human Partner
 
-    Note over Controller: Write task-id-brief.md
+    Note over Controller: Phase 1: Task Iteration Loop
+    Note over Controller: Write task-id-brief.md & init progress.md
     Controller->>Worker: noriba-cli terminal open (bare process launch)
     Controller->>Worker: noriba-cli msg send (bootstrap prompt)
     Note over Worker: Autonomous TDD & unit test execution
@@ -65,18 +69,32 @@ sequenceDiagram
         Reviewer->>Controller: msg send (Status: PASS)
         Controller->>Reviewer: noriba-cli terminal close
         Controller->>Worker: noriba-cli terminal close
+        Note over Controller: Ledger: Task complete
     end
+
+    Note over Controller: Phase 2: Final Whole-Branch Review
+    Controller->>Reviewer: noriba-cli terminal open (Opus / Argon High)
+    Controller->>Reviewer: noriba-cli msg send (MERGE_BASE..HEAD diff & brief)
+    Note over Reviewer: Holistic architecture, QA manifests, cross-platform checks
+    Reviewer->>Controller: msg send (Status: PASS - whole-branch)
+    Controller->>Reviewer: noriba-cli terminal close
+
+    Note over Controller: Phase 3: Finish & Human Integration Gate
+    Note over Controller: Collect rulings from progress.md
+    Controller->>Human: Present rulings & 3 options (Merge / PR / Keep)
+    Note over Controller,Human: STOP & WAIT INDEFINITELY (Zero Autonomous Merge)
 ```
 
 ### Roles Breakdown
 
 | Role | Responsibility | Execution Environment |
 | :--- | :--- | :--- |
-| **Root Controller** | Overall plan orchestration, topology discovery, node registry, task dispatching, final whole-branch integration. | Primary interactive shell in noriba. |
+| **Root Controller** | Overall plan orchestration, topology discovery, node registry, task dispatching, whole-branch review, and human integration gate. | Primary interactive shell in noriba. |
 | **Sub-Controller (Area Lead)** | Milestone or subsystem sub-plan coordination (e.g. platform-specific subsystem or major crate). | Dedicated controller tab on local or remote node. |
 | **Implementer (Worker)** | Test-driven implementation of a single task, cross-platform checks, and report generation. | Long-running terminal tab (kept open during fix loops). |
 | **Spec Compliance Reviewer** | Verification that code strictly adheres to requirements in task brief and design spec. | Fresh, isolated terminal tab (closed after review). |
 | **Code Quality Reviewer** | Verification of code structure, style, invariants, safety rules, and tests. | Fresh, isolated terminal tab (closed after review). |
+| **Whole-Branch Reviewer** | Holistic evaluation of entire branch diff (`MERGE_BASE..HEAD`), architectural cohesion, QA manifests, and cross-platform builds. | Fresh, isolated terminal tab with advanced reasoning model. |
 
 ---
 
@@ -90,6 +108,7 @@ This skill supports multiple AI CLI engines (`claude`, `agy`, `codex`) and match
 | **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c reasoning_effort="low"` |
 | **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
 | **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
+| **Whole-Branch Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
 | **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c reasoning_effort="medium"` |
 
 > [!CAUTION]
@@ -103,9 +122,12 @@ For complete CLI configuration options and engine flags, see the [Model Catalog 
 
 To eliminate operating system command line length limits and shell escaping errors, all substantive task handoffs rely on disk-backed pointer Markdown files under `.superpowers/sdd/<plan-name>/`:
 
+- **Progress Ledger**: `.superpowers/sdd/<plan-name>/progress.md` (Ledger of completed tasks, commit hashes, and controller rulings).
 - **Task Brief**: `.superpowers/sdd/<plan-name>/task-<id>-brief.md` (Scope, requirements, interfaces, files, assertions).
 - **Execution Report**: `.superpowers/sdd/<plan-name>/task-<id>-report.md` (Files modified, unit test outputs, commit IDs).
 - **Review Findings**: `.superpowers/sdd/<plan-name>/task-<id>-review-findings.md` (Line-by-line defect details and suggested remedies).
+- **Final Whole-Branch Review Brief**: `.superpowers/sdd/<plan-name>/final-review-brief.md` (Branch diff range, commit log, spec links).
+- **Final Review Findings**: `.superpowers/sdd/<plan-name>/final-review-findings.md` (Whole-branch defect list and remedies).
 
 ### Normalized Status Strings
 
@@ -114,6 +136,8 @@ All communications over `noriba-cli msg` must conform to normalized status envel
 - `Status: READY_FOR_REVIEW - <task-id>`: Worker signals implementation and unit tests are complete.
 - `Status: PASS - <task-id> (<Review-Stage>)`: Reviewer signals that the designated review stage passed with zero defects.
 - `Status: CHANGES_REQUESTED - <task-id> (<Review-Stage>, Round <n>)`: Reviewer signals defects were identified and recorded.
+- `Status: PASS - whole-branch`: Whole-Branch Reviewer signals branch diff satisfies all specs and invariants.
+- `Status: CHANGES_REQUESTED - whole-branch`: Whole-Branch Reviewer signals branch-level defects identified.
 - `Status: SUB-PLAN COMPLETE - <area>`: Sub-Controller signals that all tasks in its delegated scope are verified and merged.
 - `Status: BLOCKED - <reason>`: Subagent signals an unrecoverable environment or dependency failure.
 
@@ -123,7 +147,7 @@ For complete protocol details, transport mechanisms, and bracketed paste behavio
 
 ## 5. Execution Workflow
 
-When invoked with an implementation plan (e.g. `/noriba-subagent-driven-development <plan-file-path>`), execute the following phases:
+When invoked with an implementation plan (e.g. `/noriba-subagent-driven-development <plan-file-path>`), execute the following three disciplined phases:
 
 ### Phase 0: Setup, Plan Reading & Topology Discovery
 
@@ -152,8 +176,16 @@ Record selections in `.superpowers/sdd/<plan-name>/environment.md`:
 - Read the referenced Design Spec under `docs/superpowers/specs/`.
 - Read `AGENTS.md` and relevant rules under `.agents/rules/`.
 
-#### Step 0.3: Initialize Workspace
+#### Step 0.3: Initialize Workspace & Progress Ledger
 - Create storage directory: `.superpowers/sdd/<plan-name>/`.
+- Initialize progress ledger at `.superpowers/sdd/<plan-name>/progress.md` with:
+  ```markdown
+  # SDD Ledger — plan: <plan-file-path>
+  ```
+- **Compaction Recovery**: If resuming after context compaction or session interruption, read `progress.md`. Tasks marked complete do not need re-dispatch. Any controller decisions overriding ambiguities or defects must be recorded in the ledger as:
+  ```markdown
+  Task <N>: Ruling: <decision> — <reason> — <cost if wrong>
+  ```
 
 #### Step 0.4: Register Controller
 - Check registration status: `noriba-cli msg status`.
@@ -298,11 +330,130 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    noriba-cli terminal close "$WORKER_TID"
    ```
 2. Verify that reviewer tabs have exited cleanly (or close any remaining tab).
-3. Mark task as completed (`- [x]`) in the implementation plan.
+3. Append completion record to `.superpowers/sdd/<plan-name>/progress.md`:
+   ```markdown
+   Task <N>: complete (commits <base7>..<head7>, review clean)
+   ```
+4. Mark task as completed (`- [x]`) in the implementation plan.
 
 ---
 
-## 6. Hierarchical Sub-Controller Delegation
+### Phase 2: Final Whole-Branch Review
+
+After all tasks in the plan have been marked complete in `progress.md`:
+
+#### Step 2.1: Generate Whole-Branch Review Brief
+1. Determine branch diff boundaries:
+   ```bash
+   MERGE_BASE=$(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD)
+   ```
+2. Write `.superpowers/sdd/<plan-name>/final-review-brief.md`:
+   - `MERGE_BASE` and `HEAD` commit hashes.
+   - Summarized commit log (`git log --oneline $MERGE_BASE..HEAD`).
+   - Changed files and diff statistics (`git diff --stat $MERGE_BASE..HEAD`).
+   - Links to the plan, design spec, and applicable QA manifests (`docs/qa/*.toml`).
+   - Summary of any parked items or rulings recorded in `progress.md`.
+
+#### Step 2.2: Dispatch Whole-Branch Reviewer
+Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort high`, `gemini-4-argon-high`, or `gpt-6-astra`):
+
+*Step A: Process Launch*
+- Claude Code:
+  ```bash
+  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+  ```
+- Antigravity CLI (Non-Work Only):
+  ```bash
+  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+  ```
+- OpenAI Codex:
+  ```bash
+  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+  ```
+
+*Step B: Prompt Delivery via Messaging*
+```bash
+noriba-cli msg send --role "reviewer-final" "<whole-branch-reviewer-bootstrap>"
+```
+The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
+
+#### Step 2.3: Adjudicate Findings & Final Clean Gate
+1. Await reviewer verdict:
+   - **Passed (`Status: PASS - whole-branch`)**: Whole-branch evaluation is clean! Proceed to Phase 3.
+   - **Changes Requested (`Status: CHANGES_REQUESTED - whole-branch`)**:
+     1. Review findings in `.superpowers/sdd/<plan-name>/final-review-findings.md`.
+     2. Dispatch at most ONE consolidated fix wave to an implementer tab.
+     3. Verify fixes with a scoped re-review tab.
+     4. Adjudicate any residual non-load-bearing findings by recording rulings in `progress.md`.
+
+---
+
+### Phase 3: Finish & Human Integration Gate
+
+Once the whole-branch review passes cleanly:
+
+#### Step 3.1: Summarize Rulings
+Collect all lines containing `Ruling:` from `.superpowers/sdd/<plan-name>/progress.md` and present them under `### Rulings I made` in the conversation response for human inspection.
+
+#### Step 3.2: Adaptive Completion Gate
+Check whether the `superpowers:finishing-a-development-branch` skill is registered in the agent's available skills catalog:
+
+- **Case A: Superpowers Available**:
+  Delegate directly:
+  ```text
+  Use superpowers:finishing-a-development-branch.
+  ```
+
+- **Case B: Superpowers Absent (Native Finish Protocol)**:
+  Execute the native completion protocol directly:
+  1. **Run Verification Commands**:
+     - `cargo check-win`
+     - `cargo check-mac`
+     - `cargo clippy --workspace --all-targets -- -D warnings`
+     - `cargo fmt --all --check`
+     - `cargo xtask qa lint`
+     - `cargo test --workspace`
+  2. **Present Canonical Human Choices**:
+     Display the exact three integration options and **STOP / WAIT INDEFINITELY**:
+     ```text
+     Implementation and whole-branch review are complete! What would you like to do?
+
+     1. Merge back to <base-branch> locally
+     2. Push and create a Pull Request
+     3. Keep the branch as-is (I'll handle it later)
+
+     Which option?
+     ```
+  3. **Execute Chosen Option Upon Explicit Human Instruction**:
+     - **If Option 1 (Local Merge)**: Switch to `<base-branch>`, pull latest, merge topic branch, verify tests, and delete topic branch if requested.
+     - **If Option 2 (Pull Request)**: Push topic branch (`git push origin <branch>`), create PR via `gh pr create`, output the PR link, and **STOP IMMEDIATELY**.
+     - **If Option 3 (Keep Branch)**: Retain branch and report.
+  4. **Clean Workspace Scratch**:
+     Remove `.superpowers/sdd/<plan-name>/`.
+
+> [!CAUTION]
+> **ZERO AUTONOMOUS MERGE INVARIANT**:
+> The controller agent MUST NEVER run `gh pr merge` or merge pull requests into `main` or any protected branch autonomously. PR merging requires human review on GitHub or an explicit, conversational command from the human partner.
+
+---
+
+## 6. Stopping Conditions
+
+The controller agent executes implementation tasks continuously without interrupting the human partner between tasks. However, four non-negotiable conditions halt execution immediately:
+
+1. **Irreversible or Destructive Operations**: Any command that permanently deletes uncommitted code, destroys stashes, drops worktrees with unpushed work, or performs force-pushes (`git push --force`).
+2. **Security-Sensitive Actions**: Accessing, modifying, or transferring secrets, certificates, authentication tokens, API keys, or permissions.
+3. **External Side Effects Outside Worktree (Zero Autonomous Merge)**:
+   - Autonomous merging of pull requests into `main` or any protected branch (`gh pr merge`).
+   - Pushing commits directly to protected branches (`main`, `master`, `release/*`) without a pull request.
+   - Publishing releases, crates, or packages.
+4. **Unresolvable Plan Defects**: When requirements in the implementation plan fundamentally contradict the codebase and every possible forward path is pure guesswork.
+
+Whenever one of these four conditions is reached, STOP immediately and ask the human partner for explicit guidance.
+
+---
+
+## 7. Hierarchical Sub-Controller Delegation
 
 For large, multi-area initiatives, the Root Controller can delegate entire sub-plans:
 
@@ -324,7 +475,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 
 ---
 
-## 7. Invariants & Rules
+## 8. Invariants & Rules
 
 1. **Preserve Comments & Invariants**: Never defeat, bypass, or weaken subsystem invariants or architectural checks. All existing code comments and docstrings must be preserved.
 2. **Strict English Convention**: All code comments, commit messages (strictly single-line), and documentation must be in English.
@@ -333,13 +484,15 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 5. **Worker Tab Persistence**: Do not pass `--close-on-exit` to implementer worker tabs during task execution. Keep worker sessions alive until both review stages pass.
 6. **Zero Bare Subagent Invariant**: Subagents must NEVER be spawned without an explicit `--model <MODEL>` flag. Omitting the model flag or falling back to unconstrained host defaults is strictly prohibited.
 7. **Privacy Boundary Compliance**: When executing work-related tasks, never use CLI tools or subscription accounts (such as consumer Google AI Pro) where user prompts are trained on.
+8. **Zero Autonomous Merge Invariant**: Never autonomously merge pull requests into `main` or protected branches without explicit human direction. All integration decisions belong exclusively to the human partner.
 
 ---
 
-## 8. Reference Links
+## 9. Reference Links
 
 - [Model Catalog Reference](references/model-catalog.md)
 - [Messaging Protocol Specification](references/messaging-protocol.md)
 - [Implementer Prompt Contract](prompts/implementer-prompt.md)
 - [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md)
 - [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md)
+- [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md)
