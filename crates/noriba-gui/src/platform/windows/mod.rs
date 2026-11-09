@@ -268,6 +268,7 @@ pub use status_item::{
     test_status_item_shell_calls, tray_guid,
 };
 pub use status_popup::{RectPx, popup_origin};
+pub use taskbar_theme::{app_uses_dark as os_apps_use_dark, set_os_apps_use_dark_for_test};
 mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
