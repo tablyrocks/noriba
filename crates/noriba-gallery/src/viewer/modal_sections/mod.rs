@@ -31,11 +31,11 @@ use noriba_render::{Bounds, Canvas, Color, Paint};
 
 mod showcase;
 mod terminal_settings;
+mod terminal_settings_appearance;
 use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
 use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
-use terminal_settings::{
-    draw_terminal_settings_appearance_mockup, draw_terminal_settings_mockup,
-};
+use terminal_settings::draw_terminal_settings_mockup;
+use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
