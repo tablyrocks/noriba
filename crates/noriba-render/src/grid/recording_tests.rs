@@ -18,6 +18,34 @@ fn theme_rgb(c: noriba_config::RgbColor) -> Color {
 }
 
 #[test]
+fn grid_paint_emits_push_and_pop_clip_matching_grid_bounds() {
+    let fonts = FakeFontLoader::new();
+    let mut p = painter(&fonts, 1.0);
+    let row = Row::blank(10);
+    let mut c = RecordingCanvas::new(1.0);
+    p.paint(
+        &mut c,
+        (4.0, 8.0),
+        &[&row],
+        10,
+        1,
+        None,
+        true,
+        &[],
+        None,
+        &[],
+    );
+    assert_eq!(
+        c.cmds.first(),
+        Some(&DrawCmd::PushClip(ClipShape::Rect {
+            bounds: Bounds::new(4.0, 8.0, 4.0 + 10.0 * 6.0, 8.0 + 12.5),
+            antialiased: true,
+        }))
+    );
+    assert_eq!(c.cmds.last(), Some(&DrawCmd::PopClip));
+}
+
+#[test]
 fn a_new_painter_reports_fake_metrics_and_theme_background() {
     let fonts = FakeFontLoader::new();
     let p = painter(&fonts, 1.0);
@@ -102,15 +130,16 @@ fn b_focused_block_cursor_fills_then_restamps_the_glyph_in_default_bg() {
     );
     let theme = ThemeConfig::default();
     let n = c.cmds.len();
-    assert!(n >= 2);
+    assert!(n >= 3);
+    assert_eq!(c.cmds[n - 1], DrawCmd::PopClip);
     assert_eq!(
-        c.cmds[n - 2],
+        c.cmds[n - 3],
         DrawCmd::FillRect {
             bounds: Bounds::new(12.0, 0.0, 18.0, 12.5),
             color: theme_rgb(theme.default_fg),
         }
     );
-    match &c.cmds[n - 1] {
+    match &c.cmds[n - 2] {
         DrawCmd::Text {
             text,
             color,
@@ -261,16 +290,17 @@ fn e_ime_hint_style_draws_the_glyph_at_half_alpha_without_underline_then_the_car
         a: 0.5,
     };
     let n = c.cmds.len();
+    assert_eq!(c.cmds[n - 1], DrawCmd::PopClip);
     // Overlay = bg fill + glyph (no underline for Hint), then the caret
     // (typing: no target clause) — 2 px centred on x = 6.
     assert_eq!(
-        c.cmds[n - 3],
+        c.cmds[n - 4],
         DrawCmd::FillRect {
             bounds: Bounds::new(6.0, 0.0, 18.0, 12.5),
             color: theme_rgb(ThemeConfig::default().default_bg),
         }
     );
-    match &c.cmds[n - 2] {
+    match &c.cmds[n - 3] {
         DrawCmd::Text { text, color, .. } => {
             assert_eq!(text, "私");
             assert_eq!(*color, hint);
@@ -279,7 +309,7 @@ fn e_ime_hint_style_draws_the_glyph_at_half_alpha_without_underline_then_the_car
         other => panic!("expected the hint glyph, got {other:?}"),
     }
     assert_eq!(
-        c.cmds[n - 1],
+        c.cmds[n - 2],
         DrawCmd::FillRect {
             bounds: Bounds::new(5.0, 0.0, 7.0, 12.5),
             color: theme_rgb(ThemeConfig::default().default_fg),

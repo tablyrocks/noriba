@@ -34,7 +34,7 @@ use noriba_config::{FontConfig, ThemeConfig};
 use noriba_terminal::{Color as TermColor, CursorStyle, Row, char_cell_width, cluster_cell_width};
 
 use crate::text_api::{FontHandle, FontLoader, HAlign, TextRun, VAlign};
-use crate::{Affine, Bounds, Canvas, Color, RenderError};
+use crate::{Affine, Bounds, Canvas, ClipShape, Color, RenderError};
 use palette::build_256_palette;
 
 /// Holds the terminal font, its cell metrics and the resolved theme
@@ -261,6 +261,10 @@ impl GridPainter {
             right: origin.0 + cols as f32 * cw,
             bottom: origin.1 + lines as f32 * ch,
         };
+        canvas.push_clip(ClipShape::Rect {
+            bounds: grid_rect,
+            antialiased: true,
+        });
         canvas.fill_rect(grid_rect, self.default_bg);
 
         // 2. Only paint spans with non-default background colors. Contiguous
@@ -381,6 +385,7 @@ impl GridPainter {
         if let Some(view) = composition {
             self.paint_composition_overlay(canvas, origin, &view, cols);
         }
+        canvas.pop_clip();
     }
 
     /// Draw one glyph (a scalar or a full grapheme cluster) into the
