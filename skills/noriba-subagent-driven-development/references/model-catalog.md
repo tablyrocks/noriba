@@ -40,9 +40,11 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Worker (Standard / Balanced)**: `--model gemini-3.8-flash-medium` with `--effort low`
 - **Reviewer / Lead (Capable)**: `--model gemini-4-argon-high` with `--effort high`
 - **Permissions Bypass**: `--dangerously-skip-permissions`
+- **Interactive Initial Prompt Flag**: `-i` / `--prompt-interactive` (required; `agy` does not accept bare positional prompts)
 - **Full Invocations**:
-  - Worker: `agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions "<prompt>"`
-  - Reviewer: `agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions "<prompt>"`
+  - Worker: `agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions -i "<prompt>"`
+  - Reviewer: `agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions -i "<prompt>"`
+
 
 ### OpenAI Codex CLI (`codex`)
 - **Worker (Fast / Cheap)**: `-m gpt-6-luna` with `-c reasoning_effort="low"`
