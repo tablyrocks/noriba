@@ -33,7 +33,9 @@ mod showcase;
 mod terminal_settings;
 use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
 use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
-use terminal_settings::draw_terminal_settings_mockup;
+use terminal_settings::{
+    draw_terminal_settings_appearance_mockup, draw_terminal_settings_mockup,
+};
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
@@ -74,6 +76,7 @@ pub fn calculate_total_height() -> f32 {
         + row(confirm_height(long_url_lines().len()))
         + row(200.0)
         + row(200.0)
+        + row(600.0)
         + row(600.0)
         + 40.0
 }
@@ -368,6 +371,18 @@ pub fn draw_modals_page(
         shadow,
         Rect::new(col0, y, 540.0, 600.0),
         "Settings Modal (v0.5.3, Terminal tab)",
+    );
+    y += 600.0 + ROW_GAP;
+
+    // ── Row 7: Settings Modal Appearance Tab (v0.5.37 System Theme) ──
+    y += LABEL_HEIGHT;
+    draw_terminal_settings_appearance_mockup(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, 540.0, 600.0),
+        "Settings Modal — Appearance Tab (v0.5.37 System Theme)",
     );
 }
 
