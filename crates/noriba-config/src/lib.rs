@@ -29,7 +29,7 @@ pub mod paths;
 pub mod settings;
 pub mod settings_io;
 
-pub use appearance::{AppTheme, AppearanceSettings, ThemeConcept, ThemeMode};
+pub use appearance::{AppTheme, AppearanceSettings, ConcreteThemeMode, ThemeConcept, ThemeMode};
 pub use cli::CliOverrides;
 pub use color::RgbColor;
 pub use color_scheme::{ColorSchemePreset, builtin_color_schemes, find_color_scheme};
