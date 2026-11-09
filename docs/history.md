@@ -3429,4 +3429,9 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - Native sessions on Windows and macOS expand `~` using the app's cached home directory (`dirs::home_dir()`).
   - WSL sessions safely ignore `~` (`unknown → not a link`) when the Linux home directory is unknown, preventing erroneous resolution against the host Windows home.
   - Preserves all security invariants: lexical normalization, UNC shape restrictions, bidi and control character exclusion, and symlink validation.
+- Viewer: highlight Markdown syntax in the raw view (#173):
+  - In `noriba-viewer`, Markdown source lines in the Raw view are now syntax-highlighted using `highlight.js`'s `markdown` grammar via `noribaCode.render`.
+  - Unified `#raw` and `#code` CSS styles for consistent gutter alignment, line numbering (`span.l[data-line]`), padding, and token coloring across themes.
+  - Preserves line selection, citation copying, goto/find navigation, and Preview/Raw scroll position.
+
 

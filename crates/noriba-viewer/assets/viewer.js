@@ -133,8 +133,7 @@
       const keep = scroll ?? scrollRatio();
       docVersion = version ?? null;
       $('doc').innerHTML = html;
-      $('raw').innerHTML = '';
-      raw.split('\n').forEach((line, i) => { const e = document.createElement('span'); e.className = 'l'; e.dataset.line = i + 1; e.textContent = line; $('raw').appendChild(e); });
+      noribaCode.render($('raw'), raw, 'markdown', true);
       document.querySelectorAll('#doc pre code').forEach((c) => window.hljs && hljs.highlightElement(c));
       this.renderMermaidDiagrams(version);
       this.setMode(m);

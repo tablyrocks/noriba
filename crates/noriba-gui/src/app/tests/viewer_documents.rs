@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use crate::app::App;
-use crate::viewer::state::{DocContent, DocStatus};
+use crate::dispatch::WidgetAction;
+use crate::viewer::state::{DocContent, DocStatus, ViewMode};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 
 fn markdown_raw(c: &DocContent) -> &str {
@@ -269,4 +270,56 @@ fn standalone_mermaid_loads_as_mermaid_kind() {
     let s = app.state().viewer.get(tid).unwrap();
     assert_eq!(s.status, DocStatus::Ready);
     assert_eq!(s.content, Some(content));
+}
+
+#[test]
+fn markdown_document_raw_mode_preserves_source_and_toggles_mode() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let dir = tempfile::tempdir().unwrap();
+    let md_path = dir.path().join("sample.md");
+    let markdown_source = "# Title\n\n- item 1\n- item 2\n\n```rust\nfn main() {}\n```\n";
+    std::fs::write(&md_path, markdown_source).unwrap();
+
+    app.open_viewer(tid, md_path);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.state().viewer.get(tid).unwrap().content.is_none() && std::time::Instant::now() < end
+    {
+        app.sync_viewer_documents();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let viewer_state = app.state().viewer.get(tid).unwrap();
+    assert_eq!(viewer_state.status, DocStatus::Ready);
+    assert_eq!(viewer_state.mode, ViewMode::Preview);
+    match viewer_state.content.as_deref().unwrap() {
+        DocContent::Markdown { raw, html } => {
+            assert_eq!(raw, markdown_source);
+            assert!(html.contains("<h1"));
+            assert!(html.contains("item 1"));
+        }
+        _ => panic!("expected DocContent::Markdown"),
+    }
+
+    // Toggle to Raw mode: DocContent must be preserved
+    app.dispatch(WidgetAction::ViewerSetMode(tid, ViewMode::Raw));
+    let viewer_state_raw = app.state().viewer.get(tid).unwrap();
+    assert_eq!(viewer_state_raw.mode, ViewMode::Raw);
+    match viewer_state_raw.content.as_deref().unwrap() {
+        DocContent::Markdown { raw, .. } => {
+            assert_eq!(raw, markdown_source);
+        }
+        _ => panic!("expected DocContent::Markdown"),
+    }
+
+    // Toggle back to Preview mode
+    app.dispatch(WidgetAction::ViewerSetMode(tid, ViewMode::Preview));
+    let viewer_state_preview = app.state().viewer.get(tid).unwrap();
+    assert_eq!(viewer_state_preview.mode, ViewMode::Preview);
+    match viewer_state_preview.content.as_deref().unwrap() {
+        DocContent::Markdown { raw, .. } => {
+            assert_eq!(raw, markdown_source);
+        }
+        _ => panic!("expected DocContent::Markdown"),
+    }
 }
