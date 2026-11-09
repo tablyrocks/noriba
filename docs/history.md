@@ -3433,5 +3433,11 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - In `noriba-viewer`, Markdown source lines in the Raw view are now syntax-highlighted using `highlight.js`'s `markdown` grammar via `noribaCode.render`.
   - Unified `#raw` and `#code` CSS styles for consistent gutter alignment, line numbering (`span.l[data-line]`), padding, and token coloring across themes.
   - Preserves line selection, citation copying, goto/find navigation, and Preview/Raw scroll position.
+- Render: clip terminal grid to grid bounds to prevent glyph bleed (#180):
+  - In `noriba-render`, `GridPainter::paint` now wraps all terminal grid painting operations inside an axis-aligned clip pinned to `grid_rect` (`ClipShape::Rect { bounds: grid_rect, antialiased: true }`).
+  - Prevents full-width box-drawing characters (such as `─`, `│` in Japanese/CJK monospace fonts) and glyph advance overhangs at grid edges from bleeding into the container's 10px body padding or adjacent UI elements.
+  - Retains natural intra-grid overhangs across adjacent cells for font kerning, ClearType, and italic styles.
+  - Added Direct2D pixel readback regression test and registered `RENDER-038` in QA manifest.
+
 
 

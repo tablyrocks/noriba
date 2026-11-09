@@ -523,3 +523,13 @@ tests = [
   "noriba-gui[test:windows_frame_requests]::wake_frame_request_paints_an_iconic_window_as_a_wake",
   "noriba-gui[test:windows_frame_requests]::background_backlog_keeps_draining_while_minimized",
 ]
+
+[[item]]
+id = "RENDER-038"
+title = "Terminal grid rendering is clipped to the grid boundary (cols x lines) on DirectWrite so overhanging or wide box-drawing glyphs at grid edges do not bleed into container padding"
+introduced = "v0.5.37"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[test:grid_bounds_clip]::box_drawing_at_grid_boundary_does_not_bleed_past_bounds",
+]
