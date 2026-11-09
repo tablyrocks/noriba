@@ -3416,3 +3416,13 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - `docs/qa/session-lifecycle.toml`: added `SESS-008` (CLI terminal open and ID output), `SESS-009` (CLI terminal open with synchronous messaging role), and `SESS-010` (CLI terminal close and session termination).
 - Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-06-v0.5.36-review.md`. Zero blocking defects.
 - Gate 1: Windows at `c3155f3a` (gates 11/11, items 337 pass / 0 fail, tests 3991 passed / 0 failed / 10 ignored) and macOS at `c3155f3a` through msg (gates 11/11, items 415 pass / 0 fail, tests 3887 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.36-{windows,macos}.json`; `qa merge` / `qa status v0.5.36`: 0 automated problems.
+
+
+## Unreleased / Next Release
+
+- Links: expand `~/` in clicked paths (#107):
+  - `resolve_link_path` in `noriba-viewer` now accepts `home: Option<&str>` and automatically expands leading `~/` and `~\` (and `~` alone) to the user's home directory.
+  - Native sessions on Windows and macOS expand `~` using the app's cached home directory (`dirs::home_dir()`).
+  - WSL sessions safely ignore `~` (`unknown → not a link`) when the Linux home directory is unknown, preventing erroneous resolution against the host Windows home.
+  - Preserves all security invariants: lexical normalization, UNC shape restrictions, bidi and control character exclusion, and symlink validation.
+
