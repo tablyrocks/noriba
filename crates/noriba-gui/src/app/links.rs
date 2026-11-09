@@ -82,7 +82,8 @@ impl App {
             .or_else(|| spec.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()));
         let is_wsl = spec.shell.is_wsl();
         let distro = self.wsl_distros.get(&tid).map(String::as_str);
-        resolve_link_path(text, cwd.as_deref(), distro, is_wsl)
+        // The session home is wired in by Issue #107 Task 2.
+        resolve_link_path(text, cwd.as_deref(), None, distro, is_wsl)
     }
 
     /// Probe `path` on its own thread; the `WakeFn` is posted once the result

@@ -27,13 +27,14 @@ const PROBE_BYTES: u64 = 8 * 1024;
 pub fn resolve_link_path(
     text: &str,
     cwd: Option<&str>,
+    home: Option<&str>,
     wsl_distro: Option<&str>,
     is_wsl: bool,
 ) -> Option<PathBuf> {
     if !link_path_shape_ok(text) {
         return None;
     }
-    let resolved = resolve_unchecked(text, cwd, wsl_distro, is_wsl)?;
+    let resolved = resolve_unchecked(text, cwd, home, wsl_distro, is_wsl)?;
     let normalized = normalize_lexically(&resolved);
     // The joined path is judged before normalization as well: a UNC cwd
     // (`//host/share` + `a.md`) would otherwise reach the check only after
@@ -250,12 +251,31 @@ pub fn canonical_link_path(path: &Path) -> Option<PathBuf> {
 fn resolve_unchecked(
     text: &str,
     cwd: Option<&str>,
+    home: Option<&str>,
     wsl_distro: Option<&str>,
     is_wsl: bool,
 ) -> Option<PathBuf> {
-    if text.is_empty() || text.chars().any(char::is_control) || has_hidden_format_char(text) {
+    if !text_ok(text) {
         return None;
     }
+    let expanded = expand_tilde(text, home);
+    let text = match &expanded {
+        Some(Tilde::Unknown) => return None,
+        Some(Tilde::Expanded(path)) => {
+            // The home must be absolute: an expansion never falls back to the cwd.
+            let absolute = if is_wsl {
+                path.starts_with('/')
+            } else {
+                Path::new(path).is_absolute()
+                    || is_wsl_unc(&path.replace('/', "\\").to_ascii_lowercase())
+            };
+            if !text_ok(path) || !absolute {
+                return None;
+            }
+            path.as_str()
+        }
+        None => text,
+    };
     if is_wsl {
         let distro = wsl_distro?;
         if text.starts_with('/') {
@@ -269,6 +289,48 @@ fn resolve_unchecked(
         return Some(PathBuf::from(text));
     }
     Some(absolutize(text, Path::new(cwd?), None))
+}
+
+/// Non-empty text with no control, bidi or invisible format character.
+fn text_ok(text: &str) -> bool {
+    !(text.is_empty() || text.chars().any(char::is_control) || has_hidden_format_char(text))
+}
+
+/// The result of expanding a leading `~` (Issue #107).
+#[derive(Debug, PartialEq, Eq)]
+enum Tilde {
+    /// The text with the home directory in place of `~`.
+    Expanded(String),
+    /// The text needs a home directory that is not known.
+    Unknown,
+}
+
+/// Expands `~`, `~/rest` and `~\rest` against `home`; `None` when `text` does
+/// not start that way (`~user/...` is left alone). Trailing separators of the
+/// home are dropped before joining with `\` when the home holds one, `/`
+/// otherwise.
+fn expand_tilde(text: &str, home: Option<&str>) -> Option<Tilde> {
+    let rest = if text == "~" {
+        ""
+    } else {
+        text.strip_prefix("~/")
+            .or_else(|| text.strip_prefix("~\\"))?
+    };
+    let Some(home) = home else {
+        return Some(Tilde::Unknown);
+    };
+    let trimmed = home.trim_end_matches(['/', '\\']);
+    if rest.is_empty() {
+        // A root home (`/`, `C:\`) keeps its separator.
+        let base = if trimmed.is_empty() || trimmed.ends_with(':') {
+            home
+        } else {
+            trimmed
+        };
+        return Some(Tilde::Expanded(base.to_string()));
+    }
+    let sep = if home.contains('\\') { '\\' } else { '/' };
+    Some(Tilde::Expanded(format!("{trimmed}{sep}{rest}")))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -422,6 +484,9 @@ pub fn classify(path: &Path, probe: &Probe, line: Option<u32>) -> LinkAction {
 }
 
 #[cfg(test)]
+mod tilde_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -436,38 +501,44 @@ mod tests {
 
     #[test]
     fn resolves_relative_paths_against_the_cwd() {
-        let got = resolve_link_path("docs/a.md", Some(CWD), None, false).unwrap();
+        let got = resolve_link_path("docs/a.md", Some(CWD), None, None, false).unwrap();
         assert_eq!(got, Path::new(CWD).join("docs").join("a.md"));
     }
 
     #[test]
     fn relative_path_without_a_cwd_is_not_resolved() {
-        assert_eq!(resolve_link_path("docs/a.md", None, None, false), None);
+        assert_eq!(
+            resolve_link_path("docs/a.md", None, None, None, false),
+            None
+        );
     }
 
     #[test]
     fn text_with_control_characters_is_not_resolved() {
         for text in ["a\u{1b}b.md", "a\tb.md", "a\u{9b}b.md"] {
-            assert_eq!(resolve_link_path(text, Some(CWD), None, false), None);
+            assert_eq!(resolve_link_path(text, Some(CWD), None, None, false), None);
         }
     }
 
     #[test]
     fn wsl_paths_need_a_distro() {
         assert_eq!(
-            resolve_link_path("/home/u/a.md", Some("/home/u"), None, true),
+            resolve_link_path("/home/u/a.md", Some("/home/u"), None, None, true),
             None
         );
         let want = Some(PathBuf::from(r"\\wsl.localhost\Ubuntu\home\u\a.md"));
         assert_eq!(
-            resolve_link_path("a.md", Some("/home/u"), Some("Ubuntu"), true),
+            resolve_link_path("a.md", Some("/home/u"), None, Some("Ubuntu"), true),
             want
         );
         assert_eq!(
-            resolve_link_path("/home/u/a.md", Some("/home/u"), Some("Ubuntu"), true),
+            resolve_link_path("/home/u/a.md", Some("/home/u"), None, Some("Ubuntu"), true),
             want
         );
-        assert_eq!(resolve_link_path("a.md", None, Some("Ubuntu"), true), None);
+        assert_eq!(
+            resolve_link_path("a.md", None, None, Some("Ubuntu"), true),
+            None
+        );
     }
 
     #[test]
@@ -480,17 +551,17 @@ mod tests {
             r"\/host\share",
         ] {
             assert_eq!(
-                resolve_link_path(text, Some(CWD), None, false),
+                resolve_link_path(text, Some(CWD), None, None, false),
                 None,
                 "{text}"
             );
         }
         assert_eq!(
-            resolve_link_path("a.md", Some(r"\\host\share"), None, false),
+            resolve_link_path("a.md", Some(r"\\host\share"), None, None, false),
             None
         );
         assert_eq!(
-            resolve_link_path("a.md", Some("//host/share"), None, false),
+            resolve_link_path("a.md", Some("//host/share"), None, None, false),
             None
         );
     }
@@ -499,7 +570,7 @@ mod tests {
     fn wsl_unc_paths_are_still_resolved() {
         for text in [r"\\wsl.localhost\Ubuntu\home\u\a.md", r"\\WSL$\Ubuntu\a.md"] {
             assert_eq!(
-                resolve_link_path(text, Some(CWD), None, false),
+                resolve_link_path(text, Some(CWD), None, None, false),
                 Some(PathBuf::from(text)),
                 "{text}"
             );
@@ -511,14 +582,14 @@ mod tests {
         // `\??\UNC\h\s` reaches the object manager as SMB on Windows.
         for text in [r"\??\UNC\h\s\a.md", "/??/C:/x", r"\??/C:\x", r"/??\UNC\h\s"] {
             assert_eq!(
-                resolve_link_path(text, Some(CWD), None, false),
+                resolve_link_path(text, Some(CWD), None, None, false),
                 None,
                 "{text}"
             );
         }
         // A drive-less cwd joined with such text must not slip through.
         assert_eq!(
-            resolve_link_path(r"\??\UNC\h\s\a.md", Some("/x"), None, false),
+            resolve_link_path(r"\??\UNC\h\s\a.md", Some("/x"), None, None, false),
             None
         );
     }
@@ -527,13 +598,22 @@ mod tests {
     #[test]
     fn a_drive_less_cwd_is_unknown_on_windows() {
         // An OSC 7 `file:///x` cwd has no drive: relative text resolves to nothing.
-        assert_eq!(resolve_link_path("a.md", Some("/x"), None, false), None);
-        assert_eq!(resolve_link_path(r"x\a.md", Some(r"\x"), None, false), None);
+        assert_eq!(
+            resolve_link_path("a.md", Some("/x"), None, None, false),
+            None
+        );
+        assert_eq!(
+            resolve_link_path(r"x\a.md", Some(r"\x"), None, None, false),
+            None
+        );
         // A drive-relative path is not absolute either.
-        assert_eq!(resolve_link_path("C:a.md", Some(CWD), None, false), None);
+        assert_eq!(
+            resolve_link_path("C:a.md", Some(CWD), None, None, false),
+            None
+        );
         // A root-relative path takes the cwd's drive.
         assert_eq!(
-            resolve_link_path(r"\docs\a.md", Some(CWD), None, false),
+            resolve_link_path(r"\docs\a.md", Some(CWD), None, None, false),
             Some(PathBuf::from(r"C:\docs\a.md"))
         );
     }
@@ -546,7 +626,7 @@ mod tests {
         ] {
             let text = format!("docs/a{c}b.md");
             assert_eq!(
-                resolve_link_path(&text, Some(CWD), None, false),
+                resolve_link_path(&text, Some(CWD), None, None, false),
                 None,
                 "{:?}",
                 c
@@ -568,18 +648,18 @@ mod tests {
             "../../net/host/a.md",
         ] {
             assert_eq!(
-                resolve_link_path(text, Some("/Users/test"), None, false),
+                resolve_link_path(text, Some("/Users/test"), None, None, false),
                 None,
                 "{text}"
             );
         }
         assert!(!link_path_shape_ok("/./net/host/a.md"));
         assert!(!link_path_shape_ok("/Users/../net/host/a.md"));
-        assert!(resolve_link_path("a.md", Some("/net/host"), None, false).is_none());
+        assert!(resolve_link_path("a.md", Some("/net/host"), None, None, false).is_none());
         // Only the top-level directories count.
         #[cfg(not(windows))]
         assert_eq!(
-            resolve_link_path("/w/net/a.md", Some("/w"), None, false),
+            resolve_link_path("/w/net/a.md", Some("/w"), None, None, false),
             Some(PathBuf::from("/w/net/a.md"))
         );
     }
