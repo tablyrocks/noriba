@@ -198,4 +198,25 @@ mod tests {
         assert!(js.contains("--natural-width"));
         assert!(js.contains("div.classList.toggle('expanded')"));
     }
+
+    #[test]
+    fn markdown_raw_view_highlight_assets() {
+        let (js_bytes, _) = shell_asset("viewer.js", WINDOWS_ORIGIN).unwrap();
+        let js = String::from_utf8(js_bytes).unwrap();
+        assert!(
+            js.contains("noribaCode.render($('raw'), raw, 'markdown', true);"),
+            "viewer.js should render raw markdown with syntax highlighting"
+        );
+
+        let (css_bytes, _) = shell_asset("viewer.css", WINDOWS_ORIGIN).unwrap();
+        let css = String::from_utf8(css_bytes).unwrap();
+        assert!(
+            css.contains("#raw, #code"),
+            "viewer.css should unify #raw and #code layout styles"
+        );
+        assert!(
+            css.contains(".hljs-bullet"),
+            "viewer.css should include markdown-specific hljs token classes"
+        );
+    }
 }
