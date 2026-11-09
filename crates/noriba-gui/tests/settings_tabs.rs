@@ -513,7 +513,11 @@ fn reopening_settings_shows_the_applied_theme_selected() {
         .collect();
     assert_eq!(selected, ["Pro"]);
     let modes: Vec<bool> = view.theme_modes.iter().map(|m| m.2).collect();
-    assert_eq!(modes, [false, true, false], "Dark selected (Light, Dark, System)");
+    assert_eq!(
+        modes,
+        [false, true, false],
+        "Dark selected (Light, Dark, System)"
+    );
 }
 
 #[test]
@@ -575,10 +579,8 @@ fn appearance_preview_tiles_resolve_with_os_apps_use_dark() {
     assert_eq!(view.theme_modes[2].1, "\u{1F4BB} System");
     assert!(view.theme_modes[2].2, "System mode is active");
 
-    let light_ocean = Palette::for_concrete_theme(
-        ThemeConcept::Ocean,
-        noriba_config::ConcreteThemeMode::Light,
-    );
+    let light_ocean =
+        Palette::for_concrete_theme(ThemeConcept::Ocean, noriba_config::ConcreteThemeMode::Light);
     assert_eq!(
         view.theme_tiles[1].strip,
         [
@@ -599,10 +601,8 @@ fn appearance_preview_tiles_resolve_with_os_apps_use_dark() {
     else {
         panic!("terminal settings view");
     };
-    let dark_ocean = Palette::for_concrete_theme(
-        ThemeConcept::Ocean,
-        noriba_config::ConcreteThemeMode::Dark,
-    );
+    let dark_ocean =
+        Palette::for_concrete_theme(ThemeConcept::Ocean, noriba_config::ConcreteThemeMode::Dark);
     assert_eq!(
         view_dark.theme_tiles[1].strip,
         [

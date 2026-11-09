@@ -34,8 +34,15 @@ impl App {
             return;
         }
         self.os_apps_use_dark = is_dark;
+        for modal in &mut self.state.modal_stack {
+            if let ModalForm::TerminalSettings(state) = &mut modal.form {
+                state.os_apps_use_dark = is_dark;
+            }
+        }
         if self.settings.appearance.mode == ThemeMode::System {
             self.apply_theme(self.settings.appearance.app_theme());
+        } else if !self.state.modal_stack.is_empty() {
+            self.invalidate();
         }
     }
 

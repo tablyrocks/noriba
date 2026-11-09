@@ -56,7 +56,7 @@ pub enum TerminalSettingsFocus {
     RightClickPaste,
     OsNotifications,
     HideMessage,
-    /// v0.5.3: the Light / Dark switch of the Appearance tab.
+    /// v0.5.3: the Light / Dark / System mode switch of the Appearance tab.
     ThemeMode,
     /// v0.5.3: the 4 x 2 theme tiles of the Appearance tab.
     ThemeTiles,
