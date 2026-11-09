@@ -1,10 +1,11 @@
-# noriba Issue #50 設計: System テーマモード (OS の Dark / Light 設定への自動追従)
+# noriba Issue #50 設計: System テーマモード (OS の Dark / Light 設定への自動追従) [v0.5.37]
 
 - 日付: 2026-11-10
+- バージョン: `v0.5.37`
 - 分類: Architectural (spec → plan → 実装)
 - ブランチ: `feature/issue-50-system-theme-mode`
 - 関連: GitHub Issue #50, roadmap §5.3, [`2026-10-09-noriba-v0.5.3-app-themes-design.md`](2026-10-09-noriba-v0.5.3-app-themes-design.md), Issue #158 (タスクバー・ステータスアイコン)
-- 完了の条件: Gate 1 (両 OS の `cargo check-win` / `cargo check-mac` / `cargo test --workspace` / `cargo clippy`) + Gate 2 (レビュー)。
+- 完了の条件: Gate 1 (両 OS の `cargo check-win` / `cargo check-mac` / `cargo test --workspace` / `cargo clippy` / `cargo xtask qa run`) + Gate 2 (レビュー)。
 
 ---
 
