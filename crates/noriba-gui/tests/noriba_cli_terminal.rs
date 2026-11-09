@@ -210,3 +210,53 @@ fn terminal_close_unknown_fails() {
             .contains("terminal not found")
     );
 }
+
+#[test]
+fn terminal_open_with_role_joins_messaging_bus_synchronously() {
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+
+    let req = IpcRequest::TerminalOpen {
+        terminal: caller.to_string(),
+        shell: None,
+        cwd: None,
+        command: vec!["fake-agent".into(), "--model".into(), "haiku".into()],
+        close_on_exit: false,
+        role: Some("sdd-worker-1".into()),
+        desc: Some("SDD Worker Task 1".into()),
+        auto_enter: true,
+        raw: false,
+        share_screen: true,
+    };
+    let resp = app.handle_ipc_request(req);
+    assert!(resp.ok, "terminal open failed: {:?}", resp.error);
+    let new_tid_str = resp.data.expect("returns terminal id in data");
+    let new_tid: TerminalId = new_tid_str.parse().expect("valid terminal uuid");
+
+    // Terminal must exist in app state
+    assert!(app.has_terminal(new_tid));
+
+    // Verify messaging status has joined
+    let status_req = IpcRequest::MsgStatus {
+        terminal: new_tid.to_string(),
+    };
+    let status_resp = app.handle_ipc_request(status_req);
+    assert!(status_resp.ok, "status failed: {:?}", status_resp.error);
+    let status_data = status_resp.data.expect("status data present");
+    assert!(status_data.contains("Joined: true"));
+    assert!(status_data.contains("Role: sdd-worker-1"));
+    assert!(status_data.contains("Description: SDD Worker Task 1"));
+
+    // Verify terminal close cleanly unregisters
+    let close_req = IpcRequest::TerminalClose {
+        terminal: caller.to_string(),
+        target_id: new_tid_str,
+    };
+    let close_resp = app.handle_ipc_request(close_req);
+    assert!(
+        close_resp.ok,
+        "terminal close failed: {:?}",
+        close_resp.error
+    );
+    assert!(!app.has_terminal(new_tid));
+}
