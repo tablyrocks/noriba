@@ -29,7 +29,7 @@
 **Interfaces:**
 - Produces: Normalized model catalogs and status message schemas referenced by worker and reviewer prompts.
 
-- [ ] **Step 1: Write model catalog reference**
+- [x] **Step 1: Write model catalog reference**
 
 Create `skills/noriba-subagent-driven-development/references/model-catalog.md`:
 
@@ -70,7 +70,7 @@ This catalog specifies recommended model identifiers and reasoning effort flags 
 | **Sub-Controller (Area Lead)** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
 ```
 
-- [ ] **Step 2: Write messaging protocol reference**
+- [x] **Step 2: Write messaging protocol reference**
 
 Create `skills/noriba-subagent-driven-development/references/messaging-protocol.md`:
 
@@ -109,7 +109,7 @@ To maintain strict bounds on command-line argument lengths and shell quotation, 
 - `task-<id>-review-findings.md`: Line-by-line defect reports from reviewers.
 ```
 
-- [ ] **Step 3: Commit reference files**
+- [x] **Step 3: Commit reference files**
 
 ```bash
 git add skills/noriba-subagent-driven-development/references/
@@ -129,7 +129,7 @@ git commit -m "docs(skills): add model catalog and messaging protocol references
 - Consumes: `references/messaging-protocol.md`, `references/model-catalog.md`.
 - Produces: Bootstrap prompt contracts passed to `noriba-cli terminal open -- <cli> "<prompt>"`.
 
-- [ ] **Step 1: Write implementer prompt contract**
+- [x] **Step 1: Write implementer prompt contract**
 
 Create `skills/noriba-subagent-driven-development/prompts/implementer-prompt.md`:
 
@@ -155,7 +155,7 @@ Your role: implement a single task according to its brief, verify with tests, an
 7. **DO NOT EXIT**. Remain at the interactive prompt waiting for review results or fix requests.
 ```
 
-- [ ] **Step 2: Write spec compliance reviewer prompt contract**
+- [x] **Step 2: Write spec compliance reviewer prompt contract**
 
 Create `skills/noriba-subagent-driven-development/prompts/spec-reviewer-prompt.md`:
 
@@ -182,7 +182,7 @@ Your role: verify that the implemented code meets all requirements of the task b
 7. Exit immediately when complete.
 ```
 
-- [ ] **Step 3: Write code quality reviewer prompt contract**
+- [x] **Step 3: Write code quality reviewer prompt contract**
 
 Create `skills/noriba-subagent-driven-development/prompts/quality-reviewer-prompt.md`:
 
@@ -208,7 +208,7 @@ Your role: verify code structure, test rigor, naming conventions, architectural 
 5. Exit immediately when complete.
 ```
 
-- [ ] **Step 4: Commit prompt contracts**
+- [x] **Step 4: Commit prompt contracts**
 
 ```bash
 git add skills/noriba-subagent-driven-development/prompts/
@@ -226,7 +226,7 @@ git commit -m "docs(skills): add worker and reviewer prompt contracts (#189)"
 - Consumes: `noriba-gui::app::App`, `noriba-viewer::protocol::IpcRequest`.
 - Produces: Automated verification in CI that terminal open with `--role` and `--auto-enter` sets up the messaging registration correctly.
 
-- [ ] **Step 1: Write integration test for worker terminal registration**
+- [x] **Step 1: Write integration test for worker terminal registration**
 
 Add the following test function to `crates/noriba-gui/tests/noriba_cli_terminal.rs`:
 
@@ -267,18 +267,18 @@ fn terminal_open_with_role_joins_messaging_bus_synchronously() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it passes**
+- [x] **Step 2: Run test to verify it passes**
 
 Run: `cargo test -p noriba-gui --test noriba_cli_terminal terminal_open_with_role_joins_messaging_bus_synchronously`
 Expected: PASS
 
-- [ ] **Step 3: Verify cross-platform checks**
+- [x] **Step 3: Verify cross-platform checks**
 
 Run: `cargo check-win`
 Run: `cargo check-mac`
 Expected: PASS with 0 warnings.
 
-- [ ] **Step 4: Commit integration test**
+- [x] **Step 4: Commit integration test**
 
 ```bash
 git add crates/noriba-gui/tests/noriba_cli_terminal.rs
@@ -296,7 +296,7 @@ git commit -m "test(gui): verify terminal open with role and auto-enter for sdd 
 - Consumes: `prompts/implementer-prompt.md`, `prompts/spec-reviewer-prompt.md`, `prompts/quality-reviewer-prompt.md`, `references/model-catalog.md`, `references/messaging-protocol.md`.
 - Produces: The primary entry point for executing plans with visible noriba tabs and multi-PC swarm coordination.
 
-- [ ] **Step 1: Write `skills/noriba-subagent-driven-development/SKILL.md`**
+- [x] **Step 1: Write `skills/noriba-subagent-driven-development/SKILL.md`**
 
 Create `skills/noriba-subagent-driven-development/SKILL.md` with:
 - Frontmatter (name: `noriba-subagent-driven-development`, description, allowed-tools).
@@ -312,11 +312,11 @@ Create `skills/noriba-subagent-driven-development/SKILL.md` with:
      - Close tabs upon passing (`noriba-cli terminal close <id>`).
   4. Final Whole-Branch Verification & Commit.
 
-- [ ] **Step 2: Verify skill markdown formatting and file paths**
+- [x] **Step 2: Verify skill markdown formatting and file paths**
 
 Ensure all file links, mermaid diagrams, and bash snippets are valid Markdown and reference existing files.
 
-- [ ] **Step 3: Commit skill definition**
+- [x] **Step 3: Commit skill definition**
 
 ```bash
 git add skills/noriba-subagent-driven-development/SKILL.md
@@ -330,17 +330,17 @@ git commit -m "feat(skills): implement noriba-subagent-driven-development skill 
 **Files:**
 - Test: Execute a dry-run or verification plan with `noriba-subagent-driven-development`.
 
-- [ ] **Step 1: Run workspace linting and formatting**
+- [x] **Step 1: Run workspace linting and formatting**
 
 Run: `cargo fmt --all --check`
 Run: `cargo clippy --workspace --all-targets -- -D warnings`
 Expected: PASS
 
-- [ ] **Step 2: Verify git status and clean tree**
+- [x] **Step 2: Verify git status and clean tree**
 
 Run: `git status`
 Expected: clean working directory.
 
-- [ ] **Step 3: Record verification in history notes if applicable**
+- [x] **Step 3: Record verification in history notes if applicable**
 
 Confirm all references in `docs/history.md` or PR notes.
