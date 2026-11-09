@@ -68,7 +68,8 @@ impl App {
 
     /// `text` (a path as written in terminal `tid`) as an absolute path: from
     /// the session's OSC 7 cwd (else the saved cwd) and, for WSL, its noted
-    /// distribution. `None` when it cannot be resolved.
+    /// distribution. A leading `~` expands to the app's cached home (never
+    /// for WSL). `None` when it cannot be resolved.
     pub(in crate::app) fn resolve_link_target_path(
         &self,
         tid: TerminalId,
@@ -82,8 +83,15 @@ impl App {
             .or_else(|| spec.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()));
         let is_wsl = spec.shell.is_wsl();
         let distro = self.wsl_distros.get(&tid).map(String::as_str);
-        // The session home is wired in by Issue #107 Task 2.
-        resolve_link_path(text, cwd.as_deref(), None, distro, is_wsl)
+        // Issue #107: `~` expands to the host home; a WSL session's home is
+        // its Linux home, which noriba does not know, so `~` there resolves
+        // to nothing rather than to the host home.
+        let home = if is_wsl {
+            None
+        } else {
+            self.home_dir.as_deref().and_then(|p| p.to_str())
+        };
+        resolve_link_path(text, cwd.as_deref(), home, distro, is_wsl)
     }
 
     /// Probe `path` on its own thread; the `WakeFn` is posted once the result

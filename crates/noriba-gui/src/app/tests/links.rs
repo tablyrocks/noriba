@@ -285,3 +285,52 @@ fn a_symlink_is_confirmed_and_opened_as_its_target() {
         assert_eq!(app.window().test_opened_paths(), vec![real]);
     }
 }
+
+#[test]
+fn activating_a_tilde_link_resolves_against_app_home_dir() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("notes.md"), "# notes\n").unwrap();
+    // The cwd is elsewhere so only the home can find the file.
+    let cwd = tempfile::tempdir().unwrap();
+    let (mut app, tid) = app_in(cwd.path());
+    app.home_dir = Some(home.path().to_path_buf());
+    app.activate_link(tid, path("~/notes.md", None));
+    app.test_wait_link_probes();
+    let v = app.state().viewer.get(tid).expect("the viewer opened");
+    assert_eq!(v.path, canonical(&home.path().join("notes.md")));
+    assert!(notices(&app).is_empty());
+}
+
+#[test]
+fn activating_a_tilde_link_with_no_known_home_does_nothing() {
+    let cwd = tempfile::tempdir().unwrap();
+    std::fs::write(cwd.path().join("notes.md"), "# notes\n").unwrap();
+    let (mut app, tid) = app_in(cwd.path());
+    app.home_dir = None;
+    app.activate_link(tid, path("~/notes.md", None));
+    app.test_wait_link_probes();
+    assert!(app.state().viewer.get(tid).is_none());
+    assert!(notices(&app).is_empty());
+    assert!(app.modal_stack().is_empty());
+}
+
+#[test]
+fn activating_a_tilde_link_in_wsl_is_ignored_when_home_is_unknown() {
+    use crate::state::shell_choice::ShellChoice;
+    // The host home must never stand in for the Linux home of a WSL session,
+    // even one shaped like a Linux path (it would become a WSL UNC path).
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _fake) = app.test_seed_fake_session();
+    app.home_dir = Some(std::path::PathBuf::from("/home/u"));
+    let wsl = ShellChoice::Wsl {
+        distribution: Some("Ubuntu".into()),
+    };
+    app.state_mut().find_terminal_mut(tid).unwrap().shell = wsl.clone();
+    app.note_wsl_distro(tid, &wsl);
+    app.test_set_terminal_cwd(tid, "/home/u");
+    app.activate_link(tid, path("~/notes.md", None));
+    app.test_wait_link_probes();
+    assert!(app.state().viewer.get(tid).is_none());
+    assert!(notices(&app).is_empty());
+    assert!(app.modal_stack().is_empty());
+}
