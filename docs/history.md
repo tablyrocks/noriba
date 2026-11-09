@@ -3416,3 +3416,12 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - `docs/qa/session-lifecycle.toml`: added `SESS-008` (CLI terminal open and ID output), `SESS-009` (CLI terminal open with synchronous messaging role), and `SESS-010` (CLI terminal close and session termination).
 - Gate 2: Whole-branch review documented under `docs/superpowers/reviews/2026-11-06-v0.5.36-review.md`. Zero blocking defects.
 - Gate 1: Windows at `c3155f3a` (gates 11/11, items 337 pass / 0 fail, tests 3991 passed / 0 failed / 10 ignored) and macOS at `c3155f3a` through msg (gates 11/11, items 415 pass / 0 fail, tests 3887 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.36-{windows,macos}.json`; `qa merge` / `qa status v0.5.36`: 0 automated problems.
+
+
+## Unreleased / Next Release
+
+- SDD Model Selection & Privacy Boundary (#191):
+  - Updated `noriba-subagent-driven-development` skill to enforce mandatory model selection, eliminating silent fallbacks to unconstrained heavyweight models (e.g. Claude Opus 5.5).
+  - Added upfront Phase 0 privacy assessment to separate work-related confidential development from non-work/OSS development, prohibiting consumer tiers that train on user prompts (such as Google AI Pro with Antigravity CLI) on work tasks.
+  - Documented role-based reasoning tierings (Worker: Sonnet/Flash/Sol with low effort; Reviewers: Opus/Argon/Astra with high effort) across Claude Code, Antigravity CLI, and OpenAI Codex CLI.
+
