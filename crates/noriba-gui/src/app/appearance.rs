@@ -1,7 +1,7 @@
 //! v0.5.3: the app theme (spec §5-§6).
 
 use noriba_config::settings::TerminalSettings;
-use noriba_config::{AppTheme, ThemeMode};
+use noriba_config::{AppTheme, ConcreteThemeMode, ThemeMode};
 use noriba_gallery::tokens::Palette;
 
 use super::App;
@@ -9,16 +9,31 @@ use crate::state::modal::ModalForm;
 use crate::state::modal::terminal_settings::TerminalSettingsState;
 
 impl App {
+    /// Whether OS applications currently use dark mode.
+    pub fn os_apps_use_dark(&self) -> bool {
+        self.os_apps_use_dark
+    }
+
     /// The only way the app theme changes (spec §6.1): swap the palette,
     /// re-bake the shadows it tints, match the title bar and repaint
     /// everything, including the toast overlay's kept frame.
     pub(crate) fn apply_theme(&mut self, theme: AppTheme) {
-        self.palette = Palette::for_theme(theme);
+        let concrete = theme.mode.resolve(self.os_apps_use_dark);
+        self.palette = Palette::for_concrete_theme(theme.concept, concrete);
         self.rebake_shadows();
         self.bump_render_epoch();
         self.overlay_drawn = None;
-        self.window().set_dark_chrome(theme.mode == ThemeMode::Dark);
+        self.window()
+            .set_dark_chrome(concrete == ConcreteThemeMode::Dark);
         self.invalidate();
+    }
+
+    /// OS light / dark appearance changed (spec §2.3).
+    pub fn on_os_theme_changed(&mut self, is_dark: bool) {
+        self.os_apps_use_dark = is_dark;
+        if self.settings.appearance.mode == ThemeMode::System {
+            self.apply_theme(self.settings.appearance.app_theme());
+        }
     }
 
     /// Save (spec §6.2): store and apply the theme edited in Settings when

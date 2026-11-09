@@ -58,9 +58,12 @@ impl App {
         }
     }
 
-    /// The OS switched between light and dark (#158): push the last view again, even though it
+    /// The OS switched between light and dark (#158, #50): push the last view again, even though it
     /// did not change, so the platform recomposes the icon / title in the new appearance's colours.
+    /// Also notifies the app theme of OS appearance change for dynamic theme switching.
     pub fn on_os_appearance_changed(&mut self) {
+        let is_dark = crate::platform::os_apps_use_dark();
+        self.on_os_theme_changed(is_dark);
         if let Some(view) = self.status_item_last.clone() {
             self.window().refresh_status_item(view);
         }

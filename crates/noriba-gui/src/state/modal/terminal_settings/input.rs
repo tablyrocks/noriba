@@ -157,6 +157,7 @@ impl TerminalSettingsState {
                 self.app_theme.mode = match self.app_theme.mode {
                     ThemeMode::Light => ThemeMode::Dark,
                     ThemeMode::Dark => ThemeMode::Light,
+                    ThemeMode::System => ThemeMode::Dark,
                 };
                 ModalKeyAction::Ignore
             }

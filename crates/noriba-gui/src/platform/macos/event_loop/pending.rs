@@ -207,6 +207,8 @@ pub enum PendingInput {
     /// #144: the menu bar item was clicked or the popup panel got input
     /// (`App::on_status_item_input`).
     StatusItem(crate::status_item::StatusItemInput),
+    /// OS light / dark appearance changed (Issue #50).
+    OsAppearanceChanged,
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
