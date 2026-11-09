@@ -15,7 +15,7 @@ mod pop;
 mod pro;
 mod sky;
 
-use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+use noriba_config::{AppTheme, ConcreteThemeMode, ThemeConcept};
 
 use crate::tokens::palette::{Palette, Rgb};
 
@@ -60,13 +60,13 @@ pub(super) struct ThemeCore {
 
 impl ThemeCore {
     /// The full palette: the remaining fields follow spec §3.2.
-    const fn finish(self, mode: ThemeMode) -> Palette {
+    const fn finish(self, mode: ConcreteThemeMode) -> Palette {
         let on_danger = if self.danger.r == 0xFF && self.danger.g == 0x00 && self.danger.b == 0x00 {
             Rgb::new(0x00, 0x00, 0x00)
         } else {
             match mode {
-                ThemeMode::Light => Rgb::new(0xFF, 0xFF, 0xFF),
-                ThemeMode::Dark => Rgb::new(0x1F, 0x0A, 0x0A),
+                ConcreteThemeMode::Light => Rgb::new(0xFF, 0xFF, 0xFF),
+                ConcreteThemeMode::Dark => Rgb::new(0x1F, 0x0A, 0x0A),
             }
         };
         Palette {
@@ -124,11 +124,11 @@ impl ThemeCore {
 }
 
 impl Palette {
-    /// The palette of one of the 24 app themes (spec §3.4).
-    pub fn for_theme(theme: AppTheme) -> Palette {
+    /// The palette of one of the 24 app themes (spec §3.4) for a concrete mode.
+    pub fn for_concrete_theme(concept: ThemeConcept, mode: ConcreteThemeMode) -> Palette {
+        use ConcreteThemeMode as M;
         use ThemeConcept as C;
-        use ThemeMode as M;
-        let core = match (theme.concept, theme.mode) {
+        let core = match (concept, mode) {
             (C::Sky, M::Light) => sky::LIGHT,
             (C::Sky, M::Dark) => sky::DARK,
             (C::Ocean, M::Light) => ocean::LIGHT,
@@ -154,30 +154,107 @@ impl Palette {
             (C::MonoCrt, M::Light) => mono_crt::LIGHT,
             (C::MonoCrt, M::Dark) => mono_crt::DARK,
         };
-        core.finish(theme.mode)
+        core.finish(mode)
+    }
+
+    /// The palette of one of the app themes (spec §3.4), resolving `ThemeMode::System`
+    /// against the current OS appearance.
+    pub fn for_theme(theme: AppTheme) -> Palette {
+        let concrete = theme.mode.resolve(os_appearance_is_dark());
+        Self::for_concrete_theme(theme.concept, concrete)
     }
 
     /// Convenience helper: the `cool-dark` palette.
     pub fn cool_dark() -> Palette {
-        Self::for_theme(noriba_config::AppTheme {
-            concept: noriba_config::ThemeConcept::Cool,
-            mode: noriba_config::ThemeMode::Dark,
-        })
+        Self::for_concrete_theme(ThemeConcept::Cool, ConcreteThemeMode::Dark)
     }
+}
+
+/// Detects whether the host OS application theme is dark.
+#[cfg(target_os = "windows")]
+pub fn os_appearance_is_dark() -> bool {
+    use std::mem::size_of;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+
+    let mut value = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    // SAFETY: static NUL-terminated wide strings; writing at most `bytes` into `value`.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut bytes),
+        )
+    };
+    if read.is_ok() {
+        return value == 0;
+    }
+
+    // Fallback: check SystemUsesLightTheme or default to dark (Windows 11 default).
+    let mut sys_value = 0u32;
+    let mut sys_bytes = size_of::<u32>() as u32;
+    let sys_read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut sys_value as *mut u32).cast()),
+            Some(&mut sys_bytes),
+        )
+    };
+    if sys_read.is_ok() {
+        sys_value == 0
+    } else {
+        false
+    }
+}
+
+/// Detects whether the host OS application theme is dark.
+#[cfg(target_os = "macos")]
+pub fn os_appearance_is_dark() -> bool {
+    use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
+    use objc2_foundation::{MainThreadMarker, NSArray};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let effective = app.effectiveAppearance();
+    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    effective
+        .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[aqua, dark]))
+        .is_some_and(|best| &*best == dark)
+}
+
+/// Detects whether the host OS application theme is dark (fallback for unsupported OS).
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn os_appearance_is_dark() -> bool {
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+    use noriba_config::{AppTheme, ConcreteThemeMode, ThemeConcept, ThemeMode};
 
     fn all() -> Vec<(AppTheme, Palette)> {
         ThemeConcept::ALL
             .into_iter()
             .flat_map(|concept| {
-                [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
+                [ConcreteThemeMode::Light, ConcreteThemeMode::Dark].map(|concrete| {
+                    let mode = match concrete {
+                        ConcreteThemeMode::Light => ThemeMode::Light,
+                        ConcreteThemeMode::Dark => ThemeMode::Dark,
+                    };
                     let t = AppTheme { concept, mode };
-                    (t, Palette::for_theme(t))
+                    (t, Palette::for_concrete_theme(concept, concrete))
                 })
             })
             .collect()
@@ -269,8 +346,8 @@ mod tests {
         }
         // The Light and Dark themes of a concept differ in their status colors.
         for concept in ThemeConcept::ALL {
-            let [light, dark] = [ThemeMode::Light, ThemeMode::Dark]
-                .map(|mode| Palette::for_theme(AppTheme { concept, mode }));
+            let [light, dark] = [ConcreteThemeMode::Light, ConcreteThemeMode::Dark]
+                .map(|mode| Palette::for_concrete_theme(concept, mode));
             assert!(
                 tokens
                     .iter()
@@ -428,11 +505,8 @@ mod tests {
 
     #[test]
     fn eightbit_themes_use_only_pure_digital_8_colors() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::for_theme(AppTheme {
-                concept: ThemeConcept::EightBit,
-                mode,
-            });
+        for mode in [ConcreteThemeMode::Light, ConcreteThemeMode::Dark] {
+            let p = Palette::for_concrete_theme(ThemeConcept::EightBit, mode);
             let core_colors = [
                 ("canvas", p.canvas),
                 ("surface", p.surface),
@@ -470,5 +544,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn for_theme_resolves_system_mode() {
+        let os_dark = os_appearance_is_dark();
+        let system_palette = Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode: ThemeMode::System,
+        });
+        let expected_concrete = if os_dark {
+            ConcreteThemeMode::Dark
+        } else {
+            ConcreteThemeMode::Light
+        };
+        let concrete_palette = Palette::for_concrete_theme(ThemeConcept::Sky, expected_concrete);
+        assert_eq!(system_palette, concrete_palette);
+    }
+
+    #[test]
+    fn system_mode_resolves_correctly_to_concrete() {
+        assert_eq!(ThemeMode::System.resolve(true), ConcreteThemeMode::Dark);
+        assert_eq!(ThemeMode::System.resolve(false), ConcreteThemeMode::Light);
+        let dark_palette =
+            Palette::for_concrete_theme(ThemeConcept::Sky, ThemeMode::System.resolve(true));
+        let light_palette =
+            Palette::for_concrete_theme(ThemeConcept::Sky, ThemeMode::System.resolve(false));
+        assert_eq!(
+            dark_palette,
+            Palette::for_concrete_theme(ThemeConcept::Sky, ConcreteThemeMode::Dark)
+        );
+        assert_eq!(
+            light_palette,
+            Palette::for_concrete_theme(ThemeConcept::Sky, ConcreteThemeMode::Light)
+        );
+        assert_ne!(dark_palette, light_palette);
     }
 }

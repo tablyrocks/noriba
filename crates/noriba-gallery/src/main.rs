@@ -30,7 +30,7 @@ fn main() -> Result<()> {
         (Some("--theme"), Some(id)) => {
             let theme = noriba_config::AppTheme::parse(id).ok_or_else(|| {
                 anyhow::anyhow!(
-                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: light dark)"
+                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: system light dark)"
                 )
             })?;
             noriba_gallery::tokens::Palette::for_theme(theme)
@@ -73,7 +73,7 @@ fn main() -> Result<()> {
         (Some("--theme"), Some(id)) => {
             let theme = noriba_config::AppTheme::parse(id).ok_or_else(|| {
                 anyhow::anyhow!(
-                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: light dark)"
+                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: system light dark)"
                 )
             })?;
             noriba_gallery::tokens::Palette::for_theme(theme)
