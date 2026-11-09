@@ -513,7 +513,106 @@ fn reopening_settings_shows_the_applied_theme_selected() {
         .collect();
     assert_eq!(selected, ["Pro"]);
     let modes: Vec<bool> = view.theme_modes.iter().map(|m| m.2).collect();
-    assert_eq!(modes, [false, true], "Dark selected");
+    assert_eq!(modes, [false, true, false], "Dark selected (Light, Dark, System)");
+}
+
+#[test]
+fn appearance_mode_buttons_three_way_cycle() {
+    use TerminalSettingsFocus as F;
+    let mut s = appearance_state(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Light,
+    });
+    s.focused_control = F::ThemeMode;
+
+    // Right / Space / Enter: Light -> Dark -> System -> Light
+    s.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
+    s.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::System);
+    s.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Light);
+
+    s.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
+    s.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::System);
+    s.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Light);
+
+    // Left: System -> Dark -> Light -> System
+    // From Light, Left goes to System:
+    s.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::System);
+    s.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
+    s.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Light);
+
+    // Click sets mode directly
+    s.handle_click(WidgetId::TerminalSettingsThemeMode(ThemeMode::System));
+    assert_eq!(s.app_theme.mode, ThemeMode::System);
+    assert_eq!(s.focused_control, F::ThemeMode);
+}
+
+#[test]
+fn appearance_preview_tiles_resolve_with_os_apps_use_dark() {
+    let mut s = appearance_state(AppTheme {
+        concept: ThemeConcept::Ocean,
+        mode: ThemeMode::System,
+    });
+    s.os_apps_use_dark = false; // OS light
+    let mut modal = settings_modal();
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        **state = s;
+    }
+    let ModalFormView::TerminalSettings(view) =
+        modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 900.0))
+    else {
+        panic!("terminal settings view");
+    };
+    assert_eq!(view.theme_modes.len(), 3);
+    assert_eq!(view.theme_modes[2].1, "\u{1F4BB} System");
+    assert!(view.theme_modes[2].2, "System mode is active");
+
+    let light_ocean = Palette::for_concrete_theme(
+        ThemeConcept::Ocean,
+        noriba_config::ConcreteThemeMode::Light,
+    );
+    assert_eq!(
+        view.theme_tiles[1].strip,
+        [
+            light_ocean.canvas,
+            light_ocean.primary,
+            light_ocean.secondary,
+            light_ocean.terminal_bg
+        ],
+        "System mode with os_apps_use_dark=false previews light palette"
+    );
+
+    // Now test with os_apps_use_dark = true
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.os_apps_use_dark = true;
+    }
+    let ModalFormView::TerminalSettings(view_dark) =
+        modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 900.0))
+    else {
+        panic!("terminal settings view");
+    };
+    let dark_ocean = Palette::for_concrete_theme(
+        ThemeConcept::Ocean,
+        noriba_config::ConcreteThemeMode::Dark,
+    );
+    assert_eq!(
+        view_dark.theme_tiles[1].strip,
+        [
+            dark_ocean.canvas,
+            dark_ocean.primary,
+            dark_ocean.secondary,
+            dark_ocean.terminal_bg
+        ],
+        "System mode with os_apps_use_dark=true previews dark palette"
+    );
 }
 
 #[test]
@@ -525,17 +624,18 @@ fn appearance_focus_order_and_mode_toggle() {
         vec![F::Tabs, F::ThemeMode, F::ThemeTiles, F::Cancel, F::Save]
     );
     s.focused_control = F::ThemeMode;
+    assert_eq!(s.app_theme.mode, ThemeMode::System);
     s.handle_key(VK_RIGHT, KeyMods::default(), None);
-    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
-    s.handle_key(VK_SPACE, KeyMods::default(), None);
     assert_eq!(s.app_theme.mode, ThemeMode::Light);
+    s.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
     assert!(matches!(
         s.handle_key(VK_RETURN, KeyMods::default(), None),
         ModalKeyAction::Ignore
     ));
     assert_eq!(
         s.app_theme.mode,
-        ThemeMode::Dark,
+        ThemeMode::System,
         "Enter toggles, never confirms"
     );
     s.handle_click(WidgetId::TerminalSettingsThemeMode(ThemeMode::Light));
@@ -648,7 +748,7 @@ fn appearance_controls_take_clicks_only_on_their_tab() {
             "{concept:?} tile is hit-testable"
         );
     }
-    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+    for mode in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System] {
         assert!(
             hits.rect_of(&WidgetId::TerminalSettingsThemeMode(mode))
                 .is_some()
@@ -662,6 +762,10 @@ fn appearance_controls_take_clicks_only_on_their_tab() {
     );
     assert!(
         hits.rect_of(&WidgetId::TerminalSettingsThemeMode(ThemeMode::Dark))
+            .is_none()
+    );
+    assert!(
+        hits.rect_of(&WidgetId::TerminalSettingsThemeMode(ThemeMode::System))
             .is_none()
     );
 }

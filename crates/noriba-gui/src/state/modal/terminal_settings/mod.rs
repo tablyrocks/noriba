@@ -112,6 +112,8 @@ pub struct TerminalSettingsState {
     pub hide_message: bool,
     /// v0.5.3: the edited app theme (applied on Save only).
     pub app_theme: AppTheme,
+    /// v0.5.37: current OS application theme mode (dark vs light).
+    pub os_apps_use_dark: bool,
     /// v0.5.2: why OS notifications cannot be shown (spec §7.2).
     pub os_notify_hint: Option<&'static str>,
     pub option_as_meta: OptionAsMeta,
@@ -190,6 +192,7 @@ impl TerminalSettingsState {
             hide_message: NotificationSettings::default().os_notifications_hide_body,
             os_notify_hint: None,
             app_theme: AppTheme::default(),
+            os_apps_use_dark: false,
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,

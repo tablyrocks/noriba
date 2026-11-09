@@ -151,13 +151,21 @@ impl TerminalSettingsState {
                 self.set_tab(self.tab.next());
                 ModalKeyAction::Ignore
             }
-            VK_LEFT | VK_RIGHT | VK_SPACE | VK_RETURN
+            VK_LEFT if self.focused_control == TerminalSettingsFocus::ThemeMode => {
+                self.app_theme.mode = match self.app_theme.mode {
+                    ThemeMode::System => ThemeMode::Dark,
+                    ThemeMode::Dark => ThemeMode::Light,
+                    ThemeMode::Light => ThemeMode::System,
+                };
+                ModalKeyAction::Ignore
+            }
+            VK_RIGHT | VK_SPACE | VK_RETURN
                 if self.focused_control == TerminalSettingsFocus::ThemeMode =>
             {
                 self.app_theme.mode = match self.app_theme.mode {
                     ThemeMode::Light => ThemeMode::Dark,
-                    ThemeMode::Dark => ThemeMode::Light,
-                    ThemeMode::System => ThemeMode::Dark,
+                    ThemeMode::Dark => ThemeMode::System,
+                    ThemeMode::System => ThemeMode::Light,
                 };
                 ModalKeyAction::Ignore
             }
