@@ -35,11 +35,13 @@ sequenceDiagram
     participant Reviewer as Reviewer Tab (Fresh Session)
 
     Note over Controller: Write task-id-brief.md
-    Controller->>Worker: noriba-cli terminal open (bootstrap prompt)
+    Controller->>Worker: noriba-cli terminal open (bare process launch)
+    Controller->>Worker: noriba-cli msg send (bootstrap prompt)
     Note over Worker: Autonomous TDD & unit test execution
     Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     
-    Controller->>Reviewer: terminal open (Spec Compliance Reviewer)
+    Controller->>Reviewer: noriba-cli terminal open (bare process launch)
+    Controller->>Reviewer: noriba-cli msg send (review brief & diff)
     Note over Reviewer: Verify requirements & diff against brief
     alt Changes Requested (Fix Loop Rounds 1-3)
         Reviewer->>Controller: msg send (Status: CHANGES_REQUESTED)
@@ -48,10 +50,11 @@ sequenceDiagram
         Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     else Spec Compliance Passed
         Reviewer->>Controller: msg send (Status: PASS)
-        Controller->>Reviewer: terminal close
+        Controller->>Reviewer: noriba-cli terminal close
     end
 
-    Controller->>Reviewer: terminal open (Code Quality Reviewer)
+    Controller->>Reviewer: noriba-cli terminal open (bare process launch)
+    Controller->>Reviewer: noriba-cli msg send (quality review brief)
     Note over Reviewer: Verify invariants, lint, rules & tests
     alt Changes Requested
         Reviewer->>Controller: msg send (Status: CHANGES_REQUESTED)
@@ -60,8 +63,8 @@ sequenceDiagram
         Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     else Code Quality Passed
         Reviewer->>Controller: msg send (Status: PASS)
-        Controller->>Reviewer: terminal close
-        Controller->>Worker: terminal close
+        Controller->>Reviewer: noriba-cli terminal close
+        Controller->>Worker: noriba-cli terminal close
     end
 ```
 
@@ -186,22 +189,29 @@ Write the disk-backed task brief at `.superpowers/sdd/<plan-name>/task-<id>-brie
 Determine whether the task is executed locally or delegated remotely:
 
 - **Local Tab Dispatch**:
-  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using the exact engine and model recorded in `environment.md`:
+  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using the exact engine and model recorded in `environment.md`. Dispatch uses a decoupled two-step procedure: bare process launch via `terminal open`, followed by prompt delivery via `noriba-cli msg send`:
   
-  *Example (Claude Code)*:
+  *Step A: Bare Process Launch*
+  - Claude Code:
+    ```bash
+    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- claude --model sonnet --effort low --dangerously-skip-permissions)
+    ```
+  - Antigravity CLI (Non-Work Only):
+    ```bash
+    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions)
+    ```
+  - OpenAI Codex:
+    ```bash
+    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox)
+    ```
+
+  *Step B: Prompt Delivery via Messaging*
   ```bash
-  WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- claude --model sonnet --effort low --dangerously-skip-permissions "<bootstrap-prompt>")
+  noriba-cli msg send --role "worker-<id>" "<bootstrap-prompt>"
   ```
-  
-  *Example (Antigravity CLI - Non-Work Only)*:
-  ```bash
-  WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions "<bootstrap-prompt>")
-  ```
-  
-  *Example (OpenAI Codex)*:
-  ```bash
-  WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox "<bootstrap-prompt>")
-  ```
+
+  > [!NOTE]
+  > Passing `--role <ROLE>` guarantees synchronous registration on the messaging bus and automatically enables `--auto-enter` in noriba. Prompt payloads delivered via `noriba-cli msg send` are reliably pasted and submitted into the agent PTY with a trailing carriage return (`\r`), eliminating CLI argument-length limits and shell escaping issues.
 
   The bootstrap prompt instructs the worker to follow the [Implementer Prompt Contract](prompts/implementer-prompt.md), implement using TDD, write `.superpowers/sdd/<plan-name>/task-<id>-report.md`, and report readiness.
 
@@ -220,21 +230,25 @@ Status: READY_FOR_REVIEW - <id>
 If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send`.
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
-1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using the capable reasoning model from `environment.md`:
+1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using the capable reasoning model from `environment.md`, followed by prompt delivery over messaging:
    
-   *Example (Claude Code)*:
+   *Step A: Bare Process Launch*
+   - Claude Code:
+     ```bash
+     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     ```
+   - Antigravity CLI (Non-Work Only):
+     ```bash
+     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+     ```
+   - OpenAI Codex:
+     ```bash
+     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+     ```
+
+   *Step B: Prompt Delivery via Messaging*
    ```bash
-   noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions "<spec-reviewer-bootstrap>"
-   ```
-   
-   *Example (Antigravity CLI - Non-Work Only)*:
-   ```bash
-   noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions "<spec-reviewer-bootstrap>"
-   ```
-   
-   *Example (OpenAI Codex)*:
-   ```bash
-   noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox "<spec-reviewer-bootstrap>"
+   noriba-cli msg send --role "reviewer-spec-<id>" "<spec-reviewer-bootstrap>"
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md).
@@ -250,21 +264,25 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      4. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
 
 #### Step 1.5: Stage 2 Review - Code Quality
-1. Spawn a fresh, isolated tab for the Code Quality Reviewer using the capable reasoning model from `environment.md`:
+1. Spawn a fresh, isolated tab for the Code Quality Reviewer using the capable reasoning model from `environment.md`, followed by prompt delivery over messaging:
    
-   *Example (Claude Code)*:
+   *Step A: Bare Process Launch*
+   - Claude Code:
+     ```bash
+     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     ```
+   - Antigravity CLI (Non-Work Only):
+     ```bash
+     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+     ```
+   - OpenAI Codex:
+     ```bash
+     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+     ```
+
+   *Step B: Prompt Delivery via Messaging*
    ```bash
-   noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions "<quality-reviewer-bootstrap>"
-   ```
-   
-   *Example (Antigravity CLI - Non-Work Only)*:
-   ```bash
-   noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions "<quality-reviewer-bootstrap>"
-   ```
-   
-   *Example (OpenAI Codex)*:
-   ```bash
-   noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox "<quality-reviewer-bootstrap>"
+   noriba-cli msg send --role "reviewer-quality-<id>" "<quality-reviewer-bootstrap>"
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md).
@@ -290,9 +308,10 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 
 1. **Sub-Plan Definition**: Create `.superpowers/sdd/<plan-name>/subplan-<area>.md`.
 2. **Sub-Controller Dispatch**:
-   - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`:
+   - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`, then deliver its initial instructions via messaging:
      ```bash
-     noriba-cli terminal open --role "controller-<area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions "<lead-bootstrap>"
+     noriba-cli terminal open --role "controller-<area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions
+     noriba-cli msg send --role "controller-<area>" "<lead-bootstrap>"
      ```
 3. **Sub-Controller Autonomous Execution**:
    - The Area Lead manages its own local worker and reviewer tabs according to Phase 1.
