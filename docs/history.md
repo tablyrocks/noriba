@@ -3438,6 +3438,11 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - Prevents full-width box-drawing characters (such as `─`, `│` in Japanese/CJK monospace fonts) and glyph advance overhangs at grid edges from bleeding into the container's 10px body padding or adjacent UI elements.
   - Retains natural intra-grid overhangs across adjacent cells for font kerning, ClearType, and italic styles.
   - Added Direct2D pixel readback regression test and registered `RENDER-038` in QA manifest.
+- SDD Pure Messaging Dispatch (#196):
+  - Refactored `noriba-subagent-driven-development` skill so all subagent invocations follow a decoupled two-step procedure: `noriba-cli terminal open` launches the bare AI agent process (with model selection and permission flags only), and `noriba-cli msg send` delivers initial bootstrap prompts and review directives.
+  - Eliminates CLI argument syntax discrepancies across AI CLI engines (e.g. `agy` rejecting positional prompts), command-line length boundaries, and shell quotation/escaping hazards.
+  - Ensures 100% of inter-agent interactions flow through noriba's native P2P encrypted messaging bus under `--auto-enter`.
+
 
 
 

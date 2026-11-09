@@ -32,19 +32,17 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Reviewer / Lead (Capable)**: `--model opus` (`claude-opus-5-5`) with `--effort high`
 - **Permissions Bypass**: `--dangerously-skip-permissions`
 - **Full Invocations**:
-  - Worker: `claude --model sonnet --effort low --dangerously-skip-permissions "<prompt>"`
-  - Reviewer: `claude --model opus --effort high --dangerously-skip-permissions "<prompt>"`
+  - Worker: `claude --model sonnet --effort low --dangerously-skip-permissions`
+  - Reviewer: `claude --model opus --effort high --dangerously-skip-permissions`
 
 ### Antigravity CLI (`agy`) *(Non-Work Only)*
 - **Worker (Fast / Cheap)**: `--model gemini-3.8-flash-low` with `--effort low`
 - **Worker (Standard / Balanced)**: `--model gemini-3.8-flash-medium` with `--effort low`
 - **Reviewer / Lead (Capable)**: `--model gemini-4-argon-high` with `--effort high`
 - **Permissions Bypass**: `--dangerously-skip-permissions`
-- **Interactive Initial Prompt Flag**: `-i` / `--prompt-interactive` (required; `agy` does not accept bare positional prompts)
 - **Full Invocations**:
-  - Worker: `agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions -i "<prompt>"`
-  - Reviewer: `agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions -i "<prompt>"`
-
+  - Worker: `agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions`
+  - Reviewer: `agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions`
 
 ### OpenAI Codex CLI (`codex`)
 - **Worker (Fast / Cheap)**: `-m gpt-6-luna` with `-c reasoning_effort="low"`
@@ -52,8 +50,11 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Reviewer / Lead (Capable)**: `-m gpt-6-astra` with `-c reasoning_effort="high"`
 - **Permissions Bypass**: `--dangerously-bypass-approvals-and-sandbox`
 - **Full Invocations**:
-  - Worker: `codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox "<prompt>"`
-  - Reviewer: `codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox "<prompt>"`
+  - Worker: `codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox`
+  - Reviewer: `codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox`
+
+> [!IMPORTANT]
+> **Pure Messaging Invariant**: Subagents are NEVER given prompt strings or initial instruction flags as CLI arguments (such as positional `<prompt>` or `-i "<prompt>"`). Instead, subagents are launched bare and interactively, awaiting their initial bootstrap instructions delivered exclusively via `noriba-cli msg send`.
 
 ---
 
