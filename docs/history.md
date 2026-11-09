@@ -3442,6 +3442,12 @@ Plans: `docs/superpowers/plans/2026-11-06-noriba-issue177-agent-standby-motion.m
   - Refactored `noriba-subagent-driven-development` skill so all subagent invocations follow a decoupled two-step procedure: `noriba-cli terminal open` launches the bare AI agent process (with model selection and permission flags only), and `noriba-cli msg send` delivers initial bootstrap prompts and review directives.
   - Eliminates CLI argument syntax discrepancies across AI CLI engines (e.g. `agy` rejecting positional prompts), command-line length boundaries, and shell quotation/escaping hazards.
   - Ensures 100% of inter-agent interactions flow through noriba's native P2P encrypted messaging bus under `--auto-enter`.
+- SDD Completion Contract & Human Integration Gate (#198):
+  - Aligned `noriba-subagent-driven-development` with superpowers's canonical completion contract, establishing a structured three-phase lifecycle: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
+  - Enforced strict Stopping Conditions and the Zero Autonomous Merge Invariant: controller agents are explicitly prohibited from running `gh pr merge` or autonomously merging pull requests into `main` without direct conversational human instruction.
+  - Implemented environment-adaptive finish handling: delegates to `superpowers:finishing-a-development-branch` when available, and executes an embedded Native Finish Protocol presenting the 3 canonical choices (Merge locally / Push & PR / Keep branch) when superpowers is absent.
+  - Added progress ledger protocol (`progress.md`) to record task completions and controller rulings, preventing costly re-execution loops after context compaction.
+  - Added self-contained `prompts/whole-branch-reviewer-prompt.md` to conduct holistic branch diff reviews (`MERGE_BASE..HEAD`) with capable reasoning models.
 
 
 
