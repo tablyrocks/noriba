@@ -463,6 +463,7 @@ impl Terminal {
         let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
+        row.clear_fill_hint();
         for c in start..end {
             row.cells[c as usize] = blank.clone();
         }
@@ -481,6 +482,7 @@ impl Terminal {
         let blank = self.erase_cell();
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
+        row.clear_fill_hint();
         for c in cursor_col..end {
             row.cells[c as usize] = blank.clone();
         }
@@ -500,6 +502,7 @@ impl Terminal {
                     if r >= screen.buffer.len() {
                         break;
                     }
+                    screen.buffer[r].clear_fill_hint();
                     for c in 0..cols {
                         screen.buffer[r].cells[c as usize] = blank.clone();
                     }
@@ -511,11 +514,13 @@ impl Terminal {
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..cursor_row {
+                    screen.buffer[r].clear_fill_hint();
                     for c in 0..cols {
                         screen.buffer[r].cells[c as usize] = blank.clone();
                     }
                 }
                 let row = &mut screen.buffer[cursor_row];
+                row.clear_fill_hint();
                 for c in 0..=cursor_col {
                     row.cells[c as usize] = blank.clone();
                 }
@@ -537,6 +542,7 @@ impl Terminal {
                     if r >= screen.buffer.len() {
                         break;
                     }
+                    screen.buffer[r].clear_fill_hint();
                     for c in 0..cols {
                         screen.buffer[r].cells[c as usize] = blank.clone();
                     }

@@ -150,6 +150,7 @@ impl Terminal {
         let col = screen.cursor_col;
         let row_idx = screen.cursor_row;
         let row = &mut screen.buffer[row_idx];
+        row.clear_fill_hint();
         row.cells[col as usize] = Cell {
             ch,
             text: None,
@@ -277,6 +278,7 @@ impl Terminal {
         let col = screen.cursor_col;
         let row_idx = screen.cursor_row;
         let row = &mut screen.buffer[row_idx];
+        row.clear_fill_hint();
         row.cells[col as usize] = Cell {
             ch: first_char,
             text,

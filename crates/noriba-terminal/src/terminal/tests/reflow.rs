@@ -882,3 +882,37 @@ fn reflow_exact_fit_round_trip_keeps_line_fill() {
         assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "col {c}");
     }
 }
+
+// ---------- Row::fill_bg hint invalidation (#79) ----------
+
+/// After `setup`, widen an exact-fit row and assert nothing past `from` is blue.
+fn assert_no_phantom_band(setup: &[u8], from: u16) {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 4);
+    t.feed(b"abcdefghij\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    t.feed(setup);
+    t.resize(40, 4);
+    for c in from..40u16 {
+        assert_ne!(
+            t.cell(c, 0).bg,
+            Color::Indexed(4),
+            "phantom band at col {c}"
+        );
+    }
+}
+
+#[test]
+fn rewriting_exact_fit_row_with_full_width_text_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[1;1H0123456789", 10);
+}
+
+#[test]
+fn clearing_screen_then_writing_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[2J\x1b[1;1Hhi", 2);
+}
+
+#[test]
+fn erase_in_line_on_exact_fit_row_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[1;1Hhello\x1b[0m\x1b[K", 5);
+}

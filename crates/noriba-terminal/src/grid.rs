@@ -54,6 +54,12 @@ impl Row {
         }
     }
 
+    /// Drop the reflow-only line-fill hint. Called wherever a row's cells
+    /// are mutated in place, so a stale hint can never paint a phantom band.
+    pub fn clear_fill_hint(&mut self) {
+        self.fill_bg = Color::Default;
+    }
+
     /// Length in cells. Matches `cells.len()` cast to `u16` for parity with
     /// the rest of the terminal's coordinate types.
     pub fn len(&self) -> u16 {
