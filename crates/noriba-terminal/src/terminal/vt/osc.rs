@@ -160,6 +160,16 @@ impl Terminal {
                     self.pending_command_line = Some(cmd);
                 }
             }
+            b"P" => {
+                if let Some(raw) = params.get(1)
+                    && let Ok(s) = std::str::from_utf8(raw)
+                    && let Some(h) = s.strip_prefix("home=").or_else(|| s.strip_prefix("Home="))
+                    && h.len() <= 1024
+                    && !h.chars().any(|c| c.is_control())
+                {
+                    self.home = Some(percent_decode(h));
+                }
+            }
             _ => {
                 // Unknown subtype (F/G/H/L/N/P/Q/R and future extensions).
                 // Silently ignore for forward compatibility.

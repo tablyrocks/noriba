@@ -13,6 +13,7 @@ use noriba_gallery::widgets::{ProjectRail, SidebarPanel};
 fn terminal(state: &mut AppState, project: usize) -> TerminalId {
     let id = TerminalId::new();
     state.projects[project].terminals.push(TerminalSpec {
+        home: None,
         id,
         shell: ShellChoice::platform_default(),
         name: "t".into(),
@@ -222,6 +223,26 @@ fn current_rows_carry_the_cwd_path_or_host_and_role() {
     assert_eq!(s.current[2].secondary.as_deref(), Some("penkichi · mac"));
     assert_eq!(s.current[2].secondary_truncate, TruncateMode::Middle);
     assert_eq!(s.current_heading, Some("GENERAL · 3"));
+}
+
+#[test]
+fn wsl_terminal_row_cwd_abbreviates_linux_home() {
+    let (mut state, ids) = state();
+    let spec = &mut state.projects[0].terminals[0];
+    spec.shell = ShellChoice::Wsl { distribution: None };
+    spec.home = Some(PathBuf::from("/home/yoichiro"));
+    spec.cwd = Some(PathBuf::from("/home/yoichiro/projects/noriba"));
+    let win_home = PathBuf::from(r"C:\Users\yoichiro");
+    let tree = build_widget_tree_at(
+        &mut state,
+        VIEWPORT,
+        (8.0, 16.0),
+        Instant::now(),
+        Some(&win_home),
+    );
+    let s = sidebar(&tree);
+    let row = s.current.iter().find(|r| r.tid == ids[0]).unwrap();
+    assert_eq!(row.secondary.as_deref(), Some("~/projects/noriba"));
 }
 
 #[test]

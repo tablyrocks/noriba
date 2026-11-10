@@ -132,6 +132,27 @@ pub fn sync_terminal_cwds(
             }
         }
     }
+    let homes: Vec<(TerminalId, PathBuf)> = sessions
+        .iter()
+        .filter_map(|(tid, session)| {
+            session
+                .observed_home()
+                .filter(|s| !s.is_empty())
+                .map(|s| (*tid, PathBuf::from(s)))
+        })
+        .collect();
+    for (tid, home) in homes {
+        for project in projects.iter_mut() {
+            if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
+                let new_home = Some(home);
+                if spec.home != new_home {
+                    spec.home = new_home;
+                    changed = true;
+                }
+                break;
+            }
+        }
+    }
     changed
 }
 
@@ -151,7 +172,9 @@ pub fn display_cwd_path(path: &Path, home: Option<&Path>) -> String {
     }
     let (head, rest) = full.split_at(home.len());
     let same = if cfg!(target_os = "windows") {
-        head.eq_ignore_ascii_case(home)
+        head.chars().zip(home.chars()).all(|(ca, cb)| {
+            (ca == '/' && cb == '\\') || (ca == '\\' && cb == '/') || ca.eq_ignore_ascii_case(&cb)
+        })
     } else {
         head == home
     };
@@ -189,6 +212,13 @@ mod tests {
                 Some(Path::new(r"C:\Users\y"))
             ),
             r"~\projects\noriba"
+        );
+        assert_eq!(
+            display_cwd_path(
+                Path::new("C:/Users/y/projects/noriba"),
+                Some(Path::new(r"C:\Users\y"))
+            ),
+            "~/projects/noriba"
         );
         assert_eq!(
             display_cwd_path(Path::new("/home/y/x"), Some(Path::new("/home/y"))),
@@ -282,6 +312,7 @@ mod tests {
         let mut p = Project::default_seed();
         p.name = "test-project".to_string();
         p.terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell7,
             name: String::new(),
@@ -313,6 +344,27 @@ mod tests {
             Some("/home/yoichiro/projects/noriba")
         );
         assert_eq!(spec.name, "noriba");
+    }
+
+    #[test]
+    fn sync_terminal_cwds_mirrors_observed_home_into_terminal_spec() {
+        let (mut session, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]133;P;home=/home/yoichiro\x07");
+        session.pump();
+
+        let tid = TerminalId::new();
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+        let mut projects = vec![make_project_with_terminal(tid)];
+
+        let changed = sync_terminal_cwds(&sessions, &mut projects);
+        assert!(changed, "sync should report change");
+        assert_eq!(
+            projects[0].terminals[0].home,
+            Some(PathBuf::from("/home/yoichiro"))
+        );
     }
 
     #[test]

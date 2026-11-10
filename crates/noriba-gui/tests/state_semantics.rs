@@ -455,6 +455,7 @@ fn setup_test_app_with_terminal(name: &str) -> (App, TerminalId) {
     let mut app = App::new_test_app().expect("new_test_app");
     let tid = TerminalId::new();
     let spec = TerminalSpec {
+        home: None,
         id: tid,
         shell: ShellChoice::PowerShell5,
         name: name.to_string(),

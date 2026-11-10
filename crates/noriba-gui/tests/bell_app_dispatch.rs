@@ -37,6 +37,7 @@ fn ring(
     let inactive = TerminalId::new();
     for tid in [active, inactive] {
         app.state_mut().projects[0].terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell5,
             name: String::new(),

@@ -516,7 +516,11 @@ fn current_rows(state: &AppState, home: Option<&Path>) -> Vec<TerminalRow> {
         .into_iter()
         .filter_map(|tid| {
             if let Some(spec) = state.find_terminal(tid) {
-                let cwd = spec.cwd.as_deref().map(|cwd| display_cwd_path(cwd, home));
+                let term_home = spec.home.as_deref().or(home);
+                let cwd = spec
+                    .cwd
+                    .as_deref()
+                    .map(|cwd| display_cwd_path(cwd, term_home));
                 return Some(terminal_row(
                     state,
                     tid,

@@ -326,6 +326,7 @@ mod tests {
                 .unwrap()
                 .terminals
                 .push(TerminalSpec {
+                    home: None,
                     id: TerminalId::new(),
                     shell: ShellChoice::platform_default(),
                     name: "t".into(),
@@ -447,6 +448,7 @@ mod tests {
         let (mut state, vp) = seeded_viewport();
         let tid = crate::state::ids::TerminalId::new();
         state.projects[0].terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::platform_default(),
             name: "t".into(),

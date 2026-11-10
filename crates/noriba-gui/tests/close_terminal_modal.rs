@@ -18,6 +18,7 @@ fn resolve_close_name(spec: &TerminalSpec) -> String {
 #[test]
 fn empty_name_falls_back_to_shell_display_name_powershell7() {
     let spec = TerminalSpec {
+        home: None,
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: String::new(),
@@ -31,6 +32,7 @@ fn empty_name_falls_back_to_shell_display_name_powershell7() {
 #[test]
 fn nonempty_name_wins_over_shell_fallback() {
     let spec = TerminalSpec {
+        home: None,
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: "my-task".to_string(),
@@ -44,6 +46,7 @@ fn nonempty_name_wins_over_shell_fallback() {
 #[test]
 fn empty_name_falls_back_to_wsl_distribution_name() {
     let spec = TerminalSpec {
+        home: None,
         id: TerminalId::new(),
         shell: ShellChoice::Wsl {
             distribution: Some("Kali".into()),
@@ -59,6 +62,7 @@ fn empty_name_falls_back_to_wsl_distribution_name() {
 #[test]
 fn modal_close_terminal_carries_resolved_name() {
     let spec = TerminalSpec {
+        home: None,
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: String::new(),

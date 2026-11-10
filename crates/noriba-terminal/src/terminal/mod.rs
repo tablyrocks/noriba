@@ -171,6 +171,8 @@ pub struct Terminal {
     /// escapes decoded, `file://` scheme + host label stripped). `None`
     /// until the shell has emitted an OSC 7 payload at least once.
     cwd: Option<String>,
+    /// Home directory captured from OSC 133 ; P ; home=... (percent-decoded).
+    pub(crate) home: Option<String>,
     /// Count of BEL (0x07) receipts since the last `take_bell_events` call.
     bell_count: u64,
     /// v0.5.10: what `feed` changed since the last `take_fed_change`.
@@ -276,6 +278,7 @@ impl Terminal {
             title: None,
             title_updated: false,
             cwd: None,
+            home: None,
             bell_count: 0,
             fed_change: FedChange::Nothing,
             shell_events: Vec::new(),
@@ -440,6 +443,11 @@ impl Terminal {
     /// failed validation (missing `file://` scheme, empty path, ...).
     pub fn cwd(&self) -> Option<&str> {
         self.cwd.as_deref()
+    }
+
+    /// Latest home directory reported by the shell via OSC 133 ; P ; home=...
+    pub fn home(&self) -> Option<&str> {
+        self.home.as_deref()
     }
 
     /// Consume and return the number of BEL (0x07) bytes received since

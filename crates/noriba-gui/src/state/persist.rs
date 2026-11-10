@@ -179,6 +179,7 @@ fn project_from_persisted(p: &PersistedProject) -> Project {
 
 fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
     let mut spec = TerminalSpec {
+        home: None,
         id: TerminalId::from_uuid(t.id),
         name: t.name.clone(),
         cwd: t.cwd.clone(),
@@ -395,6 +396,7 @@ mod tests {
         let (mut state, pid) = AppState::seeded();
         let tid = TerminalId::new();
         let spec = TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::Wsl {
                 distribution: Some("Ubuntu".into()),
@@ -622,6 +624,7 @@ mod tests {
                 .unwrap()
                 .terminals
                 .push(TerminalSpec {
+                    home: None,
                     id,
                     shell: shell.clone(),
                     name: (*name).to_string(),

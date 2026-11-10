@@ -213,6 +213,17 @@ impl Session {
         self.cwd()
     }
 
+    /// Home directory announced by the shell via OSC 133 P (issue #93).
+    pub fn home(&self) -> Option<&str> {
+        self.terminal.home()
+    }
+
+    /// Same as `home`, named for the per-frame observation loop that copies
+    /// it into the owning `TerminalSpec.home` (`sync_terminal_cwds`).
+    pub fn observed_home(&self) -> Option<&str> {
+        self.home()
+    }
+
     /// The last title value copied into the owning `TerminalSpec.name` by
     /// `App::sync_terminal_names`. Used to skip repeat emissions of the
     /// same fixed prompt title, so a cwd-derived name is not clobbered by

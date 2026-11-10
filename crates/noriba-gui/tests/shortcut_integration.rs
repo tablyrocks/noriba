@@ -20,6 +20,7 @@ fn state_with_n_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
     for i in 0..count {
         let tid = TerminalId::new();
         state.projects[0].terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell5,
             name: format!("terminal-{i}"),
@@ -41,6 +42,7 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
     for (i, slot) in p1_ids.iter_mut().enumerate() {
         let tid = TerminalId::new();
         state.projects[0].terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell5,
             name: format!("p1-t{i}"),
@@ -60,6 +62,7 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
             .unwrap()
             .terminals
             .push(TerminalSpec {
+                home: None,
                 id: tid,
                 shell: ShellChoice::PowerShell5,
                 name: format!("p2-t{i}"),

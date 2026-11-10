@@ -17,6 +17,7 @@ use std::time::Duration;
 fn add_test_terminal(state: &mut AppState, pid: ProjectId, id: TerminalId, name: &str) {
     let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
     proj.terminals.push(TerminalSpec {
+        home: None,
         id,
         shell: ShellChoice::platform_default(),
         name: name.into(),

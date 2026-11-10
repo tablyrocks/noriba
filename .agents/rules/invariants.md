@@ -30,6 +30,7 @@
 - **Bundled Console Host (v0.5.23, #124)**: Windows sessions run on the bundled Windows Terminal console host (`noriba_pty::conpty`: `conpty.dll` + `OpenConsole.exe` embedded, written to `%LOCALAPPDATA%\noriba\conpty\<HOST_VERSION>\`, `conpty.dll` pre-loaded by full path). The host is loaded **once per process and before the first `NativePty` spawn** (`App::new` installs it before `from_parts`; a later `load` is `AlreadyLoaded`); `OpenConsole.exe` must stay next to the DLL or `conpty.dll` silently starts the inbox conhost (`active_host()` reports `HostMissing`). Any failure, and `NORIBA_INBOX_CONPTY=1`, keep the inbox conhost and log; never make startup depend on the bundled host.
 - **Embedded Shell Scripts**: Embedded sh / bash / zsh scripts under `crates/noriba-gui/src/shell_integration/` must use LF line endings (`.gitattributes` covers `*.sh`, `*.zsh`, `.zshenv`, `bin/noriba-cli`). The bash / sh scripts must remain Bash 3.2 compatible.
 - **OSC 7 Percent-Encoding**: OSC 7 paths are percent-encoded byte-wise in both hooks.
+- **OSC 133 P Property (#93)**: Both bash and zsh hooks emit `OSC 133 ; P ; home=<encoded-path>` once on initial precmd. `noriba-terminal` validates length (<= 1,024 bytes) and control characters before percent-decoding into `Terminal.home`. `noriba-gui` mirrors it to `TerminalSpec.home`, which `display_cwd_path` prioritizes over host home for separator-agnostic tilde abbreviation.
 - **WSL Binary Command**: In WSL, `noriba-cli` is a real command binary (`<hook>/bin/noriba-cli`), never a shell function.
 
 ---

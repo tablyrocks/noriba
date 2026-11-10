@@ -318,6 +318,7 @@ mod tests {
             .unwrap()
             .terminals
             .push(TerminalSpec {
+                home: None,
                 id: tid,
                 shell: ShellChoice::LoginShell,
                 name: "100%".into(),

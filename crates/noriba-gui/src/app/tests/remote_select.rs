@@ -76,6 +76,7 @@ fn push_local(app: &mut App, pid: ProjectId, name: &str) -> TerminalId {
         .unwrap()
         .terminals
         .push(TerminalSpec {
+            home: None,
             id,
             shell: ShellChoice::Wsl { distribution: None },
             name: name.into(),

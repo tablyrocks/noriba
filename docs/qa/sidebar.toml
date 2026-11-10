@@ -376,6 +376,7 @@ tests = [
   "noriba-gallery[lib]::text_layout::tests::start_truncate_keeps_the_tail",
   "noriba-gui[lib]::cwd_sync::tests::display_cwd_path_abbreviates_the_home_and_keeps_the_separators",
   "noriba-gui[lib]::widget_tree::build::sidebar_tests::current_rows_carry_the_cwd_path_or_host_and_role",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::wsl_terminal_row_cwd_abbreviates_linux_home",
 ]
 
 # tests/state_semantics.rs is Windows-only; the OS-neutral app_state_nav

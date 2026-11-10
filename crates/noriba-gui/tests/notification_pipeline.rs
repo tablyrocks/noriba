@@ -25,6 +25,7 @@ fn app_with_terminals(n: usize) -> (App, Vec<TerminalId>) {
         let (session, _fake) = session_with_fake(80, 24);
         app.insert_test_session(tid, session);
         app.state_mut().projects[0].terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell5,
             name: String::new(),
@@ -65,6 +66,7 @@ fn osc_133_bytes_from_the_shell_take_a_session_from_running_to_finished() {
     let (session, fake) = session_with_fake(80, 24);
     app.insert_test_session(tid, session);
     app.state_mut().projects[0].terminals.push(TerminalSpec {
+        home: None,
         id: tid,
         shell: ShellChoice::PowerShell5,
         name: String::new(),

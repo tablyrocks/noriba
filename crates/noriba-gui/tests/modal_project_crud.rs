@@ -117,6 +117,7 @@ fn delete_project_cascades_to_child_terminals() {
     let tid2 = TerminalId::new();
     let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
     proj.terminals.push(TerminalSpec {
+        home: None,
         id: tid1,
         shell: ShellChoice::PowerShell7,
         name: "sh".into(),
@@ -125,6 +126,7 @@ fn delete_project_cascades_to_child_terminals() {
         messaging: None,
     });
     proj.terminals.push(TerminalSpec {
+        home: None,
         id: tid2,
         shell: ShellChoice::PowerShell7,
         name: "sh".into(),
@@ -152,6 +154,7 @@ fn delete_project_activates_first_terminal_of_remaining_project() {
     let (mut state, seed) = AppState::seeded();
     let seed_tid = TerminalId::new();
     state.projects[0].terminals.push(TerminalSpec {
+        home: None,
         id: seed_tid,
         shell: ShellChoice::PowerShell7,
         name: "seed_sh".into(),
@@ -168,6 +171,7 @@ fn delete_project_activates_first_terminal_of_remaining_project() {
         .unwrap()
         .terminals
         .push(TerminalSpec {
+            home: None,
             id: temp_tid,
             shell: ShellChoice::PowerShell7,
             name: "temp_sh".into(),
@@ -205,6 +209,7 @@ fn close_terminal_via_modal_pops_and_removes_from_state() {
     let pid = state.projects[0].id;
     let tid = TerminalId::new();
     state.projects[0].terminals.push(TerminalSpec {
+        home: None,
         id: tid,
         shell: ShellChoice::PowerShell7,
         name: "sh".into(),
@@ -244,6 +249,7 @@ fn exit_app_with_zero_terminals_skips_modal() {
 fn exit_app_with_one_terminal_would_push_modal() {
     let (mut state, _) = AppState::seeded();
     state.projects[0].terminals.push(TerminalSpec {
+        home: None,
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: "sh".into(),
