@@ -773,3 +773,77 @@ fn styled_trailing_blank_is_not_treated_as_line_fill() {
     assert_eq!(t.cell(2, 0).bg, Color::Indexed(1));
     assert!(t.cell(2, 0).attrs.underline);
 }
+
+#[test]
+fn reflow_shrinking_coloured_line_does_not_split() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 4);
+    t.feed(b"abcdefghijklmnopqrst\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(60, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    for c in 0..20u16 {
+        assert_ne!(t.cell(c, 0).ch, ' ', "col {c}");
+    }
+    for c in 20..60u16 {
+        assert_eq!(t.cell(c, 0).ch, ' ', "col {c}");
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "col {c}");
+    }
+}
+
+#[test]
+fn reflow_full_width_coloured_blank_row_preserves_single_row() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m\x1b[2K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    for c in 0..10u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "narrow col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    t.resize(30, 4);
+    for c in 0..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "wide col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+}
+
+#[test]
+fn reflow_wrapped_coloured_line_pads_only_last_chunk() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"abcdefghijklmno\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+    assert_eq!(t.cell(0, 1).ch, 'k');
+    for c in 0..10u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "chunk 1 col {c}");
+    }
+    for c in 0..5u16 {
+        assert_ne!(t.cell(c, 1).ch, ' ');
+        assert_eq!(t.cell(c, 1).bg, Color::Default);
+    }
+    for c in 5..10u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Indexed(4), "chunk 2 col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, 'X');
+}
+
+#[test]
+fn reflow_trailing_coloured_blanks_only_peels_last_uniform_run() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(10, 4);
+    t.feed(b"ab\x1b[41m  \x1b[44m   \x1b[0m\r\nX");
+    t.resize(6, 4);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    assert_eq!(t.cell(2, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(3, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(4, 0).bg, Color::Indexed(4));
+    assert_eq!(t.cell(5, 0).bg, Color::Indexed(4));
+}

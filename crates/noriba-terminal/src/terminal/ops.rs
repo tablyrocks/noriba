@@ -913,9 +913,20 @@ fn reflow_lines(
                 }
             }
 
-            let mut cells: Vec<Cell> = std::iter::repeat_with(Cell::default)
+            // Only the last chunk keeps trailing padding; earlier chunks are
+            // fully overwritten by characters. Pad with the line fill colour.
+            let mut cells: Vec<Cell> = if logical.fill_bg != Color::Default {
+                std::iter::repeat_with(|| Cell {
+                    bg: logical.fill_bg,
+                    ..Cell::default()
+                })
                 .take(cols as usize)
-                .collect();
+                .collect()
+            } else {
+                std::iter::repeat_with(Cell::default)
+                    .take(cols as usize)
+                    .collect()
+            };
             let mut col: u16 = 0;
             for cell in line[chunk_start..chunk_end].iter().cloned() {
                 let w = char_cell_width(cell.ch);
