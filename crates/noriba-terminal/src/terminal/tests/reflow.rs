@@ -740,3 +740,274 @@ fn shrinking_back_drops_only_blank_rows_below_the_cursor() {
         row_chars(&t, 2)
     );
 }
+
+// ---------- Line-fill trimming (#79) ----------
+
+#[test]
+fn trailing_coloured_fill_does_not_split_the_line_when_narrowed() {
+    let mut t = Terminal::new(10, 4);
+    t.feed(b"ab\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(5, 4);
+    assert_eq!(t.cell(0, 0).ch, 'a');
+    assert_eq!(t.cell(1, 0).ch, 'b');
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+}
+
+#[test]
+fn coloured_blank_between_text_is_kept_on_reflow() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(5, 3);
+    t.feed(b"a\x1b[41m \x1b[0mb");
+    t.resize(8, 3);
+    assert_eq!(t.cell(1, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(2, 0).ch, 'b');
+}
+
+#[test]
+fn styled_trailing_blank_is_not_treated_as_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(5, 3);
+    t.feed(b"ab\x1b[41;4m   \x1b[0m");
+    t.resize(8, 3);
+    assert_eq!(t.cell(2, 0).bg, Color::Indexed(1));
+    assert!(t.cell(2, 0).attrs.underline);
+}
+
+#[test]
+fn reflow_shrinking_coloured_line_does_not_split() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 4);
+    t.feed(b"abcdefghijklmnopqrst\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(60, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    for c in 0..20u16 {
+        assert_ne!(t.cell(c, 0).ch, ' ', "col {c}");
+    }
+    for c in 20..60u16 {
+        assert_eq!(t.cell(c, 0).ch, ' ', "col {c}");
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "col {c}");
+    }
+}
+
+#[test]
+fn reflow_full_width_coloured_blank_row_preserves_single_row() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m\x1b[2K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    for c in 0..10u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "narrow col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    t.resize(30, 4);
+    for c in 0..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "wide col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+}
+
+#[test]
+fn reflow_wrapped_coloured_line_pads_only_last_chunk() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"abcdefghijklmno\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+    assert_eq!(t.cell(0, 1).ch, 'k');
+    for c in 0..10u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "chunk 1 col {c}");
+    }
+    for c in 0..5u16 {
+        assert_ne!(t.cell(c, 1).ch, ' ');
+        assert_eq!(t.cell(c, 1).bg, Color::Default);
+    }
+    for c in 5..10u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Indexed(4), "chunk 2 col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, 'X');
+}
+
+#[test]
+fn reflow_trailing_coloured_blanks_only_peels_last_uniform_run() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(10, 4);
+    t.feed(b"ab\x1b[41m  \x1b[44m\x1b[K\x1b[0m");
+    t.feed(b"\r\nX");
+    t.resize(6, 4);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    assert_eq!(t.cell(2, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(3, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(4, 0).bg, Color::Indexed(4));
+    assert_eq!(t.cell(5, 0).bg, Color::Indexed(4));
+}
+
+#[test]
+fn reflow_powerline_badge_does_not_leak_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m ~ \x1b[0m\r\nX");
+    t.resize(30, 4);
+    for c in 3..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
+}
+
+#[test]
+fn reflow_trailing_whitespace_marker_does_not_leak_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"+foo\x1b[41m   \x1b[m\r\nX");
+    t.resize(30, 4);
+    for c in 7..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
+}
+
+#[test]
+fn reflow_cursor_after_badge_stays_put() {
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m ~ \x1b[0m");
+    t.resize(30, 4);
+    assert_eq!(t.cursor().col, 3);
+}
+
+#[test]
+fn reflow_mid_line_ech_is_not_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m\x1b[5X\x1b[0m");
+    t.resize(30, 4);
+    for c in 5..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
+}
+
+#[test]
+fn reflow_wide_char_spill_gap_in_non_last_chunk_stays_default() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed("abcdefghi\u{3042}\u{3044}\u{3046}\x1b[44m\x1b[K\x1b[0m\r\nX".as_bytes());
+    t.resize(10, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+    assert_eq!(t.cell(9, 0).bg, Color::Default);
+    assert_eq!(t.cell(0, 1).ch, '\u{3042}');
+    for c in 6..10u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Indexed(4), "last chunk col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, 'X');
+}
+
+#[test]
+fn reflow_exact_fit_round_trip_keeps_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 4);
+    t.feed(b"abcdefghijklmnopqrst\x1b[44m\x1b[K\x1b[0m\r\nX");
+    // 20 chars at 10 cols fill two chunks exactly, leaving no padding cells.
+    t.resize(10, 4);
+    assert!(t.row_wrapped(1));
+    t.resize(40, 4);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).ch, (b'a' + c as u8) as char, "col {c}");
+    }
+    for c in 20..40u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "col {c}");
+    }
+}
+
+// ---------- Row::fill_bg hint invalidation (#79) ----------
+
+/// After `setup`, widen an exact-fit row and assert nothing past `from` is blue.
+fn assert_no_phantom_band(setup: &[u8], from: u16) {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 4);
+    t.feed(b"abcdefghij\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(10, 4);
+    t.feed(setup);
+    t.resize(40, 4);
+    for c in from..40u16 {
+        assert_ne!(
+            t.cell(c, 0).bg,
+            Color::Indexed(4),
+            "phantom band at col {c}"
+        );
+    }
+}
+
+#[test]
+fn rewriting_exact_fit_row_with_full_width_text_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[1;1H0123456789", 10);
+}
+
+#[test]
+fn clearing_screen_then_writing_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[2J\x1b[1;1Hhi", 2);
+}
+
+#[test]
+fn erase_in_line_on_exact_fit_row_leaves_no_phantom_fill() {
+    assert_no_phantom_band(b"\x1b[1;1Hhello\x1b[0m\x1b[K", 5);
+}
+
+// ---------- End-to-end VT sequences + reflow (#79) ----------
+
+#[test]
+fn vt_blue_el_line_narrowed_has_no_extra_row_and_fill_spans_new_width() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 5);
+    t.feed(b"\x1b[44mdiff text\x1b[K\x1b[0m\r\nsecond row");
+    t.resize(20, 5);
+    assert_eq!(row_chars(&t, 0).trim_end(), "diff text");
+    assert_eq!(row_chars(&t, 1).trim_end(), "second row");
+    assert!(!t.row_wrapped(1));
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "fill col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, ' ');
+}
+
+#[test]
+fn vt_full_width_green_erase_narrowed_stays_one_green_row() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 5);
+    t.feed(b"\x1b[42m\x1b[2K\x1b[0m");
+    t.resize(40, 5);
+    for c in 0..40u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(2), "green col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    for c in 0..40u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Default, "row 1 col {c}");
+    }
+}
+
+#[test]
+fn vt_coloured_text_with_fill_narrowed_then_widened() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 5);
+    t.feed(b"\x1b[44m diff text \x1b[K\x1b[0m\r\nnext");
+    t.resize(20, 5);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(row_chars(&t, 0).trim(), "diff text");
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "narrow col {c}");
+    }
+    assert_eq!(row_chars(&t, 1).trim_end(), "next");
+    t.resize(60, 5);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(row_chars(&t, 0).trim(), "diff text");
+    for c in 0..60u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "wide col {c}");
+    }
+    assert_eq!(row_chars(&t, 1).trim_end(), "next");
+}

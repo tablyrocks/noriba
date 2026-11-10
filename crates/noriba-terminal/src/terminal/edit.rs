@@ -76,6 +76,7 @@ impl Terminal {
         let col = screen.cursor_col as usize;
         let n = n.min(cols - col);
         let row_idx = screen.cursor_row;
+        screen.buffer[row_idx].clear_fill_hint();
         let cells = &mut screen.buffer[row_idx].cells;
         cells.truncate(cols - n);
         let tail = cells.split_off(col);
@@ -100,6 +101,7 @@ impl Terminal {
         let col = screen.cursor_col as usize;
         let n = n.min(cols - col);
         let row_idx = screen.cursor_row;
+        screen.buffer[row_idx].clear_fill_hint();
         let cells = &mut screen.buffer[row_idx].cells;
         cells.drain(col..col + n);
         cells.extend(std::iter::repeat_n(blank, n));

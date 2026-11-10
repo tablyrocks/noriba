@@ -240,7 +240,7 @@ fn reflow_keeps_coloured_blanks() {
     t.resize(20, 3);
     let bgs = row_bgs(&t, 0);
     assert!(bgs[0..10].iter().all(|bg| *bg == Color::Indexed(4)));
-    assert!(bgs[10..20].iter().all(|bg| *bg == Color::Default));
+    assert!(bgs[10..20].iter().all(|bg| *bg == Color::Indexed(4)));
 }
 
 #[test]

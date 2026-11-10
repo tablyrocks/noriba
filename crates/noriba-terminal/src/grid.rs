@@ -8,7 +8,7 @@
 //! wants Windows-Terminal-style resize semantics (buffer unchanging,
 //! viewport sliding over it). Only the value types survived.
 
-use crate::cell::Cell;
+use crate::cell::{Cell, Color};
 use crate::terminal::{char_cell_width, cluster_cell_width};
 
 /// Shell-visible cursor position. The row axis is *live-viewport
@@ -34,6 +34,10 @@ pub struct Cursor {
 pub struct Row {
     pub cells: Vec<Cell>,
     pub wrapped: bool,
+    /// Line-fill colour carried only by reflow: set on the last row of a
+    /// reflowed logical line so the fill survives an exact-fit width where no
+    /// trailing fill cells remain. `Color::Default` everywhere else.
+    pub fill_bg: Color,
 }
 
 impl Row {
@@ -46,7 +50,14 @@ impl Row {
                 .take(cols as usize)
                 .collect(),
             wrapped: false,
+            fill_bg: Color::Default,
         }
+    }
+
+    /// Drop the reflow-only line-fill hint. Called wherever a row's cells
+    /// are mutated in place, so a stale hint can never paint a phantom band.
+    pub fn clear_fill_hint(&mut self) {
+        self.fill_bg = Color::Default;
     }
 
     /// Length in cells. Matches `cells.len()` cast to `u16` for parity with
