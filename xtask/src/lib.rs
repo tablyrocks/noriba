@@ -16,6 +16,7 @@ pub mod report;
 pub mod results;
 pub mod run;
 pub mod select;
+pub mod sync_skills;
 pub mod testlist;
 pub mod testref;
 pub mod testrun;

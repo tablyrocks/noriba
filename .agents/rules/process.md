@@ -42,10 +42,23 @@ Before altering or adding to core architecture, review the foundational design d
   - Done is never set by hand: the PR body starts with `Closes #N.`, the merge closes the Issue, and the board's "Item closed" workflow moves it.
   - Issue titles and bodies are English (Directive 3), in the `<Area>: <what>` title form used by the existing Issues. Creating an Issue is outward-facing, so show the draft and wait for approval before `gh issue create`.
 
-### 5. Agent Skills Synchronization
-- Agent skills are shipped in the `skills/` directory (one canonical folder per skill, never duplicate per-agent copies).
-- Any user-facing CLI command change (e.g., `noriba-cli view`, `noriba-cli msg`, `noriba-cli terminal`) must update its matching skill definition (`skills/<skill-name>/SKILL.md`) in the same release.
-- Project-only skills (process helpers for this repository, such as `noriba-issue-tracking`) live in `.claude/skills/<skill-name>/SKILL.md`; they are not shipped in `skills/` and are not installed as user-level skills.
+### 5. Repository Development Lifecycle & Agent Skills Architecture
+- **Internal Development Skills**: Codified repository workflow skills reside under `.agents/skills/`:
+  - `noriba-dev-lifecycle`: Parent lifecycle orchestrator and workspace state navigator.
+  - `noriba-backlog`: 1-at-a-time collaborative brainstorming and Backlog Issue registration.
+  - `noriba-spike`: Isolated feasibility validation and prototype documentation in `docs/superpowers/spikes/`.
+  - `noriba-spec`: Interactive design specifications with 2–3 approach evaluations and Security Impact Assessment in `docs/superpowers/specs/`.
+  - `noriba-plan`: Bite-sized TDD implementation planning (`superpowers:writing-plans` schema) in `docs/superpowers/plans/`.
+  - `noriba-subagent-driven-development`: Terminal tab orchestration (`noriba-cli terminal open/close`), P2P messaging (`noriba-cli msg send`), early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
+  - `noriba-qa-manifest`: Strict Rule of Proof audit and registration in `docs/qa/*.toml` with `cargo xtask qa lint`.
+  - `noriba-doc-sync`: Repository-wide documentation audit/synchronization and PR transition to Ready for Review.
+  - `noriba-release-gate`: Dual-Gate release automation (version bump, Gate 1 mechanical QA, Gate 2 whole-branch audit, `docs/history.md`, and rule file hygiene).
+- **Multi-Tool Compatibility (`cargo xtask sync-skills`)**:
+  - The canonical source for internal development skills is `.agents/skills/`.
+  - Run `cargo xtask sync-skills` to establish directory links into `.claude/skills/` (Claude Code) and `.codex/skills/` (Codex CLI).
+- **End-User Terminal Skills**:
+  - User-facing terminal capabilities live in `skills/` (`noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
+  - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update its matching skill definition in `skills/<skill-name>/SKILL.md` in the same release.
 
 ---
 
