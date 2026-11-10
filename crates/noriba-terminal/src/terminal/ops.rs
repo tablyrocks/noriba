@@ -666,16 +666,11 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
             while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
                 line.pop();
             }
-            let mut fill_bg = Color::Default;
-            if let Some(last) = line.last()
-                && last.ch == ' '
-                && last.text.is_none()
-                && last.link.is_none()
-                && last.attrs == Attributes::default()
-                && last.bg != Color::Default
-            {
-                fill_bg = last.bg;
-            }
+            let fill_bg = line
+                .last()
+                .filter(|c| c.bg != Color::Default && is_fill_blank(c, c.bg))
+                .map(|c| c.bg)
+                .unwrap_or(Color::Default);
             while line
                 .last()
                 .map(|c| is_fill_blank(c, fill_bg))
@@ -852,8 +847,8 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 ///
 /// Returns the flat list of visual rows plus the cursor's `(row_index,
 /// col)` if `cursor_pos` was supplied. Empty logical lines become one
-/// blank `wrapped = false` row each so LF-created blank lines survive
-/// the reflow.
+/// blank `wrapped = false` row each, painted with the line's `fill_bg`,
+/// so LF-created blank lines survive the reflow.
 fn reflow_lines(
     lines: &[LogicalLine],
     cols: u16,
