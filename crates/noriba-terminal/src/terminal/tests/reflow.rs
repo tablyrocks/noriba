@@ -744,17 +744,14 @@ fn shrinking_back_drops_only_blank_rows_below_the_cursor() {
 // ---------- Line-fill trimming (#79) ----------
 
 #[test]
-fn trailing_coloured_blanks_are_trimmed_before_reflow() {
-    use crate::cell::Color;
-    let mut t = Terminal::new(5, 3);
-    t.feed(b"ab\x1b[41m   \x1b[0m");
-    assert_eq!(t.cell(4, 0).bg, Color::Indexed(1));
-    t.resize(8, 3);
+fn trailing_coloured_fill_does_not_split_the_line_when_narrowed() {
+    let mut t = Terminal::new(10, 4);
+    t.feed(b"ab\x1b[44m\x1b[K\x1b[0m\r\nX");
+    t.resize(5, 4);
     assert_eq!(t.cell(0, 0).ch, 'a');
     assert_eq!(t.cell(1, 0).ch, 'b');
-    for col in 2..8 {
-        assert_eq!(t.cell(col, 0).bg, Color::Default, "col {col}");
-    }
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
 }
 
 #[test]
