@@ -2,7 +2,7 @@
 
 use super::showcase::{ShowcaseButton, draw_showcase_button};
 use super::*;
-use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+use noriba_config::{ConcreteThemeMode, ThemeConcept};
 
 /// Draws a visual showcase of the Settings modal on its Appearance tab
 /// (v0.5.3, with 3-way mode switch since v0.5.37, 540×600 DIP).
@@ -172,10 +172,7 @@ pub(super) fn draw_terminal_settings_appearance_mockup(
 
     // ── 3. Theme Tiles (4 cols x 3 rows) ──
     for (i, concept) in ThemeConcept::ALL.into_iter().enumerate() {
-        let p = Palette::for_theme(AppTheme {
-            concept,
-            mode: ThemeMode::System,
-        });
+        let p = Palette::for_concrete_theme(concept, ConcreteThemeMode::Light);
         let tile_rect = Rect::new(
             x0 + (i % 4) as f32 * 128.0,
             rect.y + 146.0 + (i / 4) as f32 * 88.0,

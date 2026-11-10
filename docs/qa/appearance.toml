@@ -3,7 +3,7 @@ title = "App themes (v0.5.3 / #110): 12 concepts x Light / Dark (24 themes), App
 
 [[item]]
 id = "APPEAR-001"
-title = "Theme ids, order, parse, default Sky Light, [appearance] round trip, per-field fallback without quarantine, and 15 built-in 16-color terminal schemes (including pure 00/FF retro-8bit)"
+title = "Theme ids, order, parse, default Sky System, [appearance] round trip, per-field fallback without quarantine, and 15 built-in 16-color terminal schemes (including pure 00/FF retro-8bit)"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"

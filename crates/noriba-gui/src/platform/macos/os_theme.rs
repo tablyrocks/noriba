@@ -43,7 +43,10 @@ pub fn os_apps_use_dark_for(window: &Window) -> bool {
     if let Some(forced) = TEST_APPS_USE_DARK.with(|c| c.get()) {
         return forced;
     }
-    if window.is_headless() {
+    if window.is_headless()
+        || super::os_state::overrides_active()
+        || super::side_effects::recording()
+    {
         return false;
     }
     os_apps_use_dark()

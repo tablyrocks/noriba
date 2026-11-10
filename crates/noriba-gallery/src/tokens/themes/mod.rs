@@ -158,9 +158,9 @@ impl Palette {
     }
 
     /// The palette of one of the app themes (spec §3.4), resolving `ThemeMode::System`
-    /// against the current OS appearance.
+    /// deterministically to `ConcreteThemeMode::Light`.
     pub fn for_theme(theme: AppTheme) -> Palette {
-        let concrete = theme.mode.resolve(os_appearance_is_dark());
+        let concrete = theme.mode.resolve(false);
         Self::for_concrete_theme(theme.concept, concrete)
     }
 
@@ -548,17 +548,12 @@ mod tests {
 
     #[test]
     fn for_theme_resolves_system_mode() {
-        let os_dark = os_appearance_is_dark();
         let system_palette = Palette::for_theme(AppTheme {
             concept: ThemeConcept::Sky,
             mode: ThemeMode::System,
         });
-        let expected_concrete = if os_dark {
-            ConcreteThemeMode::Dark
-        } else {
-            ConcreteThemeMode::Light
-        };
-        let concrete_palette = Palette::for_concrete_theme(ThemeConcept::Sky, expected_concrete);
+        let concrete_palette =
+            Palette::for_concrete_theme(ThemeConcept::Sky, ConcreteThemeMode::Light);
         assert_eq!(system_palette, concrete_palette);
     }
 

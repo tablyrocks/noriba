@@ -33,10 +33,19 @@ fn main() -> Result<()> {
                     "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: system light dark)"
                 )
             })?;
-            noriba_gallery::tokens::Palette::for_theme(theme)
+            let concrete = theme
+                .mode
+                .resolve(noriba_gallery::tokens::themes::os_appearance_is_dark());
+            noriba_gallery::tokens::Palette::for_concrete_theme(theme.concept, concrete)
         }
         (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
-        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
+        _ => {
+            let default_theme = noriba_config::AppTheme::default();
+            let concrete = default_theme
+                .mode
+                .resolve(noriba_gallery::tokens::themes::os_appearance_is_dark());
+            noriba_gallery::tokens::Palette::for_concrete_theme(default_theme.concept, concrete)
+        }
     };
     noriba_gallery::viewer::window::run(palette)?;
     Ok(())
@@ -76,10 +85,19 @@ fn main() -> Result<()> {
                     "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: system light dark)"
                 )
             })?;
-            noriba_gallery::tokens::Palette::for_theme(theme)
+            let concrete = theme
+                .mode
+                .resolve(noriba_gallery::tokens::themes::os_appearance_is_dark());
+            noriba_gallery::tokens::Palette::for_concrete_theme(theme.concept, concrete)
         }
         (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
-        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
+        _ => {
+            let default_theme = noriba_config::AppTheme::default();
+            let concrete = default_theme
+                .mode
+                .resolve(noriba_gallery::tokens::themes::os_appearance_is_dark());
+            noriba_gallery::tokens::Palette::for_concrete_theme(default_theme.concept, concrete)
+        }
     };
     noriba_gallery::viewer::window_macos::run(palette)?;
     Ok(())

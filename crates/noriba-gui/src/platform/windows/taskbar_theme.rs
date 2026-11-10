@@ -62,13 +62,9 @@ pub fn app_uses_dark_for(hwnd: HWND) -> bool {
 }
 
 /// Computes whether app mode is dark given an optional `AppsUseLightTheme` registry value.
-/// If `AppsUseLightTheme` is present, 0 means dark mode, non-zero means light.
-/// If missing, falls back to `taskbar_uses_dark()`.
+/// Pure helper: `Some(0)` means dark mode, `Some(non-zero)` or `None` means light.
 pub(super) fn app_dark_from(apps_use_light_theme: Option<u32>) -> bool {
-    match apps_use_light_theme {
-        Some(v) => v == 0,
-        None => taskbar_uses_dark(),
-    }
+    apps_use_light_theme == Some(0)
 }
 
 /// Sets an override for `app_uses_dark()` during automated tests.
@@ -150,8 +146,7 @@ mod tests {
     fn app_dark_from_evaluates_apps_use_light_theme() {
         assert!(app_dark_from(Some(0)));
         assert!(!app_dark_from(Some(1)));
-        // When None, it falls back to taskbar_uses_dark()
-        assert_eq!(app_dark_from(None), taskbar_uses_dark());
+        assert!(!app_dark_from(None));
     }
 
     #[test]
