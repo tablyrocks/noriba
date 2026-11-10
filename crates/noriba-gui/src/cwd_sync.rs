@@ -151,7 +151,11 @@ pub fn display_cwd_path(path: &Path, home: Option<&Path>) -> String {
     }
     let (head, rest) = full.split_at(home.len());
     let same = if cfg!(target_os = "windows") {
-        head.eq_ignore_ascii_case(home)
+        head.chars().zip(home.chars()).all(|(ca, cb)| {
+            (ca == '/' && cb == '\\')
+                || (ca == '\\' && cb == '/')
+                || ca.eq_ignore_ascii_case(&cb)
+        })
     } else {
         head == home
     };
@@ -189,6 +193,13 @@ mod tests {
                 Some(Path::new(r"C:\Users\y"))
             ),
             r"~\projects\noriba"
+        );
+        assert_eq!(
+            display_cwd_path(
+                Path::new("C:/Users/y/projects/noriba"),
+                Some(Path::new(r"C:\Users\y"))
+            ),
+            "~/projects/noriba"
         );
         assert_eq!(
             display_cwd_path(Path::new("/home/y/x"), Some(Path::new("/home/y"))),
