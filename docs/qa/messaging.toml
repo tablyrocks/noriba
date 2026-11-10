@@ -61,20 +61,20 @@ introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[bin:noriba-cli]::tests::send_with_a_positional_message_never_needs_stdin",
-  "noriba-gui[bin:noriba-cli]::tests::send_without_a_message_defers_to_stdin",
-  "noriba-gui[bin:noriba-cli]::tests::flag_values_are_never_taken_as_positionals",
-  "noriba-gui[bin:noriba-cli]::tests::send_needs_a_target_unless_all",
-  "noriba-gui[bin:noriba-cli]::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals",
-  "noriba-gui[bin:noriba-cli]::tests::wait_must_be_a_number_and_a_value_flag_needs_its_value",
-  "noriba-gui[bin:noriba-cli]::tests::double_dash_ends_flag_parsing",
-  "noriba-gui[bin:noriba-cli]::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors",
-  "noriba-gui[bin:noriba-cli]::tests::json_is_refused_as_not_implemented",
-  "noriba-gui[bin:noriba-cli]::tests::join_takes_role_desc_and_auto_enter",
-  "noriba-gui[bin:noriba-cli]::tests::join_takes_raw_as_a_switch",
-  "noriba-gui[bin:noriba-cli]::tests::leave_status_and_list_parse",
-  "noriba-gui[bin:noriba-cli]::tests::viewer_aliases_parse_like_the_namespaced_form",
-  "noriba-gui[bin:noriba-cli]::tests::help_and_version_parse_first",
+  "noriba-gui[bin:noriba-cli]::args::tests::send_with_a_positional_message_never_needs_stdin",
+  "noriba-gui[bin:noriba-cli]::args::tests::send_without_a_message_defers_to_stdin",
+  "noriba-gui[bin:noriba-cli]::args::tests::flag_values_are_never_taken_as_positionals",
+  "noriba-gui[bin:noriba-cli]::args::tests::send_needs_a_target_unless_all",
+  "noriba-gui[bin:noriba-cli]::args::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals",
+  "noriba-gui[bin:noriba-cli]::args::tests::wait_must_be_a_number_and_a_value_flag_needs_its_value",
+  "noriba-gui[bin:noriba-cli]::args::tests::double_dash_ends_flag_parsing",
+  "noriba-gui[bin:noriba-cli]::args::tests::unknown_flags_subcommands_and_stray_arguments_are_usage_errors",
+  "noriba-gui[bin:noriba-cli]::args::tests::json_is_refused_as_not_implemented",
+  "noriba-gui[bin:noriba-cli]::args::tests::join_takes_role_desc_and_auto_enter",
+  "noriba-gui[bin:noriba-cli]::args::tests::join_takes_raw_as_a_switch",
+  "noriba-gui[bin:noriba-cli]::args::tests::leave_status_and_list_parse",
+  "noriba-gui[bin:noriba-cli]::args::tests::viewer_aliases_parse_like_the_namespaced_form",
+  "noriba-gui[bin:noriba-cli]::args::tests::help_and_version_parse_first",
   "noriba-gui[bin:noriba-cli]::tests::a_piped_message_drops_exactly_one_trailing_newline",
   "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
 ]
@@ -525,7 +525,7 @@ introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[bin:noriba-cli]::tests::join_takes_no_screen_as_a_switch",
+  "noriba-gui[bin:noriba-cli]::args::tests::join_takes_no_screen_as_a_switch",
   "noriba-viewer[lib]::protocol::tests::a_join_without_share_screen_reads_as_sharing",
   "noriba-gui[lib]::app::tests::messaging_hosts::status_reports_screen_sharing_and_the_viewer_count",
 ]

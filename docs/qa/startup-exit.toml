@@ -109,7 +109,7 @@ os = ["windows"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::cli::tests::validate_cli_shell_rejects_login_on_windows",
-  "noriba-gui[lib]::app::boot::tests::load_boot_rejects_an_unavailable_cli_shell",
+  "noriba-gui[lib]::app::boot::tests::load_boot_rejects_unavailable_cli_shell_without_touching_workspace_on_disk",
 ]
 
 [[item]]
