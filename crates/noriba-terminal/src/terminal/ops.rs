@@ -649,7 +649,7 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
 
     // 1. Collect logical lines from the "written" portion of the
     //    buffer and locate the cursor within them.
-    let (raw_lines, cursor_pos) = collect_logical_lines(
+    let (raw_lines, row_fills, cursor_pos) = collect_logical_lines(
         &screen.buffer,
         end_exclusive,
         old_cursor_row,
@@ -662,7 +662,8 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
     //    colour separately from the line's real content.
     let logical_lines: Vec<LogicalLine> = raw_lines
         .into_iter()
-        .map(|mut line| {
+        .zip(row_fills)
+        .map(|(mut line, row_fill)| {
             while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
                 line.pop();
             }
@@ -670,7 +671,9 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
                 .last()
                 .filter(|c| c.bg != Color::Default && is_fill_blank(c, c.bg))
                 .map(|c| c.bg)
-                .unwrap_or(Color::Default);
+                // No trailing fill cells (exact-fit last chunk): fall back to
+                // the colour a previous reflow recorded on the row.
+                .unwrap_or(row_fill);
             while line
                 .last()
                 .map(|c| is_fill_blank(c, fill_bg))
@@ -753,17 +756,22 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
     screen.pending_wrap = pending_wrap;
 }
 
+/// Logical-line cells, per-line row fill colours, and the cursor position.
+type CollectedLines = (Vec<Vec<Cell>>, Vec<Color>, Option<(usize, u16)>);
+
 /// Walk the buffer top-down, joining consecutive `wrapped` rows back into
 /// the logical lines they came from. Returns the flat cell vectors along
 /// with the cursor's `(line_index, character_offset)` — the offset counts
-/// characters, not cells, so wide characters count as one unit.
+/// characters, not cells, so wide characters count as one unit. The second
+/// vector holds, per logical line, the `fill_bg` of its last row.
 fn collect_logical_lines(
     buffer: &VecDeque<Row>,
     end_exclusive: usize,
     cursor_row: usize,
     cursor_col: u16,
-) -> (Vec<Vec<Cell>>, Option<(usize, u16)>) {
+) -> CollectedLines {
     let mut lines: Vec<Vec<Cell>> = Vec::new();
+    let mut row_fills: Vec<Color> = Vec::new();
     let mut cursor_pos: Option<(usize, u16)> = None;
     let end = end_exclusive.min(buffer.len());
     for (r, row) in buffer.iter().enumerate().take(end) {
@@ -772,9 +780,15 @@ fn collect_logical_lines(
         } else {
             None
         };
-        append_row(&mut lines, row, cursor_here, &mut cursor_pos);
+        append_row(
+            &mut lines,
+            &mut row_fills,
+            row,
+            cursor_here,
+            &mut cursor_pos,
+        );
     }
-    (lines, cursor_pos)
+    (lines, row_fills, cursor_pos)
 }
 
 /// Append a single row's cells to `lines`, joining onto the previous
@@ -782,6 +796,7 @@ fn collect_logical_lines(
 /// character-offset position if it lives on this row.
 fn append_row(
     lines: &mut Vec<Vec<Cell>>,
+    row_fills: &mut Vec<Color>,
     row: &Row,
     cursor_col: Option<u16>,
     cursor_pos: &mut Option<(usize, u16)>,
@@ -793,6 +808,7 @@ fn append_row(
             *cursor_pos = Some((idx, base_len + char_count_up_to(&row.cells, col)));
         }
         append_char_cells(&mut lines[idx], &row.cells);
+        row_fills[idx] = row.fill_bg;
     } else {
         let idx = lines.len();
         if let Some(col) = cursor_col {
@@ -801,6 +817,7 @@ fn append_row(
         let mut new_line = Vec::new();
         append_char_cells(&mut new_line, &row.cells);
         lines.push(new_line);
+        row_fills.push(row.fill_bg);
     }
 }
 
@@ -848,7 +865,10 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 /// Returns the flat list of visual rows plus the cursor's `(row_index,
 /// col)` if `cursor_pos` was supplied. Empty logical lines become one
 /// blank `wrapped = false` row each, painted with the line's `fill_bg`,
-/// so LF-created blank lines survive the reflow.
+/// so LF-created blank lines survive the reflow. The last chunk of a
+/// non-empty line is padded with the line's `fill_bg`; earlier chunks
+/// (including a wide-char spill gap) pad with `Cell::default()`. The last
+/// chunk's `Row::fill_bg` records the colour so it survives an exact fit.
 fn reflow_lines(
     lines: &[LogicalLine],
     cols: u16,
@@ -866,13 +886,17 @@ fn reflow_lines(
                 cursor_visual = Some((out.len(), off.min(cols - 1)));
             }
             // A fully filled blank row keeps its fill colour at the new width.
-            let mut blank = Row::blank(cols);
-            if logical.fill_bg != Color::Default {
-                for cell in blank.cells.iter_mut() {
-                    cell.bg = logical.fill_bg;
-                }
-            }
-            out.push(blank);
+            out.push(Row {
+                cells: vec![
+                    Cell {
+                        bg: logical.fill_bg,
+                        ..Cell::default()
+                    };
+                    cols as usize
+                ],
+                wrapped: false,
+                fill_bg: logical.fill_bg,
+            });
             continue;
         }
 
@@ -916,19 +940,18 @@ fn reflow_lines(
             // Only the last chunk is padded with the line fill colour; a
             // non-last chunk may hold a wide-char spill gap, which must stay
             // `Cell::default()`.
-            let is_last_chunk = chunk_end == line.len();
-            let mut cells: Vec<Cell> = if is_last_chunk && logical.fill_bg != Color::Default {
-                std::iter::repeat_with(|| Cell {
-                    bg: logical.fill_bg,
-                    ..Cell::default()
-                })
-                .take(cols as usize)
-                .collect()
+            let pad_bg = if chunk_end == line.len() {
+                logical.fill_bg
             } else {
-                std::iter::repeat_with(Cell::default)
-                    .take(cols as usize)
-                    .collect()
+                Color::Default
             };
+            let mut cells = vec![
+                Cell {
+                    bg: pad_bg,
+                    ..Cell::default()
+                };
+                cols as usize
+            ];
             let mut col: u16 = 0;
             for cell in line[chunk_start..chunk_end].iter().cloned() {
                 let w = char_cell_width(cell.ch);
@@ -944,6 +967,7 @@ fn reflow_lines(
             out.push(Row {
                 cells,
                 wrapped: !first_chunk,
+                fill_bg: pad_bg,
             });
             first_chunk = false;
         }

@@ -863,3 +863,22 @@ fn reflow_wide_char_spill_gap_in_non_last_chunk_stays_default() {
     }
     assert_eq!(t.cell(0, 2).ch, 'X');
 }
+
+#[test]
+fn reflow_exact_fit_round_trip_keeps_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 4);
+    t.feed(b"abcdefghijklmnopqrst\x1b[44m\x1b[K\x1b[0m\r\nX");
+    // 20 chars at 10 cols fill two chunks exactly, leaving no padding cells.
+    t.resize(10, 4);
+    assert!(t.row_wrapped(1));
+    t.resize(40, 4);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(t.cell(0, 1).ch, 'X');
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).ch, (b'a' + c as u8) as char, "col {c}");
+    }
+    for c in 20..40u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "col {c}");
+    }
+}

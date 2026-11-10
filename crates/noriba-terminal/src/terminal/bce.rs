@@ -21,6 +21,7 @@ impl Terminal {
         Row {
             cells: vec![self.erase_cell(); self.cols as usize],
             wrapped: false,
+            fill_bg: Color::Default,
         }
     }
 }

@@ -110,6 +110,8 @@ pub fn row_from_wire(w: &WireRow) -> Row {
             })
             .collect(),
         wrapped: w.wrapped,
+        // The wire carries no line fill; it is a reflow-only hint.
+        fill_bg: Color::Default,
     }
 }
 
