@@ -1,5 +1,6 @@
 use super::{Terminal, char_cell_width, cluster_cell_width};
 use crate::Cell;
+use crate::cell::{Attributes, Color};
 use crate::grid::Row;
 use crate::screen::{ActiveScreen, Screen};
 use crate::selection::{Selection, SelectionMode, SelectionPoint};
@@ -601,6 +602,23 @@ pub(super) fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u1
 // worrying about &mut self borrow gymnastics).
 // -------------------------------------------------------------------
 
+/// One logical line after wrapped rows are joined: its real content plus
+/// the background of a trailing uniform-blank "line fill", if any.
+#[derive(Debug, Clone)]
+pub(crate) struct LogicalLine {
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) fill_bg: Color,
+}
+
+/// True for an unstyled space whose background equals `expected_bg`.
+fn is_fill_blank(cell: &Cell, expected_bg: Color) -> bool {
+    cell.ch == ' '
+        && cell.text.is_none()
+        && cell.link.is_none()
+        && cell.attrs == Attributes::default()
+        && cell.bg == expected_bg
+}
+
 /// Rebuild one screen's buffer at a new column count. Preserves
 /// logical-line structure via each row's `wrapped` flag, tracks the
 /// cursor in `(logical_line, char_offset)` space so it lands on the same
@@ -631,7 +649,7 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
 
     // 1. Collect logical lines from the "written" portion of the
     //    buffer and locate the cursor within them.
-    let (mut logical_lines, cursor_pos) = collect_logical_lines(
+    let (raw_lines, cursor_pos) = collect_logical_lines(
         &screen.buffer,
         end_exclusive,
         old_cursor_row,
@@ -639,18 +657,44 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
     );
 
     // 2. Trim trailing default cells so a widened resize doesn't drag
-    //    invisible padding along.
-    for line in logical_lines.iter_mut() {
-        while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
-            line.pop();
-        }
-    }
+    //    invisible padding along, then peel off a uniform-background
+    //    blank run (a "line fill" painted by BCE / EL) and remember its
+    //    colour separately from the line's real content.
+    let logical_lines: Vec<LogicalLine> = raw_lines
+        .into_iter()
+        .map(|mut line| {
+            while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
+                line.pop();
+            }
+            let mut fill_bg = Color::Default;
+            if let Some(last) = line.last()
+                && last.ch == ' '
+                && last.text.is_none()
+                && last.link.is_none()
+                && last.attrs == Attributes::default()
+                && last.bg != Color::Default
+            {
+                fill_bg = last.bg;
+            }
+            while line
+                .last()
+                .map(|c| is_fill_blank(c, fill_bg))
+                .unwrap_or(false)
+            {
+                line.pop();
+            }
+            LogicalLine {
+                cells: line,
+                fill_bg,
+            }
+        })
+        .collect();
 
     // 3. Clamp cursor offset to the trimmed line length. Empty lines
     //    keep the caller's original column so an "at column 5 on an
     //    empty line" cursor doesn't slam to column 0.
     let cursor_pos = cursor_pos.map(|(idx, off)| {
-        let line_len = logical_lines[idx].len() as u16;
+        let line_len = logical_lines[idx].cells.len() as u16;
         if line_len > 0 {
             (idx, off.min(line_len))
         } else {
@@ -811,21 +855,29 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 /// blank `wrapped = false` row each so LF-created blank lines survive
 /// the reflow.
 fn reflow_lines(
-    lines: &[Vec<Cell>],
+    lines: &[LogicalLine],
     cols: u16,
     cursor_pos: Option<(usize, u16)>,
 ) -> (Vec<Row>, Option<(usize, u16)>) {
     let mut out: Vec<Row> = Vec::new();
     let mut cursor_visual: Option<(usize, u16)> = None;
 
-    for (line_idx, line) in lines.iter().enumerate() {
+    for (line_idx, logical) in lines.iter().enumerate() {
+        let line = &logical.cells;
         if line.is_empty() {
             if let Some((cl, off)) = cursor_pos
                 && cl == line_idx
             {
                 cursor_visual = Some((out.len(), off.min(cols - 1)));
             }
-            out.push(Row::blank(cols));
+            // A fully filled blank row keeps its fill colour at the new width.
+            let mut blank = Row::blank(cols);
+            if logical.fill_bg != Color::Default {
+                for cell in blank.cells.iter_mut() {
+                    cell.bg = logical.fill_bg;
+                }
+            }
+            out.push(blank);
             continue;
         }
 

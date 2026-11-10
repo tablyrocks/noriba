@@ -740,3 +740,39 @@ fn shrinking_back_drops_only_blank_rows_below_the_cursor() {
         row_chars(&t, 2)
     );
 }
+
+// ---------- Line-fill trimming (#79) ----------
+
+#[test]
+fn trailing_coloured_blanks_are_trimmed_before_reflow() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(5, 3);
+    t.feed(b"ab\x1b[41m   \x1b[0m");
+    assert_eq!(t.cell(4, 0).bg, Color::Indexed(1));
+    t.resize(8, 3);
+    assert_eq!(t.cell(0, 0).ch, 'a');
+    assert_eq!(t.cell(1, 0).ch, 'b');
+    for col in 2..8 {
+        assert_eq!(t.cell(col, 0).bg, Color::Default, "col {col}");
+    }
+}
+
+#[test]
+fn coloured_blank_between_text_is_kept_on_reflow() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(5, 3);
+    t.feed(b"a\x1b[41m \x1b[0mb");
+    t.resize(8, 3);
+    assert_eq!(t.cell(1, 0).bg, Color::Indexed(1));
+    assert_eq!(t.cell(2, 0).ch, 'b');
+}
+
+#[test]
+fn styled_trailing_blank_is_not_treated_as_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(5, 3);
+    t.feed(b"ab\x1b[41;4m   \x1b[0m");
+    t.resize(8, 3);
+    assert_eq!(t.cell(2, 0).bg, Color::Indexed(1));
+    assert!(t.cell(2, 0).attrs.underline);
+}
