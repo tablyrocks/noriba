@@ -96,22 +96,22 @@
 **Files:**
 - Sync to: `C:\Users\yoichiro\.gemini\config\skills\noriba-subagent-driven-development/`
 
-- [ ] **Step 1: Synchronize skill mirror to `~/.gemini/config/skills/`**
+- [x] **Step 1: Synchronize skill mirror to `~/.gemini/config/skills/`**
   Copy all updated files from `skills/noriba-subagent-driven-development/` to `C:\Users\yoichiro\.gemini\config\skills\noriba-subagent-driven-development/`:
   - `SKILL.md`
   - `references/messaging-protocol.md`
   - `prompts/*.md`
 
-- [ ] **Step 2: Verify bit-for-bit equivalence**
+- [x] **Step 2: Verify bit-for-bit equivalence**
   Verify using file hash or diff check that the repo skill and user mirror are identical.
 
-- [ ] **Step 3: Run QA lint and formatting checks**
+- [x] **Step 3: Run QA lint and formatting checks**
   ```powershell
   cargo xtask qa lint
   cargo fmt --all --check
   ```
 
-- [ ] **Step 4: Commit, push, and post review comment to PR**
+- [x] **Step 4: Commit, push, and post review comment to PR**
   - Commit: `chore(tooling): synchronize SDD skill mirror and verify QA lint (#204)`
   - Push: `git push origin feature/issue-204-sdd-lifecycle-teardown-watchdog`
   - Post review comment:
