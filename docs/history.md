@@ -3430,6 +3430,7 @@ Plans: `docs/superpowers/plans/2026-11-10-issue50-system-theme-mode.md`.
   - Real-time preview: `ThemeTiles` preview colors dynamically reflect the current resolved OS mode when `System` is selected.
   - Hermetic testing isolation: thread-local overrides and dedicated test-window defaults ensure tests pass deterministically without touching host user registries or AppKit state.
   - Pre-show chrome resolution: prevents title bar flashing by resolving concrete theme mode before window presentation on both Windows and macOS.
+- Gate 1: Windows at `84681520` (gates 11/11, items 340 pass / 0 fail, tests 4044 passed / 0 failed / 10 ignored; pixel baselines blessed) and macOS at `9343a99e` through msg (gates 11/11, items 417 pass / 0 fail, tests 3937 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.37-{windows,macos}.json`; `qa merge` / `qa status v0.5.37`: 0 automated problems.
 
 
 ## Unreleased / Next Release
