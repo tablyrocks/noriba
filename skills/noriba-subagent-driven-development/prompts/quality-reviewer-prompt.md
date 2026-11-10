@@ -15,7 +15,11 @@ Your role: verify code structure, test rigor, naming conventions, architectural 
    - Are there any `#[allow(dead_code)]` or bypassed checks?
    - Does the code adhere to the ~1,000 line guideline without bloated files?
 4. Verdict:
-   - If **PASSED**: run `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: PASS - <TASK_ID> (Code Quality)"`
-   - If **FAILED**: write findings to `<FINDINGS_PATH>` and run:
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's active watchdog can detect completion from disk:
+   - If **PASSED**:
+     Write `Status: PASS - <TASK_ID> (Code Quality)` to `<FINDINGS_PATH>` and run:
+     `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: PASS - <TASK_ID> (Code Quality)"`
+   - If **FAILED**:
+     Write your detailed quality findings along with `Status: CHANGES_REQUESTED - <TASK_ID> (Code Quality, Round <ROUND>)` to `<FINDINGS_PATH>` and run:
      `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: CHANGES_REQUESTED - <TASK_ID> (Code Quality, Round <ROUND>)"`
-5. Exit immediately when complete.
+5. Exit immediately when complete. (The controller will close this tab upon reading your verdict).

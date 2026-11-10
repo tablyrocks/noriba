@@ -15,7 +15,12 @@ Your role: implement a single task according to its brief, verify with tests, an
    - Implement minimal production code to satisfy the tests.
    - Run tests to confirm clean pass.
 4. Verify cross-platform checks if modifying noriba product crates (`cargo check-win`, `cargo check-mac`).
-5. Write your execution report to: `<REPORT_PATH>`
+5. Write your execution report to: `<REPORT_PATH>`.
+   **MANDATORY**: You MUST append your definitive completion status line at the very end of this report file:
+   ```markdown
+   Status: READY_FOR_REVIEW - <TASK_ID>
+   ```
+   (This disk status line serves as the primary source of truth, enabling the controller's active watchdog to auto-detect completion even if messaging notifications are delayed or lost).
 6. When complete, notify the controller by running:
    `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: READY_FOR_REVIEW - <TASK_ID>"`
 7. **DO NOT EXIT**. Remain at the interactive prompt waiting for review results or fix requests.
