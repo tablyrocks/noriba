@@ -185,3 +185,35 @@ fn osc_133_st_and_bel_terminators_both_parse() {
         ]
     );
 }
+
+#[test]
+fn osc_133_p_home_populates_terminal_home() {
+    let mut t = Terminal::new(80, 24);
+    assert_eq!(t.home(), None);
+    t.feed(b"\x1b]133;P;home=/home/yoichiro\x07");
+    assert_eq!(t.home(), Some("/home/yoichiro"));
+}
+
+#[test]
+fn osc_133_p_home_decodes_percent_encoded_characters() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]133;P;home=/home/%E3%83%86%E3%82%B9%E3%83%88%20user\x07");
+    assert_eq!(t.home(), Some("/home/テスト user"));
+}
+
+#[test]
+fn osc_133_p_home_rejects_oversized_payload() {
+    let mut t = Terminal::new(80, 24);
+    let mut payload = b"\x1b]133;P;home=/home/".to_vec();
+    payload.extend(vec![b'a'; 1050]);
+    payload.push(0x07);
+    t.feed(&payload);
+    assert_eq!(t.home(), None);
+}
+
+#[test]
+fn osc_133_p_home_rejects_control_characters() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"\x1b]133;P;home=/home/foo\nbar\x07");
+    assert_eq!(t.home(), None);
+}
