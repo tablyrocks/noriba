@@ -238,6 +238,7 @@ mod tests {
     fn local(state: &mut AppState, project: usize, status: TerminalStatus) -> TerminalId {
         let id = TerminalId::new();
         state.projects[project].terminals.push(TerminalSpec {
+            home: None,
             id,
             shell: ShellChoice::platform_default(),
             name: "t".into(),

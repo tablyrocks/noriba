@@ -80,6 +80,7 @@ mod tests {
             .unwrap()
             .terminals
             .push(TerminalSpec {
+                home: None,
                 id,
                 shell: ShellChoice::platform_default(),
                 name: "t".into(),

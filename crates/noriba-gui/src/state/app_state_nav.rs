@@ -43,6 +43,7 @@ mod tests {
         let tid = TerminalId::new();
         let project = s.projects.iter_mut().find(|p| p.id == pid).unwrap();
         project.terminals.push(TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::PowerShell5,
             name: String::new(),

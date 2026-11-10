@@ -171,6 +171,7 @@ fn a_remote_card_has_no_close_button() {
         .unwrap()
         .terminals
         .push(TerminalSpec {
+            home: None,
             id: local,
             shell: ShellChoice::Wsl { distribution: None },
             name: "local".into(),

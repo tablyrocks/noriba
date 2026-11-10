@@ -226,6 +226,7 @@ fn a_change_in_a_background_project_resets_on_return() {
         .unwrap()
         .terminals
         .push(TerminalSpec {
+            home: None,
             id: TerminalId::new(),
             shell: ShellChoice::platform_default(),
             name: "late".into(),

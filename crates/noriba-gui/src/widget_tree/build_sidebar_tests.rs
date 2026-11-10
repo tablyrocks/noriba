@@ -13,6 +13,7 @@ use noriba_gallery::widgets::{ProjectRail, SidebarPanel};
 fn terminal(state: &mut AppState, project: usize) -> TerminalId {
     let id = TerminalId::new();
     state.projects[project].terminals.push(TerminalSpec {
+        home: None,
         id,
         shell: ShellChoice::platform_default(),
         name: "t".into(),

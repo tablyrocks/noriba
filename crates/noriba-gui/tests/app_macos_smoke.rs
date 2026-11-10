@@ -207,6 +207,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         passcode: None,
         previews_hidden: None,
         terminals: vec![TerminalSpec {
+            home: None,
             id: tid,
             shell: ShellChoice::LoginShell,
             name: "zsh".into(),

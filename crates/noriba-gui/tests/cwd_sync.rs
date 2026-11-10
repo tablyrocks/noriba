@@ -24,6 +24,7 @@ use noriba_gui::state::shell_choice::ShellChoice;
 fn project_with_terminal(tid: TerminalId) -> Project {
     let mut project = Project::default_seed();
     project.terminals.push(TerminalSpec {
+        home: None,
         id: tid,
         shell: ShellChoice::PowerShell5,
         name: String::new(),

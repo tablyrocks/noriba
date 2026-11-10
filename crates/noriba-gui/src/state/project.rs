@@ -55,6 +55,8 @@ pub struct TerminalSpec {
     pub shell: ShellChoice,
     pub name: String,
     pub cwd: Option<PathBuf>,
+    /// Home directory announced by the shell (OSC 133 P, issue #93); not persisted.
+    pub home: Option<PathBuf>,
     pub status: TerminalStatus,
     /// Issue #65: persisted messaging join state across restarts.
     pub messaging: Option<noriba_config::workspace::PersistedMessagingJoin>,
@@ -82,6 +84,7 @@ impl TerminalSpec {
             shell,
             name,
             cwd: pty_cwd,
+            home: None,
             status: TerminalStatus::Alive,
             messaging: None,
         }
@@ -152,6 +155,7 @@ mod tests {
         // constraint — if TerminalSpec ever becomes Copy this comment
         // (and the reasoning behind it) is stale and should be revisited.
         let spec = TerminalSpec {
+            home: None,
             id: TerminalId::new(),
             shell: ShellChoice::PowerShell5,
             name: "shell".into(),
@@ -166,6 +170,7 @@ mod tests {
     #[test]
     fn terminal_spec_defaults_to_alive_status() {
         let spec = TerminalSpec {
+            home: None,
             id: TerminalId::new(),
             shell: ShellChoice::PowerShell7,
             name: "test".into(),
