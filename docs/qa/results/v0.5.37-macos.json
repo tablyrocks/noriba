@@ -3,9 +3,9 @@
   "release": "v0.5.37",
   "os": "macos",
   "os_version": "27.0.1",
-  "commit": "015305f79f16f7b4bf98c86ded8a8516f6038e46",
+  "commit": "1a85474516bece2960d6784751803ee1a381a75c",
   "dirty": false,
-  "started_at": "2026-11-10T01:16:34Z",
+  "started_at": "2026-11-10T01:29:30Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -17,7 +17,7 @@
     "lint": "pass",
     "pixel-gallery": "pass",
     "pixel-gui": "pass",
-    "test": "fail"
+    "test": "pass"
   },
   "items": {
     "APPEAR-001": {
@@ -2734,12 +2734,12 @@
       }
     },
     "QAT-003": {
-      "status": "fail",
+      "status": "pass",
       "tests": {
         "gate:check-cross": "pass",
         "gate:clippy": "pass",
         "gate:fmt": "pass",
-        "gate:test": "gate failed"
+        "gate:test": "pass"
       }
     },
     "QAT-004": {
@@ -4980,8 +4980,8 @@
     }
   },
   "test_totals": {
-    "passed": 3936,
-    "failed": 1,
+    "passed": 3937,
+    "failed": 0,
     "ignored": 5
   }
 }
