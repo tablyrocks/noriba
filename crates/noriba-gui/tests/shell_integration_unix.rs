@@ -1012,7 +1012,7 @@ fn wsl_wrapper_is_valid_posix_sh() {
 fn wsl_command_wrapper_is_valid_posix_sh_and_runs_the_command() {
     let hook = Path::new(r"C:\Users\me\AppData\Local\noriba\shell-integration");
     for close_on_exit in [false, true] {
-        let w = wsl_sh_c_command_wrapper(hook, "'echo' 'it'\''s'", close_on_exit)
+        let w = wsl_sh_c_command_wrapper(hook, r"'echo' 'it'\''s'", close_on_exit)
             .expect("drive-letter path translates");
         let status = Command::new("/bin/sh")
             .arg("-n")
