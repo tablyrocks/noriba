@@ -226,6 +226,26 @@ fn current_rows_carry_the_cwd_path_or_host_and_role() {
 }
 
 #[test]
+fn wsl_terminal_row_cwd_abbreviates_linux_home() {
+    let (mut state, ids) = state();
+    let spec = &mut state.projects[0].terminals[0];
+    spec.shell = ShellChoice::Wsl { distribution: None };
+    spec.home = Some(PathBuf::from("/home/yoichiro"));
+    spec.cwd = Some(PathBuf::from("/home/yoichiro/projects/noriba"));
+    let win_home = PathBuf::from(r"C:\Users\yoichiro");
+    let tree = build_widget_tree_at(
+        &mut state,
+        VIEWPORT,
+        (8.0, 16.0),
+        Instant::now(),
+        Some(&win_home),
+    );
+    let s = sidebar(&tree);
+    let row = s.current.iter().find(|r| r.tid == ids[0]).unwrap();
+    assert_eq!(row.secondary.as_deref(), Some("~/projects/noriba"));
+}
+
+#[test]
 fn a_remote_row_without_a_role_shows_the_host_alone() {
     use noriba_messaging::mirror::HostOs;
     let (mut state, _) = state();
