@@ -916,3 +916,56 @@ fn clearing_screen_then_writing_leaves_no_phantom_fill() {
 fn erase_in_line_on_exact_fit_row_leaves_no_phantom_fill() {
     assert_no_phantom_band(b"\x1b[1;1Hhello\x1b[0m\x1b[K", 5);
 }
+
+// ---------- End-to-end VT sequences + reflow (#79) ----------
+
+#[test]
+fn vt_blue_el_line_narrowed_has_no_extra_row_and_fill_spans_new_width() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 5);
+    t.feed(b"\x1b[44mdiff text\x1b[K\x1b[0m\r\nsecond row");
+    t.resize(20, 5);
+    assert_eq!(row_chars(&t, 0).trim_end(), "diff text");
+    assert_eq!(row_chars(&t, 1).trim_end(), "second row");
+    assert!(!t.row_wrapped(1));
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "fill col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, ' ');
+}
+
+#[test]
+fn vt_full_width_green_erase_narrowed_stays_one_green_row() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(80, 5);
+    t.feed(b"\x1b[42m\x1b[2K\x1b[0m");
+    t.resize(40, 5);
+    for c in 0..40u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(2), "green col {c}");
+    }
+    assert!(!t.row_wrapped(1));
+    for c in 0..40u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Default, "row 1 col {c}");
+    }
+}
+
+#[test]
+fn vt_coloured_text_with_fill_narrowed_then_widened() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(40, 5);
+    t.feed(b"\x1b[44m diff text \x1b[K\x1b[0m\r\nnext");
+    t.resize(20, 5);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(row_chars(&t, 0).trim(), "diff text");
+    for c in 0..20u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "narrow col {c}");
+    }
+    assert_eq!(row_chars(&t, 1).trim_end(), "next");
+    t.resize(60, 5);
+    assert!(!t.row_wrapped(1));
+    assert_eq!(row_chars(&t, 0).trim(), "diff text");
+    for c in 0..60u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Indexed(4), "wide col {c}");
+    }
+    assert_eq!(row_chars(&t, 1).trim_end(), "next");
+}
