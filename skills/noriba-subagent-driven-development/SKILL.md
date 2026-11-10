@@ -94,6 +94,7 @@ sequenceDiagram
 | **Implementer (Worker)** | Test-driven implementation of a single task, cross-platform checks, and report generation. | Long-running terminal tab (kept open during fix loops). |
 | **Spec Compliance Reviewer** | Verification that code strictly adheres to requirements in task brief and design spec. | Fresh, isolated terminal tab (closed after review). |
 | **Code Quality Reviewer** | Verification of code structure, style, invariants, safety rules, and tests. | Fresh, isolated terminal tab (closed after review). |
+| **Security Reviewer** | (Conditional) Verification of IPC DACL, shell escaping, crypto nonces, WebView file isolation, and canonical paths when declared in spec/plan. | Fresh, isolated terminal tab with advanced reasoning model. |
 | **Whole-Branch Reviewer** | Holistic evaluation of entire branch diff (`MERGE_BASE..HEAD`), architectural cohesion, QA manifests, and cross-platform builds. | Fresh, isolated terminal tab with advanced reasoning model. |
 
 ---
@@ -324,7 +325,7 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      1. Inject fix directive into the running worker tab.
      2. Await worker completion and repeat review verification.
 
-#### Step 1.6: Task Completion & Tab Teardown
+#### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. Close the worker tab cleanly:
    ```bash
    noriba-cli terminal close "$WORKER_TID"
@@ -335,10 +336,27 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    Task <N>: complete (commits <base7>..<head7>, review clean)
    ```
 4. Mark task as completed (`- [x]`) in the implementation plan.
+5. Push commits and sync with Pull Request:
+   - If Task 1 was just completed and no PR exists yet, create the draft PR:
+     ```bash
+     git push -u origin <branch>
+     gh pr create --draft --title "<Area>: <what>" --body "Closes #<N>."
+     ```
+   - Push task commits to origin:
+     ```bash
+     git push origin <branch>
+     ```
+   - Post task review verdict to PR comments:
+     ```bash
+     gh pr comment <PR_NUMBER> --body "### Task <N> Review Complete: <Title>
+- **Spec Compliance**: PASS
+- **Code Quality**: PASS
+- Commits: \`<base7>..<head7>\`"
+     ```
 
 ---
 
-### Phase 2: Final Whole-Branch Review
+### Phase 2: Final Whole-Branch & Conditional Security Review
 
 After all tasks in the plan have been marked complete in `progress.md`:
 
@@ -354,7 +372,26 @@ After all tasks in the plan have been marked complete in `progress.md`:
    - Links to the plan, design spec, and applicable QA manifests (`docs/qa/*.toml`).
    - Summary of any parked items or rulings recorded in `progress.md`.
 
-#### Step 2.2: Dispatch Whole-Branch Reviewer
+#### Step 2.2: Conditional Security Review
+Check if the Implementation Plan or Design Spec declares `Security Review: Required`:
+- **If Required**:
+  1. Spawn a dedicated, isolated Security Reviewer tab using `prompts/security-reviewer-prompt.md`:
+     ```bash
+     noriba-cli terminal open --role "reviewer-security" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     ```
+  2. Deliver review prompt via `noriba-cli msg send`:
+     ```bash
+     noriba-cli msg send --role "reviewer-security" "Execute security review for branch diff $MERGE_BASE..HEAD. Brief at .superpowers/sdd/<plan-name>/final-review-brief.md."
+     ```
+  3. Await verdict (`Status: PASS - security`). If changes requested, resolve with a worker tab before proceeding.
+  4. Post security verdict to PR comment:
+     ```bash
+     gh pr comment <PR_NUMBER> --body "### Security Review: PASS
+Branch diff audited against IPC DACL, shell escaping, cryptographic invariants, and path traversal checks."
+     ```
+- **If Not Required**: Skip to Step 2.3.
+
+#### Step 2.3: Dispatch Whole-Branch Reviewer
 Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort high`, `gemini-4-argon-high`, or `gpt-6-astra`):
 
 *Step A: Process Launch*
@@ -377,9 +414,15 @@ noriba-cli msg send --role "reviewer-final" "<whole-branch-reviewer-bootstrap>"
 ```
 The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
 
-#### Step 2.3: Adjudicate Findings & Final Clean Gate
+#### Step 2.4: Adjudicate Findings & Final Clean Gate
 1. Await reviewer verdict:
-   - **Passed (`Status: PASS - whole-branch`)**: Whole-branch evaluation is clean! Proceed to Phase 3.
+   - **Passed (`Status: PASS - whole-branch`)**: Whole-branch evaluation is clean!
+     Post whole-branch approval to PR comment:
+     ```bash
+     gh pr comment <PR_NUMBER> --body "### Whole-Branch Review: APPROVED
+Branch diff $MERGE_BASE..HEAD satisfies architectural cohesion, cross-platform integrity, and QA guidelines."
+     ```
+     Proceed to Phase 3.
    - **Changes Requested (`Status: CHANGES_REQUESTED - whole-branch`)**:
      1. Review findings in `.superpowers/sdd/<plan-name>/final-review-findings.md`.
      2. Dispatch at most ONE consolidated fix wave to an implementer tab.
