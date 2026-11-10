@@ -28,3 +28,10 @@ pub use macos::*;
 pub fn platform_is_package(_path: &std::path::Path) -> bool {
     false
 }
+
+/// Fallback for detecting whether OS applications use dark mode on unsupported platforms.
+#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_os = "windows"))]
+pub fn os_apps_use_dark() -> bool {
+    false
+}

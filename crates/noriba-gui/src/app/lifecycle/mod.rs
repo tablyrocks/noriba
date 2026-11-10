@@ -150,8 +150,10 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
         let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
+        let os_apps_use_dark = window.os_apps_use_dark();
         let app_theme = settings.appearance.app_theme();
-        let palette = Palette::for_theme(app_theme);
+        let concrete_mode = app_theme.mode.resolve(os_apps_use_dark);
+        let palette = Palette::for_concrete_theme(app_theme.concept, concrete_mode);
         let shadows = crate::shadows::bake_all(&mut backend, &palette)?;
         let fonts = UiFonts::new(backend.font_loader())?;
 
@@ -285,6 +287,7 @@ impl App {
             shadows,
             shadow_bakes: 0,
             palette,
+            os_apps_use_dark,
             fonts,
             last_tree: None,
             hits: HitTestMap::new(),
@@ -350,11 +353,11 @@ impl App {
         }
 
         app.refresh_blink_tick_awake();
-        // v0.5.3: the title bar follows the theme. Windows' `Window::create`
+        // v0.5.3 / v0.5.37: the title bar follows the theme. Windows' `Window::create`
         // already applied it before the window was shown; asking again is
         // harmless there and is what test windows and macOS act on.
         app.window()
-            .set_dark_chrome(app_theme.mode == noriba_config::ThemeMode::Dark);
+            .set_dark_chrome(concrete_mode == noriba_config::ConcreteThemeMode::Dark);
         // #144: the tray popup's render target shares App's fonts, like the native modals.
         #[cfg(target_os = "windows")]
         app.window()

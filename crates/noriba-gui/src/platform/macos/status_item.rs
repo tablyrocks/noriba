@@ -445,8 +445,11 @@ fn app_icon_image() -> Option<Retained<NSImage>> {
 fn install_appearance_observer(view: Weak<TerminalView>) {
     let block: RcBlock<dyn Fn(NonNull<NSNotification>)> =
         RcBlock::new(move |_notification: NonNull<NSNotification>| {
-            if let Some(window) = view.load().and_then(|v| v.window_services_handle()) {
-                window.reshow_status_item();
+            if let Some(view) = view.load() {
+                if let Some(window) = view.window_services_handle() {
+                    window.reshow_status_item();
+                }
+                view.dispatch(PendingInput::OsAppearanceChanged);
             }
         });
     let name = NSString::from_str("AppleInterfaceThemeChangedNotification");

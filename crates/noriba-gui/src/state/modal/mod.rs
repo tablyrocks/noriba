@@ -246,6 +246,14 @@ impl Modal {
         self
     }
 
+    /// Supply the OS dark mode state to the Terminal Settings modal (v0.5.37).
+    pub fn with_os_apps_use_dark(mut self, os_apps_use_dark: bool) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.os_apps_use_dark = os_apps_use_dark;
+        }
+        self
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         let ordinal = self.focused_ordinal;
         match &mut self.form {

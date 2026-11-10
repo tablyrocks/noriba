@@ -68,6 +68,13 @@ impl Window {
         PENDING.with(|p| p.set(Some((self.hwnd().0 as isize, dark))));
     }
 
+    /// Whether this window's OS dark mode is active.
+    /// Consults hermetic test override or defaults to false for test windows,
+    /// querying the live registry for production windows.
+    pub fn os_apps_use_dark(&self) -> bool {
+        super::app_uses_dark_for(self.hwnd())
+    }
+
     #[doc(hidden)]
     pub fn test_dark_chrome_requests(&self) -> Vec<bool> {
         RECORDED

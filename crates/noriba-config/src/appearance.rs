@@ -80,6 +80,14 @@ impl ThemeConcept {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemeMode {
     #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ConcreteThemeMode {
+    #[default]
     Light,
     Dark,
 }
@@ -87,15 +95,30 @@ pub enum ThemeMode {
 impl ThemeMode {
     pub fn id(self) -> &'static str {
         match self {
+            ThemeMode::System => "system",
             ThemeMode::Light => "light",
             ThemeMode::Dark => "dark",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [ThemeMode::Light, ThemeMode::Dark]
+        [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark]
             .into_iter()
             .find(|m| m.id() == id)
+    }
+
+    pub fn resolve(self, os_is_dark: bool) -> ConcreteThemeMode {
+        match self {
+            ThemeMode::System => {
+                if os_is_dark {
+                    ConcreteThemeMode::Dark
+                } else {
+                    ConcreteThemeMode::Light
+                }
+            }
+            ThemeMode::Light => ConcreteThemeMode::Light,
+            ThemeMode::Dark => ConcreteThemeMode::Dark,
+        }
     }
 }
 
@@ -175,6 +198,38 @@ mod tests {
     use crate::settings::SettingsState;
 
     #[test]
+    fn theme_mode_system_and_resolution() {
+        assert_eq!(ThemeMode::default(), ThemeMode::System);
+        assert_eq!(ThemeMode::from_id("system"), Some(ThemeMode::System));
+        assert_eq!(ThemeMode::from_id("light"), Some(ThemeMode::Light));
+        assert_eq!(ThemeMode::from_id("dark"), Some(ThemeMode::Dark));
+
+        assert_eq!(ThemeMode::System.resolve(true), ConcreteThemeMode::Dark);
+        assert_eq!(ThemeMode::System.resolve(false), ConcreteThemeMode::Light);
+        assert_eq!(ThemeMode::Light.resolve(true), ConcreteThemeMode::Light);
+        assert_eq!(ThemeMode::Light.resolve(false), ConcreteThemeMode::Light);
+        assert_eq!(ThemeMode::Dark.resolve(true), ConcreteThemeMode::Dark);
+        assert_eq!(ThemeMode::Dark.resolve(false), ConcreteThemeMode::Dark);
+    }
+
+    #[test]
+    fn theme_mode_serde_roundtrip_and_lenient_fallback() {
+        for (mode, expected_str) in [
+            (ThemeMode::System, "\"system\""),
+            (ThemeMode::Light, "\"light\""),
+            (ThemeMode::Dark, "\"dark\""),
+        ] {
+            let serialized = serde_json::to_string(&mode).unwrap();
+            assert_eq!(serialized, expected_str);
+            let deserialized: ThemeMode = serde_json::from_str(&serialized).unwrap();
+            assert_eq!(deserialized, mode);
+        }
+
+        let fallback: ThemeMode = serde_json::from_str("\"unknown_mode\"").unwrap();
+        assert_eq!(fallback, ThemeMode::System);
+    }
+
+    #[test]
     fn ids_round_trip_and_the_order_is_fixed() {
         let ids: Vec<&str> = ThemeConcept::ALL.iter().map(|c| c.id()).collect();
         assert_eq!(
@@ -217,12 +272,12 @@ mod tests {
     }
 
     #[test]
-    fn default_is_sky_light_and_a_missing_section_uses_it() {
+    fn default_is_sky_system_and_a_missing_section_uses_it() {
         assert_eq!(
             AppTheme::default(),
             AppTheme {
                 concept: ThemeConcept::Sky,
-                mode: ThemeMode::Light
+                mode: ThemeMode::System,
             }
         );
         let s: SettingsState = toml::from_str("schema_version = 1\n").unwrap();
@@ -257,6 +312,6 @@ mod tests {
             toml::from_str("schema_version = 1\n[appearance]\ntheme = \"cool\"\nmode = \"dim\"\n")
                 .unwrap();
         assert_eq!(s.appearance.theme, ThemeConcept::Cool);
-        assert_eq!(s.appearance.mode, ThemeMode::Light);
+        assert_eq!(s.appearance.mode, ThemeMode::System);
     }
 }

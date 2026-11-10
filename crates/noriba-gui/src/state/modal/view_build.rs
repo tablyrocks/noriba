@@ -1,6 +1,6 @@
 //! View builder for the Terminal Settings modal.
 
-use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+use noriba_config::{ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{ModalButtonKind, Rect};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
@@ -278,6 +278,7 @@ pub(super) fn terminal_settings_view(
     let theme_modes = [
         (ThemeMode::Light, "\u{2600} Light"),
         (ThemeMode::Dark, "\u{263E} Dark"),
+        (ThemeMode::System, "\u{1F4BB} System"),
     ]
     .into_iter()
     .enumerate()
@@ -297,10 +298,8 @@ pub(super) fn terminal_settings_view(
         .into_iter()
         .enumerate()
         .map(|(i, concept)| {
-            let p = Palette::for_theme(AppTheme {
-                concept,
-                mode: state.app_theme.mode,
-            });
+            let concrete = state.app_theme.mode.resolve(state.os_apps_use_dark);
+            let p = Palette::for_concrete_theme(concept, concrete);
             let selected = concept == state.app_theme.concept;
             ThemeTileView {
                 rect: Rect::new(

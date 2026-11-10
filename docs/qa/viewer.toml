@@ -113,8 +113,8 @@ tests_windows = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
   "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
   "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows",
-  "noriba-gui[bin:noriba-cli]::tests::wsl_arguments_are_translated_once",
-  "noriba-gui[bin:noriba-cli]::tests::windows_arguments_are_only_made_absolute",
+  "noriba-gui[bin:noriba-cli]::paths::tests::wsl_arguments_are_translated_once",
+  "noriba-gui[bin:noriba-cli]::paths::tests::windows_arguments_are_only_made_absolute",
 ]
 tests_macos = [
   "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
@@ -1285,9 +1285,9 @@ introduced = "v0.5.14"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[bin:noriba-cli]::tests::view_subcommands_parse",
-  "noriba-gui[bin:noriba-cli]::tests::errors_name_their_namespace",
-  "noriba-gui[bin:noriba-cli]::tests::usage_mentions_every_view_subcommand",
+  "noriba-gui[bin:noriba-cli]::args::tests::view_subcommands_parse",
+  "noriba-gui[bin:noriba-cli]::args::tests::errors_name_their_namespace",
+  "noriba-gui[bin:noriba-cli]::args::tests::usage_mentions_every_view_subcommand",
   "noriba-gui[lib]::viewer::ipc::tests::the_answer_wait_outlasts_the_park_deadline_and_ends_before_the_cli",
   "noriba-gui[test:noriba_cli]::view_goto_and_find_send_their_requests_and_print_the_data",
   "noriba-gui[test:noriba_cli]::view_open_with_a_location_sends_at_and_warns_when_it_is_ignored",

@@ -299,7 +299,8 @@ impl App {
             &self.settings.notification,
             crate::os_notify::hint_for(self.window().os_notify_availability()),
         )
-        .with_appearance(self.settings.appearance.app_theme());
+        .with_appearance(self.settings.appearance.app_theme())
+        .with_os_apps_use_dark(self.os_apps_use_dark());
         self.push_modal(modal);
     }
 

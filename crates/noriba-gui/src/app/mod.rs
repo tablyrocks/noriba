@@ -176,9 +176,10 @@ pub struct App {
     shadows: PhaseShadows,
     /// `rebake_shadows` calls since construction (test seam).
     shadow_bakes: u32,
-    /// The design tokens (spec §6.1). Built from the app theme; replaced
-    /// by `apply_theme`.
+    /// Design tokens palette (spec §6.1).
     palette: Palette,
+    /// Whether OS applications currently use dark mode (spec §2.3).
+    os_apps_use_dark: bool,
     /// UI font set backing every P3 widget's text (spec §6.2), built
     /// once on the backend's `FontLoader`.
     fonts: UiFonts,

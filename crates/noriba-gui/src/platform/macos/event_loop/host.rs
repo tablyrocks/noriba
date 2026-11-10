@@ -131,6 +131,7 @@ impl MacHost {
             // A frame re-reads the availability (the planner, Phase A).
             PendingInput::OsNotifyStatusChanged => self.app.window().invalidate(),
             PendingInput::StatusItem(input) => self.app.on_status_item_input(input),
+            PendingInput::OsAppearanceChanged => self.app.on_os_appearance_changed(),
         }
     }
 
