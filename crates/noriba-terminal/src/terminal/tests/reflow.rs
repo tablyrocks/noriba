@@ -847,3 +847,19 @@ fn reflow_trailing_coloured_blanks_only_peels_last_uniform_run() {
     assert_eq!(t.cell(4, 0).bg, Color::Indexed(4));
     assert_eq!(t.cell(5, 0).bg, Color::Indexed(4));
 }
+
+#[test]
+fn reflow_wide_char_spill_gap_in_non_last_chunk_stays_default() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed("abcdefghi\u{3042}\u{3044}\u{3046}\x1b[44m\x1b[K\x1b[0m\r\nX".as_bytes());
+    t.resize(10, 4);
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+    assert_eq!(t.cell(9, 0).bg, Color::Default);
+    assert_eq!(t.cell(0, 1).ch, '\u{3042}');
+    for c in 6..10u16 {
+        assert_eq!(t.cell(c, 1).bg, Color::Indexed(4), "last chunk col {c}");
+    }
+    assert_eq!(t.cell(0, 2).ch, 'X');
+}

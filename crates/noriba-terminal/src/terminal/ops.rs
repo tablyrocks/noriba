@@ -913,9 +913,11 @@ fn reflow_lines(
                 }
             }
 
-            // Only the last chunk keeps trailing padding; earlier chunks are
-            // fully overwritten by characters. Pad with the line fill colour.
-            let mut cells: Vec<Cell> = if logical.fill_bg != Color::Default {
+            // Only the last chunk is padded with the line fill colour; a
+            // non-last chunk may hold a wide-char spill gap, which must stay
+            // `Cell::default()`.
+            let is_last_chunk = chunk_end == line.len();
+            let mut cells: Vec<Cell> = if is_last_chunk && logical.fill_bg != Color::Default {
                 std::iter::repeat_with(|| Cell {
                     bg: logical.fill_bg,
                     ..Cell::default()
