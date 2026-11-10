@@ -8,3 +8,6 @@
 tmp/
 .claude/settings.local.json
 .claude/worktrees/
+.claude/skills/*
+!.claude/skills/noriba-issue-tracking/
+.codex/
