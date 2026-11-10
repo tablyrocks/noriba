@@ -64,6 +64,9 @@ noriba は v0.5.12 において BCE（Background Color Erase, `ESC[K` による�
 **【案 A】を採用する**。
 データ構造の永続的な変更を一切伴わず、リフローのパイプライン（`collect_logical_lines` → トリム → `reflow_lines`）の中で完結するため最も健全であり、Issue #79 の提案内容と完全に一致する。
 
+> [!NOTE] 追記 (Q1 Ruling - 2026-11-10)
+> 実装過程におけるコード品質レビュー (Q1) の指摘に基づき、テキスト長と列数が一致した際（exact-fit, `text_len % cols == 0`）の往復リサイズで Line Fill が消滅するのを防止するため、洋一郎さんの承認を経て `Row` 構造体に `pub fill_bg: Color` を追加した。また、インプレース書き換え時のゴースト色（phantom band）を防止するため、セル書き換え箇所で `Row::clear_fill_hint()` を呼び出す。
+
 ---
 
 ## 4. セキュリティ影響度判定 (Security Impact Assessment)
