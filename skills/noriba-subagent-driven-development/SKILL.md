@@ -24,6 +24,7 @@ allowed-tools: Bash(noriba-cli *), Bash(cargo *), Bash(git *)
 9. **Zero Autonomous Merge Invariant**: The agent must NEVER autonomously merge pull requests into `main` or any protected branch. All branch integration decisions belong exclusively to the human partner.
 10. **Strict Terminal Lifecycle Teardown**: The controller takes explicit ownership of terminal lifecycles. Reviewer tabs are closed immediately upon receiving a verdict (`PASS` or `CHANGES_REQUESTED`) via `noriba-cli terminal close "$REVIEWER_TID"`. Worker tabs are closed immediately upon passing Stage 2 review. The controller must never rely on `--close-on-exit` alone because interactive CLI engines remain alive at the prompt after sending messages.
 11. **Direct Terminal ID Delivery**: To prevent role collisions and eliminate ghost tabs when multiple tabs share identical roles or iterate quickly, all message dispatches to subagents target the captured terminal UUID directly (`noriba-cli msg send "$TID"`).
+12. **Active Watchdog Protection**: The controller must never wait passively indefinitely for subagent messages. It runs an active 60-second watchdog monitoring disk handoff files (`task-<id>-report.md`, findings files) and terminal liveliness. When a definitive status line is present on disk, it auto-advances; if total silence exceeds 5 minutes, it escalates to the human partner.
 
 ---
 
@@ -147,6 +148,19 @@ All communications over `noriba-cli msg` must conform to normalized status envel
 - `Status: SUB-PLAN COMPLETE - <area>`: Sub-Controller signals that all tasks in its delegated scope are verified and merged.
 - `Status: BLOCKED - <reason>`: Subagent signals an unrecoverable environment or dependency failure.
 
+### Active File-Driven Watchdog Loop
+
+Because messaging events over PTY paste may occasionally be dropped, delayed, or fail to wake an idle parent process, the controller must NEVER rely solely on passive event reception. While awaiting subagent completion (worker implementation, Stage 1/2 reviews, whole-branch review), the controller runs an active polling watchdog:
+
+1. **Check Interval**: 60 seconds.
+2. **Monitored Targets**:
+   - Primary Disk Artifact: Presence and last-modified timestamp of the relevant handoff artifact (`task-<id>-report.md`, `task-<id>-review-findings.md`, `final-review-findings.md`).
+   - Terminal & Bus Liveliness: Verification that the subagent terminal is still registered on `noriba-cli msg list` and active in `noriba-cli terminal list`.
+3. **Autonomous Auto-Detection Fallback**:
+   - If the disk artifact contains an explicit terminal status envelope (`Status: READY_FOR_REVIEW`, `Status: PASS`, `Status: CHANGES_REQUESTED`), the controller treats the handoff as fully complete **even if no message was received on the bus**, immediately advancing to the next workflow step.
+4. **Timeout Escalation**:
+   - If 5 consecutive minutes elapse without any file modifications or status updates, and the subagent process remains unresponsive, the controller must pause execution, alert the human partner with diagnostic details (PID, TID, disk file state), and await manual instructions.
+
 For complete protocol details, transport mechanisms, and bracketed paste behaviors, see the [Messaging Protocol Specification](references/messaging-protocol.md).
 
 ---
@@ -261,10 +275,11 @@ Determine whether the task is executed locally or delegated remotely:
      ```
 
 #### Step 1.3: Await Worker Completion
-Wait for the worker's status message:
-```text
-Status: READY_FOR_REVIEW - <id>
-```
+Wait for the worker's status message (`Status: READY_FOR_REVIEW - <id>`) or detect it via the **Active Watchdog Loop**:
+1. Check every 60 seconds for updates to `.superpowers/sdd/<plan-name>/task-<id>-report.md` and verify process liveliness via `noriba-cli msg list`.
+2. If `Status: READY_FOR_REVIEW - <id>` appears in the report file, proceed immediately to review even if the incoming message notification was missed.
+3. If 5 consecutive minutes pass without disk updates or process activity, pause and escalate to the human partner.
+
 If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send "$WORKER_TID"`.
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
@@ -290,7 +305,7 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md).
-2. Await reviewer verdict:
+2. Await reviewer verdict (via status message or 60s active watchdog checking `.superpowers/sdd/<plan-name>/task-<id>-review-findings.md`):
    - **Passed (`Status: PASS - <id> (Spec Compliance)`)**:
      1. Close the reviewer tab immediately:
         ```bash
@@ -333,7 +348,7 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md).
-2. Await reviewer verdict:
+2. Await reviewer verdict (via status message or 60s active watchdog checking `.superpowers/sdd/<plan-name>/task-<id>-review-findings.md`):
    - **Passed (`Status: PASS - <id> (Code Quality)`)**:
      1. Close the reviewer tab immediately:
         ```bash
@@ -449,7 +464,7 @@ noriba-cli msg send "$FINAL_REVIEWER_TID" "<whole-branch-reviewer-bootstrap>"
 The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
 
 #### Step 2.4: Adjudicate Findings & Final Clean Gate
-1. Await reviewer verdict:
+1. Await reviewer verdict (via status message or 60s active watchdog checking `.superpowers/sdd/<plan-name>/final-review-findings.md`):
    - **Passed (`Status: PASS - whole-branch`)**:
      1. Close the reviewer tab immediately:
         ```bash
@@ -590,6 +605,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 8. **Zero Autonomous Merge Invariant**: Never autonomously merge pull requests into `main` or protected branches without explicit human direction. All integration decisions belong exclusively to the human partner.
 9. **Strict Lifecycle Teardown Invariant**: Reviewer terminals must be closed via `noriba-cli terminal close "$REVIEWER_TID"` immediately upon verdict (`PASS` or `CHANGES_REQUESTED`). Worker terminals must be closed via `noriba-cli terminal close "$WORKER_TID"` upon completing Stage 2 review. The controller must never rely on `--close-on-exit` alone, and must ensure only the primary controller terminal remains open upon entering Phase 3.
 10. **Direct Terminal ID Targeting Invariant**: Message delivery to subagents must use the captured terminal UUID (`noriba-cli msg send "$TID"`) rather than `--role <ROLE>` to eliminate multi-tab collisions and ghost tabs.
+11. **Active Watchdog Invariant**: The controller must never wait passively indefinitely for subagent messages. It must actively poll disk artifacts (`task-<id>-report.md`, findings files) at 60-second intervals, auto-advance upon detecting definitive status lines, and escalate after 5 minutes of total inactivity.
 
 ---
 

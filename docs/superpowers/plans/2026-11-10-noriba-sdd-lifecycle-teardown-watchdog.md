@@ -65,21 +65,21 @@
 - Modify: `skills/noriba-subagent-driven-development/prompts/whole-branch-reviewer-prompt.md`
 - Modify: `.agents/rules/process.md`
 
-- [ ] **Step 1: Document the Active Watchdog Loop in `SKILL.md`**
+- [x] **Step 1: Document the Active Watchdog Loop in `SKILL.md`**
   - Add a dedicated subsection detailing the active watchdog protocol:
     1. Check interval: 60 seconds.
     2. Check target: disk artifact existence and timestamp (`task-<id>-report.md`, `*-findings.md`), plus terminal process state.
     3. Auto-detection fallback: if the output file contains a definitive status line (`Status: READY_FOR_REVIEW`, `Status: PASS`, `Status: CHANGES_REQUESTED`), proceed autonomously even if the messaging event did not wake the controller.
     4. Timeout escalation: 5 minutes of total silence without disk artifact updates triggers human escalation.
 
-- [ ] **Step 2: Update Prompt Contracts with mandatory status line requirements**
+- [x] **Step 2: Update Prompt Contracts with mandatory status line requirements**
   - `implementer-prompt.md`: instruct worker to append `Status: READY_FOR_REVIEW - <TASK_ID>` to the report file before messaging.
   - `spec-reviewer-prompt.md`, `quality-reviewer-prompt.md`, `whole-branch-reviewer-prompt.md`: instruct reviewers to append their definitive status line to their findings file.
 
-- [ ] **Step 3: Update `.agents/rules/process.md`**
+- [x] **Step 3: Update `.agents/rules/process.md`**
   - Update the SDD process description to mandate immediate terminal teardown and active watchdogs.
 
-- [ ] **Step 4: Commit, push, and post review comment to PR**
+- [x] **Step 4: Commit, push, and post review comment to PR**
   - Commit: `feat(tooling): add active watchdog loop and status recording contracts in SDD (#204)`
   - Push: `git push origin feature/issue-204-sdd-lifecycle-teardown-watchdog`
   - Post review comment:

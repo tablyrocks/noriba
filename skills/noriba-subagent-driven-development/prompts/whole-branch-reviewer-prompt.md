@@ -23,13 +23,15 @@ Your role: review the holistic branch diff (`MERGE_BASE..HEAD`) against the desi
    - **Invariants & Safety**: Are there any weakened safety checks, bypassed permissions, or non-English comments/commits?
    - **File Size Guideline**: Are all modified files within the ~1,000 line guideline (`#77`)?
 7. Verdict:
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's active watchdog can detect completion from disk:
    - If **PASSED**:
+     Write `Status: PASS - whole-branch` to `<FINDINGS_PATH>` and notify the controller:
      ```bash
      noriba-cli msg send --role <CONTROLLER_ROLE> "Status: PASS - whole-branch"
      ```
    - If **CHANGES REQUESTED**:
-     Write comprehensive, actionable defect details to `<FINDINGS_PATH>` and notify the controller:
+     Write comprehensive, actionable defect details along with `Status: CHANGES_REQUESTED - whole-branch` to `<FINDINGS_PATH>` and notify the controller:
      ```bash
      noriba-cli msg send --role <CONTROLLER_ROLE> "Status: CHANGES_REQUESTED - whole-branch"
      ```
-8. Exit immediately when complete.
+8. Exit immediately when complete. (The controller will close this tab upon reading your verdict).
