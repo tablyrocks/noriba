@@ -10,7 +10,7 @@ kind = "auto"
 tests = [
   "noriba-config[lib]::appearance::tests::ids_round_trip_and_the_order_is_fixed",
   "noriba-config[lib]::appearance::tests::parse_reads_concept_dash_mode",
-  "noriba-config[lib]::appearance::tests::default_is_sky_light_and_a_missing_section_uses_it",
+  "noriba-config[lib]::appearance::tests::default_is_sky_system_and_a_missing_section_uses_it",
   "noriba-config[lib]::appearance::tests::appearance_round_trips_through_toml",
   "noriba-config[lib]::appearance::tests::unknown_values_fall_back_per_field",
   "noriba-config[lib]::settings_io::tests::unknown_appearance_values_fall_back_without_losing_other_settings",
@@ -174,3 +174,19 @@ steps = """
 3. Select various themes, save, and check overall GUI chrome (sidebar, cards, modals)
 4. Repeat checks at 150% scaling
 """
+
+[[item]]
+id = "APPEAR-011"
+title = "OS light/dark theme auto-following (System Theme Mode, #50): default ThemeMode::System, event-driven dynamic switching, and Settings Appearance 3-way toggle"
+introduced = "v0.5.37"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::appearance::tests::theme_mode_system_and_resolution",
+  "noriba-config[lib]::appearance::tests::theme_mode_serde_roundtrip_and_lenient_fallback",
+  "noriba-gallery[lib]::tokens::themes::tests::for_theme_resolves_system_mode",
+  "noriba-gallery[lib]::tokens::themes::tests::system_mode_resolves_correctly_to_concrete",
+  "noriba-gui[test:theme_system_mode]::test_theme_system_mode_dynamic_switch",
+  "noriba-gui[test:settings_tabs]::appearance_mode_buttons_three_way_cycle",
+  "noriba-gui[test:settings_tabs]::appearance_preview_tiles_resolve_with_os_apps_use_dark",
+]
