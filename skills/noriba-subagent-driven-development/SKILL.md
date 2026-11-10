@@ -22,6 +22,8 @@ allowed-tools: Bash(noriba-cli *), Bash(cargo *), Bash(git *)
 7. **Data Privacy & Training Boundaries**: Phase 0 enforces a mandatory human gate to assess Work vs Non-Work context. Consumer tiers that train on user inputs (e.g. Google AI Pro) are strictly excluded on work-related tasks, while child subagent CLI engines are decoupled from the parent controller.
 8. **Three-Phase Quality Lifecycle**: Execution proceeds strictly through three disciplined phases: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
 9. **Zero Autonomous Merge Invariant**: The agent must NEVER autonomously merge pull requests into `main` or any protected branch. All branch integration decisions belong exclusively to the human partner.
+10. **Strict Terminal Lifecycle Teardown**: The controller takes explicit ownership of terminal lifecycles. Reviewer tabs are closed immediately upon receiving a verdict (`PASS` or `CHANGES_REQUESTED`) via `noriba-cli terminal close "$REVIEWER_TID"`. Worker tabs are closed immediately upon passing Stage 2 review. The controller must never rely on `--close-on-exit` alone because interactive CLI engines remain alive at the prompt after sending messages.
+11. **Direct Terminal ID Delivery**: To prevent role collisions and eliminate ghost tabs when multiple tabs share identical roles or iterate quickly, all message dispatches to subagents target the captured terminal UUID directly (`noriba-cli msg send "$TID"`).
 
 ---
 
@@ -39,47 +41,50 @@ sequenceDiagram
 
     Note over Controller: Phase 1: Task Iteration Loop
     Note over Controller: Write task-id-brief.md & init progress.md
-    Controller->>Worker: noriba-cli terminal open (bare process launch)
-    Controller->>Worker: noriba-cli msg send (bootstrap prompt)
+    Controller->>Worker: noriba-cli terminal open (bare launch, capture WORKER_TID)
+    Controller->>Worker: noriba-cli msg send "$WORKER_TID" (bootstrap prompt)
     Note over Worker: Autonomous TDD & unit test execution
     Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     
-    Controller->>Reviewer: noriba-cli terminal open (bare process launch)
-    Controller->>Reviewer: noriba-cli msg send (review brief & diff)
+    Controller->>Reviewer: noriba-cli terminal open (bare launch, capture REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli msg send "$REVIEWER_TID" (review brief & diff)
     Note over Reviewer: Verify requirements & diff against brief
     alt Changes Requested (Fix Loop Rounds 1-3)
         Reviewer->>Controller: msg send (Status: CHANGES_REQUESTED)
-        Controller->>Worker: msg send (Fix findings injected into running tab)
+        Controller->>Reviewer: noriba-cli terminal close "$REVIEWER_TID"
+        Controller->>Worker: noriba-cli msg send "$WORKER_TID" (Fix findings injected into running tab)
         Note over Worker: Retains memory, fixes code, re-tests
         Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     else Spec Compliance Passed
         Reviewer->>Controller: msg send (Status: PASS)
-        Controller->>Reviewer: noriba-cli terminal close
+        Controller->>Reviewer: noriba-cli terminal close "$REVIEWER_TID"
     end
 
-    Controller->>Reviewer: noriba-cli terminal open (bare process launch)
-    Controller->>Reviewer: noriba-cli msg send (quality review brief)
+    Controller->>Reviewer: noriba-cli terminal open (bare launch, capture REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli msg send "$REVIEWER_TID" (quality review brief)
     Note over Reviewer: Verify invariants, lint, rules & tests
     alt Changes Requested
         Reviewer->>Controller: msg send (Status: CHANGES_REQUESTED)
-        Controller->>Worker: msg send (Fix findings injected into running tab)
+        Controller->>Reviewer: noriba-cli terminal close "$REVIEWER_TID"
+        Controller->>Worker: noriba-cli msg send "$WORKER_TID" (Fix findings injected into running tab)
         Note over Worker: Retains memory, fixes code, re-tests
         Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     else Code Quality Passed
         Reviewer->>Controller: msg send (Status: PASS)
-        Controller->>Reviewer: noriba-cli terminal close
-        Controller->>Worker: noriba-cli terminal close
+        Controller->>Reviewer: noriba-cli terminal close "$REVIEWER_TID"
+        Controller->>Worker: noriba-cli terminal close "$WORKER_TID"
         Note over Controller: Ledger: Task complete
     end
 
     Note over Controller: Phase 2: Final Whole-Branch Review
-    Controller->>Reviewer: noriba-cli terminal open (Opus / Argon High)
-    Controller->>Reviewer: noriba-cli msg send (MERGE_BASE..HEAD diff & brief)
+    Controller->>Reviewer: noriba-cli terminal open (capture FINAL_REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli msg send "$FINAL_REVIEWER_TID" (MERGE_BASE..HEAD diff & brief)
     Note over Reviewer: Holistic architecture, QA manifests, cross-platform checks
     Reviewer->>Controller: msg send (Status: PASS - whole-branch)
-    Controller->>Reviewer: noriba-cli terminal close
+    Controller->>Reviewer: noriba-cli terminal close "$FINAL_REVIEWER_TID"
 
     Note over Controller: Phase 3: Finish & Human Integration Gate
+    Note over Controller: Terminal Cleanup Sweep (ensure only controller remains)
     Note over Controller: Collect rulings from progress.md
     Controller->>Human: Present rulings & 3 options (Merge / PR / Keep)
     Note over Controller,Human: STOP & WAIT INDEFINITELY (Zero Autonomous Merge)
@@ -222,7 +227,7 @@ Write the disk-backed task brief at `.superpowers/sdd/<plan-name>/task-<id>-brie
 Determine whether the task is executed locally or delegated remotely:
 
 - **Local Tab Dispatch**:
-  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using the exact engine and model recorded in `environment.md`. Dispatch uses a decoupled two-step procedure: bare process launch via `terminal open`, followed by prompt delivery via `noriba-cli msg send`:
+  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using the exact engine and model recorded in `environment.md`. Dispatch uses a decoupled two-step procedure: bare process launch via `terminal open` (capturing the terminal UUID), followed by prompt delivery via `noriba-cli msg send`:
   
   *Step A: Bare Process Launch*
   - Claude Code:
@@ -240,11 +245,11 @@ Determine whether the task is executed locally or delegated remotely:
 
   *Step B: Prompt Delivery via Messaging*
   ```bash
-  noriba-cli msg send --role "worker-<id>" "<bootstrap-prompt>"
+  noriba-cli msg send "$WORKER_TID" "<bootstrap-prompt>"
   ```
 
   > [!NOTE]
-  > Passing `--role <ROLE>` guarantees synchronous registration on the messaging bus and automatically enables `--auto-enter` in noriba. Prompt payloads delivered via `noriba-cli msg send` are reliably pasted and submitted into the agent PTY with a trailing carriage return (`\r`), eliminating CLI argument-length limits and shell escaping issues.
+  > `noriba-cli terminal open` prints the created terminal UUID (`<TID>`) to stdout. Capturing this UUID and sending directly via `noriba-cli msg send "$TID"` guarantees 1:1 delivery to the intended terminal, preventing role collision. Passing `--role <ROLE>` upon creation registers the terminal role on the messaging bus and automatically enables `--auto-enter`. Prompt payloads delivered via `noriba-cli msg send` are reliably pasted and submitted into the agent PTY with a trailing carriage return (`\r`), eliminating CLI argument-length limits and shell escaping issues.
 
   The bootstrap prompt instructs the worker to follow the [Implementer Prompt Contract](prompts/implementer-prompt.md), implement using TDD, write `.superpowers/sdd/<plan-name>/task-<id>-report.md`, and report readiness.
 
@@ -260,77 +265,101 @@ Wait for the worker's status message:
 ```text
 Status: READY_FOR_REVIEW - <id>
 ```
-If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send`.
+If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send "$WORKER_TID"`.
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
-1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using the capable reasoning model from `environment.md`, followed by prompt delivery over messaging:
+1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using the capable reasoning model from `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
    - Claude Code:
      ```bash
-     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
      ```
    - OpenAI Codex:
      ```bash
-     noriba-cli terminal open --role "reviewer-spec-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
      ```
 
    *Step B: Prompt Delivery via Messaging*
    ```bash
-   noriba-cli msg send --role "reviewer-spec-<id>" "<spec-reviewer-bootstrap>"
+   noriba-cli msg send "$REVIEWER_TID" "<spec-reviewer-bootstrap>"
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md).
 2. Await reviewer verdict:
-   - **Passed (`Status: PASS - <id> (Spec Compliance)`)**: Proceed immediately to Stage 2 Review.
-   - **Changes Requested (`Status: CHANGES_REQUESTED - <id> (Spec Compliance, Round <R>)`)**:
-     1. Verify reviewer findings at `.superpowers/sdd/<plan-name>/task-<id>-review-findings.md`.
-     2. If round $R \le 3$, inject the fix directive into the still-running worker tab:
+   - **Passed (`Status: PASS - <id> (Spec Compliance)`)**:
+     1. Close the reviewer tab immediately:
         ```bash
-        noriba-cli msg send --role "worker-<id>" "Fix Round <R>: Review findings in .superpowers/sdd/<plan-name>/task-<id>-review-findings.md. Apply fixes, re-test, update report, and report Status: READY_FOR_REVIEW - <id>."
+        noriba-cli terminal close "$REVIEWER_TID"
         ```
-     3. Await worker completion and re-dispatch Spec Compliance Review.
-     4. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
+     2. Proceed immediately to Stage 2 Review.
+   - **Changes Requested (`Status: CHANGES_REQUESTED - <id> (Spec Compliance, Round <R>)`)**:
+     1. Close the reviewer tab immediately:
+        ```bash
+        noriba-cli terminal close "$REVIEWER_TID"
+        ```
+     2. Verify reviewer findings at `.superpowers/sdd/<plan-name>/task-<id>-review-findings.md`.
+     3. If round $R \le 3$, inject the fix directive into the still-running worker tab:
+        ```bash
+        noriba-cli msg send "$WORKER_TID" "Fix Round <R>: Review findings in .superpowers/sdd/<plan-name>/task-<id>-review-findings.md. Apply fixes, re-test, update report, and report Status: READY_FOR_REVIEW - <id>."
+        ```
+     4. Await worker completion and re-dispatch Spec Compliance Review (capturing a fresh `$REVIEWER_TID`).
+     5. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
 
 #### Step 1.5: Stage 2 Review - Code Quality
-1. Spawn a fresh, isolated tab for the Code Quality Reviewer using the capable reasoning model from `environment.md`, followed by prompt delivery over messaging:
+1. Spawn a fresh, isolated tab for the Code Quality Reviewer using the capable reasoning model from `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
    - Claude Code:
      ```bash
-     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
      ```
    - OpenAI Codex:
      ```bash
-     noriba-cli terminal open --role "reviewer-quality-<id>" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
      ```
 
    *Step B: Prompt Delivery via Messaging*
    ```bash
-   noriba-cli msg send --role "reviewer-quality-<id>" "<quality-reviewer-bootstrap>"
+   noriba-cli msg send "$REVIEWER_TID" "<quality-reviewer-bootstrap>"
    ```
 
    The bootstrap prompt directs the reviewer to execute the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md).
 2. Await reviewer verdict:
-   - **Passed (`Status: PASS - <id> (Code Quality)`)**: Both reviews have passed! Proceed to Step 1.6.
+   - **Passed (`Status: PASS - <id> (Code Quality)`)**:
+     1. Close the reviewer tab immediately:
+        ```bash
+        noriba-cli terminal close "$REVIEWER_TID"
+        ```
+     2. Both reviews have passed! Proceed to Step 1.6.
    - **Changes Requested (`Status: CHANGES_REQUESTED - <id> (Code Quality, Round <R>)`)**:
-     1. Inject fix directive into the running worker tab.
-     2. Await worker completion and repeat review verification.
+     1. Close the reviewer tab immediately:
+        ```bash
+        noriba-cli terminal close "$REVIEWER_TID"
+        ```
+     2. Inject fix directive into the running worker tab:
+        ```bash
+        noriba-cli msg send "$WORKER_TID" "Fix Round <R>: Quality review findings in .superpowers/sdd/<plan-name>/task-<id>-review-findings.md. Apply fixes, re-test, update report, and report Status: READY_FOR_REVIEW - <id>."
+        ```
+     3. Await worker completion and repeat review verification (capturing a fresh `$REVIEWER_TID`).
 
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. Close the worker tab cleanly:
    ```bash
    noriba-cli terminal close "$WORKER_TID"
    ```
-2. Verify that reviewer tabs have exited cleanly (or close any remaining tab).
+2. Verify that no stray reviewer tabs remain open:
+   ```bash
+   noriba-cli terminal list
+   ```
 3. Append completion record to `.superpowers/sdd/<plan-name>/progress.md`:
    ```markdown
    Task <N>: complete (commits <base7>..<head7>, review clean)
@@ -375,15 +404,20 @@ After all tasks in the plan have been marked complete in `progress.md`:
 #### Step 2.2: Conditional Security Review
 Check if the Implementation Plan or Design Spec declares `Security Review: Required`:
 - **If Required**:
-  1. Spawn a dedicated, isolated Security Reviewer tab using `prompts/security-reviewer-prompt.md`:
+  1. Spawn a dedicated, isolated Security Reviewer tab using `prompts/security-reviewer-prompt.md`, capturing its terminal ID:
      ```bash
-     noriba-cli terminal open --role "reviewer-security" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+     SECURITY_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-security" --desc "Security Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
   2. Deliver review prompt via `noriba-cli msg send`:
      ```bash
-     noriba-cli msg send --role "reviewer-security" "Execute security review for branch diff $MERGE_BASE..HEAD. Brief at .superpowers/sdd/<plan-name>/final-review-brief.md."
+     noriba-cli msg send "$SECURITY_REVIEWER_TID" "Execute security review for branch diff $MERGE_BASE..HEAD. Brief at .superpowers/sdd/<plan-name>/final-review-brief.md."
      ```
-  3. Await verdict (`Status: PASS - security`). If changes requested, resolve with a worker tab before proceeding.
+  3. Await verdict (`Status: PASS - security`):
+     - Immediately close the security reviewer tab upon receiving the verdict:
+       ```bash
+       noriba-cli terminal close "$SECURITY_REVIEWER_TID"
+       ```
+     - If changes requested, resolve with a worker tab before proceeding.
   4. Post security verdict to PR comment:
      ```bash
      gh pr comment <PR_NUMBER> --body "### Security Review: PASS
@@ -392,42 +426,51 @@ Branch diff audited against IPC DACL, shell escaping, cryptographic invariants, 
 - **If Not Required**: Skip to Step 2.3.
 
 #### Step 2.3: Dispatch Whole-Branch Reviewer
-Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort high`, `gemini-4-argon-high`, or `gpt-6-astra`):
+Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort high`, `gemini-4-argon-high`, or `gpt-6-astra`), capturing its terminal ID:
 
 *Step A: Process Launch*
 - Claude Code:
   ```bash
-  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- claude --model opus --effort high --dangerously-skip-permissions
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
   ```
 - Antigravity CLI (Non-Work Only):
   ```bash
-  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
   ```
 - OpenAI Codex:
   ```bash
-  noriba-cli terminal open --role "reviewer-final" --close-on-exit -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
   ```
 
 *Step B: Prompt Delivery via Messaging*
 ```bash
-noriba-cli msg send --role "reviewer-final" "<whole-branch-reviewer-bootstrap>"
+noriba-cli msg send "$FINAL_REVIEWER_TID" "<whole-branch-reviewer-bootstrap>"
 ```
 The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
 
 #### Step 2.4: Adjudicate Findings & Final Clean Gate
 1. Await reviewer verdict:
-   - **Passed (`Status: PASS - whole-branch`)**: Whole-branch evaluation is clean!
-     Post whole-branch approval to PR comment:
-     ```bash
-     gh pr comment <PR_NUMBER> --body "### Whole-Branch Review: APPROVED
+   - **Passed (`Status: PASS - whole-branch`)**:
+     1. Close the reviewer tab immediately:
+        ```bash
+        noriba-cli terminal close "$FINAL_REVIEWER_TID"
+        ```
+     2. Whole-branch evaluation is clean!
+        Post whole-branch approval to PR comment:
+        ```bash
+        gh pr comment <PR_NUMBER> --body "### Whole-Branch Review: APPROVED
 Branch diff $MERGE_BASE..HEAD satisfies architectural cohesion, cross-platform integrity, and QA guidelines."
-     ```
-     Proceed to Phase 3.
+        ```
+        Proceed to Phase 3.
    - **Changes Requested (`Status: CHANGES_REQUESTED - whole-branch`)**:
-     1. Review findings in `.superpowers/sdd/<plan-name>/final-review-findings.md`.
-     2. Dispatch at most ONE consolidated fix wave to an implementer tab.
-     3. Verify fixes with a scoped re-review tab.
-     4. Adjudicate any residual non-load-bearing findings by recording rulings in `progress.md`.
+     1. Close the reviewer tab immediately:
+        ```bash
+        noriba-cli terminal close "$FINAL_REVIEWER_TID"
+        ```
+     2. Review findings in `.superpowers/sdd/<plan-name>/final-review-findings.md`.
+     3. Dispatch at most ONE consolidated fix wave to an implementer tab.
+     4. Verify fixes with a scoped re-review tab.
+     5. Adjudicate any residual non-load-bearing findings by recording rulings in `progress.md`.
 
 ---
 
@@ -435,10 +478,23 @@ Branch diff $MERGE_BASE..HEAD satisfies architectural cohesion, cross-platform i
 
 Once the whole-branch review passes cleanly:
 
-#### Step 3.1: Summarize Rulings
+#### Step 3.1: Terminal Cleanup Sweep
+Perform an active terminal cleanup sweep to ensure no auxiliary worker or reviewer tabs remain:
+1. List all active terminals in the noriba workspace:
+   ```bash
+   noriba-cli terminal list
+   ```
+2. Verify that **ONLY the primary controller terminal** remains open.
+3. If any auxiliary worker, reviewer, or sub-controller terminals are still active, forcefully close them:
+   ```bash
+   noriba-cli terminal close <TID>
+   ```
+   Never leave extra tabs open when presenting final choices to the human partner.
+
+#### Step 3.2: Summarize Rulings
 Collect all lines containing `Ruling:` from `.superpowers/sdd/<plan-name>/progress.md` and present them under `### Rulings I made` in the conversation response for human inspection.
 
-#### Step 3.2: Adaptive Completion Gate
+#### Step 3.3: Adaptive Completion Gate
 Check whether the `superpowers:finishing-a-development-branch` skill is registered in the agent's available skills catalog:
 
 - **Case A: Superpowers Available**:
@@ -502,18 +558,22 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 
 1. **Sub-Plan Definition**: Create `.superpowers/sdd/<plan-name>/subplan-<area>.md`.
 2. **Sub-Controller Dispatch**:
-   - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`, then deliver its initial instructions via messaging:
+   - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`, capturing its terminal ID, then deliver its initial instructions via messaging:
      ```bash
-     noriba-cli terminal open --role "controller-<area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions
-     noriba-cli msg send --role "controller-<area>" "<lead-bootstrap>"
+     SUB_CONTROLLER_TID=$(noriba-cli terminal open --role "controller-<area>" --desc "Area Lead <area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions)
+     noriba-cli msg send "$SUB_CONTROLLER_TID" "<lead-bootstrap>"
      ```
 3. **Sub-Controller Autonomous Execution**:
    - The Area Lead manages its own local worker and reviewer tabs according to Phase 1.
    - Keeps all intermediate turn noise within its area.
-4. **Milestone Completion Reporting**:
+4. **Milestone Completion Reporting & Teardown**:
    - The Sub-Controller reports completion back to the Root Controller:
      ```text
      Status: SUB-PLAN COMPLETE - <area>
+     ```
+   - The Root Controller closes the Sub-Controller tab immediately upon receiving completion:
+     ```bash
+     noriba-cli terminal close "$SUB_CONTROLLER_TID"
      ```
 
 ---
@@ -528,6 +588,8 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 6. **Zero Bare Subagent Invariant**: Subagents must NEVER be spawned without an explicit `--model <MODEL>` flag. Omitting the model flag or falling back to unconstrained host defaults is strictly prohibited.
 7. **Privacy Boundary Compliance**: When executing work-related tasks, never use CLI tools or subscription accounts (such as consumer Google AI Pro) where user prompts are trained on.
 8. **Zero Autonomous Merge Invariant**: Never autonomously merge pull requests into `main` or protected branches without explicit human direction. All integration decisions belong exclusively to the human partner.
+9. **Strict Lifecycle Teardown Invariant**: Reviewer terminals must be closed via `noriba-cli terminal close "$REVIEWER_TID"` immediately upon verdict (`PASS` or `CHANGES_REQUESTED`). Worker terminals must be closed via `noriba-cli terminal close "$WORKER_TID"` upon completing Stage 2 review. The controller must never rely on `--close-on-exit` alone, and must ensure only the primary controller terminal remains open upon entering Phase 3.
+10. **Direct Terminal ID Targeting Invariant**: Message delivery to subagents must use the captured terminal UUID (`noriba-cli msg send "$TID"`) rather than `--role <ROLE>` to eliminate multi-tab collisions and ghost tabs.
 
 ---
 

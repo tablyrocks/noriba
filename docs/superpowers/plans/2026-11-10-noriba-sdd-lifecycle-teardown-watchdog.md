@@ -29,21 +29,21 @@
 - Modify: `skills/noriba-subagent-driven-development/SKILL.md`
 - Modify: `skills/noriba-subagent-driven-development/references/messaging-protocol.md`
 
-- [ ] **Step 1: Update terminal teardown directives in `SKILL.md`**
+- [x] **Step 1: Update terminal teardown directives in `SKILL.md`**
   - In `Step 1.4` (Stage 1 Review): specify that the controller captures `$REVIEWER_TID=$(noriba-cli terminal open ...)` and immediately executes `noriba-cli terminal close "$REVIEWER_TID"` upon receiving ANY verdict (`PASS` or `CHANGES_REQUESTED`) before moving to the next action.
   - In `Step 1.5` (Stage 2 Review): mandate the same immediate `noriba-cli terminal close "$REVIEWER_TID"` for both outcomes.
   - In `Step 1.6`: enforce closing `$WORKER_TID` upon passing both reviews.
   - In `Step 2.4`: enforce closing `$FINAL_REVIEWER_TID` upon whole-branch review verdict.
   - In `Step 3.1` (Finish Phase): add an explicit terminal cleanup sweep verifying that only the main controller terminal remains open.
 
-- [ ] **Step 2: Update message delivery to direct `<TID>` targeting**
+- [x] **Step 2: Update message delivery to direct `<TID>` targeting**
   - In `SKILL.md` and `references/messaging-protocol.md`: replace `noriba-cli msg send --role <ROLE>` with `noriba-cli msg send "$TID"` for all task handoffs.
   - Update sequence diagram and protocol documentation to reflect direct 1:1 TID delivery.
 
-- [ ] **Step 3: Verify document consistency**
+- [x] **Step 3: Verify document consistency**
   Review `SKILL.md` and `references/messaging-protocol.md` to ensure zero stale `--role` delivery instructions remain for subagents.
 
-- [ ] **Step 4: Commit and create Draft PR**
+- [x] **Step 4: Commit and create Draft PR**
   - Commit: `feat(tooling): enforce immediate terminal teardown and TID delivery in SDD (#204)`
   - Push branch: `git push -u origin feature/issue-204-sdd-lifecycle-teardown-watchdog`
   - Create draft PR:
