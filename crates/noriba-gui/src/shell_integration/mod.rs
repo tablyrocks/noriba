@@ -591,6 +591,20 @@ mod tests {
         }
     }
 
+    // --- issue #93: $HOME announced via OSC 133 P ---
+
+    #[test]
+    fn both_shells_emit_home_property_once() {
+        for src in [BASH_RCFILE, ZSH_INTEGRATION] {
+            assert!(
+                src.contains(r"\e]133;P;home="),
+                "OSC 133 P home emit missing"
+            );
+            assert!(src.contains("_noriba_saw_home"), "home must be sent once");
+            assert!(src.contains("_noriba_urlencode \"$HOME\""));
+        }
+    }
+
     // --- write_hook_files_to ---
     //
     // Tested through `write_hook_files_to(dir)` rather than the top-level

@@ -77,6 +77,13 @@ _noriba_bash_precmd() {
         printf '\e]133;D;%d\e\\' "$ec"
         _noriba_saw_exec=
     fi
+    # Announce $HOME once so the terminal can abbreviate it to '~' even when
+    # the shell lives in another filesystem namespace (e.g. WSL).
+    if [ -z "$_noriba_saw_home" ]; then
+        _noriba_saw_home=1
+        _noriba_urlencode "$HOME"
+        printf '\e]133;P;home=%s\e\\' "$_noriba_url"
+    fi
     _noriba_urlencode "$PWD"
     printf '\e]7;file://%s%s\e\\' "$HOSTNAME" "$_noriba_url"
     if [ "$PWD" != "$_noriba_last_pwd" ]; then
