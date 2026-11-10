@@ -664,16 +664,23 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
         .into_iter()
         .zip(row_fills)
         .map(|(mut line, row_fill)| {
+            // A coloured trailing run is a line fill only if it reached the
+            // right edge (no default padding after it); a short badge or a
+            // mid-line ECH must not leak its colour across the new width.
+            let reached_right_edge = line.last().map(|c| *c != Cell::default()).unwrap_or(false);
             while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
                 line.pop();
             }
-            let fill_bg = line
-                .last()
-                .filter(|c| c.bg != Color::Default && is_fill_blank(c, c.bg))
-                .map(|c| c.bg)
-                // No trailing fill cells (exact-fit last chunk): fall back to
-                // the colour a previous reflow recorded on the row.
-                .unwrap_or(row_fill);
+            let fill_bg = if reached_right_edge {
+                line.last()
+                    .filter(|c| c.bg != Color::Default && is_fill_blank(c, c.bg))
+                    .map(|c| c.bg)
+                    // No trailing fill cells (exact-fit last chunk): fall back
+                    // to the colour a previous reflow recorded on the row.
+                    .unwrap_or(row_fill)
+            } else {
+                Color::Default
+            };
             while line
                 .last()
                 .map(|c| is_fill_blank(c, fill_bg))

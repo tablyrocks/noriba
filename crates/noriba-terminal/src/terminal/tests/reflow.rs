@@ -838,7 +838,8 @@ fn reflow_wrapped_coloured_line_pads_only_last_chunk() {
 fn reflow_trailing_coloured_blanks_only_peels_last_uniform_run() {
     use crate::cell::Color;
     let mut t = Terminal::new(10, 4);
-    t.feed(b"ab\x1b[41m  \x1b[44m   \x1b[0m\r\nX");
+    t.feed(b"ab\x1b[41m  \x1b[44m\x1b[K\x1b[0m");
+    t.feed(b"\r\nX");
     t.resize(6, 4);
     assert!(!t.row_wrapped(1));
     assert_eq!(t.cell(0, 1).ch, 'X');
@@ -846,6 +847,47 @@ fn reflow_trailing_coloured_blanks_only_peels_last_uniform_run() {
     assert_eq!(t.cell(3, 0).bg, Color::Indexed(1));
     assert_eq!(t.cell(4, 0).bg, Color::Indexed(4));
     assert_eq!(t.cell(5, 0).bg, Color::Indexed(4));
+}
+
+#[test]
+fn reflow_powerline_badge_does_not_leak_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m ~ \x1b[0m\r\nX");
+    t.resize(30, 4);
+    for c in 3..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
+}
+
+#[test]
+fn reflow_trailing_whitespace_marker_does_not_leak_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"+foo\x1b[41m   \x1b[m\r\nX");
+    t.resize(30, 4);
+    for c in 7..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
+}
+
+#[test]
+fn reflow_cursor_after_badge_stays_put() {
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m ~ \x1b[0m");
+    t.resize(30, 4);
+    assert_eq!(t.cursor().col, 3);
+}
+
+#[test]
+fn reflow_mid_line_ech_is_not_line_fill() {
+    use crate::cell::Color;
+    let mut t = Terminal::new(20, 4);
+    t.feed(b"\x1b[44m\x1b[5X\x1b[0m");
+    t.resize(30, 4);
+    for c in 5..30u16 {
+        assert_eq!(t.cell(c, 0).bg, Color::Default, "col {c}");
+    }
 }
 
 #[test]
