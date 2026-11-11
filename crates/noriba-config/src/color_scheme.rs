@@ -35,11 +35,11 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(24, 24, 24),
         selection_bg: RgbColor(58, 91, 143),
         palette: [
-            RgbColor(0, 0, 0),
+            RgbColor(78, 78, 78),
             RgbColor(170, 0, 0),
             RgbColor(0, 170, 0),
             RgbColor(170, 85, 0),
-            RgbColor(0, 0, 170),
+            RgbColor(59, 142, 234),
             RgbColor(170, 0, 170),
             RgbColor(0, 170, 170),
             RgbColor(170, 170, 170),
@@ -77,11 +77,11 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(102, 102, 102),
             RgbColor(205, 49, 49),
             RgbColor(20, 206, 20),
-            RgbColor(181, 186, 0),
+            RgbColor(156, 124, 0),
             RgbColor(4, 81, 165),
             RgbColor(188, 5, 188),
             RgbColor(5, 152, 188),
-            RgbColor(165, 165, 165),
+            RgbColor(85, 90, 96),
         ],
         preview_dots: [
             RgbColor(248, 249, 250),
@@ -97,11 +97,11 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(12, 12, 12),
         selection_bg: RgbColor(255, 255, 255),
         palette: [
-            RgbColor(12, 12, 12),
+            RgbColor(74, 74, 74),
             RgbColor(197, 15, 31),
             RgbColor(19, 161, 14),
             RgbColor(193, 156, 0),
-            RgbColor(0, 55, 218),
+            RgbColor(40, 96, 230),
             RgbColor(136, 23, 152),
             RgbColor(58, 150, 221),
             RgbColor(204, 204, 204),
@@ -128,12 +128,12 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(1, 36, 86),
         selection_bg: RgbColor(255, 255, 255),
         palette: [
-            RgbColor(12, 12, 12),
+            RgbColor(58, 92, 142),
             RgbColor(197, 15, 31),
             RgbColor(19, 161, 14),
             RgbColor(193, 156, 0),
-            RgbColor(0, 55, 218),
-            RgbColor(136, 23, 152),
+            RgbColor(56, 159, 255),
+            RgbColor(198, 72, 216),
             RgbColor(58, 150, 221),
             RgbColor(204, 204, 204),
             RgbColor(118, 118, 118),
@@ -159,7 +159,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(40, 44, 52),
         selection_bg: RgbColor(71, 78, 93),
         palette: [
-            RgbColor(40, 44, 52),
+            RgbColor(92, 99, 112),
             RgbColor(224, 108, 117),
             RgbColor(152, 195, 121),
             RgbColor(229, 192, 123),
@@ -197,15 +197,15 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(1, 132, 188),
             RgbColor(166, 38, 164),
             RgbColor(9, 151, 179),
-            RgbColor(250, 250, 250),
+            RgbColor(106, 108, 118),
             RgbColor(79, 82, 93),
             RgbColor(223, 108, 117),
-            RgbColor(152, 195, 121),
-            RgbColor(229, 192, 123),
+            RgbColor(64, 138, 63),
+            RgbColor(168, 113, 0),
             RgbColor(97, 175, 239),
             RgbColor(198, 120, 221),
-            RgbColor(86, 182, 194),
-            RgbColor(255, 255, 255),
+            RgbColor(9, 151, 179),
+            RgbColor(56, 58, 66),
         ],
         preview_dots: [
             RgbColor(250, 250, 250),
@@ -221,7 +221,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(46, 52, 64),
         selection_bg: RgbColor(67, 76, 94),
         palette: [
-            RgbColor(59, 66, 82),
+            RgbColor(86, 99, 126),
             RgbColor(191, 97, 106),
             RgbColor(163, 190, 140),
             RgbColor(235, 203, 139),
@@ -229,7 +229,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(180, 142, 173),
             RgbColor(136, 192, 208),
             RgbColor(229, 233, 240),
-            RgbColor(76, 86, 106),
+            RgbColor(102, 117, 148),
             RgbColor(191, 97, 106),
             RgbColor(163, 190, 140),
             RgbColor(235, 203, 139),
@@ -252,7 +252,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(40, 42, 54),
         selection_bg: RgbColor(68, 71, 90),
         palette: [
-            RgbColor(33, 34, 44),
+            RgbColor(98, 114, 164),
             RgbColor(255, 85, 85),
             RgbColor(80, 250, 123),
             RgbColor(241, 250, 140),
@@ -283,7 +283,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(0, 43, 54),
         selection_bg: RgbColor(7, 54, 66),
         palette: [
-            RgbColor(7, 54, 66),
+            RgbColor(44, 100, 117),
             RgbColor(220, 50, 47),
             RgbColor(133, 153, 0),
             RgbColor(181, 137, 0),
@@ -291,7 +291,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(211, 54, 130),
             RgbColor(42, 161, 152),
             RgbColor(238, 232, 213),
-            RgbColor(0, 43, 54),
+            RgbColor(88, 110, 117),
             RgbColor(203, 75, 22),
             RgbColor(88, 110, 117),
             RgbColor(101, 123, 131),
@@ -314,7 +314,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(253, 246, 227),
         selection_bg: RgbColor(238, 232, 213),
         palette: [
-            RgbColor(238, 232, 213),
+            RgbColor(101, 123, 131),
             RgbColor(220, 50, 47),
             RgbColor(133, 153, 0),
             RgbColor(181, 137, 0),
@@ -322,7 +322,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(211, 54, 130),
             RgbColor(42, 161, 152),
             RgbColor(7, 54, 66),
-            RgbColor(253, 246, 227),
+            RgbColor(131, 148, 150),
             RgbColor(203, 75, 22),
             RgbColor(147, 161, 161),
             RgbColor(131, 148, 150),
@@ -345,7 +345,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(39, 40, 34),
         selection_bg: RgbColor(73, 72, 62),
         palette: [
-            RgbColor(39, 40, 34),
+            RgbColor(117, 113, 94),
             RgbColor(249, 38, 114),
             RgbColor(166, 226, 46),
             RgbColor(244, 191, 117),
@@ -376,7 +376,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(0, 0, 0),
         selection_bg: RgbColor(0, 0, 255),
         palette: [
-            RgbColor(0, 0, 0),
+            RgbColor(0, 255, 255),
             RgbColor(255, 0, 0),
             RgbColor(0, 255, 0),
             RgbColor(255, 255, 0),
@@ -407,7 +407,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(3, 10, 4),
         selection_bg: RgbColor(20, 69, 24),
         palette: [
-            RgbColor(5, 20, 7),
+            RgbColor(38, 107, 45),
             RgbColor(40, 204, 40),
             RgbColor(51, 255, 51),
             RgbColor(136, 255, 51),
@@ -438,7 +438,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(13, 7, 2),
         selection_bg: RgbColor(74, 40, 4),
         palette: [
-            RgbColor(26, 14, 4),
+            RgbColor(110, 61, 13),
             RgbColor(255, 119, 0),
             RgbColor(255, 176, 0),
             RgbColor(255, 204, 0),
@@ -469,7 +469,7 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
         default_bg: RgbColor(8, 9, 11),
         selection_bg: RgbColor(45, 53, 66),
         palette: [
-            RgbColor(18, 21, 26),
+            RgbColor(72, 84, 102),
             RgbColor(168, 179, 194),
             RgbColor(208, 216, 228),
             RgbColor(226, 232, 240),
@@ -590,5 +590,106 @@ mod tests {
         for (i, c) in scheme.preview_dots.iter().copied().enumerate() {
             assert!(is_pure_8bit(c), "preview_dot {i} not pure 8-bit: {c:?}");
         }
+    }
+
+    #[test]
+    fn repaired_schemes_contrast_properties() {
+        let find = |id: &str| find_color_scheme(id).unwrap_or_else(|| panic!("missing {id}"));
+
+        // 1. noriba-dark
+        let s = find("noriba-dark");
+        assert_eq!(s.default_bg, RgbColor(24, 24, 24));
+        assert_eq!(s.default_fg, RgbColor(220, 220, 220));
+        assert_eq!(s.palette[0], RgbColor(78, 78, 78));
+        assert_eq!(s.palette[4], RgbColor(59, 142, 234));
+
+        // 2. noriba-light
+        let s = find("noriba-light");
+        assert_eq!(s.default_bg, RgbColor(248, 249, 250));
+        assert_eq!(s.default_fg, RgbColor(33, 37, 41));
+        assert_eq!(s.palette[11], RgbColor(156, 124, 0));
+        assert_eq!(s.palette[15], RgbColor(85, 90, 96));
+
+        // 3. campbell
+        let s = find("campbell");
+        assert_eq!(s.default_bg, RgbColor(12, 12, 12));
+        assert_eq!(s.default_fg, RgbColor(204, 204, 204));
+        assert_eq!(s.palette[0], RgbColor(74, 74, 74));
+        assert_eq!(s.palette[4], RgbColor(40, 96, 230));
+
+        // 4. campbell-powershell
+        let s = find("campbell-powershell");
+        assert_eq!(s.default_bg, RgbColor(1, 36, 86));
+        assert_eq!(s.default_fg, RgbColor(204, 204, 204));
+        assert_eq!(s.palette[0], RgbColor(58, 92, 142));
+        assert_eq!(s.palette[4], RgbColor(56, 159, 255));
+        assert_eq!(s.palette[5], RgbColor(198, 72, 216));
+
+        // 5. one-half-dark
+        let s = find("one-half-dark");
+        assert_eq!(s.default_bg, RgbColor(40, 44, 52));
+        assert_eq!(s.default_fg, RgbColor(220, 223, 228));
+        assert_eq!(s.palette[0], RgbColor(92, 99, 112));
+
+        // 6. one-half-light
+        let s = find("one-half-light");
+        assert_eq!(s.default_bg, RgbColor(250, 250, 250));
+        assert_eq!(s.default_fg, RgbColor(56, 58, 66));
+        assert_eq!(s.palette[7], RgbColor(106, 108, 118));
+        assert_eq!(s.palette[10], RgbColor(64, 138, 63));
+        assert_eq!(s.palette[11], RgbColor(168, 113, 0));
+        assert_eq!(s.palette[14], RgbColor(9, 151, 179));
+        assert_eq!(s.palette[15], RgbColor(56, 58, 66));
+
+        // 7. nord
+        let s = find("nord");
+        assert_eq!(s.default_bg, RgbColor(46, 52, 64));
+        assert_eq!(s.default_fg, RgbColor(216, 222, 233));
+        assert_eq!(s.palette[0], RgbColor(86, 99, 126));
+        assert_eq!(s.palette[8], RgbColor(102, 117, 148));
+
+        // 8. dracula
+        let s = find("dracula");
+        assert_eq!(s.default_bg, RgbColor(40, 42, 54));
+        assert_eq!(s.default_fg, RgbColor(248, 248, 242));
+        assert_eq!(s.palette[0], RgbColor(98, 114, 164));
+
+        // 9. solarized-dark
+        let s = find("solarized-dark");
+        assert_eq!(s.default_bg, RgbColor(0, 43, 54));
+        assert_eq!(s.default_fg, RgbColor(131, 148, 150));
+        assert_eq!(s.palette[0], RgbColor(44, 100, 117));
+        assert_eq!(s.palette[8], RgbColor(88, 110, 117));
+
+        // 10. solarized-light
+        let s = find("solarized-light");
+        assert_eq!(s.default_bg, RgbColor(253, 246, 227));
+        assert_eq!(s.default_fg, RgbColor(101, 123, 131));
+        assert_eq!(s.palette[0], RgbColor(101, 123, 131));
+        assert_eq!(s.palette[8], RgbColor(131, 148, 150));
+
+        // 11. monokai
+        let s = find("monokai");
+        assert_eq!(s.default_bg, RgbColor(39, 40, 34));
+        assert_eq!(s.default_fg, RgbColor(248, 248, 242));
+        assert_eq!(s.palette[0], RgbColor(117, 113, 94));
+
+        // 12. retro-8bit
+        let s = find("retro-8bit");
+        assert_eq!(s.default_bg, RgbColor(0, 0, 0));
+        assert_eq!(s.default_fg, RgbColor(255, 255, 255));
+        assert_eq!(s.palette[0], RgbColor(0, 255, 255));
+
+        // 13. green-crt
+        let s = find("green-crt");
+        assert_eq!(s.palette[0], RgbColor(38, 107, 45));
+
+        // 14. amber-crt
+        let s = find("amber-crt");
+        assert_eq!(s.palette[0], RgbColor(110, 61, 13));
+
+        // 15. mono-crt
+        let s = find("mono-crt");
+        assert_eq!(s.palette[0], RgbColor(72, 84, 102));
     }
 }
