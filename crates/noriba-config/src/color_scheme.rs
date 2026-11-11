@@ -26,7 +26,7 @@ impl ColorSchemePreset {
     }
 }
 
-pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
+pub static BUILTIN_SCHEMES: [ColorSchemePreset; 27] = [
     // 1. noriba-dark: default dark theme
     ColorSchemePreset {
         id: "noriba-dark",
@@ -492,6 +492,378 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 15] = [
             RgbColor(148, 160, 178),
         ],
     },
+    // 16. sweet-sakura: Sweet Sakura
+    ColorSchemePreset {
+        id: "sweet-sakura",
+        display_name: "Sweet Sakura",
+        default_fg: RgbColor(255, 194, 226),
+        default_bg: RgbColor(43, 20, 36),
+        selection_bg: RgbColor(102, 38, 80),
+        palette: [
+            RgbColor(61, 30, 53),
+            RgbColor(255, 77, 141),
+            RgbColor(255, 158, 198),
+            RgbColor(255, 209, 220),
+            RgbColor(224, 86, 253),
+            RgbColor(255, 107, 157),
+            RgbColor(248, 165, 194),
+            RgbColor(255, 240, 246),
+            RgbColor(92, 45, 84),
+            RgbColor(255, 45, 117),
+            RgbColor(255, 174, 207),
+            RgbColor(255, 224, 235),
+            RgbColor(235, 104, 255),
+            RgbColor(255, 117, 166),
+            RgbColor(255, 184, 209),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(43, 20, 36),
+            RgbColor(255, 77, 141),
+            RgbColor(255, 158, 198),
+        ],
+    },
+    // 17. clear-sky: Clear Sky
+    ColorSchemePreset {
+        id: "clear-sky",
+        display_name: "Clear Sky",
+        default_fg: RgbColor(189, 232, 255),
+        default_bg: RgbColor(12, 34, 56),
+        selection_bg: RgbColor(29, 77, 125),
+        palette: [
+            RgbColor(22, 56, 89),
+            RgbColor(244, 114, 182),
+            RgbColor(125, 211, 252),
+            RgbColor(253, 224, 71),
+            RgbColor(56, 189, 248),
+            RgbColor(129, 140, 248),
+            RgbColor(14, 165, 233),
+            RgbColor(240, 249, 255),
+            RgbColor(42, 88, 133),
+            RgbColor(251, 113, 133),
+            RgbColor(165, 243, 252),
+            RgbColor(254, 240, 138),
+            RgbColor(96, 165, 250),
+            RgbColor(165, 180, 252),
+            RgbColor(56, 189, 248),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(12, 34, 56),
+            RgbColor(56, 189, 248),
+            RgbColor(253, 224, 71),
+        ],
+    },
+    // 18. deep-ocean: Deep Ocean
+    ColorSchemePreset {
+        id: "deep-ocean",
+        display_name: "Deep Ocean",
+        default_fg: RgbColor(157, 242, 234),
+        default_bg: RgbColor(4, 24, 36),
+        selection_bg: RgbColor(12, 63, 94),
+        palette: [
+            RgbColor(10, 41, 61),
+            RgbColor(255, 107, 107),
+            RgbColor(32, 227, 178),
+            RgbColor(255, 209, 102),
+            RgbColor(0, 180, 216),
+            RgbColor(114, 239, 221),
+            RgbColor(72, 202, 228),
+            RgbColor(224, 251, 252),
+            RgbColor(20, 77, 115),
+            RgbColor(255, 135, 135),
+            RgbColor(72, 229, 194),
+            RgbColor(255, 224, 130),
+            RgbColor(0, 150, 199),
+            RgbColor(144, 224, 239),
+            RgbColor(86, 207, 225),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(4, 24, 36),
+            RgbColor(32, 227, 178),
+            RgbColor(0, 180, 216),
+        ],
+    },
+    // 19. deep-forest: Deep Forest
+    ColorSchemePreset {
+        id: "deep-forest",
+        display_name: "Deep Forest",
+        default_fg: RgbColor(212, 238, 216),
+        default_bg: RgbColor(15, 32, 22),
+        selection_bg: RgbColor(35, 71, 49),
+        palette: [
+            RgbColor(24, 51, 35),
+            RgbColor(224, 108, 117),
+            RgbColor(126, 198, 141),
+            RgbColor(216, 178, 110),
+            RgbColor(93, 183, 155),
+            RgbColor(179, 146, 211),
+            RgbColor(136, 212, 158),
+            RgbColor(232, 245, 233),
+            RgbColor(45, 84, 59),
+            RgbColor(229, 115, 115),
+            RgbColor(155, 226, 170),
+            RgbColor(230, 200, 139),
+            RgbColor(110, 202, 176),
+            RgbColor(196, 165, 230),
+            RgbColor(163, 231, 183),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(15, 32, 22),
+            RgbColor(126, 198, 141),
+            RgbColor(216, 178, 110),
+        ],
+    },
+    // 20. cosmic-nebula: Cosmic Nebula
+    ColorSchemePreset {
+        id: "cosmic-nebula",
+        display_name: "Cosmic Nebula",
+        default_fg: RgbColor(232, 224, 255),
+        default_bg: RgbColor(10, 8, 23),
+        selection_bg: RgbColor(53, 38, 92),
+        palette: [
+            RgbColor(25, 20, 48),
+            RgbColor(255, 51, 102),
+            RgbColor(0, 245, 212),
+            RgbColor(255, 190, 11),
+            RgbColor(123, 44, 191),
+            RgbColor(247, 37, 133),
+            RgbColor(76, 201, 240),
+            RgbColor(248, 247, 255),
+            RgbColor(51, 40, 87),
+            RgbColor(255, 84, 128),
+            RgbColor(56, 248, 223),
+            RgbColor(255, 208, 67),
+            RgbColor(157, 78, 221),
+            RgbColor(249, 74, 154),
+            RgbColor(112, 214, 255),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(10, 8, 23),
+            RgbColor(247, 37, 133),
+            RgbColor(0, 245, 212),
+        ],
+    },
+    // 21. uji-matcha: Uji Matcha
+    ColorSchemePreset {
+        id: "uji-matcha",
+        display_name: "Uji Matcha",
+        default_fg: RgbColor(226, 223, 206),
+        default_bg: RgbColor(27, 33, 23),
+        selection_bg: RgbColor(59, 74, 50),
+        palette: [
+            RgbColor(39, 48, 34),
+            RgbColor(192, 92, 90),
+            RgbColor(135, 169, 107),
+            RgbColor(212, 180, 122),
+            RgbColor(111, 143, 114),
+            RgbColor(163, 122, 154),
+            RgbColor(138, 154, 106),
+            RgbColor(238, 232, 213),
+            RgbColor(63, 79, 54),
+            RgbColor(210, 115, 113),
+            RgbColor(158, 188, 130),
+            RgbColor(224, 197, 148),
+            RgbColor(132, 164, 135),
+            RgbColor(181, 143, 171),
+            RgbColor(158, 175, 126),
+            RgbColor(250, 248, 242),
+        ],
+        preview_dots: [
+            RgbColor(27, 33, 23),
+            RgbColor(135, 169, 107),
+            RgbColor(212, 180, 122),
+        ],
+    },
+    // 22. catppuccin-mocha: Catppuccin Mocha
+    ColorSchemePreset {
+        id: "catppuccin-mocha",
+        display_name: "Catppuccin Mocha",
+        default_fg: RgbColor(205, 214, 244),
+        default_bg: RgbColor(30, 30, 46),
+        selection_bg: RgbColor(88, 91, 112),
+        palette: [
+            RgbColor(69, 71, 90),
+            RgbColor(243, 139, 168),
+            RgbColor(166, 227, 161),
+            RgbColor(249, 226, 175),
+            RgbColor(137, 180, 250),
+            RgbColor(245, 194, 231),
+            RgbColor(148, 226, 213),
+            RgbColor(186, 194, 222),
+            RgbColor(88, 91, 112),
+            RgbColor(243, 139, 168),
+            RgbColor(166, 227, 161),
+            RgbColor(249, 226, 175),
+            RgbColor(137, 180, 250),
+            RgbColor(203, 166, 247),
+            RgbColor(137, 220, 235),
+            RgbColor(166, 173, 200),
+        ],
+        preview_dots: [
+            RgbColor(30, 30, 46),
+            RgbColor(137, 180, 250),
+            RgbColor(245, 194, 231),
+        ],
+    },
+    // 23. catppuccin-latte: Catppuccin Latte
+    ColorSchemePreset {
+        id: "catppuccin-latte",
+        display_name: "Catppuccin Latte",
+        default_fg: RgbColor(76, 79, 105),
+        default_bg: RgbColor(239, 241, 245),
+        selection_bg: RgbColor(188, 192, 204),
+        palette: [
+            RgbColor(92, 95, 119),
+            RgbColor(210, 15, 57),
+            RgbColor(64, 160, 43),
+            RgbColor(223, 142, 29),
+            RgbColor(30, 102, 245),
+            RgbColor(234, 118, 203),
+            RgbColor(23, 146, 153),
+            RgbColor(172, 176, 190),
+            RgbColor(108, 111, 133),
+            RgbColor(210, 15, 57),
+            RgbColor(64, 160, 43),
+            RgbColor(223, 142, 29),
+            RgbColor(30, 102, 245),
+            RgbColor(136, 57, 239),
+            RgbColor(4, 165, 229),
+            RgbColor(188, 192, 204),
+        ],
+        preview_dots: [
+            RgbColor(239, 241, 245),
+            RgbColor(30, 102, 245),
+            RgbColor(234, 118, 203),
+        ],
+    },
+    // 24. rose-pine: Rosé Pine
+    ColorSchemePreset {
+        id: "rose-pine",
+        display_name: "Rosé Pine",
+        default_fg: RgbColor(224, 222, 244),
+        default_bg: RgbColor(25, 23, 36),
+        selection_bg: RgbColor(64, 61, 82),
+        palette: [
+            RgbColor(38, 35, 58),
+            RgbColor(235, 111, 146),
+            RgbColor(49, 116, 143),
+            RgbColor(246, 193, 119),
+            RgbColor(156, 207, 216),
+            RgbColor(196, 167, 231),
+            RgbColor(235, 188, 186),
+            RgbColor(224, 222, 244),
+            RgbColor(110, 106, 134),
+            RgbColor(235, 111, 146),
+            RgbColor(49, 116, 143),
+            RgbColor(246, 193, 119),
+            RgbColor(156, 207, 216),
+            RgbColor(196, 167, 231),
+            RgbColor(235, 188, 186),
+            RgbColor(224, 222, 244),
+        ],
+        preview_dots: [
+            RgbColor(25, 23, 36),
+            RgbColor(235, 111, 146),
+            RgbColor(156, 207, 216),
+        ],
+    },
+    // 25. tokyo-night: Tokyo Night
+    ColorSchemePreset {
+        id: "tokyo-night",
+        display_name: "Tokyo Night",
+        default_fg: RgbColor(169, 177, 214),
+        default_bg: RgbColor(26, 27, 38),
+        selection_bg: RgbColor(51, 70, 124),
+        palette: [
+            RgbColor(21, 22, 30),
+            RgbColor(247, 118, 142),
+            RgbColor(158, 206, 106),
+            RgbColor(224, 175, 104),
+            RgbColor(122, 162, 247),
+            RgbColor(187, 154, 247),
+            RgbColor(125, 207, 255),
+            RgbColor(169, 177, 214),
+            RgbColor(65, 72, 104),
+            RgbColor(247, 118, 142),
+            RgbColor(158, 206, 106),
+            RgbColor(224, 175, 104),
+            RgbColor(122, 162, 247),
+            RgbColor(187, 154, 247),
+            RgbColor(125, 207, 255),
+            RgbColor(192, 202, 245),
+        ],
+        preview_dots: [
+            RgbColor(26, 27, 38),
+            RgbColor(122, 162, 247),
+            RgbColor(187, 154, 247),
+        ],
+    },
+    // 26. kanagawa-wave: Kanagawa Wave
+    ColorSchemePreset {
+        id: "kanagawa-wave",
+        display_name: "Kanagawa Wave",
+        default_fg: RgbColor(220, 215, 186),
+        default_bg: RgbColor(31, 31, 40),
+        selection_bg: RgbColor(45, 79, 103),
+        palette: [
+            RgbColor(9, 6, 24),
+            RgbColor(195, 64, 67),
+            RgbColor(118, 148, 106),
+            RgbColor(192, 163, 110),
+            RgbColor(126, 156, 216),
+            RgbColor(149, 127, 184),
+            RgbColor(106, 149, 137),
+            RgbColor(200, 192, 147),
+            RgbColor(114, 113, 105),
+            RgbColor(232, 36, 36),
+            RgbColor(152, 187, 108),
+            RgbColor(230, 195, 132),
+            RgbColor(127, 180, 202),
+            RgbColor(147, 138, 169),
+            RgbColor(122, 168, 159),
+            RgbColor(220, 215, 186),
+        ],
+        preview_dots: [
+            RgbColor(31, 31, 40),
+            RgbColor(126, 156, 216),
+            RgbColor(149, 127, 184),
+        ],
+    },
+    // 27. synthwave-84: Synthwave '84
+    ColorSchemePreset {
+        id: "synthwave-84",
+        display_name: "Synthwave '84",
+        default_fg: RgbColor(255, 255, 255),
+        default_bg: RgbColor(38, 35, 53),
+        selection_bg: RgbColor(97, 77, 133),
+        palette: [
+            RgbColor(38, 35, 53),
+            RgbColor(254, 68, 80),
+            RgbColor(114, 241, 184),
+            RgbColor(254, 222, 93),
+            RgbColor(3, 237, 249),
+            RgbColor(255, 126, 219),
+            RgbColor(54, 249, 246),
+            RgbColor(255, 255, 255),
+            RgbColor(97, 77, 133),
+            RgbColor(254, 68, 80),
+            RgbColor(114, 241, 184),
+            RgbColor(254, 222, 93),
+            RgbColor(3, 237, 249),
+            RgbColor(255, 126, 219),
+            RgbColor(54, 249, 246),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(38, 35, 53),
+            RgbColor(255, 126, 219),
+            RgbColor(3, 237, 249),
+        ],
+    },
 ];
 
 /// Returns all built-in color scheme presets.
@@ -513,7 +885,7 @@ mod tests {
     #[test]
     fn builtin_color_schemes_count() {
         let schemes = builtin_color_schemes();
-        assert_eq!(schemes.len(), 15);
+        assert_eq!(schemes.len(), 27);
     }
 
     #[test]
@@ -534,6 +906,18 @@ mod tests {
             "green-crt",
             "amber-crt",
             "mono-crt",
+            "sweet-sakura",
+            "clear-sky",
+            "deep-ocean",
+            "deep-forest",
+            "cosmic-nebula",
+            "uji-matcha",
+            "catppuccin-mocha",
+            "catppuccin-latte",
+            "rose-pine",
+            "tokyo-night",
+            "kanagawa-wave",
+            "synthwave-84",
         ];
 
         for id in expected_ids {
@@ -554,6 +938,32 @@ mod tests {
         }
 
         assert!(find_color_scheme("nonexistent-scheme").is_none());
+    }
+
+    #[test]
+    fn new_12_schemes_registered_and_valid() {
+        let new_ids = [
+            "sweet-sakura",
+            "clear-sky",
+            "deep-ocean",
+            "deep-forest",
+            "cosmic-nebula",
+            "uji-matcha",
+            "catppuccin-mocha",
+            "catppuccin-latte",
+            "rose-pine",
+            "tokyo-night",
+            "kanagawa-wave",
+            "synthwave-84",
+        ];
+
+        for id in new_ids {
+            let scheme = find_color_scheme(id).unwrap_or_else(|| panic!("missing new scheme {id}"));
+            assert_eq!(scheme.id, id);
+            assert!(!scheme.display_name.is_empty());
+            assert_eq!(scheme.palette.len(), 16);
+            assert_eq!(scheme.preview_dots.len(), 3);
+        }
     }
 
     #[test]
