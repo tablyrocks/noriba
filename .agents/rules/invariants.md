@@ -166,7 +166,7 @@
 ## 12. App Themes (v0.5.3, Retro Themes #110)
 
 - **Palette Token Restriction**: Colors come only from `Palette`; no `Rgb::new` outside `tokens/palette.rs`, `tokens/themes/`, and tests.
-- **Theme Matrix & Contrast Rules**: 12 concepts × Light / Dark = 24 GUI themes (`ThemeConcept::ALL`, 4×3 grid in Appearance tab) and 15 built-in terminal color schemes (`BUILTIN_SCHEMES`). Every GUI theme passes the 22 WCAG contrast checks (`every_theme_meets_the_contrast_rules`, including active sidebar states); `EightBit` (`eightbit-light` / `eightbit-dark`) uses strictly pure 3-bit digital RGB (`0x00` or `0xFF` per channel) across all 24 core tokens and `on_danger`.
+- **Theme Matrix & Contrast Rules**: 12 concepts × Light / Dark = 24 GUI themes (`ThemeConcept::ALL`, 4×3 grid in Appearance tab) and 27 built-in terminal color schemes (`BUILTIN_SCHEMES`). Every GUI theme passes the 22 WCAG contrast checks (`every_theme_meets_the_contrast_rules`, including active sidebar states); `EightBit` (`eightbit-light` / `eightbit-dark`) uses strictly pure 3-bit digital RGB (`0x00` or `0xFF` per channel) across all 24 core tokens and `on_danger`.
 - **Theme Application**: A theme change goes only through `App::apply_theme` (swap palette, rebake shadows, `Window::set_dark_chrome`, invalidate).
 - **Configuration Parsing**: `[appearance]` enums are lenient: an unknown value falls back to the default with a warning (never fails or quarantines `settings.toml`).
 - **Platform Chrome Updates**: On Windows, the dark title bar DWM call is applied by `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the loop. On macOS, window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).

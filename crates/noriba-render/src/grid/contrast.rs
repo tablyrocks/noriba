@@ -157,19 +157,19 @@ mod tests {
             .to_theme_config();
         assert_eq!(
             composition_target_colors(&theme),
-            (Color::from_rgb8(0, 55, 218), WHITE)
+            (Color::from_rgb8(40, 96, 230), WHITE)
         );
         assert_eq!(selection_fallback_text(&theme), BLACK);
     }
 
     #[test]
-    fn noriba_dark_switches_to_the_bright_blue() {
+    fn noriba_dark_uses_repaired_blue_target() {
         let theme = noriba_config::find_color_scheme("noriba-dark")
             .expect("noriba-dark")
             .to_theme_config();
         assert_eq!(
             composition_target_colors(&theme),
-            (Color::from_rgb8(85, 85, 255), WHITE)
+            (Color::from_rgb8(59, 142, 234), BLACK)
         );
     }
 
