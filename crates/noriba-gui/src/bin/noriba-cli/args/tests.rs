@@ -548,6 +548,30 @@ fn parse_terminal_open_background() {
 }
 
 #[test]
+fn parse_terminal_open_background_alias_is_not_a_value() {
+    match parse_args(&to_os(vec!["terminal", "open", "--desc", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            desc, background, ..
+        } => {
+            assert_eq!(desc.as_deref(), Some("-b"));
+            assert!(!background);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    match parse_args(&to_os(vec!["terminal", "open", "--cwd", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            cwd, background, ..
+        } => {
+            assert_eq!(cwd.as_deref(), Some(Path::new("-b")));
+            assert!(!background);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    let err = parse_args(&to_os(vec!["terminal", "open", "--bg=1"])).unwrap_err();
+    assert!(err.0.contains("takes no value"), "{err:?}");
+}
+
+#[test]
 fn parse_args_terminal_open_auto_enter_without_role() {
     let args = vec!["term", "open", "--auto-enter", "--raw"];
     let cli = parse_args(&to_os(args)).unwrap();
