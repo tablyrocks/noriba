@@ -303,3 +303,33 @@ fn vt_dch_unlinks_right() {
     assert_eq!(row_text(&t, 0), "bc");
     assert_eq!(row_text(&t, 1), "def");
 }
+
+#[test]
+fn vt_ed_mode2_clears_all_wrapped_in_viewport() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdefghi");
+    assert!(t.row_wrapped(1) && t.row_wrapped(2));
+    t.feed(b"\x1b[2J");
+    assert!(!t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+}
+
+#[test]
+fn vt_ed_mode0_unlinks_from_cursor_through_bottom() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdefghijkl");
+    assert!(t.row_wrapped(2) && t.row_wrapped(3));
+    t.feed(b"\x1b[2;2H\x1b[0J");
+    assert!(t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+    assert!(!t.row_wrapped(3));
+}
+
+#[test]
+fn vt_ed_mode1_unlinks_top_through_cursor() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdefghi");
+    t.feed(b"\x1b[3;2H\x1b[1J");
+    assert!(!t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+}

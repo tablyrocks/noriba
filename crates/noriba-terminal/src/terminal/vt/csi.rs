@@ -523,6 +523,10 @@ impl Terminal {
             0 => {
                 self.erase_in_line(0);
                 let cursor_row = self.active_screen().cursor_row;
+                if cursor_row < live_bottom {
+                    self.active_screen_mut()
+                        .unlink_range(cursor_row + 1, live_bottom);
+                }
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in (cursor_row + 1)..=live_bottom {
@@ -538,6 +542,10 @@ impl Terminal {
             1 => {
                 let cursor_row = self.active_screen().cursor_row;
                 let cursor_col = self.active_screen().cursor_col;
+                for r in live_top..cursor_row {
+                    self.active_screen_mut().buffer[r].wrapped = false;
+                }
+                self.active_screen_mut().unlink_left(cursor_row);
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..cursor_row {
@@ -563,6 +571,7 @@ impl Terminal {
                         self.selection = None;
                     }
                 }
+                self.active_screen_mut().unlink_range(live_top, live_bottom);
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..=live_bottom {
