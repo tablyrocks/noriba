@@ -13,7 +13,7 @@ use objc2_metal::{
     MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
     MTLStoreAction, MTLTexture,
 };
-use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
+use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer, CATransaction};
 
 use crate::backend::{RenderBackend, ShadowFactory, ShadowId, ShadowSpec};
 use crate::coretext::CoreTextFontLoader;
@@ -467,6 +467,7 @@ pub struct MetalBackend {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     pub layer: Retained<CAMetalLayer>,
+    pub size_px: (u32, u32),
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
@@ -540,6 +541,7 @@ impl MetalBackend {
             device,
             queue,
             layer,
+            size_px: (0, 0),
             solid_pipeline,
             textured_pipeline,
             rounded_rect_pipeline,
@@ -586,8 +588,7 @@ impl MetalBackend {
     }
 
     pub fn size(&self) -> (u32, u32) {
-        let size = self.layer.drawableSize();
-        (size.width as u32, size.height as u32)
+        self.size_px
     }
 
     pub fn dpi_scale(&self) -> f32 {
@@ -768,8 +769,12 @@ impl RenderBackend for MetalBackend {
     fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
         // Spec §1-3: a resized drawable cannot start from the old pixels.
         self.last_presented = None;
+        self.size_px = (width_px, height_px);
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
         self.layer
             .setDrawableSize(CGSize::new(width_px as f64, height_px as f64));
+        CATransaction::commit();
         Ok(())
     }
 
@@ -834,6 +839,29 @@ mod tests {
             false,
         );
         let _ = rounded_rect_pipeline.label();
+    }
+
+    #[test]
+    fn test_metal_backend_deterministic_size_tracking() {
+        let Some(mut backend) =
+            test_support::metal_backend("test_metal_backend_deterministic_size_tracking")
+        else {
+            return;
+        };
+
+        assert_eq!(backend.size(), (0, 0), "initial size is (0, 0)");
+        backend.resize(800, 600).expect("resize");
+        assert_eq!(
+            backend.size(),
+            (800, 600),
+            "size matches resized width/height"
+        );
+        backend.resize(1024, 768).expect("resize again");
+        assert_eq!(
+            backend.size(),
+            (1024, 768),
+            "size updates deterministically"
+        );
     }
 
     #[test]

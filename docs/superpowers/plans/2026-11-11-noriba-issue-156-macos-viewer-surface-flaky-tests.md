@@ -30,15 +30,15 @@
 **Interfaces:**
 - Produces: Clean passing test on both Windows and macOS for `display_cwd_path_abbreviates_the_home_and_keeps_the_separators`
 
-- [ ] **Step 1: Inspect failing test case on Unix/macOS**
+- [x] **Step 1: Inspect failing test case on Unix/macOS**
   Identify that `Path::new(r"C:\Users\y\projects\noriba")` contains backslashes which are valid path characters (not directory separators) on Unix.
-- [ ] **Step 2: Gate Windows-style backslash test case**
+- [x] **Step 2: Gate Windows-style backslash test case**
   Guard the Windows drive letter & backslash assertion with `#[cfg(windows)]`, and provide equivalent POSIX separator assertions for all platforms.
-- [ ] **Step 3: Run unit test locally**
+- [x] **Step 3: Run unit test locally**
   `cargo test -p noriba-gui --lib cwd_sync`
-- [ ] **Step 4: Verify cross-target checks**
+- [x] **Step 4: Verify cross-target checks**
   `cargo check-win` and `cargo check-mac`
-- [ ] **Step 5: Commit and create Draft PR**
+- [x] **Step 5: Commit and create Draft PR**
   Commit: `fix(gui): gate windows backslash path assertions in cwd_sync test (#156)`
   Push branch: `git push -u origin feature/issue-156-macos-viewer-surface-flaky-tests`
   Create draft PR: `gh pr create --draft --title "macOS: viewer surface tests are flaky when the noriba-gui lib tests run in parallel (#156)" --body "Closes #156 ..."`
@@ -55,19 +55,19 @@
 **Interfaces:**
 - Produces: `MetalBackend.size_px: (u32, u32)`, instant deterministic return from `MetalBackend::size(&self)`.
 
-- [ ] **Step 1: Write unit test for `MetalBackend::size` and `resize`**
+- [x] **Step 1: Write unit test for `MetalBackend::size` and `resize`**
   Verify that `size()` immediately reflects the dimensions passed to `resize()` without relying on asynchronous layer properties.
-- [ ] **Step 2: Add `size_px` field to `MetalBackend`**
+- [x] **Step 2: Add `size_px` field to `MetalBackend`**
   Initialize `size_px: (0, 0)` in `new_with_fonts`.
-- [ ] **Step 3: Update `resize` and `size`**
+- [x] **Step 3: Update `resize` and `size`**
   In `resize(&mut self, width_px: u32, height_px: u32)`:
   - Update `self.size_px = (width_px, height_px);`
   - Disable CoreAnimation implicit actions via `CATransaction` around `self.layer.setDrawableSize(...)`.
   In `size(&self) -> (u32, u32)`:
   - Return `self.size_px` directly.
-- [ ] **Step 4: Verify cross-target checks and render tests**
+- [x] **Step 4: Verify cross-target checks and render tests**
   `cargo check-win` and `cargo check-mac`
-- [ ] **Step 5: Commit and push**
+- [x] **Step 5: Commit and push**
   Commit: `fix(render): store deterministic size in MetalBackend rather than querying CAMetalLayer (#156)`
   Push: `git push origin feature/issue-156-macos-viewer-surface-flaky-tests`
 
