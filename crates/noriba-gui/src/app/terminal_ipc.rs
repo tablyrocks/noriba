@@ -30,6 +30,8 @@ impl App {
                 auto_enter,
                 raw,
                 share_screen,
+                // Wired into tab creation by a later task of issue #210.
+                background: _,
             } => self.answer_terminal_open(
                 &terminal,
                 shell.as_deref(),
@@ -328,6 +330,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(resp.ok, "error: {:?}", resp.error);
@@ -352,6 +355,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(!resp.ok);
@@ -373,6 +377,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(!resp.ok);
@@ -417,6 +422,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(!resp.ok);
@@ -441,6 +447,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(resp.ok, "error: {:?}", resp.error);
@@ -468,6 +475,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let open_resp = app.answer_terminal_request(open_req);
         let new_id_str = open_resp.data.unwrap();
@@ -500,6 +508,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let open_resp = app.answer_terminal_request(open_req);
         let new_id_str = open_resp.data.unwrap();
@@ -603,6 +612,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp = app.answer_terminal_request(req);
         assert!(resp.ok);
@@ -628,6 +638,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp1 = app.answer_terminal_request(req1);
         assert!(resp1.ok);
@@ -653,6 +664,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let resp2 = app.answer_terminal_request(req2);
         assert!(resp2.ok);

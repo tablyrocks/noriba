@@ -118,6 +118,7 @@ fn terminal_open_with_an_invalid_role_returns_an_error_response_and_spawns_no_te
         auto_enter: false,
         raw: false,
         share_screen: true,
+        background: false,
     });
     assert!(
         !resp.ok && resp.error.is_some(),

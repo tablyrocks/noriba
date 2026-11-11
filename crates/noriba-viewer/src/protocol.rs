@@ -111,6 +111,10 @@ pub enum IpcRequest {
         raw: bool,
         #[serde(default = "default_true")]
         share_screen: bool,
+        /// Create the tab without switching to it. Absent in requests from
+        /// older clients, which means "foreground".
+        #[serde(default)]
+        background: bool,
     },
     TerminalClose {
         terminal: String,
@@ -903,6 +907,7 @@ mod tests {
             auto_enter: true,
             raw: false,
             share_screen: true,
+            background: false,
         };
         let json = serde_json::to_string(&req).expect("serialize");
         let back: IpcRequest = serde_json::from_str(&json).expect("deserialize");
@@ -929,8 +934,36 @@ mod tests {
                 auto_enter: true,
                 raw: false,
                 share_screen: true,
+                background: false,
             }
         );
+    }
+
+    #[test]
+    fn test_terminal_open_background() {
+        let req = IpcRequest::TerminalOpen {
+            terminal: "t".into(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+            background: true,
+        };
+        let encoded = encode_request(&req).expect("encode");
+        assert!(encoded.contains(r#""background":true"#));
+        assert_eq!(decode_request(encoded.trim_end()).expect("decode"), req);
+
+        // Older clients omit the field: it defaults to false.
+        let old = r#"{"v":1,"op":"terminalopen","terminal":"t"}"#;
+        match decode_request(old).expect("decode old") {
+            IpcRequest::TerminalOpen { background, .. } => assert!(!background),
+            other => panic!("unexpected: {other:?}"),
+        }
     }
 
     #[test]

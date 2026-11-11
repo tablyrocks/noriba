@@ -191,6 +191,7 @@ fn main() -> ExitCode {
             auto_enter,
             raw,
             share_screen,
+            background,
             command,
         } => IpcRequest::TerminalOpen {
             terminal,
@@ -209,6 +210,7 @@ fn main() -> ExitCode {
             auto_enter,
             raw,
             share_screen,
+            background,
         },
         Cli::TerminalClose { target_id } => IpcRequest::TerminalClose {
             terminal,

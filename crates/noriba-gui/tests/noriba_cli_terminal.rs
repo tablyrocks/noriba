@@ -25,6 +25,7 @@ fn terminal_open_spawns_session_in_active_project_and_outputs_id() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "response failed: {:?}", resp.error);
@@ -62,6 +63,7 @@ fn terminal_open_respects_custom_cwd_and_shell() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "response failed: {:?}", resp.error);
@@ -91,6 +93,7 @@ fn terminal_open_with_role_joins_messaging_synchronously() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "open failed: {:?}", resp.error);
@@ -124,6 +127,7 @@ fn terminal_close_removes_session_cleanly() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let open_resp = app.handle_ipc_request(open_req);
     assert!(open_resp.ok, "open failed: {:?}", open_resp.error);
@@ -156,6 +160,7 @@ fn terminal_close_with_prefix_succeeds() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let open_resp = app.handle_ipc_request(open_req);
     assert!(open_resp.ok, "open failed: {:?}", open_resp.error);
@@ -227,6 +232,7 @@ fn terminal_open_with_role_joins_messaging_bus_synchronously() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "terminal open failed: {:?}", resp.error);

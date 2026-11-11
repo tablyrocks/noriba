@@ -461,6 +461,7 @@ fn parse_args_terminal_open_full_options() {
             auto_enter,
             raw,
             share_screen,
+            background: _,
             command,
         } => {
             assert_eq!(shell.as_deref(), Some("pwsh"));
@@ -503,6 +504,7 @@ fn parse_args_terminal_open_defaults() {
             auto_enter,
             raw,
             share_screen,
+            background: _,
             command,
         } => {
             assert_eq!(shell, None);
@@ -514,6 +516,32 @@ fn parse_args_terminal_open_defaults() {
             assert!(!raw);
             assert!(share_screen);
             assert!(command.is_empty());
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_terminal_open_background() {
+    for flag in ["--background", "--bg", "-b"] {
+        match parse_args(&to_os(vec!["terminal", "open", flag])).unwrap() {
+            Cli::TerminalOpen { background, .. } => assert!(background, "{flag}"),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+    match parse_args(&to_os(vec!["terminal", "open"])).unwrap() {
+        Cli::TerminalOpen { background, .. } => assert!(!background),
+        other => panic!("unexpected: {other:?}"),
+    }
+    // After `--`, `-b` belongs to the command.
+    match parse_args(&to_os(vec!["terminal", "open", "--", "ls", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            background,
+            command,
+            ..
+        } => {
+            assert!(!background);
+            assert_eq!(command, vec!["ls", "-b"]);
         }
         other => panic!("unexpected: {other:?}"),
     }

@@ -60,6 +60,7 @@ pub(crate) enum Cli {
         auto_enter: bool,
         raw: bool,
         share_screen: bool,
+        background: bool,
         command: Vec<String>,
     },
     TerminalClose {
@@ -377,13 +378,36 @@ fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, UsageError> {
 fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
     match sub {
         "open" => {
+            // `-b` / `--bg` are aliases of `--background`; leave everything
+            // after `--` (the command) untouched.
+            let mut seen_sep = false;
+            let rest: Vec<String> = rest
+                .iter()
+                .map(|a| {
+                    if a == "--" {
+                        seen_sep = true;
+                    }
+                    if !seen_sep && (a == "-b" || a == "--bg") {
+                        "--background".to_string()
+                    } else {
+                        a.clone()
+                    }
+                })
+                .collect();
             let t = tokenize(
                 "terminal",
                 sub,
-                rest,
+                &rest,
                 &["--shell", "--cwd", "--role", "--desc"],
-                &["--close-on-exit", "--auto-enter", "--raw", "--no-screen"],
+                &[
+                    "--close-on-exit",
+                    "--auto-enter",
+                    "--raw",
+                    "--no-screen",
+                    "--background",
+                ],
             )?;
+            let background = t.switch("--background");
             let shell = t.value("--shell").map(str::to_string);
             let cwd = t.value("--cwd").map(PathBuf::from);
             let close_on_exit = t.switch("--close-on-exit");
@@ -409,6 +433,7 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
                 auto_enter,
                 raw,
                 share_screen,
+                background,
                 command,
             })
         }
