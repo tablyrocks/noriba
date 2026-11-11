@@ -228,3 +228,35 @@ fn leaving_the_alternate_screen_clears_primary_pending_wrap() {
     assert_eq!(t.cell(9, 0).ch, 'X');
     assert_eq!(row_text(&t, 1), "");
 }
+
+#[test]
+fn vt_el_mode2_clears_wrapped_and_prevents_widening_join() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    assert!(t.row_wrapped(1));
+    t.feed(b"\x1b[2K\rXY");
+    assert!(!t.row_wrapped(1));
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "abc");
+    assert_eq!(row_text(&t, 1), "XY");
+}
+
+#[test]
+fn vt_el_mode0_clears_link_to_row_below() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[H\x1b[2C\x1b[0K");
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "ab");
+    assert_eq!(row_text(&t, 1), "def");
+}
+
+#[test]
+fn vt_el_mode1_clears_link_from_row_above() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[1K");
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "abc");
+    assert_eq!(row_text(&t, 1), "");
+}

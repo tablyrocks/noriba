@@ -454,10 +454,28 @@ impl Terminal {
     fn erase_in_line(&mut self, mode: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
+        let cursor_row = self.active_screen().cursor_row;
         let (start, end) = match mode {
-            0 => (cursor_col, cols),
-            1 => (0, cursor_col + 1),
-            2 => (0, cols),
+            0 => {
+                if cursor_col == 0 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_right(cursor_row);
+                }
+                (cursor_col, cols)
+            }
+            1 => {
+                if cursor_col >= cols - 1 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_left(cursor_row);
+                }
+                (0, cursor_col.saturating_add(1).min(cols))
+            }
+            2 => {
+                self.active_screen_mut().unlink_row(cursor_row);
+                (0, cols)
+            }
             _ => return,
         };
         let blank = self.erase_cell();
