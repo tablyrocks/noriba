@@ -87,6 +87,38 @@ impl Screen {
         }
     }
 
+    /// Clear the wrap link from the row above: if `row` is in buffer, set
+    /// `row.wrapped = false`.
+    pub(crate) fn unlink_left(&mut self, row: usize) {
+        if let Some(r) = self.buffer.get_mut(row) {
+            r.wrapped = false;
+        }
+    }
+
+    /// Clear the wrap link to the row below (delegates to `unlink_row_below`).
+    pub(crate) fn unlink_right(&mut self, row: usize) {
+        self.unlink_row_below(row);
+    }
+
+    /// Clear wrap links on both edges: unlinks `row` from the row above and
+    /// the row below.
+    pub(crate) fn unlink_row(&mut self, row: usize) {
+        self.unlink_left(row);
+        self.unlink_right(row);
+    }
+
+    /// Clear wrap links for an entire range of rows (`top..=bottom`) and
+    /// unlink the row immediately below `bottom`.
+    pub(crate) fn unlink_range(&mut self, top: usize, bottom: usize) {
+        let max_idx = self.buffer.len();
+        for r in top..=bottom.min(max_idx.saturating_sub(1)) {
+            if let Some(row) = self.buffer.get_mut(r) {
+                row.wrapped = false;
+            }
+        }
+        self.unlink_row_below(bottom);
+    }
+
     /// Discard all buffer content and reset cursor/viewport to a clean
     /// `viewport_rows`-row state. Called on `?1049h` for the alternate
     /// screen so successive entries always start from a blank slate. The
@@ -192,5 +224,49 @@ mod tests {
         assert!(s.follow_live);
         assert_eq!((s.scroll_top, s.scroll_bottom), (0, 23));
         assert!(!s.pending_wrap);
+    }
+
+    fn wrapped_screen() -> Screen {
+        let mut s = Screen::new(10, 6, 0);
+        for r in 1..=4 {
+            s.buffer[r].wrapped = true;
+        }
+        s
+    }
+
+    #[test]
+    fn unlink_left_clears_only_the_row_itself() {
+        let mut s = wrapped_screen();
+        s.unlink_left(1);
+        assert!(!s.buffer[1].wrapped);
+        assert!(s.buffer[2].wrapped);
+    }
+
+    #[test]
+    fn unlink_right_clears_only_the_row_below() {
+        let mut s = wrapped_screen();
+        s.unlink_right(1);
+        assert!(s.buffer[1].wrapped);
+        assert!(!s.buffer[2].wrapped);
+    }
+
+    #[test]
+    fn unlink_row_clears_both_edges() {
+        let mut s = wrapped_screen();
+        s.unlink_row(1);
+        assert!(!s.buffer[1].wrapped);
+        assert!(!s.buffer[2].wrapped);
+        assert!(s.buffer[3].wrapped);
+    }
+
+    #[test]
+    fn unlink_range_clears_range_and_row_below() {
+        let mut s = wrapped_screen();
+        s.buffer[5].wrapped = true;
+        s.unlink_range(1, 3);
+        for r in 1..=4 {
+            assert!(!s.buffer[r].wrapped, "row {r}");
+        }
+        assert!(s.buffer[5].wrapped);
     }
 }
