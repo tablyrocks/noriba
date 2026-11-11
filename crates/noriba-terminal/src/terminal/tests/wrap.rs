@@ -260,3 +260,46 @@ fn vt_el_mode1_clears_link_from_row_above() {
     assert_eq!(row_text(&t, 0), "abc");
     assert_eq!(row_text(&t, 1), "");
 }
+
+#[test]
+fn vt_ech_at_col0_unlinks_left() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[H\x1b[1B\x1b[1X");
+    assert!(!t.row_wrapped(1));
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "abc");
+    assert_eq!(row_text(&t, 1), " ef");
+}
+
+#[test]
+fn vt_ech_reaching_cols_unlinks_right() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[H\x1b[2C\x1b[1X");
+    assert!(!t.row_wrapped(1));
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "ab");
+    assert_eq!(row_text(&t, 1), "def");
+}
+
+#[test]
+fn vt_ech_mid_line_retains_wrap_links() {
+    let mut t = Terminal::new(4, 10);
+    t.feed(b"abcdefgh");
+    t.feed(b"\x1b[H\x1b[1C\x1b[1X");
+    assert!(t.row_wrapped(1));
+    t.resize(8, 10);
+    assert_eq!(row_text(&t, 0), "a cdefgh");
+}
+
+#[test]
+fn vt_dch_unlinks_right() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[H\x1b[1P");
+    assert!(!t.row_wrapped(1));
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "bc");
+    assert_eq!(row_text(&t, 1), "def");
+}

@@ -496,9 +496,18 @@ impl Terminal {
     fn erase_characters(&mut self, n: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
+        let cursor_row = self.active_screen().cursor_row;
         let end = cursor_col.saturating_add(n).min(cols);
         let blank = self.erase_cell();
         let screen = self.active_screen_mut();
+        // Erasing an edge cell breaks the soft-wrap link on that side.
+        if cursor_col == 0 && end == cols {
+            screen.unlink_row(cursor_row);
+        } else if cursor_col == 0 {
+            screen.unlink_left(cursor_row);
+        } else if end == cols {
+            screen.unlink_right(cursor_row);
+        }
         let row = &mut screen.buffer[screen.cursor_row];
         row.clear_fill_hint();
         for c in cursor_col..end {
