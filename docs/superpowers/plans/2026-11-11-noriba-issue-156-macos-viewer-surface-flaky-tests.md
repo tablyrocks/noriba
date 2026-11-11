@@ -132,9 +132,9 @@
 **Files:**
 - None (verification task)
 
-- [ ] **Step 1: Dispatch verification message to `mac` agent**
+- [x] **Step 1: Dispatch verification message to `mac` agent**
   Send `noriba-cli msg send --role mac` instructing the agent to checkout `feature/issue-156-macos-viewer-surface-flaky-tests` and run `cargo test -p noriba-gui --lib` 20 times.
-- [ ] **Step 2: Await report from `mac`**
+- [x] **Step 2: Await report from `mac`**
   Confirm all 20 runs complete with 0 failures (20/20 clean).
-- [ ] **Step 3: Verify QA Lint**
+- [x] **Step 3: Verify QA Lint**
   `cargo xtask qa lint`
