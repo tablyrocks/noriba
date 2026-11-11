@@ -49,7 +49,7 @@ Before altering or adding to core architecture, review the foundational design d
   - `noriba-spike`: Isolated feasibility validation and prototype documentation in `docs/superpowers/spikes/`.
   - `noriba-spec`: Interactive design specifications with 2–3 approach evaluations and Security Impact Assessment in `docs/superpowers/specs/`.
   - `noriba-plan`: Bite-sized TDD implementation planning (`superpowers:writing-plans` schema) in `docs/superpowers/plans/`.
-  - `noriba-subagent-driven-development`: Terminal tab orchestration (`noriba-cli terminal open/close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
+  - `noriba-subagent-driven-development`: Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
   - `noriba-qa-manifest`: Strict Rule of Proof audit and registration in `docs/qa/*.toml` with `cargo xtask qa lint`.
   - `noriba-doc-sync`: Repository-wide documentation audit/synchronization and PR transition to Ready for Review.
   - `noriba-release-gate`: Dual-Gate release automation (version bump, Gate 1 mechanical QA, Gate 2 whole-branch audit, `docs/history.md`, and rule file hygiene).

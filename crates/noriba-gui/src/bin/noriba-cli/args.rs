@@ -60,6 +60,7 @@ pub(crate) enum Cli {
         auto_enter: bool,
         raw: bool,
         share_screen: bool,
+        background: bool,
         command: Vec<String>,
     },
     TerminalClose {
@@ -107,6 +108,26 @@ fn tokenize(
     value_flags: &[&str],
     switches: &[&str],
 ) -> Result<Tokens, UsageError> {
+    tokenize_with_aliases(ns, sub, args, value_flags, switches, &[])
+}
+
+/// Like [`tokenize`], but each `(alias, canonical)` pair lets the caller spell
+/// a flag another way (`--bg`, `-b`). Aliases are resolved where a flag is
+/// recognized, so a word consumed as a flag's value is never rewritten.
+fn tokenize_with_aliases(
+    ns: &str,
+    sub: &str,
+    args: &[String],
+    value_flags: &[&str],
+    switches: &[&str],
+    aliases: &[(&str, &str)],
+) -> Result<Tokens, UsageError> {
+    let canonical = |flag: &str| -> String {
+        aliases
+            .iter()
+            .find(|(a, _)| *a == flag)
+            .map_or_else(|| flag.to_string(), |(_, c)| (*c).to_string())
+    };
     let mut tokens = Tokens::default();
     let mut i = 0;
     while i < args.len() {
@@ -120,7 +141,7 @@ fn tokenize(
                 Some((n, v)) => (n, Some(v)),
                 None => (flag, None),
             };
-            let full = format!("--{name}");
+            let full = canonical(&format!("--{name}"));
             if value_flags.contains(&full.as_str()) {
                 let value = match inline {
                     Some(v) => v.to_string(),
@@ -147,6 +168,10 @@ fn tokenize(
             } else {
                 return Err(usage_err(format!("{ns} {sub}: unknown flag {full}")));
             }
+        } else if let Some((_, c)) = aliases.iter().find(|(a, _)| a == arg)
+            && switches.contains(c)
+        {
+            tokens.switches.push((*c).to_string());
         } else if arg.starts_with('-') && arg.len() > 1 {
             return Err(usage_err(format!(
                 "{ns} {sub}: unknown flag {arg} (use -- before text that starts with -)"
@@ -377,13 +402,21 @@ fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, UsageError> {
 fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
     match sub {
         "open" => {
-            let t = tokenize(
+            let t = tokenize_with_aliases(
                 "terminal",
                 sub,
                 rest,
                 &["--shell", "--cwd", "--role", "--desc"],
-                &["--close-on-exit", "--auto-enter", "--raw", "--no-screen"],
+                &[
+                    "--close-on-exit",
+                    "--auto-enter",
+                    "--raw",
+                    "--no-screen",
+                    "--background",
+                ],
+                &[("--bg", "--background"), ("-b", "--background")],
             )?;
+            let background = t.switch("--background");
             let shell = t.value("--shell").map(str::to_string);
             let cwd = t.value("--cwd").map(PathBuf::from);
             let close_on_exit = t.switch("--close-on-exit");
@@ -409,6 +442,7 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
                 auto_enter,
                 raw,
                 share_screen,
+                background,
                 command,
             })
         }

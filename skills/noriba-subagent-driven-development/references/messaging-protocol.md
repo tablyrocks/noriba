@@ -15,7 +15,7 @@ Subagents are activated in a decoupled two-step procedure:
 
 1. **Terminal Open (Bare Launch & UUID Capture)**:
    ```bash
-   TID=$(noriba-cli terminal open --role <ROLE> -- <ENGINE_CMD>)
+   TID=$(noriba-cli terminal open --background --role <ROLE> -- <ENGINE_CMD>)
    ```
    The agent engine is spawned in interactive mode with its permission bypass and model flags, without any initial prompt argument. `noriba-cli terminal open` prints the created terminal UUID to standard output.
 2. **Bootstrap Prompt Delivery**:

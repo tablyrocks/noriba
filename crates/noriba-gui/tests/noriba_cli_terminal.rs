@@ -25,6 +25,7 @@ fn terminal_open_spawns_session_in_active_project_and_outputs_id() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "response failed: {:?}", resp.error);
@@ -41,6 +42,42 @@ fn terminal_open_spawns_session_in_active_project_and_outputs_id() {
         .find(|p| p.id == active_pid)
         .expect("active project exists");
     assert!(project.terminals.iter().any(|t| t.id == new_tid));
+}
+
+#[test]
+fn test_cli_terminal_open_background() {
+    let open = |app: &mut App, caller: TerminalId, background: bool| {
+        let resp = app.handle_ipc_request(IpcRequest::TerminalOpen {
+            terminal: caller.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+            background,
+        });
+        assert!(resp.ok, "response failed: {:?}", resp.error);
+        resp.data
+            .unwrap()
+            .parse::<TerminalId>()
+            .expect("valid uuid")
+    };
+
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+
+    let bg = open(&mut app, caller, true);
+    assert_ne!(bg, caller);
+    assert!(app.has_terminal(bg));
+    assert_eq!(app.active_terminal(), Some(caller));
+
+    let fg = open(&mut app, caller, false);
+    assert!(app.has_terminal(fg));
+    assert_eq!(app.active_terminal(), Some(fg));
 }
 
 #[test]
@@ -62,6 +99,7 @@ fn terminal_open_respects_custom_cwd_and_shell() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "response failed: {:?}", resp.error);
@@ -91,6 +129,7 @@ fn terminal_open_with_role_joins_messaging_synchronously() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "open failed: {:?}", resp.error);
@@ -124,6 +163,7 @@ fn terminal_close_removes_session_cleanly() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let open_resp = app.handle_ipc_request(open_req);
     assert!(open_resp.ok, "open failed: {:?}", open_resp.error);
@@ -156,6 +196,7 @@ fn terminal_close_with_prefix_succeeds() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let open_resp = app.handle_ipc_request(open_req);
     assert!(open_resp.ok, "open failed: {:?}", open_resp.error);
@@ -227,6 +268,7 @@ fn terminal_open_with_role_joins_messaging_bus_synchronously() {
         auto_enter: true,
         raw: false,
         share_screen: true,
+        background: false,
     };
     let resp = app.handle_ipc_request(req);
     assert!(resp.ok, "terminal open failed: {:?}", resp.error);

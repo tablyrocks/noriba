@@ -461,6 +461,7 @@ fn parse_args_terminal_open_full_options() {
             auto_enter,
             raw,
             share_screen,
+            background: _,
             command,
         } => {
             assert_eq!(shell.as_deref(), Some("pwsh"));
@@ -503,6 +504,7 @@ fn parse_args_terminal_open_defaults() {
             auto_enter,
             raw,
             share_screen,
+            background: _,
             command,
         } => {
             assert_eq!(shell, None);
@@ -517,6 +519,56 @@ fn parse_args_terminal_open_defaults() {
         }
         other => panic!("unexpected: {other:?}"),
     }
+}
+
+#[test]
+fn parse_terminal_open_background() {
+    for flag in ["--background", "--bg", "-b"] {
+        match parse_args(&to_os(vec!["terminal", "open", flag])).unwrap() {
+            Cli::TerminalOpen { background, .. } => assert!(background, "{flag}"),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+    match parse_args(&to_os(vec!["terminal", "open"])).unwrap() {
+        Cli::TerminalOpen { background, .. } => assert!(!background),
+        other => panic!("unexpected: {other:?}"),
+    }
+    // After `--`, `-b` belongs to the command.
+    match parse_args(&to_os(vec!["terminal", "open", "--", "ls", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            background,
+            command,
+            ..
+        } => {
+            assert!(!background);
+            assert_eq!(command, vec!["ls", "-b"]);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_terminal_open_background_alias_is_not_a_value() {
+    match parse_args(&to_os(vec!["terminal", "open", "--desc", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            desc, background, ..
+        } => {
+            assert_eq!(desc.as_deref(), Some("-b"));
+            assert!(!background);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    match parse_args(&to_os(vec!["terminal", "open", "--cwd", "-b"])).unwrap() {
+        Cli::TerminalOpen {
+            cwd, background, ..
+        } => {
+            assert_eq!(cwd.as_deref(), Some(Path::new("-b")));
+            assert!(!background);
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    let err = parse_args(&to_os(vec!["terminal", "open", "--bg=1"])).unwrap_err();
+    assert!(err.0.contains("takes no value"), "{err:?}");
 }
 
 #[test]

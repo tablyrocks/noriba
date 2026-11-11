@@ -23,7 +23,8 @@ USAGE:
   Terminal management:
     noriba-cli terminal open [--shell <SHELL>] [--cwd <PATH>] [--close-on-exit]
                              [--role <ROLE>] [--desc <TEXT>] [--auto-enter]
-                             [--raw] [--no-screen] [-- <command>...]
+                             [--raw] [--no-screen] [--background|-b|--bg]
+                             [-- <command>...]
                                       open a new terminal tab in this project and print
                                       its ID; if --role is given, joins messaging
                                       bus synchronously upon creation
