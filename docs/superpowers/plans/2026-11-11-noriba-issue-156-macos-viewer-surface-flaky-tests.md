@@ -83,16 +83,16 @@
 **Interfaces:**
 - Produces: `App::test_disable_viewer_watch(&mut self)`
 
-- [ ] **Step 1: Add `viewer_watch_disabled` to `App`**
+- [x] **Step 1: Add `viewer_watch_disabled` to `App`**
   In `crates/noriba-gui/src/app/viewer.rs`, add field `viewer_watch_disabled: bool` and helper `pub fn test_disable_viewer_watch(&mut self)`.
-- [ ] **Step 2: Suppress background watch thread in `viewer_watch`**
+- [x] **Step 2: Suppress background watch thread in `viewer_watch`**
   If `self.viewer_watch_disabled` is true, record the generation in `viewer_watched` but skip `self.viewer_loader().watch(key, path)`.
-- [ ] **Step 3: Apply helper to test setups**
+- [x] **Step 3: Apply helper to test setups**
   In `viewer_mouse::setup()` and `viewer_surface::app_with_viewer()`, call `app.test_disable_viewer_watch()`.
-- [ ] **Step 4: Verify tests pass**
+- [x] **Step 4: Verify tests pass**
   `cargo test -p noriba-gui --lib viewer_mouse`
   `cargo test -p noriba-gui --lib viewer_surface`
-- [ ] **Step 5: Commit and push**
+- [x] **Step 5: Commit and push**
   Commit: `fix(gui): suppress background viewer loader threads in headless unit tests (#156)`
   Push: `git push origin feature/issue-156-macos-viewer-surface-flaky-tests`
 
