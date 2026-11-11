@@ -323,3 +323,24 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::reflow::reflow_cursor_after_badge_stays_put",
   "noriba-terminal[lib]::terminal::tests::reflow::reflow_mid_line_ech_is_not_line_fill",
 ]
+
+[[item]]
+id = "VT-025"
+title = "Erase sequences (EL, ED, ECH) and DCH break soft-wrap links when erasing edge cells, preventing faulty row concatenation during widening reflow and bounding line selection"
+introduced = "v0.5.38"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_el_mode2_clears_wrapped_and_prevents_widening_join",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_el_mode0_clears_link_to_row_below",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_el_mode1_clears_link_from_row_above",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ech_at_col0_unlinks_left",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ech_reaching_cols_unlinks_right",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ech_mid_line_retains_wrap_links",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_dch_unlinks_right",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ed_mode2_clears_all_wrapped_in_viewport",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ed_mode0_unlinks_from_cursor_through_bottom",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ed_mode1_unlinks_top_through_cursor",
+  "noriba-terminal[lib]::terminal::tests::wrap::vt_ed_mode1_at_right_edge_unlinks_whole_cursor_row",
+  "noriba-terminal[lib]::terminal::tests::selection::vt_triple_click_selection_stops_at_erased_wrap_boundary",
+]
