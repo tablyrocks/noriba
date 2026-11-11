@@ -102,6 +102,11 @@ impl Terminal {
         let n = n.min(cols - col);
         let row_idx = screen.cursor_row;
         screen.buffer[row_idx].clear_fill_hint();
+        // The right edge is refilled with blanks, so the link to the row
+        // below no longer joins real text.
+        if n > 0 {
+            screen.unlink_right(row_idx);
+        }
         let cells = &mut screen.buffer[row_idx].cells;
         cells.drain(col..col + n);
         cells.extend(std::iter::repeat_n(blank, n));

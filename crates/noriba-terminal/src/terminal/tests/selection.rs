@@ -501,3 +501,12 @@ fn begin_selection_respects_the_users_viewport_top() {
     // Buffer row equals viewport_top + screen_row=0 exactly.
     assert_eq!(sel.anchor.row, vt_before);
 }
+
+#[test]
+fn vt_triple_click_selection_stops_at_erased_wrap_boundary() {
+    let mut t = Terminal::new(3, 5);
+    t.feed(b"abcdef");
+    t.feed(b"\x1b[2K\rXY");
+    t.begin_selection(1, 0, SelectionMode::Line);
+    assert_eq!(t.selected_text().as_deref(), Some("XY"));
+}

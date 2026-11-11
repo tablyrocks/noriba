@@ -454,10 +454,28 @@ impl Terminal {
     fn erase_in_line(&mut self, mode: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
+        let cursor_row = self.active_screen().cursor_row;
         let (start, end) = match mode {
-            0 => (cursor_col, cols),
-            1 => (0, cursor_col + 1),
-            2 => (0, cols),
+            0 => {
+                if cursor_col == 0 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_right(cursor_row);
+                }
+                (cursor_col, cols)
+            }
+            1 => {
+                if cursor_col >= cols - 1 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_left(cursor_row);
+                }
+                (0, cursor_col.saturating_add(1).min(cols))
+            }
+            2 => {
+                self.active_screen_mut().unlink_row(cursor_row);
+                (0, cols)
+            }
             _ => return,
         };
         let blank = self.erase_cell();
@@ -478,9 +496,18 @@ impl Terminal {
     fn erase_characters(&mut self, n: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
+        let cursor_row = self.active_screen().cursor_row;
         let end = cursor_col.saturating_add(n).min(cols);
         let blank = self.erase_cell();
         let screen = self.active_screen_mut();
+        // Erasing an edge cell breaks the soft-wrap link on that side.
+        if cursor_col == 0 && end == cols {
+            screen.unlink_row(cursor_row);
+        } else if cursor_col == 0 {
+            screen.unlink_left(cursor_row);
+        } else if end == cols {
+            screen.unlink_right(cursor_row);
+        }
         let row = &mut screen.buffer[screen.cursor_row];
         row.clear_fill_hint();
         for c in cursor_col..end {
@@ -496,6 +523,10 @@ impl Terminal {
             0 => {
                 self.erase_in_line(0);
                 let cursor_row = self.active_screen().cursor_row;
+                if cursor_row < live_bottom {
+                    self.active_screen_mut()
+                        .unlink_range(cursor_row + 1, live_bottom);
+                }
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in (cursor_row + 1)..=live_bottom {
@@ -511,6 +542,14 @@ impl Terminal {
             1 => {
                 let cursor_row = self.active_screen().cursor_row;
                 let cursor_col = self.active_screen().cursor_col;
+                for r in live_top..cursor_row {
+                    self.active_screen_mut().buffer[r].wrapped = false;
+                }
+                if cursor_col >= cols - 1 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_left(cursor_row);
+                }
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..cursor_row {
@@ -536,6 +575,7 @@ impl Terminal {
                         self.selection = None;
                     }
                 }
+                self.active_screen_mut().unlink_range(live_top, live_bottom);
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..=live_bottom {
