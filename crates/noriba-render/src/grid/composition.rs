@@ -887,7 +887,7 @@ mod paint_tests {
             fills(&c)[1],
             (
                 Bounds::new(0.0, 0.0, 12.0, 12.5),
-                Color::from_rgb8(0, 55, 218)
+                Color::from_rgb8(40, 96, 230)
             )
         );
         assert_eq!(texts(&c)[0].1, Color::from_rgb8(255, 255, 255));
