@@ -282,6 +282,7 @@ Inside a noriba terminal, create and tear down terminal sessions in the current 
 
 ```sh
 noriba-cli terminal open                                    # open a new terminal in current working directory
+noriba-cli terminal open --background                       # open in the background without stealing focus (-b, --bg)
 noriba-cli terminal open --cwd "src"                        # open in a specific directory
 noriba-cli terminal open --shell wsl                        # open with a specific shell (pwsh, wsl, login)
 noriba-cli terminal open --role worker -- cargo test        # run a command and join messaging bus with a role

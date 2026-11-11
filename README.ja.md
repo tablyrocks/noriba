@@ -177,6 +177,7 @@ noriba のターミナルの中から、現在のプロジェクトウィンド�
 
 ```sh
 noriba-cli terminal open                                    # カレントディレクトリで新しいターミナルを開く
+noriba-cli terminal open --background                       # フォーカスを奪わずにバックグラウンドで開く (-b, --bg)
 noriba-cli terminal open --cwd "src"                        # 特定のディレクトリで開く
 noriba-cli terminal open --shell wsl                        # 特定のシェル (pwsh, wsl, login) で開く
 noriba-cli terminal open --role worker -- cargo test        # コマンドを実行し、ロール名でメッセージングに参加
