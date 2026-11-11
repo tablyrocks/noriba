@@ -135,3 +135,15 @@ tests = [
   "noriba-gui[test:noriba_cli_terminal]::terminal_close_with_prefix_succeeds",
   "noriba-gui[test:noriba_cli_terminal]::terminal_close_unknown_fails",
 ]
+
+[[item]]
+id = "SESS-011"
+title = "noriba-cli terminal open with --background spawns the session without stealing active focus"
+introduced = "v0.5.38"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_terminal]::test_cli_terminal_open_background",
+  "noriba-gui[lib]::app::terminal_ipc::tests::test_terminal_open_background_keeps_active_terminal",
+  "noriba-gui[lib]::app::terminal_ipc::tests::terminal_open_background_does_not_switch_to_callers_project_from_empty_one",
+]
