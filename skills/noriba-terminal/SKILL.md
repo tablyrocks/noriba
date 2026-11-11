@@ -13,6 +13,7 @@ noriba is a native terminal app where terminals are organized as tabs inside a s
 | Request | Command |
 |---|---|
 | Open a new terminal tab | `noriba-cli terminal open` |
+| Open in background without stealing focus | `noriba-cli terminal open --background` |
 | Open in a specific directory | `noriba-cli terminal open --cwd "<absolute path>"` |
 | Open with a specific shell | `noriba-cli terminal open --shell <pwsh\|powershell\|wsl\|wsl:<distro>\|login>` |
 | Open and run a command (keeps prompt open) | `noriba-cli terminal open [-- <command> [args...]]` |
@@ -52,6 +53,7 @@ noriba-cli terminal close "$TID"
 ### Options
 
 - `--shell <KIND>`: Specify the shell to launch: `pwsh` (PowerShell 7), `powershell` (Windows PowerShell 5), `wsl`, `wsl:<distro>` (e.g. `wsl:Ubuntu`), or `login` (the macOS login shell). Defaults to the caller's own shell. Any other value fails with `unknown shell: <value>`.
+- `--background` (or `--bg`, `-b`): Open the terminal in the background without stealing focus or switching active tabs. The new tab appears in the sidebar list, but the user's active terminal remains focused.
 - `--cwd <PATH>`: Working directory for the new terminal. Defaults to the caller's working directory. The path is passed to noriba as is (it is not resolved against your shell's directory), so give an absolute path in the form the new shell understands: a Windows path (`C:\work\app`; in Git Bash use `"$(pwd -W)"`, not `$PWD`) for PowerShell, a Linux or Windows path for WSL, a POSIX path on macOS. When in doubt, omit it and `cd` in the command instead.
 - `--close-on-exit`: Do not keep a shell after `<command>`: the command is the tab's last process, so the tab closes by itself when it exits successfully (exit status 0). If it fails, the tab stays as an exited terminal (with Reconnect) so the user can read the error; close it with `terminal close`. Without this flag, an interactive shell prompt follows `<command>` whatever its exit status. It only matters with `-- <command>`.
 - `--role <ROLE>`: Join the noriba messaging bus synchronously upon creation with this role name. Eliminates startup race conditions when sending messages to the new terminal. The join is saved like any `msg join` and survives a noriba restart. Needs a passcode on the project (see "Reading the result").

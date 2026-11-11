@@ -246,15 +246,15 @@ Determine whether the task is executed locally or delegated remotely:
   *Step A: Bare Process Launch*
   - Claude Code:
     ```bash
-    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- claude --model sonnet --effort low --dangerously-skip-permissions)
+    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- claude --model sonnet --effort low --dangerously-skip-permissions)
     ```
   - Antigravity CLI (Non-Work Only):
     ```bash
-    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions)
+    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions)
     ```
   - OpenAI Codex:
     ```bash
-    WORKER_TID=$(noriba-cli terminal open --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox)
+    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox)
     ```
 
   *Step B: Prompt Delivery via Messaging*
@@ -288,15 +288,15 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    *Step A: Bare Process Launch*
    - Claude Code:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
      ```
    - OpenAI Codex:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
      ```
 
    *Step B: Prompt Delivery via Messaging*
@@ -331,15 +331,15 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    *Step A: Bare Process Launch*
    - Claude Code:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
      ```
    - OpenAI Codex:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
      ```
 
    *Step B: Prompt Delivery via Messaging*
@@ -421,7 +421,7 @@ Check if the Implementation Plan or Design Spec declares `Security Review: Requi
 - **If Required**:
   1. Spawn a dedicated, isolated Security Reviewer tab using `prompts/security-reviewer-prompt.md`, capturing its terminal ID:
      ```bash
-     SECURITY_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-security" --desc "Security Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
+     SECURITY_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-security" --desc "Security Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
      ```
   2. Deliver review prompt via `noriba-cli msg send`:
      ```bash
@@ -446,15 +446,15 @@ Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort 
 *Step A: Process Launch*
 - Claude Code:
   ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- claude --model opus --effort high --dangerously-skip-permissions)
   ```
 - Antigravity CLI (Non-Work Only):
   ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
   ```
 - OpenAI Codex:
   ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
   ```
 
 *Step B: Prompt Delivery via Messaging*
@@ -575,7 +575,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 2. **Sub-Controller Dispatch**:
    - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`, capturing its terminal ID, then deliver its initial instructions via messaging:
      ```bash
-     SUB_CONTROLLER_TID=$(noriba-cli terminal open --role "controller-<area>" --desc "Area Lead <area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions)
+     SUB_CONTROLLER_TID=$(noriba-cli terminal open --background --role "controller-<area>" --desc "Area Lead <area>" -- claude --model sonnet --effort medium --dangerously-skip-permissions)
      noriba-cli msg send "$SUB_CONTROLLER_TID" "<lead-bootstrap>"
      ```
 3. **Sub-Controller Autonomous Execution**:
