@@ -206,20 +206,23 @@ mod tests {
 
     #[test]
     fn display_cwd_path_abbreviates_the_home_and_keeps_the_separators() {
-        assert_eq!(
-            display_cwd_path(
-                Path::new(r"C:\Users\y\projects\noriba"),
-                Some(Path::new(r"C:\Users\y"))
-            ),
-            r"~\projects\noriba"
-        );
-        assert_eq!(
-            display_cwd_path(
-                Path::new("C:/Users/y/projects/noriba"),
-                Some(Path::new(r"C:\Users\y"))
-            ),
-            "~/projects/noriba"
-        );
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                display_cwd_path(
+                    Path::new(r"C:\Users\y\projects\noriba"),
+                    Some(Path::new(r"C:\Users\y"))
+                ),
+                r"~\projects\noriba"
+            );
+            assert_eq!(
+                display_cwd_path(
+                    Path::new("C:/Users/y/projects/noriba"),
+                    Some(Path::new(r"C:\Users\y"))
+                ),
+                "~/projects/noriba"
+            );
+        }
         assert_eq!(
             display_cwd_path(Path::new("/home/y/x"), Some(Path::new("/home/y"))),
             "~/x"
