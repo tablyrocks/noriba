@@ -333,3 +333,16 @@ fn vt_ed_mode1_unlinks_top_through_cursor() {
     assert!(!t.row_wrapped(1));
     assert!(!t.row_wrapped(2));
 }
+
+#[test]
+fn vt_ed_mode1_at_right_edge_unlinks_whole_cursor_row() {
+    let mut t = Terminal::new(3, 10);
+    t.feed(b"abcdefghi");
+    t.feed(b"\x1b[2;3H\x1b[1J");
+    assert!(!t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+    t.resize(6, 10);
+    assert_eq!(row_text(&t, 0), "");
+    assert_eq!(row_text(&t, 1), "");
+    assert_eq!(row_text(&t, 2), "ghi");
+}

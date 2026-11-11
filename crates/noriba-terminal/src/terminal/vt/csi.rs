@@ -545,7 +545,11 @@ impl Terminal {
                 for r in live_top..cursor_row {
                     self.active_screen_mut().buffer[r].wrapped = false;
                 }
-                self.active_screen_mut().unlink_left(cursor_row);
+                if cursor_col >= cols - 1 {
+                    self.active_screen_mut().unlink_row(cursor_row);
+                } else {
+                    self.active_screen_mut().unlink_left(cursor_row);
+                }
                 let blank = self.erase_cell();
                 let screen = self.active_screen_mut();
                 for r in live_top..cursor_row {
