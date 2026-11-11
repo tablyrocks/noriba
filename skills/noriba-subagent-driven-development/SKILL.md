@@ -13,7 +13,7 @@ allowed-tools: Bash(noriba-cli *), Bash(cargo *), Bash(git *)
 
 ## 1. Core Principles
 
-1. **Visible Tabs for Transparent Supervision**: Subagents do not execute in silent background black-boxes. Every implementer, reviewer, and sub-controller runs in a dedicated, visible tab in noriba, allowing real-time developer inspection of ANSI terminal output, compiler diagnostics, and live logs.
+1. **Visible Tabs for Transparent Supervision**: Subagents do not execute in silent background black-boxes. Every implementer, reviewer, and sub-controller runs in a dedicated, visible tab in noriba, allowing real-time developer inspection of ANSI terminal output, compiler diagnostics, and live logs. In SDD orchestration, all subagent tabs are spawned with `--background` so that newly created tabs do not steal active focus from the developer's working terminal.
 2. **Context Preservation in Fix Loops**: Implementer worker sessions remain alive and interactive across review fix cycles (Rounds 1–3). When reviewers report defects, fixes are injected directly into the running worker tab via `noriba-cli msg send`, preserving reasoning memory and eliminating costly context reconstructions.
 3. **Strict Context Isolation for Two-Stage Reviews**: Spec Compliance and Code Quality reviews are conducted in freshly spawned, independent tabs using top-tier reasoning models. Reviewers evaluate code strictly against disk-backed briefs and Git diffs without inheriting the worker's conversational bias.
 4. **Adaptive Execution (Local Fallback vs Distributed Swarm)**: Operates seamlessly on a single workstation via local tabs, or scales across heterogeneous physical workstations over the LAN (e.g. Windows 11 host ⇄ macOS Apple Silicon host) when peers are detected on the noriba messaging bus.
@@ -42,12 +42,12 @@ sequenceDiagram
 
     Note over Controller: Phase 1: Task Iteration Loop
     Note over Controller: Write task-id-brief.md & init progress.md
-    Controller->>Worker: noriba-cli terminal open (bare launch, capture WORKER_TID)
+    Controller->>Worker: noriba-cli terminal open --background (bare launch, capture WORKER_TID)
     Controller->>Worker: noriba-cli msg send "$WORKER_TID" (bootstrap prompt)
     Note over Worker: Autonomous TDD & unit test execution
     Worker->>Controller: msg send (Status: READY_FOR_REVIEW)
     
-    Controller->>Reviewer: noriba-cli terminal open (bare launch, capture REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli terminal open --background (bare launch, capture REVIEWER_TID)
     Controller->>Reviewer: noriba-cli msg send "$REVIEWER_TID" (review brief & diff)
     Note over Reviewer: Verify requirements & diff against brief
     alt Changes Requested (Fix Loop Rounds 1-3)
@@ -61,7 +61,7 @@ sequenceDiagram
         Controller->>Reviewer: noriba-cli terminal close "$REVIEWER_TID"
     end
 
-    Controller->>Reviewer: noriba-cli terminal open (bare launch, capture REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli terminal open --background (bare launch, capture REVIEWER_TID)
     Controller->>Reviewer: noriba-cli msg send "$REVIEWER_TID" (quality review brief)
     Note over Reviewer: Verify invariants, lint, rules & tests
     alt Changes Requested
@@ -78,7 +78,7 @@ sequenceDiagram
     end
 
     Note over Controller: Phase 2: Final Whole-Branch Review
-    Controller->>Reviewer: noriba-cli terminal open (capture FINAL_REVIEWER_TID)
+    Controller->>Reviewer: noriba-cli terminal open --background (capture FINAL_REVIEWER_TID)
     Controller->>Reviewer: noriba-cli msg send "$FINAL_REVIEWER_TID" (MERGE_BASE..HEAD diff & brief)
     Note over Reviewer: Holistic architecture, QA manifests, cross-platform checks
     Reviewer->>Controller: msg send (Status: PASS - whole-branch)
