@@ -24,6 +24,7 @@ fn app_with_pdf() -> (App, TerminalId, u64) {
 
 #[test]
 fn pdf_position_is_stored_for_the_matching_version_only() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid, version) = app_with_pdf();
     app.on_viewer_message(&format!(
         r#"{{"kind":"pdf-position","version":{version},"page":3,"pages":12,"y_ratio":0.25,"zoom":1.5}}"#
@@ -59,6 +60,7 @@ fn pdf_position_is_stored_for_the_matching_version_only() {
 
 #[test]
 fn pdf_info_fills_the_page_count_for_the_matching_version_only() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid, version) = app_with_pdf();
     app.on_viewer_message(&format!(
         r#"{{"kind":"pdf-info","version":{},"pages":12}}"#,
@@ -102,6 +104,7 @@ fn pdf_info_fills_the_page_count_for_the_matching_version_only() {
 
 #[test]
 fn pdf_error_sets_the_status_for_the_matching_version_only() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid, version) = app_with_pdf();
     app.on_viewer_message(&format!(
         r#"{{"kind":"pdf-error","version":{},"error":"open","message":"stale"}}"#,
@@ -133,6 +136,7 @@ fn pdf_error_sets_the_status_for_the_matching_version_only() {
 
 #[test]
 fn the_surface_carries_the_declared_pdf_bytes_and_view() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid, version) = app_with_pdf();
     app.on_viewer_message(&format!(
         r#"{{"kind":"pdf-position","version":{version},"page":3,"pages":12,"y_ratio":0.25,"zoom":1.5}}"#
@@ -168,6 +172,7 @@ fn the_surface_carries_the_declared_pdf_bytes_and_view() {
 
 #[test]
 fn a_markdown_surface_declares_no_pdf_bytes() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
@@ -185,6 +190,7 @@ fn a_markdown_surface_declares_no_pdf_bytes() {
 /// older shells) is unchanged.
 #[test]
 fn a_pdf_copy_for_another_version_is_dropped() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid, version) = app_with_pdf();
     let copy = |v: &str| {
         format!(
@@ -210,6 +216,7 @@ fn a_pdf_copy_for_another_version_is_dropped() {
 /// every report (spec §3.7).
 #[test]
 fn the_unsupported_warning_is_logged_once() {
+    let _guard = super::viewer_test_guard();
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
