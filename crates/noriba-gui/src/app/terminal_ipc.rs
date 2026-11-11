@@ -8,6 +8,7 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use super::App;
 use super::messaging::{NO_PASSCODE, tid_and_project_of};
+use super::terminal_ops::TerminalActivation;
 use crate::state::ids::TerminalId;
 use crate::state::project::Project;
 use crate::state::shell_choice::ShellChoice;
@@ -30,8 +31,7 @@ impl App {
                 auto_enter,
                 raw,
                 share_screen,
-                // Wired into tab creation by a later task of issue #210.
-                background: _,
+                background,
             } => self.answer_terminal_open(
                 &terminal,
                 shell.as_deref(),
@@ -43,6 +43,7 @@ impl App {
                 auto_enter,
                 raw,
                 share_screen,
+                background,
             ),
             IpcRequest::TerminalClose {
                 terminal,
@@ -65,6 +66,7 @@ impl App {
         auto_enter: bool,
         raw: bool,
         share_screen: bool,
+        background: bool,
     ) -> IpcResponse {
         if let Some(r) = role.as_deref()
             && let Err(e) = validate_role(r)
@@ -130,10 +132,16 @@ impl App {
             );
         }
 
-        let new_tid = match self.spawn_terminal_custom(pid, shell_choice, pty_spec, init) {
-            Ok(tid) => tid,
-            Err(e) => return IpcResponse::err(format!("failed to spawn terminal: {e}")),
+        let activation = if background {
+            TerminalActivation::Background
+        } else {
+            TerminalActivation::Foreground
         };
+        let new_tid =
+            match self.spawn_terminal_custom(pid, shell_choice, pty_spec, init, activation) {
+                Ok(tid) => tid,
+                Err(e) => return IpcResponse::err(format!("failed to spawn terminal: {e}")),
+            };
 
         if let Some(role) = role {
             if let Some(messaging) = self.messaging.get_mut(&pid) {
@@ -338,6 +346,30 @@ mod tests {
         let new_tid: TerminalId = new_id_str.parse().expect("valid uuid");
         assert_ne!(new_tid, caller_tid);
         assert!(app.has_terminal(new_tid));
+    }
+
+    #[test]
+    fn test_terminal_open_background_keeps_active_terminal() {
+        let mut app = App::create_test();
+        let caller_tid = app.active_terminal().expect("test app has active terminal");
+        let req = IpcRequest::TerminalOpen {
+            terminal: caller_tid.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+            background: true,
+        };
+        let resp = app.answer_terminal_request(req);
+        assert!(resp.ok, "error: {:?}", resp.error);
+        let new_tid: TerminalId = resp.data.expect("returns id").parse().expect("valid uuid");
+        assert!(app.has_terminal(new_tid));
+        assert_eq!(app.active_terminal(), Some(caller_tid));
     }
 
     #[test]

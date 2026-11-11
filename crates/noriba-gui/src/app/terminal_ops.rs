@@ -17,6 +17,14 @@ use crate::widget_id::NewTerminalShell;
 
 use super::{App, AppError, FakeSpawn, spawn_session};
 
+/// Whether a freshly spawned terminal takes focus (issue #210).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum TerminalActivation {
+    #[default]
+    Foreground,
+    Background,
+}
+
 impl App {
     /// Test-only (v0.4.18 C2b): route every later spawn / Reconnect through FakePty.
     /// Turned on after `from_parts`, so it is safe only because the test
@@ -113,12 +121,14 @@ impl App {
     }
 
     /// Spawn a terminal with custom `PtySpec`, `ShellInit`, `ShellChoice` in project `pid`.
+    /// `activation` decides whether the new terminal takes focus.
     pub(crate) fn spawn_terminal_custom(
         &mut self,
         pid: ProjectId,
         shell_choice: ShellChoice,
         mut pty_spec: PtySpec,
         init: ShellInit,
+        activation: TerminalActivation,
     ) -> Result<TerminalId, AppError> {
         let (cols, rows) = self
             .active_session()
@@ -156,9 +166,19 @@ impl App {
 
         self.sessions.insert(tid, session);
         self.note_wsl_distro(tid, &shell_choice);
-        let prev_active = self.state.active_terminal;
-        self.state.set_active_terminal(tid);
-        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        match activation {
+            TerminalActivation::Foreground => {
+                let prev_active = self.state.active_terminal;
+                self.state.set_active_terminal(tid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
+            }
+            TerminalActivation::Background => {
+                // Keep the caller's focus; only adopt the tab when nothing is active.
+                if self.state.active_terminal.is_none() {
+                    self.state.set_active_terminal(tid);
+                }
+            }
+        }
         self.mark_dirty();
         self.refresh_blink_tick_awake();
         Ok(tid)
@@ -185,7 +205,13 @@ impl App {
             .active_project
             .or_else(|| self.state.projects.first().map(|p| p.id))
             .unwrap_or_else(ProjectId::new);
-        let tid = self.spawn_terminal_custom(active_pid, shell_choice, pty_spec, init)?;
+        let tid = self.spawn_terminal_custom(
+            active_pid,
+            shell_choice,
+            pty_spec,
+            init,
+            TerminalActivation::Foreground,
+        )?;
 
         // Task 10: record the shell choice. Task 19's integration test verifies
         // this recording end-to-end. mark_dirty() already queued workspace

@@ -45,6 +45,42 @@ fn terminal_open_spawns_session_in_active_project_and_outputs_id() {
 }
 
 #[test]
+fn test_cli_terminal_open_background() {
+    let open = |app: &mut App, caller: TerminalId, background: bool| {
+        let resp = app.handle_ipc_request(IpcRequest::TerminalOpen {
+            terminal: caller.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+            background,
+        });
+        assert!(resp.ok, "response failed: {:?}", resp.error);
+        resp.data
+            .unwrap()
+            .parse::<TerminalId>()
+            .expect("valid uuid")
+    };
+
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+
+    let bg = open(&mut app, caller, true);
+    assert_ne!(bg, caller);
+    assert!(app.has_terminal(bg));
+    assert_eq!(app.active_terminal(), Some(caller));
+
+    let fg = open(&mut app, caller, false);
+    assert!(app.has_terminal(fg));
+    assert_eq!(app.active_terminal(), Some(fg));
+}
+
+#[test]
 fn terminal_open_respects_custom_cwd_and_shell() {
     let mut app = App::create_test();
     let caller = app.active_terminal().unwrap();
