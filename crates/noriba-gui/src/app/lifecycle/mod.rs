@@ -273,6 +273,7 @@ impl App {
             overlay_drawn: None,
             viewer_declared: None,
             viewer_watched: std::collections::HashSet::new(),
+            viewer_watch_disabled: false,
             link_probes: Vec::new(),
             wsl_distros: Default::default(),
             link_hover_state: Default::default(),

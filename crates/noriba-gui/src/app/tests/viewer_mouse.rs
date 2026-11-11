@@ -52,6 +52,7 @@ fn centre((l, t, r, b): (i32, i32, i32, i32)) -> (i32, i32) {
 /// and one inside the terminal body.
 fn setup() -> (App, (i32, i32), (i32, i32)) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let (tid, _fake) = app.test_seed_fake_session();
     app.test_state_mut()
         .viewer
@@ -72,6 +73,7 @@ fn setup() -> (App, (i32, i32), (i32, i32)) {
 
 #[test]
 fn presses_moves_and_releases_over_the_body_go_to_the_page() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, _) = setup();
     let mut host = Rec {
         shown: true,
@@ -104,6 +106,7 @@ fn presses_moves_and_releases_over_the_body_go_to_the_page() {
 
 #[test]
 fn a_press_on_the_body_released_over_the_terminal_still_reaches_the_page() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, term) = setup();
     let mut host = Rec {
         shown: true,
@@ -132,6 +135,7 @@ fn a_press_on_the_body_released_over_the_terminal_still_reaches_the_page() {
 
 #[test]
 fn a_terminal_selection_dragged_over_the_body_stays_a_selection() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, term) = setup();
     let mut host = Rec {
         shown: true,
@@ -146,6 +150,7 @@ fn a_terminal_selection_dragged_over_the_body_stays_a_selection() {
 
 #[test]
 fn the_second_quick_press_is_a_double_click_and_the_wheel_goes_to_the_page() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, _) = setup();
     let mut host = Rec {
         shown: true,
@@ -167,6 +172,7 @@ fn the_second_quick_press_is_a_double_click_and_the_wheel_goes_to_the_page() {
 
 #[test]
 fn leaving_the_body_sends_one_leave_and_nothing_is_sent_while_the_page_is_hidden() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, term) = setup();
     let mut host = Rec {
         shown: true,
@@ -190,6 +196,7 @@ fn leaving_the_body_sends_one_leave_and_nothing_is_sent_while_the_page_is_hidden
 
 #[test]
 fn leaving_the_window_from_the_body_sends_a_leave() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, _) = setup();
     let mut host = Rec {
         shown: true,
@@ -209,6 +216,7 @@ fn leaving_the_window_from_the_body_sends_a_leave() {
 
 #[test]
 fn a_leave_during_a_page_press_is_held_until_the_release() {
+    let _guard = super::viewer_test_guard();
     // Win32 posts WM_MOUSELEAVE when SetCapture runs with TME_LEAVE armed,
     // so a leave can arrive between the page's Down and its drag moves.
     let (mut app, body, _) = setup();
@@ -241,6 +249,7 @@ fn a_leave_during_a_page_press_is_held_until_the_release() {
 
 #[test]
 fn a_page_press_released_outside_after_a_held_leave_ends_the_hover() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, _) = setup();
     let mut host = Rec {
         shown: true,
@@ -267,6 +276,7 @@ fn a_page_press_released_outside_after_a_held_leave_ends_the_hover() {
 
 #[test]
 fn a_page_press_whose_release_was_lost_stops_owning_the_moves() {
+    let _guard = super::viewer_test_guard();
     let (mut app, body, term) = setup();
     let mut host = Rec {
         shown: true,

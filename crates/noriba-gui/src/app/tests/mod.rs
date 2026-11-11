@@ -43,3 +43,17 @@ mod viewer_splitter;
 mod viewer_surface;
 mod wait_label;
 mod wheel_noop;
+
+/// Serializes the headless viewer tests (`viewer_surface`, `viewer_mouse`,
+/// `viewer_pdf`) so their `Window::headless` / render backends never run
+/// concurrently on different test threads (#156).
+pub(crate) static VIEWER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Acquires [`VIEWER_TEST_LOCK`] for the whole test; a poisoned lock (a
+/// previous test panicked while holding it) is recovered so one failure does
+/// not cascade into every other viewer test.
+pub(crate) fn viewer_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    VIEWER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

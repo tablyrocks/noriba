@@ -4,6 +4,7 @@ use crate::widget_id::WidgetId;
 
 fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
@@ -13,7 +14,9 @@ fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
 
 #[test]
 fn surface_is_declared_only_for_the_active_terminals_viewer() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.render().unwrap();
     assert!(app.window().test_viewer_surface().is_none());
@@ -32,6 +35,7 @@ fn surface_is_declared_only_for_the_active_terminals_viewer() {
 
 #[test]
 fn an_inline_modal_hides_the_surface() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.test_force_inline_modals();
     app.render().unwrap();
@@ -43,6 +47,7 @@ fn an_inline_modal_hides_the_surface() {
 
 #[test]
 fn changing_the_color_scheme_changes_the_theme_without_a_new_doc_version() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.test_set_color_scheme("one-half-dark");
     app.render().unwrap();
@@ -59,6 +64,7 @@ fn changing_the_color_scheme_changes_the_theme_without_a_new_doc_version() {
 /// once (size and monospace family), without a new document version.
 #[test]
 fn changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.render().unwrap();
     let before = app.window().test_viewer_surface().unwrap();
@@ -87,6 +93,7 @@ fn changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version() 
 
 #[test]
 fn copy_request_status_and_focus_are_declared() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_viewer();
     app.render().unwrap();
     let s = app.window().test_viewer_surface().unwrap();
@@ -105,6 +112,7 @@ fn copy_request_status_and_focus_are_declared() {
 
 #[test]
 fn page_ready_makes_the_next_declaration_resend_the_document() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_viewer();
     let v = app.state().viewer.get(tid).unwrap().version;
     app.render().unwrap();
@@ -117,6 +125,7 @@ fn page_ready_makes_the_next_declaration_resend_the_document() {
 
 #[test]
 fn the_surface_carries_the_document_folder_and_the_scale() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.render().unwrap();
     let s = app.window().test_viewer_surface().unwrap();
@@ -130,6 +139,7 @@ fn the_surface_carries_the_document_folder_and_the_scale() {
 
 #[test]
 fn a_platform_error_replaces_the_body_status() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     let tid = app.test_seed_active_terminal();
     let tmp = tempfile::tempdir().unwrap();
@@ -161,6 +171,7 @@ fn a_platform_error_replaces_the_body_status() {
 #[cfg(target_os = "windows")]
 #[test]
 fn the_overlay_presents_only_when_its_toasts_change() {
+    let _guard = super::viewer_test_guard();
     use crate::widget_id::ToastKind;
     let (mut app, tid) = app_with_viewer();
     app.on_viewer_webview_created();
