@@ -10,6 +10,7 @@ fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
 
 fn app_with_viewer_on(path: &str) -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
@@ -22,6 +23,7 @@ fn app_with_viewer_on(path: &str) -> (App, crate::state::ids::TerminalId) {
 
 #[test]
 fn header_clicks_switch_mode_copy_format_and_close() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_viewer();
     app.dispatch(WidgetAction::ViewerSetMode(tid, ViewMode::Raw));
     assert_eq!(app.state().viewer.get(tid).unwrap().mode, ViewMode::Raw);
@@ -42,6 +44,7 @@ fn header_clicks_switch_mode_copy_format_and_close() {
 
 #[test]
 fn the_header_hit_map_has_the_segments_and_close() {
+    let _guard = super::viewer_test_guard();
     let (app, tid) = app_with_viewer();
     for id in [
         WidgetId::ViewerModeSegment(tid, 1),
@@ -87,7 +90,9 @@ fn segment_ids_resolve_to_actions() {
 
 #[test]
 fn a_pdf_header_has_the_copy_segments_and_no_mode_segments() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
@@ -107,6 +112,7 @@ fn a_pdf_header_has_the_copy_segments_and_no_mode_segments() {
 
 #[test]
 fn a_code_header_has_the_copy_segments_and_no_mode_segments() {
+    let _guard = super::viewer_test_guard();
     let (app, tid) = app_with_viewer_on("/w/main.rs");
     assert!(
         app.test_widget_rect(&WidgetId::ViewerModeSegment(tid, 1))
@@ -123,6 +129,7 @@ fn a_code_header_has_the_copy_segments_and_no_mode_segments() {
 
 #[test]
 fn an_image_header_shows_the_label_and_the_zoom_instead_of_the_mode_segments() {
+    let _guard = super::viewer_test_guard();
     use crate::viewer::state::ImageView;
     use noriba_viewer::resolve::DocumentKind;
     let (mut app, tid) = app_with_viewer_on("/w/diagram.png");

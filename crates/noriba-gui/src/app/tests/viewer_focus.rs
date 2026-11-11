@@ -5,6 +5,7 @@ use crate::shortcut::ShortcutAction;
 
 fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
@@ -14,7 +15,9 @@ fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
 
 #[test]
 fn toggle_moves_focus_only_when_a_viewer_is_open() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     assert!(app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus));
     assert!(!app.viewer_focused());
@@ -30,6 +33,7 @@ fn toggle_moves_focus_only_when_a_viewer_is_open() {
 
 #[test]
 fn close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise() {
+    let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_viewer();
     app.set_viewer_focused(true);
     app.dispatch_shortcut(ShortcutAction::CloseActiveTerminal);
@@ -48,6 +52,7 @@ fn close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise
 
 #[test]
 fn viewer_focus_draws_a_hollow_cursor_without_a_focus_report() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     app.set_window_active_for_test(true);
     let (tid, fake) = app.test_seed_fake_session();
@@ -70,6 +75,7 @@ fn viewer_focus_draws_a_hollow_cursor_without_a_focus_report() {
 
 #[test]
 fn closing_the_viewer_clears_viewer_focus() {
+    let _guard = super::viewer_test_guard();
     // Clearing focus when another terminal becomes active is Task 17's
     // `sync_viewer_activation` and is tested there.
     let (mut app, tid) = app_with_viewer();
@@ -80,6 +86,7 @@ fn closing_the_viewer_clears_viewer_focus() {
 
 #[test]
 fn noriba_copy_and_paste_chords_target_the_page_while_it_has_focus() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     let (tid, fake) = app.test_seed_fake_session();
     app.test_state_mut()
@@ -99,6 +106,7 @@ fn noriba_copy_and_paste_chords_target_the_page_while_it_has_focus() {
 
 #[test]
 fn chords_use_the_terminal_when_the_viewer_has_no_focus() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     let (tid, fake) = app.test_seed_fake_session();
     app.test_state_mut()
@@ -114,6 +122,7 @@ fn chords_use_the_terminal_when_the_viewer_has_no_focus() {
 
 #[test]
 fn menu_copy_and_paste_follow_viewer_focus() {
+    let _guard = super::viewer_test_guard();
     use crate::app::MenuCommand;
     let mut app = App::new_test_app().unwrap();
     let (tid, fake) = app.test_seed_fake_session();
@@ -166,6 +175,7 @@ type FakeHandle = std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>;
 /// focus, and a Windows-scheme router.
 fn focused_viewer() -> (App, QuietHost, InputRouter, TerminalId, FakeHandle) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let (tid, fake) = app.test_seed_fake_session();
     app.test_state_mut()
         .viewer
@@ -177,6 +187,7 @@ fn focused_viewer() -> (App, QuietHost, InputRouter, TerminalId, FakeHandle) {
 
 #[test]
 fn a_page_copy_chord_does_not_swallow_the_next_terminal_character() {
+    let _guard = super::viewer_test_guard();
     // Viewer open and focused, Ctrl+Shift+C arrives from the page.
     let (mut app, mut host, mut r, _tid, fake) = focused_viewer();
     let before = app.test_viewer_copy_request();
@@ -191,6 +202,7 @@ fn a_page_copy_chord_does_not_swallow_the_next_terminal_character() {
 
 #[test]
 fn a_page_paste_chord_does_not_swallow_the_next_terminal_character() {
+    let _guard = super::viewer_test_guard();
     let (mut app, mut host, mut r, _tid, fake) = focused_viewer();
     r.route_key_from_page(&mut app, &mut host, 0x56, MOD_CTRL | MOD_SHIFT, false);
     app.set_viewer_focused(false);
@@ -200,6 +212,7 @@ fn a_page_paste_chord_does_not_swallow_the_next_terminal_character() {
 
 #[test]
 fn a_project_cycle_started_from_the_page_commits_on_the_ctrl_release() {
+    let _guard = super::viewer_test_guard();
     let (mut app, mut host, mut r, _, _) = focused_viewer();
     let _ = app.test_add_project_with_fake_terminal();
     let snapshot = app.project_mru();
@@ -224,7 +237,9 @@ fn a_project_cycle_started_from_the_page_commits_on_the_ctrl_release() {
 
 #[test]
 fn platform_focus_is_accepted_only_for_the_active_terminals_viewer() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.on_viewer_platform_focus(true);
     assert!(!app.viewer_focused(), "no viewer: refused");
@@ -242,6 +257,7 @@ fn platform_focus_is_accepted_only_for_the_active_terminals_viewer() {
 
 #[test]
 fn platform_focus_for_a_background_terminals_viewer_is_refused() {
+    let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     let (bg, _) = app.test_seed_fake_session_inactive();
     app.test_seed_active_terminal();
@@ -273,6 +289,7 @@ fn try_every_focus_path(app: &mut App) -> bool {
 
 #[test]
 fn a_viewer_whose_surface_was_never_declared_cannot_take_focus() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     assert!(!app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
     assert!(
@@ -287,6 +304,7 @@ fn a_viewer_whose_surface_was_never_declared_cannot_take_focus() {
 
 #[test]
 fn a_platform_error_refuses_viewer_focus() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.render().unwrap();
     app.set_viewer_platform_error(Some("cannot show".into()));
@@ -300,6 +318,7 @@ fn a_platform_error_refuses_viewer_focus() {
 /// and no path can give it back while the page is hidden.
 #[test]
 fn an_inline_modal_over_the_page_drops_and_refuses_viewer_focus() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.test_force_inline_modals();
     app.render().unwrap();
@@ -318,6 +337,7 @@ fn an_inline_modal_over_the_page_drops_and_refuses_viewer_focus() {
 /// focus back to the terminal.
 #[test]
 fn the_toggle_always_returns_focus_to_the_terminal() {
+    let _guard = super::viewer_test_guard();
     let (mut app, _tid) = app_with_viewer();
     app.render().unwrap();
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
@@ -329,6 +349,7 @@ fn the_toggle_always_returns_focus_to_the_terminal() {
 
 #[test]
 fn ctrl_shift_b_from_the_focused_page_toggles_the_sidebar() {
+    let _guard = super::viewer_test_guard();
     let (mut app, mut host, mut r, _tid, fake) = focused_viewer();
     r.route_key_from_page(&mut app, &mut host, 0x42, MOD_CTRL | MOD_SHIFT, false);
     assert!(app.state().sidebar_collapsed);
