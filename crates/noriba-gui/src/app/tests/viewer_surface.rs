@@ -4,6 +4,7 @@ use crate::widget_id::WidgetId;
 
 fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.test_state_mut()
         .viewer
@@ -14,6 +15,7 @@ fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
 #[test]
 fn surface_is_declared_only_for_the_active_terminals_viewer() {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.render().unwrap();
     assert!(app.window().test_viewer_surface().is_none());

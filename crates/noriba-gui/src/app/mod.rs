@@ -96,6 +96,9 @@ pub struct App {
     /// generation). A viewer restored from workspace.toml is absent until its
     /// terminal first becomes active (`sync_viewer_activation`).
     viewer_watched: std::collections::HashSet<(TerminalId, u64)>,
+    /// Test-only: when set, viewers are recorded as watched but never handed
+    /// to the watch thread, so unit tests spawn no loader or file watcher.
+    viewer_watch_disabled: bool,
     /// #3: clicked paths waiting for their probe thread.
     link_probes: Vec<links::LinkProbeJob>,
     /// #3: the WSL distribution of each WSL terminal, for path resolution.

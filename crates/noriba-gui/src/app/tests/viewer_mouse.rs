@@ -52,6 +52,7 @@ fn centre((l, t, r, b): (i32, i32, i32, i32)) -> (i32, i32) {
 /// and one inside the terminal body.
 fn setup() -> (App, (i32, i32), (i32, i32)) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     let (tid, _fake) = app.test_seed_fake_session();
     app.test_state_mut()
         .viewer

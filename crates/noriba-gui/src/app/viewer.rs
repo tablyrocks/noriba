@@ -239,7 +239,9 @@ impl App {
             };
             let path = s.path.clone();
             self.viewer_watched.insert((tid, s.generation));
-            self.viewer_loader().watch(key, path);
+            if !self.viewer_watch_disabled {
+                self.viewer_loader().watch(key, path);
+            }
         }
     }
 
@@ -364,6 +366,13 @@ impl App {
     #[doc(hidden)]
     pub fn test_viewer_scroll(&self, tid: TerminalId) -> Option<f32> {
         self.state.viewer.get(tid).map(|s| s.scroll)
+    }
+
+    /// Test-only: keep viewers off the watch thread so a unit test spawns no
+    /// loader thread or OS file watcher (#156).
+    #[doc(hidden)]
+    pub fn test_disable_viewer_watch(&mut self) {
+        self.viewer_watch_disabled = true;
     }
 
     #[doc(hidden)]
