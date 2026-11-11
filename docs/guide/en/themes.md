@@ -1,6 +1,6 @@
-# Theme & Color Palette Guide (24 GUI Themes & 15 Terminal Color Schemes)
+# Theme & Color Palette Guide (24 GUI Themes & 27 Terminal Color Schemes)
 
-A visual catalog of all **24 GUI themes** (12 concepts × Light / Dark) and all **15 built-in Terminal color schemes** in noriba.
+A visual catalog of all **24 GUI themes** (12 concepts × Light / Dark) and all **27 built-in Terminal color schemes** in noriba.
 
 You can switch the GUI theme on the **Appearance** tab of **Settings** (`Ctrl+,` / `⌘,`), and choose the terminal color scheme on the **Terminal** tab.
 
@@ -166,7 +166,11 @@ P4 white phosphor monochrome CRT (Dark: silver-white phosphor on carbon black; L
 
 ---
 
-## 3. All 15 Terminal Color Schemes — Visual Previews
+## 3. All 27 Terminal Color Schemes — Visual Catalog
+
+All built-in schemes guarantee full readability (WCAG contrast ratio ≥ 2.0:1 on every ANSI slot against the default background, eliminating disappeared text and unreadable foregrounds).
+
+### 3.1 Classic & Built-in Presets (15 schemes with repaired contrast)
 
 ### noriba Dark (`noriba-dark`)
 
@@ -227,3 +231,63 @@ P4 white phosphor monochrome CRT (Dark: silver-white phosphor on carbon black; L
 ### Mono CRT (P4) (`mono-crt`) 🕹️ [1980s Retro]
 
 ![Mono CRT (P4) terminal color scheme](themes/term-mono-crt.svg)
+
+---
+
+### 3.2 Distinct Conceptual Worldview Color Schemes
+
+Extreme, expressive natural and aesthetic palettes designed so everyone finds a terminal theme they love:
+
+#### Sweet Sakura (`sweet-sakura`) 🌸
+- **Concept**: Strawberry milk, cherry blossoms, and berry pink sweetness.
+- **Default Background**: `#2b1424` | **Default Foreground**: `#ffc2e2` | **Selection**: `#662650`
+
+#### Clear Sky (`clear-sky`) 🌤️
+- **Concept**: Crisp azure skies and bright sunlight — 120% refreshing cyan & sky blue.
+- **Default Background**: `#0c2238` | **Default Foreground**: `#bde8ff` | **Selection**: `#1d4d7d`
+
+#### Deep Ocean (`deep-ocean`) 🌊
+- **Concept**: Oceanic silence, emerald greens, and glowing corals under the deep sea.
+- **Default Background**: `#041824` | **Default Foreground**: `#9df2ea` | **Selection**: `#0c3f5e`
+
+#### Deep Forest (`deep-forest`) 🌲
+- **Concept**: Conifer woodlands, dappled sunbeams, and wild berries — a calming forest bath.
+- **Default Background**: `#0f2016` | **Default Foreground**: `#d4eed8` | **Selection**: `#234731`
+
+#### Cosmic Nebula (`cosmic-nebula`) 🌌
+- **Concept**: Pitch-black deep space, glowing purple nebulae, and cyber supernova neons.
+- **Default Background**: `#0a0817` | **Default Foreground**: `#e8e0ff` | **Selection**: `#35265c`
+
+#### Uji Matcha (`uji-matcha`) 🍵
+- **Concept**: Rich Uji matcha green with refined wasanbon ivory and subtle sweet bean paste.
+- **Default Background**: `#1b2117` | **Default Foreground**: `#e2dfce` | **Selection**: `#3b4a32`
+
+---
+
+### 3.3 Modern Standard Popular Color Schemes
+
+Modern developer favorites across editor and terminal ecosystems:
+
+#### Catppuccin Mocha (`catppuccin-mocha`) ☕
+- **Concept**: Cozy, soothing pastel dark with lavender, peach, and soft accents.
+- **Default Background**: `#1e1e2e` | **Default Foreground**: `#cdd6f4` | **Selection**: `#585b70`
+
+#### Catppuccin Latte (`catppuccin-latte`) 🍨
+- **Concept**: Fluffy, warm white-based pastel light — easy on the eyes and delightfully cute.
+- **Default Background**: `#eff1f5` | **Default Foreground**: `#4c4f69` | **Selection**: `#bcc0cc`
+
+#### Rosé Pine (`rose-pine`) 💐
+- **Concept**: Dusty rose, lilac, and warm gold — an elegant, sophisticated dark palette.
+- **Default Background**: `#191724` | **Default Foreground**: `#e0def4` | **Selection**: `#403d52`
+
+#### Tokyo Night (`tokyo-night`) 🌃
+- **Concept**: Deep night sky illuminated by Tokyo's sleek neon cityscape.
+- **Default Background**: `#1a1b26` | **Default Foreground**: `#a9b1d6` | **Selection**: `#33467c`
+
+#### Kanagawa Wave (`kanagawa-wave`) 🌊
+- **Concept**: Inspired by Hokusai's *The Great Wave off Kanagawa* — traditional Japanese hues.
+- **Default Background**: `#1f1f28` | **Default Foreground**: `#dcd7ba` | **Selection**: `#2d4f67`
+
+#### Synthwave '84 (`synthwave-84`) ⚡
+- **Concept**: Vivid neon pinks and glowing cyans over deep midnight — 80s cyberpunk energy.
+- **Default Background**: `#262335` | **Default Foreground**: `#ffffff` | **Selection**: `#614d85`

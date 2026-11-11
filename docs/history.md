@@ -3435,6 +3435,13 @@ Plans: `docs/superpowers/plans/2026-11-10-issue50-system-theme-mode.md`.
 
 ## Unreleased / Next Release
 
+- Terminal: expanded color schemes and repaired contrast defects (#207):
+  - Repaired contrast defects across all 15 existing built-in color schemes (`crates/noriba-config/src/color_scheme.rs`), ensuring every ANSI slot (0..15) maintains a contrast ratio of >= 2.0:1 against each scheme's default background and eliminating text disappearance and unreadable output.
+  - Added 6 distinct conceptual worldview color schemes: `sweet-sakura` (Sweet Sakura, extreme berry pink), `clear-sky` (Clear Sky, extreme cyan & sky blue), `deep-ocean` (Deep Ocean, deep sea emerald & bioluminescent coral), `deep-forest` (Deep Forest, evergreen forest & sunlight green), `cosmic-nebula` (Cosmic Nebula, deep space nebula & cyber neon), and `uji-matcha` (Uji Matcha, Uji matcha green & wasanbon ivory).
+  - Added 6 modern standard popular color schemes: `catppuccin-mocha` (Catppuccin Mocha), `catppuccin-latte` (Catppuccin Latte), `rose-pine` (Rosé Pine), `tokyo-night` (Tokyo Night), `kanagawa-wave` (Kanagawa Wave), and `synthwave-84` (Synthwave '84).
+  - Expanded `BUILTIN_SCHEMES` array size from 15 to 27 presets with seamless downstream integration across `noriba-render`, `noriba-gui` (dynamic scroll clamping up to 23), and `noriba-viewer` page backgrounds.
+  - Updated theme guides (`docs/guide/en/themes.md`, `docs/guide/ja/themes.md`) with the full 27-preset catalog.
+
 - SDD Model Selection & Privacy Boundary (#191):
   - Updated `noriba-subagent-driven-development` skill to enforce mandatory model selection, eliminating silent fallbacks to unconstrained heavyweight models (e.g. Claude Opus 5.5).
   - Added upfront Phase 0 privacy assessment to separate work-related confidential development from non-work/OSS development, prohibiting consumer tiers that train on user prompts (such as Google AI Pro with Antigravity CLI) on work tasks.

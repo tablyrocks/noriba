@@ -1,0 +1,1091 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1004 5116" width="1004" height="5116">
+<rect width="1004" height="5116" fill="#0d0f14" />
+<text x="502.0" y="50" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="bold">🎨 noriba ターミナルカラーテーマ 修正版プレビュー</text>
+<text x="502.0" y="78" text-anchor="middle" fill="#9aa5b8" font-family="sans-serif" font-size="14">既存15種（全色のコントラスト破壊を修正！） ＋ 極端コンセプト6選 ＋ 現代大人気6選</text>
+<text x="30" y="146" fill="#ffffff" font-family="sans-serif" font-size="20" font-weight="bold">✨ 既存ビルトインカラーテーマ（全15種・全色コントラスト修正版！） (15種)</text>
+<line x1="30" y1="156" x2="974" y2="156" stroke="rgba(255,255,255,0.18)" stroke-width="2" />
+<g transform="translate(30, 170)">
+<rect width="460" height="320" rx="12" fill="#181818" stroke="#3a5b8f" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#dcdcdc" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#dcdcdc" font-family="sans-serif" font-size="18" font-weight="bold">noriba Dark (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#181818" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#3b8eea" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#aa0000" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#181818" stroke="#3a5b8f" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#4e4e4e" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#dcdcdc" font-family="sans-serif" font-size="10" opacity="0.7">noriba Dark (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#00aa00">yoichiro</tspan><tspan fill="#dcdcdc">@</tspan><tspan fill="#3b8eea">noriba</tspan> <tspan fill="#aa5500">~/projects</tspan> <tspan fill="#aa00aa">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#00aaaa">$</tspan> <tspan fill="#3b8eea">cargo</tspan> <tspan fill="#dcdcdc">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#555555">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#dcdcdc">test color_scheme ... </tspan><tspan fill="#00aa00" font-weight="bold">ok</tspan> <tspan fill="#dcdcdc">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#aa00aa">fn</tspan> <tspan fill="#3b8eea">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#4e4e4e">Slot0</tspan> <tspan fill="#aa0000">Slot1</tspan> <tspan fill="#00aa00">Slot2</tspan> <tspan fill="#aa5500">Slot3</tspan> <tspan fill="#3b8eea">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#aa00aa">Slot5</tspan> <tspan fill="#00aaaa">Slot6</tspan> <tspan fill="#aaaaaa">Slot7</tspan> <tspan fill="#555555">Slot8</tspan> <tspan fill="#6c9fff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#dcdcdc">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#4e4e4e" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#aa0000" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#00aa00" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#aa5500" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#3b8eea" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#aa00aa" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#00aaaa" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#aaaaaa" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#555555" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff5555" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#55ff55" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffff55" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#6c9fff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ff55ff" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#55ffff" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(514, 170)">
+<rect width="460" height="320" rx="12" fill="#f8f9fa" stroke="#b3d7ff" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#212529" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#212529" font-family="sans-serif" font-size="18" font-weight="bold">noriba Light (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#f8f9fa" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#0451a5" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#cd3131" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#f8f9fa" stroke="#b3d7ff" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#000000" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#212529" font-family="sans-serif" font-size="10" opacity="0.7">noriba Light (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#107c10">yoichiro</tspan><tspan fill="#212529">@</tspan><tspan fill="#0451a5">noriba</tspan> <tspan fill="#949800">~/projects</tspan> <tspan fill="#bc05bc">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#0598bc">$</tspan> <tspan fill="#0451a5">cargo</tspan> <tspan fill="#212529">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#666666">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#212529">test color_scheme ... </tspan><tspan fill="#107c10" font-weight="bold">ok</tspan> <tspan fill="#212529">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#bc05bc">fn</tspan> <tspan fill="#0451a5">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#000000">Slot0</tspan> <tspan fill="#cd3131">Slot1</tspan> <tspan fill="#107c10">Slot2</tspan> <tspan fill="#949800">Slot3</tspan> <tspan fill="#0451a5">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#bc05bc">Slot5</tspan> <tspan fill="#0598bc">Slot6</tspan> <tspan fill="#555555">Slot7</tspan> <tspan fill="#666666">Slot8</tspan> <tspan fill="#0451a5">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#212529">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#000000" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#cd3131" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#107c10" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#949800" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#0451a5" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#bc05bc" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#0598bc" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#555555" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#666666" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#cd3131" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#14ce14" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#9c7c00" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#0451a5" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#bc05bc" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#0598bc" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#555a60" />
+</g>
+<g transform="translate(30, 514)">
+<rect width="460" height="320" rx="12" fill="#0c0c0c" stroke="#ffffff" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#cccccc" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#cccccc" font-family="sans-serif" font-size="18" font-weight="bold">Campbell (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#0c0c0c" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#2860e6" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#c50f1f" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#0c0c0c" stroke="#ffffff" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#4a4a4a" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#cccccc" font-family="sans-serif" font-size="10" opacity="0.7">Campbell (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#13a10e">yoichiro</tspan><tspan fill="#cccccc">@</tspan><tspan fill="#2860e6">noriba</tspan> <tspan fill="#c19c00">~/projects</tspan> <tspan fill="#881798">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#3a96dd">$</tspan> <tspan fill="#2860e6">cargo</tspan> <tspan fill="#cccccc">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#767676">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#cccccc">test color_scheme ... </tspan><tspan fill="#13a10e" font-weight="bold">ok</tspan> <tspan fill="#cccccc">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#881798">fn</tspan> <tspan fill="#2860e6">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#4a4a4a">Slot0</tspan> <tspan fill="#c50f1f">Slot1</tspan> <tspan fill="#13a10e">Slot2</tspan> <tspan fill="#c19c00">Slot3</tspan> <tspan fill="#2860e6">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#881798">Slot5</tspan> <tspan fill="#3a96dd">Slot6</tspan> <tspan fill="#cccccc">Slot7</tspan> <tspan fill="#767676">Slot8</tspan> <tspan fill="#3b78ff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#cccccc">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#4a4a4a" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#c50f1f" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#13a10e" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#c19c00" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#2860e6" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#881798" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#3a96dd" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#cccccc" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#767676" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#e74856" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#16c60c" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#f9f1a5" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#3b78ff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#b4009e" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#61d6d6" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#f2f2f2" />
+</g>
+<g transform="translate(514, 514)">
+<rect width="460" height="320" rx="12" fill="#012456" stroke="#ffffff" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#cccccc" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#cccccc" font-family="sans-serif" font-size="18" font-weight="bold">Campbell PowerShell (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#012456" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#389fff" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#c50f1f" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#012456" stroke="#ffffff" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#3a5c8e" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#cccccc" font-family="sans-serif" font-size="10" opacity="0.7">Campbell PowerShell (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#13a10e">yoichiro</tspan><tspan fill="#cccccc">@</tspan><tspan fill="#389fff">noriba</tspan> <tspan fill="#c19c00">~/projects</tspan> <tspan fill="#c648d8">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#3a96dd">$</tspan> <tspan fill="#389fff">cargo</tspan> <tspan fill="#cccccc">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#5c779e">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#cccccc">test color_scheme ... </tspan><tspan fill="#13a10e" font-weight="bold">ok</tspan> <tspan fill="#cccccc">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#c648d8">fn</tspan> <tspan fill="#389fff">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#3a5c8e">Slot0</tspan> <tspan fill="#c50f1f">Slot1</tspan> <tspan fill="#13a10e">Slot2</tspan> <tspan fill="#c19c00">Slot3</tspan> <tspan fill="#389fff">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#c648d8">Slot5</tspan> <tspan fill="#3a96dd">Slot6</tspan> <tspan fill="#cccccc">Slot7</tspan> <tspan fill="#5c779e">Slot8</tspan> <tspan fill="#5caeff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#cccccc">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#3a5c8e" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#c50f1f" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#13a10e" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#c19c00" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#389fff" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#c648d8" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#3a96dd" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#cccccc" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#5c779e" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#e74856" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#16c60c" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#f9f1a5" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#5caeff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#d85cd8" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#61d6d6" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#f2f2f2" />
+</g>
+<g transform="translate(30, 858)">
+<rect width="460" height="320" rx="12" fill="#282c34" stroke="#474e5d" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#dcdfe4" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#dcdfe4" font-family="sans-serif" font-size="18" font-weight="bold">One Half Dark (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#282c34" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#61afef" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#e06c75" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#282c34" stroke="#474e5d" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#5c6370" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#dcdfe4" font-family="sans-serif" font-size="10" opacity="0.7">One Half Dark (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#98c379">yoichiro</tspan><tspan fill="#dcdfe4">@</tspan><tspan fill="#61afef">noriba</tspan> <tspan fill="#e5c07b">~/projects</tspan> <tspan fill="#c678dd">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#56b6c2">$</tspan> <tspan fill="#61afef">cargo</tspan> <tspan fill="#dcdfe4">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#5c6370">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#dcdfe4">test color_scheme ... </tspan><tspan fill="#98c379" font-weight="bold">ok</tspan> <tspan fill="#dcdfe4">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#c678dd">fn</tspan> <tspan fill="#61afef">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#5c6370">Slot0</tspan> <tspan fill="#e06c75">Slot1</tspan> <tspan fill="#98c379">Slot2</tspan> <tspan fill="#e5c07b">Slot3</tspan> <tspan fill="#61afef">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#c678dd">Slot5</tspan> <tspan fill="#56b6c2">Slot6</tspan> <tspan fill="#dcdfe4">Slot7</tspan> <tspan fill="#5c6370">Slot8</tspan> <tspan fill="#61afef">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#dcdfe4">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#5c6370" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#e06c75" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#98c379" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#e5c07b" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#61afef" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#c678dd" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#56b6c2" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#dcdfe4" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#5c6370" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#e06c75" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#98c379" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e5c07b" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#61afef" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#c678dd" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#56b6c2" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(514, 858)">
+<rect width="460" height="320" rx="12" fill="#fafafa" stroke="#bfcee9" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#383a42" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#383a42" font-family="sans-serif" font-size="18" font-weight="bold">One Half Light (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#fafafa" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#0184bc" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#e45649" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#fafafa" stroke="#bfcee9" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#383a42" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#383a42" font-family="sans-serif" font-size="10" opacity="0.7">One Half Light (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#50a14f">yoichiro</tspan><tspan fill="#383a42">@</tspan><tspan fill="#0184bc">noriba</tspan> <tspan fill="#c18301">~/projects</tspan> <tspan fill="#a626a4">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#0997b3">$</tspan> <tspan fill="#0184bc">cargo</tspan> <tspan fill="#383a42">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#4f525d">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#383a42">test color_scheme ... </tspan><tspan fill="#50a14f" font-weight="bold">ok</tspan> <tspan fill="#383a42">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#a626a4">fn</tspan> <tspan fill="#0184bc">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#383a42">Slot0</tspan> <tspan fill="#e45649">Slot1</tspan> <tspan fill="#50a14f">Slot2</tspan> <tspan fill="#c18301">Slot3</tspan> <tspan fill="#0184bc">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#a626a4">Slot5</tspan> <tspan fill="#0997b3">Slot6</tspan> <tspan fill="#6a6c76">Slot7</tspan> <tspan fill="#4f525d">Slot8</tspan> <tspan fill="#0184bc">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#383a42">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#383a42" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#e45649" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#50a14f" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#c18301" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#0184bc" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#a626a4" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#0997b3" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#6a6c76" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#4f525d" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#df6c75" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#408a3f" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#a87100" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#0184bc" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#a626a4" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#0997b3" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#383a42" />
+</g>
+<g transform="translate(30, 1202)">
+<rect width="460" height="320" rx="12" fill="#2e3440" stroke="#434c5e" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#d8dee9" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#d8dee9" font-family="sans-serif" font-size="18" font-weight="bold">Nord (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#2e3440" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#81a1c1" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#bf616a" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#2e3440" stroke="#434c5e" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#56637e" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#d8dee9" font-family="sans-serif" font-size="10" opacity="0.7">Nord (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#a3be8c">yoichiro</tspan><tspan fill="#d8dee9">@</tspan><tspan fill="#81a1c1">noriba</tspan> <tspan fill="#ebcb8b">~/projects</tspan> <tspan fill="#b48ead">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#88c0d0">$</tspan> <tspan fill="#81a1c1">cargo</tspan> <tspan fill="#d8dee9">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#667594">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#d8dee9">test color_scheme ... </tspan><tspan fill="#a3be8c" font-weight="bold">ok</tspan> <tspan fill="#d8dee9">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#b48ead">fn</tspan> <tspan fill="#81a1c1">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#56637e">Slot0</tspan> <tspan fill="#bf616a">Slot1</tspan> <tspan fill="#a3be8c">Slot2</tspan> <tspan fill="#ebcb8b">Slot3</tspan> <tspan fill="#81a1c1">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#b48ead">Slot5</tspan> <tspan fill="#88c0d0">Slot6</tspan> <tspan fill="#e5e9f0">Slot7</tspan> <tspan fill="#667594">Slot8</tspan> <tspan fill="#81a1c1">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#d8dee9">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#56637e" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#bf616a" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#a3be8c" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ebcb8b" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#81a1c1" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#b48ead" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#88c0d0" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#e5e9f0" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#667594" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#bf616a" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#a3be8c" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ebcb8b" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#81a1c1" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#b48ead" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#8fbcbb" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#eceff4" />
+</g>
+<g transform="translate(514, 1202)">
+<rect width="460" height="320" rx="12" fill="#282a36" stroke="#44475a" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#f8f8f2" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#f8f8f2" font-family="sans-serif" font-size="18" font-weight="bold">Dracula (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#282a36" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#bd93f9" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff5555" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#282a36" stroke="#44475a" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#6272a4" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#f8f8f2" font-family="sans-serif" font-size="10" opacity="0.7">Dracula (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#50fa7b">yoichiro</tspan><tspan fill="#f8f8f2">@</tspan><tspan fill="#bd93f9">noriba</tspan> <tspan fill="#f1fa8c">~/projects</tspan> <tspan fill="#ff79c6">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#8be9fd">$</tspan> <tspan fill="#bd93f9">cargo</tspan> <tspan fill="#f8f8f2">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#6272a4">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#f8f8f2">test color_scheme ... </tspan><tspan fill="#50fa7b" font-weight="bold">ok</tspan> <tspan fill="#f8f8f2">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ff79c6">fn</tspan> <tspan fill="#bd93f9">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#6272a4">Slot0</tspan> <tspan fill="#ff5555">Slot1</tspan> <tspan fill="#50fa7b">Slot2</tspan> <tspan fill="#f1fa8c">Slot3</tspan> <tspan fill="#bd93f9">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ff79c6">Slot5</tspan> <tspan fill="#8be9fd">Slot6</tspan> <tspan fill="#f8f8f2">Slot7</tspan> <tspan fill="#6272a4">Slot8</tspan> <tspan fill="#d6acff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#f8f8f2">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#6272a4" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff5555" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#50fa7b" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#f1fa8c" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#bd93f9" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ff79c6" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#8be9fd" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#f8f8f2" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#6272a4" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff6e6e" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#69ff94" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffffa5" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#d6acff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ff92df" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#a4ffff" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(30, 1546)">
+<rect width="460" height="320" rx="12" fill="#002b36" stroke="#073642" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#839496" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#839496" font-family="sans-serif" font-size="18" font-weight="bold">Solarized Dark (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#002b36" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#268bd2" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#dc322f" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#002b36" stroke="#073642" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#2c6475" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#839496" font-family="sans-serif" font-size="10" opacity="0.7">Solarized Dark (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#859900">yoichiro</tspan><tspan fill="#839496">@</tspan><tspan fill="#268bd2">noriba</tspan> <tspan fill="#b58900">~/projects</tspan> <tspan fill="#d33682">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#2aa198">$</tspan> <tspan fill="#268bd2">cargo</tspan> <tspan fill="#839496">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#586e75">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#839496">test color_scheme ... </tspan><tspan fill="#859900" font-weight="bold">ok</tspan> <tspan fill="#839496">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#d33682">fn</tspan> <tspan fill="#268bd2">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#2c6475">Slot0</tspan> <tspan fill="#dc322f">Slot1</tspan> <tspan fill="#859900">Slot2</tspan> <tspan fill="#b58900">Slot3</tspan> <tspan fill="#268bd2">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#d33682">Slot5</tspan> <tspan fill="#2aa198">Slot6</tspan> <tspan fill="#eee8d5">Slot7</tspan> <tspan fill="#586e75">Slot8</tspan> <tspan fill="#839496">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#839496">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#2c6475" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#dc322f" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#859900" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#b58900" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#268bd2" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#d33682" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#2aa198" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#eee8d5" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#586e75" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#cb4b16" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#586e75" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#657b83" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#839496" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#6c71c4" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#93a1a1" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#fdf6e3" />
+</g>
+<g transform="translate(514, 1546)">
+<rect width="460" height="320" rx="12" fill="#fdf6e3" stroke="#eee8d5" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#657b83" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#657b83" font-family="sans-serif" font-size="18" font-weight="bold">Solarized Light (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#fdf6e3" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#268bd2" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#dc322f" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#fdf6e3" stroke="#eee8d5" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#657b83" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#657b83" font-family="sans-serif" font-size="10" opacity="0.7">Solarized Light (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#859900">yoichiro</tspan><tspan fill="#657b83">@</tspan><tspan fill="#268bd2">noriba</tspan> <tspan fill="#b58900">~/projects</tspan> <tspan fill="#d33682">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#2aa198">$</tspan> <tspan fill="#268bd2">cargo</tspan> <tspan fill="#657b83">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#839496">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#657b83">test color_scheme ... </tspan><tspan fill="#859900" font-weight="bold">ok</tspan> <tspan fill="#657b83">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#d33682">fn</tspan> <tspan fill="#268bd2">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#657b83">Slot0</tspan> <tspan fill="#dc322f">Slot1</tspan> <tspan fill="#859900">Slot2</tspan> <tspan fill="#b58900">Slot3</tspan> <tspan fill="#268bd2">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#d33682">Slot5</tspan> <tspan fill="#2aa198">Slot6</tspan> <tspan fill="#073642">Slot7</tspan> <tspan fill="#839496">Slot8</tspan> <tspan fill="#657b83">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#657b83">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#657b83" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#dc322f" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#859900" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#b58900" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#268bd2" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#d33682" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#2aa198" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#073642" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#839496" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#cb4b16" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#93a1a1" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#839496" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#657b83" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#6c71c4" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#586e75" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#002b36" />
+</g>
+<g transform="translate(30, 1890)">
+<rect width="460" height="320" rx="12" fill="#272822" stroke="#49483e" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#f8f8f2" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#f8f8f2" font-family="sans-serif" font-size="18" font-weight="bold">Monokai (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#272822" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#66d9ef" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#f92672" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#272822" stroke="#49483e" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#75715e" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#f8f8f2" font-family="sans-serif" font-size="10" opacity="0.7">Monokai (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#a6e22e">yoichiro</tspan><tspan fill="#f8f8f2">@</tspan><tspan fill="#66d9ef">noriba</tspan> <tspan fill="#f4bf75">~/projects</tspan> <tspan fill="#ae81ff">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#a1efe4">$</tspan> <tspan fill="#66d9ef">cargo</tspan> <tspan fill="#f8f8f2">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#75715e">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#f8f8f2">test color_scheme ... </tspan><tspan fill="#a6e22e" font-weight="bold">ok</tspan> <tspan fill="#f8f8f2">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ae81ff">fn</tspan> <tspan fill="#66d9ef">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#75715e">Slot0</tspan> <tspan fill="#f92672">Slot1</tspan> <tspan fill="#a6e22e">Slot2</tspan> <tspan fill="#f4bf75">Slot3</tspan> <tspan fill="#66d9ef">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ae81ff">Slot5</tspan> <tspan fill="#a1efe4">Slot6</tspan> <tspan fill="#f8f8f2">Slot7</tspan> <tspan fill="#75715e">Slot8</tspan> <tspan fill="#66d9ef">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#f8f8f2">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#75715e" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#f92672" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#a6e22e" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#f4bf75" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#66d9ef" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ae81ff" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#a1efe4" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#f8f8f2" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#75715e" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#f92672" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#a6e22e" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e6db74" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#66d9ef" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ae81ff" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#a1efe4" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#f9f8f5" />
+</g>
+<g transform="translate(514, 1890)">
+<rect width="460" height="320" rx="12" fill="#000000" stroke="#0000ff" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#ffffff" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#ffffff" font-family="sans-serif" font-size="18" font-weight="bold">Retro 8-Bit RGB (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#000000" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#0000ff" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff0000" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#000000" stroke="#0000ff" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#00ffff" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#ffffff" font-family="sans-serif" font-size="10" opacity="0.7">Retro 8-Bit RGB (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#00ff00">yoichiro</tspan><tspan fill="#ffffff">@</tspan><tspan fill="#0000ff">noriba</tspan> <tspan fill="#ffff00">~/projects</tspan> <tspan fill="#ff00ff">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#00ffff">$</tspan> <tspan fill="#0000ff">cargo</tspan> <tspan fill="#ffffff">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#00ffff">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#ffffff">test color_scheme ... </tspan><tspan fill="#00ff00" font-weight="bold">ok</tspan> <tspan fill="#ffffff">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ff00ff">fn</tspan> <tspan fill="#0000ff">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#00ffff">Slot0</tspan> <tspan fill="#ff0000">Slot1</tspan> <tspan fill="#00ff00">Slot2</tspan> <tspan fill="#ffff00">Slot3</tspan> <tspan fill="#0000ff">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ff00ff">Slot5</tspan> <tspan fill="#00ffff">Slot6</tspan> <tspan fill="#ffffff">Slot7</tspan> <tspan fill="#00ffff">Slot8</tspan> <tspan fill="#0000ff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#ffffff">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#00ffff" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff0000" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#00ff00" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ffff00" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#0000ff" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ff00ff" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#00ffff" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#00ffff" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff0000" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#00ff00" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffff00" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#0000ff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ff00ff" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#00ffff" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(30, 2234)">
+<rect width="460" height="320" rx="12" fill="#030a04" stroke="#144518" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#33ff33" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#33ff33" font-family="sans-serif" font-size="18" font-weight="bold">Green CRT (P1) (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#030a04" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#24b83e" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#28cc28" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#030a04" stroke="#144518" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#266b2d" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#33ff33" font-family="sans-serif" font-size="10" opacity="0.7">Green CRT (P1) (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#33ff33">yoichiro</tspan><tspan fill="#33ff33">@</tspan><tspan fill="#24b83e">noriba</tspan> <tspan fill="#88ff33">~/projects</tspan> <tspan fill="#44e65c">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#55ff88">$</tspan> <tspan fill="#24b83e">cargo</tspan> <tspan fill="#33ff33">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#22992e">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#33ff33">test color_scheme ... </tspan><tspan fill="#33ff33" font-weight="bold">ok</tspan> <tspan fill="#33ff33">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#44e65c">fn</tspan> <tspan fill="#24b83e">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#266b2d">Slot0</tspan> <tspan fill="#28cc28">Slot1</tspan> <tspan fill="#33ff33">Slot2</tspan> <tspan fill="#88ff33">Slot3</tspan> <tspan fill="#24b83e">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#44e65c">Slot5</tspan> <tspan fill="#55ff88">Slot6</tspan> <tspan fill="#66ff66">Slot7</tspan> <tspan fill="#22992e">Slot8</tspan> <tspan fill="#38d958">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#33ff33">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#266b2d" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#28cc28" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#33ff33" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#88ff33" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#24b83e" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#44e65c" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#55ff88" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#66ff66" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#22992e" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#55ff55" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#66ff66" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#b2ff59" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#38d958" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#77ff88" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#88ffaa" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#b8ffb8" />
+</g>
+<g transform="translate(514, 2234)">
+<rect width="460" height="320" rx="12" fill="#0d0702" stroke="#4a2804" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#ffb000" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#ffb000" font-family="sans-serif" font-size="18" font-weight="bold">Amber CRT (P3) (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#0d0702" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#e08800" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff7700" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#0d0702" stroke="#4a2804" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#6e3d0d" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#ffb000" font-family="sans-serif" font-size="10" opacity="0.7">Amber CRT (P3) (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#ffb000">yoichiro</tspan><tspan fill="#ffb000">@</tspan><tspan fill="#e08800">noriba</tspan> <tspan fill="#ffcc00">~/projects</tspan> <tspan fill="#ff951a">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#ffc233">$</tspan> <tspan fill="#e08800">cargo</tspan> <tspan fill="#ffb000">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#b36b00">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#ffb000">test color_scheme ... </tspan><tspan fill="#ffb000" font-weight="bold">ok</tspan> <tspan fill="#ffb000">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ff951a">fn</tspan> <tspan fill="#e08800">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#6e3d0d">Slot0</tspan> <tspan fill="#ff7700">Slot1</tspan> <tspan fill="#ffb000">Slot2</tspan> <tspan fill="#ffcc00">Slot3</tspan> <tspan fill="#e08800">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ff951a">Slot5</tspan> <tspan fill="#ffc233">Slot6</tspan> <tspan fill="#ffd060">Slot7</tspan> <tspan fill="#b36b00">Slot8</tspan> <tspan fill="#f29b18">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#ffb000">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#6e3d0d" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff7700" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#ffb000" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ffcc00" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#e08800" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ff951a" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#ffc233" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#ffd060" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#b36b00" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff8c1a" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#ffc026" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffdf4d" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#f29b18" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ffad42" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#ffd470" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffe6a3" />
+</g>
+<g transform="translate(30, 2578)">
+<rect width="460" height="320" rx="12" fill="#08090b" stroke="#2d3542" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#e2e8f0" font-family="sans-serif" font-size="11" font-weight="bold">既存ビルトイン [修正済]</text>
+<text x="18" y="58" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">Mono CRT (P4) (修正版)</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#08090b" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#94a0b2" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#a8b3c2" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#08090b" stroke="#2d3542" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#485466" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#e2e8f0" font-family="sans-serif" font-size="10" opacity="0.7">Mono CRT (P4) (修正版) — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#d0d8e4">yoichiro</tspan><tspan fill="#e2e8f0">@</tspan><tspan fill="#94a0b2">noriba</tspan> <tspan fill="#e2e8f0">~/projects</tspan> <tspan fill="#b8c2d0">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#cbd4e0">$</tspan> <tspan fill="#94a0b2">cargo</tspan> <tspan fill="#e2e8f0">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#788394">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#e2e8f0">test color_scheme ... </tspan><tspan fill="#d0d8e4" font-weight="bold">ok</tspan> <tspan fill="#e2e8f0">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#b8c2d0">fn</tspan> <tspan fill="#94a0b2">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#485466">Slot0</tspan> <tspan fill="#a8b3c2">Slot1</tspan> <tspan fill="#d0d8e4">Slot2</tspan> <tspan fill="#e2e8f0">Slot3</tspan> <tspan fill="#94a0b2">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#b8c2d0">Slot5</tspan> <tspan fill="#cbd4e0">Slot6</tspan> <tspan fill="#e8eef5">Slot7</tspan> <tspan fill="#788394">Slot8</tspan> <tspan fill="#b0bccb">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#e2e8f0">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#485466" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#a8b3c2" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#d0d8e4" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#e2e8f0" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#94a0b2" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#b8c2d0" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#cbd4e0" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#e8eef5" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#788394" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#c0cad8" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#e2e8f0" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#f1f5f9" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#b0bccb" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#d4dce8" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#e8eef5" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<text x="30" y="2978" fill="#ffffff" font-family="sans-serif" font-size="20" font-weight="bold">🔥 洋一郎さん特選！極端な世界観・自然・和風コンセプト 6選 (6種)</text>
+<line x1="30" y1="2988" x2="974" y2="2988" stroke="rgba(255,255,255,0.18)" stroke-width="2" />
+<g transform="translate(30, 3002)">
+<rect width="460" height="320" rx="12" fill="#2b1424" stroke="#662650" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#ffc2e2" font-family="sans-serif" font-size="11" font-weight="bold">🌸 極端なピンク調</text>
+<text x="18" y="58" fill="#ffc2e2" font-family="sans-serif" font-size="18" font-weight="bold">Sweet Sakura</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#2b1424" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#e056fd" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff4d8d" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#2b1424" stroke="#662650" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#3d1e35" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#ffc2e2" font-family="sans-serif" font-size="10" opacity="0.7">Sweet Sakura — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#ff9ec6">yoichiro</tspan><tspan fill="#ffc2e2">@</tspan><tspan fill="#e056fd">noriba</tspan> <tspan fill="#ffd1dc">~/projects</tspan> <tspan fill="#ff6b9d">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#f8a5c2">$</tspan> <tspan fill="#e056fd">cargo</tspan> <tspan fill="#ffc2e2">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#5c2d54">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#ffc2e2">test color_scheme ... </tspan><tspan fill="#ff9ec6" font-weight="bold">ok</tspan> <tspan fill="#ffc2e2">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ff6b9d">fn</tspan> <tspan fill="#e056fd">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#3d1e35">Slot0</tspan> <tspan fill="#ff4d8d">Slot1</tspan> <tspan fill="#ff9ec6">Slot2</tspan> <tspan fill="#ffd1dc">Slot3</tspan> <tspan fill="#e056fd">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ff6b9d">Slot5</tspan> <tspan fill="#f8a5c2">Slot6</tspan> <tspan fill="#fff0f6">Slot7</tspan> <tspan fill="#5c2d54">Slot8</tspan> <tspan fill="#eb68ff">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#ffc2e2">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#3d1e35" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff4d8d" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#ff9ec6" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ffd1dc" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#e056fd" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ff6b9d" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#f8a5c2" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#fff0f6" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#5c2d54" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff2d75" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#ffaecf" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffe0eb" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#eb68ff" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ff75a6" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#ffb8d1" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(514, 3002)">
+<rect width="460" height="320" rx="12" fill="#0c2238" stroke="#1d4d7d" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#bde8ff" font-family="sans-serif" font-size="11" font-weight="bold">🌤️ 極端な空色調</text>
+<text x="18" y="58" fill="#bde8ff" font-family="sans-serif" font-size="18" font-weight="bold">Clear Sky</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#0c2238" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#38bdf8" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#f472b6" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#0c2238" stroke="#1d4d7d" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#163859" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#bde8ff" font-family="sans-serif" font-size="10" opacity="0.7">Clear Sky — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#7dd3fc">yoichiro</tspan><tspan fill="#bde8ff">@</tspan><tspan fill="#38bdf8">noriba</tspan> <tspan fill="#fde047">~/projects</tspan> <tspan fill="#818cf8">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#0ea5e9">$</tspan> <tspan fill="#38bdf8">cargo</tspan> <tspan fill="#bde8ff">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#2a5885">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#bde8ff">test color_scheme ... </tspan><tspan fill="#7dd3fc" font-weight="bold">ok</tspan> <tspan fill="#bde8ff">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#818cf8">fn</tspan> <tspan fill="#38bdf8">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#163859">Slot0</tspan> <tspan fill="#f472b6">Slot1</tspan> <tspan fill="#7dd3fc">Slot2</tspan> <tspan fill="#fde047">Slot3</tspan> <tspan fill="#38bdf8">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#818cf8">Slot5</tspan> <tspan fill="#0ea5e9">Slot6</tspan> <tspan fill="#f0f9ff">Slot7</tspan> <tspan fill="#2a5885">Slot8</tspan> <tspan fill="#60a5fa">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#bde8ff">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#163859" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#f472b6" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#7dd3fc" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#fde047" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#38bdf8" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#818cf8" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#0ea5e9" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#f0f9ff" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#2a5885" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#fb7185" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#a5f3fc" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#fef08a" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#60a5fa" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#a5b4fc" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#38bdf8" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(30, 3346)">
+<rect width="460" height="320" rx="12" fill="#041824" stroke="#0c3f5e" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#9df2ea" font-family="sans-serif" font-size="11" font-weight="bold">🌊 極端な海色調</text>
+<text x="18" y="58" fill="#9df2ea" font-family="sans-serif" font-size="18" font-weight="bold">Deep Ocean</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#041824" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#00b4d8" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff6b6b" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#041824" stroke="#0c3f5e" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#0a293d" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#9df2ea" font-family="sans-serif" font-size="10" opacity="0.7">Deep Ocean — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#20e3b2">yoichiro</tspan><tspan fill="#9df2ea">@</tspan><tspan fill="#00b4d8">noriba</tspan> <tspan fill="#ffd166">~/projects</tspan> <tspan fill="#72efdd">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#48cae4">$</tspan> <tspan fill="#00b4d8">cargo</tspan> <tspan fill="#9df2ea">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#144d73">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#9df2ea">test color_scheme ... </tspan><tspan fill="#20e3b2" font-weight="bold">ok</tspan> <tspan fill="#9df2ea">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#72efdd">fn</tspan> <tspan fill="#00b4d8">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#0a293d">Slot0</tspan> <tspan fill="#ff6b6b">Slot1</tspan> <tspan fill="#20e3b2">Slot2</tspan> <tspan fill="#ffd166">Slot3</tspan> <tspan fill="#00b4d8">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#72efdd">Slot5</tspan> <tspan fill="#48cae4">Slot6</tspan> <tspan fill="#e0fbfc">Slot7</tspan> <tspan fill="#144d73">Slot8</tspan> <tspan fill="#0096c7">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#9df2ea">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#0a293d" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff6b6b" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#20e3b2" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ffd166" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#00b4d8" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#72efdd" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#48cae4" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#e0fbfc" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#144d73" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff8787" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#48e5c2" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffe082" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#0096c7" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#90e0ef" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#56cfe1" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(514, 3346)">
+<rect width="460" height="320" rx="12" fill="#0f2016" stroke="#234731" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#d4eed8" font-family="sans-serif" font-size="11" font-weight="bold">🌲 極端な森色調</text>
+<text x="18" y="58" fill="#d4eed8" font-family="sans-serif" font-size="18" font-weight="bold">Deep Forest</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#0f2016" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#5db79b" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#e06c75" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#0f2016" stroke="#234731" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#183323" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#d4eed8" font-family="sans-serif" font-size="10" opacity="0.7">Deep Forest — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#7ec68d">yoichiro</tspan><tspan fill="#d4eed8">@</tspan><tspan fill="#5db79b">noriba</tspan> <tspan fill="#d8b26e">~/projects</tspan> <tspan fill="#b392d3">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#88d49e">$</tspan> <tspan fill="#5db79b">cargo</tspan> <tspan fill="#d4eed8">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#2d543b">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#d4eed8">test color_scheme ... </tspan><tspan fill="#7ec68d" font-weight="bold">ok</tspan> <tspan fill="#d4eed8">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#b392d3">fn</tspan> <tspan fill="#5db79b">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#183323">Slot0</tspan> <tspan fill="#e06c75">Slot1</tspan> <tspan fill="#7ec68d">Slot2</tspan> <tspan fill="#d8b26e">Slot3</tspan> <tspan fill="#5db79b">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#b392d3">Slot5</tspan> <tspan fill="#88d49e">Slot6</tspan> <tspan fill="#e8f5e9">Slot7</tspan> <tspan fill="#2d543b">Slot8</tspan> <tspan fill="#6ecab0">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#d4eed8">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#183323" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#e06c75" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#7ec68d" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#d8b26e" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#5db79b" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#b392d3" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#88d49e" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#e8f5e9" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#2d543b" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#e57373" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#9be2aa" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e6c88b" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#6ecab0" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#c4a5e6" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#a3e7b7" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(30, 3690)">
+<rect width="460" height="320" rx="12" fill="#0a0817" stroke="#35265c" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#e8e0ff" font-family="sans-serif" font-size="11" font-weight="bold">🌌 極端な宇宙調</text>
+<text x="18" y="58" fill="#e8e0ff" font-family="sans-serif" font-size="18" font-weight="bold">Cosmic Nebula</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#0a0817" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#7b2cbf" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#ff3366" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#0a0817" stroke="#35265c" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#191430" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#e8e0ff" font-family="sans-serif" font-size="10" opacity="0.7">Cosmic Nebula — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#00f5d4">yoichiro</tspan><tspan fill="#e8e0ff">@</tspan><tspan fill="#7b2cbf">noriba</tspan> <tspan fill="#ffbe0b">~/projects</tspan> <tspan fill="#f72585">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#4cc9f0">$</tspan> <tspan fill="#7b2cbf">cargo</tspan> <tspan fill="#e8e0ff">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#332857">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#e8e0ff">test color_scheme ... </tspan><tspan fill="#00f5d4" font-weight="bold">ok</tspan> <tspan fill="#e8e0ff">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#f72585">fn</tspan> <tspan fill="#7b2cbf">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#191430">Slot0</tspan> <tspan fill="#ff3366">Slot1</tspan> <tspan fill="#00f5d4">Slot2</tspan> <tspan fill="#ffbe0b">Slot3</tspan> <tspan fill="#7b2cbf">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#f72585">Slot5</tspan> <tspan fill="#4cc9f0">Slot6</tspan> <tspan fill="#f8f7ff">Slot7</tspan> <tspan fill="#332857">Slot8</tspan> <tspan fill="#9d4edd">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#e8e0ff">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#191430" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#ff3366" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#00f5d4" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#ffbe0b" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#7b2cbf" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#f72585" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#4cc9f0" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#f8f7ff" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#332857" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#ff5480" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#38f8df" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#ffd043" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#9d4edd" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#f94a9a" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#70d6ff" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+<g transform="translate(514, 3690)">
+<rect width="460" height="320" rx="12" fill="#1b2117" stroke="#3b4a32" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#e2dfce" font-family="sans-serif" font-size="11" font-weight="bold">🍵 極端な抹茶色調</text>
+<text x="18" y="58" fill="#e2dfce" font-family="sans-serif" font-size="18" font-weight="bold">Uji Matcha</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#1b2117" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#6f8f72" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#c05c5a" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#1b2117" stroke="#3b4a32" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#273022" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#e2dfce" font-family="sans-serif" font-size="10" opacity="0.7">Uji Matcha — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#87a96b">yoichiro</tspan><tspan fill="#e2dfce">@</tspan><tspan fill="#6f8f72">noriba</tspan> <tspan fill="#d4b47a">~/projects</tspan> <tspan fill="#a37a9a">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#8a9a6a">$</tspan> <tspan fill="#6f8f72">cargo</tspan> <tspan fill="#e2dfce">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#3f4f36">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#e2dfce">test color_scheme ... </tspan><tspan fill="#87a96b" font-weight="bold">ok</tspan> <tspan fill="#e2dfce">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#a37a9a">fn</tspan> <tspan fill="#6f8f72">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#273022">Slot0</tspan> <tspan fill="#c05c5a">Slot1</tspan> <tspan fill="#87a96b">Slot2</tspan> <tspan fill="#d4b47a">Slot3</tspan> <tspan fill="#6f8f72">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#a37a9a">Slot5</tspan> <tspan fill="#8a9a6a">Slot6</tspan> <tspan fill="#eee8d5">Slot7</tspan> <tspan fill="#3f4f36">Slot8</tspan> <tspan fill="#84a487">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#e2dfce">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#273022" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#c05c5a" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#87a96b" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#d4b47a" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#6f8f72" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#a37a9a" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#8a9a6a" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#eee8d5" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#3f4f36" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#d27371" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#9ebc82" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e0c594" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#84a487" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#b58fab" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#9eaf7e" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#faf8f2" />
+</g>
+<text x="30" y="4090" fill="#ffffff" font-family="sans-serif" font-size="20" font-weight="bold">💎 現代のスタンダード大人気テーマ 6選 (6種)</text>
+<line x1="30" y1="4100" x2="974" y2="4100" stroke="rgba(255,255,255,0.18)" stroke-width="2" />
+<g transform="translate(30, 4114)">
+<rect width="460" height="320" rx="12" fill="#1e1e2e" stroke="#585b70" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#cdd6f4" font-family="sans-serif" font-size="11" font-weight="bold">パステル・Cozy (Dark)</text>
+<text x="18" y="58" fill="#cdd6f4" font-family="sans-serif" font-size="18" font-weight="bold">Catppuccin Mocha</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#1e1e2e" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#89b4fa" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#f38ba8" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#1e1e2e" stroke="#585b70" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#45475a" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#cdd6f4" font-family="sans-serif" font-size="10" opacity="0.7">Catppuccin Mocha — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#a6e3a1">yoichiro</tspan><tspan fill="#cdd6f4">@</tspan><tspan fill="#89b4fa">noriba</tspan> <tspan fill="#f9e2af">~/projects</tspan> <tspan fill="#f5c2e7">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#94e2d5">$</tspan> <tspan fill="#89b4fa">cargo</tspan> <tspan fill="#cdd6f4">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#585b70">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#cdd6f4">test color_scheme ... </tspan><tspan fill="#a6e3a1" font-weight="bold">ok</tspan> <tspan fill="#cdd6f4">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#f5c2e7">fn</tspan> <tspan fill="#89b4fa">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#45475a">Slot0</tspan> <tspan fill="#f38ba8">Slot1</tspan> <tspan fill="#a6e3a1">Slot2</tspan> <tspan fill="#f9e2af">Slot3</tspan> <tspan fill="#89b4fa">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#f5c2e7">Slot5</tspan> <tspan fill="#94e2d5">Slot6</tspan> <tspan fill="#bac2de">Slot7</tspan> <tspan fill="#585b70">Slot8</tspan> <tspan fill="#89b4fa">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#cdd6f4">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#45475a" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#f38ba8" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#a6e3a1" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#f9e2af" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#89b4fa" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#f5c2e7" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#94e2d5" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#bac2de" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#585b70" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#f38ba8" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#a6e3a1" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#f9e2af" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#89b4fa" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#cba6f7" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#89dceb" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#a6adc8" />
+</g>
+<g transform="translate(514, 4114)">
+<rect width="460" height="320" rx="12" fill="#eff1f5" stroke="#bcc0cc" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#4c4f69" font-family="sans-serif" font-size="11" font-weight="bold">パステル・Cozy (Light)</text>
+<text x="18" y="58" fill="#4c4f69" font-family="sans-serif" font-size="18" font-weight="bold">Catppuccin Latte</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#eff1f5" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#1e66f5" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#d20f39" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#eff1f5" stroke="#bcc0cc" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#5c5f77" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#4c4f69" font-family="sans-serif" font-size="10" opacity="0.7">Catppuccin Latte — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#40a02b">yoichiro</tspan><tspan fill="#4c4f69">@</tspan><tspan fill="#1e66f5">noriba</tspan> <tspan fill="#df8e1d">~/projects</tspan> <tspan fill="#ea76cb">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#179299">$</tspan> <tspan fill="#1e66f5">cargo</tspan> <tspan fill="#4c4f69">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#6c6f85">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#4c4f69">test color_scheme ... </tspan><tspan fill="#40a02b" font-weight="bold">ok</tspan> <tspan fill="#4c4f69">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ea76cb">fn</tspan> <tspan fill="#1e66f5">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#5c5f77">Slot0</tspan> <tspan fill="#d20f39">Slot1</tspan> <tspan fill="#40a02b">Slot2</tspan> <tspan fill="#df8e1d">Slot3</tspan> <tspan fill="#1e66f5">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ea76cb">Slot5</tspan> <tspan fill="#179299">Slot6</tspan> <tspan fill="#acb0be">Slot7</tspan> <tspan fill="#6c6f85">Slot8</tspan> <tspan fill="#1e66f5">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#4c4f69">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#5c5f77" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#d20f39" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#40a02b" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#df8e1d" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#1e66f5" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ea76cb" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#179299" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#acb0be" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#6c6f85" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#d20f39" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#40a02b" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#df8e1d" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#1e66f5" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#8839ef" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#04a5e5" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#bcc0cc" />
+</g>
+<g transform="translate(30, 4458)">
+<rect width="460" height="320" rx="12" fill="#191724" stroke="#403d52" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#e0def4" font-family="sans-serif" font-size="11" font-weight="bold">大人ガーリー (Dark)</text>
+<text x="18" y="58" fill="#e0def4" font-family="sans-serif" font-size="18" font-weight="bold">Rosé Pine</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#191724" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#9ccfd8" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#eb6f92" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#191724" stroke="#403d52" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#26233a" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#e0def4" font-family="sans-serif" font-size="10" opacity="0.7">Rosé Pine — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#31748f">yoichiro</tspan><tspan fill="#e0def4">@</tspan><tspan fill="#9ccfd8">noriba</tspan> <tspan fill="#f6c177">~/projects</tspan> <tspan fill="#c4a7e7">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#ebbcba">$</tspan> <tspan fill="#9ccfd8">cargo</tspan> <tspan fill="#e0def4">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#6e6a86">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#e0def4">test color_scheme ... </tspan><tspan fill="#31748f" font-weight="bold">ok</tspan> <tspan fill="#e0def4">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#c4a7e7">fn</tspan> <tspan fill="#9ccfd8">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#26233a">Slot0</tspan> <tspan fill="#eb6f92">Slot1</tspan> <tspan fill="#31748f">Slot2</tspan> <tspan fill="#f6c177">Slot3</tspan> <tspan fill="#9ccfd8">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#c4a7e7">Slot5</tspan> <tspan fill="#ebbcba">Slot6</tspan> <tspan fill="#e0def4">Slot7</tspan> <tspan fill="#6e6a86">Slot8</tspan> <tspan fill="#9ccfd8">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#e0def4">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#26233a" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#eb6f92" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#31748f" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#f6c177" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#9ccfd8" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#c4a7e7" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#ebbcba" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#e0def4" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#6e6a86" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#eb6f92" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#31748f" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#f6c177" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#9ccfd8" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#c4a7e7" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#ebbcba" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#e0def4" />
+</g>
+<g transform="translate(514, 4458)">
+<rect width="460" height="320" rx="12" fill="#1a1b26" stroke="#33467c" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#a9b1d6" font-family="sans-serif" font-size="11" font-weight="bold">サイバー夜景 (Dark)</text>
+<text x="18" y="58" fill="#a9b1d6" font-family="sans-serif" font-size="18" font-weight="bold">Tokyo Night</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#1a1b26" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#7aa2f7" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#f7768e" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#1a1b26" stroke="#33467c" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#15161e" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#a9b1d6" font-family="sans-serif" font-size="10" opacity="0.7">Tokyo Night — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#9ece6a">yoichiro</tspan><tspan fill="#a9b1d6">@</tspan><tspan fill="#7aa2f7">noriba</tspan> <tspan fill="#e0af68">~/projects</tspan> <tspan fill="#bb9af7">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#7dcfff">$</tspan> <tspan fill="#7aa2f7">cargo</tspan> <tspan fill="#a9b1d6">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#414868">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#a9b1d6">test color_scheme ... </tspan><tspan fill="#9ece6a" font-weight="bold">ok</tspan> <tspan fill="#a9b1d6">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#bb9af7">fn</tspan> <tspan fill="#7aa2f7">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#15161e">Slot0</tspan> <tspan fill="#f7768e">Slot1</tspan> <tspan fill="#9ece6a">Slot2</tspan> <tspan fill="#e0af68">Slot3</tspan> <tspan fill="#7aa2f7">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#bb9af7">Slot5</tspan> <tspan fill="#7dcfff">Slot6</tspan> <tspan fill="#a9b1d6">Slot7</tspan> <tspan fill="#414868">Slot8</tspan> <tspan fill="#7aa2f7">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#a9b1d6">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#15161e" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#f7768e" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#9ece6a" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#e0af68" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#7aa2f7" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#bb9af7" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#7dcfff" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#a9b1d6" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#414868" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#f7768e" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#9ece6a" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e0af68" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#7aa2f7" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#bb9af7" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#7dcfff" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#c0caf5" />
+</g>
+<g transform="translate(30, 4802)">
+<rect width="460" height="320" rx="12" fill="#1f1f28" stroke="#2d4f67" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#dcd7ba" font-family="sans-serif" font-size="11" font-weight="bold">和モダン (Dark)</text>
+<text x="18" y="58" fill="#dcd7ba" font-family="sans-serif" font-size="18" font-weight="bold">Kanagawa Wave</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#1f1f28" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#7e9cd8" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#c34043" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#1f1f28" stroke="#2d4f67" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#090618" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#dcd7ba" font-family="sans-serif" font-size="10" opacity="0.7">Kanagawa Wave — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#76946a">yoichiro</tspan><tspan fill="#dcd7ba">@</tspan><tspan fill="#7e9cd8">noriba</tspan> <tspan fill="#c0a36e">~/projects</tspan> <tspan fill="#957fb8">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#6a9589">$</tspan> <tspan fill="#7e9cd8">cargo</tspan> <tspan fill="#dcd7ba">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#727169">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#dcd7ba">test color_scheme ... </tspan><tspan fill="#76946a" font-weight="bold">ok</tspan> <tspan fill="#dcd7ba">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#957fb8">fn</tspan> <tspan fill="#7e9cd8">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#090618">Slot0</tspan> <tspan fill="#c34043">Slot1</tspan> <tspan fill="#76946a">Slot2</tspan> <tspan fill="#c0a36e">Slot3</tspan> <tspan fill="#7e9cd8">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#957fb8">Slot5</tspan> <tspan fill="#6a9589">Slot6</tspan> <tspan fill="#c8c093">Slot7</tspan> <tspan fill="#727169">Slot8</tspan> <tspan fill="#7fb4ca">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#dcd7ba">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#090618" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#c34043" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#76946a" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#c0a36e" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#7e9cd8" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#957fb8" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#6a9589" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#c8c093" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#727169" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#e82424" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#98bb6c" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#e6c384" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#7fb4ca" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#938aa9" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#7aa89f" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#dcd7ba" />
+</g>
+<g transform="translate(514, 4802)">
+<rect width="460" height="320" rx="12" fill="#262335" stroke="#614d85" stroke-width="2" />
+<rect x="18" y="16" width="160" height="20" rx="4" fill="rgba(255,255,255,0.12)" />
+<text x="24" y="30" fill="#ffffff" font-family="sans-serif" font-size="11" font-weight="bold">80sレトロネオン (Dark)</text>
+<text x="18" y="58" fill="#ffffff" font-family="sans-serif" font-size="18" font-weight="bold">Synthwave &#x27;84</text>
+<text x="190" y="30" fill="#50fa7b" font-family="sans-serif" font-size="11" font-weight="bold">✅ 全色視認可能</text>
+<circle cx="410" cy="30" r="7" fill="#262335" stroke="rgba(255,255,255,0.3)" />
+<circle cx="428" cy="30" r="7" fill="#03edf9" stroke="rgba(255,255,255,0.3)" />
+<circle cx="446" cy="30" r="7" fill="#fe4450" stroke="rgba(255,255,255,0.3)" />
+<rect x="18" y="72" width="424" height="190" rx="6" fill="#262335" stroke="#614d85" stroke-width="1" />
+<path d="M 18 78 Q 18 72 24 72 L 436 72 Q 442 72 442 78 L 442 96 L 18 96 Z" fill="#262335" />
+<circle cx="30" cy="84" r="4" fill="#ff5f56" />
+<circle cx="42" cy="84" r="4" fill="#ffbd2e" />
+<circle cx="54" cy="84" r="4" fill="#27c93f" />
+<text x="70" y="88" fill="#ffffff" font-family="sans-serif" font-size="10" opacity="0.7">Synthwave &#x27;84 — noriba</text>
+<text x="28" y="116" font-family="monospace" font-size="11"><tspan fill="#72f1b8">yoichiro</tspan><tspan fill="#ffffff">@</tspan><tspan fill="#03edf9">noriba</tspan> <tspan fill="#fede5d">~/projects</tspan> <tspan fill="#ff7edb">(main)</tspan></text>
+<text x="28" y="134" font-family="monospace" font-size="11"><tspan fill="#36f9f6">$</tspan> <tspan fill="#03edf9">cargo</tspan> <tspan fill="#ffffff">test -p noriba-gui</tspan></text>
+<text x="28" y="152" font-family="monospace" font-size="11" fill="#614d85">Compiling noriba-gui v0.5.36 ...</text>
+<text x="28" y="170" font-family="monospace" font-size="11"><tspan fill="#ffffff">test color_scheme ... </tspan><tspan fill="#72f1b8" font-weight="bold">ok</tspan> <tspan fill="#ffffff">(42 passed)</tspan></text>
+<text x="28" y="194" font-family="monospace" font-size="11"><tspan fill="#ff7edb">fn</tspan> <tspan fill="#03edf9">contrast_verified</tspan>() {</text>
+<text x="44" y="212" font-family="monospace" font-size="11"><tspan fill="#262335">Slot0</tspan> <tspan fill="#fe4450">Slot1</tspan> <tspan fill="#72f1b8">Slot2</tspan> <tspan fill="#fede5d">Slot3</tspan> <tspan fill="#03edf9">Slot4</tspan></text>
+<text x="44" y="230" font-family="monospace" font-size="11"><tspan fill="#ff7edb">Slot5</tspan> <tspan fill="#36f9f6">Slot6</tspan> <tspan fill="#ffffff">Slot7</tspan> <tspan fill="#614d85">Slot8</tspan> <tspan fill="#03edf9">Slot12</tspan></text>
+<text x="28" y="248" font-family="monospace" font-size="11" fill="#ffffff">}</text>
+<rect x="18.0" y="274" width="23.6875" height="14" rx="2" fill="#262335" />
+<rect x="44.6875" y="274" width="23.6875" height="14" rx="2" fill="#fe4450" />
+<rect x="71.375" y="274" width="23.6875" height="14" rx="2" fill="#72f1b8" />
+<rect x="98.0625" y="274" width="23.6875" height="14" rx="2" fill="#fede5d" />
+<rect x="124.75" y="274" width="23.6875" height="14" rx="2" fill="#03edf9" />
+<rect x="151.4375" y="274" width="23.6875" height="14" rx="2" fill="#ff7edb" />
+<rect x="178.125" y="274" width="23.6875" height="14" rx="2" fill="#36f9f6" />
+<rect x="204.8125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+<rect x="231.5" y="274" width="23.6875" height="14" rx="2" fill="#614d85" />
+<rect x="258.1875" y="274" width="23.6875" height="14" rx="2" fill="#fe4450" />
+<rect x="284.875" y="274" width="23.6875" height="14" rx="2" fill="#72f1b8" />
+<rect x="311.5625" y="274" width="23.6875" height="14" rx="2" fill="#fede5d" />
+<rect x="338.25" y="274" width="23.6875" height="14" rx="2" fill="#03edf9" />
+<rect x="364.9375" y="274" width="23.6875" height="14" rx="2" fill="#ff7edb" />
+<rect x="391.625" y="274" width="23.6875" height="14" rx="2" fill="#36f9f6" />
+<rect x="418.3125" y="274" width="23.6875" height="14" rx="2" fill="#ffffff" />
+</g>
+</svg>
