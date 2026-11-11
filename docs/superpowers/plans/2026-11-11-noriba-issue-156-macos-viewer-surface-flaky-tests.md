@@ -110,18 +110,18 @@
 **Interfaces:**
 - Produces: `VIEWER_TEST_LOCK: std::sync::Mutex<()>` guarding headless surface integration tests.
 
-- [ ] **Step 1: Declare shared `VIEWER_TEST_LOCK`**
+- [x] **Step 1: Declare shared `VIEWER_TEST_LOCK`**
   Define `pub(crate) static VIEWER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());` in test modules.
-- [ ] **Step 2: Acquire lock in `viewer_surface`, `viewer_mouse`, and `viewer_pdf` tests**
+- [x] **Step 2: Acquire lock in `viewer_surface`, `viewer_mouse`, and `viewer_pdf` tests**
   Insert `let _guard = VIEWER_TEST_LOCK.lock().unwrap();` at the entry of the headless surface tests.
-- [ ] **Step 3: Run all gui unit tests locally**
+- [x] **Step 3: Run all gui unit tests locally**
   `cargo test -p noriba-gui --lib`
-- [ ] **Step 4: Verify cross-platform type checks and clippy**
+- [x] **Step 4: Verify cross-platform type checks and clippy**
   `cargo check-win`
   `cargo check-mac`
   `cargo clippy --workspace --all-targets -- -D warnings`
   `cargo fmt --all --check`
-- [ ] **Step 5: Commit and push**
+- [x] **Step 5: Commit and push**
   Commit: `test(gui): synchronize headless viewer surface and mouse tests (#156)`
   Push: `git push origin feature/issue-156-macos-viewer-surface-flaky-tests`
 
