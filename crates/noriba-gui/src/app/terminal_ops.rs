@@ -166,18 +166,20 @@ impl App {
 
         self.sessions.insert(tid, session);
         self.note_wsl_distro(tid, &shell_choice);
-        match activation {
-            TerminalActivation::Foreground => {
-                let prev_active = self.state.active_terminal;
-                self.state.set_active_terminal(tid);
-                self.start_gradient_transition(prev_active, self.state.active_terminal);
-            }
+        // Background keeps the caller's focus. It adopts the tab only when
+        // nothing is active AND the visible project is `pid` (or unset), so an
+        // empty project the user is viewing is never switched away.
+        let activate = match activation {
+            TerminalActivation::Foreground => true,
             TerminalActivation::Background => {
-                // Keep the caller's focus; only adopt the tab when nothing is active.
-                if self.state.active_terminal.is_none() {
-                    self.state.set_active_terminal(tid);
-                }
+                self.state.active_terminal.is_none()
+                    && self.state.active_project.is_none_or(|p| p == pid)
             }
+        };
+        if activate {
+            let prev_active = self.state.active_terminal;
+            self.state.set_active_terminal(tid);
+            self.start_gradient_transition(prev_active, self.state.active_terminal);
         }
         self.mark_dirty();
         self.refresh_blink_tick_awake();

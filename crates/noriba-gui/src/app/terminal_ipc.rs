@@ -373,6 +373,32 @@ mod tests {
     }
 
     #[test]
+    fn terminal_open_background_does_not_switch_to_callers_project_from_empty_one() {
+        let mut app = App::create_test();
+        let caller_tid = app.active_terminal().expect("test app has active terminal");
+        let empty = app.state_mut().add_project("empty".into());
+        app.state_mut().set_active_project(empty);
+        assert_eq!(app.state().active_terminal, None);
+        let req = IpcRequest::TerminalOpen {
+            terminal: caller_tid.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: true,
+            background: true,
+        };
+        let resp = app.answer_terminal_request(req);
+        assert!(resp.ok, "error: {:?}", resp.error);
+        assert_eq!(app.state().active_project, Some(empty));
+        assert_eq!(app.state().active_terminal, None);
+    }
+
+    #[test]
     fn answer_terminal_open_with_unknown_caller_fails() {
         let mut app = App::create_test();
         let fake_tid = TerminalId::new();
