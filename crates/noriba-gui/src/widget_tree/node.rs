@@ -8,12 +8,12 @@ use noriba_gallery::primitives::{
     CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
 };
 use noriba_gallery::widgets::{
-    HeaderAction, PreviewsButton, RemoteInputPanelLayout, StatusLabel, ToastData, WaitKind,
+    HeaderAction, PreviewsButton, RemoteInputPanelLayout, StatusLabel, WaitKind,
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::terminal_settings::SettingsTab;
-use crate::widget_id::{ToastKind, WidgetId};
+use crate::widget_id::WidgetId;
 
 /// One project tile of the sidebar rail (v0.5.16), already positioned on
 /// `ProjectRail::tile_rect` (scroll applied; may lie outside the rail's list,
@@ -264,10 +264,6 @@ pub enum WidgetNode {
         animation_alpha: f32,
         animation_scale: f32,
     },
-    /// Crash recovery toast notification overlay (v0.4.2).
-    ToastOverlay {
-        toasts: Vec<ToastNodeView>,
-    },
     /// v0.5.17: the reply panel floating under the reply button. Always the
     /// last node, so it is drawn and hit-tested above everything else.
     RemoteInputPanel {
@@ -286,30 +282,6 @@ pub struct RemoteInputPanelView {
     pub send_enabled: bool,
     /// Why nothing can be sent, or how the last reply went.
     pub status: Option<StatusLabel>,
-}
-
-/// Snapshot of a single toast card in the toast overlay (v0.4.2, extended
-/// v0.4.6 with `kind` + `data` to also carry completion-notification cards
-/// in the same bottom-right stack, and v0.4.8 with `tid: Option<..>` +
-/// `report_filename` for `StartupCrash` cards which have no `TerminalId`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToastNodeView {
-    /// `None` only for `ToastData::StartupCrash` — the crash happened
-    /// before any session existed, so there is no `TerminalId` to key on.
-    pub tid: Option<TerminalId>,
-    /// Unused (arbitrary) for `ToastData::StartupCrash` — that card's hit
-    /// targets route through `report_filename` instead of `ToastCard` /
-    /// `ToastAction`, which both require a `TerminalId`.
-    pub kind: ToastKind,
-    pub rect: Rect,
-    pub terminal_name: String,
-    pub data: ToastData,
-    /// `Some` only for `ToastData::StartupCrash` — identifies the card for
-    /// `WidgetId::StartupCrashToast{Folder,Dismiss}Button` (v0.4.8).
-    pub report_filename: Option<String>,
-    /// `Some` only for `ToastData::Notice` — identifies the card for
-    /// `WidgetId::NoticeToastDismissButton` (v0.5.19).
-    pub notice_id: Option<u64>,
 }
 
 /// Snapshot of a modal's text field, handed to the draw walker so it

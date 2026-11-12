@@ -1,5 +1,5 @@
 //! QA SHELL-004 / NOTIF-003 / NOTIF-004: OSC 133 marks from a shell turn into
-//! the session status, the Failed badge and the completion toast, and the
+//! the session status, the Failed badge and the completion notification, and the
 //! taskbar / Dock request only fires when the window is in the background.
 //! OS-neutral twins of the long-command tests in `state_semantics.rs`, which
 //! is compiled on Windows only; these run on the macOS headless `App` too.
@@ -116,11 +116,11 @@ fn a_failed_command_leaves_a_failed_badge_with_its_exit_code() {
 }
 
 #[test]
-fn long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash() {
+fn long_command_in_a_switched_away_terminal_queues_a_notification_and_no_flash() {
     let (mut app, tids) = app_with_terminals(2);
     app.set_window_active_for_test(true);
     finish_command(&mut app, tids[1], 20_000, 0);
-    assert_eq!(app.state().completion_toasts.len(), 1);
+    assert_eq!(app.test_pending_completion_count(), 1);
     assert_eq!(
         app.flash_taskbar_call_count(),
         0,
@@ -129,29 +129,29 @@ fn long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash() {
 }
 
 #[test]
-fn long_command_with_the_window_in_the_background_leaves_a_toast_and_one_flash() {
+fn long_command_with_the_window_in_the_background_queues_a_notification_and_one_flash() {
     let (mut app, tids) = app_with_terminals(1);
     app.set_window_active_for_test(false);
     finish_command(&mut app, tids[0], 10_000, 0);
-    assert_eq!(app.state().completion_toasts.len(), 1);
+    assert_eq!(app.test_pending_completion_count(), 1);
     assert_eq!(app.flash_taskbar_call_count(), 1);
 }
 
 #[test]
-fn long_command_in_the_frontmost_active_terminal_leaves_no_toast_and_no_flash() {
+fn long_command_in_the_frontmost_active_terminal_queues_no_notification_and_no_flash() {
     let (mut app, tids) = app_with_terminals(1);
     app.set_window_active_for_test(true);
     finish_command(&mut app, tids[0], 30_000, 0);
-    assert!(app.state().completion_toasts.is_empty());
+    assert_eq!(app.test_pending_completion_count(), 0);
     assert_eq!(app.flash_taskbar_call_count(), 0);
 }
 
 #[test]
-fn a_short_command_in_the_background_leaves_neither_toast_nor_flash() {
+fn a_short_command_in_the_background_queues_neither_notification_nor_flash() {
     let (mut app, tids) = app_with_terminals(1);
     app.set_window_active_for_test(false);
     finish_command(&mut app, tids[0], 1_000, 0);
-    assert!(app.state().completion_toasts.is_empty());
+    assert_eq!(app.test_pending_completion_count(), 0);
     assert_eq!(app.flash_taskbar_call_count(), 0);
 }
 

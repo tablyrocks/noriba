@@ -19,9 +19,6 @@ pub mod tokens;
 pub mod ui_fonts;
 pub mod widgets;
 
-pub use widgets::toast;
-pub use widgets::toast::*;
-
 pub mod viewer;
 
 /// Semver-ish version string for the crate. Kept for future use by

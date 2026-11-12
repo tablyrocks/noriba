@@ -29,7 +29,6 @@ fn test_header_notice_shows_in_failed_tone_and_arms_its_expiry() {
         label,
         StatusLabel::plain("File not found: C:/nope/a.md", StatusTone::Failed)
     );
-    assert!(app.state().toasts.is_empty(), "no toast card");
 
     let expires = app.state().active_notice.as_ref().unwrap().expires_at;
     let at = app

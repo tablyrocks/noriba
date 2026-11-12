@@ -1,10 +1,9 @@
-//! #158 guard: no status, badge, label, toast or popup draw path emits a color emoji.
+//! #158 guard: no status, badge, label or popup draw path emits a color emoji.
 //!
 //! Every surface is drawn for every state into a `RecordingCanvas`; no recorded text run may
 //! contain a char of the emoji ranges. Marks are monochrome icon-font glyphs (private use area).
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use noriba_config::AppTheme;
 use noriba_gallery::primitives::Rect;
@@ -17,7 +16,7 @@ use noriba_gallery::widgets::status_popup::{
 };
 use noriba_gallery::widgets::{
     BadgeKind, DotSurface, MainTerminalContainer, PreviewCard, ProjectRail, RailTile, StatusDot,
-    StatusLabel, StatusTone, TerminalBadges, TerminalListItem, ToastNotification, WaitKind,
+    StatusLabel, StatusTone, TerminalBadges, TerminalListItem, WaitKind,
 };
 use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
 
@@ -239,39 +238,6 @@ fn header_labels_draw_no_emoji_for_every_state() {
 }
 
 #[test]
-fn toasts_draw_no_emoji_for_every_kind() {
-    let fonts = fonts();
-    let rect = Rect::new(0.0, 0.0, 360.0, 72.0);
-    for palette in palettes() {
-        let toasts = [
-            ToastNotification::new_crash(rect, "codex", Some(1), None),
-            ToastNotification::new_crash(rect, "codex", None, Some("SIGSEGV".into())),
-            ToastNotification::new_completion(
-                rect,
-                "build",
-                Some("cargo test".into()),
-                Some(0),
-                Duration::from_secs(12),
-            ),
-            ToastNotification::new_completion(
-                rect,
-                "build",
-                Some("cargo test".into()),
-                Some(2),
-                Duration::from_secs(12),
-            ),
-            ToastNotification::new_startup_crash(rect, "panic at startup"),
-            ToastNotification::new_notice(rect, "Copied the path"),
-        ];
-        for t in &toasts {
-            let mut c = RecordingCanvas::new(1.0);
-            t.draw(&mut c, &fonts, &palette);
-            assert_no_emoji("toast", &c);
-        }
-    }
-}
-
-#[test]
 fn popup_draws_no_emoji_for_every_mark() {
     let fonts = fonts();
     let row = |mark| StatusPopupRow {
@@ -305,15 +271,24 @@ fn popup_draws_no_emoji_for_every_mark() {
     }
 }
 
+/// Draw a plain status label so the guard has a text run to inspect.
+fn draw_probe(c: &mut RecordingCanvas, fonts: &UiFonts, text: &str) {
+    draw_status_label(
+        c,
+        fonts,
+        &Palette::cool_dark(),
+        Rect::new(0.0, 0.0, 360.0, 20.0),
+        &StatusLabel::plain(text, StatusTone::Waiting),
+        TextStyle::LabelSm,
+        DotSurface::Panel,
+    );
+}
+
 #[test]
 fn the_guard_catches_an_emoji() {
     let fonts = fonts();
     let mut c = RecordingCanvas::new(1.0);
-    ToastNotification::new_notice(Rect::new(0.0, 0.0, 360.0, 72.0), "done \u{2705}").draw(
-        &mut c,
-        &fonts,
-        &Palette::cool_dark(),
-    );
+    draw_probe(&mut c, &fonts, "done \u{2705}");
     assert!(
         has_emoji_run(&c).is_some(),
         "the guard must flag the check mark emoji"
@@ -322,8 +297,7 @@ fn the_guard_catches_an_emoji() {
     // U+23E9-U+23FA) are caught too, while the command and keyboard symbols are not.
     for emoji in ['\u{23F3}', '\u{231B}', '\u{23F8}', '\u{23F9}'] {
         let mut c = RecordingCanvas::new(1.0);
-        ToastNotification::new_notice(Rect::new(0.0, 0.0, 360.0, 72.0), format!("waiting {emoji}"))
-            .draw(&mut c, &fonts, &Palette::cool_dark());
+        draw_probe(&mut c, &fonts, &format!("waiting {emoji}"));
         assert!(has_emoji_run(&c).is_some(), "the guard must flag {emoji:?}");
     }
     for symbol in ['\u{2318}', '\u{2328}'] {

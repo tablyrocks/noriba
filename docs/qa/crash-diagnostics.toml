@@ -59,15 +59,14 @@ tests = [
 
 [[item]]
 id = "CRASH-006"
-title = "macOS: after a crash the next start shows the StartupCrash toast (signal name for signal reports); Open reports folder opens Finder and dismisses; the following start shows none"
+title = "macOS: after a crash the next start announces it with an OS notification (signal name for signal reports) and no in-app card; the following start announces nothing"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"
 tests_macos = [
   "noriba-gui[test:startup_detect]::signal_crash_is_summarized_by_signal_name",
   "noriba-gui[test:startup_detect]::a_crash_is_reported_by_one_start_and_not_by_the_following_one",
-  "noriba-gui[test:app_macos_smoke]::test_app_new_macos_no_toast_for_previous_crashes",
-  "noriba-gui[lib]::app::modal_ops::v0_4_8_startup_crash_toast_dispatch_tests::startup_crash_open_folder_removes_matching_toast_and_leaves_others",
+  "noriba-gui[test:app_macos_smoke]::test_app_new_macos_accepts_previous_crashes",
   "noriba-gui[lib]::platform::macos::tests::notify::reports_folder_url_is_a_directory_file_url_for_spaces_and_japanese",
 ]
 
@@ -146,6 +145,7 @@ os = ["windows"]
 kind = "auto"
 tests = [
   "noriba-gui[test:win_runner_e2e]::startup_crash_notification_click_opens_the_reports_dir",
+  "noriba-gui[test:startup_crash_notify]::previous_crashes_post_one_os_notification",
   "noriba-gui[test:startup_detect]::marker_before_crash_finds_it",
 ]
 

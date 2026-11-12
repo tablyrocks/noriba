@@ -10,7 +10,7 @@ use crate::attention::Attention;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalPresentation};
 use crate::state::project::{Project, TerminalSpec};
-use crate::state::session_status::{CompletionToast, ExitInfo};
+use crate::state::session_status::ExitInfo;
 use crate::state::window_state::WindowState;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
@@ -80,8 +80,6 @@ pub struct AppState {
     /// preselect the same choice next time. Persisted through
     /// settings.toml (Task 18).
     pub last_spawned_shell: Option<NewTerminalShell>,
-    /// Active crash recovery toast notifications (v0.4.2).
-    pub toasts: Vec<ToastItem>,
     /// Inactive terminals with unread bell notifications (v0.4.4).
     pub unread_bells: HashSet<TerminalId>,
     /// v0.4.6: terminals with a non-zero exit awaiting user acknowledgment.
@@ -91,10 +89,6 @@ pub struct AppState {
     /// entries). A state, not an unread mark: activating the terminal does
     /// not clear it (spec §0).
     pub attention: HashMap<TerminalId, Attention>,
-    /// v0.4.6: pending completion notifications. Max 3 stacked; oldest
-    /// dropped on overflow. Coexists with v0.4.2 crash toasts (`toasts`)
-    /// in the same bottom-right vertical stack.
-    pub completion_toasts: Vec<CompletionToast>,
     /// #213: the temporary link-refusal notice shown in the active
     /// terminal's header label until `expires_at`.
     pub active_notice: Option<ActiveNotice>,
@@ -116,27 +110,6 @@ impl Default for AppState {
     fn default() -> Self {
         Self::empty()
     }
-}
-
-/// An active toast notification item displayed in the toast overlay
-/// (`SessionCrash`: v0.4.2; `StartupCrash`: v0.4.8).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ToastItem {
-    SessionCrash {
-        terminal_id: TerminalId,
-        terminal_name: String,
-        exit_code: Option<u32>,
-        /// v0.5.0-mac.5a: see `TerminalStatus::Dead::signal`.
-        signal: Option<String>,
-    },
-    StartupCrash {
-        report_filename: String,
-        summary: String,
-        reports_dir: std::path::PathBuf,
-    },
-    /// v0.5.19 (#3): a one-line notice (`AppState::push_notice`). Belongs to
-    /// no terminal; closed with its dismiss button.
-    Notice { id: u64, text: String },
 }
 
 impl AppState {
@@ -176,11 +149,9 @@ impl AppState {
             modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
-            toasts: Vec::new(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             attention: HashMap::new(),
-            completion_toasts: Vec::new(),
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
@@ -218,11 +189,9 @@ impl AppState {
             modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
-            toasts: Vec::new(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             attention: HashMap::new(),
-            completion_toasts: Vec::new(),
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
@@ -337,19 +306,11 @@ impl AppState {
         }
     }
 
-    /// Drop the unread badges and toasts of a terminal that is going away.
-    /// Its toasts would point at nothing (v0.5.0-mac.5b QA: Reconnect /
-    /// Delete / click-to-activate did nothing); startup-crash toasts belong
-    /// to no terminal and stay.
+    /// Drop the unread badges and attention of a terminal that is going away.
     pub(crate) fn forget_terminal_notifications(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
         self.unread_failures.remove(&tid);
         self.attention.remove(&tid);
-        self.toasts.retain(|t| match t {
-            ToastItem::SessionCrash { terminal_id, .. } => *terminal_id != tid,
-            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => true,
-        });
-        self.completion_toasts.retain(|t| t.tid != tid);
         self.viewer.forget(tid);
     }
 
@@ -580,46 +541,6 @@ impl AppState {
         self.set_active_terminal(next_tid);
     }
 
-    /// Push a toast notification (v0.4.2 `SessionCrash`, v0.4.8
-    /// `StartupCrash`). Deduplicates on each variant's own identity
-    /// (`terminal_id` for `SessionCrash`, `report_filename` for
-    /// `StartupCrash`) — a no-op if a matching toast is already present —
-    /// and caps the list at 3 items (dropping the oldest item when full).
-    pub fn push_toast(&mut self, item: ToastItem) {
-        let is_duplicate = self.toasts.iter().any(|t| match (t, &item) {
-            (
-                ToastItem::SessionCrash { terminal_id: a, .. },
-                ToastItem::SessionCrash { terminal_id: b, .. },
-            ) => a == b,
-            (
-                ToastItem::StartupCrash {
-                    report_filename: a, ..
-                },
-                ToastItem::StartupCrash {
-                    report_filename: b, ..
-                },
-            ) => a == b,
-            (ToastItem::Notice { text: a, .. }, ToastItem::Notice { text: b, .. }) => a == b,
-            _ => false,
-        });
-        if is_duplicate {
-            return;
-        }
-        if self.toasts.len() >= 3 {
-            self.toasts.remove(0);
-        }
-        self.toasts.push(item);
-    }
-
-    /// Dismiss all `SessionCrash` toast notifications for `tid`. Does not
-    /// affect `StartupCrash` toasts, which are dismissed by
-    /// `report_filename` (see v0.4.8 Task 18).
-    pub fn dismiss_toast(&mut self, tid: TerminalId) {
-        self.toasts.retain(
-            |t| !matches!(t, ToastItem::SessionCrash { terminal_id, .. } if *terminal_id == tid),
-        );
-    }
-
     /// Look up a `TerminalSpec` by its `TerminalId` across all projects.
     pub fn find_terminal(&self, tid: TerminalId) -> Option<&TerminalSpec> {
         self.projects
@@ -723,107 +644,6 @@ mod tests {
         }
         let _ = (pid_a, pid_b);
         assert_eq!(state.live_terminal_count(), 2);
-    }
-
-    fn toast_exit_code(item: &ToastItem) -> Option<u32> {
-        match item {
-            ToastItem::SessionCrash { exit_code, .. } => *exit_code,
-            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => None,
-        }
-    }
-
-    fn toast_terminal_id(item: &ToastItem) -> TerminalId {
-        match item {
-            ToastItem::SessionCrash { terminal_id, .. } => *terminal_id,
-            ToastItem::StartupCrash { .. } | ToastItem::Notice { .. } => {
-                panic!("not a SessionCrash toast")
-            }
-        }
-    }
-
-    #[test]
-    fn push_toast_deduplicates_by_terminal_id() {
-        let (mut state, _) = AppState::seeded();
-        let tid = TerminalId::new();
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: tid,
-            terminal_name: "term-1".into(),
-            exit_code: Some(1),
-            signal: None,
-        });
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: tid,
-            terminal_name: "term-1-dup".into(),
-            exit_code: Some(2),
-            signal: None,
-        });
-        assert_eq!(state.toasts.len(), 1);
-        assert_eq!(toast_exit_code(&state.toasts[0]), Some(1));
-    }
-
-    #[test]
-    fn push_toast_caps_at_three_dropping_oldest() {
-        let (mut state, _) = AppState::seeded();
-        let t1 = TerminalId::new();
-        let t2 = TerminalId::new();
-        let t3 = TerminalId::new();
-        let t4 = TerminalId::new();
-
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t1,
-            terminal_name: "t1".into(),
-            exit_code: Some(1),
-            signal: None,
-        });
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t2,
-            terminal_name: "t2".into(),
-            exit_code: Some(2),
-            signal: None,
-        });
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t3,
-            terminal_name: "t3".into(),
-            exit_code: Some(3),
-            signal: None,
-        });
-        assert_eq!(state.toasts.len(), 3);
-
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t4,
-            terminal_name: "t4".into(),
-            exit_code: Some(4),
-            signal: None,
-        });
-        assert_eq!(state.toasts.len(), 3);
-        assert_eq!(toast_terminal_id(&state.toasts[0]), t2);
-        assert_eq!(toast_terminal_id(&state.toasts[1]), t3);
-        assert_eq!(toast_terminal_id(&state.toasts[2]), t4);
-    }
-
-    #[test]
-    fn dismiss_toast_removes_matching_terminal_id() {
-        let (mut state, _) = AppState::seeded();
-        let t1 = TerminalId::new();
-        let t2 = TerminalId::new();
-
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t1,
-            terminal_name: "t1".into(),
-            exit_code: Some(1),
-            signal: None,
-        });
-        state.push_toast(ToastItem::SessionCrash {
-            terminal_id: t2,
-            terminal_name: "t2".into(),
-            exit_code: Some(2),
-            signal: None,
-        });
-        assert_eq!(state.toasts.len(), 2);
-
-        state.dismiss_toast(t1);
-        assert_eq!(state.toasts.len(), 1);
-        assert_eq!(toast_terminal_id(&state.toasts[0]), t2);
     }
 }
 
@@ -978,12 +798,6 @@ mod v0_4_6_tests {
     fn default_app_state_has_empty_unread_failures() {
         let s = AppState::default();
         assert!(s.unread_failures.is_empty());
-    }
-
-    #[test]
-    fn default_app_state_has_empty_completion_toasts() {
-        let s = AppState::default();
-        assert!(s.completion_toasts.is_empty());
     }
 }
 

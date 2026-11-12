@@ -36,7 +36,7 @@ pub struct ViewerHostConfig {
 /// What the platform tells the App / router (through `DispatchOp::Viewer`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewerEvent {
-    /// The WebView exists (the App creates the toast overlay).
+    /// The WebView exists.
     Created,
     /// The WebView cannot be shown; the text is drawn in the body.
     Unavailable(String),

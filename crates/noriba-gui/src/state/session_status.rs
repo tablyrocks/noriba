@@ -1,7 +1,6 @@
 //! v0.4.6: session-level shell integration state derived from the OSC 133
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
-use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::{StatusDot, StatusLabel, StatusTone, WaitKind};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -168,14 +167,14 @@ pub fn main_terminal_status_label(
 }
 
 /// One completed command captured for the per-session history ring
-/// buffer. Feeds toast display and future block-history UI (Backlog §5.2).
+/// buffer. Feeds completion notifications and future block-history UI (Backlog §5.2).
 #[derive(Clone, Debug)]
 pub struct CommandRecord {
     pub command: Option<String>,
     pub start: Instant,
     pub duration: Duration,
     pub exit_code: Option<i32>,
-    /// Wall-clock time of finish, used for toast display and history sorting.
+    /// Wall-clock time of finish, used for notification text and history sorting.
     pub finished_at: SystemTime,
 }
 
@@ -188,15 +187,6 @@ pub struct ExitInfo {
     pub command: Option<String>,
     pub duration: Duration,
     pub finished_at: SystemTime,
-}
-
-/// A completion-notification card in `AppState.completion_toasts`.
-/// Distinct from v0.4.2's crash toast (`AppState.toasts`) but rendered
-/// into the same bottom-right vertical stack.
-#[derive(Clone, Debug)]
-pub struct CompletionToast {
-    pub tid: TerminalId,
-    pub record: CommandRecord,
 }
 
 #[cfg(test)]
@@ -502,7 +492,7 @@ mod osc7501_session_status_tests {
     use noriba_terminal::osc::{ProgramBlockedKind, ProgramState, ProgramStatusEvent};
 
     #[test]
-    fn session_with_active_osc7501_suppresses_exit_toast_and_derives_status() {
+    fn session_with_active_osc7501_suppresses_exit_notification_and_derives_status() {
         let mut s = Session::new_for_test();
         s.set_status(SessionStatus::Running {
             command: Some("agent-cli".into()),
@@ -590,7 +580,7 @@ mod osc7501_session_status_tests {
         assert!(!s.is_osc7501_active());
         assert!(matches!(s.status(), SessionStatus::Running { .. }));
 
-        // Toast & unread failure suppression test
+        // Notification & unread failure suppression test
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let mut app = App::new_test_app().expect("test app");
@@ -625,11 +615,11 @@ mod osc7501_session_status_tests {
             );
             app.sync_shell_integration_events();
 
-            // Both completion toast and unread failure must be suppressed
+            // Both completion notification and unread failure must be suppressed
             assert_eq!(
-                app.state().completion_toasts.len(),
+                app.test_pending_completion_count(),
                 0,
-                "OSC 133;D must not push to completion_toasts when OSC 7501 was active"
+                "OSC 133;D must not queue a completion notification when OSC 7501 was active"
             );
             assert!(
                 !app.state().unread_failures.contains_key(&tid),
@@ -640,7 +630,7 @@ mod osc7501_session_status_tests {
 
     #[test]
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    fn osc7501_cleared_before_exit_still_suppresses_toast_and_unread_failure() {
+    fn osc7501_cleared_before_exit_still_suppresses_notification_and_unread_failure() {
         let mut app = App::new_test_app().expect("test app");
         let (tid, _) = app.test_seed_fake_session();
         app.settings.notification.long_command_threshold_secs = 5;
@@ -695,8 +685,8 @@ mod osc7501_session_status_tests {
         );
         app.sync_shell_integration_events();
 
-        // Must still suppress toast and unread failure
-        assert_eq!(app.state().completion_toasts.len(), 0);
+        // Must still suppress notification and unread failure
+        assert_eq!(app.test_pending_completion_count(), 0);
         assert!(!app.state().unread_failures.contains_key(&tid));
     }
 
@@ -748,7 +738,7 @@ mod osc7501_session_status_tests {
 
         // Prior unread failure must be cleared on exit 0
         assert!(!app.state().unread_failures.contains_key(&tid));
-        assert_eq!(app.state().completion_toasts.len(), 0);
+        assert_eq!(app.test_pending_completion_count(), 0);
     }
 
     #[test]

@@ -48,8 +48,8 @@ tests_macos = [
   "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
   "noriba-gui[test:notification_pipeline]::osc_133_bytes_from_the_shell_take_a_session_from_running_to_finished",
   "noriba-gui[test:notification_pipeline]::a_failed_command_leaves_a_failed_badge_with_its_exit_code",
-  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash",
-  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_leaves_a_toast_and_one_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_queues_a_notification_and_no_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_queues_a_notification_and_one_flash",
 ]
 
 [[item]]

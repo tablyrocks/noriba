@@ -48,7 +48,7 @@ tests = [
 
 [[item]]
 id = "MARKS-004"
-title = "No sidebar row, rail tile, preview card, main header label, toast or tray popup draws a color emoji (no text run in the emoji ranges) for any state, mark, wait kind or toast kind, in a Light and a Dark theme"
+title = "No sidebar row, rail tile, preview card, main header label or tray popup draws a color emoji (no text run in the emoji ranges) for any state, mark, or wait kind, in a Light and a Dark theme"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
@@ -57,7 +57,6 @@ tests = [
   "noriba-gallery[test:no_emoji_in_status_paths]::cards_draw_no_emoji_for_every_state",
   "noriba-gallery[test:no_emoji_in_status_paths]::rail_draws_no_emoji_for_every_state",
   "noriba-gallery[test:no_emoji_in_status_paths]::header_labels_draw_no_emoji_for_every_state",
-  "noriba-gallery[test:no_emoji_in_status_paths]::toasts_draw_no_emoji_for_every_kind",
   "noriba-gallery[test:no_emoji_in_status_paths]::popup_draws_no_emoji_for_every_mark",
   "noriba-gallery[test:no_emoji_in_status_paths]::the_guard_catches_an_emoji",
 ]

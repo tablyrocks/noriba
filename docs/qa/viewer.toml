@@ -665,23 +665,18 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-028"
-title = "Once the page exists toasts are drawn on an overlay above it and their hit rectangle stays above the viewer body; the overlay presents only when its toasts change (a new toast is drawn, idle frames with or without a toast present nothing and a skipped frame keeps the toast's hit target; Windows also: a resize and a dismissed toast redraw it). Windows: the overlay swap chain (it presents on its own and shares the font loader, and may be dropped before its parent); while no WebView exists the main-window pixel scenes are unchanged. macOS: a transparent OverlayView is the container's topmost subview, its read-back frame is opaque at a toast card and clear over the page body, a click on the card reaches the router and drops the toast, a skipped overlay frame still takes the card in hitTest:, and right / left presses and drags on a card reach the terminal view"
+title = "The overlay surface primitives stay available above the viewer page (no toasts are drawn on it any more, #213). Windows: the overlay swap chain presents on its own and shares the font loader and may be dropped before its parent; the main-window pixel scenes are unchanged while no WebView exists. macOS: the hit-test rects pushed since a start index are returned"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
-  "noriba-gui[test:viewer_webview_windows]::toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable",
   "noriba-gui[test:viewer_overlay_windows]::a_window_backend_exposes_its_composition_and_an_offscreen_one_does_not",
   "noriba-gui[test:viewer_overlay_windows]::an_overlay_presents_on_its_own_swap_chain_and_shares_the_font_loader",
   "noriba-gui[test:viewer_overlay_windows]::an_overlay_can_be_dropped_before_its_parent",
   "gate:pixel-gui",
-  "noriba-gui[lib]::app::tests::viewer_surface::the_overlay_presents_only_when_its_toasts_change",
 ]
 tests_macos = [
-  "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
-  "noriba-gui[test:macos_events]::viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
   "noriba-gui[lib]::hit_test::tests::rects_from_returns_the_entries_pushed_since_start",
-  "noriba-gui[test:macos_events]::viewer::mev032_the_overlay_presents_only_when_its_toasts_change",
 ]
 
 [[item]]

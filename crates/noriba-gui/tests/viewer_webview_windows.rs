@@ -276,45 +276,6 @@ fn an_inline_modal_hides_the_webview() {
 }
 
 #[test]
-fn toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable() {
-    let mut f = Fixture::open("# Toast\n");
-    f.until("overlay", |f| {
-        f.app().test_overlay_present_count().is_some_and(|n| n > 0)
-    });
-    let tid = f.tid;
-    let before = f.app().test_overlay_present_count().unwrap();
-    f.app().test_push_completion_toast(tid);
-    f.h.send(WM_PAINT, 0, 0);
-    assert!(
-        f.app().test_overlay_present_count().unwrap() > before,
-        "the new toast was not presented on the overlay"
-    );
-    // An unchanged toast layer is not drawn again: the next paint skips it.
-    let drawn = f.app().test_overlay_present_count().unwrap();
-    f.h.send(WM_PAINT, 0, 0);
-    assert_eq!(
-        f.app().test_overlay_present_count().unwrap(),
-        drawn,
-        "an unchanged overlay was presented again"
-    );
-    // The toast is still the topmost hit, above the viewer body.
-    let rect = f
-        .app()
-        .test_widget_rect(&noriba_gui::widget_id::WidgetId::ToastCard(
-            tid,
-            noriba_gui::widget_id::ToastKind::Completion,
-        ))
-        .expect("toast hit rect");
-    let hit = f
-        .app()
-        .hit_test_at(rect.x + 20.0, rect.y + rect.height / 2.0);
-    assert!(
-        matches!(hit, Some(noriba_gui::widget_id::WidgetId::ToastCard(..))),
-        "{hit:?}"
-    );
-}
-
-#[test]
 fn clicks_and_the_wheel_reach_the_page() {
     use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP};
     let long: String = (0..300).map(|i| format!("para {i}\n\n")).collect();

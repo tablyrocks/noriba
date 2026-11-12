@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::state::app_state::{ActiveNotice, AppState, ToastItem};
+use crate::state::app_state::{ActiveNotice, AppState};
 
 /// How long a notice stays in the header.
 pub const NOTICE_DURATION: Duration = Duration::from_secs(4);
@@ -25,12 +25,6 @@ impl AppState {
             .filter(|n| now < n.expires_at)
             .map(|n| n.text.as_str())
     }
-
-    /// Close the notice toast with this id (a no-op when it is already gone).
-    pub fn dismiss_notice(&mut self, id: u64) {
-        self.toasts
-            .retain(|t| !matches!(t, ToastItem::Notice { id: i, .. } if *i == id));
-    }
 }
 
 #[cfg(test)]
@@ -38,10 +32,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn push_notice_sets_active_notice_not_a_toast() {
+    fn push_notice_sets_active_notice() {
         let mut state = AppState::empty();
         state.push_notice("File not found: a.md".into());
-        assert!(state.toasts.is_empty());
         let n = state.active_notice.as_ref().expect("an active notice");
         assert_eq!(n.text, "File not found: a.md");
         assert!(n.expires_at > Instant::now());

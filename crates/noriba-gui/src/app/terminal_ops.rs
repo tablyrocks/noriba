@@ -8,7 +8,6 @@ use std::path::Path;
 use noriba_pty::{NativePty, Pty, PtySpec};
 
 use crate::session::Session;
-use crate::state::app_state::ToastItem;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::{TerminalSpec, TerminalStatus};
@@ -344,7 +343,7 @@ impl App {
     /// Clean exits (exit_status.success == true) immediately close the terminal.
     /// Abnormal exits transition the terminal to `TerminalStatus::Dead`, which
     /// is shown by the main header's inline `[ Reconnect ]` / `[ Close ]`
-    /// buttons (#213); no toast is pushed.
+    /// buttons (#213).
     ///
     /// A session that closed or turned Dead this call forces the next
     /// frame full (`FramePolicy`, v0.5.0-mac.5b). A Dead session stays in
@@ -386,7 +385,7 @@ impl App {
                     None => (None, None),
                 };
                 spec.status = TerminalStatus::Dead { exit_code, signal };
-                // #213: no crash toast — the main header shows the death
+                // #213: no crash card — the main header shows the death
                 // with inline [Reconnect] / [Close] buttons instead.
                 self.state.attention.remove(&tid);
                 self.mark_dirty();
@@ -422,11 +421,6 @@ impl App {
     /// Status of terminal `tid` in `AppState`, if present.
     pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
         self.state.find_terminal(tid).map(|t| t.status.clone())
-    }
-
-    /// Active crash recovery toast notifications.
-    pub fn toasts(&self) -> &[ToastItem] {
-        &self.state.toasts
     }
 
     /// The currently active terminal id, if any.

@@ -133,6 +133,17 @@ pub fn draw_status_label(
     }
 }
 
+/// Header text of a dead terminal. A signal death (unix; `signal` is the
+/// `strsignal` text, e.g. `"Segmentation fault: 11"`) wins over the exit
+/// code, because portable-pty reports code 1 for every signal death.
+pub fn dead_status_text(exit_code: Option<u32>, signal: Option<&str>) -> String {
+    match (signal.filter(|s| !s.is_empty()), exit_code) {
+        (Some(sig), _) => format!("Terminated by signal: {sig}"),
+        (None, Some(code)) => format!("Process exited with code {code}"),
+        (None, None) => "Process exited unexpectedly".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,5 +176,34 @@ mod tests {
             StatusTone::Success,
         );
         assert_eq!(l.text(), "ab");
+    }
+
+    #[test]
+    fn dead_text_prefers_the_signal_name() {
+        assert_eq!(
+            dead_status_text(Some(1), Some("Segmentation fault: 11")),
+            "Terminated by signal: Segmentation fault: 11"
+        );
+        assert_eq!(
+            dead_status_text(None, Some("Killed: 9")),
+            "Terminated by signal: Killed: 9"
+        );
+    }
+
+    #[test]
+    fn dead_text_falls_back_to_the_exit_code() {
+        assert_eq!(
+            dead_status_text(Some(1), None),
+            "Process exited with code 1"
+        );
+        assert_eq!(
+            dead_status_text(Some(101), Some("")),
+            "Process exited with code 101"
+        );
+    }
+
+    #[test]
+    fn dead_text_without_code_or_signal_is_unexpected_exit() {
+        assert_eq!(dead_status_text(None, None), "Process exited unexpectedly");
     }
 }

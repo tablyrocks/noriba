@@ -182,28 +182,3 @@ fn a_saved_theme_is_used_at_boot() {
     assert_eq!(app.test_palette(), Palette::for_theme(theme));
     assert_eq!(app.window().test_dark_chrome_requests(), vec![true]);
 }
-
-/// The toast overlay keeps its last frame while its toasts are unchanged
-/// (`app/overlay.rs`); a theme change must draw it again in the new palette.
-#[cfg(target_os = "windows")]
-#[test]
-fn a_theme_change_redraws_the_toast_overlay() {
-    let mut app = App::new_test_app().expect("test app");
-    assert!(app.test_attach_overlay(), "overlay created");
-    let tid = app.test_seed_active_terminal();
-    app.test_push_completion_toast(tid);
-    app.render().expect("frame 1");
-    let drawn = app.test_overlay_present_count().expect("overlay");
-    app.render().expect("frame 2");
-    assert_eq!(
-        app.test_overlay_present_count(),
-        Some(drawn),
-        "unchanged toasts are not drawn again"
-    );
-    app.apply_theme_for_test(AppTheme {
-        concept: ThemeConcept::Ocean,
-        mode: ThemeMode::Dark,
-    });
-    app.render().expect("frame 3");
-    assert_eq!(app.test_overlay_present_count(), Some(drawn + 1));
-}

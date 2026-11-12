@@ -14,8 +14,8 @@ use crate::viewer::{sidebar_v0516_section, status_marks_section, status_popup_se
 use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
     PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ScaledTerminalRenderer,
-    Sidebar, Splitter, SplitterDragState, StatusDot, StatusLabel, StatusTone, TOAST_HEIGHT,
-    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification, ViewerContainer, WaitKind,
+    Sidebar, Splitter, SplitterDragState, StatusDot, StatusLabel, StatusTone, TerminalBadges,
+    TerminalListItem, ViewerContainer, WaitKind,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -63,8 +63,6 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
-        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
-        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification (notice)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (code)
@@ -647,50 +645,6 @@ pub fn draw_widgets_page(
         s.draw(canvas, palette);
     }
     y += 160.0 + SECTION_GAP;
-
-    draw_caption(
-        canvas,
-        fonts,
-        palette,
-        y,
-        "ToastNotification — session crash recovery (v0.4.2)",
-    );
-    y += CAPTION_HEIGHT;
-    let toast_samples = [
-        ("PowerShell (exit 1)", Some(1)),
-        ("cargo test (:8080)", Some(101)),
-        ("WSL bash (unexpected exit)", None),
-    ];
-    for (col, (name, code)) in toast_samples.into_iter().enumerate() {
-        let card = ToastNotification::new_crash(
-            Rect::new(
-                CANVAS_PAD_X + col as f32 * (TOAST_WIDTH + 16.0),
-                y,
-                TOAST_WIDTH,
-                TOAST_HEIGHT,
-            ),
-            name,
-            code,
-            None,
-        );
-        card.draw_with_shadow(canvas, fonts, palette, Some(level1));
-    }
-    y += TOAST_HEIGHT + SECTION_GAP;
-
-    draw_caption(
-        canvas,
-        fonts,
-        palette,
-        y,
-        "ToastNotification — notice (v0.5.19)",
-    );
-    y += CAPTION_HEIGHT;
-    ToastNotification::new_notice(
-        Rect::new(CANVAS_PAD_X, y, TOAST_WIDTH, TOAST_HEIGHT),
-        r"File not found: C:\work\docs\plan.md",
-    )
-    .draw_with_shadow(canvas, fonts, palette, Some(level1));
-    y += TOAST_HEIGHT + SECTION_GAP;
 
     // ── ViewerContainer (v0.5.0) ──
     draw_caption(

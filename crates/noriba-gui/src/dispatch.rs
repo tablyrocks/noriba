@@ -9,7 +9,7 @@ use noriba_gallery::primitives::Rect;
 use noriba_messaging::mirror::InputKey;
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{NewTerminalShell, ToastActionKind, ToastKind, WidgetId};
+use crate::widget_id::{NewTerminalShell, WidgetId};
 
 /// Which mouse button produced a widget click. Mirrors
 /// `crate::window::MouseButton` (the Win32-facing enum) but lives here
@@ -34,11 +34,6 @@ pub struct ClickCtx {
 /// The semantic action a widget click resolves to. `App::dispatch`
 /// matches on this; Task 7 leaves every arm as an unimplemented debug
 /// log, and Tasks 8-13 flip each on in turn.
-///
-/// v0.4.8: `StartupCrashToast{OpenFolder,Dismiss}` both carry a
-/// `report_filename: String` payload, which is not `Copy` —
-/// `WidgetAction` dropped its blanket `Copy` derive for this reason
-/// (mirrors the same change on `WidgetId`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum WidgetAction {
     NewProject,
@@ -122,45 +117,6 @@ pub enum WidgetAction {
     /// Terminal Settings modal: mouse press on color scheme list scrollbar track/thumb.
     TerminalSettingsSchemeScrollbarDown {
         at_y: f32,
-    },
-    /// Toast notification action (v0.4.2): reconnect crashed session.
-    ToastReconnect(TerminalId),
-    /// Toast notification action (v0.4.2): delete crashed session.
-    ToastDelete(TerminalId),
-    /// Toast notification action (v0.4.2, kind added v0.4.6): dismiss a
-    /// crash or completion notification toast. `kind` selects which
-    /// `AppState` stack (`toasts` vs `completion_toasts`) to remove from.
-    ToastDismiss {
-        tid: TerminalId,
-        kind: ToastKind,
-    },
-    /// Toast card body click (v0.4.6 revision 2026-09-23): activates the
-    /// referenced terminal AND removes only that toast from its stack.
-    /// Scoped narrowly to the toast surface — other activation paths
-    /// (sidebar row, preview card, `Alt+N`) still leave toasts in place
-    /// so the [Reconnect]/[Delete] affordances stay reachable on crash
-    /// cards even after the user peeks at the terminal.
-    ToastCardClick {
-        tid: TerminalId,
-        kind: ToastKind,
-    },
-    /// StartupCrash toast (v0.4.8): "Open reports folder" button.
-    /// Identified by `report_filename` (like `StartupCrashToastDismiss`)
-    /// since `widget_id_to_action` is a pure function with no `AppState`
-    /// access to resolve `report_filename` -> `reports_dir` itself;
-    /// `App::dispatch` looks up the matching `ToastItem::StartupCrash` and
-    /// calls `Window::open_reports_folder` with its `reports_dir`.
-    StartupCrashToastOpenFolder {
-        report_filename: String,
-    },
-    /// StartupCrash toast (v0.4.8): dismiss button. Identified by
-    /// `report_filename` since a startup-crash toast has no `TerminalId`.
-    StartupCrashToastDismiss {
-        report_filename: String,
-    },
-    /// v0.5.19: dismiss button of a notice toast.
-    NoticeToastDismiss {
-        id: u64,
     },
     /// v0.5.17: a click on the header's reply button or inside its panel.
     RemoteInput(RemoteInputAction),
@@ -322,23 +278,6 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsHideMessage
         | WidgetId::TerminalSettingsOptionAsMeta => {
             Some(WidgetAction::TerminalSettingsClick(widget))
-        }
-        WidgetId::ToastCard(tid, kind) => Some(WidgetAction::ToastCardClick { tid, kind }),
-        WidgetId::ToastAction(tid, kind, action) => match (kind, action) {
-            (ToastKind::Crash, ToastActionKind::Reconnect) => {
-                Some(WidgetAction::ToastReconnect(tid))
-            }
-            (ToastKind::Crash, ToastActionKind::Delete) => Some(WidgetAction::ToastDelete(tid)),
-            (_, ToastActionKind::Dismiss) => Some(WidgetAction::ToastDismiss { tid, kind }),
-            // Completion toasts only support Dismiss (no Reconnect/Delete CTAs).
-            (ToastKind::Completion, _) => None,
-        },
-        WidgetId::StartupCrashToastDismissButton { report_filename } => {
-            Some(WidgetAction::StartupCrashToastDismiss { report_filename })
-        }
-        WidgetId::NoticeToastDismissButton { id } => Some(WidgetAction::NoticeToastDismiss { id }),
-        WidgetId::StartupCrashToastFolderButton { report_filename } => {
-            Some(WidgetAction::StartupCrashToastOpenFolder { report_filename })
         }
     }
 }
@@ -555,116 +494,6 @@ mod tests {
             Some(WidgetAction::TerminalSettingsClick(
                 WidgetId::TerminalSettingsOptionAsMeta
             ))
-        );
-    }
-}
-
-#[cfg(test)]
-mod v0_4_6_dispatch_tests {
-    use super::*;
-
-    fn ctx() -> ClickCtx {
-        ClickCtx {
-            button: MouseButton::Left,
-            click_count: 1,
-            mods: 0,
-        }
-    }
-
-    #[test]
-    fn toast_card_click_routes_to_toast_card_click_with_kind() {
-        // Toast card body click is a combined activate+dismiss action; the
-        // dispatch preserves `kind` so the handler knows which stack to
-        // remove the toast from (see WidgetAction::ToastCardClick doc).
-        let tid = TerminalId::new();
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastCard(tid, ToastKind::Crash),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            Some(WidgetAction::ToastCardClick {
-                tid,
-                kind: ToastKind::Crash,
-            })
-        );
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastCard(tid, ToastKind::Completion),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            Some(WidgetAction::ToastCardClick {
-                tid,
-                kind: ToastKind::Completion,
-            })
-        );
-    }
-
-    #[test]
-    fn crash_toast_action_reconnect_routes_correctly() {
-        let tid = TerminalId::new();
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Reconnect),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            Some(WidgetAction::ToastReconnect(tid))
-        );
-    }
-
-    #[test]
-    fn completion_toast_action_reconnect_is_ignored() {
-        let tid = TerminalId::new();
-        // Reconnect on a Completion card must NOT dispatch reconnect
-        // (Completion toast has no Reconnect button; guard defensively).
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastAction(tid, ToastKind::Completion, ToastActionKind::Reconnect),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn toast_dismiss_carries_kind() {
-        let tid = TerminalId::new();
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Dismiss),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            Some(WidgetAction::ToastDismiss {
-                tid,
-                kind: ToastKind::Crash
-            })
-        );
-        assert_eq!(
-            widget_id_to_action(
-                WidgetId::ToastAction(tid, ToastKind::Completion, ToastActionKind::Dismiss),
-                0.0,
-                0.0,
-                None,
-                &ctx()
-            ),
-            Some(WidgetAction::ToastDismiss {
-                tid,
-                kind: ToastKind::Completion
-            })
         );
     }
 }

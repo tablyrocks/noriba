@@ -104,7 +104,7 @@ tests_macos = [
 
 [[item]]
 id = "RENDER-009"
-title = "Metal elevation shadows (gallery Elevation / PreviewCard scenes) and the gui snapshot scenes (startup screen, toasts, modals) match the blessed macOS baselines pixel for pixel (the baseline itself is judged by RENDER-017)"
+title = "Metal elevation shadows (gallery Elevation / PreviewCard scenes) and the gui snapshot scenes (startup screen, modals) match the blessed macOS baselines pixel for pixel (the baseline itself is judged by RENDER-017)"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "auto"
@@ -213,7 +213,7 @@ expect = "The toast and MainTerminal are both intact, and the modal is intact wh
 
 [[item]]
 id = "RENDER-017"
-title = "Before the first macOS `qa bless`, the `--snapshot` BMPs (gallery Elevation / PreviewCard tiles, gui base / toasts / modal scenes) look like the Windows screenshots: soft shadows, uncut corners, MainTerminal glow, readable text"
+title = "Before the first macOS `qa bless`, the `--snapshot` BMPs (gallery Elevation / PreviewCard tiles, gui base / modal scenes) look like the Windows screenshots: soft shadows, uncut corners, MainTerminal glow, readable text"
 introduced = "v0.4.18"
 os = ["macos"]
 kind = "manual"

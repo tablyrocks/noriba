@@ -11,9 +11,7 @@ use noriba_terminal::{SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent};
 use crate::platform::Window;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
-use crate::state::session_status::{
-    CommandRecord, CompletionToast, ExitInfo, RunBy, SessionStatus,
-};
+use crate::state::session_status::{CommandRecord, ExitInfo, RunBy, SessionStatus};
 
 use super::{App, BellFlashAnim, BellStyle, evaluate_bell_dispatch};
 
@@ -203,7 +201,7 @@ impl App {
 
     /// v0.4.6: drain every session's OSC 133 event queue and update
     /// `SessionStatus`, `command_history`, `unread_failures`, and
-    /// `completion_toasts` + taskbar flash accordingly (spec §6.1 / §6.4).
+    /// queued completion notifications + taskbar flash accordingly (spec §6.1 / §6.4).
     ///
     /// Called once per `App::render()` after `sync_terminal_cwds` — status
     /// changes may drive UI redraws that need the freshest names/cwds
@@ -303,7 +301,7 @@ impl App {
                 };
                 session.push_command_record(record.clone());
 
-                let suppress_toast_and_failures =
+                let suppress_notify_and_failures =
                     session.is_osc7501_active() || session.osc7501_seen_in_command();
                 session.clear_osc7501();
 
@@ -314,7 +312,7 @@ impl App {
                     finished_at: Instant::now(),
                 });
 
-                if suppress_toast_and_failures {
+                if suppress_notify_and_failures {
                     if exit_code == Some(0) {
                         self.state.unread_failures.remove(&tid);
                     }
@@ -352,12 +350,6 @@ impl App {
                                 duration_secs: record.duration.as_secs(),
                             },
                         ));
-                        self.state
-                            .completion_toasts
-                            .push(CompletionToast { tid, record });
-                        while self.state.completion_toasts.len() > 3 {
-                            self.state.completion_toasts.remove(0);
-                        }
                         if !window_active {
                             self.flash_taskbar_for_notify();
                         }

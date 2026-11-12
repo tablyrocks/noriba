@@ -268,8 +268,6 @@ impl App {
             messaging_failed: std::collections::HashMap::new(),
             messaging_sync_start: false,
             viewer_copy_request: 0,
-            overlay: None,
-            overlay_drawn: None,
             viewer_declared: None,
             viewer_watched: std::collections::HashSet::new(),
             viewer_watch_disabled: false,

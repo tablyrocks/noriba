@@ -307,12 +307,12 @@ fn launch_spec_without_hook_files_is_the_plain_login_launch() {
 }
 
 /// Spec §3-4: crashes detected at startup reach the macOS `App` as
-/// an OS notification (#213), not a toast.
+/// an OS notification (#213); construction with a crash list must succeed.
 #[test]
-fn test_app_new_macos_no_toast_for_previous_crashes() {
+fn test_app_new_macos_accepts_previous_crashes() {
     use noriba_gui::crash::PreviousCrash;
 
-    let Some(backend) = metal_backend("test_app_new_macos_no_toast_for_previous_crashes") else {
+    let Some(backend) = metal_backend("test_app_new_macos_accepts_previous_crashes") else {
         return;
     };
     let wake_fn: noriba_pty::WakeFn = Arc::new(|| {});
@@ -322,7 +322,7 @@ fn test_app_new_macos_no_toast_for_previous_crashes() {
         timestamp: "2026-09-29T10:11:12.345Z".into(),
     }];
 
-    let app = App::new_macos(
+    let _app = App::new_macos(
         backend,
         Window::headless(),
         wake_fn,
@@ -339,8 +339,6 @@ fn test_app_new_macos_no_toast_for_previous_crashes() {
         None,
     )
     .expect("App::new_macos");
-
-    assert!(app.toasts().is_empty(), "startup crashes no longer toast");
 }
 
 /// An `App` whose hook dir holds real hook files, built with `settings`

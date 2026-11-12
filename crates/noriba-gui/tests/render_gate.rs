@@ -65,8 +65,8 @@ fn render_after_restore_calls_present_again() {
 
 /// Regression for QA-6 (v0.4.7 manual QA): when the window is minimized and a
 /// long-running command reports completion via OSC 133 D, `App::render`'s
-/// Phase A must still drive the notification pipeline — pushing a completion
-/// toast AND flashing the taskbar — even though Phase B is skipped by
+/// Phase A must still drive the notification pipeline — queueing a completion
+/// notification AND flashing the taskbar — even though Phase B is skipped by
 /// Gate 1. Pairs with the wnd_proc-level fix that dispatches `on_paint`
 /// directly on `WM_NORIBA_WAKE` while iconic, so `App::render` actually
 /// runs to reach this code path in production.

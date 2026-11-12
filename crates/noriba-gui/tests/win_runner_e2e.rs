@@ -147,7 +147,7 @@ fn after_both_buttons_are_released_a_left_click_reaches_the_mouse_app() {
 // ---- NOTIF-007 (b) ------------------------------------------------------------
 
 #[test]
-fn minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes() {
+fn minimized_window_flashes_and_queues_a_notification_when_a_command_finishes() {
     let mut e = e2e();
     let tid = e.tid;
     e.paint();
@@ -166,20 +166,21 @@ fn minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes() {
         ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
     );
     let before = e.app().flash_taskbar_call_count();
+    let _ = e.app().window().test_os_notify_commands();
     e.h.send(WM_NORIBA_WAKE, 0, 0); // iconic: wnd_proc paints directly
     assert_eq!(
         e.app().flash_taskbar_call_count(),
         before + 1,
         "the taskbar flashes"
     );
-    assert!(
-        e.app()
-            .state()
-            .completion_toasts
-            .iter()
-            .any(|t| t.tid == tid),
-        "the completion toast is left for after the restore"
-    );
+    let posts = e
+        .app()
+        .window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter(|c| matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { tid: t, .. } if *t == tid))
+        .count();
+    assert_eq!(posts, 1, "the completion is posted to the OS once");
 }
 
 // ---- CRASH-012 ----------------------------------------------------------------
@@ -194,7 +195,6 @@ fn startup_crash_notification_click_opens_the_reports_dir() {
             timestamp: "2026-10-01T00:00:00Z".into(),
         }],
     );
-    assert!(e.app().state().toasts.is_empty(), "no in-app toast");
     e.app_mut()
         .on_os_notification_clicked(noriba_gui::os_notify::CRASH_REPORT_TID);
     assert_eq!(

@@ -15,11 +15,10 @@ use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::attention::{Attention, AttentionSource};
-use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::project::TerminalStatus;
-use noriba_gui::state::session_status::{CommandRecord, CompletionToast, ExitInfo};
+use noriba_gui::state::session_status::ExitInfo;
 use noriba_render::snapshot::{self, Image};
 use noriba_viewer::link::ExternalKind;
 
@@ -111,27 +110,6 @@ fn scene_settings_appearance(app: &mut App) {
 }
 fn scene_settings_notifications(app: &mut App) {
     scene_settings_tab(app, SettingsTab::Notifications)
-}
-fn scene_toasts(app: &mut App) {
-    scene_base(app);
-    let tid = app.test_state_mut().active_terminal.expect("active");
-    let state = app.test_state_mut();
-    state.push_toast(ToastItem::SessionCrash {
-        terminal_id: tid,
-        terminal_name: "crashed".into(),
-        exit_code: Some(1),
-        signal: None,
-    });
-    state.completion_toasts.push(CompletionToast {
-        tid,
-        record: CommandRecord {
-            command: Some("cargo build".into()),
-            start: Instant::now(),
-            duration: Duration::from_secs(7),
-            exit_code: Some(0),
-            finished_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
-        },
-    });
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);
@@ -298,7 +276,6 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("settings-notifications", scene_settings_notifications, None),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
-    ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
     ("link-hover", scene_link_hover, None),
