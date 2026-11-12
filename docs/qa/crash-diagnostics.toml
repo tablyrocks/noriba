@@ -228,10 +228,11 @@ reason = "os-event"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/app/os_notify.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
 ]
 steps = """
-1. Produce a crash report or place one in ~/Library/Application Support/noriba/crash-reports.
-2. Relaunch noriba.
-3. Click the `noriba: Crash report detected` notification banner.
+1. From Terminal.app run `kill -SEGV $(pgrep -x noriba)`
+2. Start noriba.app again
+3. Click the `noriba: Crash report detected` notification (banner or Notification Center)
 """
 expect = "Finder opens showing the crash-reports folder."

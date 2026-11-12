@@ -232,17 +232,11 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-014"
-title = "Command completion OS notification lifecycle: post when not looked at, removed on activation or new command or close, hide-body fallback, disabled suppresses"
+title = "Command completion OS notification lifecycle: post when not looked at, removed on activation or new command, hide-body fallback, disabled suppresses"
 introduced = "v0.5.38"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::os_notify::planner::tests::test_command_completion_posts_os_notification",
-  "noriba-gui[lib]::os_notify::planner::tests::a_completion_notification_is_removed_once_the_terminal_is_looked_at",
-  "noriba-gui[lib]::os_notify::planner::tests::a_new_command_start_removes_the_stale_completion",
-  "noriba-gui[lib]::os_notify::planner::tests::a_completion_respects_hide_body_and_disabled",
-]
-tests_macos = [
   "noriba-gui[lib]::os_notify::planner::tests::test_command_completion_posts_os_notification",
   "noriba-gui[lib]::os_notify::planner::tests::a_completion_notification_is_removed_once_the_terminal_is_looked_at",
   "noriba-gui[lib]::os_notify::planner::tests::a_new_command_start_removes_the_stale_completion",

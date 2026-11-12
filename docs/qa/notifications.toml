@@ -42,6 +42,7 @@ kind = "auto"
 tests_macos = [
   "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_queues_a_notification_and_one_flash",
   "noriba-gui[lib]::platform::macos::tests::notify::dock_attention_is_a_single_informational_bounce",
+  "noriba-gui[lib]::os_notify::planner::tests::test_command_completion_posts_os_notification",
 ]
 
 [[item]]

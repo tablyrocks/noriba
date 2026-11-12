@@ -137,8 +137,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   OS notifications for background commands, and cwd tracking.
 - **Bell**: sound, visual flash, taskbar flash / Dock bounce and an unread bell icon on
   background terminals (`All` / `Audible` / `Visual` / `Off`).
-- **Crash recovery**: a shell that dies keeps its output and gets an exited icon and inline header actions
-  with **Reconnect** / **Delete** / **Dismiss**.
+- **Crash recovery**: a shell that dies keeps its output and gets an exited icon and
+  **Reconnect** / **Close** buttons in its header.
 
 ### Input
 - Japanese / CJK IME with inline composition (IMM32 on Windows: MS-IME, ATOK, Google
