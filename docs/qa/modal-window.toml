@@ -221,7 +221,7 @@ expect = "The modal disappears with the main window and comes back above it, act
 
 [[item]]
 id = "MODAL-018"
-title = "Background processing keeps running while a modal is open: PTY output, the completion toast and the bell"
+title = "Background processing keeps running while a modal is open: PTY output, the completion notification and the bell"
 introduced = "v0.4.19"
 os = ["windows"]
 kind = "manual"
@@ -236,7 +236,7 @@ steps = """
 1. Open a second terminal (Ctrl+Shift+T) and in it run `Start-Sleep 6; echo done; [char]7`
 2. Immediately switch to the first terminal (Ctrl+Shift+1) and open Terminal Settings (Ctrl+,); keep it open for 8 seconds
 """
-expect = "While the modal stays open and responsive, the second terminal's completion toast and its bell badge appear behind it and the bell plays; after closing the modal, its preview shows `done`"
+expect = "While the modal stays open and responsive, the second terminal's completion notification and its bell badge appear behind it and the bell plays; after closing the modal, its preview shows `done`"
 
 [[item]]
 id = "MODAL-019"

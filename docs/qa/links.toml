@@ -156,7 +156,7 @@ tests_macos = [
 
 [[item]]
 id = "LINK-007"
-title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a toast, and it also works in a mouse-tracking Claude Code on macOS"
+title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a notice, and it also works in a mouse-tracking Claude Code on macOS"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "manual"
@@ -172,7 +172,7 @@ steps = """
 1. In Claude Code, edit a file so it prints `Update(<path>)`, then Ctrl+click (Cmd+click on macOS) the path: a Markdown / source file opens in the viewer, and `path:12` opens at line 12
 2. Ctrl+click an `https://` URL: the confirmation modal appears (Enter / Esc cancel), and Open launches the default browser
 3. Ctrl+click an image path: it opens in the viewer at once, fitted, with no confirmation. Ctrl+click a folder path and a `.docx` path: each asks first, and Open launches the default app (Explorer / Finder for the folder). On Windows the `.docx` goes through ShellExecuteW without COM, so check it opens
-4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a one-line notice toast, nothing launches
+4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a temporary header notice, nothing launches
 5. On macOS run Claude Code (it turns on mouse tracking): Cmd+click an existing path still opens it, while Cmd+click on a missing path reaches Claude Code as an ordinary click
 6. Hold Ctrl / Cmd over a link: hand cursor and an underline on every row of a wrapped link; release it: both go away
 """

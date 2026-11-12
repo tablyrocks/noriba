@@ -567,7 +567,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-023"
-title = "The viewer page is created on the first display and closing the viewer hides it without destroying it; nothing is created without the viewer enabled. Windows: WebView2 (same browser process after a close; nothing without a data folder). macOS: the WKWebView is placed in the container above the terminal and below the toast overlay at the declared body rect with only its two bottom corners rounded and link preview turned off (a Force click on a link cannot load it outside the navigation delegate), the App hears ViewerCreated, the same WKWebView is reused after a close, and an apply_viewer turn queued before shutdown does not create it again"
+title = "The viewer page is created on the first display and closing the viewer hides it without destroying it; nothing is created without the viewer enabled. Windows: WebView2 (same browser process after a close; nothing without a data folder). macOS: the WKWebView is placed in the container above the terminal at the declared body rect with only its two bottom corners rounded and link preview turned off (a Force click on a link cannot load it outside the navigation delegate), the App hears ViewerCreated, the same WKWebView is reused after a close, and an apply_viewer turn queued before shutdown does not create it again"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -761,7 +761,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-033"
-title = "Real operation of the Windows WebView2 viewer (mouse, keys, focus, pixels, DPI, toasts)"
+title = "Real operation of the Windows WebView2 viewer (mouse, keys, focus, pixels, DPI, notifications)"
 introduced = "v0.5.0"
 os = ["windows"]
 kind = "manual"
@@ -774,7 +774,7 @@ steps = """
 3. With the page focused hold Ctrl+Shift+Up then release Ctrl: the project cycle commits (the Ctrl key-up comes from the page through AcceleratorKeyPressed). With the page focused press Alt+F4 and then Alt+Space and record what each does (expected: Alt+F4 starts noriba's exit flow as from the terminal; Alt+Space opens no system menu and types nothing into the terminal)
 4. Switch to the terminal and type Japanese with ATOK and MS-IME: conversion works right after leaving the page
 5. Drag the window to a monitor with a different DPI: the page stays aligned with the body
-6. Trigger a completion toast over the viewer body: it is drawn above the page and clickable
+6. Trigger a completion in another terminal (e.g. `sleep 6 && echo done`) and switch away: an OS notification banner appears outside the page, and selecting it brings noriba forward with that terminal selected
 7. Close the viewer (Ctrl+Shift+W): the area shows the terminal again, no stale page picture is left behind
 8. Switch to another app and back: focus is in the terminal (R3); with the viewer focused while noriba is in the background the terminal cursor may stay hollow while keys reach the terminal until the next click
 """
@@ -849,7 +849,7 @@ tests = [
 
 [[item]]
 id = "VIEW-039"
-title = "Real operation of the macOS WKWebView viewer (mouse, cursor, toasts, Quote copy, Finder drop, displays)"
+title = "Real operation of the macOS WKWebView viewer (mouse, cursor, notifications, Quote copy, Finder drop, displays)"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "manual"
@@ -861,7 +861,7 @@ paths = [
 ]
 steps = """
 1. Run `noriba-cli open README.md` in a terminal. Click-drag to select text, double-click a word, scroll with the trackpad / wheel, hover a link (the cursor becomes a pointing hand)
-2. Trigger a completion toast (e.g. `sleep 6 && echo done` in another terminal) while the viewer is shown: the toast is drawn above the page and a click on it works. Known behaviour (Gate 2 C-M5): when the page had keyboard focus, clicking the toast moves focus to the terminal (the click goes through the terminal view and activates the toast's terminal); the page does not keep focus
+2. Trigger a completion (e.g. `sleep 6 && echo done` in another terminal) while the viewer is shown: an OS notification banner appears, and clicking it activates noriba and selects that terminal. Known behaviour (Gate 2 C-M5): the page does not keep keyboard focus after the terminal is activated
 3. Select text in the page and press Cmd+C: the clipboard holds the Quote form (`path:line "text"`)
 4. Drag a file from Finder onto the page: the page does not navigate or change
 5. Move the window between a Retina and a non-Retina display (spec R5): the page stays aligned with the body and sharp

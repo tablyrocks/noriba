@@ -1,5 +1,5 @@
 area = "crash-diagnostics"
-title = "Crash reports, minidumps, signal handler, startup crash toast"
+title = "Crash reports, minidumps, signal handler, startup crash notification"
 
 [[item]]
 id = "CRASH-001"
@@ -162,7 +162,7 @@ tests = [
 
 [[item]]
 id = "CRASH-014"
-title = "Windows: Open reports folder on the StartupCrash toast opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
+title = "Windows: Open reports folder on the StartupCrash notification opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
 introduced = "v0.4.17"
 os = ["windows"]
 kind = "manual"
@@ -174,7 +174,7 @@ paths = [
 ]
 steps = """
 1. Run `noriba --native-crash-test`, then start noriba normally
-2. Click `[Open reports folder]` on the toast
+2. Click `[Open reports folder]` on the notification
 """
 expect = "Explorer opens `%APPDATA%\\noriba\\crash-reports\\`"
 

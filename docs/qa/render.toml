@@ -14,7 +14,7 @@ tests = [
 
 [[item]]
 id = "RENDER-002"
-title = "During cursor blink, sidebar hover and modal / toast dirty rects (rect geometry only; the visible toast / modal check is RENDER-016) draw without blink trails"
+title = "During cursor blink, sidebar hover and modal dirty rects (rect geometry only; the visible modal check is RENDER-016) draw without blink trails"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "auto"
@@ -194,7 +194,7 @@ tests_macos = [
 
 [[item]]
 id = "RENDER-016"
-title = "During cursor blink, a completion toast and opening / closing Terminal Settings show no missing pieces or trails"
+title = "During cursor blink, a completion notification and opening / closing Terminal Settings show no missing pieces or trails"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "manual"
@@ -206,10 +206,10 @@ paths = [
   "crates/noriba-render/src/metal/partial.rs",
 ]
 steps = """
-1. With the cursor blinking, run `sleep 6 && echo done` and switch to another terminal so a completion toast appears
+1. With the cursor blinking, run `sleep 6 && echo done` and switch to another terminal so a completion notification is posted
 2. With the cursor blinking, open Terminal Settings with Cmd+, and close it again
 """
-expect = "The toast and MainTerminal are both intact, and the modal is intact while open and after closing"
+expect = "The MainTerminal is intact, and the modal is intact while open and after closing"
 
 [[item]]
 id = "RENDER-017"

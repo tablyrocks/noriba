@@ -43,7 +43,7 @@
 - **Windows Painting & Follow-up Frames**: `wnd_proc` calls `ValidateRect` after Paint, wiping any `InvalidateRect` made inside `render`; follow-ups use `Window::request_frame_after_render` / `request_frame_at`. Main-window-only repaints use `window().invalidate()`; `App::invalidate` also repaints modal windows.
 - **Direct2D Clip Pop**: A Direct2D `PushAxisAlignedClip` is always popped, even on error paths.
 - **Blink-Park Refresh**: The blink-park predicate must be refreshed wherever modal / spawn / close / settings state changes.
-- **Toast Overlay**: The toast overlay is redrawn only when its toast views change (`app/overlay.rs`): the layer stays a pure function of them; hover- or time-driven toast state belongs in `ToastNodeView`.
+- **Native Notifications & Inline Notices (#213)**: In-app floating toast overlays are decommissioned; command completion and startup crash reports route through native OS notifications (`os_notify`), dead sessions offer inline header action buttons (`Reconnect`, `Close`), and link errors use a temporary header status notice.
 - **Win32 Platform Boundary**: Win32 calls never appear in `app/**`; they go through `Window` methods.
 - **Grid Glyphs & Preview Cards**: Grid glyphs use `Canvas::draw_grid_glyph` (Direct2D: bitmaps; grayscale text); preview cards use `draw_cached_layer` + `PreviewCardCache` (<= 100 ms stale).
 - **Cached Layer Invariant**: `draw_cached_layer` content leaves the canvas transform unchanged and paints an opaque background under any `draw_text`.
@@ -146,7 +146,7 @@
 - **Phase A Sync Entry**: `run_notification_syncs` is the single Phase A entry for attention / notification / focus reports; OSC 133 D is applied last.
 - **Session Bell Draining**: BELs are drained exactly once per frame by `take_session_bells` (a waiting terminal's bell sounds, no unread badge).
 - **Focus Reporting**: Each focus report is one `send`. Dead sessions are skipped; Reconnect reseeds the tracker and resets 1004.
-- **Notification Cleanup**: `AppState::forget_terminal_notifications` drops a terminal's toasts, badges, and viewer state on close / project delete.
+- **Notification Cleanup**: `AppState::forget_terminal_notifications` drops a terminal's pending completions, badges, and viewer state on close / project delete.
 
 ### OS Notifications (v0.5.2)
 - **Central Decision Engine**: What to show and when is decided only by `os_notify::OsNotifyPlanner`, run last in `run_notification_syncs`; it diffs `AppState::attention`, so never add per-exit-path removal code. Platforms only show / remove / report clicks through `Window::apply_os_notifications` / `on_os_notification_clicked`.

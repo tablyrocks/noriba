@@ -3474,3 +3474,10 @@ Plans: `docs/superpowers/plans/2026-11-10-issue50-system-theme-mode.md`.
 
 
 
+- UI: replace in-app toasts with OS notifications and inline terminal state (#213):
+  - Completely decommissioned the legacy in-app floating toast subsystem, toast widgets, and overlay layers across `noriba-gui`, `noriba-gallery`, and `noriba-render`.
+  - Replaced long-running command completion toasts with native OS notifications (`os_notify`), posted when a completed terminal is in the background or switched away.
+  - Replaced startup crash report toast with a native OS notification (`CRASH_REPORT_TID`), allowing users to click the notification to open the crash reports directory.
+  - Replaced dead session crash toasts with inline `[ Reconnect ]` and `[ Close ]` header pill buttons in `MainTerminalContainer`, replacing the close slot to prevent duplicate controls.
+  - Replaced link refusal notice toasts with a 4-second temporary red/Failed status notice in the main terminal header, clearing automatically via ambient timer tick.
+  - Removed dead platform overlay primitives (macOS `OverlayView` / CAMetalLayer, Windows D2D/DirectComposition child visual machinery, and render backend transparent-clear APIs).
