@@ -16,7 +16,7 @@ fn segv() -> Option<String> {
 }
 
 #[test]
-fn signal_death_is_recorded_on_dead_status_and_crash_toast() {
+fn signal_death_is_recorded_on_dead_status() {
     let mut app = App::new_test_app().expect("test app");
     let (tid, _fake) = app.test_seed_fake_session();
 
@@ -36,12 +36,8 @@ fn signal_death_is_recorded_on_dead_status_and_crash_toast() {
             signal: segv(),
         })
     );
-    assert_eq!(app.toasts().len(), 1);
-    assert!(matches!(
-        &app.toasts()[0],
-        ToastItem::SessionCrash { terminal_id, exit_code: Some(1), signal, .. }
-            if *terminal_id == tid && *signal == segv()
-    ));
+    // #213: the header explains the death; no crash toast is pushed.
+    assert!(app.toasts().is_empty());
 }
 
 #[test]
@@ -58,14 +54,7 @@ fn plain_abnormal_exit_keeps_signal_none() {
             signal: None,
         })
     );
-    assert!(matches!(
-        &app.toasts()[0],
-        ToastItem::SessionCrash {
-            exit_code: Some(137),
-            signal: None,
-            ..
-        }
-    ));
+    assert!(app.toasts().is_empty());
 }
 
 #[test]

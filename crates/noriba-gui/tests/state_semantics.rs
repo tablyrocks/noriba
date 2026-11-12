@@ -481,7 +481,7 @@ fn clean_exit_closes_terminal_immediately() {
 }
 
 #[test]
-fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
+fn abnormal_exit_transitions_to_dead_without_toast() {
     let (mut app, tid) = setup_test_app_with_terminal("crash_term");
     assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
 
@@ -495,21 +495,20 @@ fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
             signal: None,
         })
     );
-    assert_eq!(
-        app.toasts(),
-        &[ToastItem::SessionCrash {
-            terminal_id: tid,
-            terminal_name: "crash_term".into(),
-            exit_code: Some(137),
-            signal: None,
-        }]
-    );
+    // #213: the header's Reconnect / Close pills replace the crash toast.
+    assert!(app.toasts().is_empty());
 }
 
 #[test]
 fn toast_dismiss_clears_toast_but_keeps_dead_status() {
     let (mut app, tid) = setup_test_app_with_terminal("crash_term");
     app.simulate_session_exit(tid, Some(1), false);
+    app.state_mut().toasts.push(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "t".into(),
+        exit_code: Some(1),
+        signal: None,
+    });
     assert_eq!(app.toasts().len(), 1);
 
     app.dispatch(WidgetAction::ToastDismiss {
@@ -532,6 +531,12 @@ fn toast_dismiss_clears_toast_but_keeps_dead_status() {
 fn toast_delete_closes_terminal_without_modal() {
     let (mut app, tid) = setup_test_app_with_terminal("crash_term");
     app.simulate_session_exit(tid, Some(1), false);
+    app.state_mut().toasts.push(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "t".into(),
+        exit_code: Some(1),
+        signal: None,
+    });
     assert_eq!(app.toasts().len(), 1);
 
     app.dispatch(WidgetAction::ToastDelete(tid));
@@ -564,6 +569,12 @@ fn dead_terminal_ignores_key_input() {
 fn toast_reconnect_clears_toast_and_restores_alive() {
     let (mut app, tid) = setup_test_app_with_terminal("reconnect_term");
     app.simulate_session_exit(tid, Some(1), false);
+    app.state_mut().toasts.push(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "t".into(),
+        exit_code: Some(1),
+        signal: None,
+    });
     assert_eq!(app.toasts().len(), 1);
 
     app.dispatch(WidgetAction::ToastReconnect(tid));
@@ -1277,4 +1288,51 @@ fn command_finish_with_no_exit_code_preserves_prior_unread_failure() {
         "None exit code is ambiguous and must not clear prior unread failure"
     );
     assert_eq!(app.unread_failure_exit_code(tid), Some(1));
+}
+
+/// #213: a dead terminal shows no crash toast; its header carries the
+/// `Recover` action (Reconnect / Close pills) and an error-toned reason.
+#[test]
+fn test_dead_terminal_header_actions() {
+    use noriba_gallery::primitives::Rect;
+    use noriba_gallery::widgets::{HeaderAction, StatusTone};
+    use noriba_gui::widget_tree::{WidgetNode, build_widget_tree};
+
+    let (mut app, tid) = setup_test_app_with_terminal("dead_hdr");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert!(app.toasts().is_empty(), "no crash toast on dead exit");
+
+    let tree = build_widget_tree(
+        app.state_mut(),
+        Rect::new(0.0, 0.0, 1280.0, 720.0),
+        (8.0, 16.0),
+    );
+    let node = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::MainTerminalContainer {
+                header_action,
+                status_label,
+                ..
+            } => Some((*header_action, status_label.clone())),
+            _ => None,
+        })
+        .expect("main terminal container node");
+    assert_eq!(node.0, HeaderAction::Recover);
+    let label = node.1.expect("dead status label");
+    assert_eq!(label.text(), "Process exited with code 1");
+    assert_eq!(label.tone, StatusTone::Failed);
+}
+
+#[test]
+fn test_dead_terminal_header_reconnect_and_close_actions() {
+    let (mut app, tid) = setup_test_app_with_terminal("dead_hdr2");
+    app.simulate_session_exit(tid, Some(1), false);
+    app.dispatch(WidgetAction::TerminalReconnect(tid));
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+
+    app.simulate_session_exit(tid, Some(1), false);
+    app.dispatch(WidgetAction::TerminalClose(tid));
+    assert!(!app.has_terminal(tid));
 }

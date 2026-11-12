@@ -982,6 +982,17 @@ impl App {
                 }
                 None
             }
+            WidgetAction::TerminalReconnect(tid) => {
+                if let Err(err) = self.reconnect_terminal(tid) {
+                    tracing::warn!(?err, ?tid, "failed to reconnect terminal");
+                }
+                self.mark_dirty();
+                None
+            }
+            WidgetAction::TerminalClose(tid) => {
+                self.close_terminal(tid);
+                None
+            }
             WidgetAction::ToastReconnect(tid) => {
                 self.state.dismiss_toast(tid);
                 if let Err(err) = self.reconnect_terminal(tid) {

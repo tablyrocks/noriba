@@ -43,6 +43,20 @@ pub(super) fn draw_main_terminal_container(
             Radius::Full.px(reply.height),
             WidgetId::RemoteInputButton(tid),
         ),
+        (HeaderAction::Recover, Some(tid)) => {
+            let rec = container.dead_reconnect_button().rect;
+            hits.push(
+                rec,
+                Radius::Full.px(rec.height),
+                WidgetId::HeaderReconnectButton(tid),
+            );
+            let cl = container.dead_close_button().rect;
+            hits.push(
+                cl,
+                Radius::Full.px(cl.height),
+                WidgetId::HeaderCloseTerminalButton(tid),
+            );
+        }
         _ => {}
     }
     let previews = container.previews_button().map(|b| b.rect);
@@ -90,6 +104,26 @@ pub(super) fn draw_main_terminal_container(
             Radius::Full,
             animations.hover_value(WidgetId::RemoteInputButton(tid), now),
         ),
+        (HeaderAction::Recover, Some(tid)) => {
+            for (r, id) in [
+                (
+                    container.dead_reconnect_button().rect,
+                    WidgetId::HeaderReconnectButton(tid),
+                ),
+                (
+                    container.dead_close_button().rect,
+                    WidgetId::HeaderCloseTerminalButton(tid),
+                ),
+            ] {
+                draw_hover_overlay(
+                    canvas,
+                    palette,
+                    r,
+                    Radius::Full,
+                    animations.hover_value(id, now),
+                );
+            }
+        }
         _ => {}
     }
     if let Some(r) = previews {

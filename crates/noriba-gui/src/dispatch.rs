@@ -68,6 +68,10 @@ pub enum WidgetAction {
         mods: u32,
     },
     MainTerminalClose,
+    /// #213: the dead terminal header's `Reconnect` pill.
+    TerminalReconnect(TerminalId),
+    /// #213: the dead terminal header's `Close` pill.
+    TerminalClose(TerminalId),
     /// #139: the header's previews button — hide or show the carousel.
     TogglePreviews,
     /// The topmost modal's scrim was clicked — closes it as a
@@ -272,6 +276,8 @@ pub fn widget_id_to_action(
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
         WidgetId::MainTerminalPreviews => Some(WidgetAction::TogglePreviews),
+        WidgetId::HeaderReconnectButton(tid) => Some(WidgetAction::TerminalReconnect(tid)),
+        WidgetId::HeaderCloseTerminalButton(tid) => Some(WidgetAction::TerminalClose(tid)),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
         WidgetId::ModalFrame => Some(WidgetAction::ModalFrameClick),
         WidgetId::ModalPrimaryButton | WidgetId::TerminalSettingsSave => {

@@ -178,7 +178,7 @@ pub fn build_widget_tree_at(
             rect: main_terminal_container_rect,
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
-            status_label: None,
+            status_label: dead_status_label(state),
             header_action,
             reply_open: state
                 .remote_input
@@ -332,9 +332,30 @@ pub fn build_widget_tree_at(
     }
 }
 
+/// #213: `(exit_code, signal)` of the active terminal when its shell died.
+fn dead_status(state: &AppState) -> Option<(Option<u32>, Option<&str>)> {
+    let spec = state.find_terminal(state.active_terminal?)?;
+    match &spec.status {
+        TerminalStatus::Dead { exit_code, signal } => Some((*exit_code, signal.as_deref())),
+        _ => None,
+    }
+}
+
+/// #213: the header's error-toned explanation of a dead terminal.
+fn dead_status_label(state: &AppState) -> Option<noriba_gallery::widgets::StatusLabel> {
+    let (code, signal) = dead_status(state)?;
+    Some(noriba_gallery::widgets::StatusLabel::plain(
+        noriba_gallery::crash_toast_subtitle(code, signal),
+        noriba_gallery::widgets::StatusTone::Failed,
+    ))
+}
+
 /// v0.5.17: a local terminal can be closed; a remote one that shares its
 /// screen takes replies; any other remote one has nothing there.
 fn header_action(state: &AppState) -> HeaderAction {
+    if dead_status(state).is_some() {
+        return HeaderAction::Recover;
+    }
     match state.active_terminal.map(|tid| state.remote.get(tid)) {
         Some(Some(remote)) if remote.shares_screen => HeaderAction::Reply,
         Some(Some(_)) => HeaderAction::None,

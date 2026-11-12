@@ -85,6 +85,12 @@ fn closing_a_terminal_drops_its_crash_and_completion_toasts() {
     let (tid, _fake) = app.test_seed_fake_session();
     let (other, _other_fake) = app.test_seed_fake_session();
     app.simulate_session_exit(tid, Some(1), false);
+    app.state_mut().toasts.push(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "t".into(),
+        exit_code: Some(1),
+        signal: None,
+    });
     app.state_mut()
         .completion_toasts
         .push(completion_toast(tid));
@@ -140,6 +146,12 @@ fn deleting_a_project_drops_its_terminals_toasts_and_badges() {
     };
     let (tid, _fake) = app.test_seed_fake_session();
     app.simulate_session_exit(tid, Some(1), false);
+    app.state_mut().toasts.push(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "t".into(),
+        exit_code: Some(1),
+        signal: None,
+    });
     app.state_mut()
         .completion_toasts
         .push(completion_toast(tid));
@@ -179,7 +191,7 @@ fn reconnect_forgets_the_previous_exit_grace_start() {
 /// Reconnect revives it and clears the toast, and a plain `exit` closes the
 /// terminal with no toast. Uses `FakePty` only (no real shell).
 #[test]
-fn exit_code_gives_a_dead_toast_reconnect_revives_and_clean_exit_closes() {
+fn exit_code_gives_a_dead_header_reconnect_revives_and_clean_exit_closes() {
     let Some(mut app) = test_app() else {
         return;
     };
@@ -192,10 +204,8 @@ fn exit_code_gives_a_dead_toast_reconnect_revives_and_clean_exit_closes() {
             signal: None,
         })
     );
-    assert!(matches!(
-        app.toasts(),
-        [ToastItem::SessionCrash { terminal_id, exit_code: Some(3), .. }] if *terminal_id == tid
-    ));
+    // #213: a dead terminal is shown in the header, not as a crash toast.
+    assert!(app.toasts().is_empty());
 
     app.reconnect_terminal_with_pty(tid, Box::new(noriba_pty::FakePty::new()));
     assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));

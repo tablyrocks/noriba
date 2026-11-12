@@ -71,6 +71,10 @@ pub enum WidgetId {
     MainTerminalClose,
     /// #139: the header button that hides or shows the preview carousel.
     MainTerminalPreviews,
+    /// #213: the `Reconnect` pill in a dead terminal's header.
+    HeaderReconnectButton(TerminalId),
+    /// #213: the `Close` pill in a dead terminal's header.
+    HeaderCloseTerminalButton(TerminalId),
     /// v0.5.17: the `⌨ Type` button in a shared remote terminal's header.
     RemoteInputButton(TerminalId),
     /// v0.5.17: the reply panel's background (absorbs clicks between parts).

@@ -388,14 +388,9 @@ impl App {
                     exit_code,
                     signal: signal.clone(),
                 };
-                let terminal_name = spec.display_name();
+                // #213: no crash toast — the main header shows the death
+                // with inline [Reconnect] / [Close] buttons instead.
                 self.state.attention.remove(&tid);
-                self.state.push_toast(ToastItem::SessionCrash {
-                    terminal_id: tid,
-                    terminal_name,
-                    exit_code,
-                    signal,
-                });
                 self.mark_dirty();
                 changed = true;
             }
