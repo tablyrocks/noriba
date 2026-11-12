@@ -249,3 +249,30 @@ fn a_new_command_in_the_terminal_removes_its_completion_notification() {
         vec![C::Remove { tid: tids[1] }]
     );
 }
+
+#[test]
+fn finish_then_start_in_one_frame_posts_no_stale_completion() {
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    let _ = app.window().test_os_notify_commands();
+    app.set_session_status_for_test(
+        tids[1],
+        SessionStatus::Running {
+            command: Some("sleep 10".to_string()),
+            start: Instant::now() - Duration::from_millis(20_000),
+            by: RunBy::Process,
+        },
+    );
+    app.push_shell_event_for_test(
+        tids[1],
+        ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+    );
+    app.push_shell_event_for_test(
+        tids[1],
+        ShellIntegrationEvent::CommandExec {
+            command: Some("next".to_string()),
+        },
+    );
+    app.test_run_notification_syncs();
+    assert!(app.window().test_os_notify_commands().is_empty());
+}

@@ -297,9 +297,11 @@ pub struct App {
     os_notify: crate::os_notify::OsNotifyPlanner,
     /// #87: wait texts of remote terminals for the next notification sync.
     remote_texts: Vec<(TerminalId, crate::os_notify::NotificationText)>,
+    /// #213: terminals that started a command since the last notification
+    /// sync; their completion notification is stale.
+    pending_command_starts: Vec<TerminalId>,
     /// #213: long commands finished in a terminal the user is not looking at,
     /// queued by `apply_shell_event` for the next notification sync.
-    pending_command_starts: Vec<TerminalId>,
     pending_completions: Vec<(TerminalId, crate::os_notify::CommandCompletion)>,
     /// #87: the `Wants` last handed to each peer's host (non-empty lists only).
     remote_last_wants: HashMap<

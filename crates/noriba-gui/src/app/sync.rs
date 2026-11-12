@@ -271,6 +271,9 @@ impl App {
             }
             ShellIntegrationEvent::CommandExec { command } => {
                 self.pending_command_starts.push(tid);
+                // A finish queued earlier this frame is already stale: the
+                // next command is running (the lists are order-less).
+                self.pending_completions.retain(|(t, _)| *t != tid);
                 session.clear_osc7501();
                 session.set_status(SessionStatus::Running {
                     command,
