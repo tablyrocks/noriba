@@ -342,8 +342,9 @@ impl App {
 
     /// Reap any session whose shell has exited since the last frame (v0.4.2).
     /// Clean exits (exit_status.success == true) immediately close the terminal.
-    /// Abnormal exits transition the terminal to `TerminalStatus::Dead` and push
-    /// a crash recovery toast notification.
+    /// Abnormal exits transition the terminal to `TerminalStatus::Dead`, which
+    /// is shown by the main header's inline `[ Reconnect ]` / `[ Close ]`
+    /// buttons (#213); no toast is pushed.
     ///
     /// A session that closed or turned Dead this call forces the next
     /// frame full (`FramePolicy`, v0.5.0-mac.5b). A Dead session stays in
@@ -384,10 +385,7 @@ impl App {
                     Some(st) => (st.code, st.signal),
                     None => (None, None),
                 };
-                spec.status = TerminalStatus::Dead {
-                    exit_code,
-                    signal: signal.clone(),
-                };
+                spec.status = TerminalStatus::Dead { exit_code, signal };
                 // #213: no crash toast — the main header shows the death
                 // with inline [Reconnect] / [Close] buttons instead.
                 self.state.attention.remove(&tid);
@@ -406,6 +404,14 @@ impl App {
     /// frame the shell happened to exit).
     pub fn terminal_exited(&mut self, tid: TerminalId) {
         self.close_terminal(tid);
+    }
+
+    /// Whether terminal `tid` exists and its shell has died (#213).
+    pub fn terminal_is_dead(&self, tid: TerminalId) -> bool {
+        matches!(
+            self.state.find_terminal(tid).map(|t| &t.status),
+            Some(TerminalStatus::Dead { .. })
+        )
     }
 
     /// Whether terminal `tid` exists in `AppState`.

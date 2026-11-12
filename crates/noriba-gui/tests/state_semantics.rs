@@ -1328,8 +1328,16 @@ fn test_dead_terminal_header_actions() {
 #[test]
 fn test_dead_terminal_header_reconnect_and_close_actions() {
     let (mut app, tid) = setup_test_app_with_terminal("dead_hdr2");
+    app.enable_fake_spawn_for_test();
+    // A stale click on an Alive terminal is ignored (no spawn, no close).
+    app.dispatch(WidgetAction::TerminalReconnect(tid));
+    assert!(app.test_fake_spawns().is_empty());
+    app.dispatch(WidgetAction::TerminalClose(tid));
+    assert!(app.has_terminal(tid));
+
     app.simulate_session_exit(tid, Some(1), false);
     app.dispatch(WidgetAction::TerminalReconnect(tid));
+    assert_eq!(app.test_fake_spawns().len(), 1);
     assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
 
     app.simulate_session_exit(tid, Some(1), false);
