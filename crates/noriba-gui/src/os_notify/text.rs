@@ -36,7 +36,7 @@ pub fn sanitize(raw: &str) -> String {
     truncate_graphemes(&line, MAX_GRAPHEMES)
 }
 
-/// At most `max` grapheme clusters: `max - 1` and `…` when `s` is longer.
+/// At most `max` (>= 1) grapheme clusters: `max - 1` and `…` when `s` is longer.
 fn truncate_graphemes(s: &str, max: usize) -> String {
     let mut graphemes = s.graphemes(true);
     let head: Vec<&str> = graphemes.by_ref().take(max).collect();
@@ -201,16 +201,7 @@ mod tests {
             "Command finished (0) in 12s"
         );
         assert_eq!(
-            completion_body(
-                &done(
-                    Some(
-                        " 
-	 "
-                    ),
-                    Some(0)
-                ),
-                false
-            ),
+            completion_body(&done(Some(" \n\t "), Some(0)), false),
             "Command finished (0) in 12s"
         );
         assert_eq!(
@@ -222,16 +213,7 @@ mod tests {
     #[test]
     fn completion_body_flattens_control_characters() {
         assert_eq!(
-            completion_body(
-                &done(
-                    Some(
-                        "echo a
-b[0m"
-                    ),
-                    Some(0)
-                ),
-                false
-            ),
+            completion_body(&done(Some("echo a\nb\x1b[0m"), Some(0)), false),
             "echo a b [0m finished (0) in 12s"
         );
     }
