@@ -127,7 +127,7 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
 #### 1. ヘッダーのレイアウト構成
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 🔴 Terminal 1   exit 1 (Terminated by signal: 9)          [ Reconnect ]  [ Close ]  [✕]│
+│ 🔴 Terminal 1   exit 1 (Terminated by signal: 9)                 [ Reconnect ]  [ Close ]│
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 - **ステータス表示**:
@@ -136,10 +136,11 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
 - **アクションボタン**:
   - `[ Reconnect ]`: セッションを再起動・再接続する。クリックで `WidgetAction::TerminalReconnect(tid)` を発行。
   - `[ Close ]`: 当該ターミナルを閉じる。クリックで `WidgetAction::TerminalClose(tid)` を発行。
+  - ※ `[ Close ]` ピルボタンと閉じるアイコン `[✕]` が並ぶのは冗長であるため、ターミナルが Dead の間は既存の `HeaderAction::Close` (`[✕]`) のスロットを `HeaderAction::Recover`（Reconnect + Close ピル）が置き換える。
 
 #### 2. ボタンの描画とヒットテスト
-- `noriba-gallery` の `MainTerminalHeader` に `dead_actions: Option<DeadActions>` を追加。
-- 各ボタンのサイズは高さ 22px、パディング左右 8px のコンパクトなインラインボタンとし、ヘッダー右側の既存アクションボタン（閉じるボタン等）の左隣に整列させる。
+- `noriba-gallery` の `MainTerminalContainer` に `HeaderAction::Recover` を追加。
+- 各ボタンのサイズは高さ 28px（`IconButtonSize::Sm`、Reply ピルと共通）、パディング左右 8px のコンパクトなインラインボタンとし、ヘッダー右端のスロットに整列させる。
 
 ---
 
