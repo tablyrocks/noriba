@@ -543,6 +543,29 @@ mod tests {
     }
 
     #[test]
+    fn startup_crash_posts_while_the_window_is_active() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        w.window_active = true;
+        let out = w.frame(&mut p);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            &out[0],
+            C::Post { tid, .. } if *tid == CRASH_REPORT_TID
+        ));
+    }
+
+    #[test]
+    fn disable_removes_a_posted_startup_crash() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        assert_eq!(w.frame(&mut p).len(), 1);
+        assert!(p.is_posted(CRASH_REPORT_TID));
+        assert_eq!(p.disable(), Some(C::RemoveAll));
+        assert!(!p.is_posted(CRASH_REPORT_TID));
+    }
+
+    #[test]
     fn startup_crash_waits_while_notifications_cannot_be_posted() {
         let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
         w.startup_crash = true;
