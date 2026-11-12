@@ -646,7 +646,7 @@ impl App {
     /// `Present1` is called with `pDirtyRects`. With a queue depth of
     /// two and plain `Present()`, a partial-region blink invalidate
     /// leaves the Sidebar / PreviewCarousel / Splitter / ProjectHeaderBar
-    /// / regions of the next backbuffer holding stale content
+    /// regions of the next backbuffer holding stale content
     /// from N frames ago — which manifests as "everything but the main
     /// terminal disappears until you wiggle the mouse" (mouse hover
     /// invalidates full-area).

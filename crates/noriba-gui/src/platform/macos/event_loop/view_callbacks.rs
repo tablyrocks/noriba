@@ -282,9 +282,7 @@ impl TerminalView {
         let over = match (container, self.window_services()) {
             (Some(container), Some(services)) => {
                 let p = container.convertPoint_fromView(event.locationInWindow(), None);
-                // A toast drawn over the page is the terminal side's.
                 services.viewer_body_contains((p.x, p.y))
-                    && !services.overlay_hit_contains((p.x, p.y))
             }
             _ => false,
         };

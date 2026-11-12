@@ -239,7 +239,7 @@ impl App {
     /// Test helper (v0.4.17): an `App` on a window the caller made (e.g.
     /// `Window::create_test_with_real_proc`, whose `wnd_proc` then drives a
     /// `Runner` around this App), with `previous_crashes` fed to the
-    /// StartupCrash toast path. The backend matches the window's client size.
+    /// startup-crash notification path. The backend matches the window's client size.
     #[cfg(target_os = "windows")]
     #[doc(hidden)]
     pub fn new_test_app_on(

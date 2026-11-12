@@ -1,5 +1,5 @@
 //! `ContainerView` (v0.5.0 spec §5.2): the main window's content view. It
-//! holds the terminal (and later the viewer page and the toast overlay),
+//! holds the terminal (and later the viewer page),
 //! draws nothing, and is where key equivalents ask the router: AppKit asks
 //! it before any of its subviews, so a chord is decided once whichever of
 //! them has focus. While a sheet is attached the sheet's `ModalView` asks

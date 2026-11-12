@@ -120,7 +120,7 @@ impl App {
             .collect();
         // A text and an epoch belong to the wait they arrived with, whether
         // or not anyone watches: a viewer that reconnects mid-wait sees the
-        // same epoch (no second toast) and the same text.
+        // same epoch (no second notification) and the same text.
         self.last_wait_text.retain(|t, _| waiting.contains(t));
         self.mirror_wait_epochs.retain(|t, _| waiting.contains(t));
 

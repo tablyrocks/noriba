@@ -5,7 +5,7 @@
 //! CFUserNotification is thread-agnostic and does not touch AppKit (the
 //! system's notification service draws the alert). Never shown for signal
 //! crashes — this is not async-signal-safe; those surface as the next
-//! launch's startup toast instead.
+//! launch's startup notification instead.
 
 use objc2_core_foundation::{
     CFOptionFlags, CFString, CFUserNotification, kCFUserNotificationStopAlertLevel,

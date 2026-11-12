@@ -149,51 +149,6 @@ impl RenderSurface {
         }
     }
 
-    /// A swap chain shown as the topmost child of `composition.root` (an
-    /// overlay above the window content and any other child, e.g. a WebView
-    /// visual).
-    pub(crate) fn new_child(
-        device: &GraphicsDevice,
-        composition: &crate::d2d::Composition,
-        width: u32,
-        height: u32,
-        dpi_scale: f32,
-    ) -> Result<Self, RenderError> {
-        unsafe {
-            let swapchain = Self::create_composition_swapchain(device, width, height)?;
-            let visual = composition
-                .device
-                .CreateVisual()
-                .map_err(|e| hr("CreateVisual", e))?;
-            visual
-                .SetContent(&swapchain)
-                .map_err(|e| hr("SetContent", e))?;
-            // Everything that can fail comes before `AddVisual`, so a failure
-            // never leaves an orphan visual in the tree.
-            let dpi_scale = dpi_scale.max(0.1);
-            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
-            // insertAbove = true with no reference: on top of every child.
-            composition
-                .root
-                .AddVisual(&visual, true, None::<&IDCompositionVisual>)
-                .map_err(|e| hr("AddVisual", e))?;
-            if let Err(e) = composition.device.Commit() {
-                let _ = composition.root.RemoveVisual(&visual);
-                return Err(hr("Commit", e));
-            }
-            Ok(Self {
-                swapchain,
-                target_bitmap,
-                dcomp_device: composition.device.clone(),
-                _dcomp_target: None,
-                dcomp_visual: visual,
-                parent_visual: Some(composition.root.clone()),
-                size: (width, height),
-                dpi_scale,
-            })
-        }
-    }
-
     /// The DirectComposition device and this surface's own visual (the root
     /// visual for a window surface).
     pub(crate) fn composition(&self) -> crate::d2d::Composition {

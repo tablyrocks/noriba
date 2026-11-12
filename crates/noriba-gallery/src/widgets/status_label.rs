@@ -1,5 +1,5 @@
 //! #158: the one line of status text the main terminal header, the remote
-//! input panel and the completion toast draw: the status dot, monochrome
+//! input panel and the status popup draw: the status dot, monochrome
 //! marks and plain text on one baseline.
 
 use crate::primitives::{Rect, Text};

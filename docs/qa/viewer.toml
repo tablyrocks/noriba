@@ -664,22 +664,6 @@ tests_macos = [
 ]
 
 [[item]]
-id = "VIEW-028"
-title = "The overlay surface primitives stay available above the viewer page (no toasts are drawn on it any more, #213). Windows: the overlay swap chain presents on its own and shares the font loader and may be dropped before its parent; the main-window pixel scenes are unchanged while no WebView exists. macOS: the hit-test rects pushed since a start index are returned"
-introduced = "v0.5.0"
-os = ["windows", "macos"]
-kind = "auto"
-tests_windows = [
-  "noriba-gui[test:viewer_overlay_windows]::a_window_backend_exposes_its_composition_and_an_offscreen_one_does_not",
-  "noriba-gui[test:viewer_overlay_windows]::an_overlay_presents_on_its_own_swap_chain_and_shares_the_font_loader",
-  "noriba-gui[test:viewer_overlay_windows]::an_overlay_can_be_dropped_before_its_parent",
-  "gate:pixel-gui",
-]
-tests_macos = [
-  "noriba-gui[lib]::hit_test::tests::rects_from_returns_the_entries_pushed_since_start",
-]
-
-[[item]]
 id = "VIEW-029"
 title = "Router behaviour on both OSes, with a test host that reports a shown page: mouse over the viewer body is handed to the page (press, move, release, double click, wheel, leave); a press on the body released over the terminal still ends in the page; a terminal selection dragged over the body stays a selection; a leave during a page press is held until the release; a lost release stops owning the moves; nothing is sent while the page is hidden. On Windows real clicks and the wheel reach the real page and a drag in it selects text without seeing a leave"
 introduced = "v0.5.0"

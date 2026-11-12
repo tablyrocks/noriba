@@ -185,7 +185,7 @@ pub enum WriterError {
     Json(#[from] serde_json::Error),
 }
 
-/// A crash report discovered on startup, surfaced to the user via a toast.
+/// A crash report discovered on startup, surfaced to the user via an OS notification.
 #[derive(Debug, Clone)]
 pub struct PreviousCrash {
     pub report_filename: String,

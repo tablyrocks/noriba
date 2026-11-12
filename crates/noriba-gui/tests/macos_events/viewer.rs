@@ -48,17 +48,11 @@ pub fn viewer_page_is_created_in_the_container_above_the_terminal() {
     let (h, _, _) = open_viewer("# Hello\n");
     let page = h.main_window_services().test_viewer_page().unwrap();
     let subviews = h.main.container.subviews();
-    assert_eq!(subviews.count(), 3, "the terminal, the page, the overlay");
+    assert_eq!(subviews.count(), 2, "the terminal and the page");
     let terminal: &NSView = h.main.view.as_super();
     let page_view: &NSView = page.as_super();
     assert!(std::ptr::eq(&*subviews.objectAtIndex(0), terminal));
     assert!(std::ptr::eq(&*subviews.objectAtIndex(1), page_view));
-    assert!(
-        subviews
-            .objectAtIndex(2)
-            .isKindOfClass(noriba_gui::platform::macos::viewer::OverlayView::class()),
-        "the toast overlay on top"
-    );
     let spec = h.main_window_services().test_viewer_surface().unwrap();
     let f = h.main_window_services().test_viewer_frame().unwrap();
     assert_eq!(
@@ -113,8 +107,8 @@ pub fn closing_the_viewer_hides_the_page_without_destroying_it() {
     );
     assert_eq!(
         h.main.container.subviews().count(),
-        3,
-        "still in the container, under the overlay"
+        2,
+        "still in the container"
     );
 }
 
@@ -1084,7 +1078,7 @@ pub fn mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus() {
 }
 
 /// MEV-035: `applicationWillTerminate:` releases the viewer page while it
-/// has focus: the page and the toast overlay leave the view tree, the
+/// has focus: the page leaves the view tree, the
 /// navigation delegate is gone, nothing is loading, and the script message
 /// handler is removed (the page's JavaScript can no longer reach noriba).
 pub fn mev035_will_terminate_releases_a_focused_page() {

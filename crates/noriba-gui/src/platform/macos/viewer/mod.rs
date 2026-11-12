@@ -8,7 +8,6 @@
 
 mod delegates;
 mod flags_monitor;
-mod overlay_view;
 mod page_view;
 pub(crate) mod scheme;
 
@@ -27,12 +26,10 @@ use objc2_foundation::{
     NSObjectNSKeyValueCoding, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
     NSURLRequest,
 };
-use objc2_quartz_core::{CACornerMask, CAMetalLayer};
+use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
 
 use noriba_gallery::widgets::ViewerContainer;
-
-pub use overlay_view::OverlayView;
 
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
 use crate::platform::macos::window::Window;
@@ -76,11 +73,6 @@ pub(crate) struct Page {
     /// Hands flagsChanged to the terminal while the page has focus; removed
     /// with the page (`None`: AppKit gave no monitor).
     _flags: Option<flags_monitor::FlagsMonitor>,
-    /// The toast overlay above the page (spec §4.7), created with it.
-    pub(crate) overlay: Retained<OverlayView>,
-    /// The overlay's layer, kept so the App can build its backend without
-    /// asking AppKit for it while the App is borrowed.
-    pub(crate) overlay_layer: Retained<CAMetalLayer>,
 }
 
 impl Page {
@@ -375,8 +367,7 @@ pub(crate) fn body_frame(spec: &ViewerSurfaceSpec) -> NSRect {
 /// `~/Library`), put it in `container` right above `terminal`, transparent
 /// and with the body's bottom corners rounded, and start loading the shell
 /// from the `noriba-viewer` scheme. It starts hidden at a zero frame;
-/// `apply_viewer` places and shows it. The toast overlay goes on top of
-/// both, over the whole container.
+/// `apply_viewer` places and shows it.
 fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Page, String> {
     let mtm: MainThreadMarker = container.mtm();
     let scheme = scheme::NoribaSchemeHandler::new(mtm);
@@ -463,10 +454,6 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         release_web_view(&web);
         return Err(e);
     }
-    let overlay = OverlayView::new(mtm, container.bounds(), terminal);
-    container.addSubview(&overlay);
-    let overlay_layer = overlay.metal_layer();
-    overlay_layer.setContentsScale(container.window().map_or(1.0, |w| w.backingScaleFactor()));
     Ok(Page {
         web,
         _delegate: delegate,
@@ -479,8 +466,6 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         focus_applied: None,
         focus_settled: true,
         _flags: flags_monitor::FlagsMonitor::install(terminal, container),
-        overlay,
-        overlay_layer,
     })
 }
 
@@ -510,8 +495,8 @@ fn release_web_view(web: &page_view::NoribaPageView) {
 }
 
 /// Release the page: take it out of the host, then stop its loading,
-/// detach its message handlers and delegate, remove it and the toast
-/// overlay from the view tree and drop the flagsChanged monitor
+/// detach its message handlers and delegate, remove it from the view
+/// tree and drop the flagsChanged monitor
 /// (`applicationWillTerminate:` and the test harness's teardown). The
 /// viewer is also disabled and the declaration dropped in the same borrow,
 /// so an `apply_viewer` turn still queued finds nothing to create. The
@@ -534,7 +519,6 @@ pub(crate) fn shutdown(window: &Window) {
         // SAFETY: main thread; stopping a web view has no preconditions.
         unsafe { page.web.stopLoading() };
         release_web_view(&page.web);
-        page.overlay.removeFromSuperview();
         // Last: the flagsChanged monitor (`removeMonitor:`) goes with it.
         drop(page);
     }

@@ -1,5 +1,5 @@
 //! One-line notices (v0.5.19, #3): "File not found: ..." and the like.
-//! #213: shown as a temporary header status label, not as a toast card.
+//! #213: shown as a temporary header status label, as a header label only.
 
 use std::time::{Duration, Instant};
 

@@ -32,7 +32,7 @@ pub enum PreviewCardHit {
 
 /// Role of a session status color; resolved against the palette when drawn
 /// (the status code that picks it has no palette). Reused by
-/// `MainTerminalContainer`'s header `StatusLabel` and by completion toasts.
+/// `MainTerminalContainer`'s header `StatusLabel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusTone {
     Running,
