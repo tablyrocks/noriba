@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.36**: CLI terminal lifecycle (`noriba-cli terminal open`/`close`, #178), remote scrollback and join persistence (#174, #65), Mermaid diagram rendering in Markdown and standalone `.mmd` files (#138), unified status marks with theme-tuned colors and bouncing motion (#158, #92), system tray (Windows) and menu bar (macOS) status item with interactive popup (#144), standalone image viewer (#47), remote wait kinds (#129), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), bundled ConPTY console host (#124), 24 GUI themes (including 1980s retro concepts), 15 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
+Currently at **v0.5.38**: OS notifications and inline header recovery instead of in-app toasts (#213), 27 terminal colour schemes with repaired contrast (#207), reflow fixes for coloured rows and redrawn Ink output (#79, #81), WSL cwd shown with `~` (#93), `noriba-cli terminal open --background` (#210), OS Light/Dark theme following (#50), CLI terminal lifecycle (`noriba-cli terminal open`/`close`, #178), remote scrollback and join persistence (#174, #65), Mermaid diagram rendering in Markdown and standalone `.mmd` files (#138), unified status marks with theme-tuned colors and bouncing motion (#158, #92), system tray (Windows) and menu bar (macOS) status item with interactive popup (#144), standalone image viewer (#47), remote wait kinds (#129), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), bundled ConPTY console host (#124), 24 GUI themes (including 1980s retro concepts), 27 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -160,7 +160,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
 - **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications) covering
-  font family and size, cursor style and blink, 15 terminal colour schemes, 24 app themes, bell, and clipboard.
+  font family and size, cursor style and blink, 27 terminal colour schemes, 24 app themes, bell, and clipboard.
   See [Appearance](#appearance).
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
 - Native menu bar (Windows: File / Edit / View / Help; macOS: noriba / Shell / Edit / View /
@@ -342,7 +342,7 @@ when finished. Install them in your agent's user skills directory (`~/.claude/sk
   theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt
   mode = "light"  # light, dark
   ```
-- Visual catalog of all 24 GUI themes and 15 terminal colour schemes: [`docs/guide/en/themes.md`](docs/guide/en/themes.md)
+- Visual catalog of all 24 GUI themes and 27 terminal colour schemes: [`docs/guide/en/themes.md`](docs/guide/en/themes.md)
   (日本語: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)).
 
 ### Settings and data

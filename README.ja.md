@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.36** です。CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 15 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
+現在のバージョンは **v0.5.38** です。アプリ内のトーストに代わる OS 通知とヘッダーでの復帰操作 (#213)、コントラストを直したターミナル配色 27 種類 (#207)、色付きの行と Ink の再描画のリフロー修正 (#79, #81)、WSL のカレントディレクトリの `~` 表示 (#93)、`noriba-cli terminal open --background` (#210)、OS のライト / ダークへの追従 (#50)、CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 27 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -57,21 +57,21 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - **Program Status Protocol (OSC 7501)** (v0.5.21): Antigravity CLI (`agy`) や Claude Code (`claude`) などの AI コーディングエージェントの実行状態・待機状態をゼロコンフィグで遅延なくリアルタイム検知します。機能確認プローブへ自動応答し、`AGY_CLI_OSC7501=on` を標準で自動注入するほか (v0.5.35, #114)、状態や理由 (承認待ち、質問待ち、認証待ち、ターン完了、エラー) を、サイドバー、プレビューカード、メインのヘッダのステータスドットとラベル、OS 通知で伝えます。
 - **入力待ち** (v0.4.23): エージェント (Claude Code、Codex、Gemini CLI など) が許可の確認で止まっているか、自分の番を終えたターミナルには、バウンドするステータスドットと色のついた行が付き、ヘッダに待ち時間が表示されます。`Ctrl+Shift+J` / `⌘J` で次の入力待ちのターミナルへ移動します。ウィンドウタイトル、OSC 9 / 777 / 99 の通知、BEL、OSC 133 から検出します。
 - **OS 通知** (v0.5.2): 裏にあるターミナル (または noriba 自体が裏にあるときのターミナル) が入力待ちになると、`<プロジェクト> / <ターミナル>` とエージェントのメッセージを OS の通知で表示します。クリックするとそのターミナルへ移動し、待ちが終わると通知は消えます。[OS 通知](#os-通知) も見てください。
-- PowerShell、WSL の bash / zsh、macOS の zsh / bash ログインシェル向けの**シェル統合** (OSC 133 / OSC 7): dotfiles の起動順を変えずに、実行中の状態、裏のコマンドが終わったときのトースト、カレントディレクトリの追跡を提供します。
+- PowerShell、WSL の bash / zsh、macOS の zsh / bash ログインシェル向けの**シェル統合** (OSC 133 / OSC 7): dotfiles の起動順を変えずに、実行中の状態、裏のコマンドが終わったときの OS 通知、カレントディレクトリの追跡を提供します。
 - **ベル**: 音、画面のフラッシュ、タスクバーの点滅 / Dock のバウンス、裏のターミナルの未読ベルのアイコン (`All` / `Audible` / `Visual` / `Off`)。
-- **クラッシュからの復帰**: 終了してしまったシェルは出力を残したまま終了のアイコンが付き、**Reconnect** / **Delete** / **Dismiss** を選べるトーストが出ます。
+- **クラッシュからの復帰**: 終了してしまったシェルは出力を残したまま終了のアイコンが付き、ヘッダーに **Reconnect** / **Close** のボタンが出ます。
 
 ### 入力
 - 日本語 / CJK の IME によるインライン変換 (Windows は IMM32: MS-IME、ATOK、Google 日本語入力。macOS は `NSTextInputClient`)。
 - アプリのショートカットは Windows では `Ctrl+Shift`、macOS では `Cmd` を使うので、`Alt` / `Option` と `Ctrl` 単独のキーはシェルのものです (readline の `Alt+B` / `Alt+F`、`Ctrl+R` など)。
 - **マウスだけでコピー / 貼り付け**: 選択するとコピー、右クリックで貼り付けです (どちらもオフにできます)。マウスを扱うアプリ (vim の `mouse=a`、tmux の `mouse on`) には右クリックがそのまま届き、`Shift`+右クリックで noriba 側の貼り付けになります。
 - エクスプローラー / Finder からファイルをドラッグ & ドロップすると、引用符で囲んだパスを貼り付けます (WSL のパスへの変換も選べます)。Enter が自動で送られることはありません。
-- **クリックできるパスと URL** (v0.5.19): ターミナルの出力にあるファイルのパス (`:行` 付きも可) や URL を `Ctrl`+クリック (macOS は `Cmd`+クリック) すると、ファイルはビューアで開き、それ以外は確認してから開きます。
+- **クリックできるパスと URL** (v0.5.19): ターミナルの出力にあるファイルのパス (`:行` 付きも可) や URL を `Ctrl`+クリック (macOS は `Cmd`+クリック) すると、ファイルはビューアで開き、それ以外は確認してから開きます。開けなかったときは、その理由がメインのターミナルのヘッダーに数秒だけ赤い文字で出ます。
 - ブラケットペースト、シェルの出力があっても消えない選択範囲、VT のスクロール領域に対応しているので、全画面のアプリ (vim、less、htop、tmux) も正しく動きます。
 
 ### 見た目とデスクトップとの統合
 - GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
-- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、15 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、27 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
 - ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
 - ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
 - 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
@@ -198,6 +198,8 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 
 - Terminal Settings の **OS notifications** でオン / オフを切り替えます (`[notification] os_notifications`)。**Hide Message** をオンにすると、エージェントの文章の代わりに待ちの種類 (`Waiting for input`、`Question`、`Sign-in required`、`Turn complete`、`Error`) だけを表示します (`os_notifications_hide_body`)。
 - **macOS**: 通知は `noriba.app` から起動したときだけ動きます (`cargo run` では動きません)。最初に入力待ちになったときに noriba が許可を求めます。macOS 26 ではこの確認がバナーで出るので、**オプション > 許可** を選んでください。断ってしまった場合は、システム設定 > 通知 で noriba を許可してください。
+- 普通のシェルのコマンドが `[notification] long_command_threshold_secs` (既定は 5 秒) 以上かかり、そのターミナルが前に出ていないときに終わると、`<コマンド> finished (<終了コード>) in <N>s` を表示します (#213)。クリックするとそのターミナルを選び、そのターミナルを見るか次のコマンドを始めると消えます。AI エージェントのコマンド (OSC 7501) では出ません。
+- クラッシュのあとで noriba を起動すると `noriba: Crash report detected` を表示します。クリックするとクラッシュレポートのフォルダーが開きます。
 - **Windows**: noriba はユーザーごとにトースト通知の登録を自動で行います。
 - OSC 7501 を話すエージェント (Claude Code 2.x) は文章を `msg=` で送るので、通知の設定は要りません。それ以外のエージェントのメッセージの文章を通知に出すには、エージェント側でターミナル通知を有効にしてください。Claude Code は `"preferredNotifChannel": "iterm2"`、Codex は `[tui] notification_method = "osc9"`、Antigravity は `notifications: true` です。有効にしないと文章は `Waiting for input` などの待ちの種類になります。それでも Codex が通知しない場合は、`notification_condition = "always"` も設定してください。
 - 既知の制限 (macOS): 同じバンドル ID `rocks.tably.noriba` の noriba が 2 つ同時に動いていると (たとえば `/Applications/noriba.app` と並べて `target/bundle/noriba.app` を起動した場合)、macOS が通知のクリックをもう一方のアプリに届け、そちらが前面に出ることがあります。どちらかを終了してください。
@@ -215,7 +217,7 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
   theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt
   mode = "light"  # light, dark
   ```
-- 全 24 種類の GUI テーマと全 15 種類のターミナル配色のビジュアルガイド: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)
+- 全 24 種類の GUI テーマと全 27 種類のターミナル配色のビジュアルガイド: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)
   (英語: [`docs/guide/en/themes.md`](docs/guide/en/themes.md))。
 
 ### 設定とデータ

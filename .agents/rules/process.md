@@ -49,15 +49,16 @@ Before altering or adding to core architecture, review the foundational design d
   - `noriba-spike`: Isolated feasibility validation and prototype documentation in `docs/superpowers/spikes/`.
   - `noriba-spec`: Interactive design specifications with 2–3 approach evaluations and Security Impact Assessment in `docs/superpowers/specs/`.
   - `noriba-plan`: Bite-sized TDD implementation planning (`superpowers:writing-plans` schema) in `docs/superpowers/plans/`.
-  - `noriba-subagent-driven-development`: Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
   - `noriba-qa-manifest`: Strict Rule of Proof audit and registration in `docs/qa/*.toml` with `cargo xtask qa lint`.
   - `noriba-doc-sync`: Repository-wide documentation audit/synchronization and PR transition to Ready for Review.
   - `noriba-release-gate`: Dual-Gate release automation (version bump, Gate 1 mechanical QA, Gate 2 whole-branch audit, `docs/history.md`, and rule file hygiene).
 - **Multi-Tool Compatibility (`cargo xtask sync-skills`)**:
   - The canonical source for internal development skills is `.agents/skills/`.
   - Run `cargo xtask sync-skills` to establish directory links into `.claude/skills/` (Claude Code) and `.codex/skills/` (Codex CLI).
+- **Project-Only Skills**: process helpers for this repository that only Claude Code uses, such as `noriba-issue-tracking`, live in `.claude/skills/<skill-name>/SKILL.md` alone; they are not in `.agents/skills/`, so `sync-skills` does not link them, they are not shipped in `skills/`, and they are not installed as user-level skills.
 - **End-User Terminal Skills**:
   - User-facing terminal capabilities live in `skills/` (`noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
+  - `noriba-subagent-driven-development` (in `skills/`, not `.agents/skills/`): Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
   - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update its matching skill definition in `skills/<skill-name>/SKILL.md` in the same release.
 
 ---

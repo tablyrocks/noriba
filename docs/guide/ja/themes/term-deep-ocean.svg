@@ -1,0 +1,114 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 246" width="100%">
+  <rect x="0" y="0" width="960" height="246" rx="12" fill="#16181D"/>
+  <text x="18" y="26" font-family="Segoe UI, -apple-system, sans-serif" font-size="14.5" font-weight="700" fill="#F8FAFC">Deep Ocean (deep-ocean) - Terminal Color Scheme</text>
+
+  <g transform="translate(16, 36)">
+    <rect x="0" y="0" width="358" height="196" rx="10" fill="#041824" stroke="#475569" stroke-width="1"/>
+    <text x="12" y="22" font-family="Consolas, monospace" font-size="11.5" font-weight="700" fill="#20E3B2">yoichiro@noriba</text>
+    <text x="116" y="22" font-family="Consolas, monospace" font-size="11.5" fill="#9DF2EA">:</text>
+    <text x="124" y="22" font-family="Consolas, monospace" font-size="11.5" font-weight="700" fill="#00B4D8">~/projects/noriba</text>
+    <text x="242" y="22" font-family="Consolas, monospace" font-size="11.5" fill="#9DF2EA">&gt; cargo test</text>
+
+    <rect x="10" y="30" width="245" height="18" rx="3" fill="#0C3F5E"/>
+    <text x="12" y="43" font-family="Consolas, monospace" font-size="11" fill="#9DF2EA">   Compiling noriba-gui v0.5.16 (selected)</text>
+
+    <text x="12" y="64" font-family="Consolas, monospace" font-size="11" fill="#48CAE4">info:</text>
+    <text x="48" y="64" font-family="Consolas, monospace" font-size="11" fill="#9DF2EA">running 42 unit tests...</text>
+
+    <text x="12" y="84" font-family="Consolas, monospace" font-size="11" fill="#48E5C2">PASS</text>
+    <text x="52" y="84" font-family="Consolas, monospace" font-size="11" fill="#9DF2EA">tokens::themes::contrast_rules</text>
+
+    <text x="12" y="104" font-family="Consolas, monospace" font-size="11" fill="#FFE082">WARN</text>
+    <text x="52" y="104" font-family="Consolas, monospace" font-size="11" fill="#FFD166">active tile contrast is low</text>
+
+    <text x="12" y="124" font-family="Consolas, monospace" font-size="11" fill="#FF8787">FAIL</text>
+    <text x="52" y="124" font-family="Consolas, monospace" font-size="11" fill="#FF6B6B">error[E0308]: mismatched types</text>
+
+    <text x="12" y="144" font-family="Consolas, monospace" font-size="11" fill="#72EFDD">fn</text>
+    <text x="32" y="144" font-family="Consolas, monospace" font-size="11" fill="#0096C7">draw_tile</text>
+    <text x="96" y="144" font-family="Consolas, monospace" font-size="11" fill="#205C7E">// comment (ANSI 8 BrBlack)</text>
+
+    <g transform="translate(12, 160)">
+      <rect x="0" y="0" width="19" height="22" rx="3" fill="#27505F" stroke="#888888" stroke-opacity="0.3"/><rect x="21" y="0" width="19" height="22" rx="3" fill="#FF6B6B" stroke="#888888" stroke-opacity="0.3"/><rect x="42" y="0" width="19" height="22" rx="3" fill="#20E3B2" stroke="#888888" stroke-opacity="0.3"/><rect x="63" y="0" width="19" height="22" rx="3" fill="#FFD166" stroke="#888888" stroke-opacity="0.3"/><rect x="84" y="0" width="19" height="22" rx="3" fill="#00B4D8" stroke="#888888" stroke-opacity="0.3"/><rect x="105" y="0" width="19" height="22" rx="3" fill="#72EFDD" stroke="#888888" stroke-opacity="0.3"/><rect x="126" y="0" width="19" height="22" rx="3" fill="#48CAE4" stroke="#888888" stroke-opacity="0.3"/><rect x="147" y="0" width="19" height="22" rx="3" fill="#E0FBFC" stroke="#888888" stroke-opacity="0.3"/><rect x="168" y="0" width="19" height="22" rx="3" fill="#205C7E" stroke="#888888" stroke-opacity="0.3"/><rect x="189" y="0" width="19" height="22" rx="3" fill="#FF8787" stroke="#888888" stroke-opacity="0.3"/><rect x="210" y="0" width="19" height="22" rx="3" fill="#48E5C2" stroke="#888888" stroke-opacity="0.3"/><rect x="231" y="0" width="19" height="22" rx="3" fill="#FFE082" stroke="#888888" stroke-opacity="0.3"/><rect x="252" y="0" width="19" height="22" rx="3" fill="#0096C7" stroke="#888888" stroke-opacity="0.3"/><rect x="273" y="0" width="19" height="22" rx="3" fill="#90E0EF" stroke="#888888" stroke-opacity="0.3"/><rect x="294" y="0" width="19" height="22" rx="3" fill="#56CFE1" stroke="#888888" stroke-opacity="0.3"/><rect x="315" y="0" width="19" height="22" rx="3" fill="#FFFFFF" stroke="#888888" stroke-opacity="0.3"/>
+    </g>
+  </g>
+
+  <g transform="translate(390, 34)">
+    <rect x="0" y="0" width="176" height="32" rx="6" fill="#041824" stroke="#888888" stroke-opacity="0.4"/>
+    <text x="8" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">default_bg</text>
+    <text x="8" y="27" font-family="Consolas, monospace" font-size="10" fill="#F8FAFC">#041824</text>
+
+    <rect x="184" y="0" width="176" height="32" rx="6" fill="#9DF2EA" stroke="#888888" stroke-opacity="0.4"/>
+    <text x="192" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">default_fg (14.1:1)</text>
+    <text x="192" y="27" font-family="Consolas, monospace" font-size="10" fill="#111418">#9DF2EA</text>
+
+    <rect x="368" y="0" width="178" height="32" rx="6" fill="#0C3F5E" stroke="#888888" stroke-opacity="0.4"/>
+    <text x="376" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">selection_bg (1.63:1)</text>
+    <text x="376" y="27" font-family="Consolas, monospace" font-size="10" fill="#F8FAFC">#0C3F5E</text>
+  </g>
+  <g transform="translate(390, 72)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#27505F" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">0 Black</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#27505F (2.1x)</text>
+  </g>  <g transform="translate(528, 72)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#FF6B6B" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">1 Red</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#FF6B6B (6.5x)</text>
+  </g>  <g transform="translate(666, 72)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#20E3B2" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">2 Green</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#20E3B2 (10.9x)</text>
+  </g>  <g transform="translate(804, 72)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#FFD166" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">3 Yellow</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#FFD166 (12.5x)</text>
+  </g>  <g transform="translate(390, 112)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#00B4D8" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">4 Blue</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#00B4D8 (7.3x)</text>
+  </g>  <g transform="translate(528, 112)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#72EFDD" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">5 Magenta</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#72EFDD (13.0x)</text>
+  </g>  <g transform="translate(666, 112)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#48CAE4" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">6 Cyan</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#48CAE4 (9.3x)</text>
+  </g>  <g transform="translate(804, 112)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#E0FBFC" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">7 White</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#E0FBFC (16.7x)</text>
+  </g>  <g transform="translate(390, 152)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#205C7E" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">8 BrBlack</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#205C7E (2.5x)</text>
+  </g>  <g transform="translate(528, 152)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#FF8787" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">9 BrRed</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#FF8787 (7.8x)</text>
+  </g>  <g transform="translate(666, 152)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#48E5C2" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">10 BrGreen</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#48E5C2 (11.4x)</text>
+  </g>  <g transform="translate(804, 152)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#FFE082" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">11 BrYellow</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#FFE082 (14.0x)</text>
+  </g>  <g transform="translate(390, 192)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#0096C7" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">12 BrBlue</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#0096C7 (5.3x)</text>
+  </g>  <g transform="translate(528, 192)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#90E0EF" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">13 BrMagenta</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#90E0EF (12.1x)</text>
+  </g>  <g transform="translate(666, 192)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#56CFE1" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">14 BrCyan</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#56CFE1 (9.8x)</text>
+  </g>  <g transform="translate(804, 192)">
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#FFFFFF" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">15 BrWhite</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#FFFFFF (18.1x)</text>
+  </g>
+</svg>
