@@ -38,18 +38,20 @@ tests_macos = [
   "noriba-pty[test:native_signal_unix]::sigkill_death_reports_the_signal_name",
   "noriba-pty[lib]::native::tests::signal_from_display_extracts_the_strsignal_text",
   "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_prefers_the_signal_name",
-  "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status_and_crash_toast",
+  "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status",
 ]
 
 [[item]]
 id = "SESS-004"
-title = "exit 3 / exit 1 gives a DEAD toast `Process exited with code N` (Reconnect works); a plain exit closes the terminal with no toast"
+title = "exit 3 / exit 1 marks the terminal DEAD with `Process exited with code N` and inline [ Reconnect ] / [ Close ] header buttons (no toast); a plain exit closes the terminal with no toast"
 introduced = "v0.5.0-mac.5a"
 os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
   "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
-  "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead_and_pushes_toast",
+  "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead_without_toast",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_actions",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_reconnect_and_close_actions",
   "noriba-gui[test:state_semantics]::clean_exit_closes_terminal_immediately",
   "noriba-gui[test:state_semantics]::toast_reconnect_clears_toast_and_restores_alive",
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
@@ -57,10 +59,12 @@ tests_windows = [
 ]
 tests_macos = [
   "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_actions",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_reconnect_and_close_actions",
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
   "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
-  "noriba-gui[test:session_exit_race]::exit_code_gives_a_dead_toast_reconnect_revives_and_clean_exit_closes",
+  "noriba-gui[test:session_exit_race]::exit_code_gives_a_dead_header_reconnect_revives_and_clean_exit_closes",
   "noriba-gui[test:app_macos_smoke]::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env",
 ]
 

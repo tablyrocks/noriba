@@ -627,6 +627,32 @@ mod tests {
         assert_eq!(none.hit_test(centre), None);
     }
 
+    #[test]
+    fn the_recover_pills_take_the_close_slot_and_the_label_stops_before_them() {
+        let m = FixedAdvance::new(10.0);
+        let c = container()
+            .with_header_action(HeaderAction::Recover)
+            .with_status_label(Some(StatusLabel::plain(
+                "x".repeat(200),
+                StatusTone::Failed,
+            )));
+        let close = c.dead_close_button().rect;
+        let rec = c.dead_reconnect_button().rect;
+        assert_eq!(close.right(), c.close_button().rect.right());
+        assert!(rec.right() < close.x, "pills must not overlap");
+        let label = c.status_label_rect(&m).expect("label");
+        assert!(label.right() <= rec.x - MainTerminalContainer::PAD_X + 0.01);
+        let centre = |r: Rect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+        assert_eq!(
+            c.hit_test(centre(rec)),
+            Some(MainTerminalContainerHit::Reconnect)
+        );
+        assert_eq!(
+            c.hit_test(centre(close)),
+            Some(MainTerminalContainerHit::CloseTerminal)
+        );
+    }
+
     fn with_previews(a: HeaderAction, b: PreviewsButton) -> MainTerminalContainer {
         container()
             .with_header_action(a)
