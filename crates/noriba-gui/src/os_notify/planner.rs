@@ -13,6 +13,10 @@ use crate::attention::Attention;
 use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::WaitKind;
 
+/// #213: the notification slot of the startup crash report; no terminal
+/// ever has the nil id, so it cannot collide with a terminal's slot.
+pub const CRASH_REPORT_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::nil());
+
 /// One frame's view of the world (spec §2.1).
 pub struct FrameInput<'a> {
     /// `AppState::attention` after this frame's syncs.
@@ -26,6 +30,8 @@ pub struct FrameInput<'a> {
     /// #213: terminals that started a new command this frame; their old
     /// completion notification is stale.
     pub started: &'a [TerminalId],
+    /// #213: a crash report from a previous session is waiting to be announced.
+    pub startup_crash: bool,
     /// The main window is the active (foreground) window.
     pub window_active: bool,
     /// The terminal shown in the main pane.
@@ -51,6 +57,8 @@ pub struct OsNotifyPlanner {
     /// `posted` because no wait backs them: they stay until the terminal is
     /// looked at.
     completed: HashMap<TerminalId, String>,
+    /// #213: the startup crash notification was posted (once per launch).
+    crash_posted: bool,
 }
 
 impl OsNotifyPlanner {
@@ -59,7 +67,9 @@ impl OsNotifyPlanner {
     }
 
     pub fn is_posted(&self, tid: TerminalId) -> bool {
-        self.posted.contains_key(&tid) || self.completed.contains_key(&tid)
+        (tid == CRASH_REPORT_TID && self.crash_posted)
+            || self.posted.contains_key(&tid)
+            || self.completed.contains_key(&tid)
     }
 
     pub fn on_frame(&mut self, input: &FrameInput<'_>) -> Vec<OsNotifyCommand> {
@@ -163,6 +173,15 @@ impl OsNotifyPlanner {
                 self.completed.insert(*tid, body);
             }
         }
+        if input.startup_crash && can_post && !self.crash_posted {
+            self.crash_posted = true;
+            out.push(OsNotifyCommand::Post {
+                tid: CRASH_REPORT_TID,
+                title: "noriba: Crash report detected".to_string(),
+                body: "A crash report from a previous session was saved.".to_string(),
+                group: "crash_report".to_string(),
+            });
+        }
         out
     }
 
@@ -202,9 +221,10 @@ impl OsNotifyPlanner {
 
     /// The setting was turned off: remove everything this instance shows.
     pub fn disable(&mut self) -> Option<OsNotifyCommand> {
-        if self.posted.is_empty() && self.completed.is_empty() {
+        if self.posted.is_empty() && self.completed.is_empty() && !self.crash_posted {
             return None;
         }
+        self.crash_posted = false;
         self.posted.clear();
         self.completed.clear();
         Some(OsNotifyCommand::RemoveAll)
@@ -229,6 +249,7 @@ mod tests {
         texts: Vec<(TerminalId, NotificationText)>,
         completions: Vec<(TerminalId, CommandCompletion)>,
         started: Vec<TerminalId>,
+        startup_crash: bool,
         window_active: bool,
         active: Option<TerminalId>,
         enabled: bool,
@@ -243,6 +264,7 @@ mod tests {
                 texts: Vec::new(),
                 completions: Vec::new(),
                 started: Vec::new(),
+                startup_crash: false,
                 window_active: false,
                 active: None,
                 enabled: true,
@@ -292,6 +314,7 @@ mod tests {
                 texts: &self.texts,
                 completions: &self.completions,
                 started: &self.started,
+                startup_crash: self.startup_crash,
                 window_active: self.window_active,
                 active_terminal: self.active,
                 enabled: self.enabled,
@@ -490,6 +513,7 @@ mod tests {
             texts: &[],
             completions: &[],
             started: &[],
+            startup_crash: false,
             window_active: false,
             active_terminal: None,
             enabled: true,
@@ -498,6 +522,35 @@ mod tests {
             label: &|_| None,
         };
         assert!(p.on_frame(&input).is_empty());
+    }
+
+    #[test]
+    fn startup_crash_posts_once_and_is_reported_as_posted() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        let out = w.frame(&mut p);
+        assert_eq!(
+            out,
+            vec![C::Post {
+                tid: CRASH_REPORT_TID,
+                title: "noriba: Crash report detected".into(),
+                body: "A crash report from a previous session was saved.".into(),
+                group: "crash_report".into(),
+            }]
+        );
+        assert!(p.is_posted(CRASH_REPORT_TID));
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn startup_crash_waits_while_notifications_cannot_be_posted() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        w.enabled = false;
+        assert!(w.frame(&mut p).is_empty());
+        assert!(!p.is_posted(CRASH_REPORT_TID));
+        w.enabled = true;
+        assert_eq!(w.frame(&mut p).len(), 1);
     }
 
     fn done(tid: TerminalId) -> (TerminalId, CommandCompletion) {

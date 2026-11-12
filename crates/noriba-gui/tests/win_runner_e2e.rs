@@ -9,10 +9,8 @@ use std::time::{Duration, Instant};
 use noriba_config::settings::{ClipboardSettings, SettingsState};
 use noriba_gui::app::{App, MAX_KEY_REPEAT};
 use noriba_gui::crash::PreviousCrash;
-use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::session_status::{RunBy, SessionStatus};
-use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::test_synth::{FakeImeReader, KeyState};
 use noriba_gui::window::test_synth::{HandlerHarness, install_handler_for_test};
 use noriba_gui::window::{
@@ -187,43 +185,22 @@ fn minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes() {
 // ---- CRASH-012 ----------------------------------------------------------------
 
 #[test]
-fn startup_crash_toast_open_folder_click_opens_the_reports_dir_and_closes_the_toast() {
-    let report = "crash-2026-10-01T00-00-00.000Z.json".to_string();
+fn startup_crash_notification_click_opens_the_reports_dir() {
     let mut e = e2e_with(
         settings(false, false),
         vec![PreviousCrash {
-            report_filename: report.clone(),
+            report_filename: "crash-2026-10-01T00-00-00.000Z.json".into(),
             summary: "panic: test".into(),
             timestamp: "2026-10-01T00:00:00Z".into(),
         }],
     );
-    assert!(
-        e.app()
-            .state()
-            .toasts
-            .iter()
-            .any(|t| matches!(t, ToastItem::StartupCrash { .. }))
-    );
-    e.paint();
-    let (l, t, r, b) = e
-        .app()
-        .test_widget_rect_px(&WidgetId::StartupCrashToastFolderButton {
-            report_filename: report.clone(),
-        })
-        .expect("the toast's Open reports folder button is laid out");
-    e.click(((l + r) / 2, (t + b) / 2));
+    assert!(e.app().state().toasts.is_empty(), "no in-app toast");
+    e.app_mut()
+        .on_os_notification_clicked(noriba_gui::os_notify::CRASH_REPORT_TID);
     assert_eq!(
         e.app().window().test_opened_folders(),
         vec![noriba_gui::crash::default_reports_dir()],
-        "the toast opens the default reports dir (recorded, not opened)"
-    );
-    assert!(
-        !e.app()
-            .state()
-            .toasts
-            .iter()
-            .any(|t| matches!(t, ToastItem::StartupCrash { .. })),
-        "the toast closes"
+        "the click opens the default reports dir (recorded, not opened)"
     );
 }
 

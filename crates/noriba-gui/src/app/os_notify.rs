@@ -1,7 +1,9 @@
 //! v0.5.2: the App side of OS notifications (spec §2, §6).
 
 use super::App;
-use crate::os_notify::{FrameInput, Label, NotificationText, OsNotifyAvailability, hint_for};
+use crate::os_notify::{
+    CRASH_REPORT_TID, FrameInput, Label, NotificationText, OsNotifyAvailability, hint_for,
+};
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalForm;
 use crate::state::remote::os_icon;
@@ -35,6 +37,7 @@ impl App {
             texts,
             completions: &completions,
             started: &started,
+            startup_crash: self.pending_startup_crash,
             window_active,
             active_terminal: state.active_terminal,
             enabled: self.settings.notification.os_notifications,
@@ -43,6 +46,9 @@ impl App {
             label: &label,
         };
         let cmds = self.os_notify.on_frame(&input);
+        if self.os_notify.is_posted(CRASH_REPORT_TID) {
+            self.pending_startup_crash = false;
+        }
         if !cmds.is_empty() {
             self.window().apply_os_notifications(cmds);
         }
@@ -70,6 +76,11 @@ impl App {
 
     /// A click on one of our OS notifications (spec §6).
     pub fn on_os_notification_clicked(&mut self, tid: TerminalId) {
+        if tid == CRASH_REPORT_TID {
+            let reports_dir = crate::crash::default_reports_dir();
+            self.window().open_reports_folder(&reports_dir);
+            return;
+        }
         self.activate_from_outside(tid);
     }
 

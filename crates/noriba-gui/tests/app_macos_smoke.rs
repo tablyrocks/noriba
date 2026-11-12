@@ -307,15 +307,12 @@ fn launch_spec_without_hook_files_is_the_plain_login_launch() {
 }
 
 /// Spec §3-4: crashes detected at startup reach the macOS `App` as
-/// `ToastItem::StartupCrash`, the same as on Windows.
+/// an OS notification (#213), not a toast.
 #[test]
-fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
+fn test_app_new_macos_no_toast_for_previous_crashes() {
     use noriba_gui::crash::PreviousCrash;
-    use noriba_gui::state::app_state::ToastItem;
 
-    let Some(backend) =
-        metal_backend("test_app_new_macos_surfaces_previous_crashes_as_startup_toasts")
-    else {
+    let Some(backend) = metal_backend("test_app_new_macos_no_toast_for_previous_crashes") else {
         return;
     };
     let wake_fn: noriba_pty::WakeFn = Arc::new(|| {});
@@ -343,14 +340,7 @@ fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
     )
     .expect("App::new_macos");
 
-    assert_eq!(
-        app.toasts(),
-        &[ToastItem::StartupCrash {
-            report_filename: "crash-2026-09-29T10-11-12-345Z.json".into(),
-            summary: "SIGSEGV".into(),
-            reports_dir: noriba_gui::crash::default_reports_dir(),
-        }]
-    );
+    assert!(app.toasts().is_empty(), "startup crashes no longer toast");
 }
 
 /// An `App` whose hook dir holds real hook files, built with `settings`

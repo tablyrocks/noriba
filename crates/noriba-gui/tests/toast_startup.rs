@@ -39,26 +39,43 @@ fn dismiss_button_maps_to_dismiss_action() {
 }
 
 #[test]
-fn app_new_pushes_previous_crashes_up_to_3() {
-    // `App::new` cannot be constructed headlessly with a real HWND here
-    // without pulling in the full window-creation path; per
-    // `feedback_apptest_appstate_pattern`, the AppState-level push
-    // (`push_toast`, which `App::new` itself calls) is what actually
-    // enforces the 3-item cap, so exercising it directly is equivalent.
-    let mut state = AppState::empty();
-    let crashes = vec![("a", "1"), ("b", "2"), ("c", "3"), ("d", "4"), ("e", "5")];
-    for (report_filename, summary) in crashes.into_iter().take(3) {
-        state.push_toast(ToastItem::StartupCrash {
-            report_filename: report_filename.to_string(),
-            summary: summary.to_string(),
-            reports_dir: PathBuf::from(r"C:\reports"),
-        });
-    }
-    assert_eq!(state.toasts.len(), 3);
-    assert!(matches!(
-        &state.toasts[0],
-        ToastItem::StartupCrash { report_filename, .. } if report_filename == "a"
-    ));
+fn previous_crashes_post_one_os_notification_and_no_toast() {
+    use noriba_config::settings::SettingsState;
+    use noriba_gui::app::App;
+    use noriba_gui::crash::PreviousCrash;
+    use noriba_gui::os_notify::{CRASH_REPORT_TID, OsNotifyCommand};
+    use noriba_gui::window::Window;
+
+    let crashes = (0..5)
+        .map(|i| PreviousCrash {
+            report_filename: format!("crash-{i}.json"),
+            summary: "boom".into(),
+            timestamp: "2026-10-01T00:00:00Z".into(),
+        })
+        .collect();
+    let window = Window::create_test().expect("test window");
+    let mut app =
+        App::new_test_app_on(window, SettingsState::default(), crashes).expect("test app");
+    let _ = app.window().test_os_notify_commands();
+    app.test_run_notification_syncs();
+    let posts: Vec<_> = app
+        .window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter(|c| matches!(c, OsNotifyCommand::Post { tid, .. } if *tid == CRASH_REPORT_TID))
+        .collect();
+    assert_eq!(posts.len(), 1, "exactly one crash notification");
+    assert!(app.state().toasts.is_empty(), "no in-app toast");
+
+    // Posted once per launch.
+    app.test_run_notification_syncs();
+    assert!(app.window().test_os_notify_commands().is_empty());
+
+    app.on_os_notification_clicked(CRASH_REPORT_TID);
+    assert_eq!(
+        app.window().test_opened_folders(),
+        vec![noriba_gui::crash::default_reports_dir()]
+    );
 }
 
 #[test]

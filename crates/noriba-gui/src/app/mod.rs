@@ -300,6 +300,9 @@ pub struct App {
     /// #213: terminals that started a command since the last notification
     /// sync; their completion notification is stale.
     pending_command_starts: Vec<TerminalId>,
+    /// #213: a previous-session crash report awaits its OS notification;
+    /// cleared once the planner has posted it.
+    pending_startup_crash: bool,
     /// #213: long commands finished in a terminal the user is not looking at,
     /// queued by `apply_shell_event` for the next notification sync.
     pending_completions: Vec<(TerminalId, crate::os_notify::CommandCompletion)>,

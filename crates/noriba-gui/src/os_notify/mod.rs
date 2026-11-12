@@ -5,7 +5,7 @@
 pub mod planner;
 pub mod text;
 
-pub use planner::{FrameInput, OsNotifyPlanner};
+pub use planner::{CRASH_REPORT_TID, FrameInput, OsNotifyPlanner};
 
 use crate::state::ids::TerminalId;
 

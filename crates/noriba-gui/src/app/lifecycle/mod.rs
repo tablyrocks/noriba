@@ -28,7 +28,6 @@ use crate::crash::action_history::ActionHistoryRing;
 use crate::crash::state_hook::StateSnapshotSource;
 use crate::hit_test::HitTestMap;
 use crate::platform::Window;
-use crate::state::app_state::ToastItem;
 use crate::state::shell_choice::ShellChoice;
 
 use super::{App, AppError, PlatformBackend};
@@ -320,6 +319,7 @@ impl App {
             attention_seen: None,
             os_notify: crate::os_notify::OsNotifyPlanner::new(),
             pending_command_starts: Vec::new(),
+            pending_startup_crash: false,
             pending_completions: Vec::new(),
             remote_texts: Vec::new(),
             remote_last_wants: Default::default(),
@@ -388,19 +388,9 @@ impl App {
             app.state_hook_keeper = Some(shared);
         }
 
-        // v0.4.8: surface crash reports detected since the previous launch
-        // as startup toasts. `state.toasts` is guaranteed empty here (v0.4.2
-        // SessionCrash toasts only ever get pushed from the render loop), so
-        // the existing 3-item cap in `push_toast` never has to evict one of
-        // these in favor of a duplicate.
-        let reports_dir = crate::crash::default_reports_dir();
-        for crash in previous_crashes.into_iter().take(3) {
-            app.state.push_toast(ToastItem::StartupCrash {
-                report_filename: crash.report_filename,
-                summary: crash.summary,
-                reports_dir: reports_dir.clone(),
-            });
-        }
+        // #213: crash reports detected since the previous launch are
+        // announced by one OS notification (posted on the next frame sync).
+        app.pending_startup_crash = !previous_crashes.is_empty();
 
         #[cfg(target_os = "windows")]
         if let Some(dir) = webview_data_dir {
