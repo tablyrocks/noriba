@@ -132,7 +132,6 @@ fn scene_toasts(app: &mut App) {
             finished_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
         },
     });
-    state.push_notice("File not found: C:/work/notes.md".into());
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);

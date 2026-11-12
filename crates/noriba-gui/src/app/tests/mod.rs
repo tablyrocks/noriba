@@ -2,6 +2,7 @@
 mod ambient_frames;
 mod cursor_hide_frames;
 mod handle_mouse_drag;
+mod header_notice;
 mod key_frames;
 mod links;
 mod links_hover;

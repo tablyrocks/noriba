@@ -157,6 +157,13 @@ pub(super) fn apply_session_badges(
                 ..
             } => {
                 *status_label = active_terminal.and_then(|tid| {
+                    // #213: a link-refusal notice outranks the normal label.
+                    if let Some(text) = state.notice_text_at(now) {
+                        return Some(noriba_gallery::widgets::StatusLabel::plain(
+                            text,
+                            noriba_gallery::widgets::StatusTone::Failed,
+                        ));
+                    }
                     if !sessions.contains_key(&tid)
                         && let Some(r) = remote.get(tid)
                     {

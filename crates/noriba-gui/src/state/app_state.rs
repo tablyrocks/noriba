@@ -21,6 +21,13 @@ pub enum TerminalCycleDir {
     Next,
 }
 
+/// #213: a one-line notice shown in the header, self-expiring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveNotice {
+    pub text: String,
+    pub expires_at: Instant,
+}
+
 pub struct AppState {
     pub projects: Vec<Project>,
     pub active_project: Option<ProjectId>,
@@ -88,6 +95,9 @@ pub struct AppState {
     /// dropped on overflow. Coexists with v0.4.2 crash toasts (`toasts`)
     /// in the same bottom-right vertical stack.
     pub completion_toasts: Vec<CompletionToast>,
+    /// #213: the temporary link-refusal notice shown in the active
+    /// terminal's header label until `expires_at`.
+    pub active_notice: Option<ActiveNotice>,
     /// v0.4.7: cached window focus / minimize / power state from Win32
     /// events. Not persisted to workspace.toml — overwritten by the
     /// next WM_ACTIVATE / WM_SIZE / WM_POWERBROADCAST after boot.
@@ -171,6 +181,7 @@ impl AppState {
             unread_failures: HashMap::new(),
             attention: HashMap::new(),
             completion_toasts: Vec::new(),
+            active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
             remote: Default::default(),
@@ -212,6 +223,7 @@ impl AppState {
             unread_failures: HashMap::new(),
             attention: HashMap::new(),
             completion_toasts: Vec::new(),
+            active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
             remote: Default::default(),

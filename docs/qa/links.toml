@@ -293,12 +293,14 @@ tests = [
 
 [[item]]
 id = "LINK-014"
-title = "Notice toasts share the three-card cap: at the cap the oldest notice makes room before any other toast, and a repeated text adds nothing"
+title = "A link-refusal notice is a temporary header label (no toast card); a newer notice replaces it and it hides once expired"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::state::notice::tests::notices_share_the_three_toast_cap",
-  "noriba-gui[lib]::state::notice::tests::a_notice_drops_the_oldest_toast_only_when_no_notice_is_shown",
-  "noriba-gui[lib]::state::notice::tests::push_notice_dedupes_the_same_text",
+  "noriba-gui[lib]::state::notice::tests::push_notice_sets_active_notice_not_a_toast",
+  "noriba-gui[lib]::state::notice::tests::a_newer_notice_replaces_the_older",
+  "noriba-gui[lib]::state::notice::tests::the_notice_is_hidden_once_expired",
+  "noriba-gui[lib]::app::tests::header_notice::test_header_notice_shows_in_failed_tone_and_arms_its_expiry",
+  "noriba-gui[lib]::app::tests::header_notice::test_header_notice_expires",
 ]
