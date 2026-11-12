@@ -231,10 +231,19 @@ impl App {
         // Collect TIDs first to avoid double-borrow.
         let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
         for tid in tids {
+            let dead = self.terminal_is_dead(tid);
             let events = {
                 let Some(session) = self.sessions.get_mut(&tid) else {
                     continue;
                 };
+                if dead {
+                    // #213: the shell's last OSC 133 / 7501 reports, read after
+                    // the reap, must not make a dead terminal run again.
+                    let terminal = session.terminal_mut();
+                    let _ = terminal.take_program_status_events();
+                    let _ = terminal.take_shell_events();
+                    continue;
+                }
                 session.sync_program_status();
                 session.terminal_mut().take_shell_events()
             };

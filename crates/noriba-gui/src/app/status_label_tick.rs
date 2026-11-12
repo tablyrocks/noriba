@@ -65,6 +65,10 @@ impl App {
     /// a counter.
     pub(super) fn shown_label_clock(&self) -> Option<(Instant, LabelClock)> {
         let tid = self.state.active_terminal?;
+        // #213: a dead terminal's header shows its static dead reason.
+        if self.terminal_is_dead(tid) {
+            return None;
+        }
         let session = self.sessions.get(&tid);
         if session.is_none() && self.state.remote.get(tid).is_some() {
             return None;

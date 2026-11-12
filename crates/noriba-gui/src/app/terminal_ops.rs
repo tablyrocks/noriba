@@ -388,6 +388,9 @@ impl App {
                 // #213: no crash card — the main header shows the death
                 // with inline [Reconnect] / [Close] buttons instead.
                 self.state.attention.remove(&tid);
+                if let Some(session) = self.sessions.get_mut(&tid) {
+                    session.settle_dead();
+                }
                 self.mark_dirty();
                 changed = true;
             }

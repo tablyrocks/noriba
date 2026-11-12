@@ -117,7 +117,7 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
 - **発火タイミング**: `OSC 133 ; D` 受信時。ただし `OSC 7501` がアクティブだったエージェント実行（`suppress_toast_and_failures`）の場合は従来通り抑制する。
 - **通知クリック時**: 既存の `App::on_os_notification_clicked(tid)` により、noriba ウィンドウが最前面に復帰し、対象のターミナルタブがアクティブ化される。
 - **消去**: 対象ターミナルがアクティブ化された際、または新しいコマンドが開始された際に OS 通知センターから消去する（`OsNotifyCommand::Remove { tid }`）。
-- **入力待ち通知との関係**: OS 側の通知はターミナルごとに 1 件なので、入力待ち通知が出ているターミナルで完了通知が出ると、完了通知が入力待ち通知を置き換える。置き換えられた入力待ち通知は出し直さない（whole-branch review M3 の判断。まれなケースで、出し直すと planner の状態管理が複雑になる割に得られるものが小さいため）。
+- **入力待ち通知との関係**: OS 側の通知はターミナルごとに 1 件なので、入力待ち通知が出ているターミナルで完了通知が出ると、完了通知が入力待ち通知を置き換える。置き換えられた入力待ち通知は、そのターミナルに新しい通知の文言が届かないかぎり出し直さない（whole-branch review M3 の判断。まれなケースで、出し直すと planner の状態管理が複雑になる割に得られるものが小さいため）。
 
 ---
 
@@ -138,6 +138,10 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
   - `[ Reconnect ]`: セッションを再起動・再接続する。クリックで `WidgetAction::TerminalReconnect(tid)` を発行。
   - `[ Close ]`: 当該ターミナルを閉じる。クリックで `WidgetAction::TerminalClose(tid)` を発行。
   - ※ `[ Close ]` ピルボタンと閉じるアイコン `[✕]` が並ぶのは冗長であるため、ターミナルが Dead の間は既存の `HeaderAction::Close` (`[✕]`) のスロットを `HeaderAction::Recover`（Reconnect + Close ピル）が置き換える。
+- **ラベルの優先順位と状態の後始末**（whole-branch review I1 / N1 / N3 の判断）:
+  - ヘッダーのラベルは「リンク拒否の Notice（有効期限内）→ Dead の理由 → 通常のラベル」の順に決める。バッジ処理（`apply_session_badges`）もこの順に従う。
+  - Dead の間はメッセージングのロール名（`· role`）を付けない。死んだシェルにはメッセージが届かず、終了理由を優先して見せるため。
+  - シェルがコマンドの途中で死ぬと OSC 133 D が来ないため、Dead にした時点でセッションの状態を Idle に戻し、OSC 7501 の状態も消す（`Session::settle_dead`）。そのあとに読まれた OSC 133 / 7501 のイベントは捨てる。これにより、死んだターミナルがサイドバーで「実行中」に見えたり、ヘッダーのラベル更新タイマーが動き続けたりしない。
 
 #### 2. ボタンの描画とヒットテスト
 - `noriba-gallery` の `MainTerminalContainer` に `HeaderAction::Recover` を追加。
