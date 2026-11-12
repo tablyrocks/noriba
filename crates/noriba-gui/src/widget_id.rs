@@ -29,11 +29,8 @@ pub enum NewTerminalShell {
 // Most variants are constructed by later P3 tasks (widget-tree build,
 // hit-test, dispatch); only `MainTerminal` is in use today.
 //
-// v0.4.8: `StartupCrashToast{Folder,Dismiss}Button` carry a `String`
-// identity (`report_filename`), which is not `Copy` — `WidgetId` dropped
-// its blanket `Copy` derive for this reason. Every other variant's
-// payload is still `Copy`; callers that relied on implicit copies now
-// need an explicit `.clone()`.
+// `WidgetId` is `Clone` only (not `Copy`): callers copy it with an
+// explicit `.clone()`.
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WidgetId {
@@ -71,6 +68,10 @@ pub enum WidgetId {
     MainTerminalClose,
     /// #139: the header button that hides or shows the preview carousel.
     MainTerminalPreviews,
+    /// #213: the `Reconnect` pill in a dead terminal's header.
+    HeaderReconnectButton(TerminalId),
+    /// #213: the `Close` pill in a dead terminal's header.
+    HeaderCloseTerminalButton(TerminalId),
     /// v0.5.17: the `⌨ Type` button in a shared remote terminal's header.
     RemoteInputButton(TerminalId),
     /// v0.5.17: the reply panel's background (absorbs clicks between parts).
@@ -157,45 +158,6 @@ pub enum WidgetId {
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.
     TerminalSettingsSave,
-    /// Toast card notification (v0.4.2): clicking the card body selects the terminal.
-    /// Carries `ToastKind` (v0.4.6) so dispatch/hit-test can tell which
-    /// `AppState` stack (`toasts` vs `completion_toasts`) the entry lives in.
-    ToastCard(TerminalId, ToastKind),
-    /// Toast action button (v0.4.2): Reconnect, Delete, or Dismiss.
-    /// Carries `ToastKind` (v0.4.6) — Reconnect/Delete are only legal for
-    /// `ToastKind::Crash`; `widget_id_to_action` guards the rest.
-    ToastAction(TerminalId, ToastKind, ToastActionKind),
-    /// StartupCrash toast (v0.4.8): "Open reports folder" button.
-    /// Identified by `report_filename` since a startup-crash toast has
-    /// no `TerminalId` (the crash happened before any session existed).
-    StartupCrashToastFolderButton {
-        report_filename: String,
-    },
-    /// StartupCrash toast (v0.4.8): dismiss button.
-    StartupCrashToastDismissButton {
-        report_filename: String,
-    },
-    /// v0.5.19: dismiss button of a one-line notice toast (`ToastItem::Notice`).
-    NoticeToastDismissButton {
-        id: u64,
-    },
-}
-
-/// Action kinds for toast notifications (v0.4.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ToastActionKind {
-    Reconnect,
-    Delete,
-    Dismiss,
-}
-
-/// v0.4.6: which kind of toast a `ToastCard` / `ToastAction` refers to.
-/// Determines which stack in `AppState` (`toasts` vs `completion_toasts`)
-/// the entry lives in and which actions are legal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ToastKind {
-    Crash,
-    Completion,
 }
 
 #[cfg(test)]
@@ -209,9 +171,8 @@ mod tests {
 
     #[test]
     fn widget_id_is_clone() {
-        // v0.4.8: `WidgetId` dropped `Copy` when `StartupCrashToast*Button`
-        // added a `String` payload — regression-guards that it is still
-        // at least `Clone` (usable via an explicit `.clone()`).
+        // Regression guard: `WidgetId` is `Clone` (usable via an explicit
+        // `.clone()`).
         let a = WidgetId::MainTerminal;
         let b = a.clone();
         let c = a.clone();
@@ -221,23 +182,11 @@ mod tests {
     #[test]
     fn payload_carrying_variant_is_clone() {
         // Regression guard: a `Copy` payload variant (e.g. `ProjectId`)
-        // must also stay clonable via `WidgetId`'s (now `Clone`-only)
-        // derive after the v0.4.8 `Copy` removal.
+        // must also stay clonable via `WidgetId`'s `Clone` derive.
         let a = WidgetId::SidebarProject(ProjectId::new());
         let b = a.clone();
         let c = a.clone();
         assert_eq!(b, c);
-    }
-
-    #[test]
-    fn string_payload_variant_is_clone() {
-        // v0.4.8: the new `String`-carrying variants are the reason
-        // `WidgetId` is no longer `Copy` — verify they're still `Clone`.
-        let a = WidgetId::StartupCrashToastFolderButton {
-            report_filename: "crash-x.json".into(),
-        };
-        let b = a.clone();
-        assert_eq!(a, b);
     }
 
     #[test]

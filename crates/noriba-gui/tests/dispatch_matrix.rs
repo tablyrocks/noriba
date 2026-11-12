@@ -209,55 +209,21 @@ fn remote_input_widgets_map_to_remote_input_actions() {
 }
 
 #[test]
-fn toast_action_maps_to_widget_action() {
-    use noriba_gui::widget_id::{ToastActionKind, ToastKind};
-
+fn dead_header_buttons_map_to_widget_actions() {
     let tid = TerminalId::new();
     let ctx = ctx();
     assert_eq!(
-        widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Reconnect),
-            0.0,
-            0.0,
-            None,
-            &ctx,
-        ),
-        Some(WidgetAction::ToastReconnect(tid))
+        widget_id_to_action(WidgetId::HeaderReconnectButton(tid), 0.0, 0.0, None, &ctx),
+        Some(WidgetAction::TerminalReconnect(tid))
     );
     assert_eq!(
         widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Delete),
-            0.0,
-            0.0,
-            None,
-            &ctx,
-        ),
-        Some(WidgetAction::ToastDelete(tid))
-    );
-    assert_eq!(
-        widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Dismiss),
-            0.0,
-            0.0,
-            None,
-            &ctx,
-        ),
-        Some(WidgetAction::ToastDismiss {
-            tid,
-            kind: ToastKind::Crash
-        })
-    );
-    assert_eq!(
-        widget_id_to_action(
-            WidgetId::ToastCard(tid, ToastKind::Crash),
+            WidgetId::HeaderCloseTerminalButton(tid),
             0.0,
             0.0,
             None,
             &ctx
         ),
-        Some(WidgetAction::ToastCardClick {
-            tid,
-            kind: ToastKind::Crash,
-        })
+        Some(WidgetAction::TerminalClose(tid))
     );
 }

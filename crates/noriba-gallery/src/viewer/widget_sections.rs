@@ -12,10 +12,10 @@ use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::viewer::{sidebar_v0516_section, status_marks_section, status_popup_section};
 use crate::widgets::{
-    Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
-    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ScaledTerminalRenderer,
-    Sidebar, Splitter, SplitterDragState, StatusDot, StatusLabel, StatusTone, TOAST_HEIGHT,
-    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification, ViewerContainer, WaitKind,
+    Badge, HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
+    PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
+    ScaledTerminalRenderer, Sidebar, Splitter, SplitterDragState, StatusDot, StatusLabel,
+    StatusTone, TerminalBadges, TerminalListItem, ViewerContainer, WaitKind,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -61,10 +61,9 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer (baseline)
         + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
+        + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (dead header #213)
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
-        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
-        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification (notice)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (PDF)
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer (code)
@@ -586,6 +585,40 @@ pub fn draw_widgets_page(
     }
     y += OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP;
 
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "MainTerminalContainer — dead header: [ Reconnect ] [ Close ] (#213)",
+    );
+    y += CAPTION_HEIGHT;
+    MainTerminalContainer::new(Rect::new(CANVAS_PAD_X, y, card_w, OSC7501_MAIN_H), "bash")
+        .with_header_action(HeaderAction::Recover)
+        .with_status_label(Some(StatusLabel::with_dot(
+            StatusDot::Error,
+            crate::widgets::dead_status_text(Some(1), None),
+            StatusTone::Failed,
+        )))
+        .draw(canvas, fonts, palette, glow);
+    MainTerminalContainer::new(
+        Rect::new(
+            CANVAS_PAD_X + card_w + OSC7501_MAIN_GAP,
+            y,
+            card_w,
+            OSC7501_MAIN_H,
+        ),
+        "bash",
+    )
+    .with_header_action(HeaderAction::Recover)
+    .with_status_label(Some(StatusLabel::with_dot(
+        StatusDot::Error,
+        crate::widgets::dead_status_text(None, Some("Segmentation fault: 11")),
+        StatusTone::Failed,
+    )))
+    .draw(canvas, fonts, palette, glow);
+    y += OSC7501_MAIN_H + SECTION_GAP;
+
     // ── ScaledTerminalRenderer (widget #9) ──
     // The real `GridPainter` under a scale transform, next door to the
     // faked `TerminalBackdrop` above so the two can be compared directly.
@@ -647,50 +680,6 @@ pub fn draw_widgets_page(
         s.draw(canvas, palette);
     }
     y += 160.0 + SECTION_GAP;
-
-    draw_caption(
-        canvas,
-        fonts,
-        palette,
-        y,
-        "ToastNotification — session crash recovery (v0.4.2)",
-    );
-    y += CAPTION_HEIGHT;
-    let toast_samples = [
-        ("PowerShell (exit 1)", Some(1)),
-        ("cargo test (:8080)", Some(101)),
-        ("WSL bash (unexpected exit)", None),
-    ];
-    for (col, (name, code)) in toast_samples.into_iter().enumerate() {
-        let card = ToastNotification::new_crash(
-            Rect::new(
-                CANVAS_PAD_X + col as f32 * (TOAST_WIDTH + 16.0),
-                y,
-                TOAST_WIDTH,
-                TOAST_HEIGHT,
-            ),
-            name,
-            code,
-            None,
-        );
-        card.draw_with_shadow(canvas, fonts, palette, Some(level1));
-    }
-    y += TOAST_HEIGHT + SECTION_GAP;
-
-    draw_caption(
-        canvas,
-        fonts,
-        palette,
-        y,
-        "ToastNotification — notice (v0.5.19)",
-    );
-    y += CAPTION_HEIGHT;
-    ToastNotification::new_notice(
-        Rect::new(CANVAS_PAD_X, y, TOAST_WIDTH, TOAST_HEIGHT),
-        r"File not found: C:\work\docs\plan.md",
-    )
-    .draw_with_shadow(canvas, fonts, palette, Some(level1));
-    y += TOAST_HEIGHT + SECTION_GAP;
 
     // ── ViewerContainer (v0.5.0) ──
     draw_caption(

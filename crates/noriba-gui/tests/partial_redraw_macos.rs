@@ -274,7 +274,7 @@ fn failed_frame_forces_the_next_frame_full() {
     assert_eq!(app.test_partial_frame_count(), partial + 1);
 }
 
-// --- NOTIF-006: a hidden window still raises the completion toast + one Dock bounce ---
+// --- NOTIF-006: a hidden window still posts the completion notification + one Dock bounce ---
 
 /// Queues a successful `sleep 6; echo done` finish (OSC 133 D after 6 s)
 /// on a fresh fake session and returns nothing until the caller renders.
@@ -296,7 +296,7 @@ fn queue_long_command_finish(app: &mut App) {
 
 /// Cmd+M: the window is minimized and the OS reports it not active.
 #[test]
-fn notif_minimized_window_raises_the_completion_toast_and_one_dock_bounce() {
+fn notif_minimized_window_posts_the_completion_notification_and_one_dock_bounce() {
     let Some(mut app) = app_with_session() else {
         return;
     };
@@ -306,11 +306,18 @@ fn notif_minimized_window_raises_the_completion_toast_and_one_dock_bounce() {
     queue_long_command_finish(&mut app);
     let presents = app.test_present_count();
     let flashes = app.flash_taskbar_call_count();
+    let _ = app.window().test_os_notify_commands();
     for _ in 0..3 {
         app.render().expect("minimized render");
     }
     assert_eq!(app.test_present_count(), presents, "Phase B stays skipped");
-    assert_eq!(app.state().completion_toasts.len(), 1, "one toast");
+    let posts = app
+        .window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter(|c| matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { .. }))
+        .count();
+    assert_eq!(posts, 1, "one OS notification");
     assert_eq!(
         app.flash_taskbar_call_count(),
         flashes + 1,
@@ -320,7 +327,7 @@ fn notif_minimized_window_raises_the_completion_toast_and_one_dock_bounce() {
 
 /// Fully covered by another app: occluded, not the active window.
 #[test]
-fn notif_occluded_window_raises_the_completion_toast_and_one_dock_bounce() {
+fn notif_occluded_window_posts_the_completion_notification_and_one_dock_bounce() {
     let Some(mut app) = app_with_session() else {
         return;
     };
@@ -330,11 +337,18 @@ fn notif_occluded_window_raises_the_completion_toast_and_one_dock_bounce() {
     queue_long_command_finish(&mut app);
     let presents = app.test_present_count();
     let flashes = app.flash_taskbar_call_count();
+    let _ = app.window().test_os_notify_commands();
     for _ in 0..3 {
         app.render().expect("occluded render");
     }
     assert_eq!(app.test_present_count(), presents, "Phase B stays skipped");
-    assert_eq!(app.state().completion_toasts.len(), 1, "one toast");
+    let posts = app
+        .window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter(|c| matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { .. }))
+        .count();
+    assert_eq!(posts, 1, "one OS notification");
     assert_eq!(
         app.flash_taskbar_call_count(),
         flashes + 1,

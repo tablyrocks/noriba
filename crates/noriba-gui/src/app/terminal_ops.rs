@@ -8,7 +8,6 @@ use std::path::Path;
 use noriba_pty::{NativePty, Pty, PtySpec};
 
 use crate::session::Session;
-use crate::state::app_state::ToastItem;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::{TerminalSpec, TerminalStatus};
@@ -342,8 +341,9 @@ impl App {
 
     /// Reap any session whose shell has exited since the last frame (v0.4.2).
     /// Clean exits (exit_status.success == true) immediately close the terminal.
-    /// Abnormal exits transition the terminal to `TerminalStatus::Dead` and push
-    /// a crash recovery toast notification.
+    /// Abnormal exits transition the terminal to `TerminalStatus::Dead`, which
+    /// is shown by the main header's inline `[ Reconnect ]` / `[ Close ]`
+    /// buttons (#213).
     ///
     /// A session that closed or turned Dead this call forces the next
     /// frame full (`FramePolicy`, v0.5.0-mac.5b). A Dead session stays in
@@ -384,18 +384,13 @@ impl App {
                     Some(st) => (st.code, st.signal),
                     None => (None, None),
                 };
-                spec.status = TerminalStatus::Dead {
-                    exit_code,
-                    signal: signal.clone(),
-                };
-                let terminal_name = spec.display_name();
+                spec.status = TerminalStatus::Dead { exit_code, signal };
+                // #213: no crash card — the main header shows the death
+                // with inline [Reconnect] / [Close] buttons instead.
                 self.state.attention.remove(&tid);
-                self.state.push_toast(ToastItem::SessionCrash {
-                    terminal_id: tid,
-                    terminal_name,
-                    exit_code,
-                    signal,
-                });
+                if let Some(session) = self.sessions.get_mut(&tid) {
+                    session.settle_dead();
+                }
                 self.mark_dirty();
                 changed = true;
             }
@@ -413,6 +408,14 @@ impl App {
         self.close_terminal(tid);
     }
 
+    /// Whether terminal `tid` exists and its shell has died (#213).
+    pub fn terminal_is_dead(&self, tid: TerminalId) -> bool {
+        matches!(
+            self.state.find_terminal(tid).map(|t| &t.status),
+            Some(TerminalStatus::Dead { .. })
+        )
+    }
+
     /// Whether terminal `tid` exists in `AppState`.
     pub fn has_terminal(&self, tid: TerminalId) -> bool {
         self.state.find_terminal(tid).is_some()
@@ -421,11 +424,6 @@ impl App {
     /// Status of terminal `tid` in `AppState`, if present.
     pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
         self.state.find_terminal(tid).map(|t| t.status.clone())
-    }
-
-    /// Active crash recovery toast notifications.
-    pub fn toasts(&self) -> &[ToastItem] {
-        &self.state.toasts
     }
 
     /// The currently active terminal id, if any.

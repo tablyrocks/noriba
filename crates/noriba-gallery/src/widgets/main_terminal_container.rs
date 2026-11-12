@@ -20,6 +20,10 @@ pub enum MainTerminalContainerHit {
     Close,
     /// v0.5.17: the `⌨ Type` button of a remote terminal that takes replies.
     Reply,
+    /// #213: the `Reconnect` pill of a dead terminal's header.
+    Reconnect,
+    /// #213: the `Close` pill of a dead terminal's header.
+    CloseTerminal,
     /// #139: the double-arrow button that hides / shows the preview carousel.
     Previews,
     /// The terminal viewport — P3 routes clicks here into selection /
@@ -37,6 +41,8 @@ pub enum HeaderAction {
     Close,
     /// The `⌨ Type` button (a remote terminal that shares its screen).
     Reply,
+    /// #213: a dead local terminal — `[ Reconnect ]` and `[ Close ]` pills.
+    Recover,
 }
 
 /// #139: which way the header's previews button points.
@@ -93,6 +99,12 @@ impl MainTerminalContainer {
     /// panel can be laid out without measuring text).
     pub const REPLY_LABEL: &str = "⌨ Type";
     pub const REPLY_BUTTON_WIDTH_PX: f32 = 84.0;
+
+    /// #213: the dead-terminal header pills' labels and fixed widths.
+    pub const RECONNECT_LABEL: &str = "Reconnect";
+    pub const RECONNECT_BUTTON_WIDTH_PX: f32 = 104.0;
+    pub const CLOSE_LABEL: &str = "Close";
+    pub const CLOSE_PILL_WIDTH_PX: f32 = 68.0;
 
     /// #139: gap between the previews button and the header action slot.
     pub const GAP_PX: f32 = 8.0;
@@ -265,6 +277,30 @@ impl MainTerminalContainer {
         .with_text_style(TextStyle::LabelMd)
     }
 
+    /// #213: the `Close` pill of a dead terminal, in the close button's slot.
+    pub fn dead_close_button(&self) -> PillButton {
+        let close = self.close_button().rect;
+        let width = Self::CLOSE_PILL_WIDTH_PX;
+        PillButton::new(
+            Rect::new(close.right() - width, close.y, width, close.height),
+            Self::CLOSE_LABEL,
+        )
+        .with_variant(PillButtonVariant::Secondary)
+        .with_text_style(TextStyle::LabelMd)
+    }
+
+    /// #213: the `Reconnect` pill of a dead terminal, left of the `Close` pill.
+    pub fn dead_reconnect_button(&self) -> PillButton {
+        let close = self.dead_close_button().rect;
+        let width = Self::RECONNECT_BUTTON_WIDTH_PX;
+        PillButton::new(
+            Rect::new(close.x - Self::GAP_PX - width, close.y, width, close.height),
+            Self::RECONNECT_LABEL,
+        )
+        .with_variant(PillButtonVariant::Primary)
+        .with_text_style(TextStyle::LabelMd)
+    }
+
     /// #139: the previews button, left of the header action slot, vertically
     /// centred like the close button. `None` while no button is shown.
     pub fn previews_button(&self) -> Option<IconButton> {
@@ -307,6 +343,7 @@ impl MainTerminalContainer {
     fn header_action_x(&self) -> f32 {
         match self.header_action {
             HeaderAction::Reply => self.reply_button().rect.x,
+            HeaderAction::Recover => self.dead_reconnect_button().rect.x,
             HeaderAction::None | HeaderAction::Close => self.close_button().rect.x,
         }
     }
@@ -332,6 +369,16 @@ impl MainTerminalContainer {
                 let reply = self.reply_button().rect;
                 if hit_test_rounded_rect(&reply, Radius::Full.px(reply.height), point) {
                     return Some(MainTerminalContainerHit::Reply);
+                }
+            }
+            HeaderAction::Recover => {
+                let rec = self.dead_reconnect_button().rect;
+                if hit_test_rounded_rect(&rec, Radius::Full.px(rec.height), point) {
+                    return Some(MainTerminalContainerHit::Reconnect);
+                }
+                let close = self.dead_close_button().rect;
+                if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
+                    return Some(MainTerminalContainerHit::CloseTerminal);
                 }
             }
             HeaderAction::None => {}
@@ -435,6 +482,10 @@ impl MainTerminalContainer {
                 .with_tint(palette.terminal_fg)
                 .draw(canvas, fonts, palette),
             HeaderAction::Reply => self.reply_button().draw(canvas, fonts, palette),
+            HeaderAction::Recover => {
+                self.dead_reconnect_button().draw(canvas, fonts, palette);
+                self.dead_close_button().draw(canvas, fonts, palette);
+            }
             HeaderAction::None => {}
         }
         if let Some(b) = self.previews_button() {
@@ -574,6 +625,32 @@ mod tests {
         // Without the reply action the same point is inert header.
         let none = container().with_header_action(HeaderAction::None);
         assert_eq!(none.hit_test(centre), None);
+    }
+
+    #[test]
+    fn the_recover_pills_take_the_close_slot_and_the_label_stops_before_them() {
+        let m = FixedAdvance::new(10.0);
+        let c = container()
+            .with_header_action(HeaderAction::Recover)
+            .with_status_label(Some(StatusLabel::plain(
+                "x".repeat(200),
+                StatusTone::Failed,
+            )));
+        let close = c.dead_close_button().rect;
+        let rec = c.dead_reconnect_button().rect;
+        assert_eq!(close.right(), c.close_button().rect.right());
+        assert!(rec.right() < close.x, "pills must not overlap");
+        let label = c.status_label_rect(&m).expect("label");
+        assert!(label.right() <= rec.x - MainTerminalContainer::PAD_X + 0.01);
+        let centre = |r: Rect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+        assert_eq!(
+            c.hit_test(centre(rec)),
+            Some(MainTerminalContainerHit::Reconnect)
+        );
+        assert_eq!(
+            c.hit_test(centre(close)),
+            Some(MainTerminalContainerHit::CloseTerminal)
+        );
     }
 
     fn with_previews(a: HeaderAction, b: PreviewsButton) -> MainTerminalContainer {

@@ -92,7 +92,6 @@ tests = [
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::no_label_text_contains_an_emoji",
   "noriba-gallery[lib]::widgets::status_label::tests::status_label_measure_counts_dot_and_mark_slots",
-  "noriba-gallery[lib]::widgets::toast::tests::the_completion_toast_leads_with_a_dot",
   "noriba-gui[test:attention_pipeline]::a_joined_terminal_shows_its_role_after_the_waiting_label_not_instead_of_it",
   "noriba-gui[test:attention_pipeline]::a_manual_join_shows_the_pause_badge_in_the_header",
   "noriba-gui[test:attention_pipeline]::a_join_puts_the_same_badge_on_the_sidebar_row_and_the_preview_card",

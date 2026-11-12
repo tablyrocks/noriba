@@ -6,16 +6,13 @@ use noriba_viewer::link::{ExternalKind, canonical_link_path};
 use noriba_viewer::protocol::JumpTarget;
 
 use crate::app::App;
-use crate::state::app_state::ToastItem;
 use crate::state::modal::ModalForm;
 
 fn notices(app: &App) -> Vec<String> {
-    app.toasts()
+    app.state()
+        .active_notice
         .iter()
-        .filter_map(|t| match t {
-            ToastItem::Notice { text, .. } => Some(text.clone()),
-            _ => None,
-        })
+        .map(|n| n.text.clone())
         .collect()
 }
 

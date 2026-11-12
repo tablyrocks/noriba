@@ -1,5 +1,5 @@
 //! v0.5.0-mac.5a (spec §4): a child killed by a signal must surface the
-//! signal name in `ProcessExitStatus.signal` so the DEAD toast can say
+//! signal name in `ProcessExitStatus.signal` so the DEAD header can say
 //! "Terminated by signal: …" instead of "Process exited with code 1".
 //!
 //! Note: on macOS a child dying of SIGSEGV may leave an `sh-*.ips` crash

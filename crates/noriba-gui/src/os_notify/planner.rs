@@ -7,11 +7,15 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use super::text::{body_for, title_for};
-use super::{Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
+use super::text::{body_for, completion_body, title_for};
+use super::{CommandCompletion, Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
 use crate::attention::Attention;
 use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::WaitKind;
+
+/// #213: the notification slot of the startup crash report; no terminal
+/// ever has the nil id, so it cannot collide with a terminal's slot.
+pub const CRASH_REPORT_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::nil());
 
 /// One frame's view of the world (spec §2.1).
 pub struct FrameInput<'a> {
@@ -20,6 +24,14 @@ pub struct FrameInput<'a> {
     /// Notification texts drained this frame (several per terminal allowed;
     /// the last one wins).
     pub texts: &'a [(TerminalId, NotificationText)],
+    /// #213: long commands that finished this frame in a terminal the user
+    /// is not looking at (the App already applied the threshold / context).
+    pub completions: &'a [(TerminalId, CommandCompletion)],
+    /// #213: terminals that started a new command this frame; their old
+    /// completion notification is stale.
+    pub started: &'a [TerminalId],
+    /// #213: a crash report from a previous session is waiting to be announced.
+    pub startup_crash: bool,
     /// The main window is the active (foreground) window.
     pub window_active: bool,
     /// The terminal shown in the main pane.
@@ -41,6 +53,12 @@ pub struct OsNotifyPlanner {
     seen: HashMap<TerminalId, (Instant, Option<WaitKind>)>,
     /// Notifications on screen: terminal -> the body last posted.
     posted: HashMap<TerminalId, String>,
+    /// #213: command-completion notifications on screen. Kept apart from
+    /// `posted` because no wait backs them: they stay until the terminal is
+    /// looked at.
+    completed: HashMap<TerminalId, String>,
+    /// #213: the startup crash notification was posted (once per launch).
+    crash_posted: bool,
 }
 
 impl OsNotifyPlanner {
@@ -49,11 +67,30 @@ impl OsNotifyPlanner {
     }
 
     pub fn is_posted(&self, tid: TerminalId) -> bool {
-        self.posted.contains_key(&tid)
+        (tid == CRASH_REPORT_TID && self.crash_posted)
+            || self.posted.contains_key(&tid)
+            || self.completed.contains_key(&tid)
     }
 
     pub fn on_frame(&mut self, input: &FrameInput<'_>) -> Vec<OsNotifyCommand> {
         let mut out = Vec::new();
+
+        // #213: looking at the terminal answers its completion notification.
+        let mut seen_done: Vec<TerminalId> = self
+            .completed
+            .keys()
+            .filter(|t| {
+                (input.window_active && input.active_terminal == Some(**t))
+                    || input.started.contains(t)
+                    || (input.label)(**t).is_none()
+            })
+            .copied()
+            .collect();
+        seen_done.sort();
+        for tid in seen_done {
+            self.completed.remove(&tid);
+            out.push(OsNotifyCommand::Remove { tid });
+        }
 
         let mut ended: Vec<TerminalId> = self
             .posted
@@ -124,6 +161,27 @@ impl OsNotifyPlanner {
             }
             self.post(&mut out, input, tid, body);
         }
+
+        if can_post {
+            for (tid, done) in input.completions {
+                let body = completion_body(done, input.hide_body);
+                if !Self::push_post(&mut out, input, *tid, body.clone()) {
+                    continue;
+                }
+                // The OS replaces by terminal: this one now owns the slot.
+                self.posted.remove(tid);
+                self.completed.insert(*tid, body);
+            }
+        }
+        if input.startup_crash && can_post && !self.crash_posted {
+            self.crash_posted = true;
+            out.push(OsNotifyCommand::Post {
+                tid: CRASH_REPORT_TID,
+                title: "noriba: Crash report detected".to_string(),
+                body: "A crash report from a previous session was saved.".to_string(),
+                group: "crash_report".to_string(),
+            });
+        }
         out
     }
 
@@ -134,24 +192,41 @@ impl OsNotifyPlanner {
         tid: TerminalId,
         body: String,
     ) {
-        let Some(label) = (input.label)(tid) else {
+        if !Self::push_post(out, input, tid, body.clone()) {
             return;
+        }
+        self.completed.remove(&tid);
+        self.posted.insert(tid, body);
+    }
+
+    /// Queue a `Post` titled by the terminal's label; `false` when the
+    /// terminal is gone.
+    fn push_post(
+        out: &mut Vec<OsNotifyCommand>,
+        input: &FrameInput<'_>,
+        tid: TerminalId,
+        body: String,
+    ) -> bool {
+        let Some(label) = (input.label)(tid) else {
+            return false;
         };
         out.push(OsNotifyCommand::Post {
             tid,
             title: title_for(&label.project, &label.terminal),
-            body: body.clone(),
+            body,
             group: label.group,
         });
-        self.posted.insert(tid, body);
+        true
     }
 
     /// The setting was turned off: remove everything this instance shows.
     pub fn disable(&mut self) -> Option<OsNotifyCommand> {
-        if self.posted.is_empty() {
+        if self.posted.is_empty() && self.completed.is_empty() && !self.crash_posted {
             return None;
         }
+        self.crash_posted = false;
         self.posted.clear();
+        self.completed.clear();
         Some(OsNotifyCommand::RemoveAll)
     }
 }
@@ -172,6 +247,9 @@ mod tests {
     struct World {
         waiting: HashMap<TerminalId, Attention>,
         texts: Vec<(TerminalId, NotificationText)>,
+        completions: Vec<(TerminalId, CommandCompletion)>,
+        started: Vec<TerminalId>,
+        startup_crash: bool,
         window_active: bool,
         active: Option<TerminalId>,
         enabled: bool,
@@ -184,6 +262,9 @@ mod tests {
             Self {
                 waiting: HashMap::new(),
                 texts: Vec::new(),
+                completions: Vec::new(),
+                started: Vec::new(),
+                startup_crash: false,
                 window_active: false,
                 active: None,
                 enabled: true,
@@ -231,6 +312,9 @@ mod tests {
             let input = FrameInput {
                 waiting: &self.waiting,
                 texts: &self.texts,
+                completions: &self.completions,
+                started: &self.started,
+                startup_crash: self.startup_crash,
                 window_active: self.window_active,
                 active_terminal: self.active,
                 enabled: self.enabled,
@@ -240,6 +324,8 @@ mod tests {
             };
             let out = p.on_frame(&input);
             self.texts.clear();
+            self.completions.clear();
+            self.started.clear();
             out
         }
     }
@@ -425,6 +511,9 @@ mod tests {
         let input = FrameInput {
             waiting: &w.waiting,
             texts: &[],
+            completions: &[],
+            started: &[],
+            startup_crash: false,
             window_active: false,
             active_terminal: None,
             enabled: true,
@@ -433,6 +522,135 @@ mod tests {
             label: &|_| None,
         };
         assert!(p.on_frame(&input).is_empty());
+    }
+
+    #[test]
+    fn startup_crash_posts_once_and_is_reported_as_posted() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        let out = w.frame(&mut p);
+        assert_eq!(
+            out,
+            vec![C::Post {
+                tid: CRASH_REPORT_TID,
+                title: "noriba: Crash report detected".into(),
+                body: "A crash report from a previous session was saved.".into(),
+                group: "crash_report".into(),
+            }]
+        );
+        assert!(p.is_posted(CRASH_REPORT_TID));
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn startup_crash_posts_while_the_window_is_active() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        w.window_active = true;
+        let out = w.frame(&mut p);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            &out[0],
+            C::Post { tid, .. } if *tid == CRASH_REPORT_TID
+        ));
+    }
+
+    #[test]
+    fn disable_removes_a_posted_startup_crash() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        assert_eq!(w.frame(&mut p).len(), 1);
+        assert!(p.is_posted(CRASH_REPORT_TID));
+        assert_eq!(p.disable(), Some(C::RemoveAll));
+        assert!(!p.is_posted(CRASH_REPORT_TID));
+    }
+
+    #[test]
+    fn startup_crash_waits_while_notifications_cannot_be_posted() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        w.startup_crash = true;
+        w.enabled = false;
+        assert!(w.frame(&mut p).is_empty());
+        assert!(!p.is_posted(CRASH_REPORT_TID));
+        w.enabled = true;
+        assert_eq!(w.frame(&mut p).len(), 1);
+    }
+
+    fn done(tid: TerminalId) -> (TerminalId, CommandCompletion) {
+        (
+            tid,
+            CommandCompletion {
+                command: Some("make".into()),
+                exit_code: Some(0),
+                duration_secs: 12,
+            },
+        )
+    }
+
+    impl World {
+        fn complete(&mut self, tid: TerminalId) {
+            self.completions.push(done(tid));
+        }
+    }
+
+    #[test]
+    fn test_command_completion_posts_os_notification() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        assert_eq!(w.frame(&mut p), vec![post(t, "make finished (0) in 12s")]);
+        assert!(p.is_posted(t));
+        // Nothing new next frame: the notification stays without a repost.
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_completion_notification_is_removed_once_the_terminal_is_looked_at() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        w.frame(&mut p);
+        w.window_active = true;
+        w.active = Some(t);
+        assert_eq!(w.frame(&mut p), vec![C::Remove { tid: t }]);
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_completion_respects_hide_body_and_disabled() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.hide_body = true;
+        w.complete(t);
+        assert_eq!(w.frame(&mut p), vec![post(t, "Command finished")]);
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.enabled = false;
+        w.complete(t);
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_new_command_start_removes_the_stale_completion() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        w.frame(&mut p);
+        w.started.push(t);
+        assert_eq!(w.frame(&mut p), vec![C::Remove { tid: t }]);
+        assert!(!p.is_posted(t));
+        // A start for a terminal without a completion does nothing.
+        w.started.push(TerminalId::new());
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn start_and_finish_in_one_frame_leaves_only_the_new_post() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        w.frame(&mut p);
+        w.complete(t);
+        w.started.push(t);
+        assert_eq!(
+            w.frame(&mut p),
+            vec![C::Remove { tid: t }, post(t, "make finished (0) in 12s")]
+        );
+        assert!(p.is_posted(t));
     }
 
     #[test]

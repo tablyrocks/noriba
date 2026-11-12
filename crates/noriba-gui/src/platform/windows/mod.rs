@@ -803,9 +803,8 @@ impl Window {
     }
 
     /// Open `path` (the crash reports directory) in Explorer via
-    /// `ShellExecuteW`'s "open" verb (v0.4.8 `StartupCrash` toast CTA).
-    /// Failure is logged and otherwise ignored — the toast stays
-    /// dismissable and the user can retry from `--crash-reports` if the
+    /// `ShellExecuteW`'s "open" verb (the startup-crash notification click).
+    /// Failure is logged and otherwise ignored — the user can retry from `--crash-reports` if the
     /// folder never opens.
     pub fn open_reports_folder(&self, path: &std::path::Path) {
         use std::os::windows::ffi::OsStrExt;
@@ -1419,12 +1418,6 @@ impl Window {
         viewer_slots::of(self.hwnd).set(spec.clone());
         viewer::declare(self.hwnd, spec);
     }
-
-    /// The toast rects the overlay drew (macOS `hitTest:`). Windows needs
-    /// none: its overlay is a DirectComposition visual that takes no input,
-    /// and the main window's hit map already holds the toasts. The rects are
-    /// never iterated, so nothing is allocated per frame.
-    pub fn set_overlay_hit_rects(&self, _rects: impl Iterator<Item = noriba_render::Rect>) {}
 
     /// The page is ready: forget the last pushed document so the next
     /// declaration resends it.

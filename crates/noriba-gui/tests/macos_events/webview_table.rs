@@ -167,20 +167,6 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
     MainThreadTest {
         timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
-            "viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
-            viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks,
-        )
-    },
-    MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
-        ..test_runner::test(
-            "viewer::mev032_the_overlay_presents_only_when_its_toasts_change",
-            viewer::mev032_the_overlay_presents_only_when_its_toasts_change,
-        )
-    },
-    MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
-        ..test_runner::test(
             "viewer::view024_an_unserialisable_eval_result_is_an_error",
             viewer::view024_an_unserialisable_eval_result_is_an_error,
         )
@@ -239,13 +225,6 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         ..test_runner::test(
             "viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus",
             viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus,
-        )
-    },
-    MainThreadTest {
-        timeout: std::time::Duration::from_secs(60),
-        ..test_runner::test(
-            "viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
-            viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view,
         )
     },
     MainThreadTest {

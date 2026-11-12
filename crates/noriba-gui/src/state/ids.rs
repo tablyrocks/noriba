@@ -34,7 +34,7 @@ impl TerminalId {
     pub fn as_u128(self) -> u128 {
         self.0.as_u128()
     }
-    pub fn from_uuid(u: Uuid) -> Self {
+    pub const fn from_uuid(u: Uuid) -> Self {
         Self(u)
     }
     pub fn into_uuid(self) -> Uuid {

@@ -311,7 +311,10 @@ fn a_viewer_that_reconnects_mid_wait_sees_the_same_epoch_and_text() {
         .waiting
         .clone()
         .expect("still waiting");
-    assert_eq!(after.epoch, before.epoch, "no new epoch: no second toast");
+    assert_eq!(
+        after.epoch, before.epoch,
+        "no new epoch: no second notification"
+    );
     assert_eq!(after.text, before.text, "the agent's text is kept");
 }
 

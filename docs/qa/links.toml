@@ -156,7 +156,7 @@ tests_macos = [
 
 [[item]]
 id = "LINK-007"
-title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a toast, and it also works in a mouse-tracking Claude Code on macOS"
+title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a notice, and it also works in a mouse-tracking Claude Code on macOS"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "manual"
@@ -172,7 +172,7 @@ steps = """
 1. In Claude Code, edit a file so it prints `Update(<path>)`, then Ctrl+click (Cmd+click on macOS) the path: a Markdown / source file opens in the viewer, and `path:12` opens at line 12
 2. Ctrl+click an `https://` URL: the confirmation modal appears (Enter / Esc cancel), and Open launches the default browser
 3. Ctrl+click an image path: it opens in the viewer at once, fitted, with no confirmation. Ctrl+click a folder path and a `.docx` path: each asks first, and Open launches the default app (Explorer / Finder for the folder). On Windows the `.docx` goes through ShellExecuteW without COM, so check it opens
-4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a one-line notice toast, nothing launches
+4. Ctrl+click an `.exe` (Windows) / `.app` (macOS) path and a missing path: a temporary header notice, nothing launches
 5. On macOS run Claude Code (it turns on mouse tracking): Cmd+click an existing path still opens it, while Cmd+click on a missing path reaches Claude Code as an ordinary click
 6. Hold Ctrl / Cmd over a link: hand cursor and an underline on every row of a wrapped link; release it: both go away
 """
@@ -293,12 +293,14 @@ tests = [
 
 [[item]]
 id = "LINK-014"
-title = "Notice toasts share the three-card cap: at the cap the oldest notice makes room before any other toast, and a repeated text adds nothing"
+title = "A link-refusal notice is a temporary header label (no toast card); a newer notice replaces it and it hides once expired"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::state::notice::tests::notices_share_the_three_toast_cap",
-  "noriba-gui[lib]::state::notice::tests::a_notice_drops_the_oldest_toast_only_when_no_notice_is_shown",
-  "noriba-gui[lib]::state::notice::tests::push_notice_dedupes_the_same_text",
+  "noriba-gui[lib]::state::notice::tests::push_notice_sets_active_notice",
+  "noriba-gui[lib]::state::notice::tests::a_newer_notice_replaces_the_older",
+  "noriba-gui[lib]::state::notice::tests::the_notice_is_hidden_once_expired",
+  "noriba-gui[lib]::app::tests::header_notice::test_header_notice_shows_in_failed_tone_and_arms_its_expiry",
+  "noriba-gui[lib]::app::tests::header_notice::test_header_notice_expires",
 ]

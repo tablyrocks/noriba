@@ -574,6 +574,14 @@ impl Session {
         self.recompute_status();
     }
 
+    /// #213: the shell died, so nothing runs or stands by any more. A shell
+    /// that dies mid-command never sends its OSC 133 D, and a dead terminal
+    /// keeps its session, so without this its last `Running` would linger.
+    pub fn settle_dead(&mut self) {
+        self.shell_status = SessionStatus::Idle;
+        self.clear_osc7501();
+    }
+
     /// Sync and drain pending OSC 7501 events from the terminal buffer into Session state.
     pub fn sync_program_status(&mut self) {
         let events = self.terminal.take_program_status_events();

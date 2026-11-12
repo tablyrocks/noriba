@@ -5,7 +5,7 @@
 pub mod planner;
 pub mod text;
 
-pub use planner::{FrameInput, OsNotifyPlanner};
+pub use planner::{CRASH_REPORT_TID, FrameInput, OsNotifyPlanner};
 
 use crate::state::ids::TerminalId;
 
@@ -59,6 +59,15 @@ pub struct Label {
     pub terminal: String,
     /// Grouping key (the project id) for the OS notification center.
     pub group: String,
+}
+
+/// A long-running command that just finished in a terminal the user is not
+/// looking at (#213: replaces the in-app completion toast).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandCompletion {
+    pub command: Option<String>,
+    pub exit_code: Option<i32>,
+    pub duration_secs: u64,
 }
 
 /// The one-line Terminal Settings hint for `availability` (spec §7.2).

@@ -3,7 +3,7 @@
 use noriba_gui::app::App;
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::session::session_with_fake;
-use noriba_gui::state::app_state::{AppState, ToastItem};
+use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
 use noriba_gui::state::session_status::{CommandRecord, ExitInfo, RunBy, SessionStatus};
@@ -476,12 +476,11 @@ fn clean_exit_closes_terminal_immediately() {
     app.simulate_session_exit(tid, Some(0), true);
 
     assert!(!app.has_terminal(tid));
-    assert!(app.toasts().is_empty());
     assert!(app.modal().is_none());
 }
 
 #[test]
-fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
+fn abnormal_exit_transitions_to_dead() {
     let (mut app, tid) = setup_test_app_with_terminal("crash_term");
     assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
 
@@ -495,50 +494,6 @@ fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
             signal: None,
         })
     );
-    assert_eq!(
-        app.toasts(),
-        &[ToastItem::SessionCrash {
-            terminal_id: tid,
-            terminal_name: "crash_term".into(),
-            exit_code: Some(137),
-            signal: None,
-        }]
-    );
-}
-
-#[test]
-fn toast_dismiss_clears_toast_but_keeps_dead_status() {
-    let (mut app, tid) = setup_test_app_with_terminal("crash_term");
-    app.simulate_session_exit(tid, Some(1), false);
-    assert_eq!(app.toasts().len(), 1);
-
-    app.dispatch(WidgetAction::ToastDismiss {
-        tid,
-        kind: noriba_gui::widget_id::ToastKind::Crash,
-    });
-
-    assert!(app.toasts().is_empty());
-    assert!(app.has_terminal(tid));
-    assert_eq!(
-        app.terminal_status(tid),
-        Some(TerminalStatus::Dead {
-            exit_code: Some(1),
-            signal: None,
-        })
-    );
-}
-
-#[test]
-fn toast_delete_closes_terminal_without_modal() {
-    let (mut app, tid) = setup_test_app_with_terminal("crash_term");
-    app.simulate_session_exit(tid, Some(1), false);
-    assert_eq!(app.toasts().len(), 1);
-
-    app.dispatch(WidgetAction::ToastDelete(tid));
-
-    assert!(!app.has_terminal(tid));
-    assert!(app.toasts().is_empty());
-    assert!(app.modal().is_none());
 }
 
 #[test]
@@ -558,20 +513,6 @@ fn dead_terminal_ignores_key_input() {
 
     let key_handled = app.handle_key(noriba_input::KeyEvent::char('y'));
     assert!(!key_handled.sent);
-}
-
-#[test]
-fn toast_reconnect_clears_toast_and_restores_alive() {
-    let (mut app, tid) = setup_test_app_with_terminal("reconnect_term");
-    app.simulate_session_exit(tid, Some(1), false);
-    assert_eq!(app.toasts().len(), 1);
-
-    app.dispatch(WidgetAction::ToastReconnect(tid));
-
-    assert!(app.toasts().is_empty());
-    assert!(app.has_terminal(tid));
-    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
-    assert_eq!(app.active_terminal(), Some(tid));
 }
 
 #[test]
@@ -722,21 +663,8 @@ impl TestApp {
         );
     }
 
-    fn completion_toast_count(&self) -> usize {
-        self.app.state().completion_toasts.len()
-    }
-
-    fn crash_toast_count(&self) -> usize {
-        self.app.toasts().len()
-    }
-
-    fn completion_toast_commands(&self) -> Vec<String> {
-        self.app
-            .state()
-            .completion_toasts
-            .iter()
-            .filter_map(|c| c.record.command.clone())
-            .collect()
+    fn pending_completion_count(&self) -> usize {
+        self.app.test_pending_completion_count()
     }
 
     fn flash_taskbar_call_count(&self) -> u32 {
@@ -762,15 +690,6 @@ impl TestApp {
 
     fn mark_terminal_dead(&mut self, tid: TerminalId) {
         self.app.simulate_session_exit(tid, Some(1), false);
-    }
-
-    fn push_crash_toast_for_test(&mut self, tid: TerminalId, exit_code: Option<i32>) {
-        self.app.state_mut().toasts.push(ToastItem::SessionCrash {
-            terminal_id: tid,
-            terminal_name: "test".to_string(),
-            exit_code: exit_code.map(|c| c as u32),
-            signal: None,
-        });
     }
 
     fn add_project(&mut self, name: &str) -> ProjectId {
@@ -870,7 +789,7 @@ fn osc_133_end_to_end_via_fakepty_reaches_finished() {
 }
 
 #[test]
-fn long_command_over_threshold_triggers_completion_toast() {
+fn long_command_over_threshold_queues_a_completion_notification() {
     let mut app = TestApp::with_one_session();
     app.set_notification_threshold_secs(5);
     let tid = app.only_terminal_id();
@@ -882,11 +801,11 @@ fn long_command_over_threshold_triggers_completion_toast() {
         vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
     );
     app.sync_shell_integration_events();
-    assert_eq!(app.completion_toast_count(), 1);
+    assert_eq!(app.pending_completion_count(), 1);
 }
 
 #[test]
-fn short_command_below_threshold_no_toast() {
+fn short_command_below_threshold_queues_nothing() {
     let mut app = TestApp::with_one_session();
     app.set_notification_threshold_secs(5);
     let tid = app.only_terminal_id();
@@ -898,11 +817,11 @@ fn short_command_below_threshold_no_toast() {
         vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
     );
     app.sync_shell_integration_events();
-    assert_eq!(app.completion_toast_count(), 0);
+    assert_eq!(app.pending_completion_count(), 0);
 }
 
 #[test]
-fn active_terminal_foreground_no_toast_even_over_threshold() {
+fn active_terminal_foreground_queues_nothing_even_over_threshold() {
     let mut app = TestApp::with_one_session();
     app.set_notification_threshold_secs(5);
     let tid = app.only_terminal_id();
@@ -915,11 +834,11 @@ fn active_terminal_foreground_no_toast_even_over_threshold() {
         vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
     );
     app.sync_shell_integration_events();
-    assert_eq!(app.completion_toast_count(), 0);
+    assert_eq!(app.pending_completion_count(), 0);
 }
 
 #[test]
-fn inactive_terminal_over_threshold_triggers_toast_no_flash_when_foreground() {
+fn inactive_terminal_over_threshold_queues_notification_no_flash_when_foreground() {
     let mut app = TestApp::with_one_session_and_a_second();
     app.set_notification_threshold_secs(5);
     let (active_tid, other_tid) = app.two_terminal_ids();
@@ -932,7 +851,7 @@ fn inactive_terminal_over_threshold_triggers_toast_no_flash_when_foreground() {
         vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
     );
     app.sync_shell_integration_events();
-    assert_eq!(app.completion_toast_count(), 1);
+    assert_eq!(app.pending_completion_count(), 1);
     assert_eq!(
         app.flash_taskbar_call_count(),
         0,
@@ -941,7 +860,7 @@ fn inactive_terminal_over_threshold_triggers_toast_no_flash_when_foreground() {
 }
 
 #[test]
-fn background_window_over_threshold_triggers_toast_and_flash() {
+fn background_window_over_threshold_queues_notification_and_flash() {
     let mut app = TestApp::with_one_session();
     app.set_notification_threshold_secs(5);
     let tid = app.only_terminal_id();
@@ -953,7 +872,7 @@ fn background_window_over_threshold_triggers_toast_and_flash() {
         vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
     );
     app.sync_shell_integration_events();
-    assert_eq!(app.completion_toast_count(), 1);
+    assert_eq!(app.pending_completion_count(), 1);
     assert_eq!(app.flash_taskbar_call_count(), 1);
 }
 
@@ -1015,63 +934,11 @@ fn reconnect_terminal_clears_unread_failure() {
 }
 
 #[test]
-fn completion_toast_stack_max_3() {
-    let mut app = TestApp::with_one_session();
-    app.set_notification_threshold_secs(0); // notify everything
-    let tid = app.only_terminal_id();
-    app.set_terminal_inactive(tid);
-    for i in 0..5 {
-        app.override_session_status_running(tid, &format!("cmd{}", i), 1_000);
-        feed_shell_events(
-            &mut app,
-            tid,
-            vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
-        );
-        app.sync_shell_integration_events();
-    }
-    assert_eq!(app.completion_toast_count(), 3, "must cap at 3");
-    // Oldest (cmd0, cmd1) dropped; the survivors are cmd2, cmd3, cmd4.
-    assert!(
-        app.completion_toast_commands()
-            .contains(&"cmd4".to_string())
-    );
-    assert!(
-        app.completion_toast_commands()
-            .contains(&"cmd2".to_string())
-    );
-    assert!(
-        !app.completion_toast_commands()
-            .contains(&"cmd0".to_string())
-    );
-}
-
-#[test]
-fn crash_and_completion_toasts_coexist_in_stack_state() {
-    // Only checks the two stacks coexist (visual stacking is Task 9);
-    // verifies AppState.toasts and completion_toasts both hold entries
-    // simultaneously without one clobbering the other.
-    let mut app = TestApp::with_one_session();
-    app.push_crash_toast_for_test(app.only_terminal_id(), Some(139));
-    app.set_notification_threshold_secs(0);
-    let tid = app.only_terminal_id();
-    app.set_terminal_inactive(tid);
-    app.override_session_status_running(tid, "ok", 1_000);
-    feed_shell_events(
-        &mut app,
-        tid,
-        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
-    );
-    app.sync_shell_integration_events();
-    assert_eq!(app.crash_toast_count(), 1);
-    assert_eq!(app.completion_toast_count(), 1);
-}
-
-#[test]
 fn command_finish_without_prior_running_resets_to_idle_no_side_effect() {
     // Abnormal transition: D (CommandFinish) received while not Running
     // (skipped E=CommandStart and/or C=CommandCompleted). Per spec §6.1,
     // this resets to Idle without pushing to history, recording failure,
-    // or firing completion toast.
+    // or queueing a completion notification.
     let mut app = TestApp::with_one_session();
     let tid = app.only_terminal_id();
     // Session starts in Unknown or Idle — no prior Running state.
@@ -1094,9 +961,9 @@ fn command_finish_without_prior_running_resets_to_idle_no_side_effect() {
         "abnormal D must not record failure"
     );
     assert_eq!(
-        app.completion_toast_count(),
+        app.pending_completion_count(),
         0,
-        "abnormal D must not fire completion toast"
+        "abnormal D must not queue a completion notification"
     );
     // Status should be Idle after the abnormal reset (per spec §6.1).
     assert!(matches!(app.session_status(tid), SessionStatus::Idle));
@@ -1133,8 +1000,8 @@ fn sync_shell_integration_events_100_sessions_under_5ms() {
 fn command_history_ring_buffer_bounded_memory() {
     let mut app = TestApp::with_one_session();
     let tid = app.only_terminal_id();
-    // Simulate 1000 command completions via direct pushes (bypasses toast
-    // trigger and elapsed-time semantics to isolate the ring buffer).
+    // Simulate 1000 command completions via direct pushes (bypasses the
+    // notification trigger and elapsed-time semantics to isolate the ring buffer).
     for i in 0..1000 {
         app.push_command_record_direct(
             tid,
@@ -1277,4 +1144,55 @@ fn command_finish_with_no_exit_code_preserves_prior_unread_failure() {
         "None exit code is ambiguous and must not clear prior unread failure"
     );
     assert_eq!(app.unread_failure_exit_code(tid), Some(1));
+}
+
+/// #213: a dead terminal's header carries the
+/// `Recover` action (Reconnect / Close pills) and an error-toned reason.
+/// Built through the session-badge pass, exactly as `render` draws it.
+#[test]
+fn test_dead_terminal_header_actions() {
+    use noriba_gallery::widgets::{HeaderAction, LabelPart, StatusDot, StatusTone};
+    use noriba_gui::widget_tree::WidgetNode;
+
+    let (mut app, tid) = setup_test_app_with_terminal("dead_hdr");
+    app.simulate_session_exit(tid, Some(1), false);
+
+    let tree = app.test_build_widget_tree();
+    let node = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::MainTerminalContainer {
+                header_action,
+                status_label,
+                ..
+            } => Some((*header_action, status_label.clone())),
+            _ => None,
+        })
+        .expect("main terminal container node");
+    assert_eq!(node.0, HeaderAction::Recover);
+    let label = node.1.expect("dead status label");
+    assert_eq!(label.parts[0], LabelPart::Dot(StatusDot::Error));
+    assert_eq!(label.text(), "Process exited with code 1");
+    assert_eq!(label.tone, StatusTone::Failed);
+}
+
+#[test]
+fn test_dead_terminal_header_reconnect_and_close_actions() {
+    let (mut app, tid) = setup_test_app_with_terminal("dead_hdr2");
+    app.enable_fake_spawn_for_test();
+    // A stale click on an Alive terminal is ignored (no spawn, no close).
+    app.dispatch(WidgetAction::TerminalReconnect(tid));
+    assert!(app.test_fake_spawns().is_empty());
+    app.dispatch(WidgetAction::TerminalClose(tid));
+    assert!(app.has_terminal(tid));
+
+    app.simulate_session_exit(tid, Some(1), false);
+    app.dispatch(WidgetAction::TerminalReconnect(tid));
+    assert_eq!(app.test_fake_spawns().len(), 1);
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+
+    app.simulate_session_exit(tid, Some(1), false);
+    app.dispatch(WidgetAction::TerminalClose(tid));
+    assert!(!app.has_terminal(tid));
 }

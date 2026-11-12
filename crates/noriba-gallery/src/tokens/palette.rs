@@ -96,7 +96,7 @@ pub struct Palette {
     pub scrim: Rgb,
     /// Visual bell flash over the terminal body.
     pub bell_flash: Rgb,
-    /// Session status (preview card labels, completion toasts). They sit
+    /// Session status (preview card labels, panel status labels). They sit
     /// on the dark terminal chrome in every theme.
     pub status_running: Rgb,
     pub status_success: Rgb,

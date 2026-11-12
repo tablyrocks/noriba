@@ -1,5 +1,5 @@
 area = "crash-diagnostics"
-title = "Crash reports, minidumps, signal handler, startup crash toast"
+title = "Crash reports, minidumps, signal handler, startup crash notification"
 
 [[item]]
 id = "CRASH-001"
@@ -59,16 +59,19 @@ tests = [
 
 [[item]]
 id = "CRASH-006"
-title = "macOS: after a crash the next start shows the StartupCrash toast (signal name for signal reports); Open reports folder opens Finder and dismisses; the following start shows none"
+title = "macOS: a previous crash is detected and summarized (signal name for signal reports), the planner posts exactly one crash OS notification per launch and no in-app card; the following start announces nothing"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"
 tests_macos = [
   "noriba-gui[test:startup_detect]::signal_crash_is_summarized_by_signal_name",
   "noriba-gui[test:startup_detect]::a_crash_is_reported_by_one_start_and_not_by_the_following_one",
-  "noriba-gui[test:app_macos_smoke]::test_app_new_macos_surfaces_previous_crashes_as_startup_toasts",
-  "noriba-gui[lib]::app::modal_ops::v0_4_8_startup_crash_toast_dispatch_tests::startup_crash_open_folder_removes_matching_toast_and_leaves_others",
+  "noriba-gui[test:app_macos_smoke]::test_app_new_macos_accepts_previous_crashes",
   "noriba-gui[lib]::platform::macos::tests::notify::reports_folder_url_is_a_directory_file_url_for_spaces_and_japanese",
+  "noriba-gui[lib]::os_notify::planner::tests::startup_crash_posts_once_and_is_reported_as_posted",
+  "noriba-gui[lib]::os_notify::planner::tests::startup_crash_posts_while_the_window_is_active",
+  "noriba-gui[lib]::os_notify::planner::tests::disable_removes_a_posted_startup_crash",
+  "noriba-gui[lib]::os_notify::planner::tests::startup_crash_waits_while_notifications_cannot_be_posted",
 ]
 
 [[item]]
@@ -140,12 +143,13 @@ expect = "Exactly one new `SIGSEGV` report; its `system_env.monitors` lists the 
 
 [[item]]
 id = "CRASH-012"
-title = "Windows: a crash report newer than the last-launch marker is detected, the StartupCrash toast for a previous crash is shown, and its Open reports folder button asks to open the reports folder and closes the toast"
+title = "Windows: a crash report newer than the last-launch marker is detected, a previous crash is announced by an OS notification instead of a toast, and clicking that notification opens the reports folder"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:win_runner_e2e]::startup_crash_toast_open_folder_click_opens_the_reports_dir_and_closes_the_toast",
+  "noriba-gui[test:win_runner_e2e]::startup_crash_notification_click_opens_the_reports_dir",
+  "noriba-gui[test:startup_crash_notify]::previous_crashes_post_one_os_notification",
   "noriba-gui[test:startup_detect]::marker_before_crash_finds_it",
 ]
 
@@ -162,7 +166,7 @@ tests = [
 
 [[item]]
 id = "CRASH-014"
-title = "Windows: Open reports folder on the StartupCrash toast opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
+title = "Windows: clicking the StartupCrash OS notification opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
 introduced = "v0.4.17"
 os = ["windows"]
 kind = "manual"
@@ -170,11 +174,11 @@ reason = "os-event"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/platform/windows/mod.rs",
-  "crates/noriba-gui/src/app/modal_ops.rs",
+  "crates/noriba-gui/src/app/os_notify.rs",
 ]
 steps = """
 1. Run `noriba --native-crash-test`, then start noriba normally
-2. Click `[Open reports folder]` on the toast
+2. Click the `noriba: Crash report detected` notification (banner or notification center)
 """
 expect = "Explorer opens `%APPDATA%\\noriba\\crash-reports\\`"
 
@@ -213,3 +217,22 @@ steps = """
 2. Press OK
 """
 expect = "A stop-level alert titled `noriba - fatal error` shows the panic text and the report path; OK ends the process"
+
+[[item]]
+id = "CRASH-017"
+title = "macOS: clicking the StartupCrash OS notification opens ~/Library/Application Support/noriba/crash-reports in Finder"
+introduced = "v0.5.38"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/os_notify.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+]
+steps = """
+1. From Terminal.app run `kill -SEGV $(pgrep -x noriba)`
+2. Start noriba.app again
+3. Click the `noriba: Crash report detected` notification (banner or Notification Center)
+"""
+expect = "Finder opens showing the crash-reports folder."

@@ -170,42 +170,6 @@ impl D2dBackend {
         }
     }
 
-    /// A transparent overlay above everything else in `parent`'s window
-    /// (spec 4.7: toasts over the viewer WebView). Its own D3D / D2D device,
-    /// `parent`'s font loader (so `UiFonts` handles resolve the same) and
-    /// `parent`'s DPI.
-    pub fn new_overlay(
-        parent: &D2dBackend,
-        width_px: u32,
-        height_px: u32,
-    ) -> Result<Self, RenderError> {
-        let composition = parent
-            .composition()
-            .ok_or_else(|| RenderError::Init("overlay needs a window backend".into()))?;
-        let device = GraphicsDevice::new()?;
-        let surface = RenderSurface::new_child(
-            &device,
-            &composition,
-            width_px,
-            height_px,
-            parent.dpi_scale(),
-        )?;
-        Self::finish_with_fonts(
-            device,
-            Target::Surface(surface),
-            parent.dwrite_font_loader(),
-        )
-    }
-
-    /// Commit pending DirectComposition changes (child visuals added or
-    /// removed on this window's tree).
-    pub fn commit_composition(&self) -> Result<(), RenderError> {
-        match &self.target {
-            Target::Surface(s) => s.commit(),
-            Target::Offscreen { .. } => Ok(()),
-        }
-    }
-
     fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
         let fonts = DWriteFontLoader::new(device.dwrite_factory())
             .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;

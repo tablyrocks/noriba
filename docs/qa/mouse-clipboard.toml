@@ -288,13 +288,12 @@ tests_macos = [
 
 [[item]]
 id = "CLIP-025"
-title = "A right-click on the sidebar, a PreviewCard, the splitter, the close button and toasts does nothing"
+title = "A right-click on the sidebar, a PreviewCard, the splitter, and the close button does nothing"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:input_router]::right_click_outside_the_terminal_body_changes_nothing",
-  "noriba-gui[test:mouse_clipboard_router]::right_clicking_toast_cards_and_buttons_changes_nothing",
 ]
 
 [[item]]

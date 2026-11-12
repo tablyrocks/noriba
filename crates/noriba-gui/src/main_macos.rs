@@ -140,7 +140,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let lang = noriba_gui::platform::macos::locale::boot_lang();
 
     // v0.5.0-mac.5a (spec §3-4): surface crashes left by a previous launch
-    // as startup toasts and advance `last_launch.txt`, exactly as Windows
+    // as a startup OS notification and advance `last_launch.txt`, exactly as Windows
     // does. mac.4 made persistence real, so the D21 conflict (a per-launch
     // write while persistence was disabled) no longer exists.
     let previous_crashes = noriba_gui::crash::detect_previous_crash(

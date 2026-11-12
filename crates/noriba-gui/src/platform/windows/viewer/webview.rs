@@ -102,8 +102,8 @@ impl WebView {
             .map_err(|e| format!("CreateCoreWebView2CompositionController: {e}"))
     }
 
-    /// Hang the WebView's visual under the window's root visual, below the
-    /// toast overlay (insertAbove = false, no reference: the bottom child).
+    /// Hang the WebView's visual under the window's root visual, at the bottom
+    /// (insertAbove = false, no reference: the bottom child).
     pub(super) fn attach(
         hwnd: HWND,
         env: ICoreWebView2Environment,

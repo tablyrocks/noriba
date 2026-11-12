@@ -9,7 +9,7 @@ use noriba_gallery::widgets::{
     HeaderAction, PanelSection, PreviewCard as GalleryPreviewCard,
     PreviewCarousel as GalleryPreviewCarousel, PreviewsButton, ProjectRail as GalleryProjectRail,
     RailTile, Sidebar as GallerySidebar, SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
-    TerminalListItem as GalleryTerminalListItem, ToastData, heading_text,
+    TerminalListItem as GalleryTerminalListItem, heading_text,
 };
 
 use crate::attention::Attention;
@@ -20,14 +20,12 @@ use crate::state::ids::TerminalId;
 use crate::state::modal::ModalPresentation;
 use crate::state::project::{Project, TerminalStatus};
 use crate::state::remote::{LinkState, RemoteTerminal};
-use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::elsewhere::{
     NotableKind, age_text, collect_notables, sort_notables, state_badges,
 };
 use crate::widget_tree::node::{
-    PreviewCardLayout, RailTileRow, RemoteMark, TerminalRow, ToastNodeView, ViewerHeaderView,
-    WidgetNode,
+    PreviewCardLayout, RailTileRow, RemoteMark, TerminalRow, ViewerHeaderView, WidgetNode,
 };
 use crate::widget_tree::remote_input::remote_input_panel_node;
 use noriba_messaging::mirror::WireStatus;
@@ -178,7 +176,7 @@ pub fn build_widget_tree_at(
             rect: main_terminal_container_rect,
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
-            status_label: None,
+            status_label: dead_status_label(state),
             header_action,
             reply_open: state
                 .remote_input
@@ -235,91 +233,7 @@ pub fn build_widget_tree_at(
         });
     }
 
-    if !state.toasts.is_empty() || !state.completion_toasts.is_empty() {
-        let bottom_right = (viewport.right(), viewport.bottom());
-        // Crash toasts (v0.4.2) and completion toasts (v0.4.6) coexist in
-        // one bottom-right vertical stack. Both vecs are push-ordered
-        // (oldest first); interleave them in that order and cap at 3
-        // total so the stack never overflows regardless of which kind
-        // fired most recently.
-        let placeholder_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
-        let crash_views = state.toasts.iter().map(|item| match item {
-            crate::state::app_state::ToastItem::SessionCrash {
-                terminal_id,
-                terminal_name,
-                exit_code,
-                signal,
-            } => ToastNodeView {
-                tid: Some(*terminal_id),
-                kind: ToastKind::Crash,
-                rect: placeholder_rect,
-                terminal_name: terminal_name.clone(),
-                data: ToastData::Crash {
-                    exit_code: *exit_code,
-                    signal: signal.clone(),
-                },
-                report_filename: None,
-                notice_id: None,
-            },
-            crate::state::app_state::ToastItem::StartupCrash {
-                report_filename,
-                summary,
-                ..
-            } => ToastNodeView {
-                tid: None,
-                kind: ToastKind::Crash,
-                rect: placeholder_rect,
-                terminal_name: String::new(),
-                data: ToastData::StartupCrash {
-                    summary: summary.clone(),
-                },
-                report_filename: Some(report_filename.clone()),
-                notice_id: None,
-            },
-            crate::state::app_state::ToastItem::Notice { id, text } => ToastNodeView {
-                tid: None,
-                kind: ToastKind::Crash,
-                rect: placeholder_rect,
-                terminal_name: String::new(),
-                data: ToastData::Notice { text: text.clone() },
-                report_filename: None,
-                notice_id: Some(*id),
-            },
-        });
-        let completion_views = state.completion_toasts.iter().map(|item| {
-            let terminal_name = state
-                .find_terminal(item.tid)
-                .map(|spec| spec.display_name())
-                .unwrap_or_default();
-            ToastNodeView {
-                tid: Some(item.tid),
-                kind: ToastKind::Completion,
-                rect: placeholder_rect,
-                terminal_name,
-                data: ToastData::Completion {
-                    command: item.record.command.clone(),
-                    exit_code: item.record.exit_code,
-                    duration: item.record.duration,
-                },
-                report_filename: None,
-                notice_id: None,
-            }
-        });
-        let toast_views = crash_views
-            .chain(completion_views)
-            .take(3)
-            .enumerate()
-            .map(|(i, mut view)| {
-                view.rect = noriba_gallery::toast_card_rect(bottom_right, i);
-                view
-            })
-            .collect();
-        nodes.push(WidgetNode::ToastOverlay {
-            toasts: toast_views,
-        });
-    }
-
-    // v0.5.17: last, so it is drawn and hit-tested above the body and toasts.
+    // v0.5.17: last, so it is drawn and hit-tested above the body.
     if let Some(card) = reply_card
         && let Some(panel) = remote_input_panel_node(state, card)
     {
@@ -332,9 +246,33 @@ pub fn build_widget_tree_at(
     }
 }
 
+/// #213: `(exit_code, signal)` of the active terminal when its shell died.
+fn dead_status(state: &AppState) -> Option<(Option<u32>, Option<&str>)> {
+    let spec = state.find_terminal(state.active_terminal?)?;
+    match &spec.status {
+        TerminalStatus::Dead { exit_code, signal } => Some((*exit_code, signal.as_deref())),
+        _ => None,
+    }
+}
+
+/// #213: the header's error-toned explanation of a dead terminal, led by an
+/// error dot (spec §5.2). `apply_session_badges` re-applies it after the
+/// badge pass so the session's last status never hides it.
+pub(crate) fn dead_status_label(state: &AppState) -> Option<noriba_gallery::widgets::StatusLabel> {
+    let (code, signal) = dead_status(state)?;
+    Some(noriba_gallery::widgets::StatusLabel::with_dot(
+        noriba_gallery::widgets::StatusDot::Error,
+        noriba_gallery::widgets::dead_status_text(code, signal),
+        noriba_gallery::widgets::StatusTone::Failed,
+    ))
+}
+
 /// v0.5.17: a local terminal can be closed; a remote one that shares its
 /// screen takes replies; any other remote one has nothing there.
 fn header_action(state: &AppState) -> HeaderAction {
+    if dead_status(state).is_some() {
+        return HeaderAction::Recover;
+    }
     match state.active_terminal.map(|tid| state.remote.get(tid)) {
         Some(Some(remote)) if remote.shares_screen => HeaderAction::Reply,
         Some(Some(_)) => HeaderAction::None,

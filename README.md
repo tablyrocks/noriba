@@ -134,11 +134,11 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   See [OS notifications](#os-notifications).
 - **Shell integration** (OSC 133 / OSC 7) for PowerShell, WSL bash / zsh and macOS
   zsh / bash login shells, without changing your dotfiles' startup order: running state,
-  completion toasts for background commands, and cwd tracking.
+  OS notifications for background commands, and cwd tracking.
 - **Bell**: sound, visual flash, taskbar flash / Dock bounce and an unread bell icon on
   background terminals (`All` / `Audible` / `Visual` / `Off`).
-- **Crash recovery**: a shell that dies keeps its output and gets an exited icon and a toast
-  with **Reconnect** / **Delete** / **Dismiss**.
+- **Crash recovery**: a shell that dies keeps its output and gets an exited icon and
+  **Reconnect** / **Close** buttons in its header.
 
 ### Input
 - Japanese / CJK IME with inline composition (IMM32 on Windows: MS-IME, ATOK, Google
@@ -152,6 +152,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   path translation); Enter is never sent automatically.
 - **Clickable paths and URLs** (v0.5.19): `Ctrl`+click (`Cmd`+click on macOS) a file path (with an optional `:line`) or
   a URL in the terminal output; files open in the viewer, anything else asks for confirmation first.
+  A link that cannot be opened shows the reason in red in the main terminal's header for a few seconds.
 - Bracketed paste, selection that survives shell output, and VT scroll regions so full-screen
   apps (vim, less, htop, tmux) behave.
 
@@ -313,6 +314,11 @@ when finished. Install them in your agent's user skills directory (`~/.claude/sk
 - **macOS**: notifications work only from `noriba.app` (not `cargo run`). noriba asks for
   permission on the first wait. On macOS 26 the request appears as a banner: choose
   **Options > Allow**. If you declined, allow noriba in System Settings > Notifications.
+- A plain shell command that runs at least `[notification] long_command_threshold_secs` (5 s by default) and
+  finishes while its terminal is not in front shows `<command> finished (<exit code>) in <N>s` (#213).
+  Clicking it selects that terminal; it disappears when you look at the terminal or start the next command.
+  An AI agent's command (OSC 7501) does not notify on finish.
+- When noriba starts after a crash, it shows `noriba: Crash report detected`; clicking it opens the crash reports folder.
 - **Windows**: noriba registers itself for toasts automatically, per user.
 - An agent that speaks OSC 7501 (Claude Code 2.x) sends its text as `msg=` and needs no notification setting.
   For other agents, to get the agent's message text, enable its terminal notifications: Claude Code

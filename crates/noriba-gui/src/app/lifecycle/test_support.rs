@@ -239,7 +239,7 @@ impl App {
     /// Test helper (v0.4.17): an `App` on a window the caller made (e.g.
     /// `Window::create_test_with_real_proc`, whose `wnd_proc` then drives a
     /// `Runner` around this App), with `previous_crashes` fed to the
-    /// StartupCrash toast path. The backend matches the window's client size.
+    /// startup-crash notification path. The backend matches the window's client size.
     #[cfg(target_os = "windows")]
     #[doc(hidden)]
     pub fn new_test_app_on(
@@ -460,7 +460,7 @@ impl App {
             right: r.x + r.width,
             bottom: r.y + r.height,
         });
-        let (backend, _overlay, mut inputs) = self.split_for_draw();
+        let (backend, mut inputs) = self.split_for_draw();
         let result = backend.render_offscreen(width_px, height_px, scale, |canvas| {
             draw_scene(canvas, &tree, inputs.reborrow(), now, clip, None);
         });
@@ -563,6 +563,13 @@ impl App {
         session.prepare_for_typing();
         let _ = session.send(bytes);
         self.note_user_input(tid);
+    }
+
+    /// Test-only: completion notifications queued for `os_notify` and not
+    /// yet drained by a frame.
+    #[doc(hidden)]
+    pub fn test_pending_completion_count(&self) -> usize {
+        self.pending_completions.len()
     }
 
     /// Test-only (v0.4.23): run Phase A's notification syncs (shell

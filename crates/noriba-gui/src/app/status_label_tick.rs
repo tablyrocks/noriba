@@ -65,6 +65,10 @@ impl App {
     /// a counter.
     pub(super) fn shown_label_clock(&self) -> Option<(Instant, LabelClock)> {
         let tid = self.state.active_terminal?;
+        // #213: a dead terminal's header shows its static dead reason.
+        if self.terminal_is_dead(tid) {
+            return None;
+        }
         let session = self.sessions.get(&tid);
         if session.is_none() && self.state.remote.get(tid).is_some() {
             return None;
@@ -88,16 +92,29 @@ impl App {
     /// after the shown label's next change, or disarm it when no counting
     /// label shows or the window is hidden. Runs before the hidden gate.
     pub(super) fn sync_status_label_deadline(&mut self, now: Instant) {
-        let clock = if self.state.window_state.is_hidden() {
-            None
+        let hidden = self.state.window_state.is_hidden();
+        // #213: a shown notice replaces the label, so the one change to ask a
+        // frame for is its expiry; the label's own counter is not visible.
+        let notice_expiry = self
+            .state
+            .active_notice
+            .as_ref()
+            .map(|n| n.expires_at)
+            .filter(|at| now < *at && !hidden);
+        let boundary = if let Some(at) = notice_expiry {
+            at
         } else {
-            self.shown_label_clock()
+            let clock = if hidden {
+                None
+            } else {
+                self.shown_label_clock()
+            };
+            let Some((start, clock)) = clock else {
+                self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
+                return;
+            };
+            next_label_change(start, now, clock)
         };
-        let Some((start, clock)) = clock else {
-            self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
-            return;
-        };
-        let boundary = next_label_change(start, now, clock);
         let interval_ms = self.ambient_frame_interval_ms();
         // `snap_ambient` may round down by its slack; a frame before the
         // boundary would still show the old value.

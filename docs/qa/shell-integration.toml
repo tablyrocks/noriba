@@ -37,10 +37,10 @@ tests_macos = [
   "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::zsh_forwards_the_users_own_zdotdir",
 ]
 
-# The running-dot half of the source check (M-3); the state / failed dot / toast half is SHELL-004.
+# The running-dot half of the source check (M-3); the state / failed dot / notification half is SHELL-004.
 [[item]]
 id = "SHELL-004"
-title = "macOS zsh: the prompt marks drive Running -> Finished, the Failed dot and the completion toast (switched-away terminal and background window)"
+title = "macOS zsh: the prompt marks drive Running -> Finished, the Failed dot and the completion notification (switched-away terminal and background window)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"
@@ -48,13 +48,13 @@ tests_macos = [
   "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
   "noriba-gui[test:notification_pipeline]::osc_133_bytes_from_the_shell_take_a_session_from_running_to_finished",
   "noriba-gui[test:notification_pipeline]::a_failed_command_leaves_a_failed_badge_with_its_exit_code",
-  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash",
-  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_leaves_a_toast_and_one_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_queues_a_notification_and_no_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_queues_a_notification_and_one_flash",
 ]
 
 [[item]]
 id = "SHELL-005"
-title = "oh-my-zsh / powerlevel10k: every prompt, from the first one, is marked (running dot, Failed dot, toast), including after PS1 is reassigned"
+title = "oh-my-zsh / powerlevel10k: every prompt, from the first one, is marked (running dot, Failed dot, notification), including after PS1 is reassigned"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "manual"
@@ -66,7 +66,7 @@ steps = """
 2. Run `PS1='%~ %# '`, then `sleep 6; echo done` again
 3. With powerlevel10k, run several prompts in a row: `sleep 6; false`, `sleep 6; echo done`, `true`, `sleep 6; false`
 """
-expect = "Every prompt, from the first one, is marked: the running dot while running, a Failed dot per failed command, a completion toast per long command; no prompt is skipped or double-marked, also after PS1 is reassigned"
+expect = "Every prompt, from the first one, is marked: the running dot while running, a Failed dot per failed command, a completion notification per long command; no prompt is skipped or double-marked, also after PS1 is reassigned"
 
 [[item]]
 id = "SHELL-006"
@@ -81,7 +81,7 @@ tests_macos = [
 
 [[item]]
 id = "SHELL-007"
-title = "macOS bash 3.2 login emulation: .bash_profile is read, running dot -> Failed dot -> toast, and an empty Enter starts no command"
+title = "macOS bash 3.2 login emulation: .bash_profile is read, running dot -> Failed dot -> notification, and an empty Enter starts no command"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"
@@ -221,7 +221,7 @@ tests = [
 
 [[item]]
 id = "SHELL-016"
-title = "WSL zsh: running dot, Failed dot and completion toast; cd /tmp renames the terminal tmp"
+title = "WSL zsh: running dot, Failed dot and completion notification; cd /tmp renames the terminal tmp"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "manual"
@@ -235,7 +235,7 @@ steps = """
 1. In a WSL zsh terminal run `sleep 6; false` and switch to another terminal
 2. Run `cd /tmp`
 """
-expect = "The running dot, then the Failed dot, then the completion toast; the terminal is named `tmp`"
+expect = "The running dot, then the Failed dot, then the completion notification; the terminal is named `tmp`"
 
 [[item]]
 id = "SHELL-017"
@@ -257,7 +257,7 @@ expect = "Neither shows a noriba hook / installer line"
 
 [[item]]
 id = "SHELL-018"
-title = "WSL bash: ~/.bashrc is read, running dot -> Failed dot -> toast, and an empty Enter starts no command"
+title = "WSL bash: ~/.bashrc is read, running dot -> Failed dot -> notification, and an empty Enter starts no command"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "manual"
@@ -272,7 +272,7 @@ steps = """
 2. Run `sleep 6; false` and switch to another terminal
 3. Press Enter three times at an empty prompt
 """
-expect = "`1` is printed; the running dot, then the Failed dot, then the completion toast; an empty Enter shows no running dot, toast or Failed dot"
+expect = "`1` is printed; the running dot, then the Failed dot, then the completion notification; an empty Enter shows no running dot, notification or Failed dot"
 
 [[item]]
 id = "SHELL-019"
@@ -292,7 +292,7 @@ steps = """
 """
 expect = "The terminal is named `100%`; after the restart `pwd` prints the decoded path"
 
-# The running-dot half of the macOS source check (mac.5a M-3); SHELL-004 covers the state, Failed dot and toast.
+# The running-dot half of the macOS source check (mac.5a M-3); SHELL-004 covers the state, Failed dot and notification.
 [[item]]
 id = "SHELL-020"
 title = "macOS zsh: the still grey process dot is drawn on the sidebar row while a long command runs"

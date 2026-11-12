@@ -367,17 +367,6 @@ tests = [
 ]
 
 [[item]]
-id = "MEV-032"
-title = "NoribaOverlayView hitTest: / mouseDown: / mouseDragged: / mouseUp: / rightMouseDown: / rightMouseDragged: / rightMouseUp: / scrollWheel: / acceptsFirstMouse: with the viewer page up (v0.5.0, spec 4.7): once the page exists a transparent overlay (non-opaque CAMetalLayer) is the container's topmost subview and the App presents frames on it; with a completion toast over the page, the read-back overlay frame is opaque at the card centre, clear over the page body and premultiplied everywhere; the container's hitTest: finds the overlay at the card centre and not over the page body; a scroll sent through the window over the card reaches the terminal view as a Wheel; a mouse move over the card is a move (no leave for the page); a click through the window at the card reaches the router and drops the toast, after which the overlay no longer takes that point; acceptsFirstMouse: answers YES; a right press, right drag and right release sent through the window at the card reach the terminal view as a right MouseDown, a MouseMove and a right MouseUp (the router drops a right press off the terminal body, so the toast stays); a left press, left drag and left release there reach it as a left MouseDown, a MouseMove with the left button and a left MouseUp"
-introduced = "v0.5.0"
-os = ["macos"]
-kind = "auto"
-tests = [
-  "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
-  "noriba-gui[test:macos_events]::viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
-]
-
-[[item]]
 id = "MEV-033"
 title = "webViewWebContentProcessDidTerminate: on the viewer page's navigation delegate (v0.5.0, spec 7.4): a WebContent process killed with SIGKILL reaches it, the page is reloaded once and shows its document again (a fresh page, not the old one), and a second SIGKILL soon after puts \"Could not display\" in the App's viewer error and hides the page; with the termination path called directly, nothing is pushed until the reloaded shell is ready, a termination after giving up changes nothing, a later declaration does not show the page or let it own the pointer, and giving up on a focused page makes the terminal first responder and clears the App's viewer focus; the 30 s window after a reload (a second termination counts as a new one only after it) is the shared viewer::crash rule, proven by its unit tests rather than by waiting 30 s; a WebContent process killed while the shell's first navigation is still loading (WebKit's reload then has nothing to reload) loads the shell again and the page becomes ready; a WKWebView that cannot be created (an injected failure) puts \"Viewer unavailable (could not create the WebView)\" in the App's viewer error, adds no view and is never retried"
 introduced = "v0.5.0"
@@ -406,7 +395,7 @@ tests = [
 
 [[item]]
 id = "MEV-035"
-title = "applicationWillTerminate: on the app delegate (v0.5.0, spec 9.4), sent with the notification AppKit posts while the viewer page has focus: the page and the toast overlay leave the view tree, the page has no navigation delegate, is not loading and its script message handler is gone (the page's JavaScript sees window.webkit.messageHandlers.noriba as undefined), and a later render does not recreate it. The real terminate: path is VIEW-022 (tests/viewer_exit_macos.rs)"
+title = "applicationWillTerminate: on the app delegate (v0.5.0, spec 9.4), sent with the notification AppKit posts while the viewer page has focus: the page leaves the view tree, the page has no navigation delegate, is not loading and its script message handler is gone (the page's JavaScript sees window.webkit.messageHandlers.noriba as undefined), and a later render does not recreate it. The real terminate: path is VIEW-022 (tests/viewer_exit_macos.rs)"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"

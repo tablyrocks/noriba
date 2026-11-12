@@ -3,7 +3,7 @@
 use noriba_gallery::widgets::WaitKind;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::NotificationText;
+use super::{CommandCompletion, NotificationText};
 
 /// The body for a permission or legacy (kind-less) wait when the agent sent
 /// no text or the user hides messages; other kinds use `fallback_body`.
@@ -33,12 +33,17 @@ pub fn sanitize(raw: &str) -> String {
     if line.ends_with(' ') {
         line.pop();
     }
-    let mut graphemes = line.graphemes(true);
-    let head: Vec<&str> = graphemes.by_ref().take(MAX_GRAPHEMES).collect();
+    truncate_graphemes(&line, MAX_GRAPHEMES)
+}
+
+/// At most `max` (>= 1) grapheme clusters: `max - 1` and `…` when `s` is longer.
+fn truncate_graphemes(s: &str, max: usize) -> String {
+    let mut graphemes = s.graphemes(true);
+    let head: Vec<&str> = graphemes.by_ref().take(max).collect();
     if graphemes.next().is_none() {
-        return line;
+        return s.to_string();
     }
-    let mut out = head[..MAX_GRAPHEMES - 1].concat();
+    let mut out = head[..max.saturating_sub(1)].concat();
     out.push('…');
     out
 }
@@ -75,6 +80,27 @@ pub fn body_for(
         .map(sanitize)
         .find(|s| !s.is_empty())
         .unwrap_or_else(|| fallback_body(kind).to_string())
+}
+
+/// `<command> finished (<code>) in <n>s`; just "Command finished" when the
+/// user hides message bodies (the command line can be sensitive).
+pub fn completion_body(done: &CommandCompletion, hide_body: bool) -> String {
+    if hide_body {
+        return "Command finished".to_string();
+    }
+    let command = done
+        .command
+        .as_deref()
+        .map(sanitize)
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "Command".to_string());
+    let code = done
+        .exit_code
+        .map_or_else(|| "?".to_string(), |c| c.to_string());
+    // The outcome is the point: only the command is ever cut, never the suffix.
+    let suffix = format!(" finished ({code}) in {}s", done.duration_secs);
+    let room = MAX_GRAPHEMES.saturating_sub(suffix.graphemes(true).count());
+    format!("{}{suffix}", truncate_graphemes(&command, room))
 }
 
 #[cfg(test)]
@@ -146,6 +172,62 @@ mod tests {
         assert_eq!(fallback_body(Some(K::Auth)), "Sign-in required");
         assert_eq!(fallback_body(Some(K::Done)), "Turn complete");
         assert_eq!(fallback_body(Some(K::Error)), "Error");
+    }
+
+    fn done(command: Option<&str>, exit_code: Option<i32>) -> CommandCompletion {
+        CommandCompletion {
+            command: command.map(str::to_string),
+            exit_code,
+            duration_secs: 12,
+        }
+    }
+
+    #[test]
+    fn completion_body_names_command_code_and_duration() {
+        assert_eq!(
+            completion_body(&done(Some("make"), Some(0)), false),
+            "make finished (0) in 12s"
+        );
+        assert_eq!(
+            completion_body(&done(Some("make"), Some(2)), true),
+            "Command finished"
+        );
+    }
+
+    #[test]
+    fn completion_body_falls_back_for_missing_parts() {
+        assert_eq!(
+            completion_body(&done(None, Some(0)), false),
+            "Command finished (0) in 12s"
+        );
+        assert_eq!(
+            completion_body(&done(Some(" \n\t "), Some(0)), false),
+            "Command finished (0) in 12s"
+        );
+        assert_eq!(
+            completion_body(&done(Some("make"), None), false),
+            "make finished (?) in 12s"
+        );
+    }
+
+    #[test]
+    fn completion_body_flattens_control_characters() {
+        assert_eq!(
+            completion_body(&done(Some("echo a\nb\x1b[0m"), Some(0)), false),
+            "echo a b [0m finished (0) in 12s"
+        );
+    }
+
+    #[test]
+    fn a_long_command_never_cuts_the_outcome() {
+        let suffix = " finished (137) in 12s";
+        for len in [150, 185, 199, 200, 250, 5000] {
+            let body = completion_body(&done(Some(&"x".repeat(len)), Some(137)), false);
+            assert!(body.ends_with(suffix), "len {len}: {body}");
+            assert!(body.graphemes(true).count() <= MAX_GRAPHEMES, "len {len}");
+        }
+        let body = completion_body(&done(Some(&"x".repeat(250)), Some(137)), false);
+        assert!(body.contains('…'));
     }
 
     #[test]

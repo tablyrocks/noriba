@@ -1,5 +1,5 @@
 area = "session-lifecycle"
-title = "New terminal, shell exit, DEAD toast, Reconnect"
+title = "New terminal, shell exit, DEAD header, Reconnect"
 
 [[item]]
 id = "SESS-001"
@@ -16,17 +16,17 @@ tests = [
 
 [[item]]
 id = "SESS-002"
-title = "kill -SEGV $$: the exited mark, and the long `Terminated by signal: Segmentation fault: 11` subtitle fits or ellipsizes cleanly inside the toast"
+title = "kill -SEGV $$: the exited mark, and the long `Terminated by signal: Segmentation fault: 11` subtitle fits or ellipsizes cleanly inside the header label"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "manual"
 reason = "visual-judgement"
 recheck = "when-touched"
-paths = ["crates/noriba-gallery/src/widgets/toast.rs"]
+paths = ["crates/noriba-gallery/src/widgets/status_label.rs"]
 steps = """
 1. In a zsh terminal run `kill -SEGV $$`
 """
-expect = "The exited (power-off) mark appears; the toast subtitle `Terminated by signal: Segmentation fault: 11` fits inside the toast or is ellipsized cleanly (no overflow or drawing glitch)"
+expect = "The exited (power-off) mark appears; the header label `Terminated by signal: Segmentation fault: 11` fits inside the header or is ellipsized cleanly (no overflow or drawing glitch)"
 
 [[item]]
 id = "SESS-003"
@@ -37,30 +37,44 @@ kind = "auto"
 tests_macos = [
   "noriba-pty[test:native_signal_unix]::sigkill_death_reports_the_signal_name",
   "noriba-pty[lib]::native::tests::signal_from_display_extracts_the_strsignal_text",
-  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_prefers_the_signal_name",
-  "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status_and_crash_toast",
+  "noriba-gallery[lib]::widgets::status_label::tests::dead_text_prefers_the_signal_name",
+  "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status",
+  "noriba-gui[test:dead_signal]::header_label_names_the_signal",
 ]
 
 [[item]]
 id = "SESS-004"
-title = "exit 3 / exit 1 gives a DEAD toast `Process exited with code N` (Reconnect works); a plain exit closes the terminal with no toast"
+title = "exit 3 / exit 1 marks the terminal DEAD with an error dot, `Process exited with code N` and inline [ Reconnect ] / [ Close ] header buttons; a plain exit closes the terminal"
 introduced = "v0.5.0-mac.5a"
 os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
-  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
-  "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead_and_pushes_toast",
+  "noriba-gallery[lib]::widgets::status_label::tests::dead_text_falls_back_to_the_exit_code",
+  "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_actions",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_reconnect_and_close_actions",
   "noriba-gui[test:state_semantics]::clean_exit_closes_terminal_immediately",
-  "noriba-gui[test:state_semantics]::toast_reconnect_clears_toast_and_restores_alive",
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
+  "noriba-gui[lib]::app::tests::dead_label::a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_stops_working",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_on_standby_loses_its_standby",
+  "noriba-gui[lib]::app::tests::dead_label::osc7501_reports_queued_before_the_death_do_not_revive_the_agent",
+  "noriba-gui[lib]::app::tests::dead_label::shell_events_queued_before_the_death_do_not_revive_running",
 ]
 tests_macos = [
-  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
+  "noriba-gallery[lib]::widgets::status_label::tests::dead_text_falls_back_to_the_exit_code",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_actions",
+  "noriba-gui[test:state_semantics]::test_dead_terminal_header_reconnect_and_close_actions",
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
+  "noriba-gui[lib]::app::tests::dead_label::a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_stops_working",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_on_standby_loses_its_standby",
+  "noriba-gui[lib]::app::tests::dead_label::osc7501_reports_queued_before_the_death_do_not_revive_the_agent",
+  "noriba-gui[lib]::app::tests::dead_label::shell_events_queued_before_the_death_do_not_revive_running",
   "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
-  "noriba-gui[test:session_exit_race]::exit_code_gives_a_dead_toast_reconnect_revives_and_clean_exit_closes",
+  "noriba-gui[test:session_exit_race]::exit_code_gives_a_dead_header_reconnect_revives_and_clean_exit_closes",
   "noriba-gui[test:app_macos_smoke]::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env",
 ]
 
@@ -78,13 +92,13 @@ tests_macos = [
 
 [[item]]
 id = "SESS-006"
-title = "sleep 6; exit (code 0) closes the terminal with no Reconnect / Delete toast and no leftover toast of that terminal"
+title = "sleep 6; exit (code 0) closes the terminal without marking it dead and leaves none of its badges behind"
 introduced = "v0.5.0-mac.5b"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
-  "noriba-gui[test:session_exit_race]::closing_a_terminal_drops_its_crash_and_completion_toasts",
+  "noriba-gui[test:session_exit_race]::closing_a_terminal_drops_its_badges",
   "noriba-gui[lib]::app::exit_reap::tests::missing_status_waits_within_the_grace_period",
 ]
 

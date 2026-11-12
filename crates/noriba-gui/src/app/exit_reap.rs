@@ -4,7 +4,7 @@
 //! `NativePty` flips `alive` from two threads: the reader on EOF and the
 //! child waiter after it has recorded the exit status. On macOS the reader
 //! usually wins, so a session can be "not alive" before its status exists.
-//! Treating that gap as a crash showed a Reconnect / Delete toast for a
+//! Treating that gap as a crash showed the dead header (Reconnect / Close) for a
 //! clean `exit`, and the next frame then closed the terminal under it.
 //! A missing status is therefore waited for, up to [`EXIT_STATUS_GRACE`].
 

@@ -191,7 +191,7 @@ steps = """
 1. Launch /Applications/noriba.app from the Dock; open a few terminals and a modal (⌘,)
 2. Quit, run `/Applications/noriba.app/Contents/MacOS/noriba --panic-test`, then launch it from the Dock again
 """
-expect = "Rendering and shells work as with cargo run; the panic produces a report and the next launch shows the startup crash toast"
+expect = "Rendering and shells work as with cargo run; the panic produces a report and the next launch shows the startup crash notification"
 
 [[item]]
 id = "BUNDLE-015"

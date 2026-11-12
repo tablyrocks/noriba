@@ -191,6 +191,6 @@ fn a_crash_is_reported_by_one_start_and_not_by_the_following_one() {
     let second = startup_detect::detect_and_advance(&reports, &marker);
     assert!(
         second.is_empty(),
-        "the following start shows no toast: {second:?}"
+        "the following start reports no crash: {second:?}"
     );
 }

@@ -18,11 +18,9 @@ use noriba_gui::app::boot::{BootPaths, load_boot};
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
 use noriba_gui::cli::Cli;
 use noriba_gui::shortcut::ShortcutScheme;
-use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{Modal, ModalForm};
-use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
 use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::{MB_LEFT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
@@ -446,73 +444,7 @@ fn clipboard_toggles_written_to_settings_toml_come_back_at_start_up() {
     assert!(state.right_click_paste, "Right-Click Paste shows Enabled");
 }
 
-// ---- CLIP-025 / CLIP-026: right-clicks that must do nothing ---------------------
-
-#[test]
-fn right_clicking_toast_cards_and_buttons_changes_nothing() {
-    let mut f = fixture();
-    f.set_features(false, true);
-    f.set_clipboard("echo hi");
-    let (tid_b, _fake_b) = f.app.test_seed_fake_session_inactive();
-    let active = f.app.state().active_terminal;
-    {
-        let state = f.app.test_state_mut();
-        state.toasts.push(ToastItem::SessionCrash {
-            terminal_id: tid_b,
-            terminal_name: "crashed".into(),
-            exit_code: Some(1),
-            signal: None,
-        });
-        state.completion_toasts.push(CompletionToast {
-            tid: tid_b,
-            record: CommandRecord {
-                command: Some("make".into()),
-                start: std::time::Instant::now(),
-                duration: Duration::from_secs(9),
-                exit_code: Some(2),
-                finished_at: std::time::SystemTime::now(),
-            },
-        });
-    }
-    f.feed(b"\x1b[?1000h\x1b[?1006h");
-    f.cell(0, 0);
-
-    let mut seen: Vec<WidgetId> = Vec::new();
-    for y in (0..600).step_by(3) {
-        for x in (0..800).step_by(3) {
-            let Some(hit) = f.app.hit_test_at(x as f32, y as f32) else {
-                continue;
-            };
-            if matches!(hit, WidgetId::ToastCard(..) | WidgetId::ToastAction(..))
-                && !seen.contains(&hit)
-            {
-                seen.push(hit);
-                f.click(MouseButton::Right, (x, y), 0);
-            }
-        }
-    }
-    assert!(
-        seen.iter().any(|w| matches!(w, WidgetId::ToastCard(..))),
-        "a toast card must be on screen: {seen:?}"
-    );
-    assert!(
-        seen.iter().any(|w| matches!(w, WidgetId::ToastAction(..))),
-        "a toast button must be on screen: {seen:?}"
-    );
-    assert_eq!(f.app.state().toasts.len(), 1, "crash toast stays");
-    assert_eq!(
-        f.app.state().completion_toasts.len(),
-        1,
-        "completion toast stays"
-    );
-    assert_eq!(
-        f.app.state().active_terminal,
-        active,
-        "no terminal activated"
-    );
-    assert!(f.app.modal_stack().is_empty());
-    assert!(f.outgoing().is_empty(), "nothing pasted or forwarded");
-}
+// ---- CLIP-026: right-clicks that must do nothing ----------------------------------
 
 #[test]
 fn right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles() {

@@ -78,12 +78,6 @@ pub struct App {
     /// Render backend (Direct2D on Windows, Metal on macOS) and the grid
     /// painter.
     backend: PlatformBackend,
-    /// v0.5.0 (spec 4.7): transparent surface above the viewer WebView that
-    /// carries the toasts. None until the platform reports its WebView.
-    overlay: Option<PlatformBackend>,
-    /// What the overlay last presented (None: nothing yet, or it must be
-    /// drawn again); an unchanged toast set skips the overlay frame.
-    overlay_drawn: Option<overlay::OverlayDrawn>,
     /// The terminal whose viewer surface the last frame declared visible:
     /// viewer focus is accepted only for it (`App::viewer_focusable`).
     viewer_declared: Option<TerminalId>,
@@ -297,6 +291,15 @@ pub struct App {
     os_notify: crate::os_notify::OsNotifyPlanner,
     /// #87: wait texts of remote terminals for the next notification sync.
     remote_texts: Vec<(TerminalId, crate::os_notify::NotificationText)>,
+    /// #213: terminals that started a command since the last notification
+    /// sync; their completion notification is stale.
+    pending_command_starts: Vec<TerminalId>,
+    /// #213: a previous-session crash report awaits its OS notification;
+    /// cleared once the planner has posted it.
+    pending_startup_crash: bool,
+    /// #213: long commands finished in a terminal the user is not looking at,
+    /// queued by `apply_shell_event` for the next notification sync.
+    pending_completions: Vec<(TerminalId, crate::os_notify::CommandCompletion)>,
     /// #87: the `Wants` last handed to each peer's host (non-empty lists only).
     remote_last_wants: HashMap<
         crate::messaging::mirror_watch::PeerKey,
@@ -405,7 +408,6 @@ pub use menu::{
 
 mod modal_ops;
 mod native_modal;
-mod overlay;
 
 mod links;
 mod messaging;

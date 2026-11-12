@@ -16,13 +16,12 @@ impl App {
 
     /// The only way the app theme changes (spec §6.1): swap the palette,
     /// re-bake the shadows it tints, match the title bar and repaint
-    /// everything, including the toast overlay's kept frame.
+    /// everything.
     pub(crate) fn apply_theme(&mut self, theme: AppTheme) {
         let concrete = theme.mode.resolve(self.os_apps_use_dark);
         self.palette = Palette::for_concrete_theme(theme.concept, concrete);
         self.rebake_shadows();
         self.bump_render_epoch();
-        self.overlay_drawn = None;
         self.window()
             .set_dark_chrome(concrete == ConcreteThemeMode::Dark);
         self.invalidate();
@@ -96,16 +95,6 @@ impl App {
             Some(ModalForm::TerminalSettings(state)) => state.to_settings(),
             _ => panic!("the top modal is not Settings"),
         }
-    }
-
-    /// Test-only: create the toast overlay as the viewer would; `false`
-    /// when the platform cannot make one.
-    #[doc(hidden)]
-    pub fn test_attach_overlay(&mut self) -> bool {
-        let overlay = self.create_overlay();
-        let attached = overlay.is_some();
-        self.set_overlay(overlay);
-        attached
     }
 
     /// Test-only: apply `f` to the top modal's Settings state (no-op when
