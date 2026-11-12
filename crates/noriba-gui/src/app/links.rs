@@ -155,7 +155,7 @@ impl App {
                         format!("This file type is not opened: {shown}")
                     }
                 };
-                // Toasts are not saved: a repaint is all a notice needs.
+                // The notice is runtime-only (never saved): a repaint is all it needs.
                 self.state.push_notice(text);
                 self.invalidate();
             }

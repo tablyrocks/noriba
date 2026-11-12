@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::widgets::StatusLabel;
+use noriba_gallery::widgets::{StatusLabel, StatusTone};
 
 use crate::app::App;
 use crate::app::DeadlineKind;
@@ -16,10 +16,6 @@ fn header_label(app: &App) -> Option<StatusLabel> {
     })
 }
 
-fn label_text(label: &StatusLabel) -> String {
-    format!("{label:?}")
-}
-
 #[test]
 fn test_header_notice_shows_in_failed_tone_and_arms_its_expiry() {
     let mut app = App::new_test_app().unwrap();
@@ -29,8 +25,10 @@ fn test_header_notice_shows_in_failed_tone_and_arms_its_expiry() {
     app.render().unwrap();
 
     let label = header_label(&app).expect("the notice is the header label");
-    assert!(label_text(&label).contains("File not found: C:/nope/a.md"));
-    assert!(label_text(&label).contains("Failed"));
+    assert_eq!(
+        label,
+        StatusLabel::plain("File not found: C:/nope/a.md", StatusTone::Failed)
+    );
     assert!(app.state().toasts.is_empty(), "no toast card");
 
     let expires = app.state().active_notice.as_ref().unwrap().expires_at;
@@ -51,6 +49,15 @@ fn test_header_notice_expires() {
     app.state_mut().active_notice.as_mut().unwrap().expires_at =
         Instant::now() - Duration::from_millis(1);
     app.render().unwrap();
-    let shown = header_label(&app).map(|l| label_text(&l));
-    assert!(!shown.unwrap_or_default().contains("gone soon"));
+    assert!(
+        app.last_tree.as_ref().is_some_and(|t| t
+            .nodes
+            .iter()
+            .any(|n| matches!(n, WidgetNode::MainTerminalContainer { .. }))),
+        "the active terminal's container is in the tree"
+    );
+    assert_ne!(
+        header_label(&app),
+        Some(StatusLabel::plain("gone soon", StatusTone::Failed))
+    );
 }
