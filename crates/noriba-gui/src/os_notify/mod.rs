@@ -61,6 +61,15 @@ pub struct Label {
     pub group: String,
 }
 
+/// A long-running command that just finished in a terminal the user is not
+/// looking at (#213: replaces the in-app completion toast).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandCompletion {
+    pub command: Option<String>,
+    pub exit_code: Option<i32>,
+    pub duration_secs: u64,
+}
+
 /// The one-line Terminal Settings hint for `availability` (spec §7.2).
 pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
     match availability {

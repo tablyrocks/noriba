@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use super::text::{body_for, title_for};
-use super::{Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
+use super::text::{body_for, completion_body, title_for};
+use super::{CommandCompletion, Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
 use crate::attention::Attention;
 use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::WaitKind;
@@ -20,6 +20,9 @@ pub struct FrameInput<'a> {
     /// Notification texts drained this frame (several per terminal allowed;
     /// the last one wins).
     pub texts: &'a [(TerminalId, NotificationText)],
+    /// #213: long commands that finished this frame in a terminal the user
+    /// is not looking at (the App already applied the threshold / context).
+    pub completions: &'a [(TerminalId, CommandCompletion)],
     /// The main window is the active (foreground) window.
     pub window_active: bool,
     /// The terminal shown in the main pane.
@@ -41,6 +44,10 @@ pub struct OsNotifyPlanner {
     seen: HashMap<TerminalId, (Instant, Option<WaitKind>)>,
     /// Notifications on screen: terminal -> the body last posted.
     posted: HashMap<TerminalId, String>,
+    /// #213: command-completion notifications on screen. Kept apart from
+    /// `posted` because no wait backs them: they stay until the terminal is
+    /// looked at.
+    completed: HashMap<TerminalId, String>,
 }
 
 impl OsNotifyPlanner {
@@ -49,11 +56,27 @@ impl OsNotifyPlanner {
     }
 
     pub fn is_posted(&self, tid: TerminalId) -> bool {
-        self.posted.contains_key(&tid)
+        self.posted.contains_key(&tid) || self.completed.contains_key(&tid)
     }
 
     pub fn on_frame(&mut self, input: &FrameInput<'_>) -> Vec<OsNotifyCommand> {
         let mut out = Vec::new();
+
+        // #213: looking at the terminal answers its completion notification.
+        let mut seen_done: Vec<TerminalId> = self
+            .completed
+            .keys()
+            .filter(|t| {
+                (input.window_active && input.active_terminal == Some(**t))
+                    || (input.label)(**t).is_none()
+            })
+            .copied()
+            .collect();
+        seen_done.sort();
+        for tid in seen_done {
+            self.completed.remove(&tid);
+            out.push(OsNotifyCommand::Remove { tid });
+        }
 
         let mut ended: Vec<TerminalId> = self
             .posted
@@ -124,6 +147,24 @@ impl OsNotifyPlanner {
             }
             self.post(&mut out, input, tid, body);
         }
+
+        if can_post {
+            for (tid, done) in input.completions {
+                let Some(label) = (input.label)(*tid) else {
+                    continue;
+                };
+                let body = completion_body(done, input.hide_body);
+                out.push(OsNotifyCommand::Post {
+                    tid: *tid,
+                    title: title_for(&label.project, &label.terminal),
+                    body: body.clone(),
+                    group: label.group,
+                });
+                // The OS replaces by terminal: this one now owns the slot.
+                self.posted.remove(tid);
+                self.completed.insert(*tid, body);
+            }
+        }
         out
     }
 
@@ -148,10 +189,11 @@ impl OsNotifyPlanner {
 
     /// The setting was turned off: remove everything this instance shows.
     pub fn disable(&mut self) -> Option<OsNotifyCommand> {
-        if self.posted.is_empty() {
+        if self.posted.is_empty() && self.completed.is_empty() {
             return None;
         }
         self.posted.clear();
+        self.completed.clear();
         Some(OsNotifyCommand::RemoveAll)
     }
 }
@@ -231,6 +273,7 @@ mod tests {
             let input = FrameInput {
                 waiting: &self.waiting,
                 texts: &self.texts,
+                completions: &[],
                 window_active: self.window_active,
                 active_terminal: self.active,
                 enabled: self.enabled,
@@ -425,6 +468,7 @@ mod tests {
         let input = FrameInput {
             waiting: &w.waiting,
             texts: &[],
+            completions: &[],
             window_active: false,
             active_terminal: None,
             enabled: true,
@@ -433,6 +477,77 @@ mod tests {
             label: &|_| None,
         };
         assert!(p.on_frame(&input).is_empty());
+    }
+
+    fn done(tid: TerminalId) -> (TerminalId, CommandCompletion) {
+        (
+            tid,
+            CommandCompletion {
+                command: Some("make".into()),
+                exit_code: Some(0),
+                duration_secs: 12,
+            },
+        )
+    }
+
+    fn frame_with(
+        w: &World,
+        p: &mut OsNotifyPlanner,
+        completions: &[(TerminalId, CommandCompletion)],
+    ) -> Vec<C> {
+        let label = |_t: TerminalId| {
+            Some(Label {
+                project: "demo".into(),
+                terminal: "claude".into(),
+                group: "g".into(),
+            })
+        };
+        p.on_frame(&FrameInput {
+            waiting: &w.waiting,
+            texts: &[],
+            completions,
+            window_active: w.window_active,
+            active_terminal: w.active,
+            enabled: w.enabled,
+            hide_body: w.hide_body,
+            availability: w.availability,
+            label: &label,
+        })
+    }
+
+    #[test]
+    fn test_command_completion_posts_os_notification() {
+        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        assert_eq!(
+            frame_with(&w, &mut p, &[done(t)]),
+            vec![post(t, "make finished (0) in 12s")]
+        );
+        assert!(p.is_posted(t));
+        // Nothing new next frame: the notification stays without a repost.
+        assert!(frame_with(&w, &mut p, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_completion_notification_is_removed_once_the_terminal_is_looked_at() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        frame_with(&w, &mut p, &[done(t)]);
+        w.window_active = true;
+        w.active = Some(t);
+        assert_eq!(frame_with(&w, &mut p, &[]), vec![C::Remove { tid: t }]);
+        assert!(frame_with(&w, &mut p, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_completion_respects_hide_body_and_disabled() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.hide_body = true;
+        assert_eq!(
+            frame_with(&w, &mut p, &[done(t)]),
+            vec![post(t, "Command finished")]
+        );
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.enabled = false;
+        assert!(frame_with(&w, &mut p, &[done(t)]).is_empty());
     }
 
     #[test]

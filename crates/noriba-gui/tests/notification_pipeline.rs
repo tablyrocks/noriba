@@ -154,3 +154,64 @@ fn a_short_command_in_the_background_leaves_neither_toast_nor_flash() {
     assert!(app.state().completion_toasts.is_empty());
     assert_eq!(app.flash_taskbar_call_count(), 0);
 }
+
+/// #213: run a finish through the full notification sync and return the OS
+/// notification commands it produced.
+fn finish_and_collect(
+    app: &mut App,
+    tid: TerminalId,
+    elapsed_ms: u64,
+) -> Vec<noriba_gui::os_notify::OsNotifyCommand> {
+    let _ = app.window().test_os_notify_commands();
+    app.set_session_status_for_test(
+        tid,
+        SessionStatus::Running {
+            command: Some("sleep 10".to_string()),
+            start: Instant::now() - Duration::from_millis(elapsed_ms),
+            by: RunBy::Process,
+        },
+    );
+    app.push_shell_event_for_test(
+        tid,
+        ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+    );
+    app.test_run_notification_syncs();
+    app.window().test_os_notify_commands()
+}
+
+#[test]
+fn a_long_command_in_the_background_posts_an_os_notification() {
+    use noriba_gui::os_notify::OsNotifyCommand as C;
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    let cmds = finish_and_collect(&mut app, tids[1], 20_000);
+    match cmds.as_slice() {
+        [C::Post { tid, body, .. }] => {
+            assert_eq!(*tid, tids[1]);
+            assert_eq!(body, "sleep 10 finished (0) in 20s");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_short_or_frontmost_command_posts_no_os_notification() {
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    assert!(finish_and_collect(&mut app, tids[1], 1_000).is_empty());
+    assert!(finish_and_collect(&mut app, tids[0], 30_000).is_empty());
+}
+
+#[test]
+fn activating_the_terminal_removes_its_completion_notification() {
+    use noriba_gui::os_notify::OsNotifyCommand as C;
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    assert_eq!(finish_and_collect(&mut app, tids[1], 20_000).len(), 1);
+    app.set_active_terminal(tids[1]);
+    app.test_run_notification_syncs();
+    assert_eq!(
+        app.window().test_os_notify_commands(),
+        vec![C::Remove { tid: tids[1] }]
+    );
+}

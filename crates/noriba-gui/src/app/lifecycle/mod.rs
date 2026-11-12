@@ -319,6 +319,7 @@ impl App {
             exit_pending_since: std::collections::HashMap::new(),
             attention_seen: None,
             os_notify: crate::os_notify::OsNotifyPlanner::new(),
+            pending_completions: Vec::new(),
             remote_texts: Vec::new(),
             remote_last_wants: Default::default(),
             remote_input_recorder: None,

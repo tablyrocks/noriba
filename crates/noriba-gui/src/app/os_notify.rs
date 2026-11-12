@@ -28,9 +28,11 @@ impl App {
                 group: pid.into_uuid().to_string(),
             })
         };
+        let completions = std::mem::take(&mut self.pending_completions);
         let input = FrameInput {
             waiting: &state.attention,
             texts,
+            completions: &completions,
             window_active,
             active_terminal: state.active_terminal,
             enabled: self.settings.notification.os_notifications,

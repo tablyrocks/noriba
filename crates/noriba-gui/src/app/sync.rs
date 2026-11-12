@@ -340,6 +340,14 @@ impl App {
                     let over_threshold = duration.as_secs() as u32 >= threshold_secs;
                     let notify_context = active_tid != Some(tid) || !window_active;
                     if over_threshold && notify_context {
+                        self.pending_completions.push((
+                            tid,
+                            crate::os_notify::CommandCompletion {
+                                command: record.command.clone(),
+                                exit_code: record.exit_code,
+                                duration_secs: record.duration.as_secs(),
+                            },
+                        ));
                         self.state
                             .completion_toasts
                             .push(CompletionToast { tid, record });

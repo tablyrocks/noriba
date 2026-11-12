@@ -3,7 +3,7 @@
 use noriba_gallery::widgets::WaitKind;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::NotificationText;
+use super::{CommandCompletion, NotificationText};
 
 /// The body for a permission or legacy (kind-less) wait when the agent sent
 /// no text or the user hides messages; other kinds use `fallback_body`.
@@ -75,6 +75,27 @@ pub fn body_for(
         .map(sanitize)
         .find(|s| !s.is_empty())
         .unwrap_or_else(|| fallback_body(kind).to_string())
+}
+
+/// `<command> finished (<code>) in <n>s`; just "Command finished" when the
+/// user hides message bodies (the command line can be sensitive).
+pub fn completion_body(done: &CommandCompletion, hide_body: bool) -> String {
+    if hide_body {
+        return "Command finished".to_string();
+    }
+    let command = done
+        .command
+        .as_deref()
+        .map(sanitize)
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "Command".to_string());
+    let code = done
+        .exit_code
+        .map_or_else(|| "?".to_string(), |c| c.to_string());
+    sanitize(&format!(
+        "{command} finished ({code}) in {}s",
+        done.duration_secs
+    ))
 }
 
 #[cfg(test)]
