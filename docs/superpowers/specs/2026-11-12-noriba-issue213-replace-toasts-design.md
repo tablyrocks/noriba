@@ -151,7 +151,7 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
 #### 1. 状態管理
 `AppState` に Notice 用のフィールドを追加：
 ```rust
-pub struct NoticeState {
+pub struct ActiveNotice {
     pub text: String,
     pub expires_at: Instant,
 }
@@ -160,7 +160,7 @@ pub struct NoticeState {
 - `DeadlineKind::StatusLabel` に `expires_at` を登録し、4 秒後に確実にフレームを更新して自動消去させる（Issue #160 のワンショット期限機構と完全に整合）。
 
 #### 2. 表示ロジック
-- ヘッダー描画時、`active_notice` が有効期限内であれば、通常のコマンドステータスラベルの代わりに Notice テキストを赤系（`StatusTone::Error`）で表示する。
+- ヘッダー描画時、`active_notice` が有効期限内であれば、通常のコマンドステータスラベルの代わりに Notice テキストを赤系（`StatusTone::Failed`）で表示する。
 - 期限が切れたら、通常のステータスラベル表示（または空）にシームレスに戻る。
 
 ---
