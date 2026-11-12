@@ -170,15 +170,6 @@ impl D2dBackend {
         }
     }
 
-    /// Commit pending DirectComposition changes (child visuals added or
-    /// removed on this window's tree).
-    pub fn commit_composition(&self) -> Result<(), RenderError> {
-        match &self.target {
-            Target::Surface(s) => s.commit(),
-            Target::Offscreen { .. } => Ok(()),
-        }
-    }
-
     fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
         let fonts = DWriteFontLoader::new(device.dwrite_factory())
             .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;

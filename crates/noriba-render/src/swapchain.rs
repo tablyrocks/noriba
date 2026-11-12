@@ -52,12 +52,8 @@ pub(crate) struct RenderSurface {
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
     dcomp_device: IDCompositionDevice,
-    /// `Some` for a window's own surface; an overlay child has none (the
-    /// window's single target belongs to its parent).
-    _dcomp_target: Option<IDCompositionTarget>,
+    _dcomp_target: IDCompositionTarget,
     dcomp_visual: IDCompositionVisual,
-    /// The visual this child was added to (removed again on drop).
-    parent_visual: Option<IDCompositionVisual>,
     size: (u32, u32),
     /// DPI scale the target bitmap was built at (1.0 == 96 DPI). Held as
     /// a field so `resize` cannot lose it — the bitmap is recreated on
@@ -104,9 +100,8 @@ impl RenderSurface {
                 swapchain,
                 target_bitmap,
                 dcomp_device,
-                _dcomp_target: Some(dcomp_target),
+                _dcomp_target: dcomp_target,
                 dcomp_visual,
-                parent_visual: None,
                 size: (width, height),
                 dpi_scale,
             })
@@ -156,10 +151,6 @@ impl RenderSurface {
             device: self.dcomp_device.clone(),
             root: self.dcomp_visual.clone(),
         }
-    }
-
-    pub(crate) fn commit(&self) -> Result<(), RenderError> {
-        unsafe { self.dcomp_device.Commit() }.map_err(|e| hr("Commit", e))
     }
 
     /// Create the target bitmap for the current back buffer, attach it to
@@ -308,19 +299,6 @@ impl RenderSurface {
             // SAFETY: target_bitmap belongs to device's context.
             device.d2d_context.SetTarget(&self.target_bitmap);
             device.d2d_context.SetDpi(dpi, dpi);
-        }
-    }
-}
-
-impl Drop for RenderSurface {
-    fn drop(&mut self) {
-        if let Some(parent) = &self.parent_visual {
-            // SAFETY: both visuals belong to `dcomp_device`; failures are
-            // ignored (nothing useful to do while dropping).
-            unsafe {
-                let _ = parent.RemoveVisual(&self.dcomp_visual);
-                let _ = self.dcomp_device.Commit();
-            }
         }
     }
 }

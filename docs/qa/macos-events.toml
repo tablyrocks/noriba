@@ -395,7 +395,7 @@ tests = [
 
 [[item]]
 id = "MEV-035"
-title = "applicationWillTerminate: on the app delegate (v0.5.0, spec 9.4), sent with the notification AppKit posts while the viewer page has focus: the page and the toast overlay leave the view tree, the page has no navigation delegate, is not loading and its script message handler is gone (the page's JavaScript sees window.webkit.messageHandlers.noriba as undefined), and a later render does not recreate it. The real terminate: path is VIEW-022 (tests/viewer_exit_macos.rs)"
+title = "applicationWillTerminate: on the app delegate (v0.5.0, spec 9.4), sent with the notification AppKit posts while the viewer page has focus: the page leaves the view tree, the page has no navigation delegate, is not loading and its script message handler is gone (the page's JavaScript sees window.webkit.messageHandlers.noriba as undefined), and a later render does not recreate it. The real terminate: path is VIEW-022 (tests/viewer_exit_macos.rs)"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"
