@@ -168,7 +168,7 @@ P4 white phosphor monochrome CRT (Dark: silver-white phosphor on carbon black; L
 
 ## 3. All 27 Terminal Color Schemes — Visual Catalog
 
-The 15 classic schemes keep every ANSI slot at a WCAG contrast ratio of at least 2.0:1 against the default background, so no text disappears. The 12 newer schemes keep their palettes' character: slot 0 (Black) sits close to the background, as in most dark schemes, and a few BrBlack or White slots are below 2.0:1. Each card shows every slot's ratio against the background (for example `4.3x`).
+All 27 built-in schemes keep every ANSI slot at a WCAG contrast ratio of at least 2.0:1 against the default background, so no text disappears into it. Each card shows every slot's ratio against the background (for example `4.3x`).
 
 ### 3.1 Classic & Built-in Presets (15 schemes with repaired contrast)
 

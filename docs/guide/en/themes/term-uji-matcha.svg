@@ -26,10 +26,10 @@
 
     <text x="12" y="144" font-family="Consolas, monospace" font-size="11" fill="#A37A9A">fn</text>
     <text x="32" y="144" font-family="Consolas, monospace" font-size="11" fill="#84A487">draw_tile</text>
-    <text x="96" y="144" font-family="Consolas, monospace" font-size="11" fill="#3F4F36">// comment (ANSI 8 BrBlack)</text>
+    <text x="96" y="144" font-family="Consolas, monospace" font-size="11" fill="#536149">// comment (ANSI 8 BrBlack)</text>
 
     <g transform="translate(12, 160)">
-      <rect x="0" y="0" width="19" height="22" rx="3" fill="#273022" stroke="#888888" stroke-opacity="0.3"/><rect x="21" y="0" width="19" height="22" rx="3" fill="#C05C5A" stroke="#888888" stroke-opacity="0.3"/><rect x="42" y="0" width="19" height="22" rx="3" fill="#87A96B" stroke="#888888" stroke-opacity="0.3"/><rect x="63" y="0" width="19" height="22" rx="3" fill="#D4B47A" stroke="#888888" stroke-opacity="0.3"/><rect x="84" y="0" width="19" height="22" rx="3" fill="#6F8F72" stroke="#888888" stroke-opacity="0.3"/><rect x="105" y="0" width="19" height="22" rx="3" fill="#A37A9A" stroke="#888888" stroke-opacity="0.3"/><rect x="126" y="0" width="19" height="22" rx="3" fill="#8A9A6A" stroke="#888888" stroke-opacity="0.3"/><rect x="147" y="0" width="19" height="22" rx="3" fill="#EEE8D5" stroke="#888888" stroke-opacity="0.3"/><rect x="168" y="0" width="19" height="22" rx="3" fill="#3F4F36" stroke="#888888" stroke-opacity="0.3"/><rect x="189" y="0" width="19" height="22" rx="3" fill="#D27371" stroke="#888888" stroke-opacity="0.3"/><rect x="210" y="0" width="19" height="22" rx="3" fill="#9EBC82" stroke="#888888" stroke-opacity="0.3"/><rect x="231" y="0" width="19" height="22" rx="3" fill="#E0C594" stroke="#888888" stroke-opacity="0.3"/><rect x="252" y="0" width="19" height="22" rx="3" fill="#84A487" stroke="#888888" stroke-opacity="0.3"/><rect x="273" y="0" width="19" height="22" rx="3" fill="#B58FAB" stroke="#888888" stroke-opacity="0.3"/><rect x="294" y="0" width="19" height="22" rx="3" fill="#9EAF7E" stroke="#888888" stroke-opacity="0.3"/><rect x="315" y="0" width="19" height="22" rx="3" fill="#FAF8F2" stroke="#888888" stroke-opacity="0.3"/>
+      <rect x="0" y="0" width="19" height="22" rx="3" fill="#4C5344" stroke="#888888" stroke-opacity="0.3"/><rect x="21" y="0" width="19" height="22" rx="3" fill="#C05C5A" stroke="#888888" stroke-opacity="0.3"/><rect x="42" y="0" width="19" height="22" rx="3" fill="#87A96B" stroke="#888888" stroke-opacity="0.3"/><rect x="63" y="0" width="19" height="22" rx="3" fill="#D4B47A" stroke="#888888" stroke-opacity="0.3"/><rect x="84" y="0" width="19" height="22" rx="3" fill="#6F8F72" stroke="#888888" stroke-opacity="0.3"/><rect x="105" y="0" width="19" height="22" rx="3" fill="#A37A9A" stroke="#888888" stroke-opacity="0.3"/><rect x="126" y="0" width="19" height="22" rx="3" fill="#8A9A6A" stroke="#888888" stroke-opacity="0.3"/><rect x="147" y="0" width="19" height="22" rx="3" fill="#EEE8D5" stroke="#888888" stroke-opacity="0.3"/><rect x="168" y="0" width="19" height="22" rx="3" fill="#536149" stroke="#888888" stroke-opacity="0.3"/><rect x="189" y="0" width="19" height="22" rx="3" fill="#D27371" stroke="#888888" stroke-opacity="0.3"/><rect x="210" y="0" width="19" height="22" rx="3" fill="#9EBC82" stroke="#888888" stroke-opacity="0.3"/><rect x="231" y="0" width="19" height="22" rx="3" fill="#E0C594" stroke="#888888" stroke-opacity="0.3"/><rect x="252" y="0" width="19" height="22" rx="3" fill="#84A487" stroke="#888888" stroke-opacity="0.3"/><rect x="273" y="0" width="19" height="22" rx="3" fill="#B58FAB" stroke="#888888" stroke-opacity="0.3"/><rect x="294" y="0" width="19" height="22" rx="3" fill="#9EAF7E" stroke="#888888" stroke-opacity="0.3"/><rect x="315" y="0" width="19" height="22" rx="3" fill="#FAF8F2" stroke="#888888" stroke-opacity="0.3"/>
     </g>
   </g>
 
@@ -47,9 +47,9 @@
     <text x="376" y="27" font-family="Consolas, monospace" font-size="10" fill="#F8FAFC">#3B4A32</text>
   </g>
   <g transform="translate(390, 72)">
-    <rect x="0" y="0" width="132" height="34" rx="6" fill="#273022" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#4C5344" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">0 Black</text>
-    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#273022 (1.2x)</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#4C5344 (2.1x)</text>
   </g>  <g transform="translate(528, 72)">
     <rect x="0" y="0" width="132" height="34" rx="6" fill="#C05C5A" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">1 Red</text>
@@ -79,9 +79,9 @@
     <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">7 White</text>
     <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#111418">#EEE8D5 (13.4x)</text>
   </g>  <g transform="translate(390, 152)">
-    <rect x="0" y="0" width="132" height="34" rx="6" fill="#3F4F36" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
+    <rect x="0" y="0" width="132" height="34" rx="6" fill="#536149" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#F8FAFC">8 BrBlack</text>
-    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#3F4F36 (1.9x)</text>
+    <text x="7" y="28" font-family="Consolas, monospace" font-size="9.5" fill="#F8FAFC">#536149 (2.5x)</text>
   </g>  <g transform="translate(528, 152)">
     <rect x="0" y="0" width="132" height="34" rx="6" fill="#D27371" stroke="#888888" stroke-opacity="0.35" stroke-width="1"/>
     <text x="7" y="14" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700" fill="#111418">9 BrRed</text>

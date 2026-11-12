@@ -190,3 +190,17 @@ tests = [
   "noriba-gui[test:settings_tabs]::appearance_mode_buttons_three_way_cycle",
   "noriba-gui[test:settings_tabs]::appearance_preview_tiles_resolve_with_os_apps_use_dark",
 ]
+
+[[item]]
+id = "APPEAR-012"
+title = "27 built-in terminal color schemes (#207): every scheme keeps all 16 ANSI slots at 2.0:1 or more against its default background, and the default foreground at 4.0:1 or more"
+introduced = "v0.5.38"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::color_scheme::tests::builtin_color_schemes_count",
+  "noriba-config[lib]::color_scheme::tests::find_color_scheme_lookup",
+  "noriba-config[lib]::color_scheme::tests::repaired_schemes_contrast_properties",
+  "noriba-config[test:color_scheme_contrast]::every_scheme_keeps_every_ansi_slot_readable_on_its_background",
+  "noriba-config[test:color_scheme_contrast]::every_scheme_keeps_the_default_foreground_readable",
+]
