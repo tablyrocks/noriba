@@ -3,9 +3,9 @@
   "release": "v0.5.38",
   "os": "windows",
   "os_version": "10.0.26300.9974",
-  "commit": "e7e796ef2524cae087b39644868128d61f8de053",
+  "commit": "1cf17edb8db363e946785c9f4e6fb3d4a32694de",
   "dirty": false,
-  "started_at": "2026-11-12T22:02:36Z",
+  "started_at": "2026-11-12T23:30:26Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -123,6 +123,16 @@
         "noriba-gui[test:settings_tabs]::appearance_mode_buttons_three_way_cycle": "ok",
         "noriba-gui[test:settings_tabs]::appearance_preview_tiles_resolve_with_os_apps_use_dark": "ok",
         "noriba-gui[test:theme_system_mode]::test_theme_system_mode_dynamic_switch": "ok"
+      }
+    },
+    "APPEAR-012": {
+      "status": "pass",
+      "tests": {
+        "noriba-config[lib]::color_scheme::tests::builtin_color_schemes_count": "ok",
+        "noriba-config[lib]::color_scheme::tests::find_color_scheme_lookup": "ok",
+        "noriba-config[lib]::color_scheme::tests::repaired_schemes_contrast_properties": "ok",
+        "noriba-config[test:color_scheme_contrast]::every_scheme_keeps_every_ansi_slot_readable_on_its_background": "ok",
+        "noriba-config[test:color_scheme_contrast]::every_scheme_keeps_the_default_foreground_readable": "ok"
       }
     },
     "ATTN-001": {
@@ -4850,7 +4860,7 @@
     }
   },
   "test_totals": {
-    "passed": 4072,
+    "passed": 4074,
     "failed": 0,
     "ignored": 10
   }
