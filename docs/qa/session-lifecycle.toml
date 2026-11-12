@@ -39,11 +39,12 @@ tests_macos = [
   "noriba-pty[lib]::native::tests::signal_from_display_extracts_the_strsignal_text",
   "noriba-gallery[lib]::widgets::status_label::tests::dead_text_prefers_the_signal_name",
   "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status",
+  "noriba-gui[test:dead_signal]::header_label_names_the_signal",
 ]
 
 [[item]]
 id = "SESS-004"
-title = "exit 3 / exit 1 marks the terminal DEAD with `Process exited with code N` and inline [ Reconnect ] / [ Close ] header buttons; a plain exit closes the terminal"
+title = "exit 3 / exit 1 marks the terminal DEAD with an error dot, `Process exited with code N` and inline [ Reconnect ] / [ Close ] header buttons; a plain exit closes the terminal"
 introduced = "v0.5.0-mac.5a"
 os = ["windows", "macos"]
 kind = "auto"

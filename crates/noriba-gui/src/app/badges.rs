@@ -164,6 +164,11 @@ pub(super) fn apply_session_badges(
                             noriba_gallery::widgets::StatusTone::Failed,
                         ));
                     }
+                    // #213: a dead terminal keeps its session entry, so its
+                    // last session status must not replace the dead reason.
+                    if let Some(dead) = crate::widget_tree::build::dead_status_label(state) {
+                        return Some(dead);
+                    }
                     if !sessions.contains_key(&tid)
                         && let Some(r) = remote.get(tid)
                     {

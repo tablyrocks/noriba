@@ -595,7 +595,8 @@ pub fn draw_widgets_page(
     y += CAPTION_HEIGHT;
     MainTerminalContainer::new(Rect::new(CANVAS_PAD_X, y, card_w, OSC7501_MAIN_H), "bash")
         .with_header_action(HeaderAction::Recover)
-        .with_status_label(Some(StatusLabel::plain(
+        .with_status_label(Some(StatusLabel::with_dot(
+            StatusDot::Error,
             crate::widgets::dead_status_text(Some(1), None),
             StatusTone::Failed,
         )))
@@ -610,7 +611,8 @@ pub fn draw_widgets_page(
         "bash",
     )
     .with_header_action(HeaderAction::Recover)
-    .with_status_label(Some(StatusLabel::plain(
+    .with_status_label(Some(StatusLabel::with_dot(
+        StatusDot::Error,
         crate::widgets::dead_status_text(None, Some("Segmentation fault: 11")),
         StatusTone::Failed,
     )))

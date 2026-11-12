@@ -255,10 +255,13 @@ fn dead_status(state: &AppState) -> Option<(Option<u32>, Option<&str>)> {
     }
 }
 
-/// #213: the header's error-toned explanation of a dead terminal.
-fn dead_status_label(state: &AppState) -> Option<noriba_gallery::widgets::StatusLabel> {
+/// #213: the header's error-toned explanation of a dead terminal, led by an
+/// error dot (spec §5.2). `apply_session_badges` re-applies it after the
+/// badge pass so the session's last status never hides it.
+pub(crate) fn dead_status_label(state: &AppState) -> Option<noriba_gallery::widgets::StatusLabel> {
     let (code, signal) = dead_status(state)?;
-    Some(noriba_gallery::widgets::StatusLabel::plain(
+    Some(noriba_gallery::widgets::StatusLabel::with_dot(
+        noriba_gallery::widgets::StatusDot::Error,
         noriba_gallery::widgets::dead_status_text(code, signal),
         noriba_gallery::widgets::StatusTone::Failed,
     ))

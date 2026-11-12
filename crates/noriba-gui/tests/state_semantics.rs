@@ -1148,20 +1148,16 @@ fn command_finish_with_no_exit_code_preserves_prior_unread_failure() {
 
 /// #213: a dead terminal's header carries the
 /// `Recover` action (Reconnect / Close pills) and an error-toned reason.
+/// Built through the session-badge pass, exactly as `render` draws it.
 #[test]
 fn test_dead_terminal_header_actions() {
-    use noriba_gallery::primitives::Rect;
-    use noriba_gallery::widgets::{HeaderAction, StatusTone};
-    use noriba_gui::widget_tree::{WidgetNode, build_widget_tree};
+    use noriba_gallery::widgets::{HeaderAction, LabelPart, StatusDot, StatusTone};
+    use noriba_gui::widget_tree::WidgetNode;
 
     let (mut app, tid) = setup_test_app_with_terminal("dead_hdr");
     app.simulate_session_exit(tid, Some(1), false);
 
-    let tree = build_widget_tree(
-        app.state_mut(),
-        Rect::new(0.0, 0.0, 1280.0, 720.0),
-        (8.0, 16.0),
-    );
+    let tree = app.test_build_widget_tree();
     let node = tree
         .nodes
         .iter()
@@ -1176,6 +1172,7 @@ fn test_dead_terminal_header_actions() {
         .expect("main terminal container node");
     assert_eq!(node.0, HeaderAction::Recover);
     let label = node.1.expect("dead status label");
+    assert_eq!(label.parts[0], LabelPart::Dot(StatusDot::Error));
     assert_eq!(label.text(), "Process exited with code 1");
     assert_eq!(label.tone, StatusTone::Failed);
 }

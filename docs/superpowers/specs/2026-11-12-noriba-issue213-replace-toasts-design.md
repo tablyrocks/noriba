@@ -117,6 +117,7 @@ Window::apply_os_notifications() ──> OS Native Notification (WinRT / UNUserN
 - **発火タイミング**: `OSC 133 ; D` 受信時。ただし `OSC 7501` がアクティブだったエージェント実行（`suppress_toast_and_failures`）の場合は従来通り抑制する。
 - **通知クリック時**: 既存の `App::on_os_notification_clicked(tid)` により、noriba ウィンドウが最前面に復帰し、対象のターミナルタブがアクティブ化される。
 - **消去**: 対象ターミナルがアクティブ化された際、または新しいコマンドが開始された際に OS 通知センターから消去する（`OsNotifyCommand::Remove { tid }`）。
+- **入力待ち通知との関係**: OS 側の通知はターミナルごとに 1 件なので、入力待ち通知が出ているターミナルで完了通知が出ると、完了通知が入力待ち通知を置き換える。置き換えられた入力待ち通知は出し直さない（whole-branch review M3 の判断。まれなケースで、出し直すと planner の状態管理が複雑になる割に得られるものが小さいため）。
 
 ---
 
