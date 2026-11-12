@@ -154,16 +154,10 @@ impl OsNotifyPlanner {
 
         if can_post {
             for (tid, done) in input.completions {
-                let Some(label) = (input.label)(*tid) else {
-                    continue;
-                };
                 let body = completion_body(done, input.hide_body);
-                out.push(OsNotifyCommand::Post {
-                    tid: *tid,
-                    title: title_for(&label.project, &label.terminal),
-                    body: body.clone(),
-                    group: label.group,
-                });
+                if !Self::push_post(&mut out, input, *tid, body.clone()) {
+                    continue;
+                }
                 // The OS replaces by terminal: this one now owns the slot.
                 self.posted.remove(tid);
                 self.completed.insert(*tid, body);
@@ -179,17 +173,31 @@ impl OsNotifyPlanner {
         tid: TerminalId,
         body: String,
     ) {
-        let Some(label) = (input.label)(tid) else {
+        if !Self::push_post(out, input, tid, body.clone()) {
             return;
+        }
+        self.completed.remove(&tid);
+        self.posted.insert(tid, body);
+    }
+
+    /// Queue a `Post` titled by the terminal's label; `false` when the
+    /// terminal is gone.
+    fn push_post(
+        out: &mut Vec<OsNotifyCommand>,
+        input: &FrameInput<'_>,
+        tid: TerminalId,
+        body: String,
+    ) -> bool {
+        let Some(label) = (input.label)(tid) else {
+            return false;
         };
         out.push(OsNotifyCommand::Post {
             tid,
             title: title_for(&label.project, &label.terminal),
-            body: body.clone(),
+            body,
             group: label.group,
         });
-        self.completed.remove(&tid);
-        self.posted.insert(tid, body);
+        true
     }
 
     /// The setting was turned off: remove everything this instance shows.
@@ -219,6 +227,8 @@ mod tests {
     struct World {
         waiting: HashMap<TerminalId, Attention>,
         texts: Vec<(TerminalId, NotificationText)>,
+        completions: Vec<(TerminalId, CommandCompletion)>,
+        started: Vec<TerminalId>,
         window_active: bool,
         active: Option<TerminalId>,
         enabled: bool,
@@ -231,6 +241,8 @@ mod tests {
             Self {
                 waiting: HashMap::new(),
                 texts: Vec::new(),
+                completions: Vec::new(),
+                started: Vec::new(),
                 window_active: false,
                 active: None,
                 enabled: true,
@@ -278,8 +290,8 @@ mod tests {
             let input = FrameInput {
                 waiting: &self.waiting,
                 texts: &self.texts,
-                completions: &[],
-                started: &[],
+                completions: &self.completions,
+                started: &self.started,
                 window_active: self.window_active,
                 active_terminal: self.active,
                 enabled: self.enabled,
@@ -289,6 +301,8 @@ mod tests {
             };
             let out = p.on_frame(&input);
             self.texts.clear();
+            self.completions.clear();
+            self.started.clear();
             out
         }
     }
@@ -497,112 +511,67 @@ mod tests {
         )
     }
 
-    fn frame_with(
-        w: &World,
-        p: &mut OsNotifyPlanner,
-        completions: &[(TerminalId, CommandCompletion)],
-    ) -> Vec<C> {
-        let label = |_t: TerminalId| {
-            Some(Label {
-                project: "demo".into(),
-                terminal: "claude".into(),
-                group: "g".into(),
-            })
-        };
-        p.on_frame(&FrameInput {
-            waiting: &w.waiting,
-            texts: &[],
-            completions,
-            started: &[],
-            window_active: w.window_active,
-            active_terminal: w.active,
-            enabled: w.enabled,
-            hide_body: w.hide_body,
-            availability: w.availability,
-            label: &label,
-        })
-    }
-
-    fn frame_started(
-        w: &World,
-        p: &mut OsNotifyPlanner,
-        completions: &[(TerminalId, CommandCompletion)],
-        started: &[TerminalId],
-    ) -> Vec<C> {
-        let label = |_t: TerminalId| {
-            Some(Label {
-                project: "demo".into(),
-                terminal: "claude".into(),
-                group: "g".into(),
-            })
-        };
-        p.on_frame(&FrameInput {
-            waiting: &w.waiting,
-            texts: &[],
-            completions,
-            started,
-            window_active: w.window_active,
-            active_terminal: w.active,
-            enabled: w.enabled,
-            hide_body: w.hide_body,
-            availability: w.availability,
-            label: &label,
-        })
+    impl World {
+        fn complete(&mut self, tid: TerminalId) {
+            self.completions.push(done(tid));
+        }
     }
 
     #[test]
     fn test_command_completion_posts_os_notification() {
-        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
-        assert_eq!(
-            frame_with(&w, &mut p, &[done(t)]),
-            vec![post(t, "make finished (0) in 12s")]
-        );
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        assert_eq!(w.frame(&mut p), vec![post(t, "make finished (0) in 12s")]);
         assert!(p.is_posted(t));
         // Nothing new next frame: the notification stays without a repost.
-        assert!(frame_with(&w, &mut p, &[]).is_empty());
+        assert!(w.frame(&mut p).is_empty());
     }
 
     #[test]
     fn a_completion_notification_is_removed_once_the_terminal_is_looked_at() {
         let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
-        frame_with(&w, &mut p, &[done(t)]);
+        w.complete(t);
+        w.frame(&mut p);
         w.window_active = true;
         w.active = Some(t);
-        assert_eq!(frame_with(&w, &mut p, &[]), vec![C::Remove { tid: t }]);
-        assert!(frame_with(&w, &mut p, &[]).is_empty());
+        assert_eq!(w.frame(&mut p), vec![C::Remove { tid: t }]);
+        assert!(w.frame(&mut p).is_empty());
     }
 
     #[test]
     fn a_completion_respects_hide_body_and_disabled() {
         let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
         w.hide_body = true;
-        assert_eq!(
-            frame_with(&w, &mut p, &[done(t)]),
-            vec![post(t, "Command finished")]
-        );
+        w.complete(t);
+        assert_eq!(w.frame(&mut p), vec![post(t, "Command finished")]);
         let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
         w.enabled = false;
-        assert!(frame_with(&w, &mut p, &[done(t)]).is_empty());
+        w.complete(t);
+        assert!(w.frame(&mut p).is_empty());
     }
 
     #[test]
     fn a_new_command_start_removes_the_stale_completion() {
-        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
-        frame_with(&w, &mut p, &[done(t)]);
-        let out = frame_started(&w, &mut p, &[], &[t]);
-        assert_eq!(out, vec![C::Remove { tid: t }]);
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        w.frame(&mut p);
+        w.started.push(t);
+        assert_eq!(w.frame(&mut p), vec![C::Remove { tid: t }]);
         assert!(!p.is_posted(t));
         // A start for a terminal without a completion does nothing.
-        assert!(frame_started(&w, &mut p, &[], &[TerminalId::new()]).is_empty());
+        w.started.push(TerminalId::new());
+        assert!(w.frame(&mut p).is_empty());
     }
 
     #[test]
     fn start_and_finish_in_one_frame_leaves_only_the_new_post() {
-        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
-        frame_with(&w, &mut p, &[done(t)]);
-        let out = frame_started(&w, &mut p, &[done(t)], &[t]);
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.complete(t);
+        w.frame(&mut p);
+        w.complete(t);
+        w.started.push(t);
         assert_eq!(
-            out,
+            w.frame(&mut p),
             vec![C::Remove { tid: t }, post(t, "make finished (0) in 12s")]
         );
         assert!(p.is_posted(t));

@@ -163,6 +163,13 @@ fn finish_and_collect(
     elapsed_ms: u64,
 ) -> Vec<noriba_gui::os_notify::OsNotifyCommand> {
     let _ = app.window().test_os_notify_commands();
+    queue_long_finish(app, tid, elapsed_ms);
+    app.test_run_notification_syncs();
+    app.window().test_os_notify_commands()
+}
+
+/// Queue (without syncing) a `CommandFinish` for `tid` after `elapsed_ms`.
+fn queue_long_finish(app: &mut App, tid: TerminalId, elapsed_ms: u64) {
     app.set_session_status_for_test(
         tid,
         SessionStatus::Running {
@@ -175,8 +182,6 @@ fn finish_and_collect(
         tid,
         ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
     );
-    app.test_run_notification_syncs();
-    app.window().test_os_notify_commands()
 }
 
 #[test]
@@ -255,18 +260,7 @@ fn finish_then_start_in_one_frame_posts_no_stale_completion() {
     let (mut app, tids) = app_with_terminals(2);
     app.set_window_active_for_test(true);
     let _ = app.window().test_os_notify_commands();
-    app.set_session_status_for_test(
-        tids[1],
-        SessionStatus::Running {
-            command: Some("sleep 10".to_string()),
-            start: Instant::now() - Duration::from_millis(20_000),
-            by: RunBy::Process,
-        },
-    );
-    app.push_shell_event_for_test(
-        tids[1],
-        ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
-    );
+    queue_long_finish(&mut app, tids[1], 20_000);
     app.push_shell_event_for_test(
         tids[1],
         ShellIntegrationEvent::CommandExec {
