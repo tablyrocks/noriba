@@ -3489,7 +3489,7 @@ Plans: the matching files under `docs/superpowers/plans/` (same dates and slugs)
 - Tooling: the development and release lifecycle is codified as skills (#201): `noriba-dev-lifecycle`, `noriba-backlog`, `noriba-spike`, `noriba-spec`, `noriba-plan`, `noriba-qa-manifest`, `noriba-doc-sync` and `noriba-release-gate`, linked for Claude Code, Antigravity CLI and Codex CLI by `cargo xtask sync-skills`.
 - Tooling: SDD terminal lifecycle teardown, terminal-ID message delivery and active watchdogs (#204): the controller closes reviewer and worker tabs on their verdicts, messages subagents by terminal ID, and watches handoff files instead of waiting passively.
 - Gate 1: Windows at `e7e796ef` (gates 11/11, items 343 pass / 0 fail, tests 4072 passed / 0 failed / 10 ignored; pixel baselines blessed) and macOS at `72729c38` through msg (gates 11/11, items 419 pass / 0 fail, tests 3974 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.38-{windows,macos}.json`; `qa merge` / `qa status v0.5.38`: 0 automated problems.
-- Gate 2: `docs/superpowers/reviews/2026-11-13-v0.5.38-review.md` (two Important release-hygiene findings fixed: a QA reference to a renamed test and stale README text; PASS after resolution).
+- Gate 2: `docs/superpowers/reviews/2026-11-13-v0.5.38-review.md` (two Important release-hygiene findings fixed: a QA reference to a renamed test and stale README text; PASS after resolution). Minor m3 was also fixed in this release: the theme guide's terminal swatches are regenerated from `BUILTIN_SCHEMES` for all 27 schemes, and the guide no longer claims the 2.0:1 floor for the 12 new schemes.
 
 
 ## Unreleased / Next Release
