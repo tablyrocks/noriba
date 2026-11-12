@@ -270,6 +270,7 @@ impl App {
                 session.set_status(SessionStatus::Idle);
             }
             ShellIntegrationEvent::CommandExec { command } => {
+                self.pending_command_starts.push(tid);
                 session.clear_osc7501();
                 session.set_status(SessionStatus::Running {
                     command,

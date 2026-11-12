@@ -29,10 +29,12 @@ impl App {
             })
         };
         let completions = std::mem::take(&mut self.pending_completions);
+        let started = std::mem::take(&mut self.pending_command_starts);
         let input = FrameInput {
             waiting: &state.attention,
             texts,
             completions: &completions,
+            started: &started,
             window_active,
             active_terminal: state.active_terminal,
             enabled: self.settings.notification.os_notifications,

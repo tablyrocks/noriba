@@ -215,3 +215,37 @@ fn activating_the_terminal_removes_its_completion_notification() {
         vec![C::Remove { tid: tids[1] }]
     );
 }
+
+#[test]
+fn clicking_the_notification_activates_the_terminal_and_removes_it() {
+    use noriba_gui::os_notify::OsNotifyCommand as C;
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    assert_eq!(finish_and_collect(&mut app, tids[1], 20_000).len(), 1);
+    app.on_os_notification_clicked(tids[1]);
+    assert_eq!(app.state().active_terminal, Some(tids[1]));
+    app.test_run_notification_syncs();
+    assert_eq!(
+        app.window().test_os_notify_commands(),
+        vec![C::Remove { tid: tids[1] }]
+    );
+}
+
+#[test]
+fn a_new_command_in_the_terminal_removes_its_completion_notification() {
+    use noriba_gui::os_notify::OsNotifyCommand as C;
+    let (mut app, tids) = app_with_terminals(2);
+    app.set_window_active_for_test(true);
+    assert_eq!(finish_and_collect(&mut app, tids[1], 20_000).len(), 1);
+    app.push_shell_event_for_test(
+        tids[1],
+        ShellIntegrationEvent::CommandExec {
+            command: Some("next".to_string()),
+        },
+    );
+    app.test_run_notification_syncs();
+    assert_eq!(
+        app.window().test_os_notify_commands(),
+        vec![C::Remove { tid: tids[1] }]
+    );
+}

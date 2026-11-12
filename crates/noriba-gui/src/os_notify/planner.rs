@@ -23,6 +23,9 @@ pub struct FrameInput<'a> {
     /// #213: long commands that finished this frame in a terminal the user
     /// is not looking at (the App already applied the threshold / context).
     pub completions: &'a [(TerminalId, CommandCompletion)],
+    /// #213: terminals that started a new command this frame; their old
+    /// completion notification is stale.
+    pub started: &'a [TerminalId],
     /// The main window is the active (foreground) window.
     pub window_active: bool,
     /// The terminal shown in the main pane.
@@ -68,6 +71,7 @@ impl OsNotifyPlanner {
             .keys()
             .filter(|t| {
                 (input.window_active && input.active_terminal == Some(**t))
+                    || input.started.contains(t)
                     || (input.label)(**t).is_none()
             })
             .copied()
@@ -184,6 +188,7 @@ impl OsNotifyPlanner {
             body: body.clone(),
             group: label.group,
         });
+        self.completed.remove(&tid);
         self.posted.insert(tid, body);
     }
 
@@ -274,6 +279,7 @@ mod tests {
                 waiting: &self.waiting,
                 texts: &self.texts,
                 completions: &[],
+                started: &[],
                 window_active: self.window_active,
                 active_terminal: self.active,
                 enabled: self.enabled,
@@ -469,6 +475,7 @@ mod tests {
             waiting: &w.waiting,
             texts: &[],
             completions: &[],
+            started: &[],
             window_active: false,
             active_terminal: None,
             enabled: true,
@@ -506,6 +513,34 @@ mod tests {
             waiting: &w.waiting,
             texts: &[],
             completions,
+            started: &[],
+            window_active: w.window_active,
+            active_terminal: w.active,
+            enabled: w.enabled,
+            hide_body: w.hide_body,
+            availability: w.availability,
+            label: &label,
+        })
+    }
+
+    fn frame_started(
+        w: &World,
+        p: &mut OsNotifyPlanner,
+        completions: &[(TerminalId, CommandCompletion)],
+        started: &[TerminalId],
+    ) -> Vec<C> {
+        let label = |_t: TerminalId| {
+            Some(Label {
+                project: "demo".into(),
+                terminal: "claude".into(),
+                group: "g".into(),
+            })
+        };
+        p.on_frame(&FrameInput {
+            waiting: &w.waiting,
+            texts: &[],
+            completions,
+            started,
             window_active: w.window_active,
             active_terminal: w.active,
             enabled: w.enabled,
@@ -548,6 +583,29 @@ mod tests {
         let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
         w.enabled = false;
         assert!(frame_with(&w, &mut p, &[done(t)]).is_empty());
+    }
+
+    #[test]
+    fn a_new_command_start_removes_the_stale_completion() {
+        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        frame_with(&w, &mut p, &[done(t)]);
+        let out = frame_started(&w, &mut p, &[], &[t]);
+        assert_eq!(out, vec![C::Remove { tid: t }]);
+        assert!(!p.is_posted(t));
+        // A start for a terminal without a completion does nothing.
+        assert!(frame_started(&w, &mut p, &[], &[TerminalId::new()]).is_empty());
+    }
+
+    #[test]
+    fn start_and_finish_in_one_frame_leaves_only_the_new_post() {
+        let (w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        frame_with(&w, &mut p, &[done(t)]);
+        let out = frame_started(&w, &mut p, &[done(t)], &[t]);
+        assert_eq!(
+            out,
+            vec![C::Remove { tid: t }, post(t, "make finished (0) in 12s")]
+        );
+        assert!(p.is_posted(t));
     }
 
     #[test]
