@@ -139,7 +139,7 @@ expect = "Exactly one new `SIGSEGV` report; its `system_env.monitors` lists the 
 
 [[item]]
 id = "CRASH-012"
-title = "Windows: a crash report newer than the last-launch marker is detected, a previous crash is announced by an OS notification instead of a toast, and clicking that notification asks to open the reports folder"
+title = "Windows: a crash report newer than the last-launch marker is detected, a previous crash is announced by an OS notification instead of a toast, and clicking that notification opens the reports folder"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "auto"
@@ -162,7 +162,7 @@ tests = [
 
 [[item]]
 id = "CRASH-014"
-title = "Windows: Open reports folder on the StartupCrash notification opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
+title = "Windows: clicking the StartupCrash OS notification opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
 introduced = "v0.4.17"
 os = ["windows"]
 kind = "manual"
@@ -170,11 +170,11 @@ reason = "os-event"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/platform/windows/mod.rs",
-  "crates/noriba-gui/src/app/modal_ops.rs",
+  "crates/noriba-gui/src/app/os_notify.rs",
 ]
 steps = """
 1. Run `noriba --native-crash-test`, then start noriba normally
-2. Click `[Open reports folder]` on the notification
+2. Click the `noriba: Crash report detected` notification (banner or notification center)
 """
 expect = "Explorer opens `%APPDATA%\\noriba\\crash-reports\\`"
 

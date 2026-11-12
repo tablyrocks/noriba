@@ -146,7 +146,7 @@
 - **Phase A Sync Entry**: `run_notification_syncs` is the single Phase A entry for attention / notification / focus reports; OSC 133 D is applied last.
 - **Session Bell Draining**: BELs are drained exactly once per frame by `take_session_bells` (a waiting terminal's bell sounds, no unread badge).
 - **Focus Reporting**: Each focus report is one `send`. Dead sessions are skipped; Reconnect reseeds the tracker and resets 1004.
-- **Notification Cleanup**: `AppState::forget_terminal_notifications` drops a terminal's pending completions, badges, and viewer state on close / project delete.
+- **Notification Cleanup**: `AppState::forget_terminal_notifications` drops a terminal's unread badges, attention, and viewer state on close / project delete; its OS completion notification is removed by `OsNotifyPlanner` once the terminal is gone (#213).
 
 ### OS Notifications (v0.5.2)
 - **Central Decision Engine**: What to show and when is decided only by `os_notify::OsNotifyPlanner`, run last in `run_notification_syncs`; it diffs `AppState::attention`, so never add per-exit-path removal code. Platforms only show / remove / report clicks through `Window::apply_os_notifications` / `on_os_notification_clicked`.
