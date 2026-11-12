@@ -3430,46 +3430,43 @@ Plans: `docs/superpowers/plans/2026-11-10-issue50-system-theme-mode.md`.
   - Real-time preview: `ThemeTiles` preview colors dynamically reflect the current resolved OS mode when `System` is selected.
   - Hermetic testing isolation: thread-local overrides and dedicated test-window defaults ensure tests pass deterministically without touching host user registries or AppKit state.
   - Pre-show chrome resolution: prevents title bar flashing by resolving concrete theme mode before window presentation on both Windows and macOS.
+- Also shipped in v0.5.37 (recorded under Unreleased until v0.5.38):
+  - SDD Model Selection & Privacy Boundary (#191):
+    - Updated `noriba-subagent-driven-development` skill to enforce mandatory model selection, eliminating silent fallbacks to unconstrained heavyweight models (e.g. Claude Opus 5.5).
+    - Added upfront Phase 0 privacy assessment to separate work-related confidential development from non-work/OSS development, prohibiting consumer tiers that train on user prompts (such as Google AI Pro with Antigravity CLI) on work tasks.
+    - Documented role-based reasoning tierings (Worker: Sonnet/Flash/Sol with low effort; Reviewers: Opus/Argon/Astra with high effort) across Claude Code, Antigravity CLI, and OpenAI Codex CLI.
+  - Links: expand `~/` in clicked paths (#107):
+    - `resolve_link_path` in `noriba-viewer` now accepts `home: Option<&str>` and automatically expands leading `~/` and `~\` (and `~` alone) to the user's home directory.
+    - Native sessions on Windows and macOS expand `~` using the app's cached home directory (`dirs::home_dir()`).
+    - WSL sessions safely ignore `~` (`unknown → not a link`) when the Linux home directory is unknown, preventing erroneous resolution against the host Windows home.
+    - Preserves all security invariants: lexical normalization, UNC shape restrictions, bidi and control character exclusion, and symlink validation.
+  - Viewer: highlight Markdown syntax in the raw view (#173):
+    - In `noriba-viewer`, Markdown source lines in the Raw view are now syntax-highlighted using `highlight.js`'s `markdown` grammar via `noribaCode.render`.
+    - Unified `#raw` and `#code` CSS styles for consistent gutter alignment, line numbering (`span.l[data-line]`), padding, and token coloring across themes.
+    - Preserves line selection, citation copying, goto/find navigation, and Preview/Raw scroll position.
+  - Render: clip terminal grid to grid bounds to prevent glyph bleed (#180):
+    - In `noriba-render`, `GridPainter::paint` now wraps all terminal grid painting operations inside an axis-aligned clip pinned to `grid_rect` (`ClipShape::Rect { bounds: grid_rect, antialiased: true }`).
+    - Prevents full-width box-drawing characters (such as `─`, `│` in Japanese/CJK monospace fonts) and glyph advance overhangs at grid edges from bleeding into the container's 10px body padding or adjacent UI elements.
+    - Retains natural intra-grid overhangs across adjacent cells for font kerning, ClearType, and italic styles.
+    - Added Direct2D pixel readback regression test and registered `RENDER-038` in QA manifest.
+  - SDD Pure Messaging Dispatch (#196):
+    - Refactored `noriba-subagent-driven-development` skill so all subagent invocations follow a decoupled two-step procedure: `noriba-cli terminal open` launches the bare AI agent process (with model selection and permission flags only), and `noriba-cli msg send` delivers initial bootstrap prompts and review directives.
+    - Eliminates CLI argument syntax discrepancies across AI CLI engines (e.g. `agy` rejecting positional prompts), command-line length boundaries, and shell quotation/escaping hazards.
+    - Ensures 100% of inter-agent interactions flow through noriba's native P2P encrypted messaging bus under `--auto-enter`.
+  - SDD Completion Contract & Human Integration Gate (#198):
+    - Aligned `noriba-subagent-driven-development` with superpowers's canonical completion contract, establishing a structured three-phase lifecycle: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
+    - Enforced strict Stopping Conditions and the Zero Autonomous Merge Invariant: controller agents are explicitly prohibited from running `gh pr merge` or autonomously merging pull requests into `main` without direct conversational human instruction.
+    - Implemented environment-adaptive finish handling: delegates to `superpowers:finishing-a-development-branch` when available, and executes an embedded Native Finish Protocol presenting the 3 canonical choices (Merge locally / Push & PR / Keep branch) when superpowers is absent.
+    - Added progress ledger protocol (`progress.md`) to record task completions and controller rulings, preventing costly re-execution loops after context compaction.
+    - Added self-contained `prompts/whole-branch-reviewer-prompt.md` to conduct holistic branch diff reviews (`MERGE_BASE..HEAD`) with capable reasoning models.
 - Gate 1: Windows at `84681520` (gates 11/11, items 340 pass / 0 fail, tests 4044 passed / 0 failed / 10 ignored; pixel baselines blessed) and macOS at `9343a99e` through msg (gates 11/11, items 417 pass / 0 fail, tests 3937 passed / 0 failed / 5 ignored; pixel baselines blessed), recorded as `docs/qa/results/v0.5.37-{windows,macos}.json`; `qa merge` / `qa status v0.5.37`: 0 automated problems.
 
 
-## Unreleased / Next Release
+## v0.5.38 in-app toasts replaced by OS notifications (issue #213), color schemes, reflow and CLI fixes (issues #207, #79, #81, #93, #210, #156, #201, #204) (2026-11-13)
 
-- Terminal: expanded color schemes and repaired contrast defects (#207):
-  - Repaired contrast defects across all 15 existing built-in color schemes (`crates/noriba-config/src/color_scheme.rs`), ensuring every ANSI slot (0..15) maintains a contrast ratio of >= 2.0:1 against each scheme's default background and eliminating text disappearance and unreadable output.
-  - Added 6 distinct conceptual worldview color schemes: `sweet-sakura` (Sweet Sakura, extreme berry pink), `clear-sky` (Clear Sky, extreme cyan & sky blue), `deep-ocean` (Deep Ocean, deep sea emerald & bioluminescent coral), `deep-forest` (Deep Forest, evergreen forest & sunlight green), `cosmic-nebula` (Cosmic Nebula, deep space nebula & cyber neon), and `uji-matcha` (Uji Matcha, Uji matcha green & wasanbon ivory).
-  - Added 6 modern standard popular color schemes: `catppuccin-mocha` (Catppuccin Mocha), `catppuccin-latte` (Catppuccin Latte), `rose-pine` (Rosé Pine), `tokyo-night` (Tokyo Night), `kanagawa-wave` (Kanagawa Wave), and `synthwave-84` (Synthwave '84).
-  - Expanded `BUILTIN_SCHEMES` array size from 15 to 27 presets with seamless downstream integration across `noriba-render`, `noriba-gui` (dynamic scroll clamping up to 23), and `noriba-viewer` page backgrounds.
-  - Updated theme guides (`docs/guide/en/themes.md`, `docs/guide/ja/themes.md`) with the full 27-preset catalog.
+Specs: `docs/superpowers/specs/2026-11-12-noriba-issue213-replace-toasts-design.md`, `docs/superpowers/specs/2026-11-11-noriba-issue207-terminal-color-schemes-design.md`, `docs/superpowers/specs/2026-11-10-noriba-reflow-coloured-row-split-design.md`, `docs/superpowers/specs/2026-11-11-noriba-reflow-erase-wrap-link-design.md`, `docs/superpowers/specs/2026-11-11-noriba-issue93-wsl-cwd-tilde-design.md`, `docs/superpowers/specs/2026-11-11-noriba-issue210-terminal-open-background-design.md`, `docs/superpowers/specs/2026-11-11-noriba-issue-156-macos-viewer-surface-flaky-tests-design.md`, `docs/superpowers/specs/2026-11-10-noriba-dev-lifecycle-skills-design.md`, `docs/superpowers/specs/2026-11-10-noriba-sdd-lifecycle-teardown-watchdog-design.md`.
+Plans: the matching files under `docs/superpowers/plans/` (same dates and slugs).
 
-- SDD Model Selection & Privacy Boundary (#191):
-  - Updated `noriba-subagent-driven-development` skill to enforce mandatory model selection, eliminating silent fallbacks to unconstrained heavyweight models (e.g. Claude Opus 5.5).
-  - Added upfront Phase 0 privacy assessment to separate work-related confidential development from non-work/OSS development, prohibiting consumer tiers that train on user prompts (such as Google AI Pro with Antigravity CLI) on work tasks.
-  - Documented role-based reasoning tierings (Worker: Sonnet/Flash/Sol with low effort; Reviewers: Opus/Argon/Astra with high effort) across Claude Code, Antigravity CLI, and OpenAI Codex CLI.
-- Links: expand `~/` in clicked paths (#107):
-  - `resolve_link_path` in `noriba-viewer` now accepts `home: Option<&str>` and automatically expands leading `~/` and `~\` (and `~` alone) to the user's home directory.
-  - Native sessions on Windows and macOS expand `~` using the app's cached home directory (`dirs::home_dir()`).
-  - WSL sessions safely ignore `~` (`unknown → not a link`) when the Linux home directory is unknown, preventing erroneous resolution against the host Windows home.
-  - Preserves all security invariants: lexical normalization, UNC shape restrictions, bidi and control character exclusion, and symlink validation.
-- Viewer: highlight Markdown syntax in the raw view (#173):
-  - In `noriba-viewer`, Markdown source lines in the Raw view are now syntax-highlighted using `highlight.js`'s `markdown` grammar via `noribaCode.render`.
-  - Unified `#raw` and `#code` CSS styles for consistent gutter alignment, line numbering (`span.l[data-line]`), padding, and token coloring across themes.
-  - Preserves line selection, citation copying, goto/find navigation, and Preview/Raw scroll position.
-- Render: clip terminal grid to grid bounds to prevent glyph bleed (#180):
-  - In `noriba-render`, `GridPainter::paint` now wraps all terminal grid painting operations inside an axis-aligned clip pinned to `grid_rect` (`ClipShape::Rect { bounds: grid_rect, antialiased: true }`).
-  - Prevents full-width box-drawing characters (such as `─`, `│` in Japanese/CJK monospace fonts) and glyph advance overhangs at grid edges from bleeding into the container's 10px body padding or adjacent UI elements.
-  - Retains natural intra-grid overhangs across adjacent cells for font kerning, ClearType, and italic styles.
-  - Added Direct2D pixel readback regression test and registered `RENDER-038` in QA manifest.
-- SDD Pure Messaging Dispatch (#196):
-  - Refactored `noriba-subagent-driven-development` skill so all subagent invocations follow a decoupled two-step procedure: `noriba-cli terminal open` launches the bare AI agent process (with model selection and permission flags only), and `noriba-cli msg send` delivers initial bootstrap prompts and review directives.
-  - Eliminates CLI argument syntax discrepancies across AI CLI engines (e.g. `agy` rejecting positional prompts), command-line length boundaries, and shell quotation/escaping hazards.
-  - Ensures 100% of inter-agent interactions flow through noriba's native P2P encrypted messaging bus under `--auto-enter`.
-- SDD Completion Contract & Human Integration Gate (#198):
-  - Aligned `noriba-subagent-driven-development` with superpowers's canonical completion contract, establishing a structured three-phase lifecycle: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
-  - Enforced strict Stopping Conditions and the Zero Autonomous Merge Invariant: controller agents are explicitly prohibited from running `gh pr merge` or autonomously merging pull requests into `main` without direct conversational human instruction.
-  - Implemented environment-adaptive finish handling: delegates to `superpowers:finishing-a-development-branch` when available, and executes an embedded Native Finish Protocol presenting the 3 canonical choices (Merge locally / Push & PR / Keep branch) when superpowers is absent.
-  - Added progress ledger protocol (`progress.md`) to record task completions and controller rulings, preventing costly re-execution loops after context compaction.
-  - Added self-contained `prompts/whole-branch-reviewer-prompt.md` to conduct holistic branch diff reviews (`MERGE_BASE..HEAD`) with capable reasoning models.
 - UI: replace in-app toasts with OS notifications and inline terminal state (#213):
   - Completely decommissioned the legacy in-app floating toast subsystem, toast widgets, and overlay layers across `noriba-gui`, `noriba-gallery`, and `noriba-render`.
   - Replaced long-running command completion toasts with native OS notifications (`os_notify`), posted when a completed terminal is in the background or switched away.
@@ -3478,3 +3475,19 @@ Plans: `docs/superpowers/plans/2026-11-10-issue50-system-theme-mode.md`.
   - Replaced link refusal notice toasts with a 4-second temporary red/Failed status notice in the main terminal header, clearing automatically via ambient timer tick.
   - Removed dead platform overlay primitives (macOS `OverlayView` / CAMetalLayer, Windows D2D/DirectComposition child visual machinery, and render backend transparent-clear APIs).
   - The dead header label (error dot + exit reason) now survives the session badge pass, and a shell that dies mid-command no longer stays `Running`: the reap settles its session (`Session::settle_dead`) and later OSC 133 / 7501 reports are dropped, so dead terminals show no running or agent-idle dot in the sidebar, cards, tiles or tray popup and arm no header label tick.
+- Terminal: expanded color schemes and repaired contrast defects (#207):
+  - Repaired contrast defects across all 15 existing built-in color schemes (`crates/noriba-config/src/color_scheme.rs`), ensuring every ANSI slot (0..15) maintains a contrast ratio of >= 2.0:1 against each scheme's default background and eliminating text disappearance and unreadable output.
+  - Added 6 distinct conceptual worldview color schemes: `sweet-sakura` (Sweet Sakura, extreme berry pink), `clear-sky` (Clear Sky, extreme cyan & sky blue), `deep-ocean` (Deep Ocean, deep sea emerald & bioluminescent coral), `deep-forest` (Deep Forest, evergreen forest & sunlight green), `cosmic-nebula` (Cosmic Nebula, deep space nebula & cyber neon), and `uji-matcha` (Uji Matcha, Uji matcha green & wasanbon ivory).
+  - Added 6 modern standard popular color schemes: `catppuccin-mocha` (Catppuccin Mocha), `catppuccin-latte` (Catppuccin Latte), `rose-pine` (Rosé Pine), `tokyo-night` (Tokyo Night), `kanagawa-wave` (Kanagawa Wave), and `synthwave-84` (Synthwave '84).
+  - Expanded `BUILTIN_SCHEMES` array size from 15 to 27 presets with seamless downstream integration across `noriba-render`, `noriba-gui` (dynamic scroll clamping up to 23), and `noriba-viewer` page backgrounds.
+  - Updated theme guides (`docs/guide/en/themes.md`, `docs/guide/ja/themes.md`) with the full 27-preset catalog.
+- Terminal: narrowing no longer splits full-width coloured rows into a text row and a solid-colour row (#79): trailing blanks with a uniform background that reach the right edge are treated as a line fill and re-padded at the new width (VT-024).
+- Terminal: erase sequences break soft-wrap links (#81): EL, ED, ECH and DCH that erase a row's edge cells clear its wrap link, so widening reflow no longer joins rows that Ink-based CLIs (Claude Code, Antigravity CLI) redrew separately, and line selection stays bounded.
+- Sidebar: WSL terminals' cwd is abbreviated with `~` (#93): the shell integration reports the Linux home with OSC 133 P, the session mirrors it into `TerminalSpec`, and the row formats the cwd with that per-terminal home.
+- CLI: `noriba-cli terminal open --background` (`-b`, `--bg`) creates a terminal without taking focus (#210); `IpcRequest::TerminalOpen` gains `background` (`#[serde(default)]`, backward compatible), and the `noriba-terminal` / `noriba-subagent-driven-development` skills use it for helper tabs (SESS-011).
+- macOS tests: viewer surface, mouse and PDF lib tests are no longer flaky under parallel `cargo test -p noriba-gui --lib` (#156): deterministic `MetalBackend` size tracking, hermetic watcher suppression and a headless surface test lock (20/20 clean stress runs).
+- Tooling: the development and release lifecycle is codified as skills (#201): `noriba-dev-lifecycle`, `noriba-backlog`, `noriba-spike`, `noriba-spec`, `noriba-plan`, `noriba-qa-manifest`, `noriba-doc-sync` and `noriba-release-gate`, linked for Claude Code, Antigravity CLI and Codex CLI by `cargo xtask sync-skills`.
+- Tooling: SDD terminal lifecycle teardown, terminal-ID message delivery and active watchdogs (#204): the controller closes reviewer and worker tabs on their verdicts, messages subagents by terminal ID, and watches handoff files instead of waiting passively.
+
+
+## Unreleased / Next Release
