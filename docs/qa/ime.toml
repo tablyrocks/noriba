@@ -164,7 +164,7 @@ kind = "auto"
 tests = [
   "noriba-render[lib]::grid::contrast::tests::the_target_fill_is_ansi_blue_unless_it_vanishes_into_the_background",
   "noriba-render[lib]::grid::contrast::tests::campbell_gets_a_dark_blue_target_with_white_text",
-  "noriba-render[lib]::grid::contrast::tests::noriba_dark_switches_to_the_bright_blue",
+  "noriba-render[lib]::grid::contrast::tests::noriba_dark_uses_repaired_blue_target",
   "noriba-render[lib]::grid::contrast::tests::every_builtin_scheme_gets_a_readable_target_clause_and_selection",
   "noriba-render[lib]::grid::composition::paint_tests::a_scheme_change_recomputes_the_target_clause_colours",
 ]
