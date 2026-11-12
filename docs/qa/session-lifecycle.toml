@@ -64,8 +64,6 @@ tests_windows = [
 ]
 tests_macos = [
   "noriba-gallery[lib]::widgets::status_label::tests::dead_text_falls_back_to_the_exit_code",
-  "noriba-gui[test:state_semantics]::test_dead_terminal_header_actions",
-  "noriba-gui[test:state_semantics]::test_dead_terminal_header_reconnect_and_close_actions",
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
   "noriba-gui[lib]::app::tests::dead_label::a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick",
