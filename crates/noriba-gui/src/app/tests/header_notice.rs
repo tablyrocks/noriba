@@ -50,10 +50,15 @@ fn test_header_notice_expires() {
         Instant::now() - Duration::from_millis(1);
     app.render().unwrap();
     assert!(
-        app.last_tree.as_ref().is_some_and(|t| t
-            .nodes
-            .iter()
-            .any(|n| matches!(n, WidgetNode::MainTerminalContainer { .. }))),
+        app.last_tree
+            .as_ref()
+            .is_some_and(|t| t.nodes.iter().any(|n| matches!(
+                n,
+                WidgetNode::MainTerminalContainer {
+                    active_terminal: Some(_),
+                    ..
+                }
+            ))),
         "the active terminal's container is in the tree"
     );
     assert_ne!(
