@@ -4,7 +4,7 @@
 
 use noriba_terminal::ShellIntegrationEvent;
 
-use super::sidebar_motion::running_app;
+use super::sidebar_motion::{idle_agent_app, running_app};
 use crate::app::{App, DeadlineKind};
 use crate::state::ids::TerminalId;
 use crate::state::run_kind::run_kind;
@@ -57,7 +57,7 @@ fn a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick() {
 }
 
 #[test]
-fn an_agent_dead_mid_work_is_neither_working_nor_standing_by() {
+fn an_agent_dead_mid_work_stops_working() {
     let mut app = running_app();
     let tid = app.state.active_terminal.expect("active terminal");
     assert!(runs(&app, tid), "precondition: the agent works");
@@ -66,7 +66,41 @@ fn an_agent_dead_mid_work_is_neither_working_nor_standing_by() {
     app.render().unwrap();
 
     assert_dead_and_quiet(&app, tid);
-    assert!(!app.sessions[&tid].is_osc7501_idle());
+}
+
+#[test]
+fn an_agent_dead_on_standby_loses_its_standby() {
+    let mut app = idle_agent_app();
+    let tid = app.state.active_terminal.expect("active terminal");
+    assert!(
+        app.sessions[&tid].is_osc7501_idle(),
+        "precondition: the agent stands by"
+    );
+
+    app.simulate_session_exit(tid, Some(1), false);
+    app.render().unwrap();
+
+    assert_dead_and_quiet(&app, tid);
+    assert!(!app.sessions[&tid].is_osc7501_idle(), "no standby dot");
+}
+
+#[test]
+fn osc7501_reports_queued_before_the_death_do_not_revive_the_agent() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, fake) = app.test_seed_fake_session();
+    // The agent's last report is read into the terminal but still unsynced
+    // when the reap marks the terminal dead.
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7501;state=working\x07");
+    app.test_pump_all_sessions();
+    app.simulate_session_exit(tid, Some(1), false);
+    app.sync_shell_integration_events();
+
+    assert!(
+        !runs(&app, tid),
+        "a late OSC 7501 working must not run a dead terminal"
+    );
 }
 
 #[test]

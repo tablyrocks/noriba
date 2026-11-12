@@ -57,7 +57,9 @@ tests_windows = [
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
   "noriba-gui[lib]::app::tests::dead_label::a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick",
-  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_is_neither_working_nor_standing_by",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_stops_working",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_on_standby_loses_its_standby",
+  "noriba-gui[lib]::app::tests::dead_label::osc7501_reports_queued_before_the_death_do_not_revive_the_agent",
   "noriba-gui[lib]::app::tests::dead_label::shell_events_queued_before_the_death_do_not_revive_running",
 ]
 tests_macos = [
@@ -67,7 +69,9 @@ tests_macos = [
   "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
   "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
   "noriba-gui[lib]::app::tests::dead_label::a_shell_dead_mid_command_runs_nothing_and_arms_no_label_tick",
-  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_is_neither_working_nor_standing_by",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_mid_work_stops_working",
+  "noriba-gui[lib]::app::tests::dead_label::an_agent_dead_on_standby_loses_its_standby",
+  "noriba-gui[lib]::app::tests::dead_label::osc7501_reports_queued_before_the_death_do_not_revive_the_agent",
   "noriba-gui[lib]::app::tests::dead_label::shell_events_queued_before_the_death_do_not_revive_running",
   "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
   "noriba-gui[test:session_exit_race]::exit_code_gives_a_dead_header_reconnect_revives_and_clean_exit_closes",
