@@ -419,7 +419,7 @@ impl BrowserHost {
                     self.ready(tid).iter().for_each(|v| v.reload());
                 }
                 // The page and its history go away with the view; a pending
-                // dialog or download is answered first (Task 14).
+                // dialog or download is answered first (`BrowserView::close`).
                 BrowserCommand::Close => {
                     if let Some(ViewSlot::Ready(v)) = self.views.get(&tid) {
                         let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
@@ -433,10 +433,45 @@ impl BrowserHost {
                     }
                     self.views.remove(&tid);
                 }
-                // Dialogs and downloads belong to Task 14.
-                BrowserCommand::AnswerDialog { .. } | BrowserCommand::ResolveDownload { .. } => {
-                    tracing::debug!("browser: a dialog or download answer without a host yet");
+                BrowserCommand::AnswerDialog { request, answer } => {
+                    if !super::dialogs::answer(self.hwnd, request, &answer) {
+                        tracing::debug!("browser: an answer for a dialog that is gone");
+                    }
                 }
+                BrowserCommand::ResolveDownload { request, keep } => {
+                    if !super::downloads::resolve(self.hwnd, request, keep) {
+                        tracing::debug!("browser: an answer for a download that is gone");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A confirmed "Clear browser data" (window-level: no terminal needed).
+    fn run_clear_data(&mut self) {
+        if !super::api::of(self.hwnd).take_clear_data() {
+            return;
+        }
+        let ready = self.views.values().find_map(|v| match v {
+            ViewSlot::Ready(v) => Some(v),
+            ViewSlot::Creating { .. } => None,
+        });
+        let environment_made = self.env.is_some() || self.env_requested;
+        match super::profile::clear_plan(ready.is_some(), environment_made) {
+            super::profile::ClearPlan::Profile => {
+                if let Some(v) = ready {
+                    super::profile::clear_profile(&v.webview);
+                }
+            }
+            super::profile::ClearPlan::DeleteFolder => {
+                if let Err(e) = std::fs::remove_dir_all(&self.cfg.data_dir)
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!(error = %e, "browser: deleting the profile folder failed");
+                }
+            }
+            super::profile::ClearPlan::Skip => {
+                tracing::warn!("browser: profile not cleared, no page is open to clear it through");
             }
         }
     }
@@ -444,6 +479,7 @@ impl BrowserHost {
     /// Apply queued commands and the latest declaration.
     pub(super) fn apply(&mut self) {
         self.run_commands();
+        self.run_clear_data();
         let slot = super::api::of(self.hwnd);
         let declared = slot.last();
         let want = !self.minimized && declared.as_ref().is_some_and(|s| s.visible);
@@ -484,6 +520,10 @@ impl BrowserHost {
                 if spec.generation > view.generation.load(std::sync::atomic::Ordering::Acquire) {
                     view.generation
                         .store(spec.generation, std::sync::atomic::Ordering::Release);
+                    // The old page's open dialogs / downloads belong to a
+                    // page that is going away: answer them now.
+                    super::dialogs::complete_all(hwnd, *tid);
+                    super::downloads::complete_all(hwnd, *tid);
                     view.navigate(spec.url.as_str());
                 }
                 let px = crate::viewer::surface::body_rect_px(spec.body_rect_dip, spec.scale);

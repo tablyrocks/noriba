@@ -34,7 +34,9 @@ pub enum BlockedKind {
 pub enum BrowserEvent {
     Created,
     Unavailable(String),
-    /// Bumps `document_seq` (spec §5.14).
+    /// A new document committed: bumps `document_seq` (spec §5.14). Not sent
+    /// for a navigation that never commits (a download, a 204, an abort) or
+    /// for a same-document change.
     NavigationStarting,
     Navigated {
         url: String,

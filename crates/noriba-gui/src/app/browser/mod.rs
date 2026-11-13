@@ -375,8 +375,8 @@ impl App {
         }
     }
 
-    /// The notice strip's action: `Show in folder` opens the folder the
-    /// download was saved in.
+    /// The notice strip's action: `Show in folder` reveals the saved file in
+    /// its folder (the file is never opened).
     pub(super) fn browser_notice_action(&mut self, tid: TerminalId) {
         let action = self
             .state
@@ -385,10 +385,8 @@ impl App {
             .and_then(|s| s.notice.as_ref())
             .and_then(|n| n.action.clone());
         match action {
-            Some(NoticeAction::ShowInFolder(path)) => {
-                let folder = path.parent().unwrap_or(&path);
-                self.window().open_path(folder, true);
-            }
+            // The platform reveals (selects) the file; it never opens it.
+            Some(NoticeAction::ShowInFolder(path)) => self.window().show_in_folder(&path),
             None => {}
         }
     }

@@ -312,6 +312,10 @@ impl BrowserView {
         if std::mem::replace(&mut self.closed, true) {
             return;
         }
+        // A held dialog or download is answered (automatically) before the
+        // controller goes: no page script stays blocked on it.
+        super::dialogs::complete_all(self.hwnd, self.tid);
+        super::downloads::complete_all(self.hwnd, self.tid);
         for remove in std::mem::take(&mut self.removers) {
             remove();
         }

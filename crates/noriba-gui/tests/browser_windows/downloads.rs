@@ -1,0 +1,358 @@
+//! #169 Task 14: downloads and "Clear browser data" in the real browser
+//! WebView2 (see `browser_windows.rs`). Files only ever go to a temp folder
+//! (`test_set_download_dir`), never the user's Downloads, and the profile is a
+//! temp folder too.
+use std::path::{Path, PathBuf};
+
+use super::fixture::{Fixture, Route};
+use noriba_gui::browser::event::BrowserCommand;
+
+fn page(title: &str, body: &str) -> Route {
+    Route::html(&format!(
+        "<!doctype html><title>{title}</title><body>{body}</body>"
+    ))
+}
+
+fn attachment(disposition: &str, body: &str) -> Route {
+    Route {
+        status: 200,
+        headers: vec![
+            ("Content-Type".into(), "application/octet-stream".into()),
+            ("Content-Disposition".into(), disposition.into()),
+        ],
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+/// A fixture whose downloads go to `<temp>/dl`.
+fn open_with_downloads(routes: &[(&str, Route)]) -> (Fixture, PathBuf) {
+    let mut f = Fixture::open(routes, "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until("loaded", |f| !f.page().loading);
+    let dl = f.dir.path().join("dl");
+    std::fs::create_dir_all(&dl).unwrap();
+    f.window.test_set_download_dir(&dl);
+    (f, dl)
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+fn saved(f: &mut Fixture) -> bool {
+    f.page()
+        .notice
+        .as_deref()
+        .is_some_and(|n| n.starts_with("Saved "))
+}
+
+#[test]
+fn a_download_is_saved_with_a_sanitized_name_inside_the_download_folder_only() {
+    let (mut f, dl) = open_with_downloads(&[
+        ("/p", page("P", "p")),
+        (
+            "/dl",
+            // RFC 5987 form, so the bidi override and the `..\..\` reach the
+            // browser as the server meant them.
+            attachment(
+                "attachment; filename*=UTF-8''..%5C..%5Cevil%E2%80%AEfdp.txt",
+                "data",
+            ),
+        ),
+    ]);
+    let parent = f.dir.path().to_path_buf();
+    let before_parent = names(&parent);
+    f.eval("location.href = '/dl'; 1");
+    f.until("the download was saved", saved);
+    let files = names(&dl);
+    assert_eq!(files.len(), 1, "{files:?}");
+    let name = &files[0];
+    assert!(
+        !name.contains(['\\', '/', '\u{202E}']) && name.ends_with("txt") && name.contains("evil"),
+        "unsafe or unexpected name {name:?}"
+    );
+    assert_eq!(std::fs::read_to_string(dl.join(name)).unwrap(), "data");
+    assert_eq!(
+        names(&parent),
+        before_parent,
+        "something was written outside the folder"
+    );
+    assert!(
+        f.window.test_opened_paths().is_empty(),
+        "a saved download was opened"
+    );
+    assert!(f.window.test_browser_pending_downloads().is_empty());
+}
+
+#[test]
+fn a_duplicate_download_gets_a_number() {
+    let (mut f, dl) = open_with_downloads(&[
+        (
+            "/p",
+            page(
+                "P",
+                "<style>a{display:block;height:40px}</style>                 <a id=a href='/dl'>a</a><a id=b href='/dl2'>b</a>",
+            ),
+        ),
+        (
+            "/dl",
+            attachment("attachment; filename=\"same.txt\"", "one"),
+        ),
+        (
+            "/dl2",
+            attachment("attachment; filename=\"same.txt\"", "two"),
+        ),
+    ]);
+    let tid = f.tid;
+    // Real clicks: a script's second download needs a permission, which
+    // the browser always refuses.
+    f.click_element("a");
+    f.until("the first was saved", saved);
+    f.app().test_clear_browser_notice(tid);
+    f.click_element("b");
+    f.until("the second was saved", saved);
+    assert_eq!(names(&dl), ["same (1).txt", "same.txt"]);
+    assert_eq!(std::fs::read_to_string(dl.join("same.txt")).unwrap(), "one");
+    assert_eq!(
+        std::fs::read_to_string(dl.join("same (1).txt")).unwrap(),
+        "two"
+    );
+}
+
+#[test]
+fn an_executable_download_asks_and_discard_leaves_nothing() {
+    let (mut f, dl) = open_with_downloads(&[
+        ("/p", page("P", "p")),
+        (
+            "/dl",
+            attachment("attachment; filename=\"setup.exe\"", "MZ"),
+        ),
+    ]);
+    let (tid, window) = (f.tid, f.window);
+    f.eval("location.href = '/dl'; 1");
+    f.until("the download is held", |f| {
+        !f.window.test_browser_pending_downloads().is_empty()
+    });
+    // The App shows its confirmation for the visible page.
+    assert_eq!(
+        f.app()
+            .state()
+            .modal_stack
+            .last()
+            .map(|m| m.form.kind_name()),
+        Some("BrowserDownload")
+    );
+    let request = window.test_browser_pending_downloads()[0];
+    window.browser_command(
+        tid,
+        BrowserCommand::ResolveDownload {
+            request,
+            keep: false,
+        },
+    );
+    f.until("the deferral was completed", |f| {
+        f.window.test_browser_pending_downloads().is_empty()
+    });
+    f.settle(500);
+    assert_eq!(
+        names(&dl),
+        Vec::<String>::new(),
+        "a discarded download left a file"
+    );
+    assert!(
+        f.page()
+            .notice
+            .as_deref()
+            .is_none_or(|n| !n.starts_with("Saved "))
+    );
+}
+
+#[test]
+fn an_executable_download_kept_has_mark_of_the_web() {
+    let (mut f, dl) = open_with_downloads(&[
+        ("/p", page("P", "p")),
+        ("/dl", attachment("attachment; filename=\"tool.exe\"", "MZ")),
+    ]);
+    let (tid, window) = (f.tid, f.window);
+    f.eval("location.href = '/dl'; 1");
+    f.until("the download is held", |f| {
+        !f.window.test_browser_pending_downloads().is_empty()
+    });
+    let request = window.test_browser_pending_downloads()[0];
+    window.browser_command(
+        tid,
+        BrowserCommand::ResolveDownload {
+            request,
+            keep: true,
+        },
+    );
+    f.until("the download was saved", saved);
+    let file = dl.join("tool.exe");
+    assert_eq!(std::fs::read(&file).unwrap(), b"MZ");
+    let zone = std::fs::read_to_string(format!("{}:Zone.Identifier", file.display()))
+        .expect("the saved file carries no Mark of the Web");
+    assert!(zone.contains("ZoneId=3"), "{zone}");
+}
+
+#[test]
+fn a_held_download_is_discarded_when_its_view_closes() {
+    let (mut f, dl) = open_with_downloads(&[
+        ("/p", page("P", "p")),
+        ("/dl", attachment("attachment; filename=\"late.exe\"", "MZ")),
+    ]);
+    let (tid, window) = (f.tid, f.window);
+    f.eval("location.href = '/dl'; 1");
+    f.until("the download is held", |f| {
+        !f.window.test_browser_pending_downloads().is_empty()
+    });
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.until("the view was closed", |f| {
+        f.window.test_browser_view_count() == 0
+    });
+    assert!(window.test_browser_pending_downloads().is_empty());
+    f.settle(300);
+    assert_eq!(names(&dl), Vec::<String>::new(), "a held download was kept");
+}
+
+#[test]
+fn save_as_ui_is_cancelled() {
+    let (mut f, _dl) = open_with_downloads(&[("/p", page("P", "p"))]);
+    let tid = f.tid;
+    f.window.test_browser_show_save_as(tid);
+    f.until("a blocked notice", |f| f.page().notice.is_some());
+    assert_eq!(f.page().notice.as_deref(), Some("Blocked a download"));
+}
+
+/// Whether the App is asking about a download right now; the modal is
+/// closed again (its answer goes to the page as `keep: false`).
+fn take_confirmation(f: &mut Fixture) -> bool {
+    let asking = f
+        .app()
+        .state()
+        .modal_stack
+        .last()
+        .is_some_and(|m| m.form.kind_name() == "BrowserDownload");
+    if asking {
+        f.app().test_pop_modal();
+    }
+    asking
+}
+
+#[test]
+fn repeated_download_navigations_do_not_reset_the_gate_but_a_page_load_does() {
+    let links: String = (1..=5)
+        .map(|n| format!("<a id=d{n} href='/dl?{n}'>d{n}</a>"))
+        .collect::<String>()
+        + "<style>a{display:block;height:30px}</style>";
+    let (mut f, _dl) = open_with_downloads(&[
+        ("/p", page("P", &links)),
+        ("/n", page("N", "<a id=e href='/dl?6'>e</a>")),
+        ("/dl", attachment("attachment; filename=\"a.exe\"", "MZ")),
+    ]);
+    let (tid, window) = (f.tid, f.window);
+    let seq = f.page().document_seq;
+    let mut asked = 0;
+    for n in 1..=4 {
+        f.click_element(&format!("d{n}"));
+        // (Past the limit the App discards at once, so a held download is
+        // not always to be seen: the server's hit is.)
+        f.until(&format!("download {n} reached the server"), |f| {
+            f.http.hits().iter().filter(|p| *p == "/dl").count() >= n
+        });
+        f.settle(500);
+        // The App asks (or, past the limit, discards by itself); the user's
+        // "no" goes to the page either way, and the modal closes.
+        asked += usize::from(take_confirmation(&mut f));
+        for request in window.test_browser_pending_downloads() {
+            window.browser_command(
+                tid,
+                BrowserCommand::ResolveDownload {
+                    request,
+                    keep: false,
+                },
+            );
+        }
+        f.until(&format!("download {n} is answered"), |f| {
+            f.window.test_browser_pending_downloads().is_empty()
+        });
+    }
+    assert_eq!(
+        f.page().document_seq,
+        seq,
+        "a download navigation started a new document"
+    );
+    assert_eq!(
+        asked, 3,
+        "the fourth download of one document was asked about"
+    );
+    // A real page load does start a document: the gate asks again.
+    f.eval("location.href = '/n'; 1");
+    f.until("the new page", |f| f.page().title == "N");
+    assert!(f.page().document_seq > seq);
+    f.click_element("e");
+    f.until("download 5 is held", |f| {
+        !f.window.test_browser_pending_downloads().is_empty()
+    });
+    f.settle(300);
+    assert!(take_confirmation(&mut f), "a new document was not asked");
+    for request in window.test_browser_pending_downloads() {
+        window.browser_command(
+            tid,
+            BrowserCommand::ResolveDownload {
+                request,
+                keep: false,
+            },
+        );
+    }
+}
+
+#[test]
+fn clear_data_empties_the_profile() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.eval("document.cookie = 'k=v; max-age=3600; path=/'; 1");
+    f.until_eval("document.cookie", "\"k=v\"");
+    f.window.request_clear_browser_data();
+    f.until_eval("document.cookie", "\"\"");
+    let tid = f.tid;
+    f.window.browser_command(tid, BrowserCommand::Reload);
+    f.settle(500);
+    f.until_eval("document.cookie", "\"\"");
+}
+
+#[test]
+fn clear_data_without_any_browser_deletes_the_profile_folder() {
+    let f = Fixture::open_without_waiting(&[("/p", page("P", "p"))], "/p");
+    let data = f.dir.path().join("browser");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("sentinel"), "x").unwrap();
+    // No frame has run: no environment was ever made.
+    f.window.request_clear_browser_data();
+    assert!(!data.exists(), "the profile folder was not deleted");
+}
+
+#[test]
+fn clear_data_with_an_environment_but_no_page_never_deletes_under_it() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let tid = f.tid;
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.until("the view was closed", |f| {
+        f.window.test_browser_view_count() == 0
+    });
+    let data = f.dir.path().join("browser");
+    std::fs::write(data.join("sentinel"), "x").unwrap();
+    f.window.request_clear_browser_data();
+    f.settle(300);
+    assert!(
+        data.join("sentinel").exists(),
+        "the folder was deleted under a live environment"
+    );
+}

@@ -6,6 +6,11 @@
 
 #[path = "support/browser_fixture.rs"]
 mod fixture;
+// Task 14: downloads and clear-data tests, then dialogs and guards.
+#[path = "browser_windows/downloads.rs"]
+mod downloads;
+#[path = "browser_windows/guards.rs"]
+mod guards;
 
 use fixture::{Fixture, Route};
 use noriba_gui::browser::event::BrowserCommand;

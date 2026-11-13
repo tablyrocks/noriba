@@ -117,18 +117,29 @@ fn blocked_and_download_events_become_strip_notices_that_expire_on_their_own() {
     let view = app.test_browser_header_view(tid).unwrap().notice.unwrap();
     assert_eq!(view.action.as_deref(), Some("Show in folder"));
 
-    // The action opens the folder the file is in. The macOS headless window
-    // records an open only while the side-effect recorder is on.
+    // The action reveals the file in its folder. Windows shows the file
+    // itself selected; the macOS headless window records the folder it
+    // opens, and only while the side-effect recorder is on.
     #[cfg(target_os = "macos")]
     crate::platform::macos::side_effects::record_for_test(true);
     app.dispatch(WidgetAction::BrowserNoticeAction(tid));
-    let opened = app.window().test_opened_paths();
+    #[cfg(target_os = "windows")]
+    {
+        assert_eq!(app.window().test_shown_in_folder(), vec![path.clone()]);
+        assert!(
+            app.window().test_opened_paths().is_empty(),
+            "the file or its folder was opened"
+        );
+    }
     #[cfg(target_os = "macos")]
-    crate::platform::macos::side_effects::record_for_test(false);
-    assert_eq!(
-        opened,
-        vec![std::path::PathBuf::from("C:/Users/u/Downloads")]
-    );
+    {
+        let opened = app.window().test_opened_paths();
+        crate::platform::macos::side_effects::record_for_test(false);
+        assert_eq!(
+            opened,
+            vec![std::path::PathBuf::from("C:/Users/u/Downloads")]
+        );
+    }
     app.test_sync_browser_events_at(t0 + Duration::from_secs(NOTICE_SAVED_SECS));
     assert!(app.state().browser.get(tid).unwrap().notice.is_none());
 }

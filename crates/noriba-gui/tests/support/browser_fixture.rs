@@ -22,6 +22,8 @@ pub struct Fixture {
     pub window: Window,
     pub dir: tempfile::TempDir,
     pub tid: TerminalId,
+    /// A second terminal, not active (a page here is in the background).
+    pub other: TerminalId,
     pub http: HttpFixture,
     /// A test that provokes an unavailable browser on purpose.
     pub expect_failure: bool,
@@ -60,7 +62,7 @@ impl Fixture {
         let tid = app.test_seed_active_terminal();
         // A project with one terminal shows no carousel; a second, inactive
         // terminal keeps the layout the other WebView tests use.
-        app.test_seed_fake_session_inactive();
+        let (other, _) = app.test_seed_fake_session_inactive();
         app.open_url_in_browser(
             tid,
             noriba_viewer::web::WebUrl::parse(&http.url(path)).unwrap(),
@@ -71,6 +73,7 @@ impl Fixture {
             window,
             dir,
             tid,
+            other,
             http,
             expect_failure: false,
             _guard: guard,
@@ -148,6 +151,49 @@ impl Fixture {
         let tid = self.tid;
         let url = noriba_viewer::web::WebUrl::parse(&self.http.url(path)).unwrap();
         self.app().open_url_in_browser(tid, url);
+    }
+
+    /// The centre of the page element `id`, in window client pixels. The
+    /// forwarded point reaches the page as CSS pixels one to one (measured:
+    /// a click at body-relative (x, y) reads `clientX == x`, also with a
+    /// device pixel ratio of 1.5 in this test window).
+    pub fn element_center_px(&mut self, id: &str) -> (i32, i32) {
+        let tid = self.tid;
+        // Let a frame declare the body rect first.
+        self.settle(200);
+        let js = format!(
+            "(() => {{ const r = document.getElementById('{id}').getBoundingClientRect();              return Math.round(r.left + r.width / 2) + ',' + Math.round(r.top + r.height / 2); }})()"
+        );
+        let out = self.eval(&js);
+        let (x, y) = out
+            .trim_matches('"')
+            .split_once(',')
+            .unwrap_or_else(|| panic!("no point for #{id}: {out}"));
+        let (l, t, _, _) = self
+            .app()
+            .test_widget_rect_px(&noriba_gui::widget_id::WidgetId::BrowserBody(tid))
+            .expect("the browser body was drawn");
+        (l + x.parse::<i32>().unwrap(), t + y.parse::<i32>().unwrap())
+    }
+
+    /// A real (forwarded) left click on the page element `id`: a user gesture.
+    pub fn click_element(&mut self, id: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP};
+        // Clear of the system double-click time: a second press close after
+        // the last would be forwarded as a double click.
+        self.settle(600);
+        let (x, y) = self.element_center_px(id);
+        self.h.mouse(WM_LBUTTONDOWN, x, y, 1);
+        self.h.mouse(WM_LBUTTONUP, x, y, 0);
+    }
+
+    /// A real (forwarded) right click on the page element `id`.
+    pub fn right_click_element(&mut self, id: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{WM_RBUTTONDOWN, WM_RBUTTONUP};
+        self.settle(600);
+        let (x, y) = self.element_center_px(id);
+        self.h.mouse(WM_RBUTTONDOWN, x, y, 2);
+        self.h.mouse(WM_RBUTTONUP, x, y, 0);
     }
 
     /// Wait until the page's URL is `path` on the fixture server.

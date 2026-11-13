@@ -131,3 +131,35 @@ pub fn user_action_pending(hwnd: HWND, tid: TerminalId) -> bool {
     })
     .unwrap_or(false)
 }
+
+/// Ask `tid`'s page for its "Save as" UI (`ShowSaveAsUI`); the host's
+/// `SaveAsUIShowing` handler must cancel it.
+pub fn show_save_as(hwnd: HWND, tid: TerminalId) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_25;
+    use windows::core::Interface;
+    super::with_host(hwnd, |h| {
+        if let Some(ViewSlot::Ready(v)) = h.views.get(&tid)
+            && let Ok(wv) = v.webview.cast::<ICoreWebView2_25>()
+        {
+            let handler =
+                webview2_com::ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())));
+            drop(unsafe { wv.ShowSaveAsUI(&handler) });
+        }
+    });
+}
+
+/// `Controller4::AllowExternalDrop` of `tid`'s page.
+pub fn allow_external_drop(hwnd: HWND, tid: TerminalId) -> Option<bool> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller4;
+    use windows::core::{BOOL, Interface};
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => {
+            let c4 = v.controller.cast::<ICoreWebView2Controller4>().ok()?;
+            let mut b = BOOL::default();
+            unsafe { c4.AllowExternalDrop(&mut b) }.ok()?;
+            Some(b.as_bool())
+        }
+        _ => None,
+    })
+    .flatten()
+}

@@ -12,9 +12,16 @@
 //! `WebUrl::redacted()` (events carry URLs and titles).
 
 mod api;
+mod context_menu;
+mod dialogs;
+mod downloads;
 mod environment;
 mod events;
+mod guards;
+#[cfg(test)]
+mod guards_tests;
 mod host;
+mod profile;
 pub mod test_seams;
 mod view;
 
@@ -28,6 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use super::viewer::ViewerEvent;
 use crate::browser::event::BrowserEvent;
 use crate::state::ids::TerminalId;
+use events::Ctx;
 use host::BrowserHost;
 
 pub(in crate::platform::windows) use api::{remove, reset};
@@ -300,6 +308,7 @@ pub(super) fn set_minimized(hwnd: HWND, minimized: bool) {
 /// Close and release this window's WebViews (window destroyed).
 pub(super) fn shutdown(hwnd: HWND) {
     test_seams::clear_window(hwnd);
+    downloads::clear_window(hwnd);
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
     // Dropping the host drops its views; each one closes its WebView.
     drop(host);
@@ -324,7 +333,7 @@ pub(super) fn shutdown(hwnd: HWND) {
 pub fn shutdown_all() {
     settle_creations(SETTLE_LIMIT);
     // Pending dialogs and downloads are answered with their automatic answer
-    // before a view closes (Task 14 adds them to `BrowserView::close`).
+    // before a view closes (`BrowserView::close`).
     let hosts: Vec<BrowserHost> = HOSTS.with(|h| h.borrow_mut().drain().map(|(_, v)| v).collect());
     drop(hosts);
     let queued: Vec<Internal> =

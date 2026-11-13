@@ -34,6 +34,12 @@ impl Window {
         }
     }
 
+    /// Reveal `path`'s folder in Finder. (Selecting the file itself is the
+    /// macOS browser task's to add; the folder opens, the file never does.)
+    pub fn show_in_folder(&self, path: &Path) {
+        self.open_path(path.parent().unwrap_or(path), true);
+    }
+
     /// Test-only: the paths `open_path` was asked to open (drains the
     /// recorder like `test_opened_urls`).
     #[doc(hidden)]

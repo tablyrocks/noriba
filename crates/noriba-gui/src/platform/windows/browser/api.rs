@@ -74,6 +74,50 @@ impl Window {
     /// profile folder (no terminal or page needed).
     pub fn request_clear_browser_data(&self) {
         of(self.hwnd).request_clear_data();
+        flush_outside_handler(self.hwnd);
+    }
+
+    /// Test-only: downloads of this window go to `dir` instead of the
+    /// user's Downloads folder.
+    #[doc(hidden)]
+    pub fn test_set_download_dir(&self, dir: &std::path::Path) {
+        super::downloads::set_download_dir(self.hwnd, dir.to_path_buf());
+    }
+
+    /// Test-only: the executable downloads held for the user's answer.
+    #[doc(hidden)]
+    pub fn test_browser_pending_downloads(&self) -> Vec<u64> {
+        super::downloads::pending_requests(self.hwnd)
+    }
+
+    /// Test-only: the script dialogs held for an answer.
+    #[doc(hidden)]
+    pub fn test_browser_pending_dialogs(&self) -> Vec<u64> {
+        super::dialogs::pending_requests(self.hwnd)
+    }
+
+    /// Test-only: record (and suppress) every context menu from now on.
+    #[doc(hidden)]
+    pub fn test_browser_record_menus(&self) {
+        super::context_menu::record_menus();
+    }
+
+    /// Test-only: the context menus recorded as (names before, names kept).
+    #[doc(hidden)]
+    pub fn test_browser_recorded_menus(&self) -> Vec<(Vec<String>, Vec<String>)> {
+        super::context_menu::recorded_menus()
+    }
+
+    /// Test-only: ask `tid`'s page for its "Save as" UI.
+    #[doc(hidden)]
+    pub fn test_browser_show_save_as(&self, tid: TerminalId) {
+        super::test_seams::show_save_as(self.hwnd, tid);
+    }
+
+    /// Test-only: whether `tid`'s page lets files be dropped on it.
+    #[doc(hidden)]
+    pub fn test_browser_allow_external_drop(&self, tid: TerminalId) -> Option<bool> {
+        super::test_seams::allow_external_drop(self.hwnd, tid)
     }
 
     /// Test-only: the clear-data requests not yet taken by the host.

@@ -35,19 +35,19 @@ use crate::state::ids::TerminalId;
 /// What a handler needs of its view, without holding the view (a handler
 /// that held COM objects of its own view would keep them alive in a cycle).
 #[derive(Clone)]
-struct Ctx {
-    raw: isize,
-    tid: TerminalId,
+pub(super) struct Ctx {
+    pub(super) raw: isize,
+    pub(super) tid: TerminalId,
     generation: Arc<AtomicU64>,
     cert_error: Arc<AtomicBool>,
 }
 
 impl Ctx {
-    fn hwnd(&self) -> HWND {
+    pub(super) fn hwnd(&self) -> HWND {
         HWND(self.raw as *mut core::ffi::c_void)
     }
 
-    fn send(&self, ev: BrowserEvent) {
+    pub(super) fn send(&self, ev: BrowserEvent) {
         super::send_event(
             self.hwnd(),
             self.tid,
@@ -186,10 +186,16 @@ impl BrowserView {
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     if let Some(ev) = on_navigation_starting(&args, FrameKind::TopLevel) {
+                        // An allowed navigation: the next document's
+                        // certificate state starts clean. The document
+                        // itself starts at its commit (`ContentLoading`),
+                        // not here: a download, a 204 or an aborted
+                        // navigation keeps the page and its script.
                         if ev == BrowserEvent::NavigationStarting {
                             cc.cert_error.store(false, Ordering::Release);
+                        } else {
+                            cc.send(ev);
                         }
-                        cc.send(ev);
                     }
                     Ok(())
                 })),
@@ -322,7 +328,19 @@ impl BrowserView {
 
             let cc = c.clone();
             wv.add_ContentLoading(
-                &ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                    // A new document committed (not raised for a
+                    // same-document change): it starts the dialog and
+                    // download counts afresh. An error page does not.
+                    // Fail closed: an unreadable flag counts as no commit.
+                    let mut error_page = BOOL::default();
+                    let committed = args
+                        .as_ref()
+                        .is_some_and(|a| a.IsErrorPage(&mut error_page).is_ok())
+                        && !error_page.as_bool();
+                    if committed {
+                        cc.send(BrowserEvent::NavigationStarting);
+                    }
                     cc.send(BrowserEvent::LoadingChanged(true));
                     Ok(())
                 })),
@@ -432,6 +450,10 @@ impl BrowserView {
                     })
                 }));
             }
+
+            self.register_downloads(&c)?;
+            self.register_dialogs(&c)?;
+            self.register_guards(&c)?;
 
             // A dead page or browser process (spec §5.7).
             let cc = c.clone();
