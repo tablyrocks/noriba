@@ -411,7 +411,12 @@ fn a_clear_requested_while_the_page_is_still_loading_runs_before_its_first_load(
     f.until_eval("document.cookie", "\"\"");
     // The request for it already went out without the old cookie (the cookie
     // was set after the first load, so any `Cookie` header is the old session).
-    let sent = f.http.cookies_for("/p");
+    let sent: Vec<String> = f
+        .http
+        .hits()
+        .into_iter()
+        .filter(|h| h.starts_with("cookie /p "))
+        .collect();
     assert!(
         sent.is_empty(),
         "a page load carried the old cookie: {sent:?}"
