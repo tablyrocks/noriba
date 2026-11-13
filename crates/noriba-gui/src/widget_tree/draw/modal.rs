@@ -118,11 +118,15 @@ fn draw_modal_contents(
             body_lines,
             mono_from,
             buttons,
+            field,
             ..
         } => {
             draw_modal_body_lines(
                 canvas, fonts, palette, &frame, body_lines, *mono_from, alpha,
             );
+            if let Some(field) = field {
+                draw_modal_text_field(canvas, fonts, palette, field);
+            }
             for button in buttons {
                 draw_modal_button(canvas, fonts, palette, button);
             }
@@ -185,7 +189,10 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                 button(hits, b);
             }
         }
-        ModalFormView::Confirm { buttons, .. } => {
+        ModalFormView::Confirm { buttons, field, .. } => {
+            if let Some(f) = field {
+                hits.push(f.rect, 0.0, f.widget_id.clone());
+            }
             for b in buttons {
                 button(hits, b);
             }

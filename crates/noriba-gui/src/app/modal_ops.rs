@@ -494,19 +494,21 @@ impl App {
                     self.commit_primary_action();
                 }
             }
-            // A page's alert has its one OK button: it answers `Ok`.
-            ModalForm::BrowserDialog {
-                kind: crate::browser::event::DialogKind::Alert,
-                ..
-            } => {
-                self.confirm_top_browser_modal();
-            }
+            // Enter on a page dialog does what the focused control does.
+            ModalForm::BrowserDialog { .. } => match modal.browser_slot() {
+                Some(crate::state::modal::BrowserSlot::Stop) => {
+                    self.mute_top_browser_dialog();
+                }
+                Some(crate::state::modal::BrowserSlot::Secondary) => self.close_top_modal_cancel(),
+                _ => {
+                    self.confirm_top_browser_modal();
+                }
+            },
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
             | ModalForm::OpenExternal { .. }
             | ModalForm::OpenInBrowser { .. }
-            | ModalForm::BrowserDialog { .. }
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData => {
                 if modal.focused_ordinal == 1 {

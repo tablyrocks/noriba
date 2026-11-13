@@ -208,10 +208,11 @@ impl App {
                 None
             }
             WidgetAction::ModalCancel => {
-                // #169: a burst of page dialogs offers "Stop dialogs" here.
-                if !self.mute_top_browser_dialog() {
-                    self.close_top_modal_cancel();
-                }
+                self.close_top_modal_cancel();
+                None
+            }
+            WidgetAction::ModalStop => {
+                self.mute_top_browser_dialog();
                 None
             }
             WidgetAction::ModalFocusTextField => {

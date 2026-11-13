@@ -16,7 +16,7 @@ use crate::browser::dialog::{DialogDisposition, auto_answer, dialog_shown};
 use crate::browser::event::{BrowserCommand, DialogAnswer, DialogKind};
 use crate::browser::pane::PaneFront;
 use crate::state::ids::TerminalId;
-use crate::state::modal::{Modal, ModalAnimation, ModalForm};
+use crate::state::modal::{Modal, ModalAnimation, ModalForm, SAVE_GUARD};
 
 /// What the user's "no" (Esc, Cancel, the scrim) answers: the dialog is
 /// declined, which for `beforeunload` is "stay".
@@ -52,7 +52,9 @@ impl App {
         dialog_shown(
             self.state.active_terminal == Some(tid),
             self.state.effective_front(tid) == Some(PaneFront::Web),
-            self.state.window_state.is_hidden(),
+            // Only a minimized window hides a dialog: one merely covered by
+            // another app is still the user's to answer.
+            self.state.window_state.minimized,
         )
     }
 
@@ -108,7 +110,12 @@ impl App {
         request: u64,
         file_name: &str,
     ) {
-        if self.browser_visible_to_user(tid) {
+        // A document asks a few times at most; the rest are discarded.
+        let allowed = self.state.browser.get_mut(tid).is_some_and(|s| {
+            let seq = s.document_seq;
+            s.downloads.allow(seq)
+        });
+        if allowed && self.browser_visible_to_user(tid) {
             self.push_modal(Modal::browser_download(tid, generation, request, file_name));
         } else {
             self.window().browser_command(
@@ -193,7 +200,9 @@ impl App {
                 tid,
                 BrowserCommand::AnswerDialog {
                     request,
-                    answer: auto_answer(kind),
+                    // This dialog is declined (a beforeunload stays); the
+                    // ones after it are answered without asking.
+                    answer: declined_answer(kind),
                 },
             );
             if let Some(s) = self.state.browser.get_mut(tid) {
@@ -208,6 +217,11 @@ impl App {
     /// The action button (or Enter on it) of a browser modal. Returns
     /// whether the top modal was one.
     pub(in crate::app) fn confirm_top_browser_modal(&mut self) -> bool {
+        self.confirm_top_browser_modal_at(Instant::now())
+    }
+
+    /// `confirm_top_browser_modal` at `now` (the test seam of the Save guard).
+    pub(in crate::app) fn confirm_top_browser_modal_at(&mut self, now: Instant) -> bool {
         let Some(form) = self.open_top_modal_form() else {
             return false;
         };
@@ -234,7 +248,12 @@ impl App {
                 tid,
                 generation,
                 request,
+                opened_at,
             }) => {
+                // A click aimed at the page must not save a file.
+                if now.saturating_duration_since(opened_at) < SAVE_GUARD {
+                    return true;
+                }
                 if self.modal_page_is_current(tid, generation) {
                     self.window().browser_command(
                         tid,
@@ -342,6 +361,7 @@ enum BrowserModal {
         tid: TerminalId,
         generation: u64,
         request: u64,
+        opened_at: Instant,
     },
     OpenInBrowser {
         tid: TerminalId,
@@ -365,17 +385,19 @@ impl ModalForm {
                 generation: *generation,
                 request: *request,
                 kind: *kind,
-                input: input.clone(),
+                input: input.text.clone(),
             },
             ModalForm::BrowserDownload {
                 tid,
                 generation,
                 request,
+                opened_at,
                 ..
             } => BrowserModal::Download {
                 tid: *tid,
                 generation: *generation,
                 request: *request,
+                opened_at: *opened_at,
             },
             ModalForm::OpenInBrowser { tid, url } => BrowserModal::OpenInBrowser {
                 tid: *tid,

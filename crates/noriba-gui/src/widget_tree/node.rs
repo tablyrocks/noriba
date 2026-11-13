@@ -384,6 +384,8 @@ pub enum ModalFormView {
         mono_from: Option<usize>,
         /// Footer buttons, left to right (About has one, v0.4.24).
         buttons: Vec<ButtonView>,
+        /// #169: the page prompt answer field, drawn under the body lines.
+        field: Option<Box<TextFieldView>>,
     },
     /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
     /// plus a Cancel button below.

@@ -9,8 +9,9 @@ use crate::app::App;
 use crate::browser::event::{BrowserCommand, BrowserEvent, DialogAnswer, DialogKind};
 use crate::dispatch::WidgetAction;
 use crate::state::ids::TerminalId;
-use crate::state::modal::ModalForm;
+use crate::state::modal::{ModalForm, SAVE_GUARD};
 use crate::state::shell_choice::available_picker_shells;
+use noriba_gallery::primitives::KeyMods;
 
 fn two_terminals() -> (App, TerminalId, TerminalId) {
     let mut app = App::new_test_app().unwrap();
@@ -46,6 +47,26 @@ fn dialog(request: u64, kind: DialogKind) -> BrowserEvent {
 
 fn answers(app: &App) -> Vec<(TerminalId, BrowserCommand)> {
     app.window().test_browser_commands()
+}
+
+fn download_opened_at(app: &App) -> Instant {
+    match &app.modal_stack().last().expect("a modal").form {
+        ModalForm::BrowserDownload { opened_at, .. } => *opened_at,
+        _ => panic!("a download confirmation"),
+    }
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.dispatch_key_maybe_modal_outcome(0, KeyMods::default(), Some(c));
+    }
+}
+
+fn answer_of(app: &App) -> Option<DialogAnswer> {
+    answers(app).into_iter().rev().find_map(|(_, c)| match c {
+        BrowserCommand::AnswerDialog { answer, .. } => Some(answer),
+        _ => None,
+    })
 }
 
 fn settle(app: &mut App) {
@@ -180,7 +201,7 @@ fn the_third_dialog_within_ten_seconds_offers_mute_and_mute_dismisses_until_navi
     app.test_on_browser_event_at(a, g, dialog(10, DialogKind::Confirm), t0);
     // The burst's secondary button is "Stop dialogs": the harmless answer
     // and a mute. (Esc would answer the same without muting.)
-    app.dispatch(WidgetAction::ModalCancel);
+    app.dispatch(WidgetAction::ModalStop);
     settle(&mut app);
     app.test_on_browser_event_at(a, g, dialog(11, DialogKind::Confirm), t0);
     assert!(
@@ -273,9 +294,10 @@ fn an_executable_download_asks_save_or_discard() {
             }
         ))
     );
-    // Save resolves keep: true.
+    // Save resolves keep: true (once the guard after opening has passed).
     app.on_browser_event(a, g, confirm(2));
-    app.dispatch(WidgetAction::ModalDestructive);
+    let opened = download_opened_at(&app);
+    app.confirm_top_browser_modal_at(opened + SAVE_GUARD);
     settle(&mut app);
     assert_eq!(
         answers(&app).last(),
@@ -358,4 +380,165 @@ fn the_link_confirmation_and_clear_data_confirmation_act_only_on_confirm() {
             .iter()
             .any(|(_, c)| *c == BrowserCommand::ClearData)
     );
+}
+
+fn burst(app: &mut App, a: TerminalId, kind: DialogKind) {
+    let g = generation(app, a);
+    let t0 = Instant::now();
+    for i in 0..3u64 {
+        app.test_on_browser_event_at(a, g, dialog(i, kind), t0);
+        if i < 2 {
+            app.close_top_modal_cancel();
+            settle(app);
+        }
+    }
+}
+
+#[test]
+fn an_alert_burst_can_be_muted_and_stop_is_a_control_of_its_own() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    burst(&mut app, a, DialogKind::Alert);
+    let top = app.modal_stack().last().unwrap();
+    assert_eq!(
+        top.browser_slot(),
+        Some(crate::state::modal::BrowserSlot::Action)
+    );
+    // OK is the first control; Stop is reached after it.
+    app.dispatch(WidgetAction::ModalStop);
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Ok));
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(50, DialogKind::Alert));
+    assert!(app.modal_stack().is_empty(), "muted: answered at once");
+}
+
+#[test]
+fn a_burst_beforeunload_still_offers_stay_and_stay_answers_stay() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    burst(&mut app, a, DialogKind::BeforeUnload);
+    assert!(matches!(
+        &app.modal_stack().last().unwrap().form,
+        ModalForm::BrowserDialog {
+            offer_mute: true,
+            kind: DialogKind::BeforeUnload,
+            ..
+        }
+    ));
+    app.dispatch(WidgetAction::ModalCancel);
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Stay));
+
+    // Stop answers Stay for the dialog shown, then the page is muted.
+    let (mut app, a, _) = two_terminals();
+    burst(&mut app, a, DialogKind::BeforeUnload);
+    app.dispatch(WidgetAction::ModalStop);
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Stay));
+}
+
+#[test]
+fn a_prompt_answers_the_text_typed_into_its_field() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
+    assert_eq!(
+        app.state().focused_widget,
+        crate::widget_id::WidgetId::ModalTextField
+    );
+    type_text(&mut app, "!");
+    // Enter in the field is OK, with the typed text.
+    app.confirm_top_modal();
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Text("default!".into())));
+
+    // Cancel answers Cancel, whatever was typed.
+    app.on_browser_event(a, g, dialog(2, DialogKind::Prompt));
+    type_text(&mut app, "x");
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Cancel));
+}
+
+#[test]
+fn an_occluded_but_not_minimized_window_still_shows_the_dialog() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.set_window_occluded(true);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    assert_eq!(app.modal_stack().len(), 1);
+    assert!(answers(&app).is_empty());
+}
+
+#[test]
+fn save_ignores_the_user_for_a_moment_after_the_download_modal_opens() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 1,
+            file_name: "setup.exe".into(),
+        },
+    );
+    let opened = download_opened_at(&app);
+    app.confirm_top_browser_modal_at(opened + SAVE_GUARD / 5);
+    assert_eq!(app.modal_stack().len(), 1, "an early click does nothing");
+    assert!(answers(&app).is_empty());
+    app.confirm_top_browser_modal_at(opened + SAVE_GUARD);
+    settle(&mut app);
+    assert_eq!(
+        answers(&app).last(),
+        Some(&(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 1,
+                keep: true
+            }
+        ))
+    );
+}
+
+#[test]
+fn a_document_gets_a_few_download_confirmations_and_the_rest_are_discarded() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    let ask = |app: &mut App, request| {
+        app.on_browser_event(
+            a,
+            g,
+            BrowserEvent::DownloadConfirm {
+                request,
+                file_name: "a.exe".into(),
+            },
+        );
+    };
+    for r in 0..3 {
+        ask(&mut app, r);
+        app.close_top_modal_cancel();
+        settle(&mut app);
+    }
+    let before = answers(&app).len();
+    ask(&mut app, 9);
+    assert!(app.modal_stack().is_empty(), "no fourth question");
+    assert_eq!(
+        answers(&app).get(before),
+        Some(&(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 9,
+                keep: false
+            }
+        ))
+    );
+    // A new document starts over.
+    app.test_on_browser_event_at(a, g, BrowserEvent::NavigationStarting, Instant::now());
+    ask(&mut app, 10);
+    assert_eq!(app.modal_stack().len(), 1);
 }

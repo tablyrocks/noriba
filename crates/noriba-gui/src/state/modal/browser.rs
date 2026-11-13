@@ -18,6 +18,10 @@ use noriba_viewer::web::{WebUrl, clean_title};
 use super::*;
 use crate::browser::event::DialogKind;
 
+/// How long after a download confirmation opens its Save button ignores the
+/// user (a click aimed at the page must not save a file).
+pub const SAVE_GUARD: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Lines of a dialog message that fit before a long message is cut.
 const MESSAGE_MAX_LINES: usize = 8;
 
@@ -59,7 +63,7 @@ impl Modal {
             kind,
             domain: clean_title(domain),
             message: clean_message(message),
-            input: clean_title(default_text),
+            input: prompt_field(default_text),
             offer_mute,
         };
         // An alert has its one OK button; the others start on the safe side.
@@ -75,6 +79,7 @@ impl Modal {
                 generation,
                 request,
                 file_name,
+                opened_at: Instant::now(),
             },
             0,
         )
@@ -83,6 +88,153 @@ impl Modal {
     /// "Clear browser data? You will be signed out of every site."
     pub fn clear_browser_data() -> Self {
         Self::browser_modal(ModalForm::ClearBrowserData, 0)
+    }
+}
+
+/// The prompt answer field, filled with the page default text (cleaned).
+fn prompt_field(default_text: &str) -> TextField {
+    TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), &clean_title(default_text))
+}
+
+/// A control of a browser modal, in focus order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserSlot {
+    /// The prompt text field.
+    Field,
+    /// Cancel / Stay / Discard.
+    Secondary,
+    /// OK / Leave / Save / Open / Clear.
+    Action,
+    /// "Stop dialogs": an addition to the buttons, for every dialog kind.
+    Stop,
+}
+
+/// The controls of a browser form in focus order. The first one a user
+/// lands on is never the one that does harm.
+pub(super) fn slots(form: &ModalForm) -> Vec<BrowserSlot> {
+    let mut v = match form {
+        ModalForm::BrowserDialog {
+            kind: DialogKind::Alert,
+            ..
+        } => vec![BrowserSlot::Action],
+        ModalForm::BrowserDialog {
+            kind: DialogKind::Prompt,
+            ..
+        } => vec![
+            BrowserSlot::Field,
+            BrowserSlot::Secondary,
+            BrowserSlot::Action,
+        ],
+        _ => vec![BrowserSlot::Secondary, BrowserSlot::Action],
+    };
+    if matches!(
+        form,
+        ModalForm::BrowserDialog {
+            offer_mute: true,
+            ..
+        }
+    ) {
+        v.push(BrowserSlot::Stop);
+    }
+    v
+}
+
+pub(super) fn slot_at(form: &ModalForm, ordinal: usize) -> Option<BrowserSlot> {
+    slots(form).get(ordinal).copied()
+}
+
+pub(super) fn slot_widget(form: &ModalForm, slot: BrowserSlot) -> WidgetId {
+    match slot {
+        BrowserSlot::Field => WidgetId::ModalTextField,
+        BrowserSlot::Secondary => WidgetId::ModalSecondaryButton,
+        BrowserSlot::Action if is_alert(form) => WidgetId::ModalPrimaryButton,
+        BrowserSlot::Action => WidgetId::ModalDestructiveButton,
+        BrowserSlot::Stop => WidgetId::ModalStopButton,
+    }
+}
+
+/// The view of a browser form: body lines, the prompt field under them and
+/// the footer buttons (a Stop button leftmost when it is offered).
+pub(super) fn form_view(
+    form: &mut ModalForm,
+    focused: usize,
+    frame: &ModalFrame,
+    title: String,
+    body_lines: Vec<String>,
+) -> ModalFormView {
+    let order = slots(form);
+    let buttons_n = order.iter().filter(|s| **s != BrowserSlot::Field).count();
+    let rects = frame.footer_button_rects(buttons_n);
+    let visual: Vec<BrowserSlot> = order
+        .iter()
+        .copied()
+        .filter(|s| *s == BrowserSlot::Stop)
+        .chain(
+            order
+                .iter()
+                .copied()
+                .filter(|s| !matches!(s, BrowserSlot::Stop | BrowserSlot::Field)),
+        )
+        .collect();
+    let mut buttons = Vec::new();
+    for (rect, slot) in rects.into_iter().zip(visual) {
+        let ordinal = order.iter().position(|s| *s == slot).unwrap_or(0);
+        let (label, kind) = match slot {
+            BrowserSlot::Secondary => (secondary_label(form), ModalButtonKind::Secondary),
+            BrowserSlot::Stop => ("Stop dialogs", ModalButtonKind::Secondary),
+            _ => (
+                action_label(form),
+                if matches!(
+                    form,
+                    ModalForm::ClearBrowserData | ModalForm::BrowserDownload { .. }
+                ) {
+                    ModalButtonKind::Destructive
+                } else {
+                    ModalButtonKind::Primary
+                },
+            ),
+        };
+        buttons.push(ButtonView {
+            rect,
+            label: label.into(),
+            kind,
+            enabled: true,
+            focused: focused == ordinal,
+            widget_id: slot_widget(form, slot),
+        });
+    }
+    let body = frame.body_rect();
+    let pad = ModalFrame::BODY_PADDING_DIP;
+    let line_h = TextStyle::BodyMd.line_height_px();
+    let field = match form {
+        ModalForm::BrowserDialog { input, kind, .. } if *kind == DialogKind::Prompt => {
+            input.rect = Rect::new(
+                body.x + pad,
+                body.y + pad + body_lines.len() as f32 * (line_h + 4.0) + 4.0,
+                body.width - pad * 2.0,
+                32.0,
+            );
+            Some(Box::new(TextFieldView {
+                rect: input.rect,
+                text: input.text.clone(),
+                cursor_pos: input.cursor_pos,
+                selection: input.selection.clone(),
+                focused: focused == 0,
+                placeholder: input.placeholder.clone(),
+                ime: input.ime.clone(),
+                widget_id: WidgetId::ModalTextField,
+                masked: false,
+                scroll_offset_dip: input.scroll_offset_dip,
+            }))
+        }
+        _ => None,
+    };
+    ModalFormView::Confirm {
+        title,
+        body_lines,
+        mono_from: mono_from(form),
+        buttons,
+        field,
     }
 }
 
@@ -119,9 +271,6 @@ pub(super) fn title(form: &ModalForm) -> Cow<'static, str> {
 pub(super) fn secondary_label(form: &ModalForm) -> &'static str {
     match form {
         ModalForm::BrowserDialog {
-            offer_mute: true, ..
-        } => "Stop dialogs",
-        ModalForm::BrowserDialog {
             kind: DialogKind::BeforeUnload,
             ..
         } => "Stay",
@@ -157,11 +306,6 @@ fn host_lines(url: &str) -> Vec<String> {
 pub(super) fn mono_from(form: &ModalForm) -> Option<usize> {
     match form {
         ModalForm::OpenInBrowser { .. } => Some(1),
-        ModalForm::BrowserDialog {
-            kind: DialogKind::Prompt,
-            message,
-            ..
-        } => Some(wrapped_message(message).len()),
         _ => None,
     }
 }
@@ -198,28 +342,24 @@ pub(super) fn body_lines(form: &ModalForm, is_macos: bool) -> Vec<String> {
             lines.extend(wrap_modal_target(url));
             lines
         }
+        // The approved copy: the page message, or for beforeunload the fixed
+        // sentence and the page domain.
         ModalForm::BrowserDialog {
-            kind,
+            kind: DialogKind::BeforeUnload,
             domain,
-            message,
-            input,
             ..
-        } => {
-            let mut lines = Vec::new();
-            if *kind == DialogKind::BeforeUnload {
-                lines.push(format!("{domain} asks before you leave."));
-            }
-            lines.extend(wrapped_message(message));
-            // A prompt shows the text it will answer (typing it is not
-            // possible yet: OK answers this text).
-            if *kind == DialogKind::Prompt {
-                lines.extend(wrap_target(input, TARGET_LINE_CELLS, usize::MAX));
-            }
-            lines
-        }
+        } => vec![
+            "Changes you made may not be saved.".to_string(),
+            domain.clone(),
+        ],
+        ModalForm::BrowserDialog { message, .. } => wrapped_message(message),
         ModalForm::BrowserDownload { file_name, .. } => {
-            let mut lines = vec!["This kind of file can run code on your computer:".to_string()];
-            lines.extend(wrap_target(file_name, TARGET_LINE_CELLS, usize::MAX));
+            let mut lines = wrap_target(
+                &format!("{file_name} can run programs on your computer."),
+                TARGET_LINE_CELLS,
+                usize::MAX,
+            );
+            lines.push("Save it to your Downloads folder?".to_string());
             lines
         }
         ModalForm::ClearBrowserData => vec![
@@ -231,7 +371,19 @@ pub(super) fn body_lines(form: &ModalForm, is_macos: bool) -> Vec<String> {
 }
 
 pub(super) fn desired_height(form: &ModalForm, is_macos: bool) -> f32 {
-    confirm_height(body_lines(form, is_macos).len())
+    // The prompt field takes about two lines under the message.
+    let field = if matches!(
+        form,
+        ModalForm::BrowserDialog {
+            kind: DialogKind::Prompt,
+            ..
+        }
+    ) {
+        2
+    } else {
+        0
+    };
+    confirm_height(body_lines(form, is_macos).len() + field)
 }
 
 #[cfg(test)]
@@ -288,25 +440,57 @@ mod tests {
     }
 
     #[test]
-    fn the_burst_offers_stop_dialogs_in_place_of_cancel() {
+    fn stop_is_an_addition_to_the_buttons_of_every_kind() {
         let dialog = |kind, mute| {
             Modal::browser_dialog(TerminalId::new(), 1, 1, kind, "a.example", "m", "", mute)
         };
-        assert_eq!(
-            secondary_label(&dialog(DialogKind::Confirm, false).form),
-            "Cancel"
-        );
+        for kind in [
+            DialogKind::Alert,
+            DialogKind::Confirm,
+            DialogKind::Prompt,
+            DialogKind::BeforeUnload,
+        ] {
+            let plain = slots(&dialog(kind, false).form);
+            let burst = slots(&dialog(kind, true).form);
+            assert!(!plain.contains(&BrowserSlot::Stop));
+            assert_eq!(burst.last(), Some(&BrowserSlot::Stop), "{kind:?}");
+            assert_eq!(burst[..burst.len() - 1], plain[..], "{kind:?}");
+        }
+        let burst_unload = dialog(DialogKind::BeforeUnload, true);
+        assert_eq!(secondary_label(&burst_unload.form), "Stay");
+        assert_eq!(action_label(&burst_unload.form), "Leave");
         assert_eq!(
             secondary_label(&dialog(DialogKind::Confirm, true).form),
-            "Stop dialogs"
+            "Cancel"
+        );
+    }
+
+    #[test]
+    fn the_approved_copy_is_used_for_downloads_and_beforeunload() {
+        let d = Modal::browser_download(TerminalId::new(), 1, 1, "setup.exe");
+        assert_eq!(
+            body_lines(&d.form, false),
+            vec![
+                "setup.exe can run programs on your computer.".to_string(),
+                "Save it to your Downloads folder?".to_string()
+            ]
+        );
+        let u = Modal::browser_dialog(
+            TerminalId::new(),
+            1,
+            1,
+            DialogKind::BeforeUnload,
+            "docs.google.com",
+            "",
+            "",
+            false,
         );
         assert_eq!(
-            secondary_label(&dialog(DialogKind::BeforeUnload, false).form),
-            "Stay"
-        );
-        assert_eq!(
-            action_label(&dialog(DialogKind::BeforeUnload, false).form),
-            "Leave"
+            body_lines(&u.form, false),
+            vec![
+                "Changes you made may not be saved.".to_string(),
+                "docs.google.com".to_string()
+            ]
         );
     }
 }

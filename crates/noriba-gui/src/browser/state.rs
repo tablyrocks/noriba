@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use noriba_config::workspace::PersistedBrowser;
 use noriba_viewer::web::{MAX_URL_CHARS, WebUrl, clean_title};
 
-use super::dialog::DialogLimiter;
+use super::dialog::{DialogLimiter, DownloadGate};
 use super::event::{BlockedKind, BrowserEvent};
 use crate::state::ids::TerminalId;
 use crate::viewer::crash::crash_gives_up;
@@ -71,6 +71,8 @@ pub struct BrowserState {
     pub crashed: bool,
     pub reloaded_after_crash_at: Option<Instant>,
     pub dialogs: DialogLimiter,
+    /// Download confirmations asked for the current document.
+    pub downloads: DownloadGate,
     /// `Copied`: the URL field is highlighted until this instant (a reaction
     /// to the user's own click, so never a notice).
     pub url_highlight_until: Option<Instant>,
@@ -123,6 +125,7 @@ impl BrowserHub {
                 crashed: false,
                 reloaded_after_crash_at: None,
                 dialogs: DialogLimiter::default(),
+                downloads: DownloadGate::default(),
                 url_highlight_until: None,
             },
         );

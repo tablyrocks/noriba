@@ -119,6 +119,8 @@ pub enum WidgetId {
     ModalPrimaryButton,
     ModalSecondaryButton,
     ModalDestructiveButton,
+    /// #169: "Stop dialogs" on a page dialog, an addition to its buttons.
+    ModalStopButton,
     /// Task 7 (v0.3.6): one of the three shell-picker buttons in
     /// `ShellPickerModal`. 0=PS5, 1=PS7, 2=WSL. Kept as `u8` (not
     /// `NewTerminalShell`) to avoid a needless extra type — nothing here

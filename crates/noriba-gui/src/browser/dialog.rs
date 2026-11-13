@@ -65,6 +65,32 @@ impl DialogLimiter {
     }
 }
 
+/// Executable-download confirmations one document may ask for; the rest are
+/// discarded without asking (a page must not nag the user into a Save).
+pub const DOWNLOADS_PER_DOCUMENT: u32 = 3;
+
+/// Counts a document's download confirmations.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DownloadGate {
+    seq: Option<u64>,
+    asked: u32,
+}
+
+impl DownloadGate {
+    /// Whether a confirmation may be asked for the document `document_seq`.
+    pub fn allow(&mut self, document_seq: u64) -> bool {
+        if self.seq != Some(document_seq) {
+            self.seq = Some(document_seq);
+            self.asked = 0;
+        }
+        if self.asked >= DOWNLOADS_PER_DOCUMENT {
+            return false;
+        }
+        self.asked += 1;
+        true
+    }
+}
+
 /// Whether a dialog may be put in front of the user right now.
 pub fn dialog_shown(is_active_terminal: bool, front_is_web: bool, window_minimized: bool) -> bool {
     is_active_terminal && front_is_web && !window_minimized

@@ -99,6 +99,7 @@ fn open_external_view(kind: ExternalKind, target: &str) -> OpenView {
         body_lines,
         buttons,
         mono_from,
+        ..
     } = modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 800.0))
     else {
         panic!("OpenExternal is drawn as a Confirm view");

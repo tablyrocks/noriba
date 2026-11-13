@@ -105,6 +105,8 @@ pub enum WidgetAction {
     /// The topmost modal's secondary (Cancel) button was clicked (Task
     /// 16).
     ModalCancel,
+    /// #169: stop this page's dialogs (an addition to a dialog's buttons).
+    ModalStop,
     /// The topmost modal's text field was clicked — moves focus onto it
     /// without otherwise mutating the modal (Task 16).
     ModalFocusTextField,
@@ -266,6 +268,7 @@ pub fn widget_id_to_action(
         }
         WidgetId::ModalDestructiveButton => Some(WidgetAction::ModalDestructive),
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
+        WidgetId::ModalStopButton => Some(WidgetAction::ModalStop),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
         WidgetId::ModalPasscodeField => Some(WidgetAction::ModalFocusPasscodeField),
         WidgetId::ShellPickerButton(idx) => {

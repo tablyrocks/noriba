@@ -18,6 +18,7 @@ use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod browser;
+pub use browser::{BrowserSlot, SAVE_GUARD};
 mod confirm;
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
@@ -90,7 +91,8 @@ pub enum ModalForm {
         kind: crate::browser::event::DialogKind,
         domain: String,
         message: String,
-        input: String,
+        /// The prompt answer (an editable field; unused by the other kinds).
+        input: TextField,
         /// The burst limiter offers to stop this page's dialogs.
         offer_mute: bool,
     },
@@ -100,6 +102,8 @@ pub enum ModalForm {
         generation: u64,
         request: u64,
         file_name: String,
+        /// When it opened: Save ignores the user for `SAVE_GUARD` after.
+        opened_at: Instant,
     },
     /// #169: "Clear browser data?" (the settings button).
     ClearBrowserData,
@@ -287,6 +291,11 @@ impl Modal {
         self
     }
 
+    /// The control of a browser modal the focus is on.
+    pub fn browser_slot(&self) -> Option<BrowserSlot> {
+        browser::slot_at(&self.form, self.focused_ordinal)
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         let ordinal = self.focused_ordinal;
         match &mut self.form {
@@ -305,6 +314,11 @@ impl Modal {
                     Some(text_field)
                 }
             }
+            ModalForm::BrowserDialog {
+                input,
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } if ordinal == 0 => Some(input),
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => {
                     Some(&mut state.font_filter)
@@ -336,6 +350,11 @@ impl Modal {
                     Some(text_field)
                 }
             }
+            ModalForm::BrowserDialog {
+                input,
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } if ordinal == 0 => Some(input),
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => Some(&state.font_filter),
                 terminal_settings::TerminalSettingsFocus::FontSizeField => {
@@ -354,6 +373,10 @@ impl Modal {
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
             ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::BrowserDialog {
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } => WidgetId::ModalTextField,
             form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
             ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
@@ -367,13 +390,12 @@ impl Modal {
     pub fn focusable_count(&self) -> usize {
         match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
-            form if browser::is_alert(form) => 1,
+            form @ ModalForm::BrowserDialog { .. } => browser::slots(form).len(),
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
             | ModalForm::OpenExternal { .. }
             | ModalForm::OpenInBrowser { .. }
-            | ModalForm::BrowserDialog { .. }
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
@@ -398,12 +420,14 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
-            form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
+            form @ ModalForm::BrowserDialog { .. } => browser::slot_at(form, self.focused_ordinal)
+                .map_or(WidgetId::ModalSecondaryButton, |slot| {
+                    browser::slot_widget(form, slot)
+                }),
             ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
             | ModalForm::OpenExternal { .. }
             | ModalForm::OpenInBrowser { .. }
-            | ModalForm::BrowserDialog { .. }
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData => match self.focused_ordinal {
                 0 => WidgetId::ModalSecondaryButton,
@@ -626,6 +650,7 @@ impl Modal {
                     title,
                     body_lines,
                     mono_from: Some(OPEN_TARGET_FIRST_LINE),
+                    field: None,
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
@@ -646,54 +671,11 @@ impl Modal {
                     ],
                 }
             }
-            form if browser::is_alert(form) => {
-                let btn_rects = frame.footer_button_rects(1);
-                ModalFormView::Confirm {
-                    title,
-                    body_lines,
-                    mono_from: browser::mono_from(form),
-                    buttons: vec![ButtonView {
-                        rect: btn_rects[0],
-                        label: "OK".into(),
-                        kind: ModalButtonKind::Primary,
-                        enabled: true,
-                        focused: true,
-                        widget_id: WidgetId::ModalPrimaryButton,
-                    }],
-                }
-            }
             form @ (ModalForm::OpenInBrowser { .. }
             | ModalForm::BrowserDialog { .. }
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData) => {
-                let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::Confirm {
-                    title,
-                    body_lines,
-                    mono_from: browser::mono_from(form),
-                    buttons: vec![
-                        ButtonView {
-                            rect: btn_rects[0],
-                            label: browser::secondary_label(form).into(),
-                            kind: ModalButtonKind::Secondary,
-                            enabled: true,
-                            focused: focused_ordinal == 0,
-                            widget_id: WidgetId::ModalSecondaryButton,
-                        },
-                        ButtonView {
-                            rect: btn_rects[1],
-                            label: browser::action_label(form).into(),
-                            kind: if matches!(form, ModalForm::ClearBrowserData) {
-                                ModalButtonKind::Destructive
-                            } else {
-                                ModalButtonKind::Primary
-                            },
-                            enabled: true,
-                            focused: focused_ordinal == 1,
-                            widget_id: WidgetId::ModalDestructiveButton,
-                        },
-                    ],
-                }
+                browser::form_view(form, focused_ordinal, &frame, title, body_lines)
             }
             ModalForm::About { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
@@ -701,6 +683,7 @@ impl Modal {
                     title,
                     body_lines,
                     mono_from: None,
+                    field: None,
                     buttons: vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
@@ -717,6 +700,7 @@ impl Modal {
                     title,
                     body_lines,
                     mono_from: None,
+                    field: None,
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
@@ -956,10 +940,17 @@ pub fn handle_modal_key_with(
         return handle_shell_picker_key(modal, vk, mods);
     }
 
-    let focused_is_text_field = matches!(
+    let focused_is_text_field = (matches!(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
-    ) && (modal.focused_ordinal == 0 || modal.focused_ordinal == 1);
+    ) && (modal.focused_ordinal == 0 || modal.focused_ordinal == 1))
+        || (matches!(
+            modal.form,
+            ModalForm::BrowserDialog {
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            }
+        ) && modal.focused_ordinal == 0);
     let primary = scheme.primary_held(mods);
 
     match vk {
