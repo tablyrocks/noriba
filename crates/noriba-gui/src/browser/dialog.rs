@@ -11,13 +11,16 @@ use super::event::{DialogAnswer, DialogKind};
 /// Dialogs closer together than this count as a burst.
 pub const DIALOG_WINDOW: Duration = Duration::from_secs(10);
 
-/// The third dialog inside [`DIALOG_WINDOW`] offers the mute.
+/// The third dialog inside [`DIALOG_WINDOW`], and every one after it while
+/// the burst lasts, offers the mute.
 const BURST: usize = 3;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DialogLimiter {
     recent: VecDeque<Instant>,
     muted_seq: Option<u64>,
+    /// The document the burst window belongs to.
+    window_seq: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,11 @@ impl DialogLimiter {
             return DialogDisposition::AutoDismiss;
         }
         self.muted_seq = None;
+        // A burst is the same page's: a new document starts a new window.
+        if self.window_seq != Some(document_seq) {
+            self.recent.clear();
+            self.window_seq = Some(document_seq);
+        }
         while self
             .recent
             .front()
@@ -43,7 +51,7 @@ impl DialogLimiter {
         }
         self.recent.push_back(now);
         DialogDisposition::Show {
-            offer_mute: self.recent.len() == BURST,
+            offer_mute: self.recent.len() >= BURST,
         }
     }
 

@@ -1,6 +1,7 @@
 //! macOS user agent (spec §5.7): the system WKWebView's own UA lacks the
-//! `Version/x Safari/y` tail that sites sniff for, so it is appended from
-//! the OS short version, major and minor only.
+//! `Version/x Safari/y` tail that sites sniff for, so it is appended. The
+//! version is Safari's own `CFBundleShortVersionString` on that Mac (not the
+//! OS version), major and minor only.
 
 pub fn safari_suffix(short_version: Option<&str>) -> Option<String> {
     let mut parts = short_version?.split('.');

@@ -1,4 +1,4 @@
-//! Per-terminal browser state (spec §5.5). Held in `AppState`, never in
+//! Per-terminal browser state (spec §5.2). Held in `AppState`, never in
 //! `TerminalSpec`. The URL is never logged; only `WebUrl::redacted()` is.
 
 use std::collections::HashMap;
@@ -156,7 +156,7 @@ impl BrowserHub {
             }
             BrowserEvent::Blocked { what } => Some((blocked_text(*what).to_owned(), None)),
             BrowserEvent::DownloadSaved { file_name, path } => Some((
-                format!("Saved {file_name}"),
+                format!("Saved {}", clean_title(file_name)),
                 Some(NoticeAction::ShowInFolder(path.clone())),
             )),
             BrowserEvent::Crashed => {

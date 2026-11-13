@@ -288,3 +288,52 @@ fn data_dirs_and_store_ids_differ_between_release_and_debug() {
     );
     assert_ne!(d, crate::viewer::webview_data_dir().unwrap());
 }
+
+#[test]
+fn every_dialog_of_a_burst_after_the_second_offers_the_mute() {
+    let mut l = DialogLimiter::default();
+    let t0 = Instant::now();
+    let offers: Vec<bool> = (0..6)
+        .map(|i| match l.on_dialog(t0 + Duration::from_secs(i), 1) {
+            DialogDisposition::Show { offer_mute } => offer_mute,
+            DialogDisposition::AutoDismiss => panic!("not muted"),
+        })
+        .collect();
+    assert_eq!(offers, [false, false, true, true, true, true]);
+}
+
+#[test]
+fn a_new_document_starts_a_new_burst() {
+    let mut l = DialogLimiter::default();
+    let t0 = Instant::now();
+    l.on_dialog(t0, 1);
+    l.on_dialog(t0 + Duration::from_secs(1), 1);
+    assert_eq!(
+        l.on_dialog(t0 + Duration::from_secs(2), 2),
+        DialogDisposition::Show { offer_mute: false }
+    );
+    // The third dialog of the new document is the one that offers it.
+    l.on_dialog(t0 + Duration::from_secs(3), 2);
+    assert_eq!(
+        l.on_dialog(t0 + Duration::from_secs(4), 2),
+        DialogDisposition::Show { offer_mute: true }
+    );
+}
+
+#[test]
+fn the_saved_notice_shows_a_cleaned_file_name() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    hub.apply(
+        t,
+        g,
+        &BrowserEvent::DownloadSaved {
+            file_name: "a\u{202E}gpj.exe\u{2028}\u{061C}\n".into(),
+            path: std::path::PathBuf::from("x"),
+        },
+        Instant::now(),
+    );
+    let text = hub.get(t).unwrap().notice.clone().unwrap().text;
+    assert_eq!(text, "Saved agpj.exe");
+}
