@@ -22,7 +22,7 @@ USAGE:
     noriba-cli view close [--web | --file]
                                       close this terminal's viewer or browser; without a
                                       flag, the one in front
-    noriba-cli open <file>            (shortcut for view open)
+    noriba-cli open <file> | <URL>    (shortcut for view open)
     noriba-cli close                  (shortcut for view close)
 
   Terminal management:

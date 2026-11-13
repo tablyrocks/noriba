@@ -319,9 +319,9 @@ fn parse_view_open(rest: &[OsString]) -> Result<Cli, UsageError> {
             path: arg.clone(),
             at: None,
         }),
-        [arg, _] if is_url_arg(arg) => Err(usage_err(
-            "view open: a URL takes no page or line (open it, then use the page)",
-        )),
+        [arg, _] if is_url_arg(arg) => {
+            Err(usage_err("view open: a URL takes no page or line number"))
+        }
         [arg] => Ok(match arg.to_str().map(split_quote) {
             Some((path, at)) => Cli::Open {
                 path: OsString::from(path),

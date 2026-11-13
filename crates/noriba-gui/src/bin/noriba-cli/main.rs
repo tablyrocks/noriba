@@ -7,7 +7,8 @@
 //! tested; `main` only maps the result onto an `IpcRequest`.
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
-//! (making path arguments absolute) and `ipc` (the round trip to noriba).
+//! (making path arguments absolute), `web` (web URL arguments, #169) and `ipc`
+//! (the round trip to noriba).
 
 mod args;
 mod ipc;
@@ -88,6 +89,9 @@ fn main() -> ExitCode {
     // The viewer subcommand as typed, for naming it when an older noriba
     // rejects the op; and whether a location was asked for on `open`.
     let view_sub = match &cli {
+        // A URL open sends its own op: name that form, since an older noriba
+        // still supports `view open` for files.
+        Cli::Open { path, at: None } if is_url_arg(path) => Some("open <URL>"),
         Cli::Open { .. } => Some("open"),
         Cli::Close { .. } => Some("close"),
         Cli::Goto(_) => Some("goto"),

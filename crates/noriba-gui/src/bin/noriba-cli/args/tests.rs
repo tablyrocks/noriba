@@ -618,29 +618,28 @@ fn usage_mentions_terminal_subcommands() {
 
 #[test]
 fn view_close_and_status_take_web_or_file() {
-    let slot = |s| Some(s);
     assert_eq!(
         parse(&["view", "close", "--web"]),
         Ok(Cli::Close {
-            slot: slot(Slot::Web)
+            slot: Some(Slot::Web)
         })
     );
     assert_eq!(
         parse(&["view", "close", "--file"]),
         Ok(Cli::Close {
-            slot: slot(Slot::File)
+            slot: Some(Slot::File)
         })
     );
     assert_eq!(
         parse(&["view", "status", "--file"]),
         Ok(Cli::ViewStatus {
-            slot: slot(Slot::File)
+            slot: Some(Slot::File)
         })
     );
     assert_eq!(
         parse(&["view", "status", "--web"]),
         Ok(Cli::ViewStatus {
-            slot: slot(Slot::Web)
+            slot: Some(Slot::Web)
         })
     );
     assert_eq!(parse(&["close"]), Ok(Cli::Close { slot: None }));
