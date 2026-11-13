@@ -2,7 +2,7 @@
 //! Edit menu and edit chords of a focused page (spec §5.5), and the page
 //! sharing the pane with the viewer page.
 
-use super::browser::{Route, Web, page};
+use super::browser::{Web, page};
 use crate::keys::display_order;
 use noriba_gui::app::MenuCommand;
 use noriba_gui::browser::event::BrowserEvent;
@@ -12,7 +12,6 @@ use noriba_gui::platform::macos::browser as host;
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
-use noriba_gui::state::modal::ModalForm;
 use noriba_viewer::protocol::Slot;
 use noriba_viewer::web::WebUrl;
 use objc2::ClassType;
@@ -520,53 +519,19 @@ pub fn a_right_press_in_the_page_gives_it_the_keyboard() {
     host::test_take_probed_menus();
 }
 
-/// Spec §5.5 / `invariants.md` §8: while a noriba sheet is in front, the
-/// page behind it (still the main window's first responder) gets neither
-/// the Edit menu's actions nor the edit chords.
-pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
-    let setup = Route {
-        status: 200,
-        headers: vec![
-            ("Content-Type".into(), "application/octet-stream".into()),
-            (
-                "Content-Disposition".into(),
-                "attachment; filename=\"setup.dmg\"".into(),
-            ),
-        ],
-        body: b"app".to_vec(),
-    };
-    let w = Web::open(&[("/a", page("A", EDIT_PAGE)), ("/setup", setup)], "/a");
-    w.until_url("/a");
-    click_page(&w);
-    w.until("the page has the keyboard", |w| {
-        w.h.main.container.browser_page_has_focus() && app_focused(w)
-    });
-    select_paragraph(&w);
-    // An executable download asks: its confirmation is a sheet of the
-    // window, and the page stays the window's first responder behind it.
-    w.eval("location.href = '/setup'; 1");
-    w.until("the download asks", |w| {
-        w.h.with_app(|a| {
-            matches!(
-                a.modal_stack().last().map(|m| &m.form),
-                Some(ModalForm::BrowserDownload { .. })
-            )
-        })
-    });
-    w.h.wait_for_sheets(1);
-    assert!(w.h.main.window.attachedSheet().is_some());
-    assert!(
-        w.h.main.container.browser_page_has_focus(),
-        "the page is still the main window's first responder"
-    );
-    // Edit > Copy / Paste are noriba's own commands again: the items are
-    // enabled only when the App says so (not kept enabled for the page),
-    // and their action goes to the App, not to the page.
+/// Edit > Copy / Paste are noriba's own commands: the items are enabled
+/// only when the App says so (not kept enabled for the page), and their
+/// action arrives at the App as a menu command, not at the page.
+fn assert_the_app_owns_copy_and_paste(w: &Web, when: &str) {
     w.h.take_dispatched();
     for cmd in [MenuCommand::Copy, MenuCommand::Paste] {
         let item = menu_item(&w.h, cmd);
         let enabled_by_app = w.h.with_app(|a| a.menu_item_enabled(cmd));
-        assert_eq!(item.isEnabled(), enabled_by_app, "{cmd:?} follows the App");
+        assert_eq!(
+            item.isEnabled(),
+            enabled_by_app,
+            "{when}: {cmd:?} follows the App"
+        );
         // The action itself, as a click on an enabled item sends it.
         let (action, target) = (item.action().unwrap(), item.target().unwrap());
         let sender: &AnyObject = &item;
@@ -585,7 +550,68 @@ pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
                 _ => None,
             })
             .collect();
-    assert_eq!(menus, vec![MenuCommand::Copy, MenuCommand::Paste]);
+    assert_eq!(
+        menus,
+        vec![MenuCommand::Copy, MenuCommand::Paste],
+        "{when}: the App got the commands"
+    );
+}
+
+/// Spec §5.5 / `invariants.md` §8: while a noriba modal is in front, the
+/// page behind it (still the main window's first responder) gets neither
+/// the Edit menu's actions nor the edit chords: from the moment the modal's
+/// native surface is declared (before its sheet exists), and while the
+/// sheet is attached.
+pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
+    let w = Web::open(&[("/a", page("A", EDIT_PAGE))], "/a");
+    w.until_url("/a");
+    click_page(&w);
+    w.until("the page has the keyboard", |w| {
+        w.h.main.container.browser_page_has_focus() && app_focused(w)
+    });
+    select_paragraph(&w);
+    w.settle(200);
+    // An executable download asks. The event is handed to the App directly
+    // and one frame is rendered without pumping the main queue, so the
+    // modal's native surface is declared but its sheet is not attached yet.
+    let tid = w.tid;
+    let generation = w.services().test_browser_surface().unwrap().generation;
+    w.h.with_app(|a| {
+        a.on_browser_event(
+            tid,
+            generation,
+            BrowserEvent::DownloadConfirm {
+                request: 4242,
+                file_name: "setup.dmg".into(),
+            },
+        );
+    });
+    w.h.render();
+    assert!(
+        w.services().modal_surface_is_native() && w.h.main.window.attachedSheet().is_none(),
+        "the modal is declared and no sheet is attached yet"
+    );
+    assert!(
+        w.h.main.container.browser_page_has_focus(),
+        "the page is still the main window's first responder"
+    );
+    assert_the_app_owns_copy_and_paste(&w, "declared, no sheet yet");
+    // The edit chords the container would send to a focused page are not
+    // sent (what they would have done shows below, once the page answers).
+    let win = w.h.window_number();
+    for (chars, code) in [("x", kc::X), ("a", kc::A)] {
+        let ev = events::key_down(win, F::Command, chars, chars, code);
+        w.h.main.container.performKeyEquivalent(&ev);
+    }
+
+    // The sheet attaches: the same holds while it is in front.
+    w.h.wait_for_sheets(1);
+    assert!(w.h.main.window.attachedSheet().is_some());
+    assert!(
+        w.h.main.container.browser_page_has_focus(),
+        "the page is still the main window's first responder"
+    );
+    assert_the_app_owns_copy_and_paste(&w, "sheet attached");
     // The edit chords are not sent to the page either.
     send_chord(&w.h, F::Command, "x", kc::X);
     send_chord(&w.h, F::Command, "a", kc::A);
@@ -602,8 +628,7 @@ pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
         "\"copy me\"",
         "Cmd+A reached the page behind the sheet"
     );
-    // The same holds from the moment the modal is declared, before its
-    // sheet exists: with the sheet gone and the page focused, they work.
+    // With the modal gone and the page still focused, they work again.
     w.h.with_app(|a| a.dispatch(noriba_gui::dispatch::WidgetAction::ModalCancel));
     w.until("the sheet is gone", |w| {
         w.h.main.window.attachedSheet().is_none() && w.h.with_app(|a| a.modal_stack().is_empty())

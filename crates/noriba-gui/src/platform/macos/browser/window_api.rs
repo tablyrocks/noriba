@@ -123,14 +123,16 @@ impl Window {
 
     /// A page gained or lost real focus by itself (its view's responder
     /// overrides), recorded so the next `apply` turn knows the real focus.
-    /// Skipped (with a debug line) if the host is somehow borrowed: AppKit
-    /// can call the responder methods from inside other AppKit calls.
-    pub(super) fn browser_focus_reported(&self, tid: TerminalId, focused: bool) {
+    /// `false` (with a debug line) when it could not be recorded because
+    /// the host is somehow borrowed: AppKit can call the responder methods
+    /// from inside other AppKit calls. The caller then reports nothing to
+    /// the App either (`send_event` borrows the host too).
+    pub(super) fn browser_focus_reported(&self, tid: TerminalId, focused: bool) -> bool {
         let Inner::AppKit { browser_host, .. } = self.inner() else {
-            return;
+            return false;
         };
         let Some(mtm) = MainThreadMarker::new() else {
-            return;
+            return false;
         };
         match browser_host.get(mtm).try_borrow_mut() {
             Ok(mut h) => {
@@ -140,8 +142,12 @@ impl Window {
                         p.focus_settled = false;
                     }
                 }
+                true
             }
-            Err(_) => tracing::debug!(focused, "browser host busy; page focus not recorded"),
+            Err(_) => {
+                tracing::debug!(focused, "browser host busy; page focus not recorded");
+                false
+            }
         }
     }
 }

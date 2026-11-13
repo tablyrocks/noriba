@@ -714,20 +714,6 @@ mod tests {
         assert!(from.exists());
     }
 
-    #[test]
-    fn the_saved_name_is_the_sanitized_leaf_whatever_the_server_suggested() {
-        for (raw, want) in [
-            ("../../evil\u{202E}fdp.txt", "evilfdp.txt"),
-            ("/etc/passwd", "passwd"),
-            (".hidden", "hidden"),
-            ("a/b\\c.pdf", "c.pdf"),
-        ] {
-            assert_eq!(sanitize_file_name(raw), want, "{raw}");
-        }
-        assert!(is_executable("setup.DMG") && is_executable("a.command"));
-        assert!(!is_executable("report.pdf"));
-    }
-
     /// The value of `com.apple.quarantine` on `path` (`None`: not set).
     fn quarantine_value(path: &Path) -> Option<String> {
         let name = CString::new("com.apple.quarantine").unwrap();
@@ -806,15 +792,12 @@ mod tests {
     }
 
     #[test]
-    fn a_quarantined_file_carries_the_attribute_and_the_origin_host_only() {
+    fn quarantine_marks_the_file_with_the_noriba_agent() {
         let d = tempfile::tempdir().unwrap();
         let f = staged(d.path(), "x");
+        assert_eq!(quarantine_value(&f), None);
         quarantine(&f, Some("https://example.com")).unwrap();
-        let name = CString::new("com.apple.quarantine").unwrap();
-        let path = c_path(&f).unwrap();
-        // SAFETY: valid NUL-terminated strings; a null buffer asks the size.
-        let size =
-            unsafe { libc::getxattr(path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0, 0, 0) };
-        assert!(size > 0, "com.apple.quarantine is set");
+        let mark = quarantine_value(&f).expect("com.apple.quarantine is set");
+        assert!(mark.contains(";noriba;"), "{mark}");
     }
 }

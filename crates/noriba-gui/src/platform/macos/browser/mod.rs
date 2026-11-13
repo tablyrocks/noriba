@@ -533,20 +533,26 @@ fn ensure_page(
                     )
                 })
                 .flatten();
-            let held = window
+            // A monitor that turns out not to be needed comes back out of
+            // the borrow and is removed after it (`removeMonitor:`).
+            let (held, unused_flags) = window
                 .with_browser_host(|h| {
                     let held = h.clears_running > 0;
                     if held {
                         page.held_url = Some(page.url.clone());
                     }
                     h.pages.insert(tid, page);
-                    if h.flags.is_none() {
+                    let unused = if h.flags.is_none() {
                         h.flags = flags;
-                    }
+                        None
+                    } else {
+                        flags
+                    };
                     h.seams.store_used = true;
-                    held
+                    (held, unused)
                 })
-                .unwrap_or(false);
+                .unwrap_or((false, None));
+            drop(unused_flags);
             report(BrowserEvent::Created);
             if !held {
                 load(&web, spec.url.as_str());

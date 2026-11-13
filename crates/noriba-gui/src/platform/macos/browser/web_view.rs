@@ -273,6 +273,9 @@ impl NoribaBrowserView {
         let ivars = self.ivars();
         let user = ivars.user_action.replace(false);
         let requested = ivars.host_request.get();
+        // On macOS the host's request is synchronous (this call is made
+        // inside `focus_for_host`), so "a move is pending" and "it is still
+        // wanted" are the same fact.
         let decision = browser_got_focus(user, requested, requested);
         if decision == BrowserGotFocus::HandBack {
             ivars.refused.set(ivars.refused.get().saturating_add(1));
@@ -315,7 +318,7 @@ impl NoribaBrowserView {
     }
 
     /// Record the real focus in the browser host (so `apply` knows it), then
-    /// tell the App.
+    /// tell the App. Both or neither (`Window::browser_focus_reported`).
     fn report_focus(&self, focused: bool) {
         let tid = self.ivars().tid;
         if let Some(window) = self
@@ -323,8 +326,10 @@ impl NoribaBrowserView {
             .terminal
             .load()
             .and_then(|t| t.window_services_handle())
+            // Not recorded (the host is busy): not reported either, so the
+            // host and the App never disagree about the page's focus.
+            && window.browser_focus_reported(tid, focused)
         {
-            window.browser_focus_reported(tid, focused);
             super::send_event(&window, tid, BrowserEvent::Focus(focused));
         }
     }

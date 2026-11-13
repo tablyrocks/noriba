@@ -54,19 +54,6 @@ impl Window {
             .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
     }
 
-    /// Test-only: the paths `show_in_folder` was asked to reveal (drains
-    /// the recorder like `test_opened_paths`).
-    #[doc(hidden)]
-    pub fn test_shown_in_folder(&self) -> Vec<PathBuf> {
-        side_effects::take_for_test()
-            .into_iter()
-            .filter_map(|e| match e {
-                SideEffect::RevealPath(p) => Some(p),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Test-only: the paths `open_path` was asked to open (drains the
     /// recorder like `test_opened_urls`).
     #[doc(hidden)]
