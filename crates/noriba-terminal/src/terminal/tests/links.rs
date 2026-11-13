@@ -209,3 +209,30 @@ fn osc8_file_uri_accepts_only_an_empty_host_or_localhost() {
         assert_eq!(t.link_at(0, 1), None, "{uri}");
     }
 }
+
+#[test]
+fn an_osc8_hit_carries_its_visible_text_and_a_scanned_url_does_not() {
+    let t = feed_term(
+        60,
+        3,
+        "\x1b]8;;http://127.0.0.1:9/x\x1b\\docs\x1b]8;;\x1b\\ and https://a.example/",
+    );
+    let osc = t.link_at(0, 1).expect("OSC 8 link");
+    assert_eq!(osc.target, LinkTarget::Url("http://127.0.0.1:9/x".into()));
+    assert_eq!(osc.shown.as_deref(), Some("docs"));
+    let scanned = t.link_at(0, 12).expect("scanned URL");
+    assert_eq!(scanned.target, LinkTarget::Url("https://a.example/".into()));
+    assert_eq!(scanned.shown, None);
+}
+
+#[test]
+fn an_osc8_visible_text_keeps_wide_glyphs_whole_and_joins_wrapped_rows() {
+    // 3 wide glyphs fill the 6 columns, "ab" wraps; continuation cells add no text.
+    let t = feed_term(
+        6,
+        3,
+        "\x1b]8;;https://a.example/\x1b\\日本語ab\x1b]8;;\x1b\\",
+    );
+    let hit = t.link_at(0, 0).expect("OSC 8 link");
+    assert_eq!(hit.shown.as_deref(), Some("日本語ab"));
+}

@@ -30,6 +30,10 @@ pub struct LinkHit {
     /// `(screen_row, start_col, end_col_inclusive)`; parts of the link
     /// outside the viewport are omitted.
     pub spans: Vec<(u16, u16, u16)>,
+    /// The visible text of an OSC 8 hyperlink (what the user sees, which can
+    /// differ from `target`); `None` for a path / URL found by the scanner.
+    /// It never reaches the mirror: OSC 8 stays out of `WireCell`.
+    pub shown: Option<String>,
 }
 
 fn is_delimiter(c: char) -> bool {
@@ -285,7 +289,11 @@ impl Terminal {
                 .iter()
                 .map(|s| (s.abs_row, s.col, s.col + s.width - 1)),
         );
-        Some(LinkHit { target, spans })
+        Some(LinkHit {
+            target,
+            spans,
+            shown: None,
+        })
     }
 
     fn osc8_hit(
@@ -316,9 +324,34 @@ impl Terminal {
             hi += 1;
         }
         let spans = self.spans_of(cells[lo..=hi].iter().map(|&(r, c, _)| (r, c, c)));
+        // The text of the run; the continuation cells of a wide glyph add
+        // nothing, like the scanner's walk in `link_at`.
+        let mut shown = String::new();
+        let mut skip = 0u16;
+        let mut skip_row = usize::MAX;
+        for &(r, c, _) in &cells[lo..=hi] {
+            if skip > 0 && r == skip_row {
+                skip -= 1;
+                continue;
+            }
+            let cell = &screen.buffer[r].cells[c as usize];
+            let width = cell
+                .text
+                .as_deref()
+                .map(cluster_cell_width)
+                .unwrap_or_else(|| char_cell_width(cell.ch))
+                .max(1);
+            match cell.text.as_deref() {
+                Some(t) => shown.push_str(t),
+                None => shown.push(cell.ch),
+            }
+            skip = width - 1;
+            skip_row = r;
+        }
         Some(LinkHit {
             target: target_of_uri(uri)?,
             spans,
+            shown: Some(shown),
         })
     }
 

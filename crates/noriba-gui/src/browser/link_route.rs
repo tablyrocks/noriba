@@ -1,0 +1,188 @@
+//! Where a clicked http(s) link goes and whether it asks first (#169, spec
+//! §3 D4 / D10, §4 [link confirmation]). Pure decision, no OS calls.
+
+use noriba_config::browser::OpenLinksIn;
+use noriba_viewer::web::{MAX_URL_CHARS, WebUrl};
+
+/// Where the clicked link came from, as far as its visible text is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkOrigin {
+    /// The URL text the terminal scanner found: always "same".
+    TerminalText,
+    /// An OSC 8 hyperlink and the text the user sees on it.
+    Osc8 { shown: String },
+    /// A Markdown link; `None`: an image-only link or an old page.
+    Markdown { text: Option<String> },
+    /// A PDF link annotation: always "different".
+    Pdf,
+    /// A `PageMessage::Link` without a source: always "different".
+    OldPage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkRoute {
+    /// The in-app browser; `confirm`: ask before navigating.
+    Browser { confirm: bool },
+    /// The OS browser, always through `OpenExternal` (which always confirms).
+    System,
+}
+
+/// Visible text as the Markdown side sends it (spec §8 item 14): trimmed,
+/// whitespace runs folded to one space. Empty or over `MAX_URL_CHARS` is
+/// `None`: this side never trusts the sender's own cap.
+fn normalized(shown: &str) -> Option<String> {
+    let folded = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!folded.is_empty() && folded.chars().count() <= MAX_URL_CHARS).then_some(folded)
+}
+
+/// True when the visible text is the target itself after URL normalization
+/// (scheme / host case, default port, ...). Missing, over-long or
+/// unparsable text is "different".
+pub fn shown_matches(shown: &str, url: &WebUrl) -> bool {
+    normalized(shown)
+        .and_then(|s| WebUrl::parse(&s).ok())
+        .is_some_and(|parsed| &parsed == url)
+}
+
+/// Spec §3 D4: the destination is the in-app browser when
+/// `(open_links_in == Noriba) != shift`, else the OS browser. In the browser
+/// the click confirms unless the visible text is the target; a loopback
+/// target gets no exemption (D10).
+pub fn link_route(
+    origin: &LinkOrigin,
+    url: &WebUrl,
+    shift: bool,
+    open_links_in: OpenLinksIn,
+) -> LinkRoute {
+    if (open_links_in == OpenLinksIn::Noriba) == shift {
+        return LinkRoute::System;
+    }
+    let same = match origin {
+        LinkOrigin::TerminalText => true,
+        LinkOrigin::Osc8 { shown } => shown_matches(shown, url),
+        LinkOrigin::Markdown { text } => text.as_deref().is_some_and(|t| shown_matches(t, url)),
+        LinkOrigin::Pdf | LinkOrigin::OldPage => false,
+    };
+    LinkRoute::Browser { confirm: !same }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> WebUrl {
+        WebUrl::parse(s).unwrap()
+    }
+
+    #[test]
+    fn route_table() {
+        let u = url("http://127.0.0.1:8080/admin");
+        let n = OpenLinksIn::Noriba;
+        let s = OpenLinksIn::System;
+        use LinkRoute::*;
+        assert_eq!(
+            link_route(&LinkOrigin::TerminalText, &u, false, n),
+            Browser { confirm: false }
+        );
+        assert_eq!(link_route(&LinkOrigin::TerminalText, &u, true, n), System);
+        assert_eq!(link_route(&LinkOrigin::TerminalText, &u, false, s), System);
+        assert_eq!(
+            link_route(&LinkOrigin::TerminalText, &u, true, s),
+            Browser { confirm: false }
+        );
+        // Display != target, loopback target: still confirmed (D10 / N2).
+        assert_eq!(
+            link_route(
+                &LinkOrigin::Osc8 {
+                    shown: "docs".into()
+                },
+                &u,
+                false,
+                n
+            ),
+            Browser { confirm: true }
+        );
+        assert_eq!(
+            link_route(
+                &LinkOrigin::Markdown {
+                    text: Some("https://example.com/".into())
+                },
+                &u,
+                false,
+                n
+            ),
+            Browser { confirm: true }
+        );
+        // Display == target after normalization: no confirmation.
+        assert_eq!(
+            link_route(
+                &LinkOrigin::Osc8 {
+                    shown: "HTTP://127.0.0.1:8080/admin".into()
+                },
+                &u,
+                false,
+                n
+            ),
+            Browser { confirm: false }
+        );
+        assert_eq!(
+            link_route(
+                &LinkOrigin::Markdown {
+                    text: Some(" http://127.0.0.1:8080/admin ".into())
+                },
+                &u,
+                false,
+                n
+            ),
+            Browser { confirm: false }
+        );
+        // Always "different".
+        assert_eq!(
+            link_route(&LinkOrigin::Pdf, &u, false, n),
+            Browser { confirm: true }
+        );
+        assert_eq!(
+            link_route(&LinkOrigin::Markdown { text: None }, &u, false, n),
+            Browser { confirm: true }
+        );
+        assert_eq!(
+            link_route(&LinkOrigin::OldPage, &u, false, n),
+            Browser { confirm: true }
+        );
+        // Shift sends every origin to the OS browser (which always confirms).
+        assert_eq!(link_route(&LinkOrigin::Pdf, &u, true, n), System);
+    }
+
+    #[test]
+    fn missing_overlong_or_unparsable_text_counts_as_different() {
+        let u = url("https://a.example/");
+        assert!(!shown_matches("", &u));
+        assert!(!shown_matches("   \t\n ", &u));
+        assert!(!shown_matches("not a url", &u));
+        // Text that is the target plus padding past the cap is not the target.
+        let long = format!("https://a.example/{}", "a".repeat(MAX_URL_CHARS));
+        assert!(!shown_matches(&long, &u));
+        assert!(!shown_matches(&long, &url(&long[..MAX_URL_CHARS])));
+        // A parseable target of exactly the cap still matches itself.
+        let at_cap = format!("https://a.example/{}", "a".repeat(MAX_URL_CHARS - 18));
+        assert_eq!(at_cap.chars().count(), MAX_URL_CHARS);
+        assert!(shown_matches(&at_cap, &url(&at_cap)));
+    }
+
+    #[test]
+    fn whitespace_inside_the_text_is_folded_not_dropped() {
+        let u = url("https://a.example/ab");
+        // WHATWG would strip a TAB / LF inside; folding to a space must not
+        // let "a<TAB>b" pass for "ab".
+        assert!(!shown_matches("https://a.example/a\tb", &u));
+        assert!(!shown_matches("https://a.example/a\nb", &u));
+        assert!(shown_matches("\n https://a.example/ab \t", &u));
+    }
+
+    #[test]
+    fn a_userinfo_or_non_http_text_never_matches() {
+        let u = url("https://a.example/");
+        assert!(!shown_matches("https://evil@a.example/", &u));
+        assert!(!shown_matches("ftp://a.example/", &u));
+    }
+}

@@ -4,6 +4,7 @@
 pub mod dialog;
 pub mod event;
 pub mod focus;
+pub mod link_route;
 pub mod pane;
 pub mod scheme_policy;
 pub mod state;

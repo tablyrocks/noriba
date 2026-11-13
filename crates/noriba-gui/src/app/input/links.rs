@@ -195,6 +195,7 @@ impl App {
             LinkHit {
                 target: LinkTarget::Url(String::new()),
                 spans,
+                shown: None,
             },
         ));
     }
