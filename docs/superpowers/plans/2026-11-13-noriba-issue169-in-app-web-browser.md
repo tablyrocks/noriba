@@ -1593,10 +1593,10 @@ pub fn clear_data_removes_cookies(h: &mut MacHarness) {}
 - Modify: `docs/qa/viewer.toml` (423 行目の Page messages の行、635 行目の macOS のリンクの行を新しい経路に)
 - Modify: `.agents/rules/process.md` §Manifest の「27 area manifests」の数
 
-- [ ] **Step 1: 行を書く** — spec §2.1 のゴール 1〜8 と、spec §4 の 20 行のそれぞれに、少なくとも 1 行。`auto` の行は、題名が言うことを、挙げた OS の全部で、挙げたテストが証明していること (process.md「Strict Rule of Proof」)。Windows だけのテスト (`browser_windows.rs`、`modal_terminal_settings.rs` などファイル全体が Windows のもの) は `os = ["windows"]` の行か `tests` に、macOS は `tests_macos` (`noriba-gui[test:macos_events]::browser::...`) に。OS ごとに証明が無い性質は、題名を狭めるか `manual` の行に分ける (`reason` / `recheck` / `paths` / `steps` / `expect` 付き)。`manual` の候補: 本物の Google ログインと Docs の編集 (両 OS)、日本語入力、SmartScreen の警告、`window.print()` の画面 (spec §5.13)。`introduced` は次のリリースの版 (`v0.5.39` を仮に。リリースのときに `noriba-release-gate` が確かめる)。
-- [ ] **Step 2: lint** — Run: `cargo xtask qa lint` → exit 0。
-- [ ] **Step 3: 速い選択の実行** — Run: `cargo xtask qa run --gates lint,build,test,link` (Windows) → exit 0。
-- [ ] **Step 4: コミット、push、判定をコメント** — `git commit -m "test(qa): register in-app browser behaviours and link routing in QA manifests (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 1: 行を書く** — spec §2.1 のゴール 1〜8 と、spec §4 の 20 行のそれぞれに、少なくとも 1 行。`auto` の行は、題名が言うことを、挙げた OS の全部で、挙げたテストが証明していること (process.md「Strict Rule of Proof」)。Windows だけのテスト (`browser_windows.rs`、`modal_terminal_settings.rs` などファイル全体が Windows のもの) は `os = ["windows"]` の行か `tests` に、macOS は `tests_macos` (`noriba-gui[test:macos_events]::browser::...`) に。OS ごとに証明が無い性質は、題名を狭めるか `manual` の行に分ける (`reason` / `recheck` / `paths` / `steps` / `expect` 付き)。`manual` の候補: 本物の Google ログインと Docs の編集 (両 OS)、日本語入力、SmartScreen の警告、`window.print()` の画面 (spec §5.13)。`introduced` は次のリリースの版 (`v0.5.39` を仮に。リリースのときに `noriba-release-gate` が確かめる)。
+- [x] **Step 2: lint** — Run: `cargo xtask qa lint` → exit 0。
+- [x] **Step 3: 速い選択の実行** — Run: `cargo xtask qa run --gates lint,build,test,link` (Windows) → exit 0。
+- [x] **Step 4: コミット、push、判定をコメント** — `git commit -m "test(qa): register in-app browser behaviours and link routing in QA manifests (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4 の 20 行が全部どこかの行に入っているか (行の見出しと BROWSER の id の対応表を PR のコメントに貼る)。
