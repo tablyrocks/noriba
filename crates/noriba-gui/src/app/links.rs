@@ -164,7 +164,7 @@ impl App {
 
     /// Ask before opening `target`, unless the very same confirmation is
     /// already the top modal (a double click opens it once).
-    fn push_open_external(&mut self, kind: ExternalKind, target: String) {
+    pub(in crate::app) fn push_open_external(&mut self, kind: ExternalKind, target: String) {
         let same = self.modal_stack().last().is_some_and(|m| {
             matches!(&m.form, ModalForm::OpenExternal { kind: k, target: t } if *k == kind && *t == target)
         });

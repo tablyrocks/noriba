@@ -308,7 +308,10 @@ impl App {
                 ShortcutAction::JumpToNextWaiting => !self.state.attention.is_empty(),
                 // Enabled while it can move focus either way.
                 ShortcutAction::ToggleViewerFocus => {
-                    self.viewer_has_focus() || self.viewer_focusable()
+                    self.viewer_has_focus()
+                        || self.viewer_focusable()
+                        || self.browser_has_focus()
+                        || self.browser_focusable()
                 }
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2

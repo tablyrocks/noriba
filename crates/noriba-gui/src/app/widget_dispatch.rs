@@ -114,6 +114,20 @@ impl App {
                 self.close_viewer(tid);
                 None
             }
+            WidgetAction::BrowserBack(_)
+            | WidgetAction::BrowserForward(_)
+            | WidgetAction::BrowserReloadStop(_)
+            | WidgetAction::BrowserCopyUrl(_)
+            | WidgetAction::BrowserOpenExternal(_)
+            | WidgetAction::BrowserClose(_)
+            | WidgetAction::BrowserFocusBody
+            | WidgetAction::BrowserNoticeAction(_)
+            | WidgetAction::BrowserNoticeClose(_)
+            | WidgetAction::BrowserReload(_)
+            | WidgetAction::PaneSwitch(..) => {
+                self.dispatch_browser_action(action);
+                None
+            }
             WidgetAction::ViewerFocusBody => {
                 self.viewer_focus_body();
                 None
@@ -194,7 +208,10 @@ impl App {
                 None
             }
             WidgetAction::ModalCancel => {
-                self.close_top_modal_cancel();
+                // #169: a burst of page dialogs offers "Stop dialogs" here.
+                if !self.mute_top_browser_dialog() {
+                    self.close_top_modal_cancel();
+                }
                 None
             }
             WidgetAction::ModalFocusTextField => {

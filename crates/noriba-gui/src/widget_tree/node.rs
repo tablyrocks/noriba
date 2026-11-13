@@ -8,7 +8,8 @@ use noriba_gallery::primitives::{
     CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
 };
 use noriba_gallery::widgets::{
-    HeaderAction, PreviewsButton, RemoteInputPanelLayout, StatusLabel, WaitKind,
+    HeaderAction, HeaderSecurity, HeaderUrl, PreviewsButton, RemoteInputPanelLayout, StatusLabel,
+    StatusTone, WaitKind,
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
@@ -167,6 +168,38 @@ pub struct ViewerHeaderView {
     /// Language name of a code document (from its path, so it shows while loading).
     pub language: Option<String>,
     pub pdf_page: Option<(u32, u32)>,
+    /// #169: the `[file | web]` switch, with the front pane; `None` unless
+    /// the terminal has both a file and a page.
+    pub pane_switch: Option<crate::browser::pane::PaneFront>,
+}
+
+/// #169: the notice strip under the browser header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserNoticeView {
+    pub text: String,
+    pub tone: StatusTone,
+    /// The action's label (`Show in folder`).
+    pub action: Option<String>,
+}
+
+/// #169: header data of the browser card, shaped from `BrowserHub` by
+/// `build_widget_tree`. It is the only widget-tree value that carries a
+/// page's URL; the page title never reaches the tree (spec §5.12).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserHeaderView {
+    pub url: HeaderUrl,
+    pub security: HeaderSecurity,
+    pub can_back: bool,
+    pub can_forward: bool,
+    pub loading: bool,
+    pub pane_switch: Option<crate::browser::pane::PaneFront>,
+    pub notice: Option<BrowserNoticeView>,
+    /// `Copied`: the URL field is highlighted for a moment.
+    pub url_highlight: bool,
+    /// Centred in the body (`Page crashed`, a missing runtime).
+    pub body_text: Option<String>,
+    /// The button under the body text (`Reload`).
+    pub body_action: Option<String>,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -203,6 +236,13 @@ pub enum WidgetNode {
         rect: Rect,
         tid: TerminalId,
         view: ViewerHeaderView,
+    },
+    /// #169: the browser card (header, notice strip, page area); the
+    /// platform web view covers the body.
+    BrowserContainer {
+        rect: Rect,
+        tid: TerminalId,
+        view: BrowserHeaderView,
     },
     ProjectHeaderBar {
         rect: Rect,

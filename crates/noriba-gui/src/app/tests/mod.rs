@@ -1,5 +1,10 @@
 //! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
 mod ambient_frames;
+mod browser_events;
+mod browser_focus;
+mod browser_ipc;
+mod browser_modals;
+mod browser_pane;
 mod cursor_hide_frames;
 mod dead_label;
 mod handle_mouse_drag;

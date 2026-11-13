@@ -106,6 +106,23 @@ struct Plan {
     close: IconButton,
 }
 
+/// Every click target of the header from one layout pass, so a caller that
+/// registers hit rects measures the text once. Zero-width rects are controls
+/// dropped at a narrow width.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserTargets {
+    pub back: Rect,
+    pub forward: Rect,
+    pub reload: Rect,
+    pub url: Rect,
+    pub pane: Option<[Rect; 2]>,
+    pub open: Rect,
+    pub close: Rect,
+    pub notice_close: Option<Rect>,
+    pub notice_action: Option<Rect>,
+    pub body_action: Option<Rect>,
+}
+
 #[derive(Debug, Clone)]
 pub struct BrowserHeader {
     pub rect: Rect,
@@ -362,6 +379,23 @@ impl BrowserHeader {
     fn strong_width(&self, m: &dyn TextMeasure) -> f32 {
         let strong = format!("{}{}", self.url.registrable, self.url.port);
         m.measure(Self::URL_STYLE, &strong)
+    }
+
+    /// All click targets, laid out once.
+    pub fn targets(&self, m: &dyn TextMeasure) -> BrowserTargets {
+        let plan = self.plan_for(m);
+        BrowserTargets {
+            back: plan.back.rect,
+            forward: plan.forward.rect,
+            reload: plan.reload.rect,
+            url: plan.url,
+            pane: plan.pane,
+            open: plan.open.rect,
+            close: plan.close.rect,
+            notice_close: self.notice_close_rect(),
+            notice_action: self.notice_action_rect(m),
+            body_action: self.body_action_rect(m),
+        }
     }
 
     pub fn back_button(&self) -> IconButton {

@@ -451,6 +451,8 @@ impl App {
     /// `on_complete`; `drive_modal_animation` finishes the pop once it's
     /// done.
     pub fn close_top_modal_cancel(&mut self) {
+        // #169: a page waiting on this modal gets the answer that declines.
+        self.decline_top_browser_modal();
         self.close_top_modal_confirm_with(|_app| {});
     }
 
@@ -492,10 +494,21 @@ impl App {
                     self.commit_primary_action();
                 }
             }
+            // A page's alert has its one OK button: it answers `Ok`.
+            ModalForm::BrowserDialog {
+                kind: crate::browser::event::DialogKind::Alert,
+                ..
+            } => {
+                self.confirm_top_browser_modal();
+            }
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => {
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => {
                 if modal.focused_ordinal == 1 {
                     self.commit_destructive_action();
                 } else {
@@ -593,6 +606,9 @@ impl App {
                 self.confirm_terminal_settings(settings, wsl);
             }
             ModalForm::About { .. } => self.close_top_modal_cancel(),
+            ModalForm::BrowserDialog { .. } => {
+                self.confirm_top_browser_modal();
+            }
             _ => {}
         }
     }
@@ -614,6 +630,17 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let prev_active = app.state.active_terminal;
                     let watched = app.viewer_watched_generations();
+                    // #169: the project's pages are answered and closed first.
+                    let doomed: Vec<_> = app
+                        .state
+                        .projects
+                        .iter()
+                        .filter(|p| p.id == pid)
+                        .flat_map(|p| p.terminals.iter().map(|t| t.id))
+                        .collect();
+                    for tid in doomed {
+                        app.release_browser(tid);
+                    }
                     let terminal_ids = app.state.delete_project_cascade(pid);
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
@@ -642,6 +669,12 @@ impl App {
                             .open_path(std::path::Path::new(&target), is_dir);
                     }
                 });
+            }
+            ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => {
+                self.confirm_top_browser_modal();
             }
             ModalForm::ExitApp { .. } => {
                 self.close_top_modal_confirm_with(|app| {

@@ -37,7 +37,8 @@ pub mod viewer_container;
 
 pub use badge::Badge;
 pub use browser_header::{
-    BrowserHeader, FittedUrl, HeaderSecurity, HeaderUrl, PaneFace, draw_pane_switch, fit_header_url,
+    BrowserHeader, BrowserTargets, FittedUrl, HeaderSecurity, HeaderUrl, PaneFace,
+    draw_pane_switch, fit_header_url,
 };
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{

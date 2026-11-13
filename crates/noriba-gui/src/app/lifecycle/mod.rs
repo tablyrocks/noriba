@@ -269,6 +269,7 @@ impl App {
             messaging_sync_start: false,
             viewer_copy_request: 0,
             viewer_declared: None,
+            browser_declared: None,
             viewer_watched: std::collections::HashSet::new(),
             viewer_watch_disabled: false,
             link_probes: Vec::new(),

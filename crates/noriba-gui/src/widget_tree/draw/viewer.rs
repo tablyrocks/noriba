@@ -24,7 +24,8 @@ pub(super) fn draw_viewer_container(
             view.kind == Some(noriba_viewer::resolve::DocumentKind::Pdf),
             view.pdf_page,
         )
-        .with_language(view.language.clone());
+        .with_language(view.language.clone())
+        .with_pane_switch(view.pane_switch.map(super::browser::pane_face));
     hits.push(card.body_rect(), 0.0, WidgetId::ViewerBody(tid));
     // A control dropped at a narrow width has a zero-width rect: no hit.
     for (i, r) in card
@@ -42,6 +43,16 @@ pub(super) fn draw_viewer_container(
         .filter(|(_, r)| r.width > 0.0)
     {
         hits.push(*r, 0.0, WidgetId::ViewerCopySegment(tid, i as u8));
+    }
+    if let Some(segments) = card.pane_segments(fonts) {
+        for (rect, front) in segments.iter().zip([
+            crate::browser::pane::PaneFront::File,
+            crate::browser::pane::PaneFront::Web,
+        ]) {
+            if rect.width > 0.0 {
+                hits.push(*rect, 0.0, WidgetId::PaneSwitch(tid, front));
+            }
+        }
     }
     let close = card.close_button().rect;
     hits.push(

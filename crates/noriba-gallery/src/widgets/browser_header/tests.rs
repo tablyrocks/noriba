@@ -224,3 +224,33 @@ fn open_targets_for_noriba_browser_have_their_own_texts() {
         open_intro(OpenTarget::Url, false)
     );
 }
+
+#[test]
+fn targets_gives_every_hit_rect_from_one_plan() {
+    let m = FixedAdvance { per_grapheme: 7.0 };
+    let h = BrowserHeader::new(Rect::new(0.0, 0.0, 700.0, 400.0), spoof())
+        .with_pane_switch(Some(PaneFace::Web))
+        .with_status(Some("Saved a.zip".into()), Some("Show in folder".into()))
+        .with_body_text(Some("Page crashed".into()))
+        .with_body_action(Some("Reload".into()));
+    let t = h.targets(&m);
+    assert_eq!(t.back, h.back_button().rect);
+    assert_eq!(t.forward, h.forward_button().rect);
+    assert_eq!(t.reload, h.reload_button().rect);
+    assert_eq!(t.close, h.close_button().rect);
+    assert_eq!(t.open, h.open_external_button(&m).rect);
+    assert_eq!(t.url, h.url_rect(&m));
+    assert_eq!(t.pane, h.pane_segments(&m));
+    assert_eq!(t.notice_close, h.notice_close_rect());
+    assert_eq!(t.notice_action, h.notice_action_rect(&m));
+    assert_eq!(t.body_action, h.body_action_rect(&m));
+}
+
+#[test]
+fn targets_has_no_notice_or_body_rects_without_them() {
+    let m = FixedAdvance { per_grapheme: 7.0 };
+    let h = BrowserHeader::new(Rect::new(0.0, 0.0, 700.0, 400.0), spoof());
+    let t = h.targets(&m);
+    assert!(t.pane.is_none() && t.notice_close.is_none());
+    assert!(t.notice_action.is_none() && t.body_action.is_none());
+}

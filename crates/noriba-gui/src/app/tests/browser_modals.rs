@@ -1,0 +1,361 @@
+//! #169: a page's alert / confirm / prompt / beforeunload and the download
+//! confirmation (spec §4 [dialogs], §5.8).
+
+use std::time::{Duration, Instant};
+
+use noriba_viewer::web::WebUrl;
+
+use crate::app::App;
+use crate::browser::event::{BrowserCommand, BrowserEvent, DialogAnswer, DialogKind};
+use crate::dispatch::WidgetAction;
+use crate::state::ids::TerminalId;
+use crate::state::modal::ModalForm;
+use crate::state::shell_choice::available_picker_shells;
+
+fn two_terminals() -> (App, TerminalId, TerminalId) {
+    let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
+    app.enable_fake_spawn_for_test();
+    let a = app.test_seed_active_terminal();
+    let b = app
+        .spawn_terminal(available_picker_shells()[0].shell)
+        .expect("second terminal");
+    app.dispatch(WidgetAction::SelectTerminal(a));
+    for t in [a, b] {
+        app.test_state_mut()
+            .open_web(t, WebUrl::parse("https://docs.google.com/d/1").unwrap());
+    }
+    app.resize(1600, 900);
+    app.render().expect("render");
+    (app, a, b)
+}
+
+fn generation(app: &App, t: TerminalId) -> u64 {
+    app.state().browser.get(t).unwrap().generation
+}
+
+fn dialog(request: u64, kind: DialogKind) -> BrowserEvent {
+    BrowserEvent::Dialog {
+        request,
+        kind,
+        domain: "docs.google.com".into(),
+        message: "Leave?".into(),
+        default_text: "default".into(),
+    }
+}
+
+fn answers(app: &App) -> Vec<(TerminalId, BrowserCommand)> {
+    app.window().test_browser_commands()
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..200 {
+        app.drive_modal_animation();
+        if app.state().modal_stack.is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the modal never closed");
+}
+
+#[test]
+fn a_dialog_is_shown_only_for_the_visible_front_page_and_hidden_ones_are_answered_at_once() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, b) = two_terminals();
+    let (ga, gb) = (generation(&app, a), generation(&app, b));
+
+    // The active terminal's front page: shown, with the page's domain.
+    app.on_browser_event(a, ga, dialog(1, DialogKind::Confirm));
+    assert_eq!(app.modal_stack().len(), 1);
+    assert!(matches!(
+        &app.modal_stack()[0].form,
+        ModalForm::BrowserDialog { domain, request: 1, .. } if domain == "docs.google.com"
+    ));
+    assert!(answers(&app).is_empty());
+
+    // A background terminal's dialog is answered with the harmless answer.
+    app.on_browser_event(b, gb, dialog(2, DialogKind::Confirm));
+    assert_eq!(app.modal_stack().len(), 1, "no second modal");
+    assert_eq!(
+        answers(&app),
+        vec![(
+            b,
+            BrowserCommand::AnswerDialog {
+                request: 2,
+                answer: DialogAnswer::Cancel
+            }
+        )]
+    );
+    // Each kind has its own do-nothing answer.
+    app.on_browser_event(b, gb, dialog(3, DialogKind::Alert));
+    app.on_browser_event(b, gb, dialog(4, DialogKind::BeforeUnload));
+    let last_two: Vec<_> = answers(&app).into_iter().rev().take(2).rev().collect();
+    assert_eq!(
+        last_two,
+        vec![
+            (
+                b,
+                BrowserCommand::AnswerDialog {
+                    request: 3,
+                    answer: DialogAnswer::Ok
+                }
+            ),
+            (
+                b,
+                BrowserCommand::AnswerDialog {
+                    request: 4,
+                    answer: DialogAnswer::Leave
+                }
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_dialog_while_the_window_is_minimized_is_answered_at_once() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.test_state_mut().window_state.minimized = true;
+    app.on_browser_event(a, g, dialog(7, DialogKind::Confirm));
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(answers(&app).len(), 1);
+}
+
+#[test]
+fn confirming_answers_ok_and_cancelling_answers_the_harmless_answer() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    app.on_browser_event(a, g, dialog(2, DialogKind::Confirm));
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    app.on_browser_event(a, g, dialog(3, DialogKind::BeforeUnload));
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    let got: Vec<DialogAnswer> = answers(&app)
+        .into_iter()
+        .filter_map(|(_, c)| match c {
+            BrowserCommand::AnswerDialog { answer, .. } => Some(answer),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            DialogAnswer::Text("default".into()),
+            DialogAnswer::Cancel,
+            DialogAnswer::Stay,
+        ]
+    );
+}
+
+#[test]
+fn the_third_dialog_within_ten_seconds_offers_mute_and_mute_dismisses_until_navigation() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    let t0 = Instant::now();
+    let mut offered = Vec::new();
+    for i in 0..3u64 {
+        app.test_on_browser_event_at(a, g, dialog(i, DialogKind::Alert), t0);
+        offered.push(matches!(
+            &app.modal_stack().last().unwrap().form,
+            ModalForm::BrowserDialog {
+                offer_mute: true,
+                ..
+            }
+        ));
+        // Alert: dismissing answers Ok (the page waits for it).
+        app.close_top_modal_cancel();
+        settle(&mut app);
+    }
+    assert_eq!(offered, vec![false, false, true]);
+
+    // The fourth: mute with the "Stop dialogs" button.
+    app.test_on_browser_event_at(a, g, dialog(10, DialogKind::Confirm), t0);
+    // The burst's secondary button is "Stop dialogs": the harmless answer
+    // and a mute. (Esc would answer the same without muting.)
+    app.dispatch(WidgetAction::ModalCancel);
+    settle(&mut app);
+    app.test_on_browser_event_at(a, g, dialog(11, DialogKind::Confirm), t0);
+    assert!(
+        app.modal_stack().is_empty(),
+        "muted: answered automatically"
+    );
+    assert!(matches!(
+        answers(&app).last(),
+        Some((
+            _,
+            BrowserCommand::AnswerDialog {
+                request: 11,
+                answer: DialogAnswer::Cancel
+            }
+        ))
+    ));
+
+    // A navigation starts a new document: dialogs show again.
+    app.test_on_browser_event_at(a, g, BrowserEvent::NavigationStarting, t0);
+    app.test_on_browser_event_at(a, g, dialog(12, DialogKind::Confirm), t0);
+    assert_eq!(app.modal_stack().len(), 1);
+}
+
+#[test]
+fn closing_a_terminal_drops_its_browser_modals() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    assert_eq!(app.modal_stack().len(), 1);
+    // A second modal (a download) for the same terminal, stacked on top.
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 5,
+            file_name: "setup.exe".into(),
+        },
+    );
+    assert_eq!(app.modal_stack().len(), 2);
+    app.close_terminal(a);
+    assert!(app.modal_stack().is_empty());
+    let cmds = answers(&app);
+    assert!(cmds.contains(&(
+        a,
+        BrowserCommand::AnswerDialog {
+            request: 1,
+            answer: DialogAnswer::Cancel
+        }
+    )));
+    assert!(cmds.contains(&(
+        a,
+        BrowserCommand::ResolveDownload {
+            request: 5,
+            keep: false
+        }
+    )));
+    // The answers go out before the view is closed.
+    let close_at = cmds
+        .iter()
+        .position(|c| *c == (a, BrowserCommand::Close))
+        .expect("a Close");
+    assert!(close_at > 1);
+}
+
+#[test]
+fn an_executable_download_asks_save_or_discard() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    let confirm = |request| BrowserEvent::DownloadConfirm {
+        request,
+        file_name: "setup\u{202E}.exe".into(),
+    };
+    app.on_browser_event(a, g, confirm(1));
+    assert!(matches!(
+        &app.modal_stack()[0].form,
+        ModalForm::BrowserDownload { file_name, request: 1, .. } if file_name == "setup.exe"
+    ));
+    // Discard (Cancel, Esc) resolves keep: false.
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert_eq!(
+        answers(&app).last(),
+        Some(&(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 1,
+                keep: false
+            }
+        ))
+    );
+    // Save resolves keep: true.
+    app.on_browser_event(a, g, confirm(2));
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert_eq!(
+        answers(&app).last(),
+        Some(&(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 2,
+                keep: true
+            }
+        ))
+    );
+}
+
+#[test]
+fn a_download_nobody_can_see_is_discarded_at_once() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, _, b) = two_terminals();
+    let g = generation(&app, b);
+    app.on_browser_event(
+        b,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 9,
+            file_name: "a.exe".into(),
+        },
+    );
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(
+        answers(&app),
+        vec![(
+            b,
+            BrowserCommand::ResolveDownload {
+                request: 9,
+                keep: false
+            }
+        )]
+    );
+}
+
+#[test]
+fn the_link_confirmation_and_clear_data_confirmation_act_only_on_confirm() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, b) = two_terminals();
+    app.push_modal(crate::state::modal::Modal::open_in_browser(
+        b,
+        "https://example.org/x".into(),
+    ));
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert_eq!(
+        app.state().browser.get(b).unwrap().url.as_str(),
+        "https://docs.google.com/d/1"
+    );
+    app.push_modal(crate::state::modal::Modal::open_in_browser(
+        b,
+        "https://example.org/x".into(),
+    ));
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert_eq!(
+        app.state().browser.get(b).unwrap().url.as_str(),
+        "https://example.org/x"
+    );
+    // Opening in a background terminal moves nothing.
+    assert_eq!(app.state().active_terminal, Some(a));
+
+    app.push_modal(crate::state::modal::Modal::clear_browser_data());
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert!(
+        !answers(&app)
+            .iter()
+            .any(|(_, c)| *c == BrowserCommand::ClearData)
+    );
+    app.push_modal(crate::state::modal::Modal::clear_browser_data());
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert!(
+        answers(&app)
+            .iter()
+            .any(|(_, c)| *c == BrowserCommand::ClearData)
+    );
+}

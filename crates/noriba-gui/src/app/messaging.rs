@@ -160,10 +160,7 @@ impl App {
             | IpcRequest::FindStep { .. }
             | IpcRequest::Outline { .. }
             | IpcRequest::ViewStatus { .. } => self.answer_view_request(req),
-            // Placeholder until the web slot lands (Task 10 of #169).
-            IpcRequest::OpenUrl { .. } => {
-                IpcStep::Reply(IpcResponse::err("web pages are not supported yet"))
-            }
+            IpcRequest::OpenUrl { .. } => IpcStep::Reply(self.answer_browser_ipc(req)),
             other => IpcStep::Reply(self.answer_ipc_request(other)),
         }
     }

@@ -327,6 +327,8 @@ impl App {
             let _ = host.leave(tid);
         }
         let watched = self.viewer_watched_generations();
+        // #169: its page's modals are answered and its view closed first.
+        self.release_browser(tid);
         self.state.close_terminal(tid);
         self.viewer_unwatch_gone(&watched);
         // Only the active terminal's bar needs a hand-off — closing a

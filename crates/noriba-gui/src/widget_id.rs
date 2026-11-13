@@ -53,6 +53,24 @@ pub enum WidgetId {
     /// v0.5.0: `Quote | Plain` segment (0 = Quote, 1 = Plain).
     ViewerCopySegment(TerminalId, u8),
     ViewerClose(TerminalId),
+    /// #169: the browser header's back / forward / reload-or-stop buttons.
+    BrowserBack(TerminalId),
+    BrowserForward(TerminalId),
+    BrowserReloadStop(TerminalId),
+    /// #169: the URL field (a click copies the URL).
+    BrowserUrl(TerminalId),
+    /// #169: `↗`, open the page in the OS browser (after a confirmation).
+    BrowserOpenExternal(TerminalId),
+    BrowserClose(TerminalId),
+    /// #169: the page area (the web view covers it).
+    BrowserBody(TerminalId),
+    /// #169: the notice strip's action (`Show in folder`) and its close.
+    BrowserNoticeAction(TerminalId),
+    BrowserNoticeClose(TerminalId),
+    /// #169: the `Reload` button under `Page crashed` in the body.
+    BrowserBodyAction(TerminalId),
+    /// #169: one segment of the `[file | web]` switch.
+    PaneSwitch(TerminalId, crate::browser::pane::PaneFront),
     ProjectHeader,
     EditProjectButton(ProjectId),
     DeleteProjectButton(ProjectId),

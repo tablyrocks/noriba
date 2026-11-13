@@ -17,6 +17,7 @@ use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
+mod browser;
 mod confirm;
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
@@ -74,6 +75,34 @@ pub enum ModalForm {
         kind: noriba_viewer::link::ExternalKind,
         target: String,
     },
+    /// #169: confirm opening a link in noriba's own browser pane of `tid`.
+    OpenInBrowser {
+        tid: TerminalId,
+        url: String,
+    },
+    /// #169: a page's alert / confirm / prompt / beforeunload, shown for the
+    /// visible front page only. `generation` and `request` say which page
+    /// and which dialog the answer is for. `input` is the prompt's text.
+    BrowserDialog {
+        tid: TerminalId,
+        generation: u64,
+        request: u64,
+        kind: crate::browser::event::DialogKind,
+        domain: String,
+        message: String,
+        input: String,
+        /// The burst limiter offers to stop this page's dialogs.
+        offer_mute: bool,
+    },
+    /// #169: an executable download: save or discard.
+    BrowserDownload {
+        tid: TerminalId,
+        generation: u64,
+        request: u64,
+        file_name: String,
+    },
+    /// #169: "Clear browser data?" (the settings button).
+    ClearBrowserData,
     /// v0.4.24: About noriba (spec §4). One OK button.
     About {
         info: AboutInfo,
@@ -100,6 +129,10 @@ impl ModalForm {
             ModalForm::CloseTerminal { .. } => "CloseTerminal",
             ModalForm::ExitApp { .. } => "ExitApp",
             ModalForm::OpenExternal { .. } => "OpenExternal",
+            ModalForm::OpenInBrowser { .. } => "OpenInBrowser",
+            ModalForm::BrowserDialog { .. } => "BrowserDialog",
+            ModalForm::BrowserDownload { .. } => "BrowserDownload",
+            ModalForm::ClearBrowserData => "ClearBrowserData",
             ModalForm::About { .. } => "About",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
@@ -321,6 +354,7 @@ impl Modal {
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
             ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
             ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
         }
@@ -333,10 +367,15 @@ impl Modal {
     pub fn focusable_count(&self) -> usize {
         match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
+            form if browser::is_alert(form) => 1,
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => 2,
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
             ModalForm::About { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
@@ -359,9 +398,14 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
+            form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
             ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => match self.focused_ordinal {
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => match self.focused_ordinal {
                 0 => WidgetId::ModalSecondaryButton,
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
@@ -412,7 +456,7 @@ impl Modal {
     /// the draw walker and the hit-test walker so their child geometry
     /// never disagrees.
     pub fn build_form_view(&mut self, projects: &[Project], viewport: Rect) -> ModalFormView {
-        let title = self.title().to_string();
+        let title = self.title().into_owned();
         let focused_ordinal = self.focused_ordinal;
         let primary_enabled = self.primary_enabled(projects);
         let primary_label = self.primary_label();
@@ -602,6 +646,55 @@ impl Modal {
                     ],
                 }
             }
+            form if browser::is_alert(form) => {
+                let btn_rects = frame.footer_button_rects(1);
+                ModalFormView::Confirm {
+                    title,
+                    body_lines,
+                    mono_from: browser::mono_from(form),
+                    buttons: vec![ButtonView {
+                        rect: btn_rects[0],
+                        label: "OK".into(),
+                        kind: ModalButtonKind::Primary,
+                        enabled: true,
+                        focused: true,
+                        widget_id: WidgetId::ModalPrimaryButton,
+                    }],
+                }
+            }
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => {
+                let btn_rects = frame.footer_button_rects(2);
+                ModalFormView::Confirm {
+                    title,
+                    body_lines,
+                    mono_from: browser::mono_from(form),
+                    buttons: vec![
+                        ButtonView {
+                            rect: btn_rects[0],
+                            label: browser::secondary_label(form).into(),
+                            kind: ModalButtonKind::Secondary,
+                            enabled: true,
+                            focused: focused_ordinal == 0,
+                            widget_id: WidgetId::ModalSecondaryButton,
+                        },
+                        ButtonView {
+                            rect: btn_rects[1],
+                            label: browser::action_label(form).into(),
+                            kind: if matches!(form, ModalForm::ClearBrowserData) {
+                                ModalButtonKind::Destructive
+                            } else {
+                                ModalButtonKind::Primary
+                            },
+                            enabled: true,
+                            focused: focused_ordinal == 1,
+                            widget_id: WidgetId::ModalDestructiveButton,
+                        },
+                    ],
+                }
+            }
             ModalForm::About { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
                 ModalFormView::Confirm {
@@ -660,6 +753,13 @@ impl Modal {
                 ModalFrame::DEFAULT_WIDTH_DIP,
                 open_external::desired_height(*kind, target),
             ),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                browser::desired_height(form, cfg!(target_os = "macos")),
+            ),
             ModalForm::About { .. } => {
                 // Title, top padding, four body lines (BodyMd + 4 DIP gap, as
                 // `draw_modal_body_lines` lays them out), bottom padding, footer.
@@ -676,17 +776,21 @@ impl Modal {
         }
     }
 
-    fn title(&self) -> &'static str {
+    fn title(&self) -> std::borrow::Cow<'static, str> {
         match &self.form {
-            ModalForm::NewProject { .. } => "New project",
-            ModalForm::RenameProject { .. } => "Rename project",
-            ModalForm::DeleteProject { .. } => "Delete project?",
-            ModalForm::CloseTerminal { .. } => "Close terminal?",
-            ModalForm::ExitApp { .. } => "Quit noriba?",
-            ModalForm::About { .. } => "About noriba",
-            ModalForm::OpenExternal { kind, .. } => open_external::title(*kind),
-            ModalForm::ShellPicker { .. } => "New terminal",
-            ModalForm::TerminalSettings(_) => "Settings",
+            ModalForm::NewProject { .. } => "New project".into(),
+            ModalForm::RenameProject { .. } => "Rename project".into(),
+            ModalForm::DeleteProject { .. } => "Delete project?".into(),
+            ModalForm::CloseTerminal { .. } => "Close terminal?".into(),
+            ModalForm::ExitApp { .. } => "Quit noriba?".into(),
+            ModalForm::About { .. } => "About noriba".into(),
+            ModalForm::OpenExternal { kind, .. } => open_external::title(*kind).into(),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => browser::title(form),
+            ModalForm::ShellPicker { .. } => "New terminal".into(),
+            ModalForm::TerminalSettings(_) => "Settings".into(),
         }
     }
 
@@ -760,6 +864,10 @@ impl Modal {
                 ]
             }
             ModalForm::OpenExternal { kind, target } => open_external::body_lines(*kind, target),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => browser::body_lines(form, cfg!(target_os = "macos")),
             ModalForm::About { info } => info.body_lines(),
             _ => vec![],
         }

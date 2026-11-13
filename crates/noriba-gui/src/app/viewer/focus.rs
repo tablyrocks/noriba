@@ -3,6 +3,7 @@
 //! room for the browser's focus rules, which sit beside these).
 
 use super::App;
+use crate::browser::pane::PaneFront;
 use crate::viewer::surface::ViewerSurfaceSpec;
 
 impl App {
@@ -22,7 +23,9 @@ impl App {
     pub(in crate::app) fn viewer_focusable(&self) -> bool {
         self.state.viewer.platform_error.is_none()
             && self.state.active_terminal.is_some_and(|t| {
-                self.viewer_declared == Some(t) && self.state.viewer.get(t).is_some()
+                self.viewer_declared == Some(t)
+                    && self.state.viewer.get(t).is_some()
+                    && self.state.effective_front(t) == Some(PaneFront::File)
             })
     }
 
@@ -34,10 +37,10 @@ impl App {
         let shown = tree_shows_viewer
             && !self.inline_modal_shown()
             && self.state.viewer.platform_error.is_none()
-            && self
-                .state
-                .active_terminal
-                .is_some_and(|t| self.state.viewer.get(t).is_some());
+            && self.state.active_terminal.is_some_and(|t| {
+                self.state.viewer.get(t).is_some()
+                    && self.state.effective_front(t) == Some(PaneFront::File)
+            });
         if !shown {
             self.set_viewer_focused(false);
         }
@@ -65,7 +68,7 @@ impl App {
     /// a focused viewer page hollows it (spec D6). Focus reports to the
     /// shell (`attention.rs`) deliberately keep using the window state.
     pub(in crate::app) fn grid_window_focused(&self) -> bool {
-        self.state.window_state.focused && !self.state.viewer.focused
+        self.state.window_state.focused && !self.state.viewer.focused && !self.state.browser.focused
     }
 
     /// Whether the active terminal's viewer page currently has focus.
@@ -89,8 +92,12 @@ impl App {
     pub(in crate::app) fn toggle_viewer_focus(&mut self) {
         if self.state.viewer.focused {
             self.set_viewer_focused(false);
+        } else if self.state.browser.focused {
+            self.set_browser_focused(false);
         } else if self.viewer_focusable() {
             self.set_viewer_focused(true);
+        } else if self.browser_focusable() {
+            self.set_browser_focused(true);
         }
     }
 

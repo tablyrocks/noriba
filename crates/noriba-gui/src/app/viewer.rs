@@ -165,11 +165,11 @@ impl App {
                     }
                 }
             }
-            IpcRequest::Close { terminal, .. } => {
+            IpcRequest::Close { terminal, slot } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                self.close_viewer(tid);
+                self.close_pane(tid, slot);
                 IpcResponse::ok()
             }
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
@@ -186,16 +186,20 @@ impl App {
         }
     }
 
-    pub fn close_viewer(&mut self, tid: TerminalId) {
+    /// Closes the file slot of `tid` (a page still open comes forward).
+    /// `true` when there was a file.
+    pub fn close_viewer(&mut self, tid: TerminalId) -> bool {
         let generation = self.state.viewer.get(tid).map(|s| s.generation);
         let active = self.state.active_terminal == Some(tid);
-        if self.state.viewer.close(tid, active) {
-            if let Some(generation) = generation {
-                self.viewer_unwatch(tid, generation);
-            }
-            self.mark_dirty();
-            self.invalidate();
+        if !self.state.close_file(tid, active) {
+            return false;
         }
+        if let Some(generation) = generation {
+            self.viewer_unwatch(tid, generation);
+        }
+        self.mark_dirty();
+        self.invalidate();
+        true
     }
 
     /// Open `path` in `tid`'s viewer and start watching it. A previous
@@ -205,7 +209,7 @@ impl App {
             self.viewer_unwatch(tid, old);
         }
         let active = self.state.active_terminal == Some(tid);
-        self.state.viewer.open(tid, path, active);
+        self.state.open_file(tid, path, active);
         // Watch at once, even in the background, so the document is ready
         // the moment the terminal is activated.
         self.viewer_watch(tid);
@@ -276,6 +280,7 @@ impl App {
         if active != self.viewer_last_active {
             self.viewer_last_active = active;
             self.set_viewer_focused(false);
+            self.set_browser_focused(false);
         }
         let Some(tid) = active else { return };
         if self.state.viewer.has_unseen(tid) {
@@ -543,6 +548,12 @@ impl App {
         if matches!(chord, ClipboardChord::Paste) && self.remote_input_has_focus() {
             return self.remote_input_paste();
         }
+        // #169: a focused page owns the clipboard chords too, but they do
+        // nothing: copy and paste there are the page's own (Ctrl+C / V, its
+        // context menu), and nothing may be pasted into the page by noriba.
+        if self.browser_has_focus() {
+            return true;
+        }
         match (chord, self.viewer_has_focus()) {
             (ClipboardChord::Copy, true) => {
                 self.viewer_copy_request += 1;
@@ -594,7 +605,7 @@ impl App {
 
     /// Whether a modal is drawn over the main window (not in its own
     /// window); the page would cover it, so the surface hides (spec §4.7).
-    fn inline_modal_shown(&self) -> bool {
+    pub(in crate::app) fn inline_modal_shown(&self) -> bool {
         !self.state.modal_stack.is_empty() && !self.modal_is_native()
     }
 
@@ -611,6 +622,10 @@ impl App {
     /// frame, or `None` when it has no viewer or no body rect was drawn.
     pub fn viewer_surface(&self) -> Option<ViewerSurfaceSpec> {
         let tid = self.state.active_terminal?;
+        // #169: only while the file pane is in front.
+        if self.state.effective_front(tid) != Some(crate::browser::pane::PaneFront::File) {
+            return None;
+        }
         let s = self.state.viewer.get(tid)?;
         let body = self.viewer_body_rect(tid)?;
         Some(ViewerSurfaceSpec {
