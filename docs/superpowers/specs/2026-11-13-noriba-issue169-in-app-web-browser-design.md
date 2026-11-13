@@ -210,7 +210,7 @@ pub enum PaneFront { File, Web }
    - ファイルへの相対リンクは今のまま。
 5. **ブラウザの中のリンク**: そのまま同じ WebView で移動する。
    - `target=_blank` と `window.open` も、URL を確かめてから同じ WebView で開く (新しい窓は作らない)。
-   - 移動できるスキームは §4 のとおり。取り消したときは、ヘッダーに短く知らせる。
+   - 移動できるスキームは §4 のとおり。取り消したときは、ヘッダーの下の帯 (§5.4) に短く知らせる。
 
 ### 5.4 ヘッダー
 
@@ -233,7 +233,12 @@ pub enum PaneFront { File, Web }
 - **📄 / 🌐**: 両方の枠があるときだけ出す切り替え。ファイルのヘッダーと同じ位置 (閉じるボタンのすぐ左) に置くので、↗ はその左になる (Task 9 で決定)。ギャラリーとヘッダーでは、色付きの絵文字ではなく単色のアイコン (#158 の決まり) で描く。
 - **↗**: OS のブラウザで開く (確認あり)。
 - **✕**: 前に出ている枠を閉じる。
-- **知らせ** (`BrowserNotice`): ヘッダーの状態の文字に数秒出す。例: 「Saved report.pdf (Show in folder)」「Blocked a link to another app」「Page crashed (Reload)」。#213 の「死んだターミナルのヘッダー表示」と同じ場所と書き方にする。
+- **知らせ** (`BrowserNotice`): ヘッダーには出さず、**ヘッダーのすぐ下の帯** (知らせのある間だけ出る、高さ約 28 DIP、ビューアの幅いっぱい) に出す。帯の分だけページの表示が下がる。ヘッダーの URL の表示とボタンの並びは動かない (2026-11-13、Task 9 の見た目の確認で洋一郎さんが決定。ビューアの幅ではヘッダーに知らせを詰められないため)。
+  - 帯の中身: 知らせの文字 (#213 の状態の表示と同じ色分け)、操作 (あれば)、閉じる ✕。
+  - 「Saved <名前>」+「Show in folder」: 約 8 秒で消える。「Blocked a link to another app」: 約 5 秒で消える。✕ ですぐ消せる。
+  - 「Page crashed」: 帯は出さず、本文の「Page crashed」と Reload のボタン (§5.10) だけにする。
+  - 「Copied」: 文字は出さず、URL の欄を一瞬だけ強調する (ユーザー自身のクリックへの反応なので)。
+  - リンクにマウスを乗せたときに行き先を出すステータスバーは、この Issue では作らない (別の Issue。macOS ではページからの通信口が要るため)。
   - ファイル名は、ダウンロードと同じく bidi 文字と制御文字を取り除いてから出す。
 - ファイルが前のときのヘッダーは今のまま。ウェブの枠もあれば 📄 / 🌐 が加わる。
 
@@ -356,7 +361,7 @@ pub enum PaneFront { File, Web }
 | 証明書のエラー | 止める (エラーのページ、越えられない) |
 | Basic / Digest / NTLM 認証、クライアント証明書 | キャンセルする |
 | `target=_blank` / `window.open` | URL を確かめてから、同じ WebView で開く |
-| 許可していないスキームへの移動、OS のアプリの呼び出し | 取り消して、ヘッダーに知らせる |
+| 許可していないスキームへの移動、OS のアプリの呼び出し | 取り消して、ヘッダーの下の帯に知らせる |
 | ブラウザのデータを消す | 設定画面のボタン。Windows は、ブラウザの WebView があれば、その Profile の `ICoreWebView2Profile2::ClearBrowsingDataAll`。1 つも無ければ (環境を作る前なら) 保存先のフォルダを消す。macOS は `removeDataOfTypes:modifiedSince:completionHandler:` を `WKWebsiteDataStore.allWebsiteDataTypes` と `NSDate.distantPast` で呼ぶ |
 
 ### 5.9 起動し直したときの復元
@@ -474,7 +479,7 @@ WebMCP の Issue で、次のことが守れるようにしておく。
 10. **表示中のページの `beforeunload`**: 「Leave this page?」の Leave / Stay の確認を出す。隠れているページは §4 のとおり、自動で離れる。
 11. **COM の後始末の順番**: `shutdown_webviews()` で、ブラウザ → 文書ビューア → `CoUninitialize` の順にする。
 12. **決まりの文書の誤り**: `architecture.md` §7 の `DispatchOp` の場所を、`platform/windows/dispatcher.rs` に正す。
-13. **知らせの場所**: #213 と同じ書き方で、ブラウザのヘッダー (ビューアのカードのヘッダー) の状態の文字に出す。
+13. **知らせの場所**: #213 と同じ色分けで、ヘッダーのすぐ下の帯に出す (Task 9 の見た目の確認で変更。§5.4)。
 14. **Markdown のリンクの見えている文字**: `textContent` の前後の空白を除き、空白の連続を 1 つにまとめ、2,048 文字までにする。空なら `text` を送らない (= 「違う」)。
 15. **QA の既存の行**: `links.toml` に加えて、`viewer.toml` の Markdown の http(s) リンクの行と、macOS のリンクの行も、経路の変更に合わせて直す。
 16. **ファイルの大きさ**: §5.11 の 3 ファイルのほかに、`noriba-viewer/src/protocol.rs` (984 行)、`noriba-config/src/settings.rs` (1,019 行)、`platform/windows/mod.rs` (1,640 行)、`app/modal_ops.rs` (1,000 行) にも足さない。必要なら、ふるまいを変えない分割を先にする。
