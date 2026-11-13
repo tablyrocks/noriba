@@ -1,11 +1,14 @@
 pub mod app_state;
 mod app_state_nav;
+mod app_state_pane;
 mod app_state_previews;
 mod app_state_remote;
 pub mod ids;
 pub mod login_shell;
 pub mod modal;
 mod notice;
+#[cfg(test)]
+mod pane_tests;
 pub mod persist;
 pub mod project;
 pub mod remote;
