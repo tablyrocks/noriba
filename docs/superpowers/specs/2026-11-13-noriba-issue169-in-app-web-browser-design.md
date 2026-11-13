@@ -328,6 +328,21 @@ pub enum PaneFront { File, Web }
 - **状態の監視**: KVO で `URL` / `title` / `canGoBack` / `canGoForward` / `isLoading` / `hasOnlySecureContent` を見る。
 - **片付け**: 今の文書ビューアは WKWebView を作り直さずに使い回している (壊してもメモリが戻らないため。spike)。ブラウザは、ターミナルを閉じたときに `removeFromSuperview` して放す。メモリの戻り方は最初のタスクで計測し、戻らないなら「閉じた WebView を、次のブラウザに使い回す (`about:blank` にしてから)」に切り替える。
 
+**計測結果 (2026-11-13、Task 1)**
+
+| 計測 | 結果 |
+|---|---|
+| Windows: 同じ環境のブラウザ WebView のメモリ (WebView2 157.0.4341.46、別々のサイト、`PrivateUsage` の合計、2 回) | 1 つ目 約 140 MB (ブラウザ本体 34 / ページ 25 / GPU 62 / そのほか 20)。2 つ目以降は 1 つあたり **+26〜30 MB** (ページのプロセス約 24 MB + ブラウザ本体の増分約 4.5 MB)。GPU とそのほかは増えない。違うサイトのページは別々のプロセスになる |
+| Windows: visual hosting でのファイル選択画面 | **出る**。選んだファイルがページに渡る (洋一郎さんが確認) |
+| Windows: `LaunchingExternalUriScheme` を登録しないときの標準の動き | `mailto:` は OS のアプリ選択画面が出る。`ms-settings:` は**確認なしで設定アプリが開く**。iframe の中の `ms-settings:` も**確認なしで開く**。→ §4 のとおり、必ず取り消す必要があることを確かめた |
+| macOS: WKWebView を閉じたときのメモリ (macOS 27.0.1、WebKit 22625、M1 Pro、5 回) | 閉じて放すと、WebContent のプロセス (約 64 MB) は 5 秒以内に終わり、メモリが戻る。ハーネス自身は最初より約 10 MB 多いが、回数を重ねても増えない |
+| macOS: `about:blank` にして使い回す場合 (5 回) | 同じプロセスが残り、`about:blank` にしても戻らない (53 → 139 MB と増えた。原因は未計測。back/forward cache の可能性) |
+
+**結論**
+- Windows: 案 B (ブラウザを開いたターミナルごとに WebView) のままでよい。5 つのターミナルで開いても、1 つ目のあとの増分は約 +110〜120 MB。
+- Windows: ファイルのアップロードは、WebView2 の標準のファイル選択画面を使う。
+- macOS: ブラウザの寿命は **A (ターミナルを閉じたら放す)**。WKWebView を本当に解放するため、delegate、KVO、ブロック、autorelease の参照を全部外す (残るとプロセスが終わらない)。macOS の計測のハーネスでは、autorelease pool の外で放したときにプロセスが残り、保存先の削除が「in use」で失敗した。
+
 ### 5.8 ブラウザの機能
 
 | 機能 | 扱い |

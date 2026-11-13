@@ -49,7 +49,7 @@ spec が求めているのに、どのタスクのテストにも自然には入
 **Interfaces:**
 - Produces: spec §5.7「計測結果 (2026-11-xx)」。Task 12〜15 はここの結論を読む。特に「macOS の閉じた WKWebView のメモリが戻るか」→ Task 14 の寿命の作り (A: 放す / B: 使い回す)。
 
-- [ ] **Step 1: 計測用の spike ブランチを別の worktree に作る**
+- [x] **Step 1: 計測用の spike ブランチを別の worktree に作る**
 
 ```powershell
 git fetch origin
@@ -58,26 +58,26 @@ git worktree add ..\noriba-measure169 -b spike/issue-169-measure origin/spike/is
 
 Expected: worktree ができる。ここでのコードは計測のためだけで、feature ブランチには入れない。
 
-- [ ] **Step 2: Windows — 同じ環境の 2 つ目以降の WebView のメモリ**
+- [x] **Step 2: Windows — 同じ環境の 2 つ目以降の WebView のメモリ**
   - `crates/noriba-gui/examples/measure_browser_env.rs` (spike ブランチだけ) を書く: 一時フォルダ (`tempfile::tempdir()`) を data dir にして `CreateCoreWebView2EnvironmentWithOptions` を 1 回、隠した HWND に `CreateCoreWebView2CompositionController` を 1〜4 個作る。各 WebView は、`127.0.0.1:<port>` の別々のポートで出すテスト用ページ (別サイト扱い = 別の renderer) を開く。
   - `ICoreWebView2Environment8::GetProcessInfos` で WebView2 のプロセスを列挙し、`K32GetProcessMemoryInfo` の `PrivateUsage` を合計する。1 つ目、2 つ目、3 つ目、4 つ目の増分を MB で出す。
   - 実行: `cargo run -p noriba-gui --example measure_browser_env`。洋一郎さんの `noriba.exe` とは別プロセス、別の data dir。
 
-- [ ] **Step 3: Windows — visual hosting でのファイル選択画面と `LaunchingExternalUriScheme` の標準の動き**
+- [x] **Step 3: Windows — visual hosting でのファイル選択画面と `LaunchingExternalUriScheme` の標準の動き**
   - spike のビルド (`0f312369` の状態) を、`NORIBA_NO_SINGLE_INSTANCE=1`、`NORIBA_SPIKE_BROWSER=1`、`NORIBA_SPIKE_DIR=<一時フォルダ>`、`NORIBA_SPIKE_CONFIG_DIR=<一時フォルダ>`、`NORIBA_SPIKE_URL=http://127.0.0.1:8169/measure.html` で起動する (ふだんの設定にも保存先にも触れない)。
   - `measure.html` に `<input type=file>`、`<a href="mailto:a@example.com">`、`<a href="ms-settings:">` を置く。
   - 洋一郎さんに頼む: ファイル選択を押して OS の画面が出るか / 出た画面でファイルを選べるか。2 つのリンクを押して、WebView2 が何をするか (確認の画面が出る / そのまま OS のアプリが起動する / 何も起きない)。
 
-- [ ] **Step 4: macOS — WKWebView を閉じたときのメモリの戻り方** (mac ロールに `noriba-cli msg send` で依頼)
+- [x] **Step 4: macOS — WKWebView を閉じたときのメモリの戻り方** (mac ロールに `noriba-cli msg send` で依頼)
   - `crates/noriba-gui/tests/macos_events/measure.rs` (spike ブランチだけ) に main-thread テストを書く: テスト専用の UUID (`Uuid::new_v4()`) の `dataStoreForIdentifier:` で WKWebView を作り、`127.0.0.1` のページを読み込む → `_webProcessIdentifier` (KVC、計測だけで使う非公開の値) の pid の `proc_pid_rusage(RUSAGE_INFO_V4).ri_phys_footprint` とハーネス自身の footprint を記録 → `removeFromSuperview` して放す → 5 秒待って、その pid が残っているかと footprint を記録。これを 5 回繰り返す。最後に `removeDataStoreForIdentifier:completionHandler:` で消す。
   - 比べるために、同じ 5 回を「放さずに `about:blank` にして使い回す」でも測る。
 
-- [ ] **Step 5: 結果を spec §5.7 に書き足す (feature ブランチで)**
+- [x] **Step 5: 結果を spec §5.7 に書き足す (feature ブランチで)**
   - §5.7 の末尾に「**計測結果 (2026-11-xx)**」の表を足す: Windows の 1〜4 個目の増分 (MB)、ファイル選択画面 (出た / 出ない)、`LaunchingExternalUriScheme` の標準の動き、macOS の 5 回の footprint と pid の残り方、使い回しとの比較。
   - 結論を 1 行ずつ書く: macOS のブラウザの寿命を「A: 閉じたら放す」か「B: `about:blank` にして次のブラウザに使い回す」か (spec §5.7 macOS の片付けの条件どおり)。Windows のファイル選択画面が出なかった場合は、Task 12 に入る前に洋一郎さんに判断を仰ぐ (spec §7「spec を直してから進める」)。
   - 計測のあとで worktree を片付ける: `git worktree remove ..\noriba-measure169`。spike ブランチは push しない (洋一郎さんの指示があれば別)。
 
-- [ ] **Step 6: コミット、push、Draft PR**
+- [x] **Step 6: コミット、push、Draft PR**
 
 ```powershell
 git add docs/superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md docs/superpowers/plans/2026-11-13-noriba-issue169-in-app-web-browser.md
