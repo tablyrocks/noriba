@@ -1,0 +1,91 @@
+//! `#[doc(hidden)]` test entry points for the browser host (#169).
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
+use windows::Win32::Foundation::HWND;
+
+use super::host::ViewSlot;
+use super::{Internal, ProcessKind, key};
+use crate::state::ids::TerminalId;
+
+pub fn phase(hwnd: HWND, tid: TerminalId) -> &'static str {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        None if h.is_unavailable() => "failed",
+        None => "idle",
+        Some(ViewSlot::Creating { .. }) => "creating",
+        Some(ViewSlot::Ready(_)) => "ready",
+    })
+    .unwrap_or("idle")
+}
+
+pub fn view_count(hwnd: HWND) -> usize {
+    super::with_host(hwnd, |h| h.views.len()).unwrap_or(0)
+}
+
+pub fn visible(hwnd: HWND, tid: TerminalId) -> Option<bool> {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => v.visible,
+        _ => None,
+    })
+    .flatten()
+}
+
+/// Run `js` in `tid`'s ready page; `None` before the WebView exists.
+pub fn eval_start(hwnd: HWND, tid: TerminalId, js: &str) -> Option<u64> {
+    super::with_host(hwnd, |h| h.eval_start(tid, js)).flatten()
+}
+
+pub fn eval_result(hwnd: HWND, id: u64) -> Option<String> {
+    super::with_host(hwnd, |h| h.eval_result(id)).flatten()
+}
+
+thread_local! {
+    static FAILED_INTERFACE: RefCell<HashMap<isize, &'static str>> = RefCell::new(HashMap::new());
+    static FAIL_ATTACH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+}
+
+/// Make `name` (an entry of `REQUIRED`) look missing for this window.
+pub fn fail_interface(hwnd: HWND, name: &'static str) {
+    FAILED_INTERFACE.with(|m| m.borrow_mut().insert(key(hwnd), name));
+}
+
+pub(super) fn interface_failed(hwnd: HWND, name: &str) -> bool {
+    FAILED_INTERFACE.with(|m| m.borrow().get(&key(hwnd)).is_some_and(|n| *n == name))
+}
+
+/// Make the next attach of this window fail right after its visual was added
+/// (the cleanup path of a half-made WebView). The browser's own seam: it
+/// never reads the viewer's.
+pub fn inject_attach_failure(hwnd: HWND) {
+    FAIL_ATTACH.with(|s| s.borrow_mut().insert(key(hwnd)));
+}
+
+pub(super) fn take_attach_failure(hwnd: HWND) -> bool {
+    FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)))
+}
+
+/// Move real focus into `tid`'s ready page as a script would, without a
+/// declaration or a mouse press.
+pub fn move_focus_unannounced(hwnd: HWND, tid: TerminalId) {
+    super::with_host(hwnd, |h| {
+        if let Some(ViewSlot::Ready(v)) = h.views.get(&tid) {
+            v.move_focus();
+        }
+    });
+}
+
+/// Queue a `ProcessFailed` exactly as the WebView2 callback would.
+pub fn process_failed(hwnd: HWND, tid: TerminalId, browser_process: bool) {
+    let kind = if browser_process {
+        ProcessKind::Browser
+    } else {
+        ProcessKind::Render
+    };
+    super::queue_internal(hwnd, Internal::ProcessFailed(tid, kind));
+}
+
+/// A destroyed window keeps no seam.
+pub(super) fn clear_window(hwnd: HWND) {
+    FAILED_INTERFACE.with(|m| m.borrow_mut().remove(&key(hwnd)));
+    FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)));
+}

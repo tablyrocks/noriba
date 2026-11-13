@@ -30,6 +30,19 @@ use crate::widget_tree::build::browser::PAGE_CRASHED;
 /// The reply of `view goto` / `find` / `outline` while a page is in front.
 pub const WEB_NO_PLACE: &str = "not available for a web page (the web pane is in front)";
 
+/// What the tests read of a page (`App::test_browser_page`).
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserPageView {
+    pub url: String,
+    pub title: String,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub loading: bool,
+    pub document_seq: u64,
+    pub notice: Option<String>,
+}
+
 impl App {
     /// Shows `url` in `tid`'s web slot (a new page replaces the old one) and
     /// brings the web pane forward. Never moves the keyboard focus, the
@@ -378,6 +391,60 @@ impl App {
             }
             None => {}
         }
+    }
+
+    /// Give the platform browser its profile folder and the window's
+    /// composition tree (Windows; WebViews are created lazily on the first
+    /// visible declaration). Real app only: tests pass their own temp folder
+    /// through `test_enable_browser_webview`.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn enable_browser_webview(&mut self, data_dir: std::path::PathBuf) {
+        let Some(composition) = self.backend.composition() else {
+            tracing::warn!("browser: no composition tree, WebView disabled");
+            return;
+        };
+        self.window()
+            .configure_browser(crate::window::BrowserHostConfig {
+                data_dir,
+                composition,
+            });
+    }
+
+    /// Test-only: enable the browser WebViews with their profile in
+    /// `data_dir` (a temp folder; tests never use the real profile).
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn test_enable_browser_webview(&mut self, data_dir: &std::path::Path) {
+        self.enable_browser_webview(data_dir.to_path_buf());
+    }
+
+    /// Test-only: what the hub knows about `tid`'s page.
+    #[doc(hidden)]
+    pub fn test_browser_page(&self, tid: TerminalId) -> Option<BrowserPageView> {
+        let s = self.state.browser.get(tid)?;
+        Some(BrowserPageView {
+            url: s.url.as_str().to_owned(),
+            title: s.title.clone(),
+            can_go_back: s.can_go_back,
+            can_go_forward: s.can_go_forward,
+            loading: s.loading,
+            document_seq: s.document_seq,
+            notice: s.notice.as_ref().map(|n| n.text.clone()),
+        })
+    }
+
+    /// Test-only: drop the notice of `tid`'s page (to see the next one).
+    #[doc(hidden)]
+    pub fn test_clear_browser_notice(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.browser.get_mut(tid) {
+            s.notice = None;
+        }
+    }
+
+    /// Test-only: the platform error the body shows, if any.
+    #[doc(hidden)]
+    pub fn test_browser_platform_error(&self) -> Option<String> {
+        self.state.browser.platform_error.clone()
     }
 
     /// Test-only: the header view of the last built widget tree.

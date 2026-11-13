@@ -418,6 +418,8 @@ mod messaging;
 mod terminal_ipc;
 mod terminal_ops;
 mod viewer;
+#[doc(hidden)]
+pub use browser::BrowserPageView;
 pub use viewer::ClipboardChord;
 mod viewer_nav;
 

@@ -46,15 +46,7 @@ pub(super) struct WebView {
 impl WebView {
     /// A WebView2 Runtime is installed (checked before creating anything).
     pub(super) fn runtime_available() -> bool {
-        let mut version = PWSTR::null();
-        let ok =
-            unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut version) }
-                .is_ok()
-                && !version.is_null();
-        if !version.is_null() {
-            drop(webview2_com::CoTaskMemPWSTR::from(version));
-        }
-        ok
+        crate::platform::windows::webview_common::runtime_available()
     }
 
     pub(super) fn create_environment(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
@@ -496,16 +488,6 @@ impl WebView {
                 tracing::debug!(error = %e, "Controller.Close failed");
             }
         }
-    }
-}
-
-/// Close a controller that never became a `WebView` (it arrived after its
-/// host was gone): released without `Close()` it would outlive `main`.
-pub(super) fn close_unattached(cc: &ICoreWebView2CompositionController) {
-    if let Ok(controller) = cc.cast::<ICoreWebView2Controller>()
-        && let Err(e) = unsafe { controller.Close() }
-    {
-        tracing::debug!(error = %e, "viewer: closing a queued controller failed");
     }
 }
 

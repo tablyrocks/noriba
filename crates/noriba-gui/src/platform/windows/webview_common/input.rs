@@ -252,3 +252,33 @@ mod tests {
         );
     }
 }
+
+/// Send `ev` to the page at `origin` (the page's client-pixel top-left).
+/// A move also asks Windows for a `WM_MOUSELEAVE`, so the page learns when
+/// the pointer leaves the window straight from its body. `who` names the
+/// caller in the log.
+pub(in crate::platform::windows) fn send_with_leave_tracking(
+    hwnd: windows::Win32::Foundation::HWND,
+    composition: &ICoreWebView2CompositionController,
+    origin: (i32, i32),
+    ev: &ViewerMouse,
+    who: &'static str,
+) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    };
+    if let Err(e) = send_mouse(composition, ev, origin) {
+        tracing::debug!(error = %e, "{who}: SendMouseInput failed");
+    }
+    if ev.kind == ViewerMouseKind::Move {
+        let mut tme = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: hwnd,
+            dwHoverTime: 0,
+        };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tme);
+        }
+    }
+}

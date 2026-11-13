@@ -1,0 +1,366 @@
+//! `BrowserView`: one terminal's WebView2 (visual hosting). Created in
+//! `host.rs`, locked down in `configure`, wired to the host in `events.rs`.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::time::{Duration, Instant};
+
+use webview2_com::ExecuteScriptCompletedHandler;
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
+use windows::Win32::UI::WindowsAndMessaging::HCURSOR;
+use windows::core::{HSTRING, Interface};
+
+use super::Internal;
+use crate::platform::windows::webview_common::visual;
+use crate::state::ids::TerminalId;
+
+/// Every interface the browser needs (the later tasks use them for downloads,
+/// dialogs, permissions, certificates, the context menu and clearing data).
+/// A Runtime missing any one of them is too old: no browser is created at all
+/// (fail closed, spec §4 [WebView2 version]).
+pub(super) const REQUIRED: &[&str] = &[
+    "ICoreWebView2_4",
+    "ICoreWebView2_5",
+    "ICoreWebView2_10",
+    "ICoreWebView2_11",
+    "ICoreWebView2_13/Profile2",
+    "ICoreWebView2_14",
+    "ICoreWebView2_18",
+    "ICoreWebView2_25",
+    "ICoreWebView2_27",
+    "ICoreWebView2Settings3",
+    "ICoreWebView2Settings4",
+    "ICoreWebView2Settings5",
+    "ICoreWebView2Settings6",
+    "ICoreWebView2Settings8",
+    "ICoreWebView2Controller4",
+];
+
+/// How long a forwarded mouse press counts as the user's own action for the
+/// next `GotFocus`.
+const USER_ACTION_WINDOW: Duration = Duration::from_secs(1);
+
+/// Why a view could not be made.
+pub(super) struct AttachFailure {
+    pub log: String,
+    /// The Runtime lacks a required interface (the body says to update it).
+    pub update_runtime: bool,
+}
+
+impl AttachFailure {
+    fn other(log: String) -> Self {
+        Self {
+            log,
+            update_runtime: false,
+        }
+    }
+}
+
+pub(super) struct BrowserView {
+    pub(super) hwnd: HWND,
+    pub(super) tid: TerminalId,
+    pub(super) composition: ICoreWebView2CompositionController,
+    pub(super) controller: ICoreWebView2Controller,
+    pub(super) webview: ICoreWebView2,
+    visual: IDCompositionVisual,
+    dcomp: noriba_render::d2d::Composition,
+    /// Event registrations, removed first in `close`.
+    pub(super) removers: Vec<Box<dyn FnOnce()>>,
+    closed: bool,
+    /// The generation of the page shown; read by the callbacks so every
+    /// event carries the page it belongs to.
+    pub(super) generation: Arc<AtomicU64>,
+    /// A certificate error was seen for the current navigation.
+    pub(super) cert_error: Arc<AtomicBool>,
+    /// What `SetIsVisible` last received.
+    pub(super) visible: Option<bool>,
+    /// The client-pixel rect `SetBounds` last received.
+    pub(super) bounds: Option<(i32, i32, i32, i32)>,
+    pub(super) background: Option<(u8, u8, u8)>,
+    pub(super) cursor: Option<HCURSOR>,
+    pub(super) pointer_inside: bool,
+    /// The declared `focus` last applied to real focus; `None` before the
+    /// first one.
+    pub(super) focus_applied: Option<bool>,
+    /// The page holds real focus (`GotFocus` since the last `LostFocus`).
+    pub(super) page_has_focus: bool,
+    /// We called `MoveFocus` and its `GotFocus` has not arrived yet.
+    pub(super) move_focus_pending: bool,
+    /// A mouse press was forwarded to the page: the next `GotFocus` is the
+    /// user's (spec §4 [focus]); consumed by it, expires on its own.
+    user_action_at: Option<Instant>,
+}
+
+impl BrowserView {
+    /// Turn a created composition controller into a locked-down view. A
+    /// failure closes the controller (and unhooks the visual once it was
+    /// added) before it is released: a controller released without `Close()`
+    /// stays alive until process teardown, which raises the exit exception
+    /// (spike 2).
+    pub(super) fn attach(
+        hwnd: HWND,
+        tid: TerminalId,
+        composition: ICoreWebView2CompositionController,
+        dcomp: &noriba_render::d2d::Composition,
+        generation: u64,
+    ) -> Result<BrowserView, AttachFailure> {
+        fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+            move |err| format!("{what}: {err}")
+        }
+        let controller: ICoreWebView2Controller = composition
+            .cast()
+            .map_err(|err| AttachFailure::other(e("Controller")(err)))?;
+        let abandon = |failure: AttachFailure| {
+            let _ = unsafe { controller.Close() };
+            failure
+        };
+        let webview = unsafe { controller.CoreWebView2() }
+            .map_err(|err| abandon(AttachFailure::other(e("CoreWebView2")(err))))?;
+        if let Err(missing) = require_interfaces(hwnd, &webview, &controller) {
+            return Err(abandon(AttachFailure {
+                log: format!("missing interface {missing}"),
+                update_runtime: true,
+            }));
+        }
+        let visual = visual::hook_visual(
+            || super::test_seams::take_attach_failure(hwnd),
+            &composition,
+            &controller,
+            dcomp,
+        )
+        .map_err(|err| abandon(AttachFailure::other(err)))?;
+        let mut view = BrowserView {
+            hwnd,
+            tid,
+            composition,
+            controller,
+            webview,
+            visual,
+            dcomp: dcomp.clone(),
+            removers: Vec::new(),
+            closed: false,
+            generation: Arc::new(AtomicU64::new(generation)),
+            cert_error: Arc::new(AtomicBool::new(false)),
+            visible: None,
+            bounds: None,
+            background: None,
+            cursor: None,
+            pointer_inside: false,
+            focus_applied: None,
+            page_has_focus: false,
+            move_focus_pending: false,
+            user_action_at: None,
+        };
+        // On failure `view` drops here, which closes it (registrations too).
+        view.configure().map_err(AttachFailure::other)?;
+        view.register_events().map_err(AttachFailure::other)?;
+        Ok(view)
+    }
+
+    /// Lock the WebView down (spec §4): no host objects, no web-message
+    /// channel, no browser shortcuts, no autofill or password saving, no
+    /// swipe / pinch / zoom, no external drops, reputation checks on.
+    fn configure(&self) -> Result<(), String> {
+        fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+            move |err| format!("{what}: {err}")
+        }
+        unsafe {
+            let s = self.webview.Settings().map_err(e("Settings"))?;
+            s.SetAreHostObjectsAllowed(false)
+                .map_err(e("HostObjects"))?;
+            // The page has no channel to noriba at all: no web-message
+            // object is injected, and no host-side handler exists either.
+            s.SetIsWebMessageEnabled(false).map_err(e("WebMessage"))?;
+            s.SetAreDevToolsEnabled(cfg!(debug_assertions))
+                .map_err(e("DevTools"))?;
+            s.SetIsStatusBarEnabled(false).map_err(e("StatusBar"))?;
+            s.SetIsZoomControlEnabled(false).map_err(e("Zoom"))?;
+            s.SetAreDefaultScriptDialogsEnabled(false)
+                .map_err(e("ScriptDialogs"))?;
+            s.SetAreDefaultContextMenusEnabled(true)
+                .map_err(e("ContextMenus"))?;
+            let s3: ICoreWebView2Settings3 = s.cast().map_err(e("Settings3"))?;
+            s3.SetAreBrowserAcceleratorKeysEnabled(false)
+                .map_err(e("AcceleratorKeys"))?;
+            let s4: ICoreWebView2Settings4 = s.cast().map_err(e("Settings4"))?;
+            s4.SetIsGeneralAutofillEnabled(false)
+                .map_err(e("Autofill"))?;
+            s4.SetIsPasswordAutosaveEnabled(false)
+                .map_err(e("PasswordAutosave"))?;
+            let s5: ICoreWebView2Settings5 = s.cast().map_err(e("Settings5"))?;
+            s5.SetIsPinchZoomEnabled(false).map_err(e("PinchZoom"))?;
+            let s6: ICoreWebView2Settings6 = s.cast().map_err(e("Settings6"))?;
+            s6.SetIsSwipeNavigationEnabled(false)
+                .map_err(e("SwipeNavigation"))?;
+            let s8: ICoreWebView2Settings8 = s.cast().map_err(e("Settings8"))?;
+            s8.SetIsReputationCheckingRequired(true)
+                .map_err(e("Reputation"))?;
+            let c4: ICoreWebView2Controller4 = self.controller.cast().map_err(e("Controller4"))?;
+            c4.SetAllowExternalDrop(false).map_err(e("ExternalDrop"))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn navigate(&self, url: &str) {
+        let url = HSTRING::from(url);
+        if let Err(e) = unsafe { self.webview.Navigate(&url) } {
+            tracing::warn!(error = %e, "browser: Navigate failed");
+        }
+    }
+
+    pub(super) fn go_back(&self) {
+        let _ = unsafe { self.webview.GoBack() };
+    }
+
+    pub(super) fn go_forward(&self) {
+        let _ = unsafe { self.webview.GoForward() };
+    }
+
+    pub(super) fn reload(&self) {
+        let _ = unsafe { self.webview.Reload() };
+    }
+
+    pub(super) fn stop(&self) {
+        let _ = unsafe { self.webview.Stop() };
+    }
+
+    /// Run `js` in the page; with an `id`, its JSON result comes back as
+    /// `Internal::ScriptResult` (tests only).
+    pub(super) fn execute(&self, js: &str, id: Option<u64>) {
+        let raw = self.hwnd.0 as isize;
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+            if let (Some(id), Ok(())) = (id, result) {
+                super::queue_internal(
+                    HWND(raw as *mut core::ffi::c_void),
+                    Internal::ScriptResult { id, json },
+                );
+            }
+            Ok(())
+        }));
+        let js = HSTRING::from(js);
+        if let Err(e) = unsafe { self.webview.ExecuteScript(&js, &handler) } {
+            tracing::debug!(error = %e, "browser: ExecuteScript failed");
+        }
+    }
+
+    pub(super) fn set_bounds(&mut self, px: (i32, i32, i32, i32), scale: f32) {
+        visual::set_bounds(
+            &self.controller,
+            &self.visual,
+            &self.dcomp,
+            px,
+            scale,
+            "browser",
+        );
+    }
+
+    pub(super) fn set_background(&self, rgb: (u8, u8, u8)) {
+        visual::set_background(&self.controller, rgb);
+    }
+
+    pub(super) fn set_visible(&self, visible: bool) {
+        visual::set_visible(&self.controller, visible);
+    }
+
+    /// Give the page keyboard focus.
+    pub(super) fn move_focus(&self) {
+        if let Err(e) = unsafe {
+            self.controller
+                .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+        } {
+            tracing::debug!(error = %e, "browser: MoveFocus failed");
+        }
+    }
+
+    /// A mouse press went to the page: the focus that follows is the user's.
+    pub(super) fn note_user_action(&mut self) {
+        self.user_action_at = Some(Instant::now());
+    }
+
+    /// Consume the user-action mark (a stale one counts for nothing).
+    pub(super) fn take_user_action(&mut self) -> bool {
+        self.user_action_at
+            .take()
+            .is_some_and(|at| at.elapsed() < USER_ACTION_WINDOW)
+    }
+
+    pub(super) fn drop_user_action(&mut self) {
+        self.user_action_at = None;
+    }
+
+    /// Remove the event registrations, detach the visual, `Controller.Close()`;
+    /// the COM references go with `self`.
+    pub(super) fn close(&mut self) {
+        if std::mem::replace(&mut self.closed, true) {
+            return;
+        }
+        for remove in std::mem::take(&mut self.removers) {
+            remove();
+        }
+        unsafe {
+            visual::unhook_visual(&self.composition, &self.visual, &self.dcomp);
+            if let Err(e) = self.controller.Close() {
+                tracing::debug!(error = %e, "browser: Controller.Close failed");
+            }
+        }
+    }
+}
+
+impl Drop for BrowserView {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Every entry of `REQUIRED` must be reachable (or the test seam says it is
+/// not): the first missing one is returned.
+fn require_interfaces(
+    hwnd: HWND,
+    webview: &ICoreWebView2,
+    controller: &ICoreWebView2Controller,
+) -> Result<(), &'static str> {
+    let settings = unsafe { webview.Settings() }.ok();
+    let has_settings = |ok: fn(&ICoreWebView2Settings) -> bool| settings.as_ref().is_some_and(ok);
+    for &name in REQUIRED {
+        let present = !super::test_seams::interface_failed(hwnd, name)
+            && match name {
+                "ICoreWebView2_4" => webview.cast::<ICoreWebView2_4>().is_ok(),
+                "ICoreWebView2_5" => webview.cast::<ICoreWebView2_5>().is_ok(),
+                "ICoreWebView2_10" => webview.cast::<ICoreWebView2_10>().is_ok(),
+                "ICoreWebView2_11" => webview.cast::<ICoreWebView2_11>().is_ok(),
+                "ICoreWebView2_13/Profile2" => webview
+                    .cast::<ICoreWebView2_13>()
+                    .ok()
+                    .and_then(|w| unsafe { w.Profile() }.ok())
+                    .is_some_and(|p| p.cast::<ICoreWebView2Profile2>().is_ok()),
+                "ICoreWebView2_14" => webview.cast::<ICoreWebView2_14>().is_ok(),
+                "ICoreWebView2_18" => webview.cast::<ICoreWebView2_18>().is_ok(),
+                "ICoreWebView2_25" => webview.cast::<ICoreWebView2_25>().is_ok(),
+                "ICoreWebView2_27" => webview.cast::<ICoreWebView2_27>().is_ok(),
+                "ICoreWebView2Settings3" => {
+                    has_settings(|s| s.cast::<ICoreWebView2Settings3>().is_ok())
+                }
+                "ICoreWebView2Settings4" => {
+                    has_settings(|s| s.cast::<ICoreWebView2Settings4>().is_ok())
+                }
+                "ICoreWebView2Settings5" => {
+                    has_settings(|s| s.cast::<ICoreWebView2Settings5>().is_ok())
+                }
+                "ICoreWebView2Settings6" => {
+                    has_settings(|s| s.cast::<ICoreWebView2Settings6>().is_ok())
+                }
+                "ICoreWebView2Settings8" => {
+                    has_settings(|s| s.cast::<ICoreWebView2Settings8>().is_ok())
+                }
+                "ICoreWebView2Controller4" => controller.cast::<ICoreWebView2Controller4>().is_ok(),
+                // A name nobody can reach is as good as a missing interface.
+                _ => false,
+            };
+        if !present {
+            return Err(name);
+        }
+    }
+    Ok(())
+}

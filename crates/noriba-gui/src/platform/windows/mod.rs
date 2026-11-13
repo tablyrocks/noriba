@@ -241,6 +241,14 @@ pub trait WindowHandler {
     fn on_modal_surfaces_changed(&mut self) {}
     /// v0.5.0: the viewer WebView2 was created or cannot be shown.
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
+    /// #169: a browser WebView2 reported something about `tid`'s page.
+    fn on_browser_event(
+        &mut self,
+        _tid: crate::state::ids::TerminalId,
+        _generation: u64,
+        _ev: crate::browser::event::BrowserEvent,
+    ) {
+    }
     /// v0.5.2: an OS notification was clicked.
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
     /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
@@ -1592,7 +1600,27 @@ pub mod viewer;
 mod viewer_slots;
 
 mod webview_common;
-pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
+pub use browser::{
+    BrowserHostConfig, REQUIRED_INTERFACES as BROWSER_REQUIRED_INTERFACES,
+    UPDATE_RUNTIME as BROWSER_UPDATE_RUNTIME, shutdown_all as shutdown_browsers,
+};
+pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig};
+
+/// Before `main` returns (spike 2): close every browser WebView, then every
+/// viewer WebView, then balance `CoInitializeEx` once. The single exit
+/// point for WebView2: a host shut down on its own would leave the other
+/// one without COM.
+pub fn shutdown_webviews() {
+    browser::shutdown_all();
+    viewer::shutdown_all();
+    webview_common::release_com();
+}
+
+/// The old name of `shutdown_webviews`, kept for the callers that only had
+/// a viewer.
+pub fn shutdown_viewers() {
+    shutdown_webviews();
+}
 
 #[cfg(test)]
 mod tests;

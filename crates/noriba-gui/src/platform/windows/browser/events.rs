@@ -1,0 +1,425 @@
+//! The events one browser WebView registers (spec §5.7). Every handler only
+//! queues (`Internal`, or an App-facing result) and posts; the navigation
+//! checks that must answer synchronously (`SetCancel`, `SetHandled`,
+//! `SetAction`) are decided here from the pure `scheme_policy`.
+//!
+//! Never registered, on purpose: the web-message and the resource-request
+//! events. The page has no channel to noriba and the browser serves nothing
+//! of its own; `tests/browser_windows.rs` checks this file for both.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{
+    AcceleratorKeyPressedEventHandler, ContentLoadingEventHandler, CursorChangedEventHandler,
+    DocumentTitleChangedEventHandler, FocusChangedEventHandler, HistoryChangedEventHandler,
+    LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
+    ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler,
+};
+use windows::Win32::Foundation::HWND;
+use windows::core::{BOOL, HSTRING, Interface, PWSTR};
+
+use super::view::BrowserView;
+use super::{Internal, ProcessKind};
+use crate::browser::event::{BlockedKind, BrowserEvent};
+use crate::browser::scheme_policy::{FrameKind, navigation_allowed};
+use crate::browser::state::Security;
+use crate::platform::windows::viewer::ViewerEvent;
+use crate::platform::windows::webview_common::input::{
+    Accelerator, KeyFromPage, accelerator_decision,
+};
+use crate::state::ids::TerminalId;
+
+/// What a handler needs of its view, without holding the view (a handler
+/// that held COM objects of its own view would keep them alive in a cycle).
+#[derive(Clone)]
+struct Ctx {
+    raw: isize,
+    tid: TerminalId,
+    generation: Arc<AtomicU64>,
+    cert_error: Arc<AtomicBool>,
+}
+
+impl Ctx {
+    fn hwnd(&self) -> HWND {
+        HWND(self.raw as *mut core::ffi::c_void)
+    }
+
+    fn send(&self, ev: BrowserEvent) {
+        super::send_event(
+            self.hwnd(),
+            self.tid,
+            self.generation.load(Ordering::Acquire),
+            ev,
+        );
+    }
+}
+
+fn uri_of(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Result<String> {
+    let mut uri = PWSTR::null();
+    unsafe { args.Uri(&mut uri)? };
+    Ok(webview2_com::take_pwstr(uri))
+}
+
+/// The `Navigated` event for `sender`'s current state.
+fn navigated(c: &Ctx, sender: &ICoreWebView2) -> windows::core::Result<()> {
+    let mut src = PWSTR::null();
+    unsafe { sender.Source(&mut src)? };
+    let url = webview2_com::take_pwstr(src);
+    let (mut back, mut forward) = (BOOL::default(), BOOL::default());
+    unsafe {
+        sender.CanGoBack(&mut back)?;
+        sender.CanGoForward(&mut forward)?;
+    }
+    let lower = url.to_ascii_lowercase();
+    let security = if lower.starts_with("https://") && !c.cert_error.load(Ordering::Acquire) {
+        Security::Https
+    } else if lower.starts_with("http://") {
+        Security::Http
+    } else {
+        Security::Other
+    };
+    c.send(BrowserEvent::Navigated {
+        url,
+        can_go_back: back.as_bool(),
+        can_go_forward: forward.as_bool(),
+        security,
+    });
+    Ok(())
+}
+
+fn viewer_event(key: KeyFromPage) -> ViewerEvent {
+    match key {
+        KeyFromPage::KeyDown { vk, mods, sys } => ViewerEvent::KeyDown { vk, mods, sys },
+        KeyFromPage::KeyUp { vk } => ViewerEvent::KeyUp { vk },
+    }
+}
+
+/// `AcceleratorKeyPressed`: noriba's chords are taken from the page (decided
+/// synchronously, `Handled` must be set before returning) and queued for the
+/// router; modifier releases are passed on without taking them.
+fn on_accelerator(
+    hwnd: HWND,
+    args: &ICoreWebView2AcceleratorKeyPressedEventArgs,
+) -> windows::core::Result<()> {
+    let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+    let mut vk = 0u32;
+    unsafe {
+        args.KeyEventKind(&mut kind)?;
+        args.VirtualKey(&mut vk)?;
+    }
+    let scheme = crate::shortcut::ShortcutScheme::current();
+    match accelerator_decision(kind, vk, crate::window::modifiers(), scheme) {
+        Accelerator::Take(key) => {
+            unsafe { args.SetHandled(true)? };
+            super::send_key(hwnd, viewer_event(key));
+        }
+        Accelerator::Tell(key) => super::send_key(hwnd, viewer_event(key)),
+        Accelerator::Leave => {}
+    }
+    Ok(())
+}
+
+impl BrowserView {
+    fn ctx(&self) -> Ctx {
+        Ctx {
+            raw: self.hwnd.0 as isize,
+            tid: self.tid,
+            generation: self.generation.clone(),
+            cert_error: self.cert_error.clone(),
+        }
+    }
+
+    /// Register every handler; each one's removal is kept in `removers`.
+    pub(super) fn register_events(&mut self) -> Result<(), String> {
+        fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+            move |err| format!("{what}: {err}")
+        }
+        let c = self.ctx();
+        let wv = self.webview.clone();
+        unsafe {
+            let mut tok = 0i64;
+
+            // The outermost document and its redirects.
+            let cc = c.clone();
+            wv.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    if navigation_allowed(&uri_of(&args)?, FrameKind::TopLevel) {
+                        cc.cert_error.store(false, Ordering::Release);
+                        cc.send(BrowserEvent::NavigationStarting);
+                    } else {
+                        args.SetCancel(true)?;
+                        cc.send(BrowserEvent::Blocked {
+                            what: BlockedKind::Scheme,
+                        });
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("NavigationStarting"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_NavigationStarting(t))));
+
+            // Frames, nested ones included.
+            let cc = c.clone();
+            wv.add_FrameNavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    if !navigation_allowed(&uri_of(&args)?, FrameKind::Frame) {
+                        args.SetCancel(true)?;
+                        cc.send(BrowserEvent::Blocked {
+                            what: BlockedKind::Scheme,
+                        });
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("FrameNavigationStarting"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_FrameNavigationStarting(t))));
+
+            // External app schemes (`mailto:`, `ms-settings:`, ...) always
+            // cancel: Task 1 measured them launching an app without a prompt,
+            // also from an iframe.
+            let cc = c.clone();
+            let wv18: ICoreWebView2_18 = wv.cast().map_err(e("WebView2_18"))?;
+            wv18.add_LaunchingExternalUriScheme(
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        args.SetCancel(true)?;
+                    }
+                    cc.send(BrowserEvent::Blocked {
+                        what: BlockedKind::ExternalApp,
+                    });
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("LaunchingExternalUriScheme"))?;
+            let t = tok;
+            self.removers.push(Box::new(move || {
+                drop(wv18.remove_LaunchingExternalUriScheme(t))
+            }));
+
+            // `target=_blank` and `window.open` stay in this WebView.
+            let cc = c.clone();
+            wv.add_NewWindowRequested(
+                &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    args.SetHandled(true)?;
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    let uri = webview2_com::take_pwstr(uri);
+                    if !navigation_allowed(&uri, FrameKind::TopLevel) {
+                        cc.send(BrowserEvent::Blocked {
+                            what: BlockedKind::Scheme,
+                        });
+                    } else if !uri.eq_ignore_ascii_case("about:blank")
+                        && let Some(sender) = sender
+                    {
+                        // A blank popup would wipe this page for nothing.
+                        let _ = sender.Navigate(&HSTRING::from(uri));
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("NewWindowRequested"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_NewWindowRequested(t))));
+
+            // Where the page is, and what it can do.
+            let cc = c.clone();
+            wv.add_SourceChanged(
+                &SourceChangedEventHandler::create(Box::new(move |sender, _| {
+                    if let Some(sender) = sender {
+                        navigated(&cc, &sender)?;
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("SourceChanged"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_SourceChanged(t))));
+
+            let cc = c.clone();
+            wv.add_HistoryChanged(
+                &HistoryChangedEventHandler::create(Box::new(move |sender, _| {
+                    if let Some(sender) = sender {
+                        navigated(&cc, &sender)?;
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("HistoryChanged"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_HistoryChanged(t))));
+
+            let cc = c.clone();
+            wv.add_DocumentTitleChanged(
+                &DocumentTitleChangedEventHandler::create(Box::new(move |sender, _| {
+                    if let Some(sender) = sender {
+                        let mut title = PWSTR::null();
+                        sender.DocumentTitle(&mut title)?;
+                        cc.send(BrowserEvent::TitleChanged(webview2_com::take_pwstr(title)));
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("DocumentTitleChanged"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_DocumentTitleChanged(t))));
+
+            let cc = c.clone();
+            wv.add_ContentLoading(
+                &ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                    cc.send(BrowserEvent::LoadingChanged(true));
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("ContentLoading"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_ContentLoading(t))));
+
+            let cc = c.clone();
+            wv.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                    cc.send(BrowserEvent::LoadingChanged(false));
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("NavigationCompleted"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_NavigationCompleted(t))));
+
+            // A certificate error always cancels (no "continue anyway").
+            let cc = c.clone();
+            let wv14: ICoreWebView2_14 = wv.cast().map_err(e("WebView2_14"))?;
+            wv14.add_ServerCertificateErrorDetected(
+                &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
+                    }
+                    cc.cert_error.store(true, Ordering::Release);
+                    cc.send(BrowserEvent::Blocked {
+                        what: BlockedKind::Certificate,
+                    });
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("ServerCertificateErrorDetected"))?;
+            let t = tok;
+            self.removers.push(Box::new(move || {
+                drop(wv14.remove_ServerCertificateErrorDetected(t))
+            }));
+
+            // The page cannot set the cursor itself in visual hosting.
+            let cc = c.clone();
+            self.composition
+                .add_CursorChanged(
+                    &CursorChangedEventHandler::create(Box::new(move |sender, _| {
+                        if let Some(sender) = sender {
+                            let mut hc =
+                                windows::Win32::UI::WindowsAndMessaging::HCURSOR::default();
+                            sender.Cursor(&mut hc)?;
+                            super::queue_internal(cc.hwnd(), Internal::Cursor(cc.tid, hc));
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("CursorChanged"))?;
+            let (comp, t) = (self.composition.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(comp.remove_CursorChanged(t))));
+
+            // Keys: noriba's chords are taken from the page.
+            let raw = c.raw;
+            self.controller
+                .add_AcceleratorKeyPressed(
+                    &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            on_accelerator(HWND(raw as *mut core::ffi::c_void), &args)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("AcceleratorKeyPressed"))?;
+            let (ctl, t) = (self.controller.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(ctl.remove_AcceleratorKeyPressed(t))));
+
+            // Real focus: the host decides, the App follows.
+            for (focused, name) in [(true, "GotFocus"), (false, "LostFocus")] {
+                let cc = c.clone();
+                let handler = FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    super::queue_internal(cc.hwnd(), Internal::PageFocus(cc.tid, focused));
+                    Ok(())
+                }));
+                if focused {
+                    self.controller.add_GotFocus(&handler, &mut tok)
+                } else {
+                    self.controller.add_LostFocus(&handler, &mut tok)
+                }
+                .map_err(e(name))?;
+                let (ctl, t) = (self.controller.clone(), tok);
+                self.removers.push(Box::new(move || {
+                    drop(if focused {
+                        ctl.remove_GotFocus(t)
+                    } else {
+                        ctl.remove_LostFocus(t)
+                    })
+                }));
+            }
+
+            // A dead page or browser process (spec §5.7).
+            let cc = c.clone();
+            wv.add_ProcessFailed(
+                &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    args.ProcessFailedKind(&mut kind)?;
+                    let kind = if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                        Some(ProcessKind::Browser)
+                    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                    {
+                        Some(ProcessKind::Render)
+                    } else {
+                        None
+                    };
+                    if let Some(kind) = kind {
+                        super::queue_internal(cc.hwnd(), Internal::ProcessFailed(cc.tid, kind));
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("ProcessFailed"))?;
+            let (w, t) = (wv.clone(), tok);
+            self.removers
+                .push(Box::new(move || drop(w.remove_ProcessFailed(t))));
+        }
+        Ok(())
+    }
+}

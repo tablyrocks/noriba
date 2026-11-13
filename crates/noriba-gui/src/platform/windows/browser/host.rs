@@ -1,0 +1,511 @@
+//! `BrowserHost`: one environment and one WebView per terminal for a window.
+//! It applies the App's latest declaration and queued commands (from the
+//! window's `BrowserSlot`) and turns callback results into App-facing events.
+//! Only the declared terminal's view is shown; the others are hidden.
+
+use std::collections::HashMap;
+
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::WindowsAndMessaging::SetCursor;
+
+use super::view::BrowserView;
+use super::{BrowserHostConfig, Internal, ProcessKind};
+use crate::browser::event::{BrowserCommand, BrowserEvent};
+use crate::browser::focus::{BrowserGotFocus, browser_got_focus};
+use crate::browser::surface::BrowserSurfaceSpec;
+use crate::state::ids::TerminalId;
+use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
+
+pub(super) enum ViewSlot {
+    /// Waiting for the environment (`requested` false) or the controller.
+    Creating {
+        generation: u64,
+        url: String,
+        requested: bool,
+    },
+    Ready(Box<BrowserView>),
+}
+
+pub(super) struct BrowserHost {
+    /// First, so the views close before the environment is released.
+    pub(super) views: HashMap<TerminalId, ViewSlot>,
+    env: Option<ICoreWebView2Environment>,
+    env_requested: bool,
+    hwnd: HWND,
+    cfg: BrowserHostConfig,
+    /// Why no browser can be made any more (the body shows it); set once.
+    unavailable: Option<String>,
+    pub(super) minimized: bool,
+    declared: Option<BrowserSurfaceSpec>,
+    /// Pages that must not be made again from the declaration still in the
+    /// slot: one whose view was closed (the App's next frame stops declaring
+    /// it) or whose browser process died. A newer generation or a `Reload`
+    /// makes it again.
+    suppressed: Vec<(TerminalId, u64)>,
+    evals: HashMap<u64, Option<String>>,
+    next_eval: u64,
+}
+
+impl BrowserHost {
+    pub(super) fn new(hwnd: HWND, cfg: BrowserHostConfig) -> Self {
+        Self {
+            views: HashMap::new(),
+            env: None,
+            env_requested: false,
+            hwnd,
+            cfg,
+            unavailable: None,
+            minimized: false,
+            declared: None,
+            suppressed: Vec::new(),
+            evals: HashMap::new(),
+            next_eval: 1,
+        }
+    }
+
+    pub(super) fn is_unavailable(&self) -> bool {
+        self.unavailable.is_some()
+    }
+
+    pub(super) fn is_creating(&self) -> bool {
+        self.unavailable.is_none()
+            && (self.env_requested && self.env.is_none()
+                || self.views.values().any(|v| {
+                    matches!(
+                        v,
+                        ViewSlot::Creating {
+                            requested: true,
+                            ..
+                        }
+                    )
+                }))
+    }
+
+    fn ready(&self, tid: TerminalId) -> Option<&BrowserView> {
+        match self.views.get(&tid) {
+            Some(ViewSlot::Ready(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    fn ready_mut(&mut self, tid: TerminalId) -> Option<&mut BrowserView> {
+        match self.views.get_mut(&tid) {
+            Some(ViewSlot::Ready(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// The declared terminal's ready view.
+    fn shown_view(&self) -> Option<&BrowserView> {
+        self.ready(self.declared.as_ref()?.terminal)
+    }
+
+    pub(super) fn page_shown(&self) -> bool {
+        self.shown_view().is_some_and(|v| v.visible == Some(true))
+    }
+
+    pub(super) fn page_cursor(&self) -> Option<windows::Win32::UI::WindowsAndMessaging::HCURSOR> {
+        self.shown_view()?.cursor
+    }
+
+    /// Forward one pointer event to the shown page, relative to its bounds.
+    /// A press is the user's action for the focus that follows it.
+    pub(super) fn send_mouse(&mut self, ev: &ViewerMouse) {
+        let Some(tid) = self.declared.as_ref().map(|s| s.terminal) else {
+            return;
+        };
+        let hwnd = self.hwnd;
+        let Some(view) = self.ready_mut(tid) else {
+            return;
+        };
+        let Some((l, t, _, _)) = view.bounds else {
+            return;
+        };
+        if matches!(
+            ev.kind,
+            ViewerMouseKind::Down(_) | ViewerMouseKind::DoubleClick(_)
+        ) {
+            view.note_user_action();
+        }
+        crate::platform::windows::webview_common::input::send_with_leave_tracking(
+            hwnd,
+            &view.composition,
+            (l, t),
+            ev,
+            "browser",
+        );
+        match ev.kind {
+            ViewerMouseKind::Move => view.pointer_inside = true,
+            ViewerMouseKind::Leave => view.pointer_inside = false,
+            _ => {}
+        }
+    }
+
+    /// Test-only: run `js` in `tid`'s page; its result is kept under the id.
+    pub(super) fn eval_start(&mut self, tid: TerminalId, js: &str) -> Option<u64> {
+        let id = self.next_eval;
+        let view = self.ready(tid)?;
+        view.execute(js, Some(id));
+        self.next_eval += 1;
+        self.evals.insert(id, None);
+        Some(id)
+    }
+
+    pub(super) fn eval_result(&self, id: u64) -> Option<String> {
+        self.evals.get(&id).cloned().flatten()
+    }
+
+    fn event(&self, tid: TerminalId, generation: u64, ev: BrowserEvent) {
+        super::send_event(self.hwnd, tid, generation, ev);
+    }
+
+    /// Hand keyboard focus back to the window (the page that has it is about
+    /// to go away or must not keep it).
+    fn hand_focus_back(&self) {
+        unsafe {
+            let _ = SetFocus(Some(self.hwnd));
+        }
+    }
+
+    pub(super) fn on_internal(&mut self, item: Internal) {
+        match item {
+            Internal::EnvironmentCreated(Ok(env)) => {
+                self.env = Some(env);
+                self.progress_creation();
+            }
+            Internal::EnvironmentCreated(Err(e)) => {
+                self.env_requested = false;
+                self.fail_declared(e, super::CREATE_FAILED);
+            }
+            Internal::ControllerCreated(tid, Ok(cc)) => self.on_controller(tid, cc),
+            Internal::ControllerCreated(tid, Err(e)) => {
+                if let Some(ViewSlot::Creating { generation, .. }) = self.views.get(&tid) {
+                    let generation = *generation;
+                    self.fail(tid, generation, e, super::CREATE_FAILED);
+                }
+            }
+            Internal::ScriptResult { id, json } => {
+                self.evals.insert(id, Some(json));
+            }
+            Internal::Cursor(tid, hc) => {
+                let declared = self.declared.as_ref().map(|s| s.terminal);
+                if let Some(view) = self.ready_mut(tid) {
+                    view.cursor = Some(hc);
+                    if view.pointer_inside && declared == Some(tid) {
+                        unsafe {
+                            let _ = SetCursor(Some(hc));
+                        }
+                    }
+                }
+            }
+            Internal::PageFocus(tid, focused) => self.on_page_focus(tid, focused),
+            Internal::ProcessFailed(tid, kind) => self.on_process_failed(tid, kind),
+        }
+    }
+
+    fn on_controller(
+        &mut self,
+        tid: TerminalId,
+        cc: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController,
+    ) {
+        let Some(ViewSlot::Creating {
+            generation, url, ..
+        }) = self.views.get(&tid)
+        else {
+            // Closed (or failed) while it was being made.
+            return crate::platform::windows::webview_common::close_unattached(&cc, "browser");
+        };
+        let (generation, url) = (*generation, url.clone());
+        match BrowserView::attach(self.hwnd, tid, cc, &self.cfg.composition, generation) {
+            Ok(view) => {
+                view.navigate(&url);
+                self.views.insert(tid, ViewSlot::Ready(Box::new(view)));
+                self.event(tid, generation, BrowserEvent::Created);
+            }
+            Err(f) => {
+                let shown = if f.update_runtime {
+                    super::UPDATE_RUNTIME
+                } else {
+                    super::CREATE_FAILED
+                };
+                self.fail(tid, generation, f.log, shown);
+            }
+        }
+    }
+
+    fn on_page_focus(&mut self, tid: TerminalId, focused: bool) {
+        let declared = self.declared.clone();
+        let hwnd = self.hwnd;
+        let Some(view) = self.ready_mut(tid) else {
+            return;
+        };
+        let generation = view.generation.load(std::sync::atomic::Ordering::Acquire);
+        if !focused {
+            view.page_has_focus = false;
+            view.drop_user_action();
+            return self.event(tid, generation, BrowserEvent::Focus(false));
+        }
+        let user_action = view.take_user_action();
+        let move_pending = std::mem::take(&mut view.move_focus_pending);
+        let still_wanted = declared
+            .as_ref()
+            .is_some_and(|s| s.terminal == tid && s.focus);
+        view.page_has_focus = true;
+        match browser_got_focus(user_action, move_pending, still_wanted) {
+            BrowserGotFocus::Report => self.event(tid, generation, BrowserEvent::Focus(true)),
+            BrowserGotFocus::Absorb => {}
+            BrowserGotFocus::HandBack => unsafe {
+                // The `LostFocus` this causes is reported as usual.
+                let _ = SetFocus(Some(hwnd));
+            },
+        }
+    }
+
+    fn on_process_failed(&mut self, tid: TerminalId, kind: ProcessKind) {
+        match kind {
+            ProcessKind::Render => {
+                if let Some(v) = self.ready(tid) {
+                    let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
+                    self.event(tid, g, BrowserEvent::Crashed);
+                }
+            }
+            ProcessKind::Browser => {
+                // Every controller of this environment is dead: drop them and
+                // the environment, tell each page, and make them again only
+                // when the user opens or reloads one.
+                if self.views.values().any(|v| match v {
+                    ViewSlot::Ready(v) => v.page_has_focus,
+                    ViewSlot::Creating { .. } => false,
+                }) {
+                    self.hand_focus_back();
+                }
+                let told: Vec<(TerminalId, u64)> = self
+                    .views
+                    .iter()
+                    .filter_map(|(t, v)| match v {
+                        ViewSlot::Ready(v) => {
+                            Some((*t, v.generation.load(std::sync::atomic::Ordering::Acquire)))
+                        }
+                        ViewSlot::Creating { generation, .. } => Some((*t, *generation)),
+                    })
+                    .collect();
+                self.views.clear();
+                self.env = None;
+                self.env_requested = false;
+                for (t, g) in &told {
+                    self.suppress(*t, *g);
+                }
+                for (t, g) in told {
+                    self.event(t, g, BrowserEvent::BrowserProcessExited);
+                }
+            }
+        }
+    }
+
+    fn suppress(&mut self, tid: TerminalId, generation: u64) {
+        self.suppressed.push((tid, generation));
+        let excess = self.suppressed.len().saturating_sub(16);
+        self.suppressed.drain(..excess);
+    }
+
+    /// Give up on the browser for good: `log` is for the log, `shown` is what
+    /// the body says. Every view is closed (a page that has focus gives it
+    /// back first, outside any App borrow like every host call).
+    fn fail(&mut self, tid: TerminalId, generation: u64, log: String, shown: &str) {
+        tracing::warn!(error = %log, "browser WebView2 unavailable");
+        if self.views.values().any(|v| match v {
+            ViewSlot::Ready(v) => v.page_has_focus,
+            ViewSlot::Creating { .. } => false,
+        }) {
+            self.hand_focus_back();
+        }
+        self.views.clear();
+        self.env = None;
+        self.env_requested = false;
+        self.unavailable = Some(shown.to_string());
+        self.event(
+            tid,
+            generation,
+            BrowserEvent::Unavailable(shown.to_string()),
+        );
+    }
+
+    /// `fail` for the declared page (an environment belongs to no terminal).
+    fn fail_declared(&mut self, log: String, shown: &str) {
+        let (tid, generation) = match &self.declared {
+            Some(s) => (s.terminal, s.generation),
+            None => match self.views.iter().next() {
+                Some((t, ViewSlot::Creating { generation, .. })) => (*t, *generation),
+                _ => return,
+            },
+        };
+        self.fail(tid, generation, log, shown);
+    }
+
+    /// The environment, then each controller that is still to be asked for.
+    fn progress_creation(&mut self) {
+        if self.unavailable.is_some() {
+            return;
+        }
+        if !self.views.values().any(|v| {
+            matches!(
+                v,
+                ViewSlot::Creating {
+                    requested: false,
+                    ..
+                }
+            )
+        }) {
+            return;
+        }
+        let Some(env) = self.env.clone() else {
+            if !self.env_requested {
+                self.env_requested = true;
+                let made = crate::platform::windows::webview_common::ensure_com()
+                    .and_then(|()| super::environment::create(self.hwnd, &self.cfg.data_dir));
+                if let Err(e) = made {
+                    self.env_requested = false;
+                    self.fail_declared(e, super::CREATE_FAILED);
+                }
+            }
+            return;
+        };
+        let wanted: Vec<TerminalId> = self
+            .views
+            .iter()
+            .filter_map(|(t, v)| match v {
+                ViewSlot::Creating {
+                    requested: false, ..
+                } => Some(*t),
+                _ => None,
+            })
+            .collect();
+        for tid in wanted {
+            if let Some(ViewSlot::Creating {
+                requested,
+                generation,
+                ..
+            }) = self.views.get_mut(&tid)
+            {
+                *requested = true;
+                let generation = *generation;
+                if let Err(e) = super::environment::create_controller(self.hwnd, tid, &env) {
+                    return self.fail(tid, generation, e, super::CREATE_FAILED);
+                }
+            }
+        }
+    }
+
+    fn run_commands(&mut self) {
+        for (tid, cmd) in super::api::of(self.hwnd).take_commands() {
+            match cmd {
+                BrowserCommand::Back => self.ready(tid).iter().for_each(|v| v.go_back()),
+                BrowserCommand::Forward => self.ready(tid).iter().for_each(|v| v.go_forward()),
+                BrowserCommand::Stop => self.ready(tid).iter().for_each(|v| v.stop()),
+                BrowserCommand::Reload => {
+                    self.suppressed.retain(|(t, _)| *t != tid);
+                    self.ready(tid).iter().for_each(|v| v.reload());
+                }
+                // The page and its history go away with the view; a pending
+                // dialog or download is answered first (Task 14).
+                BrowserCommand::Close => {
+                    if let Some(ViewSlot::Ready(v)) = self.views.get(&tid) {
+                        let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
+                        self.suppress(tid, g);
+                    }
+                    self.views.remove(&tid);
+                }
+                // Dialogs and downloads belong to Task 14.
+                BrowserCommand::AnswerDialog { .. } | BrowserCommand::ResolveDownload { .. } => {
+                    tracing::debug!("browser: a dialog or download answer without a host yet");
+                }
+            }
+        }
+    }
+
+    /// Apply queued commands and the latest declaration.
+    pub(super) fn apply(&mut self) {
+        self.run_commands();
+        let slot = super::api::of(self.hwnd);
+        let declared = slot.last();
+        let want = !self.minimized && declared.as_ref().is_some_and(|s| s.visible);
+        self.declared = declared.clone();
+        if let Some(spec) = declared.as_ref().filter(|_| want)
+            && self.unavailable.is_none()
+            && !self.views.contains_key(&spec.terminal)
+            && !self.suppressed.contains(&(spec.terminal, spec.generation))
+        {
+            if !crate::platform::windows::webview_common::runtime_available() {
+                return self.fail(
+                    spec.terminal,
+                    spec.generation,
+                    "WebView2 Runtime not found".into(),
+                    crate::platform::windows::viewer::RUNTIME_MISSING,
+                );
+            }
+            self.views.insert(
+                spec.terminal,
+                ViewSlot::Creating {
+                    generation: spec.generation,
+                    url: spec.url.as_str().to_owned(),
+                    requested: false,
+                },
+            );
+        }
+        self.progress_creation();
+        let app_saw_focus = !super::focus_report_pending(self.hwnd);
+        let shown_tid = declared.as_ref().map(|s| s.terminal);
+        let hwnd = self.hwnd;
+        for (tid, slot) in self.views.iter_mut() {
+            let ViewSlot::Ready(view) = slot else {
+                continue;
+            };
+            let is_shown = shown_tid == Some(*tid);
+            let show = is_shown && want;
+            if let Some(spec) = declared.as_ref().filter(|_| is_shown) {
+                if spec.generation > view.generation.load(std::sync::atomic::Ordering::Acquire) {
+                    view.generation
+                        .store(spec.generation, std::sync::atomic::Ordering::Release);
+                    view.navigate(spec.url.as_str());
+                }
+                let px = crate::viewer::surface::body_rect_px(spec.body_rect_dip, spec.scale);
+                if view.bounds != Some(px) {
+                    view.set_bounds(px, spec.scale);
+                    view.bounds = Some(px);
+                }
+                if view.background != Some(spec.background) {
+                    view.set_background(spec.background);
+                    view.background = Some(spec.background);
+                }
+            }
+            if view.visible != Some(show) {
+                view.set_visible(show);
+                view.visible = Some(show);
+            }
+            // The declared focus becomes real focus, once per change. A
+            // `GotFocus` / `LostFocus` only reaches the App (which then
+            // declares the same value), so it never starts a loop.
+            let want_focus = show && declared.as_ref().is_some_and(|s| s.focus);
+            if want_focus && view.focus_applied != Some(true) {
+                view.move_focus();
+                view.focus_applied = Some(true);
+                view.move_focus_pending = !view.page_has_focus;
+            } else if !want_focus {
+                // Hand focus back to the window only while the page still
+                // holds it, and only once the App has seen its `GotFocus`
+                // (a click's report may still be on its way): after a
+                // `LostFocus` (the window was deactivated) `SetFocus` would
+                // activate it from the background.
+                let answered = view.focus_applied == Some(true) || app_saw_focus || !is_shown;
+                if view.page_has_focus && answered {
+                    unsafe {
+                        let _ = SetFocus(Some(hwnd));
+                    }
+                }
+                view.focus_applied = Some(false);
+            }
+        }
+    }
+}

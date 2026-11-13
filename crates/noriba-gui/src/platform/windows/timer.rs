@@ -61,6 +61,10 @@ pub const WM_NORIBA_DEADLINE: u32 = WM_APP + 6;
 /// into `WindowHandler::on_status_item_input`.
 pub const WM_NORIBA_TRAY: u32 = WM_APP + 7;
 
+/// #169: browser WebView2 callbacks queued work for this window; `wnd_proc`
+/// flushes the browser host and hands App-facing results to the handler.
+pub const WM_NORIBA_BROWSER: u32 = WM_APP + 8;
+
 /// Wake state for the animation tick thread. The thread spawned by
 /// `run_event_loop` sleeps on the condvar until `awake` becomes true;
 /// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.

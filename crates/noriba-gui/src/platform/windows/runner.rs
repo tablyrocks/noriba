@@ -65,7 +65,9 @@ impl InputHost for WinInputHost {
             CursorShape::Arrow => set_cursor(IDC_ARROW),
             CursorShape::ResizeLeftRight => set_cursor(IDC_SIZEWE),
             CursorShape::Hand => set_cursor(IDC_HAND),
-            CursorShape::Page => match super::viewer::page_cursor(self.hwnd) {
+            CursorShape::Page => match super::browser::page_cursor(self.hwnd)
+                .or_else(|| super::viewer::page_cursor(self.hwnd))
+            {
                 Some(cursor) => unsafe {
                     let _ = SetCursor(Some(cursor));
                 },
@@ -93,6 +95,12 @@ impl InputHost for WinInputHost {
     }
     fn viewer_page_shown(&self) -> bool {
         super::viewer::is_shown(self.hwnd)
+    }
+    fn forward_browser_mouse(&mut self, ev: ViewerMouse) {
+        super::browser::send_mouse(self.hwnd, ev);
+    }
+    fn browser_page_shown(&self) -> bool {
+        super::browser::is_shown(self.hwnd)
     }
 }
 /// Bundles `App` with the shared `InputRouter` (spec §2.7) and its Win32
@@ -292,6 +300,14 @@ impl WindowHandler for Runner {
     }
     fn on_status_popup_paint(&mut self) {
         self.app.render_status_popup();
+    }
+    fn on_browser_event(
+        &mut self,
+        tid: crate::state::ids::TerminalId,
+        generation: u64,
+        ev: crate::browser::event::BrowserEvent,
+    ) {
+        self.app.on_browser_event(tid, generation, ev);
     }
     fn on_viewer_event(&mut self, ev: ViewerEvent) {
         match ev {

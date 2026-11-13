@@ -4,37 +4,21 @@
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 
 use super::ViewerEvent;
 use crate::platform::windows::webview_common::input::{
-    Accelerator, KeyFromPage, accelerator_decision, send_mouse,
+    Accelerator, KeyFromPage, accelerator_decision, send_with_leave_tracking,
 };
-use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
+use crate::viewer::mouse::ViewerMouse;
 
 /// Send `ev` to the page at `origin` (the page's client-pixel top-left).
-/// A move also asks Windows for a `WM_MOUSELEAVE`, so the page learns when
-/// the pointer leaves the window straight from its body.
 pub(super) fn send(
     hwnd: HWND,
     composition: &ICoreWebView2CompositionController,
     origin: (i32, i32),
     ev: &ViewerMouse,
 ) {
-    if let Err(e) = send_mouse(composition, ev, origin) {
-        tracing::debug!(error = %e, "viewer: SendMouseInput failed");
-    }
-    if ev.kind == ViewerMouseKind::Move {
-        let mut tme = TRACKMOUSEEVENT {
-            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-            dwFlags: TME_LEAVE,
-            hwndTrack: hwnd,
-            dwHoverTime: 0,
-        };
-        unsafe {
-            let _ = TrackMouseEvent(&mut tme);
-        }
-    }
+    send_with_leave_tracking(hwnd, composition, origin, ev, "viewer");
 }
 
 /// The viewer's own event for a key the page reported.
