@@ -217,11 +217,11 @@ pub enum PaneFront { File, Web }
 ヘッダーは今の `ViewerHeaderView` (noriba が自分で描く widget tree) を、前に出ている枠に合わせて組み立てる。ウェブが前のときの並びは次のとおり。
 
 ```
-[◀][▶][⟳] 🔒 …session.example.net/verify/…   [📄|🌐] [↗] [✕]
+[◀][▶][⟳] 🔒 …session.example.net/verify/…   [↗] [📄|🌐] [✕]
 ```
 
 - **戻る／進む**: `can_go_back` / `can_go_forward` が偽なら無効の表示にする。
-- **再読み込み**: 読み込み中は「止める」(✕ の形) に変わる。
+- **再読み込み**: 読み込み中は「止める」(四角の形) に変わる。✕ の形にすると、すぐ右の閉じるボタンと見分けにくいため (Task 9 で決定)。
 - **URL の表示** (偽装を防ぐ)
   - 本当のドメイン (eTLD+1、Public Suffix List で決める。例: `accounts.google.com.verify-session.example.net` なら `example.net`) は、通常の色で描いて、**絶対に省略しない**。
     - private の節も使う (`x.github.io` は `x.github.io` 全体が本当のドメイン)。
@@ -230,7 +230,7 @@ pub enum PaneFront { File, Web }
   - ASCII 以外のホストは punycode (`xn--…`) で出す。bidi 文字は取り除く。
   - `https://` で証明書のエラーが無いときだけ、鍵の印を出す。`http://` は「Not secure」と分かる印にする (localhost も同じ。事実を出す)。
   - クリックで URL 全体をコピーし、ヘッダーの状態の文字に「Copied」を数秒出す。
-- **📄 / 🌐**: 両方の枠があるときだけ出す切り替え。
+- **📄 / 🌐**: 両方の枠があるときだけ出す切り替え。ファイルのヘッダーと同じ位置 (閉じるボタンのすぐ左) に置くので、↗ はその左になる (Task 9 で決定)。ギャラリーとヘッダーでは、色付きの絵文字ではなく単色のアイコン (#158 の決まり) で描く。
 - **↗**: OS のブラウザで開く (確認あり)。
 - **✕**: 前に出ている枠を閉じる。
 - **知らせ** (`BrowserNotice`): ヘッダーの状態の文字に数秒出す。例: 「Saved report.pdf (Show in folder)」「Blocked a link to another app」「Page crashed (Reload)」。#213 の「死んだターミナルのヘッダー表示」と同じ場所と書き方にする。
