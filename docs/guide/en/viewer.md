@@ -1,6 +1,6 @@
 # File viewer guide
 
-How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF, images, Mermaid diagrams and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, jumping and searching in v0.5.14, standalone images in v0.5.26, and Mermaid diagrams in v0.5.34.
+How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF, images, Mermaid diagrams and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, jumping and searching in v0.5.14, standalone images in v0.5.26, Mermaid diagrams in v0.5.34, and web pages in v0.5.39 (see "12. Web pages").
 
 ## 1. What the file viewer does
 
@@ -29,13 +29,17 @@ noriba-cli view open spec.pdf      # PDFs open in the same viewer
 noriba-cli view open src/main.rs   # so do source files
 noriba-cli view open docs/plan.md:40-72   # open at lines 40-72
 noriba-cli view open spec.pdf p.3  # open a PDF at page 3
-noriba-cli view close              # close the viewer
+noriba-cli view open https://example.com/docs   # a web page, in the browser slot (see "12. Web pages")
+noriba-cli view status --web       # which page is shown
+noriba-cli view close              # close the viewer (or the browser: see below)
 ```
 
 - `noriba-cli open <file>` and `noriba-cli close` are shortcuts for `view open` and `view close`.
 - A place after the file (`:12`, `:12-20`, or ` p.3` for a PDF) opens the file there, as `view goto` does (see "6. Jumping and searching"). A whole quote copied from the viewer works too, passed as one argument: `noriba-cli view open 'docs/plan.md:12 "## Overview"'` (the quoted text is ignored).
 - A relative path is resolved against the shell's current directory.
 - In WSL you can pass `/mnt/c/...` paths as well as paths inside WSL such as `/home/...`. noriba translates them to Windows paths.
+- An argument that starts with `http://` or `https://` is a web page; anything else is a file. A web page takes no place (`:12`, `p.3`).
+- A terminal has two slots, the file viewer and the web page. `view status` and `view close` take `--web` or `--file` to pick one; without a flag they act on the one in front.
 - Running `view close` when no viewer is open is not an error.
 - On success nothing is printed (with a place, the place it went to is printed).
 
@@ -66,6 +70,7 @@ The viewer sits to the right of the terminal.
   - `✨ Updated`, shown for 2 seconds right after a reload
   - `📋 Quote | Plain`, which picks the copy format (see "7. Copying selected text")
   - ✕, which closes the viewer
+  - When the terminal has a web page too, a `📄 | 🌐` switch (next to ✕) brings the file or the page to the front. A web page's header is described in "12. Web pages".
 - **Look**: the viewer's colours follow the terminal's colour scheme (light for a light scheme, dark for a dark one). The text size is the terminal's font size. PDF pages always stay white paper.
 
 ### 2.4 Switching terminals and restarting
@@ -104,7 +109,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 | Link target | What happens |
 |---|---|
 | An anchor in the same document (`#...`), such as a footnote or a heading | Scrolls there. A link to a heading (such as `[Overview](#overview)`) scrolls the heading to the top of the pane (v0.5.14) |
-| `http://` / `https://` | Opens in your usual browser |
+| `http://` / `https://` | Opens in noriba's browser in this terminal (see "12. Web pages"). Shift + click opens your usual browser instead, after a confirmation (Settings > Web Browser > Open links in swaps the two). If the text you clicked and the real destination differ (for example the link says `docs.google.com` but goes to another site), or the destination is an internationalised (`xn--`) host name, noriba first shows the destination host name and asks |
 | A Markdown, PDF, image or source file in the same folder or below it | Opens in this viewer (a source file as code, v0.5.13; an image on its own, v0.5.26) |
 | Anything else (files outside the folder, `file:` and so on) | Nothing happens |
 
@@ -224,7 +229,8 @@ Paste a `Quote` to an agent as it is, and it knows which place of which document
 - While the viewer has the focus, the terminal's cursor is drawn hollow.
 - Scroll as usual: mouse wheel, arrow keys, `PageUp` / `PageDown` and so on.
 - noriba's shortcuts (`Ctrl` + `Shift` + … / `⌘` + …) keep working inside the viewer.
-- The viewer has no search box (`Ctrl` + `F`) and no right-click menu. To search, use `noriba-cli view find` (see "6. Jumping and searching") or ask an agent.
+- While a web page has the focus, every key except noriba's shortcuts goes to the page, `Esc` included; use `Ctrl` + `Shift` + `E` (`⌘` + `E`) to return to the terminal. A page takes the focus only when you click it or switch to it, never by itself.
+- The document viewer has no search box (`Ctrl` + `F`) and no right-click menu. To search, use `noriba-cli view find` (see "6. Jumping and searching") or ask an agent.
 
 ## 9. Using it with AI agents
 
@@ -255,8 +261,8 @@ The viewer is built so that opening a document does not put your computer at ris
 
 - HTML and scripts inside Markdown are not run.
 - Scripts and forms inside PDFs are not run.
-- It loads only files built into noriba and images in the document's folder (and below). It does not connect to the internet.
-- Internet links (`http://` / `https://`) are not opened inside the viewer; they are handed to your usual browser.
+- It loads only files built into noriba and images in the document's folder (and below). The document viewer does not connect to the internet.
+- Internet links (`http://` / `https://`) in a document are never loaded inside the document viewer: they open in noriba's browser (a separate part, see "12. Web pages") or in your usual browser, after the checks described in "3.3 Links".
 - The connection between `noriba-cli` and noriba accepts only processes of the same user.
 
 ## 11. Troubleshooting
@@ -304,3 +310,53 @@ The viewer is built so that opening a document does not put your computer at ris
 - **The viewer does not appear**: in a window that is too narrow, the viewer is not shown. Widen the window or collapse the sidebar.
 - **The file changed but the view did not**: when a reload fails, the viewer keeps the previous content. Check that the file has been written completely and is not broken.
 - **An image does not show**: check that the image is in the document's folder (or below it), is in a supported format (PNG / JPEG / GIF / WebP / SVG) and is 10 MB or smaller. Images on the internet are not shown.
+
+## 12. Web pages
+
+Since v0.5.39 a terminal can also show a web page, next to the file viewer, in the same pane. It is meant for the pages you read while working: documentation, a dev server, a Google Doc. It is not a general-purpose browser.
+
+### 12.1 Opening a page
+
+- `noriba-cli view open https://example.com/docs` shows the page. Opening a link from the terminal (`Ctrl` + click, `⌘` + click on a Mac) or from Markdown or a PDF does the same, unless you changed Settings > Web Browser > Open links in to `System browser`.
+- When the terminal has both a file and a page, switch with the `📄 | 🌐` button in the header. The page is restored when noriba starts again (its address without the query and fragment).
+- The header has back, forward and reload (which becomes stop while loading), the address, `↗` (open this page in your usual browser, after a confirmation), the `📄 | 🌐` switch and ✕. A small strip below the header tells you about a saved download or a blocked link. If the page's browser process crashes, noriba reloads it once by itself; after a second crash within 30 seconds the page area shows "Page crashed" with a Reload button.
+- The address always shows the real domain in full (`accounts.google.com.verify-session.example.net` shows `example.net` in the normal colour; the rest is dimmed and may be shortened). Non-ASCII host names are shown in their `xn--` form. The lock appears only for `https` pages without a certificate error; `http` pages are marked Not secure. Click the address to copy it.
+
+### 12.2 What works
+
+- Login, Google Docs and similar sites, forms, `alert` / `confirm` / `prompt` (shown as noriba dialogs that name the page's domain; a page that keeps raising them can be muted), and the page's "Leave this page?" question on Windows.
+- Choosing a file to upload (the system's file chooser).
+- Downloads: saved into your Downloads folder under a cleaned-up name, never opened automatically. Programs and scripts (`.exe`, `.msi`, `.bat`, `.ps1`, `.app`, `.dmg` and so on) ask before they are saved. The strip then offers "Show in folder", which selects the file without opening it.
+- Right-click menu with Cut, Copy, Paste, Select All, Copy link, Copy image, Back, Forward and Reload.
+- Links that would open a new window (`target=_blank`, `window.open`) open in the same page.
+- Your logins are kept between runs, apart from the file viewer: in `%LOCALAPPDATA%\noriba\browser` on Windows and in noriba's own website data store on a Mac (debug builds use separate ones, so a development build does not touch your usual logins).
+
+### 12.3 What is blocked, on purpose
+
+- A page cannot talk to noriba, cannot start other apps (`mailto:`, `ms-...:` and so on are cancelled with a notice) and cannot read the file viewer's files.
+- Only `http`, `https` and `about:blank` can be opened as a page. `file:`, `javascript:` and custom schemes are cancelled. A `blob:` or `data:` address cannot be the whole page (inside a frame it works).
+- Every permission request is refused: camera, microphone, location, notifications, clipboard reading, and so on. Screen sharing is blocked.
+- A certificate error stops the page and cannot be clicked through. A development server with a self-signed `https` certificate does not open; use `http`, or a trusted certificate.
+- Basic / Digest / NTLM sign-in prompts and client certificates are cancelled.
+- Files cannot be dragged onto a page.
+- The page's title and address never appear in the sidebar, the window title, the tray or menu bar, notifications, or the remote terminal list.
+
+### 12.4 Clear browser data
+
+**Settings** (`Ctrl` + `,`, `⌘` + `,`) > **Web Browser** > **Clear browser data...** deletes every cookie, site data and cache of noriba's browser after a confirmation. **You are signed out of every site.** It works even when no page is open. If it fails, noriba posts a notification (`Couldn't clear browser data`).
+
+The same tab has **Open links in** (`noriba's browser` or `System browser`), saved as `[browser] open_links_in` in `settings.toml`.
+
+### 12.5 Known limits
+
+- **Sign-in popups**: sites that rely on `window.opener` (for example some "Sign in with Google" popups on other sites) open the popup in the same page, which can break them. Use `↗` to continue in your usual browser.
+- `w = window.open('about:blank'); w.location = ...` does nothing, because a new window is opened in the same page.
+- **Printing**: if a page calls `window.print()` the system's print screen can appear; you choose whether to print.
+- **Hidden pages**: a page in a terminal you switched away from keeps playing sound, running timers and using CPU. There is no indicator yet.
+- **Where logins are stored, and who can read them**: when you sign in to a site in noriba's browser, the signed-in state (cookies) is saved on disk. Any program that runs under your user account can read those files, and that includes AI agents running in noriba's terminals. A program that reads them could use the site as you, signed in.
+  - Windows encrypts the files (DPAPI), but any program running as the same user can decrypt them.
+  - macOS does not encrypt them; file permissions keep other users out.
+
+  When you run programs or agents you do not trust, do not sign in to important accounts, or wipe the data afterwards with **Clear browser data** in Settings > Web Browser.
+- **Multi-line paste**: copying from a page and pasting into a neighbouring terminal that has bracketed paste off pastes every line at once (tracked separately).
+- **macOS only**: there is no "Leave this page?" question, and no geolocation or notification permission question (the requests are refused); the right-click menu has no Cut or Select All (the keys `⌘` + `X` and `⌘` + `A` still work).

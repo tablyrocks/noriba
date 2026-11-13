@@ -26,7 +26,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
 - **CLI によるターミナル管理** (v0.5.36, #178): `noriba-cli terminal open` で現在のプロジェクトウィンドウに新しいターミナルタブを開き（コマンド実行、シェルやディレクトリの指定、`--role` によるメッセージング参加が可能）、一意な ID を返します。`noriba-cli terminal close <id>` でセッションを終了してタブを閉じます。
 
-### ファイルビューア (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、画像は v0.5.26、Mermaid は v0.5.34 から)
+### ファイルビューアとウェブブラウザー (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、画像は v0.5.26、Mermaid は v0.5.34、ウェブページは v0.5.39 から)
 - `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、画像、Mermaid、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
 - GitHub Flavored Markdown に対応し、ローカルの画像やシンタックスハイライト付きのコードブロックも表示します。**Preview | Raw** の切り替えがあり、色とフォントサイズはターミナルのテーマに合わせます。
 - **ライブリロード**: エージェントがファイルを保存すると、スクロール位置を保ったままページがその場で更新され、ヘッダに ✨ Updated と表示されます。
@@ -35,6 +35,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - **ソースコード** (v0.5.13): それ以外のテキストファイル (`src/main.rs`、`Cargo.toml`、`.gitignore` など) は、行番号とシンタックスハイライト付きで開きます。バイナリファイルは開きません。
 - **画像** (v0.5.26): PNG、JPEG、GIF、WebP、SVG を、ビューアの大きさに収めて単独で開きます。ズーム (`Ctrl` / `⌘` + ホイール、ピンチ、`+` / `-` / `0`) とドラッグでの移動ができます。
 - **Mermaid の図** (v0.5.34): Markdown の ```` ```mermaid ```` ブロックを、ページの幅に収まる図として描きます (クリックすると原寸で表示)。`.mmd` / `.mermaid` ファイルは単独で開き、画像と同じようにズームと移動ができます。図の色はライト / ダークのテーマに合わせ、文法の誤りがあればソースと一緒にエラーを表示します。mermaid.js を同梱しているのでオフラインでも描けます。
+- **ウェブページ** (v0.5.39): `noriba-cli view open https://...` で、Google ドキュメントや開発サーバー、ドキュメントなどのウェブページを同じペインに表示します。戻る / 進む / 再読み込みがあり、アドレスは本物のドメインを必ず見える形で出します。ターミナルで `Ctrl` / `Cmd` + クリックしたリンクと、Markdown や PDF の `http(s)` リンクもここで開きます (Shift + クリックなら代わりに OS のブラウザーで開きます。**Settings > Web Browser > Open links in** で入れ替えられます)。表示と行き先が違うリンクは、先に確認を出します。ページから noriba へ届く経路はなく、ほかのアプリを起動することも、権限を得ることもできません。ログイン情報は noriba 専用の保存先に残り、**Clear browser data** で消せます。ファイルとページの両方があるペインには 📄 / 🌐 の切り替えが出ます。
 - **ジャンプと検索** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`、`view find <text>` (`--next` / `--prev`)、`view outline` (見出しまたは PDF のしおり)、`view status` で、エージェントが文書の中の場所を示せます。`view open` には `file:12` や、コピーした引用をそのまま渡すこともでき、Markdown の `#` リンクはその見出しへジャンプします。
 - ビューアはターミナルごとに 1 つです。裏にあるターミナルからファイルを開いても画面を奪わず、代わりに文書のアイコンを表示します。
 - `Ctrl+Shift+E` / `⌘E` でターミナルとビューアの間でフォーカスを移します。
@@ -66,12 +67,12 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - アプリのショートカットは Windows では `Ctrl+Shift`、macOS では `Cmd` を使うので、`Alt` / `Option` と `Ctrl` 単独のキーはシェルのものです (readline の `Alt+B` / `Alt+F`、`Ctrl+R` など)。
 - **マウスだけでコピー / 貼り付け**: 選択するとコピー、右クリックで貼り付けです (どちらもオフにできます)。マウスを扱うアプリ (vim の `mouse=a`、tmux の `mouse on`) には右クリックがそのまま届き、`Shift`+右クリックで noriba 側の貼り付けになります。
 - エクスプローラー / Finder からファイルをドラッグ & ドロップすると、引用符で囲んだパスを貼り付けます (WSL のパスへの変換も選べます)。Enter が自動で送られることはありません。
-- **クリックできるパスと URL** (v0.5.19): ターミナルの出力にあるファイルのパス (`:行` 付きも可) や URL を `Ctrl`+クリック (macOS は `Cmd`+クリック) すると、ファイルはビューアで開き、それ以外は確認してから開きます。開けなかったときは、その理由がメインのターミナルのヘッダーに数秒だけ赤い文字で出ます。
+- **クリックできるパスと URL** (v0.5.19): ターミナルの出力にあるファイルのパス (`:行` 付きも可) や URL を `Ctrl`+クリック (macOS は `Cmd`+クリック) すると、ファイルはビューアで、URL は noriba のブラウザーで開き、それ以外は確認してから開きます (Shift + クリックや `open_links_in = "system"` の OS のブラウザー、表示と行き先が違うリンク、`xn--` のホストのリンクは、いつも確認します)。開けなかったときは、その理由がメインのターミナルのヘッダーに数秒だけ赤い文字で出ます。
 - ブラケットペースト、シェルの出力があっても消えない選択範囲、VT のスクロール領域に対応しているので、全画面のアプリ (vim、less、htop、tmux) も正しく動きます。
 
 ### 見た目とデスクトップとの統合
 - GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
-- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications) で、フォントの種類とサイズ、カーソルの形と点滅、27 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications、Web Browser) で、フォントの種類とサイズ、カーソルの形と点滅、27 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
 - ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
 - ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
 - 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
@@ -131,19 +132,21 @@ noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
 noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
 noriba-cli view open flow.mmd    # a Mermaid diagram, drawn like an image
+noriba-cli view open https://example.com/docs   # a web page in the browser slot
 noriba-cli view goto p.3         # move to a line, a line range or a PDF page
 noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
 noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
-noriba-cli view status           # which file and which line / page is on screen
-noriba-cli view close            # close it
+noriba-cli view status           # which file and which line / page (or web page) is on screen
+noriba-cli view close            # close it (--web / --file picks one when both are open)
 ```
 
 `view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF、画像、Mermaid の図、ソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
+- 引数が `http://` か `https://` で始まるとウェブページ、それ以外はファイルとして扱います。ページには `:行` も `p.N` も付けられず、ページが前に出ている間の `goto` / `find` / `outline` は `not available for a web page` と答えます。`view status --web` は `<origin><path> (Web, "<title>")` を表示します。`status` と `close` の `--web` / `--file` で対象の枠を選べます (付けなければ前に出ているほう)。
 - Markdown (`.md` / `.markdown`)、画像、Mermaid (`.mmd` / `.mermaid`)、ソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
 - 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤りか noriba のターミナルの外で実行した場合です。
-- ビューアの中では、`Esc` でターミナルにフォーカスを戻し、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクはブラウザーで開き、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
+- 文書のビューアの中では、`Esc` でターミナルにフォーカスを戻し (ウェブページは `Esc` をページに渡すので、`Ctrl+Shift+E` / `⌘E` を使います)、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクは noriba のブラウザーで開き (Shift + クリックなら確認のあとで OS のブラウザー)、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
 - 詳しい使い方: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)
 
 ### ターミナル間メッセージングを使う
@@ -228,6 +231,11 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 | クラッシュレポート | `%APPDATA%\noriba\crash-reports\` | `~/Library/Application Support/noriba/crash-reports/` |
 
 `noriba --crash-reports` で、どちらの OS でもクラッシュレポートを一覧できます。
+
+アプリ内ブラウザーのログイン情報・Cookie・キャッシュは、ファイルビューアとは別の場所に保存されます。Windows は `%LOCALAPPDATA%\noriba\browser`、macOS は noriba 専用のウェブサイトデータストアです (デバッグビルドは別のものを使います)。**Settings** (`Ctrl+,` / `⌘,`) の **Web Browser** タブには 2 つの項目があります。
+
+- **Open links in**: `noriba's browser` か `System browser` を選びます。`settings.toml` の `[browser] open_links_in = "noriba"` (または `"system"`) に保存されます。Shift + クリックは、いつももう一方で開きます。
+- **Clear browser data...**: 確認のあとで、Cookie・サイトのデータ・キャッシュをすべて消します。すべてのサイトからサインアウトされます。
 
 ## キーボードショートカット
 
