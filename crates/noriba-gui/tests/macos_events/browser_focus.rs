@@ -318,17 +318,38 @@ pub fn copy_and_paste_menu_items_reach_the_focused_page() {
     w.until_eval("window.__ev.join()", "\"copy:copy me\"");
     choose_menu(&w.h, MenuCommand::Paste);
     w.until_eval("window.__ev.join()", "\"copy:copy me,paste:copy me\"");
-    // The chords take the same way: the page does not use Cmd+C / Cmd+V as
-    // key equivalents, so AppKit's search reaches the Edit menu's items.
-    assert!(send_chord(&w.h, F::Command, "c", kc::C));
-    w.until_eval(
-        "window.__ev.join()",
-        "\"copy:copy me,paste:copy me,copy:copy me\"",
-    );
-    assert!(send_chord(&w.h, F::Command, "v", kc::V));
-    w.until_eval(
-        "window.__ev.join()",
-        "\"copy:copy me,paste:copy me,copy:copy me,paste:copy me\"",
+    // The chords take the same way. The container leaves Cmd+C / Cmd+V to
+    // the page (it does not ask the router); the page does not use them as
+    // key equivalents, so AppKit's search goes on to the main menu, whose
+    // Copy / Paste items carry them. (WebKit re-sends a key equivalent it
+    // did not use to the key window, which the harness window never is, so
+    // the menu's half of the search is driven here directly.)
+    let win = w.h.window_number();
+    let menu = w.h.main.app.mainMenu().expect("a main menu");
+    w.h.take_key_routed();
+    for (chars, code, want) in [
+        ("c", kc::C, "\"copy:copy me,paste:copy me,copy:copy me\""),
+        (
+            "v",
+            kc::V,
+            "\"copy:copy me,paste:copy me,copy:copy me,paste:copy me\"",
+        ),
+    ] {
+        let ev = events::key_down(win, F::Command, chars, chars, code);
+        assert!(
+            !w.h.main.container.test_would_ask_router(&ev),
+            "Cmd+{chars} is the page's"
+        );
+        assert!(
+            menu.performKeyEquivalent(&ev),
+            "the Edit menu takes Cmd+{chars}"
+        );
+        w.until_eval("window.__ev.join()", want);
+    }
+    assert_eq!(
+        w.h.take_key_routed(),
+        Vec::new(),
+        "the router was not asked"
     );
     assert_eq!(
         pasteboard.changeCount(),
