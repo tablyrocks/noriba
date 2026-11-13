@@ -717,7 +717,7 @@ tests_windows = [
   "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_for_a_background_terminals_viewer_is_refused",
   "noriba-gui[test:viewer_webview_windows]::page_focus_and_key_events_reach_the_app_and_router",
   "noriba-gui[test:viewer_webview_windows]::a_real_page_focus_change_reaches_the_app",
-  "noriba-gui[lib]::platform::windows::viewer::input::tests::the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases",
+  "noriba-gui[lib]::platform::windows::webview_common::input::tests::the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases",
 ]
 
 [[item]]
