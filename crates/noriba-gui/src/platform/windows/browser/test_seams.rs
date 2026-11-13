@@ -212,6 +212,11 @@ pub fn allow_external_drop(hwnd: HWND, tid: TerminalId) -> Option<bool> {
     .flatten()
 }
 
+/// Profile clears started and not completed yet.
+pub fn clears_in_flight(hwnd: HWND) -> u32 {
+    super::with_host(hwnd, |h| h.clears_in_flight()).unwrap_or(0)
+}
+
 /// A confirmed clear (queued in the slot or held by the host) is not done.
 pub fn clear_pending(hwnd: HWND) -> bool {
     super::api::of(hwnd).clear_data_requests() > 0

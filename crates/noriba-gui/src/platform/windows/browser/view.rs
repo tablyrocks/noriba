@@ -93,6 +93,10 @@ pub(super) struct BrowserView {
     /// The first page, held back until the profile clear started for this
     /// view finished (so it never loads with the old cookies).
     pub(super) pending_url: Option<String>,
+    /// Profile clears started through this view and not completed. WebView2
+    /// never calls the completion of a clear whose controller was closed, so
+    /// closing the view gives these back (`BrowserHost::on_view_closed`).
+    pub(super) clears_through: u32,
     /// The generation this view was made for (identifies it among views of
     /// the same terminal made one after another).
     pub(super) born: u64,
@@ -161,6 +165,7 @@ impl BrowserView {
             got_focus_count: 0,
             move_focus_pending: false,
             pending_url: None,
+            clears_through: 0,
             born: generation,
             user_action_at: None,
         };

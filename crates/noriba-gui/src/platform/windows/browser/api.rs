@@ -138,6 +138,12 @@ impl Window {
         super::test_seams::clear_pending(self.hwnd)
     }
 
+    /// Test-only: profile clears started and not completed yet.
+    #[doc(hidden)]
+    pub fn test_browser_clears_in_flight(&self) -> u32 {
+        super::test_seams::clears_in_flight(self.hwnd)
+    }
+
     /// Test-only: hold every clear completion back until released.
     #[doc(hidden)]
     pub fn test_browser_hold_clear_completions(&self) {

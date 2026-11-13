@@ -475,3 +475,70 @@ fn a_new_page_while_the_first_one_waits_for_the_clear_replaces_it() {
     f.until("the newer page", |f| f.page().title == "Q");
     assert_eq!(hits(&f, "/p"), p0, "the stale first page came back");
 }
+
+#[test]
+fn a_view_made_while_a_ready_clear_is_in_flight_holds_its_first_page() {
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
+    // A clear through the ready view is under way, its completion held back.
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("the clear started", |f| {
+        f.window.test_browser_clears_in_flight() == 1
+    });
+    // The view it ran through is closed before the clear finishes.
+    close_the_pane(&mut f);
+    assert_eq!(f.window.test_browser_clears_in_flight(), 1);
+    let q0 = hits(&f, "/q");
+    f.open_url("/q");
+    let tid = f.tid;
+    f.until("the new view exists", |f| {
+        f.window.test_browser_phase(tid) == "ready"
+    });
+    f.settle(1000);
+    assert_eq!(
+        hits(&f, "/q"),
+        q0,
+        "the first page loaded while a clear was in flight"
+    );
+    f.window.test_browser_release_clear_completions();
+    f.until("the page after the clear", |f| f.page().title == "Q");
+    f.settle(500);
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}
+
+#[test]
+fn every_clear_path_counts_itself_in_and_out_exactly_once() {
+    // Ready view, throwaway controller, and a failed clear all end at zero.
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("a ready clear in flight", |f| {
+        f.window.test_browser_clears_in_flight() == 1
+    });
+    f.window.test_browser_release_clear_completions();
+    f.until("ready clear done", |f| {
+        f.window.test_browser_clears_in_flight() == 0
+    });
+    close_the_pane(&mut f);
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("a throwaway clear in flight", |f| {
+        f.window.test_browser_clears_in_flight() == 1
+    });
+    f.window.test_browser_release_clear_completions();
+    f.until("throwaway clear done", |f| {
+        f.window.test_browser_clears_in_flight() == 0
+    });
+    f.window.test_browser_fail_next_clear();
+    f.window.request_clear_browser_data();
+    f.until("the failed clear is over", |f| {
+        f.window.test_os_notify_commands().iter().any(|c| {
+            matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { body, .. }
+                if body.contains("test failure"))
+        })
+    });
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}

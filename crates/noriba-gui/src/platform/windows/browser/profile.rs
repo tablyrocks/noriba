@@ -19,8 +19,8 @@ use crate::state::ids::TerminalId;
 /// Which clear a completion belongs to, so it releases only its own hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::platform::windows) enum ClearVia {
-    /// Through a view that was already ready.
-    Ready,
+    /// Through a view that was already ready (the terminal it belongs to).
+    Ready(TerminalId),
     /// Through the throwaway controller.
     Throwaway,
     /// Through a view whose first page waits for it: the terminal and the
@@ -32,6 +32,14 @@ impl ClearVia {
     /// Whether this completion ends the throwaway controller's job.
     pub(super) fn ends_throwaway(self) -> bool {
         matches!(self, ClearVia::Throwaway)
+    }
+
+    /// The terminal whose view this clear runs through, if it runs through one.
+    pub(super) fn view_of(self) -> Option<TerminalId> {
+        match self {
+            ClearVia::Ready(t) | ClearVia::FirstLoad(t, _) => Some(t),
+            ClearVia::Throwaway => None,
+        }
     }
 
     /// Whether this completion releases the held first page of the view of
@@ -116,14 +124,14 @@ mod tests {
         assert!(via.releases(t, 3));
         assert!(!via.releases(t, 4), "a view made later was released");
         assert!(!via.releases(other, 3), "another terminal was released");
-        assert!(!ClearVia::Ready.releases(t, 3));
+        assert!(!ClearVia::Ready(t).releases(t, 3));
         assert!(!ClearVia::Throwaway.releases(t, 3));
     }
 
     #[test]
     fn only_the_throwaways_own_completion_ends_it() {
         assert!(ClearVia::Throwaway.ends_throwaway());
-        assert!(!ClearVia::Ready.ends_throwaway());
+        assert!(!ClearVia::Ready(TerminalId::new()).ends_throwaway());
         assert!(!ClearVia::FirstLoad(TerminalId::new(), 1).ends_throwaway());
     }
 
