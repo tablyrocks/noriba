@@ -169,7 +169,10 @@ impl BrowserHub {
                 can_go_forward,
                 security,
             } => {
-                s.document_seq += 1;
+                // No `document_seq` bump: a same-document change (pushState,
+                // a fragment) reports here too, and a page must not reset
+                // its dialog mute or download count that way. Only
+                // `NavigationStarting` starts a document.
                 // `about:blank` and the like keep the last real URL.
                 // The page is somewhere the header cannot name, so it must
                 // not keep the last page's lock either (spec §8.4).

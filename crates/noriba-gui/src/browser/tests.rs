@@ -62,10 +62,13 @@ fn navigation_updates_url_and_seq_and_an_unparsable_url_keeps_the_last_one() {
     assert!(hub.apply(t, g, &navigated("https://b.example/x?q"), now));
     let s = hub.get(t).unwrap();
     assert_eq!(s.url.host(), "b.example");
-    assert_eq!(s.document_seq, seq0 + 1);
+    // Only NavigationStarting starts a document: a same-document change
+    // (pushState, a fragment) arrives as `Navigated` alone and must keep the
+    // dialog mute and the download count (N3).
+    assert_eq!(s.document_seq, seq0);
     assert!(s.can_go_back && !s.can_go_forward);
     assert!(hub.apply(t, g, &BrowserEvent::NavigationStarting, now));
-    assert_eq!(hub.get(t).unwrap().document_seq, seq0 + 2);
+    assert_eq!(hub.get(t).unwrap().document_seq, seq0 + 1);
     let ev = BrowserEvent::Navigated {
         url: "about:blank".into(),
         can_go_back: false,
