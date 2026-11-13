@@ -409,6 +409,10 @@ fn a_marked_got_focus_is_reported_once() {
         f.app().browser_focused()
     });
     // The mark is used up: the next focus nobody asked for is handed back.
+    assert!(
+        !f.window.test_browser_user_action_pending(tid),
+        "the mark outlived the focus it was for"
+    );
     f.app().set_browser_focused(false);
     f.settle(150);
     f.window.test_browser_move_focus_unannounced(tid);

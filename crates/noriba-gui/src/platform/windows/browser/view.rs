@@ -286,6 +286,11 @@ impl BrowserView {
             .is_some_and(|at| at.elapsed() < USER_ACTION_WINDOW)
     }
 
+    /// Whether a mark is waiting (tests).
+    pub(super) fn user_action_pending(&self) -> bool {
+        self.user_action_at.is_some()
+    }
+
     pub(super) fn drop_user_action(&mut self) {
         self.user_action_at = None;
     }

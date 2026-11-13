@@ -154,6 +154,12 @@ impl Window {
         super::test_seams::note_user_action(self.hwnd, tid);
     }
 
+    /// Test-only: a mouse-press mark on `tid`'s page still waits for a focus.
+    #[doc(hidden)]
+    pub fn test_browser_user_action_pending(&self, tid: TerminalId) -> bool {
+        super::test_seams::user_action_pending(self.hwnd, tid)
+    }
+
     /// Test-only: whether the host thinks `tid`'s page holds real focus.
     #[doc(hidden)]
     pub fn test_browser_page_has_focus(&self, tid: TerminalId) -> bool {

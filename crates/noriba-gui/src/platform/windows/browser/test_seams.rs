@@ -107,3 +107,12 @@ pub fn page_has_focus(hwnd: HWND, tid: TerminalId) -> bool {
     })
     .unwrap_or(false)
 }
+
+/// A mouse-press mark is still waiting for a `GotFocus`.
+pub fn user_action_pending(hwnd: HWND, tid: TerminalId) -> bool {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => v.user_action_pending(),
+        _ => false,
+    })
+    .unwrap_or(false)
+}
