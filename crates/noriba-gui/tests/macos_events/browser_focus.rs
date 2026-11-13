@@ -635,4 +635,17 @@ pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
     });
     choose_menu(&w.h, MenuCommand::Copy);
     w.until_eval("window.__ev.join()", "\"copy:copy me\"");
+
+    // A sheet that is not a noriba modal (the file panel of an upload) is
+    // in front of the page just the same.
+    noriba_gui::platform::macos::os_state::update_overrides_for_test(|o| {
+        o.attached_sheet = Some(true);
+    });
+    assert!(!w.services().modal_surface_is_native());
+    assert_the_app_owns_copy_and_paste(&w, "another sheet attached");
+    noriba_gui::platform::macos::os_state::update_overrides_for_test(|o| {
+        o.attached_sheet = None;
+    });
+    w.settle(200);
+    assert_eq!(w.eval("window.__ev.join()"), "\"copy:copy me\"");
 }
