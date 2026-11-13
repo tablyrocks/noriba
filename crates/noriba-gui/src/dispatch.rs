@@ -302,6 +302,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsBellMode
         | WidgetId::TerminalSettingsCopyOnSelect
         | WidgetId::TerminalSettingsRightClickPaste
+        | WidgetId::TerminalSettingsOpenLinksIn(_)
         | WidgetId::TerminalSettingsClearBrowserData
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
@@ -484,6 +485,7 @@ mod tests {
             WidgetId::TerminalSettingsCopyOnSelect,
             WidgetId::TerminalSettingsRightClickPaste,
             WidgetId::TerminalSettingsClearBrowserData,
+            WidgetId::TerminalSettingsOpenLinksIn(noriba_config::OpenLinksIn::System),
             WidgetId::TerminalSettingsOsNotifications,
             WidgetId::TerminalSettingsHideMessage,
         ] {

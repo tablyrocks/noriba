@@ -105,10 +105,6 @@ fn tab_cycles_across_all_controls() {
             WidgetId::TerminalSettingsRightClickPaste,
         ),
         (
-            TerminalSettingsFocus::ClearBrowserData,
-            WidgetId::TerminalSettingsClearBrowserData,
-        ),
-        (
             TerminalSettingsFocus::Cancel,
             WidgetId::TerminalSettingsCancel,
         ),
@@ -135,11 +131,6 @@ fn tab_cycles_across_all_controls() {
     assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
-    state.focus_prev();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::ClearBrowserData
-    );
     state.focus_prev();
     assert_eq!(
         state.focused_control,
@@ -902,11 +893,11 @@ fn clipboard_row_sits_below_the_bottom_row_and_above_the_footer() {
 }
 
 #[test]
-fn terminal_settings_modal_is_660_tall_in_a_roomy_viewport() {
+fn terminal_settings_modal_is_600_tall_in_a_roomy_viewport() {
     let current = TerminalSettings::default();
     let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
     let frame = modal.frame_rect(VIEWPORT);
-    assert_eq!((frame.width, frame.height), (540.0, 660.0));
+    assert_eq!((frame.width, frame.height), (540.0, 600.0));
     // The size is fixed: switching tabs does not change it.
     for tab in SettingsTab::ALL {
         if let ModalForm::TerminalSettings(state) = &mut modal.form {
@@ -1007,18 +998,8 @@ fn tab_order_visits_the_clipboard_toggles_after_the_bottom_left_panel() {
         WidgetId::TerminalSettingsRightClickPaste
     );
     state.focus_next();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::ClearBrowserData
-    );
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsClearBrowserData
-    );
-    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
 
-    state.focus_prev();
     state.focus_prev();
     assert_eq!(
         state.focused_control,
@@ -1087,7 +1068,7 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
     let mut modal = Modal::terminal_settings(&current, false, sample_fonts())
         .with_os_notify(&NotificationSettings::default(), Some("hint"));
     let frame = modal.frame_rect(viewport);
-    assert_eq!((frame.width, frame.height), (540.0, 660.0));
+    assert_eq!((frame.width, frame.height), (540.0, 600.0));
     assert!(Rect::contains_rect(&viewport, &frame), "frame on screen");
 
     let check = |rows: &[(&str, Rect)]| {
@@ -1119,7 +1100,6 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
         ("bottom_left", view.bottom_left.0),
         ("copy_on_select", view.copy_on_select.0),
         ("right_click_paste", view.right_click_paste.0),
-        ("clear_browser_data", view.clear_browser_data.0),
         ("cancel", view.cancel_button.rect),
         ("save", view.save_button.rect),
     ]);
@@ -1141,6 +1121,28 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
         ("save", view.save_button.rect),
     ]);
     check(&notifications);
+
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.set_tab(SettingsTab::WebBrowser);
+    }
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
+        panic!("TerminalSettings view expected");
+    };
+    let mut web_browser = tabs_rows(&view);
+    web_browser.extend([
+        ("open_links_noriba", view.open_links_in[0].0),
+        ("open_links_system", view.open_links_in[1].0),
+        ("clear_browser_data", view.clear_browser_data.0),
+        ("cancel", view.cancel_button.rect),
+        ("save", view.save_button.rect),
+    ]);
+    check(&web_browser);
+}
+
+fn tabs_rows(
+    view: &noriba_gui::widget_tree::node::TerminalSettingsView,
+) -> Vec<(&'static str, Rect)> {
+    view.tabs.iter().map(|t| (t.1, t.0)).collect()
 }
 
 #[test]

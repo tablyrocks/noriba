@@ -1,4 +1,4 @@
-//! v0.5.3: the Settings modal's tabs (Terminal / Appearance / Notifications,
+//! v0.5.3: the Settings modal's tabs (Terminal / Appearance / Notifications / Web Browser,
 //! spec §4). OS-neutral: state-level key / click handling, the per-tab focus
 //! order, the view, the drawn and hit-testable controls of each tab, and
 //! Ctrl+Tab through the shared `InputRouter`.
@@ -90,16 +90,19 @@ fn set_tab(modal: &mut Modal, tab: SettingsTab) {
 fn settings_opens_on_the_terminal_tab_titled_settings() {
     let mut modal = settings_modal();
     let viewport = Rect::new(0.0, 0.0, 1280.0, 900.0);
-    assert_eq!(modal.desired_size(), (540.0, 660.0));
+    assert_eq!(modal.desired_size(), (540.0, 600.0));
     let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
         panic!("terminal settings view");
     };
     assert_eq!(view.title, "Settings");
     assert_eq!(view.tab, SettingsTab::Terminal);
     let labels: Vec<&str> = view.tabs.iter().map(|t| t.1).collect();
-    assert_eq!(labels, ["Terminal", "Appearance", "Notifications"]);
+    assert_eq!(
+        labels,
+        ["Terminal", "Appearance", "Notifications", "Web Browser"]
+    );
     let selected: Vec<bool> = view.tabs.iter().map(|t| t.2).collect();
-    assert_eq!(selected, [true, false, false]);
+    assert_eq!(selected, [true, false, false, false]);
     assert!(
         view.tabs.iter().all(|t| !t.3),
         "the font filter has focus, not the strip"
@@ -116,8 +119,10 @@ fn tab_labels_and_wrapping_steps() {
     assert_eq!(SettingsTab::Terminal.label(), "Terminal");
     assert_eq!(SettingsTab::Appearance.label(), "Appearance");
     assert_eq!(SettingsTab::Notifications.label(), "Notifications");
-    assert_eq!(SettingsTab::Notifications.next(), SettingsTab::Terminal);
-    assert_eq!(SettingsTab::Terminal.prev(), SettingsTab::Notifications);
+    assert_eq!(SettingsTab::WebBrowser.label(), "Web Browser");
+    assert_eq!(SettingsTab::Notifications.next(), SettingsTab::WebBrowser);
+    assert_eq!(SettingsTab::WebBrowser.next(), SettingsTab::Terminal);
+    assert_eq!(SettingsTab::Terminal.prev(), SettingsTab::WebBrowser);
     assert_eq!(SettingsTab::Terminal.next(), SettingsTab::Appearance);
     assert_eq!(SettingsTab::Appearance.prev(), SettingsTab::Terminal);
 }
@@ -143,13 +148,11 @@ fn ctrl_tab_switches_tabs_even_from_the_font_filter() {
     s.handle_key(VK_TAB, tab_mods(false), None);
     assert_eq!(s.tab, SettingsTab::Notifications);
     s.handle_key(VK_TAB, tab_mods(false), None);
+    assert_eq!(s.tab, SettingsTab::WebBrowser);
+    s.handle_key(VK_TAB, tab_mods(false), None);
     assert_eq!(s.tab, SettingsTab::Terminal, "wraps");
     s.handle_key(VK_TAB, tab_mods(true), None);
-    assert_eq!(
-        s.tab,
-        SettingsTab::Notifications,
-        "Ctrl+Shift+Tab goes back"
-    );
+    assert_eq!(s.tab, SettingsTab::WebBrowser, "Ctrl+Shift+Tab goes back");
     assert!(s.font_filter.text.is_empty(), "no tab character typed");
 }
 
@@ -162,7 +165,7 @@ fn arrows_on_the_tab_strip_switch_tabs() {
     s.handle_key(VK_LEFT, KeyMods::default(), None);
     assert_eq!(s.tab, SettingsTab::Terminal);
     s.handle_key(VK_LEFT, KeyMods::default(), None);
-    assert_eq!(s.tab, SettingsTab::Notifications, "wraps");
+    assert_eq!(s.tab, SettingsTab::WebBrowser, "wraps");
     assert_eq!(s.focused_control, TerminalSettingsFocus::Tabs);
     assert!(
         matches!(
@@ -171,7 +174,7 @@ fn arrows_on_the_tab_strip_switch_tabs() {
         ),
         "Enter on the strip neither saves nor switches"
     );
-    assert_eq!(s.tab, SettingsTab::Notifications);
+    assert_eq!(s.tab, SettingsTab::WebBrowser);
 }
 
 #[test]
@@ -203,7 +206,6 @@ fn tab_order_stays_inside_each_tab() {
         s.bottom_left_focus(),
         F::CopyOnSelect,
         F::RightClickPaste,
-        F::ClearBrowserData,
         F::Cancel,
         F::Save,
     ];
@@ -370,7 +372,7 @@ fn the_notifications_tab_lays_out_bell_then_os_notifications() {
     let tab_rects: Vec<Rect> = view.tabs.iter().map(|t| t.0).collect();
     assert_eq!(
         tab_rects,
-        [0.0, 120.0, 240.0].map(|dx| Rect::new(x0 + dx, frame.y + 44.0, 112.0, 28.0))
+        [0.0, 120.0, 240.0, 360.0].map(|dx| Rect::new(x0 + dx, frame.y + 44.0, 112.0, 28.0))
     );
     assert!(view.tabs[2].2, "Notifications is selected");
     assert!(view.tabs[2].3, "and the strip has focus after set_tab");
@@ -769,4 +771,46 @@ fn appearance_controls_take_clicks_only_on_their_tab() {
         hits.rect_of(&WidgetId::TerminalSettingsThemeMode(ThemeMode::System))
             .is_none()
     );
+}
+
+/// #169: the Web Browser tab draws and hit-tests its own controls only.
+#[test]
+fn the_web_browser_tab_draws_and_hit_tests_its_own_controls() {
+    use noriba_config::OpenLinksIn;
+    let has = |hits: &HitTestMap, id: WidgetId| hits.rect_of(&id).is_some();
+    let choices = [OpenLinksIn::Noriba, OpenLinksIn::System];
+
+    let mut modal = settings_modal();
+    let (terminal_text, terminal) = draw_native(&mut modal);
+    assert!(!has(&terminal, WidgetId::TerminalSettingsClearBrowserData));
+    for c in choices {
+        assert!(!has(&terminal, WidgetId::TerminalSettingsOpenLinksIn(c)));
+    }
+    assert!(!terminal_text.iter().any(|t| t == "Browser"));
+    assert!(
+        !terminal_text
+            .iter()
+            .any(|t| t.starts_with("Clear browser data"))
+    );
+
+    set_tab(&mut modal, SettingsTab::WebBrowser);
+    let (text, hits) = draw_native(&mut modal);
+    assert!(has(&hits, WidgetId::TerminalSettingsClearBrowserData));
+    for c in choices {
+        assert!(has(&hits, WidgetId::TerminalSettingsOpenLinksIn(c)));
+    }
+    assert!(!has(&hits, WidgetId::TerminalSettingsFontFilter));
+    assert!(!has(&hits, WidgetId::TerminalSettingsCopyOnSelect));
+    for expected in [
+        "Open links in",
+        "noriba's browser",
+        "System browser",
+        "Browser data",
+        "Clear browser data...",
+    ] {
+        assert!(
+            text.iter().any(|t| t == expected),
+            "{expected:?} in {text:?}"
+        );
+    }
 }

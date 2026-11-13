@@ -129,3 +129,50 @@ pub(super) fn draw_appearance_tab(
         }
     }
 }
+
+/// The Web Browser tab (#169): the "Open links in" switch and the
+/// "Clear browser data" button, each with a one-line hint.
+pub(super) fn draw_web_browser_tab(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    view: &TerminalSettingsView,
+    alpha: f32,
+) {
+    let text = |canvas: &mut dyn Canvas, rect: Rect, text: &str, style: TextStyle| {
+        Text::new(rect, text, style, palette.on_surface_variant)
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
+    };
+    let [first, second] = &view.open_links_in;
+    let body_w = 500.0;
+    text(
+        canvas,
+        Rect::new(first.0.x, first.0.y - 20.0, body_w, 16.0),
+        "Open links in",
+        TextStyle::LabelMd,
+    );
+    draw_setting_button(canvas, fonts, palette, alpha, first);
+    draw_setting_button(canvas, fonts, palette, alpha, second);
+    text(
+        canvas,
+        Rect::new(first.0.x, first.0.bottom() + 6.0, body_w, 16.0),
+        "Where links you click in a terminal open.",
+        TextStyle::BodySm,
+    );
+
+    let clear = &view.clear_browser_data;
+    text(
+        canvas,
+        Rect::new(clear.0.x, clear.0.y - 20.0, body_w, 16.0),
+        "Browser data",
+        TextStyle::LabelMd,
+    );
+    draw_setting_button(canvas, fonts, palette, alpha, clear);
+    text(
+        canvas,
+        Rect::new(clear.0.x, clear.0.bottom() + 6.0, body_w, 16.0),
+        "Cookies, site data and cache. You will be signed out of every site.",
+        TextStyle::BodySm,
+    );
+}

@@ -167,7 +167,9 @@ pub enum WidgetId {
     TerminalSettingsCopyOnSelect,
     /// Terminal Settings modal (v0.4.15): `[clipboard] right_click_paste` toggle.
     TerminalSettingsRightClickPaste,
-    /// Terminal Settings modal (#169): the Browser row's "Clear browser data" button.
+    /// Web Browser tab (#169): one choice of the "Open links in" switch.
+    TerminalSettingsOpenLinksIn(noriba_config::OpenLinksIn),
+    /// Web Browser tab (#169): the "Clear browser data" button.
     TerminalSettingsClearBrowserData,
     /// Terminal Settings modal (v0.5.2): [notification] os_notifications toggle.
     TerminalSettingsOsNotifications,

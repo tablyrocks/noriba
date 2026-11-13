@@ -509,12 +509,29 @@ fn tab_walks_each_tab_toggles_then_cancel_and_space_flips_each_toggle() {
     assert_eq!(focused(&f), WidgetId::TerminalSettingsRightClickPaste);
     f.key(VK_SPACE, 0);
     f.key(VK_TAB, 0);
-    // #169: the Browser row's button comes last (Tab only focuses it).
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
+
+    // Ctrl+Shift+Tab: Terminal -> Web Browser (wraps back) -> Notifications.
+    f.key(VK_TAB, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(
+        focused(&f),
+        WidgetId::TerminalSettingsTab(SettingsTab::WebBrowser)
+    );
+    // #169: the switch, then the Clear button (Tab only focuses it).
+    f.key(VK_TAB, 0);
+    assert_eq!(
+        focused(&f),
+        WidgetId::TerminalSettingsOpenLinksIn(noriba_config::OpenLinksIn::Noriba)
+    );
+    f.key(VK_SPACE, 0);
+    assert_eq!(
+        focused(&f),
+        WidgetId::TerminalSettingsOpenLinksIn(noriba_config::OpenLinksIn::System)
+    );
+    f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsClearBrowserData);
     f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
-
-    // Ctrl+Shift+Tab: Terminal -> Notifications (wraps back).
     f.key(VK_TAB, MOD_CTRL | MOD_SHIFT);
     assert_eq!(
         focused(&f),

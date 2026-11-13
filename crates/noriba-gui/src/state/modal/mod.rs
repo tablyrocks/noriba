@@ -262,6 +262,15 @@ impl Modal {
         self
     }
 
+    /// Start the Web Browser tab's "Open links in" switch from the stored
+    /// `[browser] open_links_in` (#169). No-op for other forms.
+    pub fn with_open_links_in(mut self, open_links_in: noriba_config::OpenLinksIn) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.open_links_in = open_links_in;
+        }
+        self
+    }
+
     /// Start the Terminal Settings OS notification buttons from the stored
     /// `[notification]` values and the platform's state (v0.5.2).
     pub fn with_os_notify(
@@ -755,7 +764,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 660.0),
+            ModalForm::TerminalSettings(_) => (540.0, 600.0),
         }
     }
 

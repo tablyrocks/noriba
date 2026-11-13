@@ -509,7 +509,9 @@ pub struct TerminalSettingsView {
     pub copy_on_select: (Rect, String, bool, bool, WidgetId),
     /// v0.4.15: Clipboard row, right: right-click paste toggle.
     pub right_click_paste: (Rect, String, bool, bool, WidgetId),
-    /// #169: Browser row (last of the Terminal tab): the "Clear browser data"
+    /// #169: Web Browser tab, "Open links in": noriba's browser, then the system browser.
+    pub open_links_in: [(Rect, String, bool, bool, WidgetId); 2],
+    /// #169: Web Browser tab: the "Clear browser data"
     /// button. An action: never active.
     pub clear_browser_data: (Rect, String, bool, bool, WidgetId),
     /// v0.5.2: Notifications row, left: OS notifications toggle.

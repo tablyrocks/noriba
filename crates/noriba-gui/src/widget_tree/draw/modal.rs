@@ -305,11 +305,7 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         Radius::Sm.px(view.bottom_left.0.height),
                         view.bottom_left.4.clone(),
                     );
-                    for toggle in [
-                        &view.copy_on_select,
-                        &view.right_click_paste,
-                        &view.clear_browser_data,
-                    ] {
+                    for toggle in [&view.copy_on_select, &view.right_click_paste] {
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }
@@ -319,6 +315,15 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                     }
                     for tile in &view.theme_tiles {
                         hits.push(tile.rect, 0.0, tile.widget_id.clone());
+                    }
+                }
+                SettingsTab::WebBrowser => {
+                    for toggle in view
+                        .open_links_in
+                        .iter()
+                        .chain(std::iter::once(&view.clear_browser_data))
+                    {
+                        hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }
                 SettingsTab::Notifications => {

@@ -52,8 +52,8 @@ fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
     assert_eq!(restarted.painter.background(), app.painter.background());
 }
 
-/// #169: `[browser] open_links_in` has no settings UI yet, so a hand-edited
-/// value must survive `App::mark_settings_dirty` (every resize / move / spawn).
+/// #169: a `[browser] open_links_in` the settings modal never touched (for
+/// example a hand-edited one) must survive `App::mark_settings_dirty` (every resize / move / spawn).
 /// Writes only into a `TempDir`, never the real settings file.
 #[test]
 fn a_hand_edited_open_links_in_survives_a_settings_save() {
@@ -73,5 +73,71 @@ fn a_hand_edited_open_links_in_survives_a_settings_save() {
             .browser
             .open_links_in,
         noriba_config::OpenLinksIn::System,
+    );
+}
+
+fn settings_modal_choosing_system(app: &mut App) {
+    use noriba_gui::state::modal::Modal;
+    use noriba_gui::widget_id::WidgetId;
+    let fonts = std::sync::Arc::new(vec!["Consolas".to_string()]);
+    app.push_modal(
+        Modal::terminal_settings(&app.settings.terminal.clone(), false, fonts)
+            .with_open_links_in(app.settings.browser.open_links_in),
+    );
+    app.test_with_top_settings_state(|s| {
+        s.handle_click(WidgetId::TerminalSettingsOpenLinksIn(
+            noriba_config::OpenLinksIn::System,
+        ));
+    });
+}
+
+/// #169 Task 11b: "Open links in" is applied on Save and persisted. Writes
+/// only into a `TempDir`, never the real settings file.
+#[test]
+fn open_links_in_chosen_in_settings_is_saved_and_reloaded() {
+    let mut app = App::new_test_app().expect("test app");
+    assert_eq!(
+        app.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::Noriba
+    );
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    settings_modal_choosing_system(&mut app);
+    assert_eq!(
+        app.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::Noriba,
+        "nothing is applied before Save"
+    );
+    let terminal = app.settings.terminal.clone();
+    app.confirm_terminal_settings(terminal, false);
+    app.settings_save.take().unwrap().flush_and_join();
+
+    assert_eq!(
+        app.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::System
+    );
+    let loaded = settings_io::load(&path).expect("settings were saved");
+    assert_eq!(
+        loaded.browser.open_links_in,
+        noriba_config::OpenLinksIn::System
+    );
+    let restarted = App::new_test_app_with_settings(loaded).expect("restarted app");
+    assert_eq!(
+        restarted.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::System
+    );
+}
+
+/// Cancel leaves `open_links_in` as it was.
+#[test]
+fn cancelling_settings_keeps_open_links_in() {
+    let mut app = App::new_test_app().expect("test app");
+    settings_modal_choosing_system(&mut app);
+    app.close_top_modal_cancel();
+    assert_eq!(
+        app.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::Noriba
     );
 }

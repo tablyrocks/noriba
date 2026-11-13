@@ -74,3 +74,21 @@ tests = [
   "noriba-gui[lib]::state::persist::tests::a_saved_hide_restores_over_the_local_terminals",
   "noriba-gui[test:hide_previews]::the_hide_is_saved_and_a_reset_is_saved_too",
 ]
+
+[[item]]
+id = "PERSIST-007"
+title = "Settings, Web Browser tab (#169): Open links in (noriba's browser / System browser) is applied and saved on Save, unchanged on Cancel, and kept after a reload; the Terminal tab has no Browser row; the tab cycle is Terminal, Appearance, Notifications, Web Browser; Clear browser data asks first"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:settings_persistence]::open_links_in_chosen_in_settings_is_saved_and_reloaded",
+  "noriba-gui[test:settings_persistence]::cancelling_settings_keeps_open_links_in",
+  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
+  "noriba-gui[test:modal_terminal_settings_browser]::the_terminal_tab_has_no_browser_row",
+  "noriba-gui[test:modal_terminal_settings_browser]::arrows_enter_and_space_flip_the_switch",
+  "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
+]
+tests_windows = [
+  "noriba-gui[test:modal_terminal_settings_browser]::clear_browser_data_asks_then_sends_clear_data",
+]

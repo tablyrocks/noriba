@@ -7,13 +7,16 @@ pub enum SettingsTab {
     Terminal,
     Appearance,
     Notifications,
+    /// #169: "Open links in" and "Clear browser data".
+    WebBrowser,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 3] = [
+    pub const ALL: [SettingsTab; 4] = [
         SettingsTab::Terminal,
         SettingsTab::Appearance,
         SettingsTab::Notifications,
+        SettingsTab::WebBrowser,
     ];
 
     pub fn label(self) -> &'static str {
@@ -21,6 +24,7 @@ impl SettingsTab {
             SettingsTab::Terminal => "Terminal",
             SettingsTab::Appearance => "Appearance",
             SettingsTab::Notifications => "Notifications",
+            SettingsTab::WebBrowser => "Web Browser",
         }
     }
 
@@ -59,7 +63,6 @@ impl TerminalSettingsState {
                 self.bottom_left_focus(),
                 F::CopyOnSelect,
                 F::RightClickPaste,
-                F::ClearBrowserData,
             ]),
             SettingsTab::Appearance => order.extend([F::ThemeMode, F::ThemeTiles]),
             SettingsTab::Notifications => {
@@ -68,6 +71,7 @@ impl TerminalSettingsState {
                     order.push(F::HideMessage);
                 }
             }
+            SettingsTab::WebBrowser => order.extend([F::OpenLinksIn, F::ClearBrowserData]),
         }
         order.extend([F::Cancel, F::Save]);
         order

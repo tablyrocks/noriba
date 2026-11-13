@@ -1,6 +1,6 @@
 //! View builder for the Terminal Settings modal.
 
-use noriba_config::{ThemeConcept, ThemeMode};
+use noriba_config::{OpenLinksIn, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{ModalButtonKind, Rect};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
@@ -274,10 +274,31 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
-    // 4c. Browser row (#169), 60 DIP below the Clipboard row.
+    // Web Browser tab (#169)
+    let switch_focused =
+        state.focused_control == terminal_settings::TerminalSettingsFocus::OpenLinksIn;
+    let open_links_in = [
+        (OpenLinksIn::Noriba, "noriba's browser"),
+        (OpenLinksIn::System, "System browser"),
+    ]
+    .map(|(choice, label)| {
+        let selected = state.open_links_in == choice;
+        let i = if choice == OpenLinksIn::Noriba {
+            0.0
+        } else {
+            1.0
+        };
+        (
+            Rect::new(x0 + i * 148.0, rect.y + 102.0, 144.0, 28.0),
+            label.to_string(),
+            selected,
+            selected && switch_focused,
+            WidgetId::TerminalSettingsOpenLinksIn(choice),
+        )
+    });
     let clear_browser_data = (
-        Rect::new(x0, clipboard_y + 60.0, 230.0, 28.0),
-        "Clear browser data".to_string(),
+        Rect::new(x0, rect.y + 202.0, 180.0, 28.0),
+        "Clear browser data...".to_string(),
         false,
         state.focused_control == terminal_settings::TerminalSettingsFocus::ClearBrowserData,
         WidgetId::TerminalSettingsClearBrowserData,
@@ -449,6 +470,7 @@ pub(super) fn terminal_settings_view(
         bell_mode,
         copy_on_select,
         right_click_paste,
+        open_links_in,
         clear_browser_data,
         os_notifications,
         hide_message,

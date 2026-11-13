@@ -302,6 +302,7 @@ impl App {
             &self.settings.notification,
             crate::os_notify::hint_for(self.window().os_notify_availability()),
         )
+        .with_open_links_in(self.settings.browser.open_links_in)
         .with_appearance(self.settings.appearance.app_theme())
         .with_os_apps_use_dark(self.os_apps_use_dark());
         self.push_modal(modal);
@@ -353,6 +354,13 @@ impl App {
             ModalForm::TerminalSettings(state) => Some(state.app_theme_to_commit()),
             _ => None,
         });
+        // #169: and the Web Browser tab's "Open links in" switch.
+        if let Some(open_links_in) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.open_links_in_to_commit()),
+            _ => None,
+        }) {
+            self.settings.browser.open_links_in = open_links_in;
+        }
         // v0.5.2: the OS notification buttons live in the modal too.
         if let Some((os, hide)) = self.state.modal_stack.last().and_then(|m| match &m.form {
             ModalForm::TerminalSettings(state) => Some(state.os_notify_to_commit()),

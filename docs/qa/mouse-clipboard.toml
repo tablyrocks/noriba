@@ -345,14 +345,14 @@ tests = [
 
 [[item]]
 id = "CLIP-030"
-title = "Settings modal (540 x 660 DIP, Terminal tab only; macOS inline and Windows modal) in a ~700 DIP window shows every control including the Clipboard row and Save / Cancel"
+title = "Settings modal (540 x 600 DIP, Terminal tab only; macOS inline and Windows modal) in a ~700 DIP window shows every control including the Clipboard row and Save / Cancel"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:modal_terminal_settings]::every_control_fits_inside_the_frame_in_a_700_dip_window",
   "noriba-gui[test:modal_terminal_settings]::clipboard_row_sits_below_the_bottom_row_and_above_the_footer",
-  "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_660_tall_in_a_roomy_viewport",
+  "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_600_tall_in_a_roomy_viewport",
 ]
 
 [[item]]
