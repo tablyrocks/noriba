@@ -702,6 +702,7 @@ mod tests {
             find,
             IpcRequest::Close {
                 terminal: "t".into(),
+                slot: None,
             },
         ] {
             let cli = Duration::from_secs(req.reply_secs() + 5);

@@ -623,6 +623,7 @@ fn status_reports_the_lines_or_page_on_screen() {
     let status = |app: &mut App| {
         app.handle_ipc_request(IpcRequest::ViewStatus {
             terminal: t.clone(),
+            slot: None,
         })
     };
     let plan = rel("docs/plan.md");

@@ -374,7 +374,13 @@ fn view_goto_and_find_send_their_requests_and_print_the_data() {
     let (req, _, _) = run_view(&["view", "outline"], IpcResponse::ok());
     assert_eq!(req, IpcRequest::Outline { terminal: t() });
     let (req, _, _) = run_view(&["view", "status"], IpcResponse::ok());
-    assert_eq!(req, IpcRequest::ViewStatus { terminal: t() });
+    assert_eq!(
+        req,
+        IpcRequest::ViewStatus {
+            terminal: t(),
+            slot: None
+        }
+    );
 }
 
 #[test]

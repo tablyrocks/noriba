@@ -45,6 +45,7 @@ fn non_utf8_path_is_an_encode_error() {
 fn close_request_round_trips() {
     let req = IpcRequest::Close {
         terminal: "t1".into(),
+        slot: None,
     };
     assert_eq!(
         decode_request(encode_request(&req).unwrap().trim_end()).unwrap(),
@@ -405,6 +406,7 @@ fn view_requests_roundtrip_and_name_their_ops() {
         },
         IpcRequest::ViewStatus {
             terminal: "t".into(),
+            slot: None,
         },
     ];
     for (req, op) in reqs
@@ -431,7 +433,8 @@ fn view_requests_roundtrip_and_name_their_ops() {
     assert_eq!(reqs[1].reply_secs(), REPLY_SECS);
     assert_eq!(
         IpcRequest::Close {
-            terminal: "t".into()
+            terminal: "t".into(),
+            slot: None
         }
         .reply_secs(),
         REPLY_SECS
@@ -613,4 +616,73 @@ fn ipc_request_terminal_close_round_trips_json() {
     assert!(encoded.contains(r#""op":"terminalclose""#));
     let decoded = decode_request(encoded.trim_end()).expect("decode");
     assert_eq!(req, decoded);
+}
+
+#[test]
+fn open_url_round_trips_with_op_openurl() {
+    let req = IpcRequest::OpenUrl {
+        terminal: "t".into(),
+        url: "https://a.example/".into(),
+    };
+    let line = encode_request(&req).unwrap();
+    assert!(line.contains("\"op\":\"openurl\""), "{line}");
+    assert_eq!(decode_request(&line).unwrap(), req);
+}
+
+#[test]
+fn close_and_status_without_slot_keep_the_old_wire_and_decode_old_lines() {
+    let old = r#"{"v":1,"op":"close","terminal":"t"}"#;
+    assert_eq!(
+        decode_request(old).unwrap(),
+        IpcRequest::Close {
+            terminal: "t".into(),
+            slot: None
+        }
+    );
+    let line = encode_request(&IpcRequest::ViewStatus {
+        terminal: "t".into(),
+        slot: None,
+    })
+    .unwrap();
+    assert!(!line.contains("slot"), "{line}");
+    let web = r#"{"v":1,"op":"close","terminal":"t","slot":"web"}"#;
+    assert_eq!(
+        decode_request(web).unwrap(),
+        IpcRequest::Close {
+            terminal: "t".into(),
+            slot: Some(Slot::Web)
+        }
+    );
+}
+
+#[test]
+fn link_messages_from_old_pages_have_no_text_and_no_source() {
+    assert_eq!(
+        decode_page_message(r#"{"kind":"link","href":"https://a/"}"#).unwrap(),
+        PageMessage::Link {
+            href: "https://a/".into(),
+            text: None,
+            source: None
+        }
+    );
+    assert_eq!(
+        decode_page_message(
+            r#"{"kind":"link","href":"https://a/","text":"https://a/","source":"pdf"}"#
+        )
+        .unwrap(),
+        PageMessage::Link {
+            href: "https://a/".into(),
+            text: Some("https://a/".into()),
+            source: Some(LinkSource::Pdf)
+        }
+    );
+}
+
+#[test]
+fn open_url_obeys_the_default_reply_timeout() {
+    let req = IpcRequest::OpenUrl {
+        terminal: "t".into(),
+        url: "https://a.example/".into(),
+    };
+    assert_eq!(req.reply_secs(), REPLY_SECS);
 }

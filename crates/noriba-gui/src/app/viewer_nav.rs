@@ -52,7 +52,7 @@ impl App {
             | IpcRequest::Find { terminal, .. }
             | IpcRequest::FindStep { terminal, .. }
             | IpcRequest::Outline { terminal }
-            | IpcRequest::ViewStatus { terminal } => terminal,
+            | IpcRequest::ViewStatus { terminal, .. } => terminal,
             _ => unreachable!("only view navigation requests are answered here"),
         };
         let Some(tid) = tid_of(terminal, &self.state) else {

@@ -160,6 +160,10 @@ impl App {
             | IpcRequest::FindStep { .. }
             | IpcRequest::Outline { .. }
             | IpcRequest::ViewStatus { .. } => self.answer_view_request(req),
+            // Placeholder until the web slot lands (Task 10 of #169).
+            IpcRequest::OpenUrl { .. } => {
+                IpcStep::Reply(IpcResponse::err("web pages are not supported yet"))
+            }
             other => IpcStep::Reply(self.answer_ipc_request(other)),
         }
     }
@@ -275,6 +279,9 @@ Viewers: {}",
             }
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
                 unreachable!("terminal requests are answered by answer_terminal_request")
+            }
+            IpcRequest::OpenUrl { .. } => {
+                unreachable!("web page requests are answered by dispatch_ipc_request")
             }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }

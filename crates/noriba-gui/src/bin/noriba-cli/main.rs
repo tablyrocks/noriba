@@ -122,8 +122,14 @@ fn main() -> ExitCode {
         },
         Cli::FindStep { forward } => IpcRequest::FindStep { terminal, forward },
         Cli::Outline => IpcRequest::Outline { terminal },
-        Cli::ViewStatus => IpcRequest::ViewStatus { terminal },
-        Cli::Close => IpcRequest::Close { terminal },
+        Cli::ViewStatus => IpcRequest::ViewStatus {
+            terminal,
+            slot: None,
+        },
+        Cli::Close => IpcRequest::Close {
+            terminal,
+            slot: None,
+        },
         Cli::MsgJoin {
             role,
             desc,

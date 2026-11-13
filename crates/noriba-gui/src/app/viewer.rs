@@ -164,7 +164,7 @@ impl App {
                     }
                 }
             }
-            IpcRequest::Close { terminal } => {
+            IpcRequest::Close { terminal, .. } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
@@ -501,7 +501,7 @@ impl App {
                     tracing::debug!("viewer copy: clipboard write failed");
                 }
             }
-            PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
+            PageMessage::Link { href, .. } => self.viewer_follow_link(tid, &href),
             PageMessage::Scroll {
                 ratio,
                 version,

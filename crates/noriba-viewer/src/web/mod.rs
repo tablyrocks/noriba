@@ -3,6 +3,7 @@
 //! persisted form, redacted form). Pure Rust.
 
 mod display;
+pub mod download;
 pub use display::UrlDisplay;
 
 use crate::link::has_hidden_format_char;

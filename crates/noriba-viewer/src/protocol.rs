@@ -18,6 +18,23 @@ pub const PAGE_REPLY_SECS: u64 = 30;
 /// still starting; `noriba-cli` resends on exactly this error.
 pub const MSG_STARTING: &str = "messaging is starting, retry";
 
+/// #169: which of a terminal's two viewer slots a request targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Slot {
+    File,
+    Web,
+}
+
+/// #169: the kind of document a clicked link came from; absent from older
+/// pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkSource {
+    Markdown,
+    Pdf,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -33,8 +50,16 @@ pub enum IpcRequest {
         #[serde(default)]
         at: Option<Location>,
     },
+    /// #169: open a web page in the terminal's web slot.
+    OpenUrl {
+        terminal: String,
+        url: String,
+    },
+    /// `slot` absent (older `noriba-cli`) means the default slot choice.
     Close {
         terminal: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<Slot>,
     },
     // v0.5.14 viewer navigation
     Goto {
@@ -56,6 +81,8 @@ pub enum IpcRequest {
     },
     ViewStatus {
         terminal: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<Slot>,
     },
     // v0.5.4 messaging operations
     MsgJoin {
@@ -272,6 +299,12 @@ pub enum PageMessage {
     },
     Link {
         href: String,
+        /// #169: the link's visible text; absent from older pages.
+        #[serde(default)]
+        text: Option<String>,
+        /// #169: where the link was clicked; absent from older pages.
+        #[serde(default)]
+        source: Option<LinkSource>,
     },
     /// `version`: the document version the page was showing (from
     /// `setDocument`); `None` (absent or null) when it had none.

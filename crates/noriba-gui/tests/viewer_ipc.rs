@@ -40,6 +40,7 @@ fn send_raw(endpoint: &str, line: &str) -> String {
 fn close_request(terminal: &str) -> String {
     encode_request(&IpcRequest::Close {
         terminal: terminal.into(),
+        slot: None,
     })
     .unwrap()
 }
@@ -64,7 +65,8 @@ fn a_request_reaches_the_queue_and_the_reply_reaches_the_client() {
     assert_eq!(
         serve_once(&server, IpcResponse::ok()),
         IpcRequest::Close {
-            terminal: "t".into()
+            terminal: "t".into(),
+            slot: None
         }
     );
     assert!(
