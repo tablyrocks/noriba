@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::link::has_hidden_format_char;
+use crate::link::is_hidden_format_char;
 
 /// Last extensions that run or install something when opened. Matching is
 /// case-insensitive; the check is against the sanitized name.
@@ -171,7 +171,7 @@ pub fn sanitize_file_name(suggested: &str) -> String {
     // characters are dropped.
     let cleaned: String = base
         .chars()
-        .filter(|c| !c.is_control() && !has_hidden_format_char(c.encode_utf8(&mut [0; 4])))
+        .filter(|c| !c.is_control() && !is_hidden_format_char(*c))
         .map(|c| match c {
             ':' | '<' | '>' | '"' | '|' | '?' | '*' => '_',
             c => c,

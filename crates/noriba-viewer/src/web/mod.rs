@@ -6,7 +6,7 @@ mod display;
 pub mod download;
 pub use display::UrlDisplay;
 
-use crate::link::has_hidden_format_char;
+use crate::link::is_hidden_format_char;
 
 /// Longest URL (in characters) that is accepted at all.
 pub const MAX_URL_CHARS: usize = 2048;
@@ -39,17 +39,10 @@ pub struct WebUrl {
     url: url::Url,
 }
 
-/// True for control characters and bidi / invisible format characters. Wider
-/// than `link::has_hidden_format_char` (which the terminal link checks keep
-/// using unchanged): also the Arabic letter mark, Mongolian vowel separator,
-/// interlinear annotation marks and the tag characters, which can hide text.
+/// True for control characters and bidi / invisible format characters (the
+/// set is `link::is_hidden_format_char`, shared with the terminal link checks).
 pub(crate) fn is_hidden_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}' | '\u{180E}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}'
-        )
-        || has_hidden_format_char(c.encode_utf8(&mut [0; 4]))
+    c.is_control() || is_hidden_format_char(c)
 }
 
 /// The authority part of `input` as the WHATWG parser sees it: after the
