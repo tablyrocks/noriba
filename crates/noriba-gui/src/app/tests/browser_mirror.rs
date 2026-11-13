@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::mirror::MirrorFrame;
 
-use super::mirror_publish::{connect_v2, fixture, wait_for_viewer};
+use super::mirror_publish::{connect_v2, fixture, row_text, wait_for_viewer};
 use crate::browser::event::BrowserEvent;
 
 const NEEDLES: [&str; 4] = ["SECRET-TITLE", "secret.example", "SECRET-FILE", "s3cret"];
@@ -95,12 +95,7 @@ fn a_page_title_url_and_download_never_reach_the_mirror_list_or_screen() {
     for f in &frames {
         if let MirrorFrame::Screen { rows, .. } = f {
             for (_, row) in rows {
-                all.push_str(
-                    &row.cells
-                        .iter()
-                        .map(|c| c.text.as_str())
-                        .collect::<String>(),
-                );
+                all.push_str(&row_text(row));
                 all.push(' ');
             }
         }
