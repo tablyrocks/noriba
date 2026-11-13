@@ -524,12 +524,12 @@ fn cli_in(server: &IpcServer) -> Command {
 
 #[test]
 fn view_open_with_a_url_sends_open_url_without_resolving_a_path() {
-    for args in [
-        ["view", "open", "https://a.example/x"],
-        ["open", "https://a.example/x", ""],
-    ] {
-        let args: Vec<&str> = args.into_iter().filter(|a| !a.is_empty()).collect();
-        let (req, out, _) = run_view(&args, IpcResponse::ok());
+    let cases: [&[&str]; 2] = [
+        &["view", "open", "https://a.example/x"],
+        &["open", "https://a.example/x"],
+    ];
+    for args in cases {
+        let (req, out, _) = run_view(args, IpcResponse::ok());
         assert_eq!(
             req,
             IpcRequest::OpenUrl {
