@@ -384,3 +384,44 @@ fn a_notice_leaves_the_registrable_domain_drawn() {
         );
     }
 }
+
+/// Round 2 (I1): under `NotSecure` the label must give way before the registrable domain is cut.
+#[test]
+fn not_secure_never_clips_the_registrable_domain() {
+    use noriba_gallery::text_layout::TextMeasure;
+    let fonts = fonts();
+    let strong = "intranet-dashboard-staging.com:8080";
+    let url = HeaderUrl {
+        scheme: "http://".into(),
+        subdomain: String::new(),
+        registrable: "intranet-dashboard-staging.com".into(),
+        port: ":8080".into(),
+        rest: "/a/long/path".into(),
+    };
+    let palette = &palettes()[0];
+    let need = fonts.measure(BrowserHeader::URL_STYLE, strong);
+    for width in (470..=900).step_by(10) {
+        for notice in [None, Some("Copied")] {
+            for face in [None, Some(PaneFace::Web)] {
+                let mut c = RecordingCanvas::new(1.0);
+                BrowserHeader::new(Rect::new(0.0, 0.0, width as f32, 96.0), url.clone())
+                    .with_security(HeaderSecurity::NotSecure)
+                    .with_pane_switch(face)
+                    .with_status(notice.map(str::to_string), None)
+                    .draw_card(&mut c, &fonts, palette);
+                let run = c.cmds.iter().find_map(|d| match d {
+                    DrawCmd::Text { text, bounds, .. } if text == strong => Some(*bounds),
+                    _ => None,
+                });
+                let Some(b) = run else {
+                    panic!("{width} {notice:?} {face:?}: the domain run is missing");
+                };
+                assert!(
+                    b.right - b.left + 0.5 >= need,
+                    "{width} {notice:?} {face:?}: clipped to {} of {need}",
+                    b.right - b.left
+                );
+            }
+        }
+    }
+}

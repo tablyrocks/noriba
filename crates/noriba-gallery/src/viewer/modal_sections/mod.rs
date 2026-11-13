@@ -107,7 +107,7 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(confirm_height(long_url_lines().len()))
         + row(browser_confirm_height(1))
-        + row(browser_confirm_height(wrap_modal_target(SPOOF_URL).len()).max(200.0))
+        + row(browser_confirm_height(wrap_modal_target(SPOOF_URL).len()))
         + row(200.0)
         + row(PROMPT_HEIGHT)
         + row(200.0)

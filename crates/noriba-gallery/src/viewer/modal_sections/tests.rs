@@ -21,7 +21,6 @@ fn calculate_total_height_includes_terminal_settings() {
                 + crate::target_wrap::browser_confirm_height(
                     crate::target_wrap::wrap_modal_target(SPOOF_URL).len()
                 )
-                .max(200.0)
                 + 32.0)
             + (22.0 + 200.0 + 32.0) * 2.0
             + (22.0 + 260.0 + 32.0)

@@ -214,8 +214,11 @@ pub(super) fn draw_modal_showcase(
                     continue;
                 }
                 let pw = measure(piece) + 1.0;
+                // Clipped to the body for now: a host wider than it is cut
+                // at the edge instead of running past the modal.
+                let clipped = pw.min((x + w - hx).max(0.0));
                 Text::new(
-                    Rect::new(hx, ly, pw, host_h),
+                    Rect::new(hx, ly, clipped, host_h),
                     piece.clone(),
                     host_style,
                     color,

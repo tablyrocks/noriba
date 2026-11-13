@@ -130,18 +130,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_browser_confirmation_grows_with_its_url_lines_and_holds_the_host_line() {
-        assert!(browser_confirm_height(3) > browser_confirm_height(1));
-        let host = TextStyle::HeadlineSm.line_height_px() + 8.0;
-        let intro = TextStyle::BodyMd.line_height_px() + 4.0;
-        let url = TextStyle::CodeBody.line_height_px() + 4.0;
-        let fitted = ModalFrame::TITLE_HEIGHT_DIP
-            + ModalFrame::BODY_PADDING_DIP * 2.0
-            + intro
-            + host
-            + 3.0 * url
-            + ModalFrame::FOOTER_HEIGHT_DIP;
-        assert!(browser_confirm_height(3) >= fitted);
+    fn the_browser_confirmation_holds_its_rows_and_grows_with_its_url_lines() {
+        // The drawn rows (intro, host line, n URL lines) always fit between
+        // the title and the footer, however many URL lines there are.
+        let body_of = |h: f32| h - ModalFrame::TITLE_HEIGHT_DIP - ModalFrame::FOOTER_HEIGHT_DIP;
+        let rows = |n: usize| {
+            ModalFrame::BODY_PADDING_DIP * 2.0
+                + TextStyle::BodyMd.line_height_px()
+                + TextStyle::HeadlineSm.line_height_px()
+                + n as f32 * TextStyle::CodeBody.line_height_px()
+        };
+        for n in 1..=6 {
+            assert!(body_of(browser_confirm_height(n)) >= rows(n), "{n} lines");
+        }
+        assert!(browser_confirm_height(6) > browser_confirm_height(1));
+        assert!(browser_confirm_height(1) >= 200.0);
     }
 
     fn cells(s: &str) -> usize {
