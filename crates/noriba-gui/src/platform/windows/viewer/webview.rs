@@ -129,8 +129,13 @@ impl WebView {
             let webview = controller
                 .CoreWebView2()
                 .map_err(|err| abandon(e("CoreWebView2")(err)))?;
-            let visual =
-                visual::hook_visual(hwnd, &composition, &controller, dcomp).map_err(abandon)?;
+            let visual = visual::hook_visual(
+                || super::test_seams::take_attach_failure(hwnd),
+                &composition,
+                &controller,
+                dcomp,
+            )
+            .map_err(abandon)?;
             let mut wv = WebView {
                 hwnd,
                 env,
@@ -425,7 +430,14 @@ impl WebView {
     /// Position and clip the page (spike 2: bounds and the visual offset must
     /// agree for mouse and IME positions). `px` = (l, t, r, b) client pixels.
     pub(super) fn set_bounds(&mut self, px: (i32, i32, i32, i32), scale: f32) {
-        visual::set_bounds(&self.controller, &self.visual, &self.dcomp, px, scale);
+        visual::set_bounds(
+            &self.controller,
+            &self.visual,
+            &self.dcomp,
+            px,
+            scale,
+            "viewer",
+        );
     }
 
     /// The colour shown before the page paints (and behind it on overscroll).

@@ -2,7 +2,6 @@
 //! visibility, shared by every visually hosted WebView2.
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
 use windows::core::Interface;
 
@@ -11,8 +10,12 @@ use windows::core::Interface;
 /// page. A failure after the visual was added unhooks it again (the caller
 /// then closes the controller): a controller released without `Close()` stays
 /// alive until process teardown, which raises the exit exception (spike 2).
+///
+/// `fail_after_add` is the caller's own test seam (the viewer and the
+/// browser each have one): when it returns `true` the attach fails right
+/// after the visual was added, to exercise the cleanup below.
 pub(in crate::platform::windows) fn hook_visual(
-    hwnd: HWND,
+    fail_after_add: impl FnOnce() -> bool,
     composition: &ICoreWebView2CompositionController,
     controller: &ICoreWebView2Controller,
     dcomp: &noriba_render::d2d::Composition,
@@ -27,7 +30,7 @@ pub(in crate::platform::windows) fn hook_visual(
                 .root
                 .AddVisual(&visual, false, None::<&IDCompositionVisual>)
                 .map_err(e("AddVisual"))?;
-            if crate::platform::windows::viewer::test_seams::take_attach_failure(hwnd) {
+            if fail_after_add() {
                 return Err("injected: attach failed after AddVisual".into());
             }
             composition
@@ -61,12 +64,14 @@ pub(in crate::platform::windows) fn unhook_visual(
 
 /// Position and clip the page (spike 2: bounds and the visual offset must
 /// agree for mouse and IME positions). `px` = (l, t, r, b) client pixels.
+/// `who` names the caller in the log ("viewer" / "browser").
 pub(in crate::platform::windows) fn set_bounds(
     controller: &ICoreWebView2Controller,
     visual: &IDCompositionVisual,
     dcomp: &noriba_render::d2d::Composition,
     px: (i32, i32, i32, i32),
     scale: f32,
+    who: &'static str,
 ) {
     let (l, t, r, b) = px;
     let (w, h) = ((r - l) as f32, (b - t) as f32);
@@ -79,7 +84,7 @@ pub(in crate::platform::windows) fn set_bounds(
             bottom: b,
         };
         if let Err(e) = controller.SetBounds(bounds) {
-            tracing::debug!(error = %e, "viewer: SetBounds failed");
+            tracing::debug!(error = %e, "{who}: SetBounds failed");
         }
         let _ = visual.SetOffsetX2(l as f32);
         let _ = visual.SetOffsetY2(t as f32);
