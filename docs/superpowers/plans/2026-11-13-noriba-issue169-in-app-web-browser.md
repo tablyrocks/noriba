@@ -980,7 +980,7 @@ pub enum OpenTarget { Url, Folder, File, NoribaBrowser }
 
 ヘッダーの文言 (英語、spec §5.4): 状態の文字 = 知らせ (`Saved report.pdf` + action `Show in folder`、`Blocked a link to another app`、`Page crashed` + action `Reload`、`Copied`)。鍵の印は単色の glyph (`invariants.md` §10「no colour emoji in any status draw path」に合わせ、絵文字ではなく線の描画か単色の記号)。
 
-- [ ] **Step 1: 失敗するテストを書く (`browser_header.rs` の tests)**
+- [x] **Step 1: 失敗するテストを書く (`browser_header.rs` の tests)**
 
 ```rust
 #[test]
@@ -1011,16 +1011,16 @@ fn open_targets_for_noriba_browser_have_their_own_texts() {
 }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gallery browser_header target_wrap` → FAIL。
-- [ ] **Step 3: 部品と見本を作る** — 見本の節 (`browser_section.rs`) に spec §6.4 の全部の状態を並べる: 読み込み中 (止めるの形)、戻れない / 進めない、`http://localhost:3000` (Not secure)、長い URL と偽装を狙った長いサブドメイン (`accounts.google.com.verify-session.example.net`)、punycode (`xn--pple-43d.com`)、知らせ 3 種 (Saved + Show in folder / Blocked / Page crashed + Reload)、📄 / 🌐 の切り替え (ファイルのヘッダー側とウェブのヘッダー側の両方)、本文の「Update the WebView2 Runtime」の表示。modals の節に: リンクの確認 2 種 (noriba のブラウザへ = 新しい `NoribaBrowser`、OS のブラウザへ = 今の `Url`)、ダイアログ (alert / confirm / prompt、題名「docs.google.com says」、「Stop dialogs from this page」付き)、ダウンロードの確認 (`Save` / `Discard`、`setup.exe`)、「Clear browser data?」の確認。
-- [ ] **Step 4: テストと見た目を確かめる**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gallery browser_header target_wrap` → FAIL。
+- [x] **Step 3: 部品と見本を作る** — 見本の節 (`browser_section.rs`) に spec §6.4 の全部の状態を並べる: 読み込み中 (止めるの形)、戻れない / 進めない、`http://localhost:3000` (Not secure)、長い URL と偽装を狙った長いサブドメイン (`accounts.google.com.verify-session.example.net`)、punycode (`xn--pple-43d.com`)、知らせ 3 種 (Saved + Show in folder / Blocked / Page crashed + Reload)、📄 / 🌐 の切り替え (ファイルのヘッダー側とウェブのヘッダー側の両方)、本文の「Update the WebView2 Runtime」の表示。modals の節に: リンクの確認 2 種 (noriba のブラウザへ = 新しい `NoribaBrowser`、OS のブラウザへ = 今の `Url`)、ダイアログ (alert / confirm / prompt、題名「docs.google.com says」、「Stop dialogs from this page」付き)、ダウンロードの確認 (`Save` / `Discard`、`setup.exe`)、「Clear browser data?」の確認。
+- [x] **Step 4: テストと見た目を確かめる**
 
 Run: `cargo test -p noriba-gallery` / `cargo run -p noriba-gallery` (Windows) / mac で `cargo run -p noriba-gallery` / `cargo check-win` / `cargo check-mac`
 Expected: テストは PASS。ギャラリーに新しい節が出る。
 
-- [ ] **Step 5: 洋一郎さんの確認ゲート** — スクリーンショット (Windows と macOS、Light と Dark) を PR のコメントに貼り、洋一郎さんに見てもらう。**承認の返事が来るまで、次の手順にも Task 10 以降にも進まない** (`~/.claude/CLAUDE.md`「User Interaction」)。直すところがあれば Step 3 に戻る。
-- [ ] **Step 6: pixel の基準画像** — `invariants.md` §15 / process.md §5 どおり、今の baseline のコピー + 新しい場面で比べてから `cargo xtask qa bless` (ギャラリーのページ `widgets` / `modals` の高さが変わるため、全タイルを見比べる)。
-- [ ] **Step 7: コミット、push、判定をコメント** — `git add crates/noriba-gallery; git commit -m "feat(gallery): add browser header, pane switch and browser confirmations (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 9 review: <verdict> - approved by the maintainer on <date> (screenshots above)."`
+- [x] **Step 5: 洋一郎さんの確認ゲート** — スクリーンショット (Windows と macOS、Light と Dark) を PR のコメントに貼り、洋一郎さんに見てもらう。**承認の返事が来るまで、次の手順にも Task 10 以降にも進まない** (`~/.claude/CLAUDE.md`「User Interaction」)。直すところがあれば Step 3 に戻る。
+- [x] **Step 6: pixel の基準画像** — `invariants.md` §15 / process.md §5 どおり、今の baseline のコピー + 新しい場面で比べてから `cargo xtask qa bless` (ギャラリーのページ `widgets` / `modals` の高さが変わるため、全タイルを見比べる)。
+- [x] **Step 7: コミット、push、判定をコメント** — `git add crates/noriba-gallery; git commit -m "feat(gallery): add browser header, pane switch and browser confirmations (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 9 review: <verdict> - approved by the maintainer on <date> (screenshots above)."`
 
 **Review Focus:**
 - §4[URL の表示]: 本当のドメインを省略しない、左右からの省略、punycode、鍵は https で証明書のエラーが無いときだけ (`HeaderSecurity::Secure`)。
