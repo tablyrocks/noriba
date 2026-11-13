@@ -1528,7 +1528,7 @@ pub(crate) fn take_edit(cmd: crate::app::MenuCommand) -> bool;
 
 寿命: Task 1 の結論が **A** なら、`Close` で `removeFromSuperview` して放す。**B** なら `BrowserPool` (放さずに `about:blank` にして隠し、`websiteDataStore` は同じなので、次のブラウザに使い回す。KVO と delegate のターミナル ID を差し替える) を足す。どちらにしたかを spec §5.7 の結論と PR に書く。
 
-- [ ] **Step 1: 失敗するテストを書く (`tests/macos_events/browser.rs`、全部テスト専用 UUID)** — 各テストの最後に `removeDataStoreForIdentifier`。
+- [x] **Step 1: 失敗するテストを書く (`tests/macos_events/browser.rs`、全部テスト専用 UUID)** — 各テストの最後に `removeDataStoreForIdentifier`。
 
 ```rust
 pub fn a_page_opens_navigates_and_reports_url_title_and_history(h: &mut MacHarness) {}
@@ -1550,10 +1550,10 @@ pub fn closing_the_terminal_releases_or_parks_the_webview(h: &mut MacHarness) { 
 pub fn clear_data_removes_cookies(h: &mut MacHarness) {}
 ```
 
-- [ ] **Step 2: 失敗を確かめる (mac)** — Run: `cargo test -p noriba-gui --test macos_events -- browser::` → FAIL。
-- [ ] **Step 3: 実装する** — `invariants.md` §6 (AppKit / WebKit の呼び出しの間に `RefCell<App>` もホストも借りない、`define_class!` のセレクターは薄く)、§7 (作る / 動かす / 放すのは App を借りていない main-queue のターンだけ、コールバックは積むだけ) を守る。`didReceiveAuthenticationChallenge`: `NSURLAuthenticationMethodServerTrust` は `PerformDefaultHandling` (証明書のエラーは止まる)、HTTPBasic / HTTPDigest / NTLM / ClientCertificate は `CancelAuthenticationChallenge`。quarantine: 保存後に `NSURLQuarantinePropertiesKey` = `{ LSQuarantineAgentName: "noriba", LSQuarantineType: LSQuarantineTypeWebDownload, LSQuarantineOriginURL: redacted() }`。名乗り: `/Applications/Safari.app` の `NSBundle` の `CFBundleShortVersionString` を `safari_suffix` に。読めなければ足さない。
-- [ ] **Step 4: 通ることを確かめる (mac)** — Run: `cargo test -p noriba-gui --test macos_events` (全部) / `cargo test -p noriba-gui --test viewer_exit_macos` / Windows から `cargo check-mac` / `cargo check-win` → PASS。`~/Library/WebKit/<name>/WebsiteDataStore/` に release / debug の UUID のフォルダが作られていないこと。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(macos): host per-terminal browser WKWebViews with persistent store and guards (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 2: 失敗を確かめる (mac)** — Run: `cargo test -p noriba-gui --test macos_events -- browser::` → FAIL。
+- [x] **Step 3: 実装する** — `invariants.md` §6 (AppKit / WebKit の呼び出しの間に `RefCell<App>` もホストも借りない、`define_class!` のセレクターは薄く)、§7 (作る / 動かす / 放すのは App を借りていない main-queue のターンだけ、コールバックは積むだけ) を守る。`didReceiveAuthenticationChallenge`: `NSURLAuthenticationMethodServerTrust` は `PerformDefaultHandling` (証明書のエラーは止まる)、HTTPBasic / HTTPDigest / NTLM / ClientCertificate は `CancelAuthenticationChallenge`。quarantine: 保存後に `NSURLQuarantinePropertiesKey` = `{ LSQuarantineAgentName: "noriba", LSQuarantineType: LSQuarantineTypeWebDownload, LSQuarantineOriginURL: redacted() }`。名乗り: `/Applications/Safari.app` の `NSBundle` の `CFBundleShortVersionString` を `safari_suffix` に。読めなければ足さない。
+- [x] **Step 4: 通ることを確かめる (mac)** — Run: `cargo test -p noriba-gui --test macos_events` (全部) / `cargo test -p noriba-gui --test viewer_exit_macos` / Windows から `cargo check-mac` / `cargo check-win` → PASS。`~/Library/WebKit/<name>/WebsiteDataStore/` に release / debug の UUID のフォルダが作られていないこと。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(macos): host per-terminal browser WKWebViews with persistent store and guards (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4 の全部の行を macOS 側で (Windows の Task 13 / 14 と同じ表)。特に §4[ページから noriba への通信口] (script message handler を登録しない)、§4[ログイン情報の保存先] (固定 UUID 2 つ + テスト UUID、`removeDataStoreForIdentifier`)、§4[ダウンロード] (quarantine、WKDownload は番号を付けない)。
