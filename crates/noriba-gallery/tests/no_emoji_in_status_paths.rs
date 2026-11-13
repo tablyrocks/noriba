@@ -18,6 +18,7 @@ use noriba_gallery::widgets::{
     BadgeKind, DotSurface, MainTerminalContainer, PreviewCard, ProjectRail, RailTile, StatusDot,
     StatusLabel, StatusTone, TerminalBadges, TerminalListItem, WaitKind,
 };
+use noriba_gallery::widgets::{BrowserHeader, HeaderSecurity, HeaderUrl, PaneFace};
 use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
 
 const WAITS: [WaitKind; 5] = [
@@ -305,5 +306,41 @@ fn the_guard_catches_an_emoji() {
             !is_emoji(symbol),
             "{symbol:?} is a label symbol, not an emoji"
         );
+    }
+}
+
+/// #169: the browser header's lock, notices and pane switch are monochrome glyphs and plain text.
+#[test]
+fn browser_header_draws_no_emoji_for_every_state() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: "www.".into(),
+        registrable: "example.com".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    for palette in palettes() {
+        for security in [
+            HeaderSecurity::Secure,
+            HeaderSecurity::NotSecure,
+            HeaderSecurity::Other,
+        ] {
+            for face in [None, Some(PaneFace::File), Some(PaneFace::Web)] {
+                for notice in [None, Some(("Saved report.pdf", Some("Show in folder")))] {
+                    let mut c = RecordingCanvas::new(1.0);
+                    BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 96.0), url.clone())
+                        .with_security(security)
+                        .with_pane_switch(face)
+                        .with_loading(notice.is_none())
+                        .with_status(
+                            notice.map(|(t, _)| t.to_string()),
+                            notice.and_then(|(_, a)| a.map(str::to_string)),
+                        )
+                        .draw_card(&mut c, &fonts, &palette);
+                    assert_no_emoji("browser header", &c);
+                }
+            }
+        }
     }
 }

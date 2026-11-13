@@ -33,7 +33,9 @@ mod showcase;
 mod terminal_settings;
 mod terminal_settings_appearance;
 use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
-use showcase::{ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons};
+use showcase::{
+    ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons, primary_buttons,
+};
 use terminal_settings::draw_terminal_settings_mockup;
 use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
 
@@ -47,6 +49,12 @@ const OPEN_FOLDER: &str = if cfg!(target_os = "macos") {
 } else {
     r"C:\Users\me\projects\noriba"
 };
+
+const PUNYCODE_URL: &str = "https://xn--pple-43d.com/sign-in";
+const DIALOG_TITLE: &str = "docs.google.com says";
+const STOP_DIALOGS: &str = "Stop dialogs from this page";
+/// A prompt dialog: the alert's body plus the 32 DIP field and its gap.
+const PROMPT_HEIGHT: f32 = 260.0;
 
 /// A URL long enough to show the wrapped head + `…` + tail form.
 fn long_sample_url() -> String {
@@ -74,6 +82,10 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(200.0)
         + row(confirm_height(long_url_lines().len()))
+        + row(200.0)
+        + row(200.0)
+        + row(PROMPT_HEIGHT)
+        + row(200.0)
         + row(200.0)
         + row(200.0)
         + row(600.0)
@@ -300,6 +312,163 @@ pub fn draw_modals_page(
         },
     );
     y += long_h + ROW_GAP;
+
+    // ── Rows 3c-3f: the in-app browser's confirmations (#169) ──
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Open link in noriba's browser)",
+        open_title(OpenTarget::NoribaBrowser),
+        1.0,
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::NoribaBrowser, is_macos, SAMPLE_URL),
+            buttons: open_buttons(),
+        },
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (noriba's browser, punycode host)",
+        open_title(OpenTarget::NoribaBrowser),
+        1.0,
+        ModalBody::OpenExternal {
+            lines: open_body_lines(OpenTarget::NoribaBrowser, is_macos, PUNYCODE_URL),
+            buttons: open_buttons(),
+        },
+    );
+    y += 200.0 + ROW_GAP;
+
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Page dialog (alert)",
+        DIALOG_TITLE,
+        1.0,
+        ModalBody::Dialog {
+            message: "Your session is about to expire.".into(),
+            field: None,
+            stop_label: Some(STOP_DIALOGS),
+            buttons: vec![ShowcaseButton {
+                label: "OK".into(),
+                kind: ModalButtonKind::Primary,
+                enabled: true,
+                focused: true,
+            }],
+        },
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Page dialog (confirm)",
+        DIALOG_TITLE,
+        1.0,
+        ModalBody::Dialog {
+            message: "Delete this document?".into(),
+            field: None,
+            stop_label: Some(STOP_DIALOGS),
+            buttons: Vec::from(primary_buttons("Cancel", "OK")),
+        },
+    );
+    y += 200.0 + ROW_GAP;
+
+    y += LABEL_HEIGHT;
+    {
+        let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Untitled");
+        field.focused = true;
+        draw_modal_showcase(
+            canvas,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, PROMPT_HEIGHT),
+            "Page dialog (prompt)",
+            DIALOG_TITLE,
+            1.0,
+            ModalBody::Dialog {
+                message: "Name this document:".into(),
+                field: Some(field),
+                stop_label: Some(STOP_DIALOGS),
+                buttons: Vec::from(primary_buttons("Cancel", "OK")),
+            },
+        );
+    }
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Download confirmation (runnable file)",
+        "Save this file?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "setup.exe can run programs on your computer.".into(),
+                "Save it to your Downloads folder?".into(),
+            ],
+            buttons: {
+                let mut b = primary_buttons("Discard", "Save");
+                b[1].kind = ModalButtonKind::Destructive;
+                b
+            },
+        },
+    );
+    y += PROMPT_HEIGHT + ROW_GAP;
+
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Clear browser data)",
+        "Clear browser data?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "You will be signed out of every site.".into(),
+                "This cannot be undone.".into(),
+            ],
+            buttons: confirm_buttons("Clear", true),
+        },
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Leave page, beforeunload)",
+        "Leave this page?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "Changes you made may not be saved.".into(),
+                "docs.google.com".into(),
+            ],
+            buttons: {
+                let mut b = confirm_buttons("Leave", true);
+                b[0].label = "Stay".into();
+                b
+            },
+        },
+    );
+    y += 200.0 + ROW_GAP;
 
     // ── Row 4/5: animation alpha samples (Opening / Idle / Closing) ──
     // Reuses the ExitApp form's content — only `alpha` changes — since

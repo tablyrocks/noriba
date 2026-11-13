@@ -208,6 +208,16 @@ fn shot(
     })
 }
 
+/// The theme the scenes draw in: the default, unless `NORIBA_GALLERY_SNAPSHOT_THEME`
+/// names another (`sky-dark`), which only exists to take screenshots for review. The pixel
+/// baselines are always rendered with it unset.
+fn snapshot_theme() -> noriba_config::AppTheme {
+    std::env::var("NORIBA_GALLERY_SNAPSHOT_THEME")
+        .ok()
+        .and_then(|id| noriba_config::AppTheme::parse(&id))
+        .unwrap_or_default()
+}
+
 fn render_all() -> Result<Vec<Shot>> {
     let mut shots = Vec::new();
 
@@ -218,7 +228,7 @@ fn render_all() -> Result<Vec<Shot>> {
         // The backend's own 1x1 target is never drawn into.
         let mut backend = new_backend(scale)?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let palette = Palette::for_theme(snapshot_theme());
         // Built in the same order `Viewer::new` uses (see its doc
         // comment): shadows before the painter.
         let elevation_shadows = [

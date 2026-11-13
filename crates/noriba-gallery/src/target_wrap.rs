@@ -56,6 +56,8 @@ pub enum OpenTarget {
     Url,
     Folder,
     File,
+    /// A page that noriba's own browser pane will open (#169).
+    NoribaBrowser,
 }
 
 /// Title of the OpenExternal confirmation.
@@ -64,6 +66,7 @@ pub fn open_title(target: OpenTarget) -> &'static str {
         OpenTarget::Url => "Open this link?",
         OpenTarget::Folder => "Open this folder?",
         OpenTarget::File => "Open this file?",
+        OpenTarget::NoribaBrowser => "Open this link in noriba?",
     }
 }
 
@@ -74,6 +77,7 @@ pub fn open_intro(target: OpenTarget, is_macos: bool) -> &'static str {
         OpenTarget::Folder if is_macos => "Finder will open:",
         OpenTarget::Folder => "File Explorer will open:",
         OpenTarget::File => "Your default app will open:",
+        OpenTarget::NoribaBrowser => "noriba's browser will open a page on:",
     }
 }
 

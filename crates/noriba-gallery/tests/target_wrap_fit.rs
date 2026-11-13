@@ -35,3 +35,22 @@ fn the_widest_target_lines_fit_the_modal_body_in_the_real_mono_font() {
         }
     }
 }
+
+#[test]
+fn every_intro_line_fits_the_modal_body_in_the_real_ui_font() {
+    use noriba_gallery::target_wrap::{OpenTarget, open_intro};
+    let fonts = fonts();
+    let body = ModalFrame::DEFAULT_WIDTH_DIP - ModalFrame::BODY_PADDING_DIP * 2.0;
+    for target in [
+        OpenTarget::Url,
+        OpenTarget::Folder,
+        OpenTarget::File,
+        OpenTarget::NoribaBrowser,
+    ] {
+        for is_macos in [false, true] {
+            let line = open_intro(target, is_macos);
+            let w = fonts.measure(TextStyle::BodyMd, line);
+            assert!(w <= body, "{line:?} is {w} DIP > body {body}");
+        }
+    }
+}

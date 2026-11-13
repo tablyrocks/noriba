@@ -9,7 +9,9 @@ use crate::primitives::{
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use crate::widgets::{
+    BrowserHeader, IconButton, IconButtonSize, IconButtonVariant, PaneFace, draw_pane_switch,
+};
 use noriba_render::Canvas;
 
 struct Plan {
@@ -17,6 +19,7 @@ struct Plan {
     mode: [Rect; 2],
     copy: [Rect; 2],
     page: Rect,
+    pane: Option<[Rect; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +41,9 @@ pub struct ViewerContainer {
     pub pdf_page: Option<(u32, u32)>,
     /// v0.5.13: a code card swaps `Preview | Raw` for its language name.
     pub language: Option<String>,
+    /// #169: the `[file | web]` switch, set only when the terminal also
+    /// has a web pane; the value is the face in front (always `File` here).
+    pub pane_switch: Option<PaneFace>,
 }
 
 impl ViewerContainer {
@@ -75,6 +81,7 @@ impl ViewerContainer {
             is_pdf: false,
             pdf_page: None,
             language: None,
+            pane_switch: None,
         }
     }
 
@@ -87,6 +94,17 @@ impl ViewerContainer {
     pub fn with_language(mut self, language: Option<String>) -> Self {
         self.language = language;
         self
+    }
+
+    pub fn with_pane_switch(mut self, face: Option<PaneFace>) -> Self {
+        self.pane_switch = face;
+        self
+    }
+
+    /// The `[file | web]` switch just left of the close button; `None`
+    /// without a web pane, zero-width rects when the card is too narrow.
+    pub fn pane_segments(&self, m: &dyn TextMeasure) -> Option<[Rect; 2]> {
+        self.plan(m).pane
     }
 
     /// Whether the card shows an indicator instead of `Preview | Raw`.
@@ -211,6 +229,19 @@ impl ViewerContainer {
         let x0 = header.x + Self::PAD_X;
         let close_x = self.close_button().rect.x;
         let cw = Self::segment_widths(m, Self::COPY_LABELS);
+        // The pane switch outranks every other control but the close button.
+        let pane_w = BrowserHeader::SEGMENT_WIDTH_PX;
+        let pane_left = close_x - Self::GAP_PX - pane_w * 2.0;
+        let pane_visible = self.pane_switch.is_some() && pane_left >= x0;
+        let pane = self.pane_switch.map(|_| {
+            if pane_visible {
+                self.segments_at(pane_left, [pane_w, pane_w])
+            } else {
+                let y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
+                [Rect::new(close_x, y, 0.0, Self::SEGMENT_HEIGHT_PX); 2]
+            }
+        });
+        let edge = if pane_visible { pane_left } else { close_x };
         let mw = if self.has_indicator() {
             [0.0, 0.0]
         } else {
@@ -221,14 +252,14 @@ impl ViewerContainer {
             [Rect::new(x, y, 0.0, Self::SEGMENT_HEIGHT_PX); 2]
         };
 
-        let copy_left = close_x - Self::GAP_PX - cw[0] - cw[1];
+        let copy_left = edge - Self::GAP_PX - cw[0] - cw[1];
         let copy_visible = copy_left >= x0;
         let copy = if copy_visible {
             self.segments_at(copy_left, cw)
         } else {
-            none_at(close_x)
+            none_at(edge)
         };
-        let copy_edge = if copy_visible { copy_left } else { close_x };
+        let copy_edge = if copy_visible { copy_left } else { edge };
         let seg_y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
         let right_limit = copy_edge;
         // A PDF or code card reserves room for the indicator right of the pill.
@@ -276,6 +307,7 @@ impl ViewerContainer {
             mode,
             copy,
             page,
+            pane,
         }
     }
 
@@ -501,6 +533,9 @@ impl ViewerContainer {
             .draw(canvas, fonts);
         }
 
+        if let (Some(face), Some(rects)) = (self.pane_switch, self.pane_segments(fonts)) {
+            draw_pane_switch(canvas, fonts, palette, rects, face);
+        }
         self.close_button()
             .with_tint(palette.terminal_fg)
             .draw(canvas, fonts, palette);
@@ -536,6 +571,7 @@ impl ViewerContainer {
 mod tests {
     use super::*;
     use crate::text_layout::FixedAdvance;
+    use crate::widgets::PaneFace;
 
     fn card() -> ViewerContainer {
         ViewerContainer::new(Rect::new(0.0, 0.0, 600.0, 400.0), "README.md")
@@ -549,6 +585,30 @@ mod tests {
         assert_eq!(b.y, ViewerContainer::HEADER_HEIGHT_PX);
         assert_eq!(b.x, ViewerContainer::BODY_PADDING_PX);
         assert_eq!(b.width, 600.0 - 2.0 * ViewerContainer::BODY_PADDING_PX);
+    }
+
+    #[test]
+    fn the_pane_switch_sits_left_of_close_and_pushes_the_copy_segments_left() {
+        let m = FixedAdvance::new(7.0);
+        assert!(card().pane_segments(&m).is_none());
+        let plain_copy = card().copy_segments(&m);
+        let c = card().with_pane_switch(Some(PaneFace::File));
+        let seg = c.pane_segments(&m).expect("a web pane exists");
+        assert!(seg[0].width > 0.0 && seg[1].right() <= c.close_button().rect.x);
+        let copy = c.copy_segments(&m);
+        assert!(copy[1].right() <= seg[0].x, "{copy:?} {seg:?}");
+        assert!(copy[0].x < plain_copy[0].x);
+    }
+
+    #[test]
+    fn a_narrow_card_keeps_the_pane_switch_and_drops_the_copy_segments_first() {
+        let m = FixedAdvance::new(7.0);
+        let c = ViewerContainer::new(Rect::new(0.0, 0.0, 200.0, 300.0), "README.md")
+            .with_pane_switch(Some(PaneFace::File));
+        let seg = c.pane_segments(&m).expect("a web pane exists");
+        assert!(seg[0].width > 0.0, "{seg:?}");
+        assert_eq!(c.copy_segments(&m)[0].width, 0.0);
+        assert!(seg[1].right() <= c.close_button().rect.x);
     }
 
     #[test]
