@@ -629,7 +629,7 @@ impl AppState {
 }
 ```
 
-- [ ] **Step 1: 失敗するテストを書く (`browser/tests.rs`)**
+- [x] **Step 1: 失敗するテストを書く (`browser/tests.rs`)**
 
 ```rust
 #[test]
@@ -746,15 +746,15 @@ fn restore_drops_a_url_that_no_longer_parses() {
 }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib browser:: state::persist` → FAIL。
-- [ ] **Step 3: 実装する**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib browser:: state::persist` → FAIL。
+- [x] **Step 3: 実装する**
   - `BrowserHub::apply`: `generation` が今のより小さい、または知らないターミナルなら `false`。`Navigated` は `WebUrl::parse` が通ったときだけ `url` を変える。`NavigationStarting` と `Navigated` で `document_seq += 1`。`TitleChanged` は `clean_title`。`Crashed` は `crash_gives_up(reloaded_after_crash_at, now)` で `crashed` か、再読み込みの時刻を記録。`Created` / `Unavailable` / `Focus` は App 側で扱う (hub は `true` を返すだけ)。
   - `browser_got_focus`: `user_action` が真なら `Report`。偽なら `on_got_focus` (`platform/windows/viewer/host.rs:358`) と同じ `move_pending` / `still_wanted` の判断で、`(false, false, _)` は `HandBack`。
   - `navigation_allowed`: スキームを小文字にして、一番外側は `http` / `https` / `about:blank` (完全一致) だけ。iframe はそれに `about:srcdoc` / `blob:` / `data:` を足す。
   - `persist.rs`: `persisted_terminal` に `browser: state.browser.persisted(t.id)`、`front: PersistedFront::Web` (= `state.effective_front(t.id) == Some(PaneFront::Web)`)。`persisted_project` の引数を `&ViewerHub` から `&AppState` (または `(&ViewerHub, &BrowserHub, &HashMap<..>)`) に広げる。復元 (134 行付近) で `state.browser.restore(..)` と `set_front`。
   - `layout.rs:271`: `viewer_open` を `state.active_terminal.is_some_and(|t| state.pane_open(t))` に。
-- [ ] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-gui --lib browser:: state::` / `cargo test -p noriba-gui --test layout_tree --test restore_repair` / `cargo check-win` / `cargo check-mac` → PASS。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(gui): add OS-neutral browser state, pane front and restore (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 5 review: <verdict> ..."`
+- [x] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-gui --lib browser:: state::` / `cargo test -p noriba-gui --test layout_tree --test restore_repair` / `cargo check-win` / `cargo check-mac` → PASS。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(gui): add OS-neutral browser state, pane front and restore (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 5 review: <verdict> ..."`
 
 **Review Focus:**
 - §4[移動できる URL] の判断表 (`navigation_allowed`)、§4[ダイアログ] の回数の制限と表示の条件、§4[フォーカス] の一回限りの印 (`browser_got_focus`)、§4[ログイン情報の保存先] のリリース / デバッグの分け方、§4[秘密の情報] の保存 (クエリとフラグメントを保存しない)。
