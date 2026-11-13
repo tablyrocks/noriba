@@ -68,21 +68,23 @@ fn target_blank_and_window_open_open_in_the_same_webview() {
     );
 }
 
+const SCHEME_TEXT: &str = "Blocked a link that is not a web page";
+
 /// Chromium refuses `file:`, `edge:` and `view-source:` from a web page on
 /// its own; `ftp:` and `data:` reach the host's own checks, so those are the
-/// ones that prove the guard (a mutation check removes the cancel).
+/// ones that prove the guards. Every path is told apart by its notice: the
+/// scheme text comes from the navigation handlers, the app text from the
+/// external-app handler, so a removed cancel changes the text.
 #[test]
 fn file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe() {
-    let frames = "<iframe id=i1 src='ftp://127.0.0.1/'></iframe>                  <iframe id=i2 srcdoc=\"<iframe id=n src='ftp://127.0.0.1/'></iframe>\"></iframe>                  <iframe id=i3 src='file:///C:/'></iframe>";
     let mut f = Fixture::open(
         &[
             (
                 "/s",
                 page(
                     "S",
-                    &format!(
-                        "<a id=f href='file:///C:/'>f</a><a id=t href='ftp://127.0.0.1/'>t</a>                         <a id=r href='/r'>r</a>{frames}"
-                    ),
+                    "<a id=f href='file:///C:/'>f</a><a id=t href='ftp://127.0.0.1/'>t</a>\
+                     <a id=r href='/r'>r</a>",
                 ),
             ),
             ("/r", Route::redirect("ftp://127.0.0.1/")),
@@ -90,6 +92,7 @@ fn file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe() {
         "/s",
     );
     f.until("title S", |f| f.page().title == "S");
+    f.until("loaded", |f| !f.page().loading);
     let here = f.http.url("/s");
     let tid = f.tid;
     // Top level: file: never moves the page; ftp: is cancelled and says so.
@@ -98,6 +101,7 @@ fn file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe() {
     assert_eq!(f.page().url, here);
     f.eval("document.getElementById('t').click(); 1");
     f.until("a blocked notice", |f| f.page().notice.is_some());
+    assert_eq!(f.page().notice.as_deref(), Some(SCHEME_TEXT));
     assert_eq!(f.page().url, here);
     // Redirect: the server answers with a scheme the page may not go to.
     f.app().test_clear_browser_notice(tid);
@@ -106,17 +110,48 @@ fn file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe() {
         f.http.hits().iter().any(|p| p == "/r")
     });
     f.until("the redirect was refused", |f| f.page().notice.is_some());
+    assert_eq!(f.page().notice.as_deref(), Some(SCHEME_TEXT));
     assert_eq!(f.page().url, here, "a redirect moved the page");
-    // Frames, nested ones too, stay blank.
-    for js in [
-        "document.getElementById('i1').contentWindow.location.href",
-        "document.getElementById('i2').contentDocument.getElementById('n').contentWindow.location.href",
-        "document.getElementById('i3').contentWindow.location.href",
+    // Frames, one at a time so each notice belongs to its frame.
+    for (what, html, probe) in [
+        (
+            "an iframe",
+            "<iframe id=i1 src='ftp://127.0.0.1/'></iframe>",
+            "document.getElementById('i1').contentWindow.location.href",
+        ),
+        (
+            "a nested iframe",
+            "<iframe id=i2 srcdoc=\"<iframe id=n src='ftp://127.0.0.1/'></iframe>\"></iframe>",
+            "document.getElementById('i2').contentDocument.getElementById('n').contentWindow.location.href",
+        ),
     ] {
-        f.until_eval(js, "\"about:blank\"");
+        f.app().test_clear_browser_notice(tid);
+        f.eval(&format!(
+            "document.body.insertAdjacentHTML('beforeend', {html:?}); 1"
+        ));
+        f.until(&format!("a notice for {what}"), |f| {
+            f.page().notice.is_some()
+        });
+        assert_eq!(f.page().notice.as_deref(), Some(SCHEME_TEXT), "{what}");
+        f.until_eval(probe, "\"about:blank\"");
     }
+    // A frame that Chromium refuses itself stays blank without a notice.
+    f.eval(
+        "document.body.insertAdjacentHTML('beforeend', \"<iframe id=i3 src='file:///C:/'></iframe>\"); 1",
+    );
+    f.until_eval(
+        "document.getElementById('i3').contentWindow.location.href",
+        "\"about:blank\"",
+    );
 }
 
+/// `mailto:`, `ms-settings:` and `search-ms:` never launch anything: measured
+/// in a real WebView, a link and an iframe reach the navigation handlers
+/// first, which cancel them with the scheme text. `LaunchingExternalUriScheme`
+/// (its own cancel, app text) is the second layer behind them: its cancel is
+/// proven by the unit tests over fake args (`events_tests.rs`), and with the
+/// navigation cancels removed (mutation) these same assertions see the app
+/// text instead.
 #[test]
 fn external_app_schemes_never_launch() {
     let mut f = Fixture::open(
@@ -132,19 +167,31 @@ fn external_app_schemes_never_launch() {
         "/x",
     );
     f.until("title X", |f| f.page().title == "X");
+    f.until("loaded", |f| !f.page().loading);
     let here = f.http.url("/x");
+    let tid = f.tid;
     for id in ["m", "s", "q"] {
-        let tid = f.tid;
         f.app().test_clear_browser_notice(tid);
         f.eval(&format!("document.getElementById('{id}').click(); 1"));
         f.until(&format!("a blocked notice for {id}"), |f| {
             f.page().notice.is_some()
         });
+        assert_eq!(f.page().notice.as_deref(), Some(SCHEME_TEXT), "{id}");
         assert_eq!(f.page().url, here);
     }
+    // Task 1 measured the launch from an iframe too.
+    f.app().test_clear_browser_notice(tid);
+    f.eval(
+        "document.body.insertAdjacentHTML('beforeend', \"<iframe id=fr src='ms-settings:'></iframe>\"); 1",
+    );
+    f.until("a blocked notice for the iframe", |f| {
+        f.page().notice.is_some()
+    });
+    assert_eq!(f.page().notice.as_deref(), Some(SCHEME_TEXT), "iframe");
+    assert_eq!(f.page().url, here);
     assert!(
         f.window.test_opened_urls().is_empty(),
-        "an external URL was handed to the OS"
+        "an external URL was handed to noriba's own opener"
     );
 }
 

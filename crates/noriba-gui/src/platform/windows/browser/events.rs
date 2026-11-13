@@ -63,6 +63,35 @@ fn uri_of(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Res
     Ok(webview2_com::take_pwstr(uri))
 }
 
+/// The decision of `NavigationStarting` (`TopLevel`: the outermost document
+/// and its redirects) and `FrameNavigationStarting` (`Frame`): a URL the
+/// policy refuses is cancelled and reported as `Blocked{Scheme}`; an allowed
+/// top-level one starts a document (`NavigationStarting`); an allowed frame
+/// one is no news.
+fn on_navigation_starting(
+    args: &ICoreWebView2NavigationStartingEventArgs,
+    frame: FrameKind,
+) -> windows::core::Result<Option<BrowserEvent>> {
+    if navigation_allowed(&uri_of(args)?, frame) {
+        return Ok((frame == FrameKind::TopLevel).then_some(BrowserEvent::NavigationStarting));
+    }
+    unsafe { args.SetCancel(true)? };
+    Ok(Some(BrowserEvent::Blocked {
+        what: BlockedKind::Scheme,
+    }))
+}
+
+/// `LaunchingExternalUriScheme`: always cancelled (Task 1 measured
+/// `ms-settings:` launching an app without a prompt, also from an iframe).
+fn on_external_uri(
+    args: &ICoreWebView2LaunchingExternalUriSchemeEventArgs,
+) -> windows::core::Result<BrowserEvent> {
+    unsafe { args.SetCancel(true)? };
+    Ok(BrowserEvent::Blocked {
+        what: BlockedKind::ExternalApp,
+    })
+}
+
 /// The `Navigated` event for `sender`'s current state.
 fn navigated(c: &Ctx, sender: &ICoreWebView2) -> windows::core::Result<()> {
     let mut src = PWSTR::null();
@@ -147,14 +176,11 @@ impl BrowserView {
             wv.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if navigation_allowed(&uri_of(&args)?, FrameKind::TopLevel) {
-                        cc.cert_error.store(false, Ordering::Release);
-                        cc.send(BrowserEvent::NavigationStarting);
-                    } else {
-                        args.SetCancel(true)?;
-                        cc.send(BrowserEvent::Blocked {
-                            what: BlockedKind::Scheme,
-                        });
+                    if let Some(ev) = on_navigation_starting(&args, FrameKind::TopLevel)? {
+                        if ev == BrowserEvent::NavigationStarting {
+                            cc.cert_error.store(false, Ordering::Release);
+                        }
+                        cc.send(ev);
                     }
                     Ok(())
                 })),
@@ -170,11 +196,8 @@ impl BrowserView {
             wv.add_FrameNavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if !navigation_allowed(&uri_of(&args)?, FrameKind::Frame) {
-                        args.SetCancel(true)?;
-                        cc.send(BrowserEvent::Blocked {
-                            what: BlockedKind::Scheme,
-                        });
+                    if let Some(ev) = on_navigation_starting(&args, FrameKind::Frame)? {
+                        cc.send(ev);
                     }
                     Ok(())
                 })),
@@ -193,11 +216,8 @@ impl BrowserView {
             wv18.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
                     if let Some(args) = args {
-                        args.SetCancel(true)?;
+                        cc.send(on_external_uri(&args)?);
                     }
-                    cc.send(BrowserEvent::Blocked {
-                        what: BlockedKind::ExternalApp,
-                    });
                     Ok(())
                 })),
                 &mut tok,
@@ -423,3 +443,7 @@ impl BrowserView {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "events_tests.rs"]
+mod events_tests;

@@ -257,7 +257,8 @@ impl BrowserHost {
             BrowserGotFocus::Report => self.event(tid, generation, BrowserEvent::Focus(true)),
             BrowserGotFocus::Absorb => {}
             BrowserGotFocus::HandBack => unsafe {
-                // The `LostFocus` this causes is reported as usual.
+                // The `LostFocus` this causes is reported as usual. (`apply`
+                // hands focus back too, on the same flush: a second layer.)
                 let _ = SetFocus(Some(hwnd));
             },
         }

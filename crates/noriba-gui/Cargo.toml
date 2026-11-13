@@ -121,6 +121,11 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 [dev-dependencies]
 tempfile = "3"
 
+# The `#[implement]` macro of the fake WebView2 args in the browser event
+# tests expands to `::windows_core` paths (same version `windows` already uses).
+[target.'cfg(windows)'.dev-dependencies]
+windows-core = "0.62.2"
+
 # v0.4.18: AppKit tests must run on the process main thread, which libtest
 # never gives a test; this binary runs them through `noriba_gui::test_runner`.
 [[test]]

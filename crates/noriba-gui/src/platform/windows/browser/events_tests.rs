@@ -1,0 +1,141 @@
+//! The cancelling handlers of `events.rs`, run over fake args objects (no
+//! WebView2): they must cancel and name the right notice.
+
+use std::cell::Cell;
+
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use windows::Win32::System::Com::CoTaskMemAlloc;
+use windows::core::{BOOL, PWSTR, implement};
+
+use super::{on_external_uri, on_navigation_starting};
+use crate::browser::event::{BlockedKind, BrowserEvent};
+use crate::browser::scheme_policy::FrameKind;
+
+/// A `PWSTR` the callee frees with `CoTaskMemFree`, as `take_pwstr` does.
+fn co_string(s: &str) -> PWSTR {
+    let wide: Vec<u16> = s.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let p = CoTaskMemAlloc(wide.len() * 2) as *mut u16;
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+        PWSTR(p)
+    }
+}
+
+#[implement(ICoreWebView2NavigationStartingEventArgs)]
+struct FakeNav {
+    uri: &'static str,
+    cancelled: Cell<bool>,
+}
+
+impl ICoreWebView2NavigationStartingEventArgs_Impl for FakeNav_Impl {
+    fn Uri(&self, uri: *mut PWSTR) -> windows::core::Result<()> {
+        unsafe { *uri = co_string(self.uri) };
+        Ok(())
+    }
+    fn IsUserInitiated(&self, _: *mut BOOL) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn IsRedirected(&self, _: *mut BOOL) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn RequestHeaders(&self) -> windows::core::Result<ICoreWebView2HttpRequestHeaders> {
+        Err(windows::core::Error::empty())
+    }
+    fn Cancel(&self, cancel: *mut BOOL) -> windows::core::Result<()> {
+        unsafe { *cancel = self.cancelled.get().into() };
+        Ok(())
+    }
+    fn SetCancel(&self, cancel: BOOL) -> windows::core::Result<()> {
+        self.cancelled.set(cancel.as_bool());
+        Ok(())
+    }
+    fn NavigationId(&self, _: *mut u64) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+#[implement(ICoreWebView2LaunchingExternalUriSchemeEventArgs)]
+struct FakeExternal {
+    cancelled: Cell<bool>,
+}
+
+impl ICoreWebView2LaunchingExternalUriSchemeEventArgs_Impl for FakeExternal_Impl {
+    fn Uri(&self, value: *mut PWSTR) -> windows::core::Result<()> {
+        unsafe { *value = co_string("ms-settings:") };
+        Ok(())
+    }
+    fn InitiatingOrigin(&self, _: *mut PWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn IsUserInitiated(&self, _: *mut BOOL) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn Cancel(&self, value: *mut BOOL) -> windows::core::Result<()> {
+        unsafe { *value = self.cancelled.get().into() };
+        Ok(())
+    }
+    fn SetCancel(&self, value: BOOL) -> windows::core::Result<()> {
+        self.cancelled.set(value.as_bool());
+        Ok(())
+    }
+    fn GetDeferral(&self) -> windows::core::Result<ICoreWebView2Deferral> {
+        Err(windows::core::Error::empty())
+    }
+}
+
+fn nav(uri: &'static str, frame: FrameKind) -> (Option<BrowserEvent>, bool) {
+    let iface: ICoreWebView2NavigationStartingEventArgs = FakeNav {
+        uri,
+        cancelled: Cell::new(false),
+    }
+    .into();
+    let ev = on_navigation_starting(&iface, frame).unwrap();
+    let mut cancel = BOOL::default();
+    unsafe { iface.Cancel(&mut cancel).unwrap() };
+    (ev, cancel.as_bool())
+}
+
+#[test]
+fn an_external_uri_is_always_cancelled_and_reported_as_an_app_request() {
+    let iface: ICoreWebView2LaunchingExternalUriSchemeEventArgs = FakeExternal {
+        cancelled: Cell::new(false),
+    }
+    .into();
+    let ev = on_external_uri(&iface).unwrap();
+    let mut cancel = BOOL::default();
+    unsafe { iface.Cancel(&mut cancel).unwrap() };
+    assert!(cancel.as_bool(), "an external app launch was not cancelled");
+    assert_eq!(
+        ev,
+        BrowserEvent::Blocked {
+            what: BlockedKind::ExternalApp
+        }
+    );
+}
+
+#[test]
+fn a_non_web_scheme_is_cancelled_at_top_level_and_in_a_frame() {
+    for frame in [FrameKind::TopLevel, FrameKind::Frame] {
+        let (ev, cancelled) = nav("ftp://127.0.0.1/", frame);
+        assert!(cancelled, "{frame:?}: not cancelled");
+        assert_eq!(
+            ev,
+            Some(BrowserEvent::Blocked {
+                what: BlockedKind::Scheme
+            })
+        );
+    }
+    // Only a frame may hold `data:`; the top level may not.
+    assert!(nav("data:text/html,x", FrameKind::TopLevel).1);
+    assert!(!nav("data:text/html,x", FrameKind::Frame).1);
+}
+
+#[test]
+fn a_web_url_is_not_cancelled_and_only_the_top_level_starts_a_document() {
+    let (ev, cancelled) = nav("https://example.org/", FrameKind::TopLevel);
+    assert!(!cancelled);
+    assert_eq!(ev, Some(BrowserEvent::NavigationStarting));
+    let (ev, cancelled) = nav("https://example.org/", FrameKind::Frame);
+    assert!(!cancelled);
+    assert_eq!(ev, None);
+}
