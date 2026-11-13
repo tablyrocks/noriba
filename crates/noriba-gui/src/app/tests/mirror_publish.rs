@@ -14,7 +14,7 @@ use crate::state::ids::TerminalId;
 const PASS: &str = "mirror-pass";
 
 /// A test app with one joined terminal (role "dev", sharing its screen).
-fn fixture() -> (
+pub(super) fn fixture() -> (
     App,
     TerminalId,
     std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
@@ -47,13 +47,13 @@ fn connect(app: &App) -> TestMirrorClient {
 }
 
 /// A subscriber that announces 0.5.25, so it is sent `TerminalsV2`.
-fn connect_v2(app: &App) -> TestMirrorClient {
+pub(super) fn connect_v2(app: &App) -> TestMirrorClient {
     let host = app.messaging_hosts().values().next().expect("a host");
     let key = MasterKey::derive(host.project_name(), PASS);
     TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25")
 }
 
-fn wait_for_viewer(app: &App) {
+pub(super) fn wait_for_viewer(app: &App) {
     let host = app.messaging_hosts().values().next().unwrap();
     let end = Instant::now() + Duration::from_secs(3);
     while host.viewers() == 0 {
@@ -74,7 +74,7 @@ fn is_screen(f: &MirrorFrame) -> bool {
     matches!(f, MirrorFrame::Screen { .. })
 }
 
-fn row_text(row: &WireRow) -> String {
+pub(super) fn row_text(row: &WireRow) -> String {
     row.cells.iter().map(|c| c.text.as_str()).collect()
 }
 

@@ -755,7 +755,7 @@ kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::browser_redaction::logs_never_carry_query_or_path",
   "noriba-gui[lib]::app::tests::browser_redaction::an_unparsable_url_is_logged_as_invalid",
-  "noriba-gui[lib]::app::tests::browser_redaction::page_title_and_url_never_reach_sidebar_window_title_tray_or_notifications",
+  "noriba-gui[lib]::app::tests::browser_redaction::page_title_and_url_never_reach_sidebar_previews_tray_or_notifications",
 ]
 
 [[item]]

@@ -5,39 +5,18 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::mirror::MirrorFrame;
-use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::App;
+use super::mirror_publish::{connect_v2, fixture, wait_for_viewer};
 use crate::browser::event::BrowserEvent;
-use crate::messaging::mirror_test_client::TestMirrorClient;
 
-const PASS: &str = "mirror-pass";
 const NEEDLES: [&str; 4] = ["SECRET-TITLE", "secret.example", "SECRET-FILE", "s3cret"];
 
 #[test]
 fn a_page_title_url_and_download_never_reach_the_mirror_list_or_screen() {
     let _guard = super::viewer_test_guard();
-    let mut app = App::new_test_app().unwrap();
+    let (mut app, tid, fake) = fixture();
     app.test_disable_viewer_watch();
-    let pid = app.state().active_project.expect("seeded project");
-    app.state_mut()
-        .projects
-        .iter_mut()
-        .find(|p| p.id == pid)
-        .unwrap()
-        .passcode = Some(PASS.into());
-    let (tid, fake) = app.test_seed_fake_session();
-    let resp = app.handle_ipc_request(IpcRequest::MsgJoin {
-        terminal: tid.into_uuid().to_string(),
-        role: "dev".into(),
-        desc: None,
-        auto_enter: true,
-        raw: false,
-        share_screen: true,
-    });
-    assert!(resp.ok, "{resp:?}");
 
     // A page whose title, URL and saved file carry the needles.
     let url = noriba_viewer::web::WebUrl::parse("https://secret.example/p?token=s3cret").unwrap();
@@ -64,19 +43,28 @@ fn a_page_title_url_and_download_never_reach_the_mirror_list_or_screen() {
     );
     app.resize(1600, 900);
     app.render().expect("render");
-    // Positive control: the page's own header carries them.
-    let state = format!("{:?}", app.test_browser_header_view(tid).unwrap());
-    assert!(state.contains("secret"), "{state}");
+    // Positive controls: every needle is on the page side, so a missing one
+    // in the mirror means something.
+    let page = app.state().browser.get(tid).unwrap();
+    assert_eq!(page.title, "SECRET-TITLE");
+    assert!(
+        page.url.as_str().contains("s3cret"),
+        "{:?}",
+        page.url.as_str()
+    );
+    assert!(
+        page.notice
+            .as_ref()
+            .is_some_and(|n| n.text.contains("SECRET-FILE")),
+        "{:?}",
+        page.notice
+    );
+    let header = format!("{:?}", app.test_browser_header_view(tid).unwrap());
+    assert!(header.contains("secret"), "{header}");
 
-    let host = app.messaging_hosts().values().next().expect("a host");
-    let key = MasterKey::derive(host.project_name(), PASS);
-    let mut c =
-        TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25");
-    let end = Instant::now() + Duration::from_secs(3);
-    while app.messaging_hosts().values().next().unwrap().viewers() == 0 {
-        assert!(Instant::now() < end, "the subscriber never registered");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    // A subscriber announcing 0.5.25 is sent `TerminalsV2` (see `connect_v2`).
+    let mut c = connect_v2(&app);
+    wait_for_viewer(&app);
     c.send(&MirrorFrame::Wants {
         terminals: vec![tid.into_uuid().into_bytes()],
     });

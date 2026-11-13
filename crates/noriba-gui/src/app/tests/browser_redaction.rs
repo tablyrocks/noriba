@@ -140,7 +140,7 @@ fn sidebar_and_preview_text(app: &mut App) -> String {
 }
 
 #[test]
-fn page_title_and_url_never_reach_sidebar_window_title_tray_or_notifications() {
+fn page_title_and_url_never_reach_sidebar_previews_tray_or_notifications() {
     let _guard = super::viewer_test_guard();
     let mut app = App::new_test_app().unwrap();
     app.test_disable_viewer_watch();
@@ -175,6 +175,17 @@ fn page_title_and_url_never_reach_sidebar_window_title_tray_or_notifications() {
     // Positive control: the page's own header carries them.
     let header = format!("{:?}", app.test_browser_header_view(tid).unwrap());
     assert!(header.contains("secret"), "{header}");
+    // Every needle is on the page side, so its absence elsewhere means something.
+    let page = app.state().browser.get(tid).unwrap();
+    assert_eq!(page.title, "SECRET-TITLE");
+    assert!(page.url.as_str().contains("secret.example"));
+    assert!(
+        page.notice
+            .as_ref()
+            .is_some_and(|n| n.text.contains("SECRET-FILE")),
+        "{:?}",
+        page.notice
+    );
 
     // The sidebar rows, rail tiles, preview cards and headings.
     let rows = sidebar_and_preview_text(&mut app);
