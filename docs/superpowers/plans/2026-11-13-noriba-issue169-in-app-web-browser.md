@@ -151,12 +151,12 @@ pub fn clean_title(raw: &str) -> String;   // controls + bidi/format removed, wh
 
 `noriba-gui::viewer::url::validate_link_url(url: &str) -> Option<String>` は形を変えずに、`WebUrl::parse(url).ok()?.as_str()` を返し、`scheme://host[:port]` の幅が `TARGET_HEAD_CELLS` を超えたら `None` (パーサー 1 つ、関門 2 つ)。
 
-- [ ] **Step 1: 依存のライセンスと版を確かめる**
+- [x] **Step 1: 依存のライセンスと版を確かめる**
 
 Run: `Cargo.toml` に workspace 依存として書いたあと、`(cargo metadata --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -in 'url','psl','psl-types','idna' } | Select-Object name, version, license`
 Expected: すべて `MIT OR Apache-2.0` (もしくは両方を含む)。GPL 系が出たら止めて洋一郎さんに相談。
 
-- [ ] **Step 2: 失敗するテストを書く (`web/tests.rs`)**
+- [x] **Step 2: 失敗するテストを書く (`web/tests.rs`)**
 
 ```rust
 #[test]
@@ -220,22 +220,22 @@ fn clean_title_strips_controls_and_caps_length() {
 
 `noriba-gui/src/viewer/url.rs` の `link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts` に、`http://0x7f.1/` → `Some("http://127.0.0.1/")` と、`https://ja.wikipedia.org/wiki/東京` → `Some("https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC")` を足す (今の「そのまま返す」期待値を、パーサーの直列化に合わせて直す。Spec questions Q2)。
 
-- [ ] **Step 3: 失敗を確かめる**
+- [x] **Step 3: 失敗を確かめる**
 
 Run: `cargo test -p noriba-viewer web::` / `cargo test -p noriba-gui --lib viewer::url`
 Expected: FAIL (`web` が無い / 期待値が違う)。
 
-- [ ] **Step 4: 実装する**
+- [x] **Step 4: 実装する**
   - `parse` の順番: 空 → `chars().count() > MAX_URL_CHARS` → 制御文字か `has_hidden_format_char` → `url::Url::parse` → スキームが http / https 以外 → `username()` が空でないか `password()` がある、または入力の authority に `@` がある → host が無い → host の末尾の点を取り除いて `set_host` し直す。
   - `display`: `psl::domain_str(host)` で eTLD+1 を求める。IP アドレス (`url::Host::Ipv4/Ipv6`)、点の無いホスト、`psl` が `None` を返すホスト (ホスト自体が public suffix) はホスト全体。`rest` は path + query + fragment から制御文字と bidi 文字を除く。
   - `Debug` は `persisted()` に、クエリがあれば `?…`、フラグメントがあれば `#…` を足したものだけ。
 
-- [ ] **Step 5: 通ることと両 OS の型検査を確かめる**
+- [x] **Step 5: 通ることと両 OS の型検査を確かめる**
 
 Run: `cargo test -p noriba-viewer web::` / `cargo test -p noriba-gui --lib viewer::url` / `cargo test -p noriba-gui --lib app::tests::links` / `cargo check-win` / `cargo check-mac`
 Expected: PASS、警告 0。
 
-- [ ] **Step 6: コミット、push、レビューの判定をコメント**
+- [x] **Step 6: コミット、push、レビューの判定をコメント**
 
 ```powershell
 git add Cargo.toml Cargo.lock crates/noriba-viewer crates/noriba-gui/src/viewer/url.rs
