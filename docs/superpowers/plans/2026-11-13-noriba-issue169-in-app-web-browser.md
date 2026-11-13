@@ -291,12 +291,12 @@ pub fn is_executable(sanitized: &str) -> bool;                    // last extens
 pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf; // "a (1).pdf"
 ```
 
-- [ ] **Step 1: テストを `protocol/tests.rs` へ移す (振る舞いを変えない)**
+- [x] **Step 1: テストを `protocol/tests.rs` へ移す (振る舞いを変えない)**
 
 Run: `cargo test -p noriba-viewer protocol::` → 移す前と同じ件数が PASS。
 Commit: `git commit -m "refactor(viewer): move protocol tests into protocol/tests.rs (#169)"`
 
-- [ ] **Step 2: 失敗するテストを書く**
+- [x] **Step 2: 失敗するテストを書く**
 
 ```rust
 // protocol/tests.rs
@@ -356,20 +356,20 @@ fn unique_path_appends_a_number_before_the_extension() {
 }
 ```
 
-- [ ] **Step 3: 失敗を確かめる** — Run: `cargo test -p noriba-viewer` → FAIL (`OpenUrl` / `Slot` / `download` が無い)。
+- [x] **Step 3: 失敗を確かめる** — Run: `cargo test -p noriba-viewer` → FAIL (`OpenUrl` / `Slot` / `download` が無い)。
 
-- [ ] **Step 4: 実装し、波及先の struct literal / パターンを直す**
+- [x] **Step 4: 実装し、波及先の struct literal / パターンを直す**
   - `Close { terminal }` / `ViewStatus { terminal }` の literal には `slot: None` を、パターンには `..` を足す (Files の一覧の全行)。
   - `app/viewer.rs:504` は `PageMessage::Link { href, .. } => self.viewer_follow_link(tid, &href)` のまま (経路を変えるのは Task 11)。
   - `IpcRequest::OpenUrl` は、この時点では `answer_ipc_request` の `other => self.answer_messaging_request(other)` に落ちないよう、`dispatch_ipc_request` (`app/messaging.rs:155` 付近) で `IpcStep::Reply(IpcResponse::err("web pages are not supported yet"))` を返す仮の腕を足す (Task 10 で置き換え)。`answer_messaging_request` の網羅 match (`messaging.rs:273` 付近) にも `IpcRequest::OpenUrl { .. } => unreachable!(...)` を足す。
   - `sanitize_file_name`: パスの区切り (`/` `\`) と `:` の最後より後ろだけを残す → 制御文字と `has_hidden_format_char` の文字を除く → 先頭の点を除く → 末尾の点と空白を除く → Windows の予約名 (拡張子の前の部分が `CON` `PRN` `AUX` `NUL` `COM1`〜`COM9` `LPT1`〜`LPT9`、大文字小文字を問わない) なら先頭に `_` → 空なら `download`。両 OS で同じ規則。
 
-- [ ] **Step 5: 通ることを確かめる**
+- [x] **Step 5: 通ることを確かめる**
 
 Run: `cargo test -p noriba-viewer` / `cargo test -p noriba-gui --test viewer_ipc --test noriba_cli` / `cargo test -p noriba-gui --lib app::tests::viewer_` / `cargo check-win` / `cargo check-mac`
 Expected: PASS。
 
-- [ ] **Step 6: コミット、push、判定をコメント**
+- [x] **Step 6: コミット、push、判定をコメント**
 
 ```powershell
 git commit -am "feat(viewer): add OpenUrl, slot, link text and download file name rules (#169)"
