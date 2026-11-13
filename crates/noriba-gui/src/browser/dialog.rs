@@ -1,0 +1,69 @@
+//! Spec §4 [dialogs]: a page's alert / confirm / prompt / beforeunload is
+//! shown only for the visible front web pane, a page that fires them in a
+//! burst is offered a mute, and a dialog nobody can see is answered for the
+//! user with the answer that changes nothing.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use super::event::{DialogAnswer, DialogKind};
+
+/// Dialogs closer together than this count as a burst.
+pub const DIALOG_WINDOW: Duration = Duration::from_secs(10);
+
+/// The third dialog inside [`DIALOG_WINDOW`] offers the mute.
+const BURST: usize = 3;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DialogLimiter {
+    recent: VecDeque<Instant>,
+    muted_seq: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogDisposition {
+    Show { offer_mute: bool },
+    AutoDismiss,
+}
+
+impl DialogLimiter {
+    /// Counts a dialog of the document `document_seq` arriving at `now`.
+    /// A mute holds only for the document it was given for.
+    pub fn on_dialog(&mut self, now: Instant, document_seq: u64) -> DialogDisposition {
+        if self.muted_seq == Some(document_seq) {
+            return DialogDisposition::AutoDismiss;
+        }
+        self.muted_seq = None;
+        while self
+            .recent
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= DIALOG_WINDOW)
+        {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(now);
+        DialogDisposition::Show {
+            offer_mute: self.recent.len() == BURST,
+        }
+    }
+
+    /// Auto-dismiss every dialog until the document changes.
+    pub fn mute(&mut self, document_seq: u64) {
+        self.muted_seq = Some(document_seq);
+    }
+}
+
+/// Whether a dialog may be put in front of the user right now.
+pub fn dialog_shown(is_active_terminal: bool, front_is_web: bool, window_minimized: bool) -> bool {
+    is_active_terminal && front_is_web && !window_minimized
+}
+
+/// The answer for a dialog that is not shown (or muted): the one that does
+/// nothing (`prompt` answers `null`, `beforeunload` lets the page go).
+pub fn auto_answer(kind: DialogKind) -> DialogAnswer {
+    match kind {
+        DialogKind::Alert => DialogAnswer::Ok,
+        DialogKind::Confirm | DialogKind::Prompt => DialogAnswer::Cancel,
+        DialogKind::BeforeUnload => DialogAnswer::Leave,
+    }
+}
