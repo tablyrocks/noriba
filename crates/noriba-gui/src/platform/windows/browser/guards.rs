@@ -1,7 +1,9 @@
 //! Permission, screen capture, client certificate and basic authentication
 //! (spec §4 [permissions, certificates, authentication]): every request is
-//! refused, never asked. A refusal that cannot be recorded still falls on
-//! the safe side (the default prompt is suppressed, the request cancelled).
+//! refused, never asked. Screen capture and client certificates are cancelled
+//! and handled (two guards). A permission is denied and a basic-auth request
+//! cancelled with one call each: if that single call fails (only on a dead
+//! object) the default prompt could still appear; nothing more is done.
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::core::Interface;

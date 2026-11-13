@@ -34,6 +34,9 @@ struct Pending {
     tid: TerminalId,
     args: ICoreWebView2DownloadStartingEventArgs,
     deferral: ICoreWebView2Deferral,
+    /// Kept so a cancel that `SetCancel` could not make is made on the
+    /// operation itself.
+    op: ICoreWebView2DownloadOperation,
     /// The empty file this download reserved.
     path: PathBuf,
 }
@@ -129,9 +132,27 @@ fn leaf(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Cancel with `primary`; if that fails, with `fallback`. `false`: neither
+/// worked (logged by the caller).
+fn cancel_with_fallback(
+    primary: impl FnOnce() -> windows::core::Result<()>,
+    fallback: impl FnOnce() -> windows::core::Result<()>,
+) -> bool {
+    match primary() {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "browser: SetCancel failed on a download, cancelling the operation");
+            fallback().is_ok()
+        }
+    }
+}
+
 fn refuse(args: &ICoreWebView2DownloadStartingEventArgs) -> BrowserEvent {
-    if let Err(e) = unsafe { args.SetCancel(true) } {
-        tracing::warn!(error = %e, "browser: SetCancel failed on a refused download");
+    if !cancel_with_fallback(
+        || unsafe { args.SetCancel(true) },
+        || unsafe { args.DownloadOperation()?.Cancel() },
+    ) {
+        tracing::warn!("browser: a refused download could not be cancelled");
     }
     if let Err(e) = unsafe { args.SetHandled(true) } {
         tracing::warn!(error = %e, "browser: SetHandled failed on a refused download");
@@ -180,6 +201,7 @@ fn start(
                     tid: c.tid,
                     args: args.clone(),
                     deferral,
+                    op: op.clone(),
                     path: path.clone(),
                 },
             )
@@ -253,8 +275,11 @@ pub(super) fn on_save_as(args: &ICoreWebView2SaveAsUIShowingEventArgs) -> Browse
 
 fn finish(p: Pending, keep: bool) {
     if !keep {
-        if let Err(e) = unsafe { p.args.SetCancel(true) } {
-            tracing::warn!(error = %e, "browser: SetCancel failed on a discarded download");
+        if !cancel_with_fallback(
+            || unsafe { p.args.SetCancel(true) },
+            || unsafe { p.op.Cancel() },
+        ) {
+            tracing::warn!("browser: a discarded download could not be cancelled");
         }
         discard_placeholder(&p.path);
     }
@@ -421,6 +446,32 @@ mod tests {
         );
         let huge = PathBuf::from(format!("C:\\{}", "d".repeat(250)));
         assert_eq!(fit_to_path(&huge, "a.txt"), None);
+    }
+
+    #[test]
+    fn a_failed_cancel_falls_back_to_the_operation() {
+        let fail = || -> windows::core::Result<()> { Err(windows::core::Error::empty()) };
+        let fell_back = Cell::new(false);
+        assert!(cancel_with_fallback(
+            || Ok(()),
+            || {
+                fell_back.set(true);
+                Ok(())
+            }
+        ));
+        assert!(
+            !fell_back.get(),
+            "the fallback ran though the cancel worked"
+        );
+        assert!(cancel_with_fallback(fail, || {
+            fell_back.set(true);
+            Ok(())
+        }));
+        assert!(fell_back.get());
+        assert!(
+            !cancel_with_fallback(fail, fail),
+            "both failing is not a cancel"
+        );
     }
 
     #[test]

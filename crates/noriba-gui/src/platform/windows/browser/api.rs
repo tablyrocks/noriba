@@ -138,6 +138,18 @@ impl Window {
         super::test_seams::clear_pending(self.hwnd)
     }
 
+    /// Test-only: hold every clear completion back until released.
+    #[doc(hidden)]
+    pub fn test_browser_hold_clear_completions(&self) {
+        super::test_seams::hold_clear(self.hwnd);
+    }
+
+    /// Test-only: let the held clear completions through.
+    #[doc(hidden)]
+    pub fn test_browser_release_clear_completions(&self) {
+        super::test_seams::release_clear(self.hwnd);
+    }
+
     /// Test-only: make the next clear attempt fail.
     #[doc(hidden)]
     pub fn test_browser_fail_next_clear(&self) {

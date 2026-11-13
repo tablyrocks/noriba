@@ -43,6 +43,8 @@ thread_local! {
     static FAILED_INTERFACE: RefCell<HashMap<isize, &'static str>> = RefCell::new(HashMap::new());
     static FAIL_ATTACH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     static FAIL_CLEAR: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    /// Windows whose clear completions are held back; what was held.
+    static HOLD_CLEAR: RefCell<HashMap<isize, Vec<HeldClear>>> = RefCell::new(HashMap::new());
 }
 
 /// Make `name` (an entry of `REQUIRED`) look missing for this window.
@@ -94,8 +96,43 @@ pub(super) fn take_clear_failure(hwnd: HWND) -> bool {
     FAIL_CLEAR.with(|s| s.borrow_mut().remove(&key(hwnd)))
 }
 
+type HeldClear = (super::profile::ClearVia, Result<(), String>);
+
+/// Hold every clear completion of this window until `release_clear`.
+pub fn hold_clear(hwnd: HWND) {
+    HOLD_CLEAR.with(|m| {
+        m.borrow_mut().entry(key(hwnd)).or_default();
+    });
+}
+
+/// `Some(completion)` to handle now; `None` when the seam kept it.
+pub(super) fn held_clear(
+    hwnd: HWND,
+    via: super::profile::ClearVia,
+    result: Result<(), String>,
+) -> Option<HeldClear> {
+    HOLD_CLEAR.with(|m| match m.borrow_mut().get_mut(&key(hwnd)) {
+        Some(held) => {
+            held.push((via, result));
+            None
+        }
+        None => Some((via, result)),
+    })
+}
+
+/// Stop holding and hand what was held to the host, in order.
+pub fn release_clear(hwnd: HWND) {
+    let held = HOLD_CLEAR
+        .with(|m| m.borrow_mut().remove(&key(hwnd)))
+        .unwrap_or_default();
+    for (via, result) in held {
+        super::queue_internal(hwnd, Internal::ClearCompleted(via, result));
+    }
+}
+
 /// A destroyed window keeps no seam.
 pub(super) fn clear_window(hwnd: HWND) {
+    HOLD_CLEAR.with(|m| m.borrow_mut().remove(&key(hwnd)));
     FAIL_CLEAR.with(|s| s.borrow_mut().remove(&key(hwnd)));
     FAILED_INTERFACE.with(|m| m.borrow_mut().remove(&key(hwnd)));
     FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)));

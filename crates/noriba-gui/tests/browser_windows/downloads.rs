@@ -442,3 +442,36 @@ fn a_failed_clear_is_told_to_the_user_through_an_os_notification() {
         });
     }
 }
+
+#[test]
+fn a_new_page_while_the_first_one_waits_for_the_clear_replaces_it() {
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    close_the_pane(&mut f);
+    let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
+    let (p0, q0) = (hits(&f, "/p"), hits(&f, "/q"));
+    // The clear is under way but its completion is held back.
+    f.window.test_browser_hold_clear_completions();
+    f.open_url("/p");
+    f.window.request_clear_browser_data();
+    let tid = f.tid;
+    f.until("the view exists", |f| {
+        f.window.test_browser_phase(tid) == "ready"
+    });
+    // The user moves the pane to another page meanwhile.
+    f.open_url("/q");
+    f.settle(1000);
+    assert_eq!(
+        hits(&f, "/p"),
+        p0,
+        "the first page loaded before the clear finished"
+    );
+    assert_eq!(
+        hits(&f, "/q"),
+        q0,
+        "the newer page loaded before the clear finished"
+    );
+    f.window.test_browser_release_clear_completions();
+    f.until("the newer page", |f| f.page().title == "Q");
+    assert_eq!(hits(&f, "/p"), p0, "the stale first page came back");
+}

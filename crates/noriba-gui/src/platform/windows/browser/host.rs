@@ -69,6 +69,8 @@ pub(super) struct BrowserHost {
     /// the throwaway controller is being made: the profile is cleared before
     /// any page can load with the old cookies.
     clear_pending: bool,
+    /// Declared after `env`, so dropped after it: harmless (it only holds a
+    /// controller, closed in `Drop`), unlike the views' first-in-the-struct rule.
     throwaway: Throwaway,
 }
 
@@ -227,7 +229,11 @@ impl BrowserHost {
                     format!("could not create a controller: {e}"),
                 );
             }
-            Internal::ClearCompleted(who, result) => self.on_clear_completed(who, result),
+            Internal::ClearCompleted(via, result) => {
+                if let Some((via, result)) = super::test_seams::held_clear(self.hwnd, via, result) {
+                    self.on_clear_completed(via, result);
+                }
+            }
             Internal::ControllerCreated(tid, Ok(cc)) => self.on_controller(tid, cc),
             Internal::ControllerCreated(tid, Err(e)) => {
                 if let Some(ViewSlot::Creating { generation, .. }) = self.views.get(&tid) {
@@ -269,10 +275,15 @@ impl BrowserHost {
         let (generation, url) = (*generation, url.clone());
         match BrowserView::attach(self.hwnd, tid, cc, &self.cfg.composition, generation) {
             Ok(mut view) => {
-                if std::mem::take(&mut self.clear_pending) {
+                let clearing = !matches!(self.throwaway, Throwaway::Idle);
+                if std::mem::take(&mut self.clear_pending) || clearing {
                     // The profile is cleared before this page's first load.
                     view.pending_url = Some(url);
-                    super::profile::start_clear(self.hwnd, &view.webview, Some(tid));
+                    super::profile::start_clear(
+                        self.hwnd,
+                        &view.webview,
+                        super::profile::ClearVia::FirstLoad(tid, generation),
+                    );
                 } else {
                     view.navigate(&url);
                 }
@@ -305,7 +316,7 @@ impl BrowserHost {
             .and_then(|c| unsafe { c.CoreWebView2() });
         match webview {
             Ok(wv) => {
-                super::profile::start_clear(self.hwnd, &wv, None);
+                super::profile::start_clear(self.hwnd, &wv, super::profile::ClearVia::Throwaway);
                 self.throwaway = Throwaway::Clearing(cc);
             }
             Err(e) => {
@@ -319,22 +330,19 @@ impl BrowserHost {
 
     /// A profile clear finished: tell the user if it failed, release the
     /// throwaway controller, let a held-back first page load.
-    fn on_clear_completed(&mut self, who: Option<TerminalId>, result: Result<(), String>) {
+    fn on_clear_completed(&mut self, via: super::profile::ClearVia, result: Result<(), String>) {
         if let Err(e) = result {
             super::report_clear_failure(self.hwnd, e);
         }
-        match who {
-            Some(tid) => {
-                if let Some(v) = self.ready_mut(tid)
-                    && let Some(url) = v.pending_url.take()
-                {
-                    v.navigate(&url);
-                }
-            }
-            None => {
-                self.throwaway = Throwaway::Idle;
-                self.clear_pending = false;
-            }
+        if via.ends_throwaway() {
+            self.throwaway = Throwaway::Idle;
+        }
+        if let super::profile::ClearVia::FirstLoad(tid, _) = via
+            && let Some(v) = self.ready_mut(tid)
+            && via.releases(tid, v.born)
+            && let Some(url) = v.pending_url.take()
+        {
+            v.navigate(&url);
         }
     }
 
@@ -571,18 +579,20 @@ impl BrowserHost {
             super::profile::ClearPlan::Profile => {
                 self.clear_pending = false;
                 if let Some(wv) = ready {
-                    super::profile::start_clear(self.hwnd, &wv, None);
+                    super::profile::start_clear(self.hwnd, &wv, super::profile::ClearVia::Ready);
                 }
             }
             super::profile::ClearPlan::Wait => {}
             super::profile::ClearPlan::Throwaway => {
                 let Some(env) = self.env.clone() else { return };
                 self.throwaway = Throwaway::Creating;
+                // The request is in flight now; a view made meanwhile waits
+                // for it (`on_controller`), one made later asks again.
+                self.clear_pending = false;
                 if let Err(e) =
                     super::environment::create_controller(self.hwnd, super::THROWAWAY_TID, &env)
                 {
                     self.throwaway = Throwaway::Idle;
-                    self.clear_pending = false;
                     super::report_clear_failure(self.hwnd, e);
                 }
             }
@@ -648,7 +658,13 @@ impl BrowserHost {
                     // page that is going away: answer them now.
                     super::dialogs::complete_all(hwnd, *tid);
                     super::downloads::complete_all(hwnd, *tid);
-                    view.navigate(spec.url.as_str());
+                    // A page still held back by a profile clear is replaced,
+                    // not loaded: the old first URL must not come back when
+                    // the clear finishes, nor the new one load before it.
+                    match view.pending_url.as_mut() {
+                        Some(held) => *held = spec.url.as_str().to_owned(),
+                        None => view.navigate(spec.url.as_str()),
+                    }
                 }
                 let px = crate::viewer::surface::body_rect_px(spec.body_rect_dip, spec.scale);
                 if view.bounds != Some(px) {

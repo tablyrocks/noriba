@@ -1,9 +1,13 @@
 //! "Clear browser data" (spec §4 [where logins are kept]): a window-level
 //! request that works with no terminal. The shared profile is cleared through
 //! a live WebView; with an environment but no page open, through a throwaway
-//! controller made only for that; with no environment ever made the folder is
-//! deleted. The profile folder is never deleted under a live environment (the
-//! browser process has its files open).
+//! controller made only for that; with no environment held now the folder is
+//! deleted (also after the browser process exited or the browser failed: then
+//! nothing else could clear it, and a delete that fails part way because the
+//! old process still holds files is reported to the user). The folder is never
+//! deleted under a live environment (the browser process has its files open).
+//! A second noriba process on the same folder (`NORIBA_NO_SINGLE_INSTANCE`) is
+//! outside this per-window check.
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::Foundation::HWND;
@@ -11,6 +15,32 @@ use windows::core::Interface;
 
 use super::Internal;
 use crate::state::ids::TerminalId;
+
+/// Which clear a completion belongs to, so it releases only its own hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::platform::windows) enum ClearVia {
+    /// Through a view that was already ready.
+    Ready,
+    /// Through the throwaway controller.
+    Throwaway,
+    /// Through a view whose first page waits for it: the terminal and the
+    /// generation the view was made for.
+    FirstLoad(TerminalId, u64),
+}
+
+impl ClearVia {
+    /// Whether this completion ends the throwaway controller's job.
+    pub(super) fn ends_throwaway(self) -> bool {
+        matches!(self, ClearVia::Throwaway)
+    }
+
+    /// Whether this completion releases the held first page of the view of
+    /// `tid` that was made for generation `born` (a view of the same terminal
+    /// made later has another one).
+    pub(super) fn releases(self, tid: TerminalId, born: u64) -> bool {
+        matches!(self, ClearVia::FirstLoad(t, g) if t == tid && g == born)
+    }
+}
 
 /// What the host does with a confirmed request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,12 +75,12 @@ pub(super) fn clear_plan(
 }
 
 /// Start clearing everything the profile of `webview` keeps; the outcome is
-/// queued as `Internal::ClearCompleted(who, ..)`.
-pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, who: Option<TerminalId>) {
+/// queued as `Internal::ClearCompleted(via, ..)`.
+pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, via: ClearVia) {
     if super::test_seams::take_clear_failure(hwnd) {
         return super::queue_internal(
             hwnd,
-            Internal::ClearCompleted(who, Err("test failure".into())),
+            Internal::ClearCompleted(via, Err("test failure".into())),
         );
     }
     let started = (|| -> windows::core::Result<()> {
@@ -61,7 +91,7 @@ pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, who: Option<Termi
             webview2_com::ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
                 super::queue_internal(
                     HWND(raw as *mut core::ffi::c_void),
-                    Internal::ClearCompleted(who, result.map_err(|e| e.to_string())),
+                    Internal::ClearCompleted(via, result.map_err(|e| e.to_string())),
                 );
                 Ok(())
             }));
@@ -70,7 +100,7 @@ pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, who: Option<Termi
     if let Err(e) = started {
         super::queue_internal(
             hwnd,
-            Internal::ClearCompleted(who, Err(format!("could not start clearing: {e}"))),
+            Internal::ClearCompleted(via, Err(format!("could not start clearing: {e}"))),
         );
     }
 }
@@ -78,6 +108,24 @@ pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, who: Option<Termi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_completion_releases_only_its_own_hold() {
+        let (t, other) = (TerminalId::new(), TerminalId::new());
+        let via = ClearVia::FirstLoad(t, 3);
+        assert!(via.releases(t, 3));
+        assert!(!via.releases(t, 4), "a view made later was released");
+        assert!(!via.releases(other, 3), "another terminal was released");
+        assert!(!ClearVia::Ready.releases(t, 3));
+        assert!(!ClearVia::Throwaway.releases(t, 3));
+    }
+
+    #[test]
+    fn only_the_throwaways_own_completion_ends_it() {
+        assert!(ClearVia::Throwaway.ends_throwaway());
+        assert!(!ClearVia::Ready.ends_throwaway());
+        assert!(!ClearVia::FirstLoad(TerminalId::new(), 1).ends_throwaway());
+    }
 
     #[test]
     fn a_ready_view_clears_the_profile_through_itself() {

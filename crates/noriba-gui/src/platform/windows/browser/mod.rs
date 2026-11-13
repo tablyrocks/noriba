@@ -85,10 +85,8 @@ pub(super) enum Internal {
     /// The WebView gained (`GotFocus`) or lost (`LostFocus`) focus.
     PageFocus(TerminalId, bool),
     ProcessFailed(TerminalId, ProcessKind),
-    /// A profile clear finished (`Some`: through that terminal's view, whose
-    /// first navigation waited for it; `None`: through a ready view or the
-    /// throwaway controller).
-    ClearCompleted(Option<TerminalId>, Result<(), String>),
+    /// A profile clear finished.
+    ClearCompleted(profile::ClearVia, Result<(), String>),
 }
 
 /// What the App is told, in order.

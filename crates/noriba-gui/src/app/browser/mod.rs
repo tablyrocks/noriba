@@ -27,10 +27,10 @@ use crate::state::ids::TerminalId;
 use crate::state::modal::DialogRequest;
 use crate::widget_tree::build::browser::PAGE_CRASHED;
 
-/// The reply of `view goto` / `find` / `outline` while a page is in front.
 /// The title of the OS notification for a clear that did not happen.
 pub const CLEAR_FAILED_TITLE: &str = "Couldn't clear browser data";
 
+/// The reply of `view goto` / `find` / `outline` while a page is in front.
 pub const WEB_NO_PLACE: &str = "not available for a web page (the web pane is in front)";
 
 /// What the tests read of a page (`App::test_browser_page`).
@@ -164,7 +164,8 @@ impl App {
         self.invalidate();
     }
 
-    /// Phase A: drop the notices and highlights that ended.
+    /// Phase A: tell the user about a clear that failed, drop the notices and
+    /// highlights that ended.
     pub(crate) fn sync_browser_events(&mut self) {
         self.sync_browser_events_at(Instant::now());
     }

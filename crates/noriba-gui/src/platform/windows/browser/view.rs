@@ -93,6 +93,9 @@ pub(super) struct BrowserView {
     /// The first page, held back until the profile clear started for this
     /// view finished (so it never loads with the old cookies).
     pub(super) pending_url: Option<String>,
+    /// The generation this view was made for (identifies it among views of
+    /// the same terminal made one after another).
+    pub(super) born: u64,
     /// A mouse press was forwarded to the page: the next `GotFocus` is the
     /// user's (spec §4 [focus]); consumed by it, expires on its own.
     user_action_at: Option<Instant>,
@@ -158,6 +161,7 @@ impl BrowserView {
             got_focus_count: 0,
             move_focus_pending: false,
             pending_url: None,
+            born: generation,
             user_action_at: None,
         };
         // On failure `view` drops here, which closes it (registrations too).
