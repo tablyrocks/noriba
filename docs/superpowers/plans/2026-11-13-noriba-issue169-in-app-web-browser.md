@@ -1287,7 +1287,7 @@ Expected: PASS。
 - Consumes: `IpcRequest::OpenUrl` / `Slot` (Task 3)、`WebUrl::parse` (Task 2)。
 - Produces: `Cli::Close { slot: Option<Slot> }`、`Cli::ViewStatus { slot: Option<Slot> }`。`--web` と `--file` を両方付けたら使い方のエラー。トップレベルの `noriba-cli open <URL>` / `close` も同じ扱い (`parse_args` の `[Some("open"), _]` は `Cli::Open` なので、main.rs の変換で自然にそうなる)。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 ```rust
 // args/tests.rs
@@ -1304,10 +1304,10 @@ Expected: PASS。
 #[test] fn a_relative_path_named_like_http_is_still_a_file() { /* "http-notes.md" -> Open { path } */ }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --bin noriba-cli` / `cargo test -p noriba-gui --test noriba_cli` → FAIL。
-- [ ] **Step 3: 実装する** — URL かどうかは、`path` の文字列が大文字小文字を区別せずに `http://` か `https://` で始まるかだけで決める (spec §5.3)。`invariants.md` §7「`noriba-cli` Tool Invariants」(`parse_args` が先、閉じた stdout で panic しない) を守る。
-- [ ] **Step 4: 通ることを確かめる** — Run: Step 2 + `cargo test -p noriba-gui --test noriba_cli_terminal --test viewer_ipc` / `cargo check-win` / `cargo check-mac` → PASS。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(cli): open URLs and target the web or file pane in noriba-cli view (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --bin noriba-cli` / `cargo test -p noriba-gui --test noriba_cli` → FAIL。
+- [x] **Step 3: 実装する** — URL かどうかは、`path` の文字列が大文字小文字を区別せずに `http://` か `https://` で始まるかだけで決める (spec §5.3)。`invariants.md` §7「`noriba-cli` Tool Invariants」(`parse_args` が先、閉じた stdout で panic しない) を守る。
+- [x] **Step 4: 通ることを確かめる** — Run: Step 2 + `cargo test -p noriba-gui --test noriba_cli_terminal --test viewer_ipc` / `cargo check-win` / `cargo check-mac` → PASS。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(cli): open URLs and target the web or file pane in noriba-cli view (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[開く URL の確認] (CLI の入り口も `WebUrl::parse`)、§4[IPC]。
