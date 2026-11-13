@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::modal::terminal_settings::SettingsTab;
+use crate::widget_tree::node::StopRowView;
 
 /// Full-viewport dim behind an open inline modal (spec §9.2): a flat `palette.scrim`
 /// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
@@ -119,6 +120,7 @@ fn draw_modal_contents(
             mono_from,
             buttons,
             field,
+            stop,
             ..
         } => {
             draw_modal_body_lines(
@@ -126,6 +128,9 @@ fn draw_modal_contents(
             );
             if let Some(field) = field {
                 draw_modal_text_field(canvas, fonts, palette, field);
+            }
+            if let Some(row) = stop {
+                draw_stop_row(canvas, fonts, palette, row, alpha);
             }
             for button in buttons {
                 draw_modal_button(canvas, fonts, palette, button);
@@ -189,9 +194,21 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                 button(hits, b);
             }
         }
-        ModalFormView::Confirm { buttons, field, .. } => {
+        ModalFormView::Confirm {
+            buttons,
+            field,
+            stop,
+            ..
+        } => {
             if let Some(f) = field {
                 hits.push(f.rect, 0.0, f.widget_id.clone());
+            }
+            if let Some(row) = stop {
+                hits.push(
+                    row.rect,
+                    Radius::Sm.px(row.rect.height),
+                    row.widget_id.clone(),
+                );
             }
             for b in buttons {
                 button(hits, b);
@@ -366,6 +383,45 @@ pub(super) fn draw_modal_field_error(
     message: &str,
 ) {
     Text::new(rect, message.to_string(), TextStyle::BodyMd, palette.danger).draw(canvas, fonts);
+}
+
+/// The page dialog checkbox row: a box (filled when checked) and its label.
+fn draw_stop_row(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    row: &StopRowView,
+    alpha: f32,
+) {
+    let box_px = 16.0;
+    RoundedRect {
+        rect: Rect::new(row.rect.x, row.rect.y, box_px, box_px),
+        radius: Radius::Sm,
+        fill: row.checked.then_some((palette.primary, alpha)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline,
+            alpha,
+            width_px: 1.5,
+        }),
+    }
+    .draw(canvas);
+    let lh = TextStyle::LabelMd.line_height_px();
+    Text::new(
+        Rect::new(
+            row.rect.x + box_px + 8.0,
+            row.rect.y + (box_px - lh) / 2.0,
+            (row.rect.width - box_px - 8.0).max(0.0),
+            lh,
+        ),
+        row.label,
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(canvas, fonts);
+    if row.focused {
+        FocusRing::new(row.rect, Radius::Sm).draw(canvas, palette);
+    }
 }
 
 /// Draws one modal footer button (spec §9.2 `ModalButton`) by rebuilding

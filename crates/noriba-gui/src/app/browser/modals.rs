@@ -115,10 +115,7 @@ impl App {
             let seq = s.document_seq;
             s.downloads.allow(seq)
         });
-        // Unlike a dialog, a download is never asked while the window is covered:
-        // the click that brings it forward must not land on Save.
-        let seen = !self.state.window_state.is_hidden();
-        if allowed && seen && self.browser_visible_to_user(tid) {
+        if allowed && self.browser_visible_to_user(tid) {
             self.push_modal(Modal::browser_download(tid, generation, request, file_name));
         } else {
             self.window().browser_command(
@@ -149,20 +146,25 @@ impl App {
     /// Esc, the secondary button or the scrim on a browser modal: the page
     /// gets the answer that declines (a download is discarded).
     pub(in crate::app) fn decline_top_browser_modal(&mut self) {
+        let mut mute = false;
         let command = match self.open_top_modal_form() {
             Some(ModalForm::BrowserDialog {
                 tid,
                 generation,
                 request,
                 kind,
+                stop_checked,
                 ..
-            }) if self.modal_page_is_current(*tid, *generation) => Some((
-                *tid,
-                BrowserCommand::AnswerDialog {
-                    request: *request,
-                    answer: declined_answer(*kind),
-                },
-            )),
+            }) if self.modal_page_is_current(*tid, *generation) => {
+                mute = *stop_checked;
+                Some((
+                    *tid,
+                    BrowserCommand::AnswerDialog {
+                        request: *request,
+                        answer: declined_answer(*kind),
+                    },
+                ))
+            }
             Some(ModalForm::BrowserDownload {
                 tid,
                 generation,
@@ -179,42 +181,54 @@ impl App {
         };
         if let Some((tid, cmd)) = command {
             self.window().browser_command(tid, cmd);
+            if mute {
+                self.mute_document(tid);
+            }
         }
     }
 
-    /// The burst's "Stop dialogs" button: the harmless answer, and every
-    /// further dialog of this document is answered the same way until the
-    /// page navigates. `true` when the top modal was such a dialog.
-    pub(in crate::app) fn mute_top_browser_dialog(&mut self) -> bool {
-        let Some(ModalForm::BrowserDialog {
-            tid,
-            generation,
-            request,
-            kind,
+    /// Every further dialog of `tid`'s current document is answered without
+    /// asking, until the page navigates.
+    fn mute_document(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.browser.get_mut(tid) {
+            let seq = s.document_seq;
+            s.dialogs.mute(seq);
+        }
+    }
+
+    /// The "Stop dialogs from this page" box: checked or unchecked. It only
+    /// takes effect with the answer (OK / Cancel / Stay / Leave). `true` when
+    /// the top modal had the box.
+    pub(in crate::app) fn toggle_stop_checked(&mut self) -> bool {
+        let Some(m) = self.state.modal_stack.last_mut() else {
+            return false;
+        };
+        if matches!(m.animation, ModalAnimation::Closing { .. }) {
+            return false;
+        }
+        let ModalForm::BrowserDialog {
+            stop_checked,
             offer_mute: true,
             ..
-        }) = self.open_top_modal_form()
+        } = &mut m.form
         else {
             return false;
         };
-        let (tid, generation, request, kind) = (*tid, *generation, *request, *kind);
-        if self.modal_page_is_current(tid, generation) {
-            self.window().browser_command(
-                tid,
-                BrowserCommand::AnswerDialog {
-                    request,
-                    // This dialog is declined (a beforeunload stays); the
-                    // ones after it are answered without asking.
-                    answer: declined_answer(kind),
-                },
-            );
-            if let Some(s) = self.state.browser.get_mut(tid) {
-                let seq = s.document_seq;
-                s.dialogs.mute(seq);
+        *stop_checked = !*stop_checked;
+        self.invalidate();
+        true
+    }
+
+    /// The window is back in front of the user (restored, uncovered or
+    /// activated): every download confirmation waits again before Save works,
+    /// so the click that brought the window back cannot land on it.
+    pub(in crate::app) fn restart_download_guards(&mut self) {
+        let now = Instant::now();
+        for m in &mut self.state.modal_stack {
+            if let ModalForm::BrowserDownload { opened_at, .. } = &mut m.form {
+                *opened_at = now;
             }
         }
-        self.close_top_modal_confirm_with(|_app| {});
-        true
     }
 
     /// The action button (or Enter on it) of a browser modal. Returns
@@ -235,6 +249,7 @@ impl App {
                 request,
                 kind,
                 input,
+                stop,
             }) => {
                 if self.modal_page_is_current(tid, generation) {
                     self.window().browser_command(
@@ -244,6 +259,9 @@ impl App {
                             answer: accepted_answer(kind, &input),
                         },
                     );
+                    if stop {
+                        self.mute_document(tid);
+                    }
                 }
                 self.close_top_modal_confirm_with(|_app| {});
             }
@@ -359,6 +377,7 @@ enum BrowserModal {
         request: u64,
         kind: DialogKind,
         input: String,
+        stop: bool,
     },
     Download {
         tid: TerminalId,
@@ -382,6 +401,7 @@ impl ModalForm {
                 request,
                 kind,
                 input,
+                stop_checked,
                 ..
             } => BrowserModal::Dialog {
                 tid: *tid,
@@ -389,6 +409,7 @@ impl ModalForm {
                 request: *request,
                 kind: *kind,
                 input: input.text.clone(),
+                stop: *stop_checked,
             },
             ModalForm::BrowserDownload {
                 tid,

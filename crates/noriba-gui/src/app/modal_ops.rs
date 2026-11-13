@@ -496,8 +496,9 @@ impl App {
             }
             // Enter on a page dialog does what the focused control does.
             ModalForm::BrowserDialog { .. } => match modal.browser_slot() {
+                // Enter on the box toggles it; it does not answer.
                 Some(crate::state::modal::BrowserSlot::Stop) => {
-                    self.mute_top_browser_dialog();
+                    self.toggle_stop_checked();
                 }
                 Some(crate::state::modal::BrowserSlot::Secondary) => self.close_top_modal_cancel(),
                 _ => {

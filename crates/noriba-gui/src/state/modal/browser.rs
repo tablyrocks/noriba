@@ -17,6 +17,7 @@ use noriba_viewer::web::{WebUrl, clean_title};
 
 use super::*;
 use crate::browser::event::DialogKind;
+use crate::widget_tree::node::StopRowView;
 
 /// How long after a download confirmation opens its Save button ignores the
 /// user (a click aimed at the page must not save a file).
@@ -65,6 +66,7 @@ impl Modal {
             message: clean_message(message),
             input: prompt_field(default_text),
             offer_mute,
+            stop_checked: false,
         };
         // An alert has its one OK button; the others start on the safe side.
         Self::browser_modal(form, 0)
@@ -163,25 +165,22 @@ pub(super) fn form_view(
     body_lines: Vec<String>,
 ) -> ModalFormView {
     let order = slots(form);
-    let buttons_n = order.iter().filter(|s| **s != BrowserSlot::Field).count();
+    let buttons_n = order
+        .iter()
+        .filter(|s| !matches!(s, BrowserSlot::Field | BrowserSlot::Stop))
+        .count();
     let rects = frame.footer_button_rects(buttons_n);
     let visual: Vec<BrowserSlot> = order
         .iter()
         .copied()
-        .filter(|s| *s == BrowserSlot::Stop)
-        .chain(
-            order
-                .iter()
-                .copied()
-                .filter(|s| !matches!(s, BrowserSlot::Stop | BrowserSlot::Field)),
-        )
+        .filter(|s| !matches!(s, BrowserSlot::Stop | BrowserSlot::Field))
         .collect();
     let mut buttons = Vec::new();
     for (rect, slot) in rects.into_iter().zip(visual) {
         let ordinal = order.iter().position(|s| *s == slot).unwrap_or(0);
         let (label, kind) = match slot {
             BrowserSlot::Secondary => (secondary_label(form), ModalButtonKind::Secondary),
-            BrowserSlot::Stop => ("Stop dialogs", ModalButtonKind::Secondary),
+            BrowserSlot::Stop => unreachable!("Stop is a checkbox row, not a button"),
             _ => (
                 action_label(form),
                 if matches!(
@@ -229,14 +228,37 @@ pub(super) fn form_view(
         }
         _ => None,
     };
+    let stop = match (&*form, order.iter().position(|s| *s == BrowserSlot::Stop)) {
+        (ModalForm::BrowserDialog { stop_checked, .. }, Some(ordinal)) => {
+            Some(Box::new(StopRowView {
+                // The row sits at the bottom of the body, under the message
+                // (and under the prompt field).
+                rect: Rect::new(
+                    body.x + pad,
+                    body.bottom() - pad - 16.0,
+                    body.width - pad * 2.0,
+                    16.0,
+                ),
+                label: STOP_LABEL,
+                checked: *stop_checked,
+                focused: focused == ordinal,
+                widget_id: WidgetId::ModalStopButton,
+            }))
+        }
+        _ => None,
+    };
     ModalFormView::Confirm {
         title,
         body_lines,
         mono_from: mono_from(form),
         buttons,
         field,
+        stop,
     }
 }
+
+/// The label of the burst checkbox.
+pub const STOP_LABEL: &str = "Stop dialogs from this page";
 
 /// A dialog message as lines of text: each line cleaned, the whole capped.
 fn clean_message(raw: &str) -> String {
@@ -383,7 +405,15 @@ pub(super) fn desired_height(form: &ModalForm, is_macos: bool) -> f32 {
     } else {
         0
     };
-    confirm_height(body_lines(form, is_macos).len() + field)
+    // The burst checkbox row takes one more line.
+    let stop = usize::from(matches!(
+        form,
+        ModalForm::BrowserDialog {
+            offer_mute: true,
+            ..
+        }
+    ));
+    confirm_height(body_lines(form, is_macos).len() + field + stop)
 }
 
 #[cfg(test)]

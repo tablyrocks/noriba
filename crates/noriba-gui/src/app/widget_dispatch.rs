@@ -212,7 +212,7 @@ impl App {
                 None
             }
             WidgetAction::ModalStop => {
-                self.mute_top_browser_dialog();
+                self.toggle_stop_checked();
                 None
             }
             WidgetAction::ModalFocusTextField => {

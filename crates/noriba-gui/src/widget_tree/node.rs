@@ -343,6 +343,16 @@ pub struct TextFieldView {
     pub scroll_offset_dip: f32,
 }
 
+/// #169: the checkbox row of a page dialog burst (spec §4 [dialogs]).
+pub struct StopRowView {
+    /// The whole row: the box and its label are one hit target.
+    pub rect: Rect,
+    pub label: &'static str,
+    pub checked: bool,
+    pub focused: bool,
+    pub widget_id: WidgetId,
+}
+
 /// Snapshot of one modal action button (spec §9.2 `ModalButton`).
 pub struct ButtonView {
     pub rect: Rect,
@@ -386,6 +396,8 @@ pub enum ModalFormView {
         buttons: Vec<ButtonView>,
         /// #169: the page prompt answer field, drawn under the body lines.
         field: Option<Box<TextFieldView>>,
+        /// #169: the page dialog "Stop dialogs from this page" checkbox row.
+        stop: Option<Box<StopRowView>>,
     },
     /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
     /// plus a Cancel button below.

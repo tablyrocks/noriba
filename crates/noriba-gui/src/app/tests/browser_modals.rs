@@ -202,6 +202,7 @@ fn the_third_dialog_within_ten_seconds_offers_mute_and_mute_dismisses_until_navi
     // The burst's secondary button is "Stop dialogs": the harmless answer
     // and a mute. (Esc would answer the same without muting.)
     app.dispatch(WidgetAction::ModalStop);
+    app.dispatch(WidgetAction::ModalCancel);
     settle(&mut app);
     app.test_on_browser_event_at(a, g, dialog(11, DialogKind::Confirm), t0);
     assert!(
@@ -404,8 +405,15 @@ fn an_alert_burst_can_be_muted_and_stop_is_a_control_of_its_own() {
         top.browser_slot(),
         Some(crate::state::modal::BrowserSlot::Action)
     );
-    // OK is the first control; Stop is reached after it.
+    // OK is the first control; the box is after it and only takes effect
+    // together with the answer.
     app.dispatch(WidgetAction::ModalStop);
+    assert_eq!(
+        app.modal_stack().len(),
+        1,
+        "checking the box answers nothing"
+    );
+    app.dispatch(WidgetAction::ModalPrimary);
     settle(&mut app);
     assert_eq!(answer_of(&app), Some(DialogAnswer::Ok));
     let g = generation(&app, a);
@@ -430,12 +438,16 @@ fn a_burst_beforeunload_still_offers_stay_and_stay_answers_stay() {
     settle(&mut app);
     assert_eq!(answer_of(&app), Some(DialogAnswer::Stay));
 
-    // Stop answers Stay for the dialog shown, then the page is muted.
+    // With the box checked, Stay answers Stay and the page is muted.
     let (mut app, a, _) = two_terminals();
     burst(&mut app, a, DialogKind::BeforeUnload);
     app.dispatch(WidgetAction::ModalStop);
+    app.dispatch(WidgetAction::ModalCancel);
     settle(&mut app);
     assert_eq!(answer_of(&app), Some(DialogAnswer::Stay));
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(60, DialogKind::BeforeUnload));
+    assert!(app.modal_stack().is_empty(), "muted: answered at once");
 }
 
 #[test]
@@ -544,7 +556,7 @@ fn a_document_gets_a_few_download_confirmations_and_the_rest_are_discarded() {
 }
 
 #[test]
-fn a_download_is_discarded_while_the_window_is_covered() {
+fn a_covered_window_keeps_the_download_modal_and_the_guard_restarts_when_it_is_shown() {
     let _guard = super::viewer_test_guard();
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
@@ -557,15 +569,100 @@ fn a_download_is_discarded_while_the_window_is_covered() {
             file_name: "a.exe".into(),
         },
     );
-    assert!(app.modal_stack().is_empty());
+    assert_eq!(app.modal_stack().len(), 1, "asked, not dropped");
+    let first = download_opened_at(&app);
+    // The window comes back: the guard starts over.
+    app.set_window_occluded(false);
+    let again = download_opened_at(&app);
+    assert!(again >= first);
+    app.confirm_top_browser_modal_at(again + SAVE_GUARD / 5);
+    assert_eq!(
+        app.modal_stack().len(),
+        1,
+        "the click that shows the window"
+    );
+    app.confirm_top_browser_modal_at(again + SAVE_GUARD);
+    settle(&mut app);
     assert_eq!(
         answers(&app).last(),
         Some(&(
             a,
             BrowserCommand::ResolveDownload {
                 request: 4,
-                keep: false
+                keep: true
             }
         ))
     );
+}
+
+#[test]
+fn a_minimized_window_still_discards_the_download() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.test_state_mut().window_state.minimized = true;
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 5,
+            file_name: "a.exe".into(),
+        },
+    );
+    assert!(app.modal_stack().is_empty());
+}
+
+#[test]
+fn the_stop_box_is_a_row_under_the_message_that_enter_and_space_toggle() {
+    use crate::widget_tree::node::ModalFormView;
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    burst(&mut app, a, DialogKind::Prompt);
+    let top = app.test_state_mut().modal_stack.last_mut().unwrap();
+    let view = top.build_form_view(
+        &[],
+        noriba_gallery::primitives::Rect::new(0.0, 0.0, 1600.0, 900.0),
+    );
+    let ModalFormView::Confirm {
+        buttons,
+        field,
+        stop,
+        ..
+    } = view
+    else {
+        panic!("a confirm view");
+    };
+    assert_eq!(buttons.len(), 2, "exactly the two footer buttons");
+    let stop = stop.expect("the box");
+    assert_eq!(stop.label, "Stop dialogs from this page");
+    assert!(!stop.checked);
+    assert!(stop.rect.y >= field.expect("a prompt field").rect.bottom());
+    assert!(buttons.iter().all(|b| b.rect.y >= stop.rect.bottom()));
+
+    // Focus the box: Enter and Space toggle it and answer nothing.
+    let last = app.state().modal_stack.last().unwrap().focusable_count() - 1;
+    app.test_state_mut()
+        .modal_stack
+        .last_mut()
+        .unwrap()
+        .focused_ordinal = last;
+    app.dispatch_key_maybe_modal_outcome(0x0D, KeyMods::default(), None);
+    assert_eq!(app.modal_stack().len(), 1);
+    app.dispatch_key_maybe_modal_outcome(0x20, KeyMods::default(), None);
+    assert_eq!(app.modal_stack().len(), 1);
+    assert!(matches!(
+        &app.modal_stack()[0].form,
+        ModalForm::BrowserDialog {
+            stop_checked: false,
+            ..
+        }
+    ));
+    app.dispatch_key_maybe_modal_outcome(0x20, KeyMods::default(), None);
+    assert!(matches!(
+        &app.modal_stack()[0].form,
+        ModalForm::BrowserDialog {
+            stop_checked: true,
+            ..
+        }
+    ));
 }

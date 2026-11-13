@@ -95,6 +95,8 @@ pub enum ModalForm {
         input: TextField,
         /// The burst limiter offers to stop this page's dialogs.
         offer_mute: bool,
+        /// The "Stop dialogs from this page" box is checked.
+        stop_checked: bool,
     },
     /// #169: an executable download: save or discard.
     BrowserDownload {
@@ -651,6 +653,7 @@ impl Modal {
                     body_lines,
                     mono_from: Some(OPEN_TARGET_FIRST_LINE),
                     field: None,
+                    stop: None,
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
@@ -684,6 +687,7 @@ impl Modal {
                     body_lines,
                     mono_from: None,
                     field: None,
+                    stop: None,
                     buttons: vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
@@ -701,6 +705,7 @@ impl Modal {
                     body_lines,
                     mono_from: None,
                     field: None,
+                    stop: None,
                     buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
@@ -893,6 +898,7 @@ pub enum ModalKeyAction {
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
+const VK_SPACE: u32 = 0x20;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 const VK_HOME: u32 = 0x24;
@@ -956,6 +962,8 @@ pub fn handle_modal_key_with(
     match vk {
         VK_ESCAPE => ModalKeyAction::Cancel,
         VK_RETURN => ModalKeyAction::Confirm,
+        // Space toggles the Stop box (Confirm acts on the focused control).
+        VK_SPACE if modal.browser_slot() == Some(BrowserSlot::Stop) => ModalKeyAction::Confirm,
         VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
         VK_TAB => ModalKeyAction::FocusNext,
         VK_LEFT if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::Left, mods),
