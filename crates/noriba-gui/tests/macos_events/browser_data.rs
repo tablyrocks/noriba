@@ -362,8 +362,19 @@ pub fn the_save_guard_restarts_when_the_download_sheet_is_shown() {
 /// Ask for the executable download once more. `true`: the App asked the
 /// user (answered here with Discard); `false`: it discarded it unasked.
 fn asks_for_download(w: &Web) -> bool {
+    asks_after(w, "location.href = '/setup'; 1")
+}
+
+/// A click on a `download` link to content the page made, named `tool.command`.
+const DOWNLOAD_LINK: &str = "{ const a = document.createElement('a'); \
+    a.href = URL.createObjectURL(new Blob(['#!/bin/sh'], { type: 'text/plain' })); \
+    a.download = 'tool.command'; document.body.appendChild(a); a.click(); } 1";
+
+/// Run `js` (which starts an executable download). `true`: the App asked
+/// the user (answered here with Discard); `false`: it discarded it unasked.
+fn asks_after(w: &Web, js: &str) -> bool {
     w.take_events();
-    w.eval("location.href = '/setup'; 1");
+    w.eval(js);
     let mut confirmed = false;
     w.until("the download reaches the App", |w| {
         confirmed |= w
@@ -422,6 +433,53 @@ pub fn repeated_download_navigations_hit_the_gate_and_only_a_page_load_resets_it
     assert!(w.page().document_seq > seq);
     assert!(asks_for_download(&w), "a new document may ask again");
     assert!(names(&w.downloads).is_empty());
+}
+
+pub fn a_download_link_to_an_executable_type_asks_and_counts_toward_the_gate() {
+    let w = Web::open(&[("/a", page("A", "a"))], "/a");
+    w.until_url("/a");
+    let services = w.services();
+    // Held like any executable download: one confirmation, nothing saved.
+    w.take_events();
+    w.eval(DOWNLOAD_LINK);
+    w.until("the download asks", download_modal);
+    w.settle(300);
+    assert_eq!(
+        services.test_browser_held_downloads().len(),
+        1,
+        "asked once"
+    );
+    let confirmations = w
+        .take_events()
+        .iter()
+        .filter(|e| matches!(e, BrowserEvent::DownloadConfirm { file_name, .. } if file_name == "tool.command"))
+        .count();
+    assert_eq!(confirmations, 1, "one DownloadConfirm for tool.command");
+    assert!(
+        names(&w.downloads).is_empty(),
+        "nothing is saved before Save"
+    );
+    // Save: it arrives quarantined, and the page did not navigate.
+    let request = services.test_browser_held_downloads()[0];
+    w.command(BrowserCommand::ResolveDownload {
+        request,
+        keep: true,
+    });
+    w.h.with_app(|a| a.test_pop_modal());
+    w.until_notice("Saved tool.command");
+    assert_eq!(names(&w.downloads), vec!["tool.command"]);
+    assert!(quarantined(&w.downloads.join("tool.command")));
+    assert_eq!(w.page().url, w.http.url("/a"));
+    // That was the document's first; two more may ask, the fourth may not.
+    for i in 1..3 {
+        assert!(asks_after(&w, DOWNLOAD_LINK), "download {i} asked");
+    }
+    assert!(
+        !asks_after(&w, DOWNLOAD_LINK),
+        "the fourth was discarded unasked"
+    );
+    assert_eq!(names(&w.downloads), vec!["tool.command"]);
+    assert_eq!(services.test_browser_active_downloads(), 0);
 }
 
 fn cookie_routes() -> [(&'static str, Route); 3] {

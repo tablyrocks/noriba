@@ -362,6 +362,7 @@ fn call_with_path(handler: &DynBlock<dyn Fn(*mut NSURL)>, path: &Path) {
 /// (`false`: none is held under `request`). A discarded one leaves the
 /// table at once, with its staging folder.
 pub(super) fn resolve(window: &Window, request: u64, keep: bool) -> bool {
+    // Taken out inside the borrow; called and released after it.
     let held = window
         .with_browser_host(|h| {
             let active = &mut h.downloads.active;
@@ -370,25 +371,40 @@ pub(super) fn resolve(window: &Window, request: u64, keep: bool) -> bool {
                 .position(|a| a.held.as_ref().is_some_and(|(r, _)| *r == request))?;
             if keep {
                 let (_, handler) = active[i].held.take()?;
-                Some((handler, active[i].staged.clone(), true))
+                Some((handler, active[i].staged.clone(), None))
             } else {
-                let a = active.swap_remove(i);
-                a.held.map(|(_, handler)| (handler, a.staged, false))
+                let mut a = active.swap_remove(i);
+                let (_, handler) = a.held.take()?;
+                Some((handler, a.staged.clone(), Some(a)))
             }
         })
         .flatten();
-    let Some((handler, staged, keep)) = held else {
+    let Some((handler, staged, discarded)) = held else {
         return false;
     };
-    match staged.as_deref().filter(|_| keep) {
-        Some(staged) => call_with_path(&handler, staged),
-        None => {
-            // `nil` cancels the download.
-            handler.call((std::ptr::null_mut(),));
-            discard_staged(staged.as_deref());
-        }
+    match discarded {
+        None => match staged.as_deref() {
+            Some(staged) => call_with_path(&handler, staged),
+            None => handler.call((std::ptr::null_mut(),)),
+        },
+        Some(a) => discard(a, &handler),
     }
     true
+}
+
+/// Refuse a held download: `nil` for its destination, then an explicit
+/// cancel (a download of page-made `blob:` content otherwise stays alive
+/// in the network process), and its staging folder goes.
+fn discard(a: Active, handler: &DestinationHandler) {
+    handler.call((std::ptr::null_mut(),));
+    // SAFETY: main thread; cancelling (a download already cancelled, even)
+    // has no preconditions. The delegate is detached first: nothing is
+    // left to report.
+    unsafe {
+        a.download.setDelegate(None);
+        a.download.cancel(None);
+    }
+    discard_staged(a.staged.as_deref());
 }
 
 /// Discard every download of `tid` (`None`: of every page) still waiting
@@ -404,11 +420,10 @@ pub(super) fn complete_held(window: &Window, tid: Option<TerminalId>) {
             held
         })
         .unwrap_or_default();
-    for a in held {
-        if let Some((_, handler)) = a.held {
-            handler.call((std::ptr::null_mut(),));
+    for mut a in held {
+        if let Some((_, handler)) = a.held.take() {
+            discard(a, &handler);
         }
-        discard_staged(a.staged.as_deref());
     }
 }
 
