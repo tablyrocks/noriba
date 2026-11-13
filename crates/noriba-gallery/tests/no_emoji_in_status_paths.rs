@@ -425,3 +425,33 @@ fn not_secure_never_clips_the_registrable_domain() {
         }
     }
 }
+
+/// Round 3: `Copied` is a brief highlight of the URL field, not text.
+#[test]
+fn a_highlighted_url_field_draws_differently_without_adding_text() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: String::new(),
+        registrable: "example.com".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    let palette = &palettes()[0];
+    let draw = |on: bool| {
+        let mut c = RecordingCanvas::new(1.0);
+        BrowserHeader::new(Rect::new(0.0, 0.0, 600.0, 96.0), url.clone())
+            .with_url_highlight(on)
+            .draw_card(&mut c, &fonts, palette);
+        c
+    };
+    let (off, on) = (draw(false), draw(true));
+    assert_ne!(format!("{:?}", off.cmds), format!("{:?}", on.cmds));
+    let texts = |c: &RecordingCanvas| {
+        c.cmds
+            .iter()
+            .filter(|d| matches!(d, DrawCmd::Text { .. }))
+            .count()
+    };
+    assert_eq!(texts(&off), texts(&on));
+}

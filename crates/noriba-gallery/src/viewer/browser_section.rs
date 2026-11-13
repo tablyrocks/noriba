@@ -119,7 +119,7 @@ fn samples() -> Vec<Sample> {
                 .with_nav(true, false),
         ),
         sample(
-            "Notice: download saved (action)",
+            "Notice strip: download saved + action + close",
             CARD_W,
             card(CARD_W, docs())
                 .with_status(
@@ -129,25 +129,23 @@ fn samples() -> Vec<Sample> {
                 .with_status_tone(StatusTone::Success),
         ),
         sample(
-            "Notice: blocked link",
+            "Notice strip: blocked link + close",
             CARD_W,
             card(CARD_W, docs())
                 .with_status(Some("Blocked a link to another app".into()), None)
                 .with_status_tone(StatusTone::Waiting),
         ),
         sample(
-            "Notice: page crashed (action); body text + Reload button",
+            "Page crashed: no strip, body text + Reload button",
             CARD_W,
             card(CARD_W, docs())
-                .with_status(Some("Page crashed".into()), Some("Reload".into()))
-                .with_status_tone(StatusTone::Failed)
                 .with_body_text(Some("Page crashed".into()))
                 .with_body_action(Some("Reload".into())),
         ),
         sample(
-            "Notice: URL copied",
+            "Copied: the URL field is highlighted, no text",
             CARD_W,
-            card(CARD_W, docs()).with_status(Some("Copied".into()), None),
+            card(CARD_W, docs()).with_url_highlight(true),
         ),
         sample(
             "Web pane in front, pane switch (480 DIP)",
@@ -160,9 +158,15 @@ fn samples() -> Vec<Sample> {
             header: None,
         },
         sample(
-            "Narrow (400 DIP): the open button drops, the domain stays whole",
+            "Narrow (400 DIP) with a notice strip: the header does not move",
             400.0,
-            card(400.0, spoof).with_pane_switch(Some(PaneFace::Web)),
+            card(400.0, spoof)
+                .with_pane_switch(Some(PaneFace::Web))
+                .with_status(
+                    Some("Saved report.pdf".into()),
+                    Some("Show in folder".into()),
+                )
+                .with_status_tone(StatusTone::Success),
         ),
         sample(
             "WebView2 Runtime missing: body text",

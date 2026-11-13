@@ -103,7 +103,6 @@ struct Plan {
     url: Rect,
     pane: Option<[Rect; 2]>,
     open: IconButton,
-    notice: Option<Rect>,
     close: IconButton,
 }
 
@@ -116,13 +115,15 @@ pub struct BrowserHeader {
     pub can_forward: bool,
     pub loading: bool,
     pub pane_switch: Option<PaneFace>,
-    /// A notice in its own slot right of the URL field (`Saved report.pdf`,
-    /// `Copied`); it never replaces the URL, the lock or the domain.
+    /// A notice strip under the header (`Saved report.pdf`); the header's
+    /// own layout, URL, lock and domain never change because of it.
     pub status_text: Option<String>,
     /// The notice's tone, as #213's status label colours it.
     pub notice_tone: StatusTone,
     /// The notice's action (`Show in folder`, `Reload`).
     pub notice_action: Option<String>,
+    /// `Copied`: a brief highlight of the URL field instead of any text.
+    pub url_highlight: bool,
     /// Centred in the body (WebView2 Runtime missing, page crashed).
     pub body_text: Option<String>,
     /// A button under the body text (`Reload` after a repeated crash).
@@ -147,10 +148,8 @@ impl BrowserHeader {
     pub const LOCK_PX: f32 = 16.0;
     pub const SEGMENT_HEIGHT_PX: f32 = 26.0;
     pub const SEGMENT_WIDTH_PX: f32 = 34.0;
-    /// The notice slot is not worth drawing below this width.
-    pub const NOTICE_FLOOR_PX: f32 = 48.0;
-    /// Controls give way for a notice until it has at least this much.
-    pub const NOTICE_COMFORT_PX: f32 = 96.0;
+    /// The notice strip under the header (spec 5.4).
+    pub const NOTICE_STRIP_HEIGHT_PX: f32 = 28.0;
     pub const BODY_BUTTON_HEIGHT_PX: f32 = 32.0;
     pub const URL_STYLE: TextStyle = TextStyle::LabelMd;
     pub const NOTICE_STYLE: TextStyle = TextStyle::LabelSm;
@@ -168,6 +167,7 @@ impl BrowserHeader {
             status_text: None,
             notice_tone: StatusTone::Neutral,
             notice_action: None,
+            url_highlight: false,
             body_text: None,
             body_action: None,
         }
@@ -200,6 +200,11 @@ impl BrowserHeader {
         self
     }
 
+    pub fn with_url_highlight(mut self, on: bool) -> Self {
+        self.url_highlight = on;
+        self
+    }
+
     pub fn with_status_tone(mut self, tone: StatusTone) -> Self {
         self.notice_tone = tone;
         self
@@ -228,15 +233,25 @@ impl BrowserHeader {
         )
     }
 
-    /// Same geometry as `ViewerContainer::body_rect`.
+    /// Same geometry as `ViewerContainer::body_rect`, pushed down by the
+    /// notice strip while one shows.
     pub fn body_rect(&self) -> Rect {
         let pad = Self::BODY_PADDING_PX;
+        let top = Self::HEADER_HEIGHT_PX + self.strip_height();
         Rect::new(
             self.rect.x + pad,
-            self.rect.y + Self::HEADER_HEIGHT_PX,
+            self.rect.y + top,
             (self.rect.width - pad * 2.0).max(0.0),
-            (self.rect.height - Self::HEADER_HEIGHT_PX - pad).max(0.0),
+            (self.rect.height - top - pad).max(0.0),
         )
+    }
+
+    fn strip_height(&self) -> f32 {
+        if self.status_text.is_some() {
+            Self::NOTICE_STRIP_HEIGHT_PX
+        } else {
+            0.0
+        }
     }
 
     fn button(&self, x: f32, icon: IconName, state: InteractionState) -> IconButton {
@@ -257,7 +272,7 @@ impl BrowserHeader {
     /// a zero-width rect so callers need no special case). The field is
     /// never made narrower than it takes to draw the registrable domain
     /// whole (`strong_w`), so those controls drop before the domain is cut.
-    fn plan(&self, strong_w: f32, notice_w: f32) -> Plan {
+    fn plan(&self, strong_w: f32) -> Plan {
         let header = self.header_rect();
         let dim = IconButtonSize::Sm.dim_px();
         let nav = |on: bool| {
@@ -299,27 +314,13 @@ impl BrowserHeader {
             ]
         };
 
-        // Room beyond the field's minimum, spent on the pane switch, the open
-        // button and the notice slot. A notice outranks the controls only
-        // when they would leave it less than `NOTICE_COMFORT_PX`.
+        // Room beyond the field's minimum is spent on the pane switch, then
+        // the open button.
         let room = right - url_left - url_min;
         let pane_cost = seg_w * 2.0 + Self::GAP_PX;
         let open_cost = dim + Self::GAP_PX;
-        let pane_ok = self.pane_switch.is_some() && room >= pane_cost;
-        let open_ok = room - if pane_ok { pane_cost } else { 0.0 } >= open_cost;
-        let (mut want_pane, mut want_open) = (pane_ok, open_ok);
-        let leftover = |p: bool, o: bool| {
-            room - if p { pane_cost } else { 0.0 } - if o { open_cost } else { 0.0 }
-        };
-        if notice_w > 0.0 {
-            let need = Self::NOTICE_COMFORT_PX + Self::GAP_PX;
-            let tries = [(pane_ok, open_ok), (pane_ok, false), (false, false)];
-            let (p, o) = tries
-                .into_iter()
-                .find(|&(p, o)| leftover(p, o) >= need)
-                .unwrap_or((false, false));
-            (want_pane, want_open) = (p, o);
-        }
+        let want_pane = self.pane_switch.is_some() && room >= pane_cost;
+        let want_open = room - if want_pane { pane_cost } else { 0.0 } >= open_cost;
 
         let mut pane = self.pane_switch.map(|_| none_at(right));
         if want_pane {
@@ -336,21 +337,6 @@ impl BrowserHeader {
             open = self.button(right - dim, IconName::OpenInNew, InteractionState::Idle);
             right = open.rect.x - Self::GAP_PX;
         }
-        let mut notice = None;
-        if notice_w > 0.0 {
-            let free = right - url_left - url_min - Self::GAP_PX;
-            let w = notice_w.min(free);
-            if w >= Self::NOTICE_FLOOR_PX.min(notice_w) {
-                let lh = Self::NOTICE_STYLE.line_height_px();
-                notice = Some(Rect::new(
-                    right - w,
-                    header.y + (header.height - lh) / 2.0,
-                    w,
-                    lh,
-                ));
-                right -= w + Self::GAP_PX;
-            }
-        }
         let url = Rect::new(
             url_left,
             header.y + (header.height - Self::URL_HEIGHT_PX) / 2.0,
@@ -364,25 +350,12 @@ impl BrowserHeader {
             url,
             pane,
             open,
-            notice,
             close,
         }
     }
 
-    /// The notice's natural width: its text, then its action.
-    fn notice_width(&self, m: &dyn TextMeasure) -> f32 {
-        let Some(text) = &self.status_text else {
-            return 0.0;
-        };
-        let action = self
-            .notice_action
-            .as_ref()
-            .map_or(0.0, |a| Self::GAP_PX + m.measure(Self::NOTICE_STYLE, a));
-        m.measure(Self::NOTICE_STYLE, text) + action
-    }
-
     fn plan_for(&self, m: &dyn TextMeasure) -> Plan {
-        self.plan(self.strong_width(m), self.notice_width(m))
+        self.plan(self.strong_width(m))
     }
 
     /// The registrable domain and port as drawn: the width the field keeps.
@@ -392,16 +365,16 @@ impl BrowserHeader {
     }
 
     pub fn back_button(&self) -> IconButton {
-        self.plan(0.0, 0.0).back
+        self.plan(0.0).back
     }
 
     pub fn forward_button(&self) -> IconButton {
-        self.plan(0.0, 0.0).forward
+        self.plan(0.0).forward
     }
 
     /// The stop glyph while loading, the reload arrow otherwise.
     pub fn reload_button(&self) -> IconButton {
-        self.plan(0.0, 0.0).reload
+        self.plan(0.0).reload
     }
 
     /// Zero-width when the header is too narrow to show it.
@@ -410,7 +383,7 @@ impl BrowserHeader {
     }
 
     pub fn close_button(&self) -> IconButton {
-        self.plan(0.0, 0.0).close
+        self.plan(0.0).close
     }
 
     /// The URL field (also the click target that copies the URL).
@@ -423,21 +396,59 @@ impl BrowserHeader {
         self.plan_for(m).pane
     }
 
-    /// The notice's slot, right of the URL field; `None` without a notice
-    /// or without room for one (the field never gives way for it).
-    pub fn notice_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
-        self.plan_for(m).notice
+    /// The notice strip: directly under the header, the card's full width;
+    /// `None` while there is no notice.
+    pub fn notice_strip_rect(&self) -> Option<Rect> {
+        self.status_text.as_ref()?;
+        Some(Rect::new(
+            self.rect.x,
+            self.rect.y + Self::HEADER_HEIGHT_PX,
+            self.rect.width,
+            Self::NOTICE_STRIP_HEIGHT_PX,
+        ))
     }
 
-    /// The notice's action, right-aligned in the slot.
+    /// The strip's close button (under the header's own close button).
+    pub fn notice_close_rect(&self) -> Option<Rect> {
+        let strip = self.notice_strip_rect()?;
+        let dim = IconButtonSize::Sm.dim_px();
+        Some(Rect::new(
+            strip.right() - Self::PAD_X - dim,
+            strip.y + (strip.height - dim) / 2.0,
+            dim,
+            dim,
+        ))
+    }
+
+    /// The strip's action (`Show in folder`), just left of the close button.
     pub fn notice_action_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
-        self.action_in(self.notice_rect(m)?, m)
+        let action = self.notice_action.as_ref()?;
+        let (strip, close) = (self.notice_strip_rect()?, self.notice_close_rect()?);
+        let lh = Self::NOTICE_STYLE.line_height_px();
+        let left = strip.x + Self::PAD_X;
+        let w = m
+            .measure(Self::NOTICE_STYLE, action)
+            .min((close.x - Self::GAP_PX - left).max(0.0));
+        Some(Rect::new(
+            close.x - Self::GAP_PX - w,
+            strip.y + (strip.height - lh) / 2.0,
+            w,
+            lh,
+        ))
     }
 
-    fn action_in(&self, slot: Rect, m: &dyn TextMeasure) -> Option<Rect> {
-        let action = self.notice_action.as_ref()?;
-        let w = m.measure(Self::NOTICE_STYLE, action).min(slot.width);
-        Some(Rect::new(slot.right() - w, slot.y, w, slot.height))
+    /// The strip's text, left-aligned up to the action (or the close button).
+    pub fn notice_text_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let (strip, close) = (self.notice_strip_rect()?, self.notice_close_rect()?);
+        let lh = Self::NOTICE_STYLE.line_height_px();
+        let left = strip.x + Self::PAD_X;
+        let right = self.notice_action_rect(m).map_or(close.x, |a| a.x) - Self::GAP_PX;
+        Some(Rect::new(
+            left,
+            strip.y + (strip.height - lh) / 2.0,
+            (right - left).max(0.0),
+            lh,
+        ))
     }
 
     /// The button under the body text; `None` without an action.
@@ -501,7 +512,7 @@ impl BrowserHeader {
             draw_pane_switch(canvas, fonts, palette, rects, face);
         }
         self.draw_url_field(canvas, fonts, palette, plan.url);
-        self.draw_notice(canvas, fonts, palette, plan.notice);
+        self.draw_strip(canvas, fonts, palette);
 
         if let Some(text) = &self.body_text {
             let body = self.body_rect();
@@ -554,9 +565,13 @@ impl BrowserHeader {
             radius: Radius::Full,
             fill: Some((palette.terminal_bg, 1.0)),
             stroke: Some(StrokeSpec {
-                color: palette.terminal_border,
+                color: if self.url_highlight {
+                    palette.primary
+                } else {
+                    palette.terminal_border
+                },
                 alpha: 1.0,
-                width_px: 1.0,
+                width_px: if self.url_highlight { 2.0 } else { 1.0 },
             }),
         }
         .draw(canvas);
@@ -632,34 +647,41 @@ impl BrowserHeader {
         }
     }
 
-    /// The notice in its slot, drawn like #213's status label: tone colour on
-    /// the terminal header, then the action in the link colour.
-    fn draw_notice(
-        &self,
-        canvas: &mut dyn Canvas,
-        fonts: &UiFonts,
-        palette: &Palette,
-        slot: Option<Rect>,
-    ) {
-        let (Some(text), Some(slot)) = (&self.status_text, slot) else {
+    /// The notice strip: tone colour like #213's status label on the terminal
+    /// header, then the action in the link colour, then a close button.
+    fn draw_strip(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let (Some(text), Some(strip), Some(close), Some(text_rect)) = (
+            &self.status_text,
+            self.notice_strip_rect(),
+            self.notice_close_rect(),
+            self.notice_text_rect(fonts),
+        ) else {
             return;
         };
-        let action = self.action_in(slot, fonts);
-        let text_w = action.map_or(slot.width, |a| (a.x - Self::GAP_PX - slot.x).max(0.0));
+        let [r, g, b, a] = palette.terminal_header.to_rgba_f32(0.85);
+        canvas.fill_rect(
+            noriba_render::Bounds::from(strip),
+            noriba_render::Color { r, g, b, a },
+        );
         draw_status_label(
             canvas,
             fonts,
             palette,
-            Rect::new(slot.x, slot.y, text_w, slot.height),
+            text_rect,
             &StatusLabel::plain(text.clone(), self.notice_tone),
             Self::NOTICE_STYLE,
             DotSurface::TerminalHeader,
         );
-        if let (Some(r), Some(label)) = (action, &self.notice_action) {
+        if let (Some(r), Some(label)) = (self.notice_action_rect(fonts), &self.notice_action) {
             Text::new(r, label.clone(), Self::NOTICE_STYLE, palette.primary)
                 .with_truncate(TruncateMode::None)
                 .draw(canvas, fonts);
         }
+        IconButton::new(close, IconName::Close)
+            .with_size(IconButtonSize::Sm)
+            .with_variant(IconButtonVariant::Ghost)
+            .with_tint(palette.terminal_fg)
+            .draw(canvas, fonts, palette);
     }
 }
 

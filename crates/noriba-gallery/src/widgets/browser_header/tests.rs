@@ -120,31 +120,78 @@ fn the_pane_switch_and_open_button_drop_before_the_domain_is_cut() {
     assert!(kept);
 }
 
+fn noticed(width: f32) -> BrowserHeader {
+    BrowserHeader::new(Rect::new(0.0, 0.0, width, 160.0), spoof())
+        .with_pane_switch(Some(PaneFace::Web))
+        .with_status(
+            Some("Saved report.pdf".into()),
+            Some("Show in folder".into()),
+        )
+}
+
 #[test]
-fn a_notice_gets_its_own_slot_and_never_takes_the_url_field() {
+fn the_header_layout_never_changes_because_of_a_notice() {
     let m = FixedAdvance::new(7.0);
-    let plain = BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 100.0), spoof());
-    let h = plain.clone().with_status(
-        Some("Saved report.pdf".into()),
-        Some("Show in folder".into()),
-    );
-    let slot = h.notice_rect(&m).expect("a 640 DIP header has room");
-    let url = h.url_rect(&m);
-    assert!(url.right() <= slot.x, "{url:?} {slot:?}");
-    assert!(slot.right() <= h.close_button().rect.x);
-    let action = h.notice_action_rect(&m).expect("action fits");
-    assert!(action.x >= slot.x && action.right() <= slot.right() + 0.01);
-    // The field keeps the whole domain (lock + "example.net" at 7 DIP).
-    let needed = BrowserHeader::URL_PAD_X * 2.0 + BrowserHeader::LOCK_PX + 6.0 + 77.0;
-    for width in (300..=700).step_by(10) {
-        let h = BrowserHeader::new(Rect::new(0.0, 0.0, width as f32, 100.0), spoof())
-            .with_pane_switch(Some(PaneFace::Web))
-            .with_status(Some("Saved report.pdf".into()), None);
-        assert!(h.url_rect(&m).width >= needed, "{width}");
-        if let Some(slot) = h.notice_rect(&m) {
-            assert!(h.url_rect(&m).right() <= slot.x, "{width}");
-        }
+    for width in (300..=700).step_by(20) {
+        let with = noticed(width as f32);
+        let without = BrowserHeader::new(Rect::new(0.0, 0.0, width as f32, 160.0), spoof())
+            .with_pane_switch(Some(PaneFace::Web));
+        assert_eq!(with.url_rect(&m), without.url_rect(&m), "{width}");
+        assert_eq!(with.pane_segments(&m), without.pane_segments(&m), "{width}");
+        assert_eq!(
+            with.open_external_button(&m).rect,
+            without.open_external_button(&m).rect,
+            "{width}"
+        );
+        assert_eq!(with.close_button().rect, without.close_button().rect);
+        assert_eq!(with.reload_button().rect, without.reload_button().rect);
+        assert_eq!(with.header_rect(), without.header_rect());
     }
+}
+
+#[test]
+fn a_notice_is_a_strip_under_the_header_that_pushes_the_body_down() {
+    let plain = BrowserHeader::new(Rect::new(0.0, 0.0, 580.0, 160.0), spoof());
+    assert!(plain.notice_strip_rect().is_none());
+    let h = noticed(580.0);
+    let strip = h.notice_strip_rect().expect("a notice shows a strip");
+    assert_eq!(strip.x, 0.0);
+    assert_eq!(strip.width, 580.0);
+    assert_eq!(strip.y, BrowserHeader::HEADER_HEIGHT_PX);
+    assert_eq!(strip.height, BrowserHeader::NOTICE_STRIP_HEIGHT_PX);
+    let (b0, b1) = (plain.body_rect(), h.body_rect());
+    assert_eq!(b1.y, b0.y + strip.height);
+    assert_eq!(b1.height, b0.height - strip.height);
+    assert_eq!((b1.x, b1.width), (b0.x, b0.width));
+}
+
+#[test]
+fn the_strip_has_an_action_and_a_close_that_fit_without_overlap() {
+    let m = FixedAdvance::new(7.0);
+    for width in [320.0, 400.0, 580.0] {
+        let h = noticed(width);
+        let strip = h.notice_strip_rect().unwrap();
+        let close = h.notice_close_rect().expect("close");
+        let action = h.notice_action_rect(&m).expect("action");
+        let text = h.notice_text_rect(&m).expect("text");
+        for r in [close, action, text] {
+            assert!(
+                r.x >= strip.x && r.right() <= strip.right(),
+                "{width}: {r:?}"
+            );
+            assert!(
+                r.y >= strip.y && r.bottom() <= strip.bottom(),
+                "{width}: {r:?}"
+            );
+        }
+        assert!(action.right() <= close.x, "{width}");
+        assert!(text.right() <= action.x, "{width}");
+    }
+    // Without an action the text runs up to the close button.
+    let h = BrowserHeader::new(Rect::new(0.0, 0.0, 580.0, 160.0), spoof())
+        .with_status(Some("Blocked a link to another app".into()), None);
+    assert!(h.notice_action_rect(&m).is_none());
+    assert!(h.notice_text_rect(&m).unwrap().right() <= h.notice_close_rect().unwrap().x);
 }
 
 #[test]
