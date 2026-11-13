@@ -693,6 +693,14 @@ fn guard_restarts_on(transition: impl FnOnce(&mut App)) {
     assert!(answers(&app).is_empty());
 }
 
+/// The native surface of the modal (a window, a macOS sheet) appears after
+/// the modal was pushed, and a sheet may be shown later still: the guard
+/// counts from then, not from the push.
+#[test]
+fn the_save_guard_restarts_when_the_modal_surface_appears() {
+    guard_restarts_on(|app| app.on_modal_surfaces_changed());
+}
+
 #[test]
 fn the_save_guard_restarts_when_the_window_is_uncovered() {
     guard_restarts_on(|app| {
