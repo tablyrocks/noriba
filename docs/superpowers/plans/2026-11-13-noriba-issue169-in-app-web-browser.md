@@ -422,7 +422,7 @@ impl<'de> Deserialize<'de> for PersistedFront;            // unknown -> File + w
 #[serde(default, skip_serializing_if = "PersistedFront::is_file")] pub front: PersistedFront,
 ```
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 ```rust
 // browser.rs
@@ -465,10 +465,10 @@ fn unknown_front_falls_back_to_file() {
 }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-config browser` → FAIL。
-- [ ] **Step 3: 実装し、literal の波及を直す** — lenient な `Deserialize` は `appearance.rs:169-195` の `ThemeConcept` / `ThemeMode` と同じ形 (文字列で受けて、わからない値は既定 + `tracing::warn!`)。新しい literal には `browser: None, front: PersistedFront::File` / `browser: Default::default()`。
-- [ ] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-config` / `cargo test -p noriba-gui --test restore_unavailable_shell --test settings_persistence` / `cargo check-win` / `cargo check-mac` → PASS。`wc -l crates/noriba-config/src/settings.rs` が増えたのは 2 行だけ。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(config): add browser settings and per-terminal browser restore fields (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 4 review: <verdict> ..."`
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-config browser` → FAIL。
+- [x] **Step 3: 実装し、literal の波及を直す** — lenient な `Deserialize` は `appearance.rs:169-195` の `ThemeConcept` / `ThemeMode` と同じ形 (文字列で受けて、わからない値は既定 + `tracing::warn!`)。新しい literal には `browser: None, front: PersistedFront::File` / `browser: Default::default()`。
+- [x] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-config` / `cargo test -p noriba-gui --test restore_unavailable_shell --test settings_persistence` / `cargo check-win` / `cargo check-mac` → PASS。`wc -l crates/noriba-config/src/settings.rs` が増えたのは 2 行だけ。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(config): add browser settings and per-terminal browser restore fields (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 4 review: <verdict> ..."`
 
 **Review Focus:**
 - §4[秘密の情報]: `PersistedBrowser.url` は `persisted()` の文字列だけを入れる前提 (入れるのは Task 5)。
