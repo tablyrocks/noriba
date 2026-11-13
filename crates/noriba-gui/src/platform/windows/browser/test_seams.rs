@@ -89,3 +89,21 @@ pub(super) fn clear_window(hwnd: HWND) {
     FAILED_INTERFACE.with(|m| m.borrow_mut().remove(&key(hwnd)));
     FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)));
 }
+
+/// A mouse press went to `tid`'s page (the user's action for its next focus).
+pub fn note_user_action(hwnd: HWND, tid: TerminalId) {
+    super::with_host(hwnd, |h| {
+        if let Some(ViewSlot::Ready(v)) = h.views.get_mut(&tid) {
+            v.note_user_action();
+        }
+    });
+}
+
+/// The page holds real focus as far as the host knows.
+pub fn page_has_focus(hwnd: HWND, tid: TerminalId) -> bool {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => v.page_has_focus,
+        _ => false,
+    })
+    .unwrap_or(false)
+}

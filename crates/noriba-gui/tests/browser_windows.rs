@@ -243,6 +243,10 @@ fn an_unmarked_got_focus_is_handed_back_and_never_reaches_the_app() {
         !f.app().browser_focused(),
         "an unmarked GotFocus was reported"
     );
+    assert!(
+        !f.window.test_browser_page_has_focus(tid),
+        "the page was not handed back"
+    );
     let now = unsafe { GetFocus() };
     assert!(
         now == before || now == f.window.hwnd(),
@@ -272,9 +276,9 @@ fn a_click_into_the_page_gives_it_focus_once() {
     // The mark was used up: take focus away, then an unmarked focus is
     // handed back again.
     f.app().set_browser_focused(false);
-    f.settle(400);
+    f.settle(150);
     f.window.test_browser_move_focus_unannounced(tid);
-    f.settle(600);
+    f.settle(400);
     assert!(!f.app().browser_focused(), "the mark was not consumed");
 }
 
@@ -387,4 +391,45 @@ fn a_browser_process_exit_drops_the_views_and_a_new_page_makes_them_again() {
         f.window.test_browser_phase(tid) == "ready"
     });
     f.until_url("/q");
+}
+
+#[test]
+fn a_marked_got_focus_is_reported_once() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until("shown", |f| {
+        f.window.test_browser_visible(f.tid) == Some(true)
+    });
+    f.settle(200);
+    let tid = f.tid;
+    // A forwarded press marks the focus that follows as the user's.
+    f.window.test_browser_note_user_action(tid);
+    f.window.test_browser_move_focus_unannounced(tid);
+    f.until("the marked focus reached the App", |f| {
+        f.app().browser_focused()
+    });
+    // The mark is used up: the next focus nobody asked for is handed back.
+    f.app().set_browser_focused(false);
+    f.settle(150);
+    f.window.test_browser_move_focus_unannounced(tid);
+    f.settle(400);
+    assert!(!f.app().browser_focused(), "the mark was not consumed");
+    assert!(!f.window.test_browser_page_has_focus(tid));
+}
+
+/// A top-level `blob:` page is something Chromium lets a page navigate to,
+/// so only the host's own check keeps it out.
+#[test]
+fn a_blob_page_never_replaces_the_page() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until("loaded", |f| !f.page().loading);
+    let here = f.http.url("/p");
+    f.eval(
+        "location.href = URL.createObjectURL(new Blob(['<title>B</title>b'], {type: 'text/html'})); 1",
+    );
+    f.until("a blocked notice", |f| f.page().notice.is_some());
+    f.settle(300);
+    assert_eq!(f.page().url, here);
+    assert_eq!(f.eval("document.title"), "\"P\"");
 }

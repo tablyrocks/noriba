@@ -147,6 +147,19 @@ impl Window {
         super::test_seams::move_focus_unannounced(self.hwnd, tid);
     }
 
+    /// Test-only: note a mouse press on `tid`'s page, as the router's
+    /// forwarded press does.
+    #[doc(hidden)]
+    pub fn test_browser_note_user_action(&self, tid: TerminalId) {
+        super::test_seams::note_user_action(self.hwnd, tid);
+    }
+
+    /// Test-only: whether the host thinks `tid`'s page holds real focus.
+    #[doc(hidden)]
+    pub fn test_browser_page_has_focus(&self, tid: TerminalId) -> bool {
+        super::test_seams::page_has_focus(self.hwnd, tid)
+    }
+
     /// Test-only: report a render or browser process failure of `tid`'s page
     /// as the WebView2 callback would.
     #[doc(hidden)]
