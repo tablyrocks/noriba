@@ -472,7 +472,7 @@ WebMCP の Issue で、次のことが守れるようにしておく。
 2. **`validate_link_url`**: 今の場所 (`noriba-gui/src/viewer/url.rs`) のまま、中で `WebUrl::parse` を使う。確認の画面と URL の表示は WHATWG の形 (ASCII 以外のホストは punycode、パスは percent-encoding) で出す。
 3. **`BrowserEvent` の追加**: ダイアログとダウンロードの確認に、答えを返すための番号 (`request`) を持たせる。`Created` / `Unavailable` / `NavigationStarting` / `BrowserProcessExited` を足す。
 4. **`WebUrl` で表せない移動先** (`about:blank`、エンジンのエラーのページ): `BrowserState.url` は最後の URL のまま、`security` を `Other` にする。
-5. **「ブラウザのデータを消す」**: 設定画面に、既存の「Terminal」「Appearance」「Notifications」に続く 4 つ目のタブ「Web Browser」を足し、その中に「Clear browser data」のボタンを置く (2026-11-14 洋一郎さんの決定。最初の実装の Terminal タブの「Browser」の行から移す)。押したら「Clear browser data? You will be signed out of every site.」の確認を出す。
+5. **「ブラウザのデータを消す」**: 設定画面に、既存の「Terminal」「Appearance」「Notifications」に続く 4 つ目のタブ「Web Browser」を足し、その中に「Clear browser data」のボタンを置く (2026-11-14 洋一郎さんの決定。最初の実装の Terminal タブの「Browser」の行から移す)。同じタブに、リンクを開く先 (`[browser] open_links_in`: noriba のブラウザ / OS のブラウザ) の切り替えも置き、Save で `settings.toml` に書く。押したら「Clear browser data? You will be signed out of every site.」の確認を出す。
 6. **ページタイトルの整え方**: 制御文字と bidi 文字を除き、空白をまとめ、200 文字までにする (`clean_title`)。ヘッダーと `view status` の出力の両方に使う。
 7. **ブラウザにフォーカスがある間の noriba のコピー／貼り付けの和音** (Windows `Ctrl+Shift+C/V`): 取り返して、何もしない。ページのコピーと貼り付けは、ページの操作 (`Ctrl+C/V`、右クリックのメニュー) で行う。
 8. **macOS のカット・すべて選択・取り消し・やり直し**: Edit メニューの項目は足さず、キーの経路で first responder (WKWebView) に送る。
