@@ -156,7 +156,8 @@ pub(super) fn slot_widget(form: &ModalForm, slot: BrowserSlot) -> WidgetId {
 }
 
 /// The view of a browser form: body lines, the prompt field under them and
-/// the footer buttons (a Stop button leftmost when it is offered).
+/// the footer buttons; the Stop box, when offered, is a checkbox row at the
+/// bottom of the body.
 pub(super) fn form_view(
     form: &mut ModalForm,
     focused: usize,

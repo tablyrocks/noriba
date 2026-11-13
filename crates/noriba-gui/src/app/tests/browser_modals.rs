@@ -197,10 +197,8 @@ fn the_third_dialog_within_ten_seconds_offers_mute_and_mute_dismisses_until_navi
     }
     assert_eq!(offered, vec![false, false, true]);
 
-    // The fourth: mute with the "Stop dialogs" button.
-    app.test_on_browser_event_at(a, g, dialog(10, DialogKind::Confirm), t0);
-    // The burst's secondary button is "Stop dialogs": the harmless answer
-    // and a mute. (Esc would answer the same without muting.)
+    // The fourth: check the "Stop dialogs from this page" box, then answer
+    // (Cancel): the harmless answer, and the document is muted.
     app.dispatch(WidgetAction::ModalStop);
     app.dispatch(WidgetAction::ModalCancel);
     settle(&mut app);
@@ -665,4 +663,55 @@ fn the_stop_box_is_a_row_under_the_message_that_enter_and_space_toggle() {
             ..
         }
     ));
+}
+
+/// Opens a download modal, backdates its guard, runs `transition`, and checks
+/// the guard started over: opened_at moved on and an early Save is ignored.
+fn guard_restarts_on(transition: impl FnOnce(&mut App)) {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 1,
+            file_name: "a.exe".into(),
+        },
+    );
+    let backdated = Instant::now() - SAVE_GUARD * 4;
+    if let ModalForm::BrowserDownload { opened_at, .. } =
+        &mut app.test_state_mut().modal_stack.last_mut().unwrap().form
+    {
+        *opened_at = backdated;
+    }
+    transition(&mut app);
+    assert!(download_opened_at(&app) > backdated, "the guard restarted");
+    app.confirm_top_browser_modal_at(backdated + SAVE_GUARD * 2);
+    assert_eq!(app.modal_stack().len(), 1, "an early Save is ignored");
+    assert!(answers(&app).is_empty());
+}
+
+#[test]
+fn the_save_guard_restarts_when_the_window_is_uncovered() {
+    guard_restarts_on(|app| {
+        app.set_window_occluded(true);
+        app.set_window_occluded(false);
+    });
+}
+
+#[test]
+fn the_save_guard_restarts_when_the_window_is_restored() {
+    guard_restarts_on(|app| {
+        app.set_window_minimized(true);
+        app.set_window_minimized(false);
+    });
+}
+
+#[test]
+fn the_save_guard_restarts_when_the_window_is_activated() {
+    guard_restarts_on(|app| {
+        app.set_window_focus(false);
+        app.set_window_focus(true);
+    });
 }
