@@ -376,7 +376,12 @@ fn clear_data_with_an_environment_but_no_page_clears_through_a_throwaway_control
     close_the_pane(&mut f);
     let data = f.dir.path().join("browser");
     f.window.request_clear_browser_data();
-    f.settle(1500);
+    // Done at once, through a throwaway controller: not kept for the next
+    // page to find (that page would load first with the old session).
+    f.until("the clear was done", |f| {
+        !f.window.test_browser_clear_pending()
+    });
+    f.settle(500);
     // The page opened again must not see the old session.
     f.open_url("/p");
     f.until("title P", |f| f.page().title == "P");
@@ -396,10 +401,21 @@ fn a_clear_requested_while_the_page_is_still_loading_runs_before_its_first_load(
     f.until_eval("document.cookie", "\"k=v\"");
     close_the_pane(&mut f);
     // Reopen and ask at once: the view is still being made.
+    let loads = f.http.hits().iter().filter(|p| *p == "/p").count();
     f.open_url("/p");
     f.window.request_clear_browser_data();
+    f.until("the page loaded again", |f| {
+        f.http.hits().iter().filter(|p| *p == "/p").count() > loads
+    });
     f.until("title P", |f| f.page().title == "P");
     f.until_eval("document.cookie", "\"\"");
+    // The request for it already went out without the old cookie (the cookie
+    // was set after the first load, so any `Cookie` header is the old session).
+    let sent = f.http.cookies_for("/p");
+    assert!(
+        sent.is_empty(),
+        "a page load carried the old cookie: {sent:?}"
+    );
 }
 
 #[test]

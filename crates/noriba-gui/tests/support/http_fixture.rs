@@ -35,6 +35,8 @@ pub struct HttpFixture {
     pub origin: String,
     routes: Arc<Mutex<HashMap<String, Route>>>,
     hits: Arc<Mutex<Vec<String>>>,
+    /// (path, Cookie header) of every request that carried one.
+    cookies: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl HttpFixture {
@@ -43,19 +45,21 @@ impl HttpFixture {
         let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let routes: Arc<Mutex<HashMap<String, Route>>> = Arc::default();
         let hits: Arc<Mutex<Vec<String>>> = Arc::default();
-        let (r, h) = (routes.clone(), hits.clone());
+        let cookies: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+        let (r, h, c) = (routes.clone(), hits.clone(), cookies.clone());
         // The thread ends with the process: the listener lives as long as
         // the test binary.
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (r, h) = (r.clone(), h.clone());
-                std::thread::spawn(move || serve(stream, &r, &h));
+                let (r, h, c) = (r.clone(), h.clone(), c.clone());
+                std::thread::spawn(move || serve(stream, &r, &h, &c));
             }
         });
         HttpFixture {
             origin,
             routes,
             hits,
+            cookies,
         }
     }
 
@@ -67,13 +71,29 @@ impl HttpFixture {
         format!("{}{path}", self.origin)
     }
 
+    /// The `Cookie` headers sent with requests for `path`, oldest first.
+    pub fn cookies_for(&self, path: &str) -> Vec<String> {
+        self.cookies
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, _)| p == path)
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+
     /// The request paths served so far.
     pub fn hits(&self) -> Vec<String> {
         self.hits.lock().unwrap().clone()
     }
 }
 
-fn serve(mut stream: TcpStream, routes: &Mutex<HashMap<String, Route>>, hits: &Mutex<Vec<String>>) {
+fn serve(
+    mut stream: TcpStream,
+    routes: &Mutex<HashMap<String, Route>>,
+    hits: &Mutex<Vec<String>>,
+    cookies: &Mutex<Vec<(String, String)>>,
+) {
     let mut buf = [0u8; 4096];
     let mut head = Vec::new();
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -92,6 +112,16 @@ fn serve(mut stream: TcpStream, routes: &Mutex<HashMap<String, Route>>, hits: &M
         .unwrap_or("/")
         .to_string();
     hits.lock().unwrap().push(path.clone());
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once(':')
+            && k.eq_ignore_ascii_case("cookie")
+        {
+            cookies
+                .lock()
+                .unwrap()
+                .push((path.clone(), v.trim().to_owned()));
+        }
+    }
     let route = routes.lock().unwrap().get(&path).cloned();
     let route = route.unwrap_or(Route {
         status: 404,

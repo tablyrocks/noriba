@@ -92,6 +92,10 @@ impl BrowserHost {
         }
     }
 
+    pub(super) fn clear_pending(&self) -> bool {
+        self.clear_pending
+    }
+
     pub(super) fn handbacks(&self) -> u32 {
         self.handbacks
     }

@@ -174,3 +174,9 @@ pub fn allow_external_drop(hwnd: HWND, tid: TerminalId) -> Option<bool> {
     })
     .flatten()
 }
+
+/// A confirmed clear (queued in the slot or held by the host) is not done.
+pub fn clear_pending(hwnd: HWND) -> bool {
+    super::api::of(hwnd).clear_data_requests() > 0
+        || super::with_host(hwnd, |h| h.clear_pending()).unwrap_or(false)
+}

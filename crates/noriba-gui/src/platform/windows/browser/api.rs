@@ -132,6 +132,12 @@ impl Window {
         super::report_clear_failure(self.hwnd, reason.to_owned());
     }
 
+    /// Test-only: a confirmed clear is still waiting to be done.
+    #[doc(hidden)]
+    pub fn test_browser_clear_pending(&self) -> bool {
+        super::test_seams::clear_pending(self.hwnd)
+    }
+
     /// Test-only: make the next clear attempt fail.
     #[doc(hidden)]
     pub fn test_browser_fail_next_clear(&self) {
