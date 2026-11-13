@@ -204,6 +204,41 @@ fn a_held_dialog_is_completed_when_the_browser_process_exits_or_the_app_shuts_do
         f.until("the confirm is held", |f| {
             !f.window.test_browser_pending_dialogs().is_empty()
         });
+        // A held download too (the App is not asked to answer it here).
+        let dl = f.dir.path().join("dl");
+        f.window.test_set_download_dir(&dl);
+        f.http.route(
+            "/dl",
+            Route {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "application/octet-stream".into()),
+                    (
+                        "Content-Disposition".into(),
+                        "attachment; filename=\"x.exe\"".into(),
+                    ),
+                ],
+                body: b"MZ".to_vec(),
+            },
+        );
+        window.browser_command(
+            tid,
+            BrowserCommand::AnswerDialog {
+                request: window.test_browser_pending_dialogs()[0],
+                answer: DialogAnswer::Cancel,
+            },
+        );
+        f.until("the confirm is answered", |f| {
+            f.window.test_browser_pending_dialogs().is_empty()
+        });
+        f.eval("location.href = '/dl'; 1");
+        f.until("the download is held", |f| {
+            !f.window.test_browser_pending_downloads().is_empty()
+        });
+        f.eval("setTimeout(() => { confirm('held?'); }, 0); 1");
+        f.until("the confirm is held again", |f| {
+            !f.window.test_browser_pending_dialogs().is_empty()
+        });
         if how == "process exit" {
             window.test_browser_process_failed(tid, true);
             f.until("no view left", |f| f.window.test_browser_view_count() == 0);
@@ -214,5 +249,10 @@ fn a_held_dialog_is_completed_when_the_browser_process_exits_or_the_app_shuts_do
             window.test_browser_pending_dialogs().is_empty(),
             "{how}: a held dialog outlived its view"
         );
+        assert!(
+            window.test_browser_pending_downloads().is_empty(),
+            "{how}: a held download outlived its view"
+        );
+        assert!(!dl.exists() || std::fs::read_dir(&dl).unwrap().next().is_none());
     }
 }
