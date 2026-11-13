@@ -119,7 +119,7 @@ thread_local! {
 /// The terminal id the throwaway controller (made only to clear the profile
 /// when no page is open) is created under; no real terminal has it.
 pub(super) const THROWAWAY_TID: TerminalId =
-    TerminalId::from_uuid(uuid::Uuid::from_u128(0x7468_726f_7761_7761_79));
+    TerminalId::from_uuid(uuid::Uuid::from_u128(0x0074_6872_6f77_6177_6179));
 
 /// Tell the App (through the window's slot, on its next frame) why a confirmed
 /// "Clear browser data" did not happen.
