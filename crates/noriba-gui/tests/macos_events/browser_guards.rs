@@ -366,7 +366,9 @@ pub fn hidden_page_dialogs_are_answered_and_visible_ones_become_sheets() {
 }
 
 pub fn a_held_dialog_is_answered_once_when_its_page_crashes_closes_or_the_app_quits() {
-    for how in ["crash", "replace", "close", "quit"] {
+    // "host close": the host's own `Close`, without the App having
+    // answered its modal first (the App does, as a first layer).
+    for how in ["crash", "replace", "close", "host close", "quit"] {
         let w = Web::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
         w.until_url("/p");
         let services = w.services();
@@ -387,6 +389,12 @@ pub fn a_held_dialog_is_answered_once_when_its_page_crashes_closes_or_the_app_qu
             "close" => {
                 let tid = w.tid;
                 w.h.with_app(|a| a.close_pane(tid, Some(noriba_viewer::protocol::Slot::Web)));
+                w.until("the page is gone", |w| {
+                    w.services().test_browser_page_count() == 0
+                });
+            }
+            "host close" => {
+                w.command(BrowserCommand::Close);
                 w.until("the page is gone", |w| {
                     w.services().test_browser_page_count() == 0
                 });

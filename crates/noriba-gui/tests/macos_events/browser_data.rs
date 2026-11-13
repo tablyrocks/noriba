@@ -41,12 +41,24 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Whether `path` carries `com.apple.quarantine`.
+/// Whether `path` carries the `com.apple.quarantine` noriba itself set
+/// (its value names the agent; WebKit's own mark does not name noriba).
 fn quarantined(path: &Path) -> bool {
     let name = CString::new("com.apple.quarantine").unwrap();
     let path = CString::new(path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: valid NUL-terminated strings; a null buffer asks the size.
-    unsafe { libc::getxattr(path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0, 0, 0) > 0 }
+    let mut value = [0u8; 512];
+    // SAFETY: valid NUL-terminated strings and a buffer of the given size.
+    let len = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            value.as_mut_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    usize::try_from(len).is_ok_and(|n| String::from_utf8_lossy(&value[..n]).contains(";noriba;"))
 }
 
 /// The staging folders downloads leave in the temp folder.
@@ -73,6 +85,13 @@ pub fn a_download_is_saved_quarantined_under_a_sanitized_name_and_never_opened()
             (
                 "/f",
                 attachment("attachment; filename=\"../../evil.txt\"", "payload"),
+            ),
+            (
+                "/bidi",
+                attachment(
+                    "attachment; filename*=UTF-8''report%E2%80%AEfdp.txt",
+                    "payload",
+                ),
             ),
         ],
         "/a",
@@ -114,6 +133,14 @@ pub fn a_download_is_saved_quarantined_under_a_sanitized_name_and_never_opened()
     assert_eq!(std::fs::read_to_string(&saved).unwrap(), "mine now");
     assert!(quarantined(&w.downloads.join("_.._evil (1).txt")));
 
+    // A name WebKit passes on as it is (a right-to-left override hidden in
+    // it) is cleaned by noriba before anything is written.
+    w.eval("location.href = '/bidi'; 1");
+    w.until_notice("Saved reportfdp.txt");
+    assert!(names(&w.downloads).contains(&"reportfdp.txt".to_string()));
+    w.eval("location.href = '/f'; 1");
+    w.until_notice("Saved _.._evil (2).txt");
+
     // "Show in folder" selects the file; nothing was ever opened.
     let tid = w.tid;
     w.h.with_app(|a| a.dispatch(WidgetAction::BrowserNoticeAction(tid)));
@@ -131,7 +158,7 @@ pub fn a_download_is_saved_quarantined_under_a_sanitized_name_and_never_opened()
         .collect();
     assert_eq!(
         effects,
-        vec![SideEffect::RevealPath(w.downloads.join("_.._evil (1).txt"))]
+        vec![SideEffect::RevealPath(w.downloads.join("_.._evil (2).txt"))]
     );
 }
 
