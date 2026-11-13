@@ -186,3 +186,26 @@ fn hidden_format_characters_are_refused_and_stripped() {
         );
     }
 }
+
+#[test]
+fn has_idn_host_detects_any_xn_label() {
+    for idn in [
+        "https://аpple.com/",
+        "https://bücher.example/",
+        "https://xn--bcher-kva.example.com/",
+        "https://sub.xn--bcher-kva.example/",
+        "https://XN--BCHER-KVA.example/",
+    ] {
+        assert!(WebUrl::parse(idn).unwrap().has_idn_host(), "{idn}");
+    }
+    for plain in [
+        "https://example.com/xn--path",
+        "https://a.example/?q=xn--x",
+        "http://127.0.0.1:8080/",
+        "http://localhost:3000/",
+        "http://[::1]/",
+        "https://my-xn--host.example/",
+    ] {
+        assert!(!WebUrl::parse(plain).unwrap().has_idn_host(), "{plain}");
+    }
+}

@@ -110,6 +110,17 @@ impl WebUrl {
         self.url.host_str().unwrap_or_default()
     }
 
+    /// True when any label of the host is punycode (`xn--`, any case): the
+    /// host was written with non-ASCII characters, or says so directly, and so
+    /// can be a look-alike of another host (spec D14).
+    pub fn has_idn_host(&self) -> bool {
+        self.host().split('.').any(|label| {
+            label
+                .get(..4)
+                .is_some_and(|p| p.eq_ignore_ascii_case("xn--"))
+        })
+    }
+
     /// `"https://host[:port]"`; the default port is not shown.
     pub fn origin(&self) -> String {
         let mut out = format!("{}://{}", self.url.scheme(), self.host());

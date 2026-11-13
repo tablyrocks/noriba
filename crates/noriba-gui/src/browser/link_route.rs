@@ -54,7 +54,8 @@ pub fn shown_matches(shown: &str, url: &WebUrl) -> bool {
 /// Spec §3 D4: the destination is the in-app browser when
 /// `(open_links_in == Noriba) != shift`, else the OS browser. In the browser
 /// the click confirms unless the visible text is the target; a loopback
-/// target gets no exemption (D10).
+/// target gets no exemption (D10). A target whose host is an IDN (any `xn--`
+/// label) always confirms, whatever the origin and the shown text (D14).
 pub fn link_route(
     origin: &LinkOrigin,
     url: &WebUrl,
@@ -70,7 +71,9 @@ pub fn link_route(
         LinkOrigin::Markdown { text } => text.as_deref().is_some_and(|t| shown_matches(t, url)),
         LinkOrigin::Pdf | LinkOrigin::OldPage => false,
     };
-    LinkRoute::Browser { confirm: !same }
+    LinkRoute::Browser {
+        confirm: !same || url.has_idn_host(),
+    }
 }
 
 #[cfg(test)]
@@ -230,5 +233,84 @@ mod tests {
         let u = url("https://a.example/");
         let huge = format!("https://a.example/ {}", "x ".repeat(MAX_URL_CHARS * 4));
         assert!(!shown_matches(&huge, &u));
+    }
+
+    #[test]
+    fn an_idn_target_always_confirms_for_every_origin() {
+        let n = OpenLinksIn::Noriba;
+        let confirm = LinkRoute::Browser { confirm: true };
+        for target in [
+            "https://аpple.com/",
+            "https://bücher.example/",
+            "https://xn--bcher-kva.example.com/",
+            "https://XN--BCHER-KVA.example.com/",
+            "https://a\u{2215}b.example/",
+        ] {
+            let u = url(target);
+            assert_eq!(
+                link_route(&LinkOrigin::TerminalText, &u, false, n),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(
+                    &LinkOrigin::Osc8 {
+                        shown: target.into()
+                    },
+                    &u,
+                    false,
+                    n
+                ),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(
+                    &LinkOrigin::Markdown {
+                        text: Some(target.into())
+                    },
+                    &u,
+                    false,
+                    n
+                ),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(&LinkOrigin::Pdf, &u, false, n),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(&LinkOrigin::OldPage, &u, false, n),
+                confirm,
+                "{target}"
+            );
+            // The OS-browser route is unchanged.
+            assert_eq!(
+                link_route(&LinkOrigin::TerminalText, &u, true, n),
+                LinkRoute::System
+            );
+        }
+        assert_eq!(url("https://аpple.com/").host(), "xn--pple-43d.com");
+    }
+
+    #[test]
+    fn plain_ascii_matching_text_still_does_not_confirm() {
+        let u = url("https://apple.com/");
+        let n = OpenLinksIn::Noriba;
+        let same = LinkRoute::Browser { confirm: false };
+        assert_eq!(link_route(&LinkOrigin::TerminalText, &u, false, n), same);
+        assert_eq!(
+            link_route(
+                &LinkOrigin::Osc8 {
+                    shown: "https://apple.com/".into()
+                },
+                &u,
+                false,
+                n
+            ),
+            same
+        );
     }
 }
