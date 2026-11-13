@@ -1355,7 +1355,7 @@ pub fn shutdown_all();                                   // close every controll
 
 登録するイベント (spec §5.7 の表どおり): `NavigationStarting` (一番外側とリダイレクト: `navigation_allowed(uri, TopLevel)`、だめなら `SetCancel(true)` + `Blocked { Scheme }`、通れば `NavigationStarting` イベント)、`FrameNavigationStarting` (`Frame`)、`LaunchingExternalUriScheme` (必ず `SetCancel(true)` + `Blocked { ExternalApp }`)、`NewWindowRequested` (`SetHandled(true)`、URI が `navigation_allowed(TopLevel)` なら同じ WebView で `Navigate`)、`SourceChanged` / `HistoryChanged` (`Navigated`、`CanGoBack` / `CanGoForward`、security は `https` かつ証明書のエラー無し → Https)、`DocumentTitleChanged`、`ContentLoading` / `NavigationCompleted` (`LoadingChanged`)、`ServerCertificateErrorDetected` (`COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL`、security を Other に)、`CursorChanged`、`AcceleratorKeyPressed` (`webview_common::accelerator_decision`)、`GotFocus` / `LostFocus` (`browser_got_focus`)、`ProcessFailed`。**登録しない**: `WebMessageReceived`、`WebResourceRequested`。設定: `SetAreHostObjectsAllowed(false)`、`SetAreDevToolsEnabled(cfg!(debug_assertions))`、`SetAreBrowserAcceleratorKeysEnabled(false)`、`SetIsStatusBarEnabled(false)`、`SetIsSwipeNavigationEnabled(false)`、`SetIsPinchZoomEnabled(false)`、`SetIsZoomControlEnabled(false)`、`SetIsGeneralAutofillEnabled(false)`、`SetIsPasswordAutosaveEnabled(false)`、`SetAllowExternalDrop(false)`、`SetIsReputationCheckingRequired(true)`、`SetAreDefaultScriptDialogsEnabled(false)`、`SetAreDefaultContextMenusEnabled(true)`。
 
-- [ ] **Step 1: 失敗するテストを書く (`tests/browser_windows.rs`)** — 全部 `127.0.0.1` のテスト用サーバーと一時フォルダで。
+- [x] **Step 1: 失敗するテストを書く (`tests/browser_windows.rs`)** — 全部 `127.0.0.1` のテスト用サーバーと一時フォルダで。
 
 ```rust
 #[test] fn a_page_opens_navigates_and_reports_url_title_and_history() {}
@@ -1384,8 +1384,8 @@ pub fn shutdown_all();                                   // close every controll
 
 `tests/viewer_exit_windows.rs` に `exit_after_browser_shutdown_leaves_no_crash_report` (子の役 `browser-clean`: ブラウザの WebView を作って `127.0.0.1` のページを開いてから `shutdown_webviews()` → `main` から戻る) を足し、`main()` の表に登録する。
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` → FAIL (WebView を作らない)。
-- [ ] **Step 3: 実装する**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` → FAIL (WebView を作らない)。
+- [x] **Step 3: 実装する**
   - WebView2 Runtime が無ければ (`WebView::runtime_available()` と同じ確かめ方)、今のビューアと同じ `RUNTIME_MISSING` の文言で `Unavailable` (spec §5.10)。
   - 生成: 最初の「見える宣言」で `ensure_com` → 環境が無ければ `create_environment(data_dir)` (`webview_common` の作法、オプションはいつも同じ: 既定の `CoreWebView2EnvironmentOptions`、追加の起動引数なし) → ターミナルごとに `CreateCoreWebView2CompositionController` → `hook_visual` → `require_interfaces` (1 つでも `cast` に失敗したら、`unhook_visual` + `Close()` して `Unavailable(UPDATE_RUNTIME)`、ほかのターミナルにも作らない) → `configure` → `Navigate(spec.url)` → `Created`。
   - 宣言の `generation` が controller の持つ値より大きければ `Navigate(spec.url)` し直す。表示するのは宣言のターミナルの 1 つだけ (`set_visible`)。ほかは隠す。
@@ -1393,12 +1393,12 @@ pub fn shutdown_all();                                   // close every controll
   - フォーカス: ページへ渡したマウスの押し下げ (router の `forward_browser_mouse`) で `user_action = true`、`MoveFocus` は `move_pending`。`GotFocus` は `browser_got_focus` で、`HandBack` ならメインの窓に `SetFocus`。
   - `ProcessFailed`: `RENDER_PROCESS_EXITED` / `RENDER_PROCESS_UNRESPONSIVE` は `Crashed` (App が Reload を返す)。`BROWSER_PROCESS_EXITED` は全部の controller を捨て、環境も捨てて `BrowserProcessExited` (次に開いたときに作り直す)。
   - 片付け: `Close` コマンドと `shutdown_all` は、待っている deferral (Task 14) を自動の答えで終えてから、トークンを外して `Close()`。
-- [ ] **Step 4: 通ることを確かめる**
+- [x] **Step 4: 通ることを確かめる**
 
 Run: `cargo test -p noriba-gui --test browser_windows` / `cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored` / `cargo test -p noriba-gui --test viewer_webview_windows --test win_runner_e2e` / `cargo check-win` / `cargo check-mac`
 Expected: PASS。テストの保存先は一時フォルダだけ (`%LOCALAPPDATA%\noriba\browser*` が作られていないことを `dir` で確かめる)。
 
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(windows): host per-terminal browser WebViews with fail-closed interface checks (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(windows): host per-terminal browser WebViews with fail-closed interface checks (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[ページから noriba への通信口]、§4[文書ビューアの資源]、§4[移動できる URL] (リダイレクト、iframe、入れ子の iframe)、§4[OS のアプリの呼び出し]、§4[フォーカス]、§4[ログイン情報の保存先]、§4[WebView2 の版]、§4[リモート端末の表示] (ミラーには何も足していない)。
