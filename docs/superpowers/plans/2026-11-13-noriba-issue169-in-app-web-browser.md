@@ -1283,12 +1283,12 @@ Expected: PASS。
 - Modify: `crates/noriba-gui/tests/modal_terminal_settings_browser.rs`、`settings_tabs.rs`、`modal_terminal_settings.rs`、`mouse_clipboard_router.rs` (タブの数と巡回の順、フォーカスの順)
 - QA: `docs/qa/*.toml` の参照を直す (link gate)
 
-- [ ] **Step 1: 失敗するテストを書く** — タブが 4 つ (`Terminal`、`Appearance`、`Notifications`、`Web Browser`) で巡回する。「Web Browser」タブのボタンで「Clear browser data?」の確認が出て、確定でウィンドウ単位の消去の要求が記録される (ターミナルが無くても)。「Open links in」の切り替えが Save で `settings.browser.open_links_in` に入り、Cancel では変わらず、再読み込みで保たれる (既存の設定の項目と同じ扱い。テストは一時の設定フォルダ)。Terminal タブに「Browser」の行が無い。
-- [ ] **Step 2: 失敗を確かめる**
-- [ ] **Step 3: ギャラリーを先に直し、洋一郎さんの見た目の確認を受ける** (`cargo run -p noriba-gallery` の画面の画像)
-- [ ] **Step 4: アプリを実装する**
-- [ ] **Step 5: 通ることを確かめる** — `cargo test -p noriba-gui -p noriba-gallery`、`--test pixel_snapshots` (見た目が変わる場面は洋一郎さんの確認のあとで bless)、`cargo check-win`、`cargo check-mac`、`cargo xtask qa lint`
-- [ ] **Step 6: コミット** — `feat(gui): move Clear browser data to a Web Browser settings tab (#169)`
+- [x] **Step 1: 失敗するテストを書く** — タブが 4 つ (`Terminal`、`Appearance`、`Notifications`、`Web Browser`) で巡回する。「Web Browser」タブのボタンで「Clear browser data?」の確認が出て、確定でウィンドウ単位の消去の要求が記録される (ターミナルが無くても)。「Open links in」の切り替えが Save で `settings.browser.open_links_in` に入り、Cancel では変わらず、再読み込みで保たれる (既存の設定の項目と同じ扱い。テストは一時の設定フォルダ)。Terminal タブに「Browser」の行が無い。
+- [x] **Step 2: 失敗を確かめる**
+- [x] **Step 3: ギャラリーを先に直し、洋一郎さんの見た目の確認を受ける** (`cargo run -p noriba-gallery` の画面の画像)
+- [x] **Step 4: アプリを実装する**
+- [x] **Step 5: 通ることを確かめる** — `cargo test -p noriba-gui -p noriba-gallery`、`--test pixel_snapshots` (見た目が変わる場面は洋一郎さんの確認のあとで bless)、`cargo check-win`、`cargo check-mac`、`cargo xtask qa lint`
+- [x] **Step 6: コミット** — `feat(gui): move Clear browser data to a Web Browser settings tab (#169)`
 
 ---
 
