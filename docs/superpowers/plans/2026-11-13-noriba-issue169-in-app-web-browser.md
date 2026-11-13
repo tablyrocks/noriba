@@ -1088,7 +1088,7 @@ pub const WEB_NO_PLACE: &str = "not available for a web page (the web pane is in
 
 `view status` のウェブの形: `format!("{} (Web, \"{}\")", state.url.persisted(), clean_title(&state.title))`。
 
-- [ ] **Step 1: 失敗するテストを書く** (`App::new_test_app()` で、両 OS で動く)
+- [x] **Step 1: 失敗するテストを書く** (`App::new_test_app()` で、両 OS で動く)
 
 ```rust
 // browser_ipc.rs
@@ -1167,20 +1167,20 @@ fn closing_a_terminal_drops_its_browser_modals() {
 fn an_executable_download_asks_save_or_discard() { /* DownloadConfirm -> BrowserDownload modal; Discard -> ResolveDownload { keep: false } */ }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib app::tests::browser_` → FAIL。
-- [ ] **Step 3: 実装する**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib app::tests::browser_` → FAIL。
+- [x] **Step 3: 実装する**
   - `open_url_in_browser`: `state.browser.open` → `set_front(tid, Web)` → `mark_dirty` / `invalidate`。フォーカス、`active_terminal`、窓の前面は触らない (`invariants.md` §7 Viewer Focus Policy と同じく `browser_focusable()` の間だけ渡す)。
   - `browser_surface`: アクティブなターミナルで前が Web のときだけ。`visible` は Phase B で `BrowserContainer` を描いたとき (`render.rs` の `tree_shows_viewer` と同じ形で `tree_shows_browser`)。`focus` は `state.browser.focused && browser_focusable()`。`status_text` は `platform_error` か `crashed` の「Page crashed」。
   - 文書ビューアとブラウザの宣言は毎フレーム両方出す (前でない側は `None` / `visible: false`)。
   - ダイアログ: `dialog_shown(active, front_is_web, window_state.is_minimized())` が偽なら、すぐに `browser_command(tid, AnswerDialog { answer: auto_answer(kind) })`。真なら `DialogLimiter::on_dialog` の結果でモーダル (`AutoDismiss` は同じく自動の答え)。
   - ターミナルを閉じる経路 (`close_terminal` → `forget_terminal_notifications`) で、そのターミナルのブラウザのモーダルを閉じて自動の答え / `keep: false` を送り、最後に `BrowserCommand::Close`。
   - `ModalForm::OpenInBrowser` の確定 → `open_url_in_browser`。`BrowserDialog` の確定 / 取り消し → `AnswerDialog`。`ClearBrowserData` の確定 → `browser_command` の `ClearData` (Task 11 でボタンから出す)。
-- [ ] **Step 4: 通ることを確かめる**
+- [x] **Step 4: 通ることを確かめる**
 
 Run: `cargo test -p noriba-gui --lib app::tests::` / `cargo test -p noriba-gui --test hit_test --test dispatch_matrix --test layout_tree --test state_semantics --test hide_previews --test input_router --test widget_tree_draw_smoke --test pixel_snapshots` / `cargo check-win` / `cargo check-mac`
 Expected: PASS。`pixel_snapshots` はブラウザの場面を足すまで今の場面が変わらない。
 
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(gui): wire the browser pane into App, header, IPC and modals (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(gui): wire the browser pane into App, header, IPC and modals (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[フォーカス] (`OpenUrl` でフォーカスを動かさない)、§4[ダイアログ] (表示の条件、自動の答え、10 秒 3 回、閉じる前に終わらせる)、§4[IPC] (`OpenUrl` の `terminal` は存在するローカルのターミナルだけ、プロジェクトの限定は足さない)、§4[ほかの表示への漏れ] (タイトルと URL はヘッダーだけ: `BrowserHeaderView` 以外にタイトルを渡していないか `rg -n "browser.*title" crates/noriba-gui/src` で確かめる)。
