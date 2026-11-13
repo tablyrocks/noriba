@@ -139,6 +139,21 @@ fn a_click_on_the_page_area_does_nothing_while_the_page_is_hidden() {
 }
 
 #[test]
+fn a_background_page_that_crashes_leaves_the_active_pages_focus_alone() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, b) = two_with_pages();
+    app.dispatch(WidgetAction::BrowserFocusBody);
+    assert!(app.state().browser.focused);
+    let gb = generation(&app, b);
+    let t0 = std::time::Instant::now();
+    app.test_on_browser_event_at(b, gb, BrowserEvent::Crashed, t0);
+    app.test_on_browser_event_at(b, gb, BrowserEvent::Crashed, t0);
+    assert!(app.state().browser.get(b).unwrap().crashed);
+    assert!(app.state().browser.focused, "a's page keeps its keys");
+    let _ = a;
+}
+
+#[test]
 fn a_page_that_gave_up_after_crashing_cannot_hold_the_keys() {
     let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_page();

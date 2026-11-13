@@ -104,8 +104,11 @@ impl App {
             // in the hub (the body shows `Page crashed` and a Reload button).
             BrowserEvent::Crashed => {
                 if self.state.browser.get(tid).is_some_and(|s| s.crashed) {
-                    // Gave up: a crashed body has no page to type into.
-                    self.set_browser_focused(false);
+                    // Gave up: a crashed body has no page to type into. The
+                    // keyboard belongs to the active terminal's page only.
+                    if self.state.active_terminal == Some(tid) {
+                        self.set_browser_focused(false);
+                    }
                 } else {
                     self.window().browser_command(tid, BrowserCommand::Reload);
                 }

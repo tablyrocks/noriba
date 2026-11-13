@@ -719,6 +719,7 @@ fn removing_a_browser_modal_beneath_another_keeps_the_per_modal_bookkeeping_in_s
     app.push_modal(crate::state::modal::Modal::clear_browser_data());
     assert_eq!(app.modal_stack().len(), 2);
     assert_eq!(app.modal_surface_ids.len(), 2);
+    let ids_before = app.modal_surface_ids.clone();
     assert_eq!(app.state().focus_before_modal.len(), 2);
 
     // The dialog is not on top: it is removed from beneath the other modal.
@@ -729,9 +730,9 @@ fn removing_a_browser_modal_beneath_another_keeps_the_per_modal_bookkeeping_in_s
         ModalForm::ClearBrowserData
     ));
     assert_eq!(
-        app.modal_surface_ids.len(),
-        1,
-        "one native window per modal"
+        app.modal_surface_ids,
+        vec![ids_before[1]],
+        "the remaining modal keeps its own native window"
     );
     assert_eq!(
         app.state().focus_before_modal,
