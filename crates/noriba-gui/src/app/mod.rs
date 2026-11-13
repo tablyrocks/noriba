@@ -408,6 +408,7 @@ pub use menu::{
 
 mod modal_ops;
 mod native_modal;
+mod widget_dispatch;
 
 mod links;
 mod messaging;
