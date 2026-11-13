@@ -335,6 +335,18 @@ impl BrowserView {
     /// The caller closes it once its clears arrived. `None` when the view was
     /// closed already.
     pub(super) fn park(&mut self) -> Option<ICoreWebView2Controller> {
+        if self.closed {
+            return None;
+        }
+        // The guards (navigation, permissions, downloads, new windows) are
+        // removed by `detach`, so the page must stop running first: stop the
+        // load and leave for `about:blank` (allowed) while they still stand.
+        unsafe {
+            let _ = self.webview.Stop();
+            let _ = self
+                .webview
+                .Navigate(&windows::core::HSTRING::from("about:blank"));
+        }
         let controller = self.detach()?;
         let _ = unsafe { controller.SetIsVisible(false) };
         Some(controller)
