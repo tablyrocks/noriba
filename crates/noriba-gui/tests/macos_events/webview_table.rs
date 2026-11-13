@@ -713,6 +713,14 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         "browser_data::a_download_link_to_an_executable_type_asks_and_counts_toward_the_gate",
         browser_data::a_download_link_to_an_executable_type_asks_and_counts_toward_the_gate,
     ),
+    web(
+        "browser_focus::a_right_press_in_the_page_gives_it_the_keyboard",
+        browser_focus::a_right_press_in_the_page_gives_it_the_keyboard,
+    ),
+    web(
+        "browser_focus::edit_actions_do_not_reach_a_page_behind_a_sheet",
+        browser_focus::edit_actions_do_not_reach_a_page_behind_a_sheet,
+    ),
 ];
 
 /// A browser test row: its pages load over HTTP, so it gets 120 s.

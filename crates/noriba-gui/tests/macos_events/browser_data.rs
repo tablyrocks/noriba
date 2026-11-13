@@ -557,6 +557,16 @@ pub fn a_new_page_holds_its_first_load_until_the_clear_completes() {
         !w.http.hits().iter().any(|h| h == "/a"),
         "the page loaded before the data was cleared"
     );
+    // A reload meanwhile (the user's, or the App's after a crash) does not
+    // start the held load.
+    w.command(BrowserCommand::Reload);
+    w.services().test_browser_process_terminated(w.tid);
+    w.settle(400);
+    assert!(
+        w.http.hits().is_empty(),
+        "a reload loaded the page before the data was cleared: {:?}",
+        w.http.hits()
+    );
     // A new URL meanwhile replaces the held one: it must not load early,
     // and the old first URL must not come back.
     w.open_url("/b");

@@ -91,6 +91,32 @@ mod tests {
         );
     }
 
+    /// `invariants.md` §8: these chords are taken from the router while a
+    /// page has focus, so none of them may ever be a noriba shortcut.
+    #[test]
+    fn no_key_edit_chord_is_a_noriba_shortcut() {
+        use crate::shortcut::{ShortcutScheme, key_to_shortcut};
+        let cmd = KeyMods {
+            cmd: true,
+            ..KeyMods::default()
+        };
+        let cmd_shift = KeyMods { shift: true, ..cmd };
+        let mut chords = 0;
+        for vk in 0x08..=0xFFu32 {
+            for mods in [cmd, cmd_shift] {
+                if key_edit_selector(vk, mods).is_some() {
+                    chords += 1;
+                    assert_eq!(
+                        key_to_shortcut(vk, mods, ShortcutScheme::Mac),
+                        None,
+                        "vk {vk:#x} {mods:?} is both an edit chord and a shortcut"
+                    );
+                }
+            }
+        }
+        assert_eq!(chords, 4, "Cmd+X, Cmd+A, Cmd+Z and Shift+Cmd+Z");
+    }
+
     #[test]
     fn cut_select_all_undo_and_redo_are_the_key_edit_actions() {
         let cmd = KeyMods {

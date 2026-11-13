@@ -43,6 +43,7 @@ use crate::browser::event::{BrowserCommand, BrowserEvent};
 use crate::browser::state::Security;
 use crate::browser::surface::BrowserSurfaceSpec;
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
+use crate::platform::macos::os_state;
 use crate::platform::macos::webview_common::{FlagsMonitor, edit, focus_view, place_in_container};
 use crate::platform::macos::window::Window;
 use crate::state::ids::TerminalId;
@@ -627,7 +628,12 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
                 let page = window
                     .with_browser_host(|h| {
                         h.suppressed.retain(|(t, _)| *t != tid);
-                        h.pages.get(&tid).map(|p| (p.web.clone(), p.url.clone()))
+                        // A first load still held for a data clear stays
+                        // held: reloading must not start it early.
+                        h.pages
+                            .get(&tid)
+                            .filter(|p| p.held_url.is_none())
+                            .map(|p| (p.web.clone(), p.url.clone()))
                     })
                     .flatten();
                 if let Some((web, url)) = page {
@@ -822,17 +828,18 @@ pub(crate) fn shutdown(window: &Window) {
     }
 }
 
-/// Whether a browser page of `view`'s window has the keyboard and `cmd` is
-/// one of its edit actions (Copy / Paste): the menu item stays enabled and
-/// goes to the page, not to noriba's own command.
+/// Whether a browser page of `view`'s window takes `cmd` as one of its edit
+/// actions (Copy / Paste): the menu item stays enabled and goes to the
+/// page, not to noriba's own command. Never while a modal is in front
+/// (see [`edit_target`]).
 pub(crate) fn owns_edit(view: &TerminalView, cmd: crate::app::MenuCommand) -> bool {
-    edit::edit_selector(cmd).is_some() && focused_page_responder(view).is_some()
+    edit::edit_selector(cmd).is_some() && edit_target(view).is_some()
 }
 
 /// Send `cmd`'s edit action to the focused browser page. `true`: the page
 /// took it (the App's own command must not run as well).
 pub(crate) fn take_edit(view: &TerminalView, cmd: crate::app::MenuCommand) -> bool {
-    match (edit::edit_selector(cmd), focused_page_responder(view)) {
+    match (edit::edit_selector(cmd), edit_target(view)) {
         (Some(sel), Some(first)) => {
             edit::send_edit_action(&first, sel);
             true
@@ -841,15 +848,27 @@ pub(crate) fn take_edit(view: &TerminalView, cmd: crate::app::MenuCommand) -> bo
     }
 }
 
-/// The first responder of `view`'s window when it is (inside) a browser
-/// page.
-fn focused_page_responder(view: &TerminalView) -> Option<Retained<NSResponder>> {
+/// Where an edit action for a web page goes: the first responder of
+/// `view`'s window when it is (inside) a browser page. `None` while a modal
+/// is in front of the page (a sheet attached to the window, or a native
+/// modal surface declared and about to be): the page stays the main
+/// window's first responder behind it, but the keyboard and the Edit menu
+/// then belong to the modal (`invariants.md` §8, the modal focus trap).
+pub(crate) fn edit_target(view: &TerminalView) -> Option<Retained<NSResponder>> {
+    let window = view.window()?;
+    let modal_in_front = os_state::has_attached_sheet(&window)
+        || view
+            .window_services_handle()
+            .is_some_and(|w| w.modal_surface_is_native());
+    if modal_in_front {
+        return None;
+    }
     // SAFETY: the terminal's superview is the window's content view, kept
     // alive by the window; it is retained here before any other call.
     let container = unsafe { view.superview() }?
         .downcast::<ContainerView>()
         .ok()?;
-    let first = container.window()?.firstResponder()?;
+    let first = window.firstResponder()?;
     responder_in_browser(&container, &first).then_some(first)
 }
 

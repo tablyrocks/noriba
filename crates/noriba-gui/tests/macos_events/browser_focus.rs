@@ -2,20 +2,25 @@
 //! Edit menu and edit chords of a focused page (spec §5.5), and the page
 //! sharing the pane with the viewer page.
 
-use super::browser::{Web, page};
+use super::browser::{Route, Web, page};
 use crate::keys::display_order;
 use noriba_gui::app::MenuCommand;
 use noriba_gui::browser::event::BrowserEvent;
 use noriba_gui::browser::pane::PaneFront;
 use noriba_gui::dispatch::WidgetAction;
+use noriba_gui::platform::macos::browser as host;
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
+use noriba_gui::state::modal::ModalForm;
 use noriba_viewer::protocol::Slot;
 use noriba_viewer::web::WebUrl;
 use objc2::ClassType;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSEventModifierFlags as F, NSEventType as T, NSPasteboard, NSView};
+use objc2_app_kit::{
+    NSEventModifierFlags as F, NSEventType as T, NSMenuItem, NSPasteboard, NSView,
+};
 use objc2_foundation::NSPoint;
 
 fn terminal_is_first_responder(h: &MacHarness) -> bool {
@@ -267,19 +272,26 @@ fn select_paragraph(w: &Web) {
     );
 }
 
-/// Choose the Edit menu item of `cmd` as a click would (validation first).
-fn choose_menu(h: &MacHarness, cmd: MenuCommand) {
+/// The Edit menu item of `cmd`, validated as AppKit does before showing it.
+fn menu_item(h: &MacHarness, cmd: MenuCommand) -> Retained<NSMenuItem> {
     let main = h.main.app.mainMenu().expect("a main menu");
     for item in main.itemArray().iter() {
-        if let Some(sub) = item.submenu() {
-            let index = sub.indexOfItemWithTag(cmd.tag());
-            if index >= 0 {
-                sub.update();
-                return sub.performActionForItemAtIndex(index);
-            }
+        if let Some(sub) = item.submenu()
+            && let Some(found) = sub.itemWithTag(cmd.tag())
+        {
+            sub.update();
+            return found;
         }
     }
     panic!("no menu item for {cmd:?}");
+}
+
+/// Choose the Edit menu item of `cmd` as a click would (validation first).
+fn choose_menu(h: &MacHarness, cmd: MenuCommand) {
+    let item = menu_item(h, cmd);
+    // SAFETY: main thread; the menu holding the item keeps it alive.
+    let menu = unsafe { item.menu() }.expect("the item's menu");
+    menu.performActionForItemAtIndex(menu.indexOfItem(&item));
 }
 
 pub fn copy_and_paste_menu_items_reach_the_focused_page() {
@@ -306,6 +318,18 @@ pub fn copy_and_paste_menu_items_reach_the_focused_page() {
     w.until_eval("window.__ev.join()", "\"copy:copy me\"");
     choose_menu(&w.h, MenuCommand::Paste);
     w.until_eval("window.__ev.join()", "\"copy:copy me,paste:copy me\"");
+    // The chords take the same way: the page does not use Cmd+C / Cmd+V as
+    // key equivalents, so AppKit's search reaches the Edit menu's items.
+    assert!(send_chord(&w.h, F::Command, "c", kc::C));
+    w.until_eval(
+        "window.__ev.join()",
+        "\"copy:copy me,paste:copy me,copy:copy me\"",
+    );
+    assert!(send_chord(&w.h, F::Command, "v", kc::V));
+    w.until_eval(
+        "window.__ev.join()",
+        "\"copy:copy me,paste:copy me,copy:copy me,paste:copy me\"",
+    );
     assert_eq!(
         pasteboard.changeCount(),
         changes,
@@ -439,4 +463,130 @@ pub fn only_the_declared_terminals_page_is_shown() {
         hidden(w, tid) == Some(false) && hidden(w, other) == Some(true)
     });
     assert_eq!(w.eval("document.title"), "\"A\"");
+}
+
+pub fn a_right_press_in_the_page_gives_it_the_keyboard() {
+    let w = Web::open(&[("/a", page("A", "<p>text</p>"))], "/a");
+    w.until_url("/a");
+    w.take_events();
+    // The context menu the press opens is cancelled at once.
+    host::test_probe_menus(true);
+    let at = body_center(&w);
+    let hit = w.h.container_hit_test(at).expect("a view under the press");
+    let container: &NSView = w.h.main.container.as_super();
+    let in_window = container.convertPoint_toView(at, None);
+    let win = w.h.window_number();
+    hit.rightMouseDown(&events::mouse(
+        T::RightMouseDown,
+        win,
+        in_window,
+        F::empty(),
+        1,
+    ));
+    hit.rightMouseUp(&events::mouse(
+        T::RightMouseUp,
+        win,
+        in_window,
+        F::empty(),
+        1,
+    ));
+    w.until("the page has the keyboard", |w| {
+        w.h.main.container.browser_page_has_focus() && app_focused(w)
+    });
+    assert_eq!(focus_events(&w), vec![true], "reported once");
+    w.settle(300);
+    host::test_probe_menus(false);
+    host::test_take_probed_menus();
+}
+
+/// Spec §5.5 / `invariants.md` §8: while a noriba sheet is in front, the
+/// page behind it (still the main window's first responder) gets neither
+/// the Edit menu's actions nor the edit chords.
+pub fn edit_actions_do_not_reach_a_page_behind_a_sheet() {
+    let setup = Route {
+        status: 200,
+        headers: vec![
+            ("Content-Type".into(), "application/octet-stream".into()),
+            (
+                "Content-Disposition".into(),
+                "attachment; filename=\"setup.dmg\"".into(),
+            ),
+        ],
+        body: b"app".to_vec(),
+    };
+    let w = Web::open(&[("/a", page("A", EDIT_PAGE)), ("/setup", setup)], "/a");
+    w.until_url("/a");
+    click_page(&w);
+    w.until("the page has the keyboard", |w| {
+        w.h.main.container.browser_page_has_focus() && app_focused(w)
+    });
+    select_paragraph(&w);
+    // An executable download asks: its confirmation is a sheet of the
+    // window, and the page stays the window's first responder behind it.
+    w.eval("location.href = '/setup'; 1");
+    w.until("the download asks", |w| {
+        w.h.with_app(|a| {
+            matches!(
+                a.modal_stack().last().map(|m| &m.form),
+                Some(ModalForm::BrowserDownload { .. })
+            )
+        })
+    });
+    w.h.wait_for_sheets(1);
+    assert!(w.h.main.window.attachedSheet().is_some());
+    assert!(
+        w.h.main.container.browser_page_has_focus(),
+        "the page is still the main window's first responder"
+    );
+    // Edit > Copy / Paste are noriba's own commands again: the items are
+    // enabled only when the App says so (not kept enabled for the page),
+    // and their action goes to the App, not to the page.
+    w.h.take_dispatched();
+    for cmd in [MenuCommand::Copy, MenuCommand::Paste] {
+        let item = menu_item(&w.h, cmd);
+        let enabled_by_app = w.h.with_app(|a| a.menu_item_enabled(cmd));
+        assert_eq!(item.isEnabled(), enabled_by_app, "{cmd:?} follows the App");
+        // The action itself, as a click on an enabled item sends it.
+        let (action, target) = (item.action().unwrap(), item.target().unwrap());
+        let sender: &AnyObject = &item;
+        // SAFETY: main thread; the item's own action, target and sender.
+        unsafe {
+            w.h.main
+                .app
+                .sendAction_to_from(action, Some(&target), Some(sender))
+        };
+    }
+    let menus: Vec<MenuCommand> =
+        w.h.take_dispatched()
+            .into_iter()
+            .filter_map(|i| match i {
+                PendingInput::Menu(cmd) => Some(cmd),
+                _ => None,
+            })
+            .collect();
+    assert_eq!(menus, vec![MenuCommand::Copy, MenuCommand::Paste]);
+    // The edit chords are not sent to the page either.
+    send_chord(&w.h, F::Command, "x", kc::X);
+    send_chord(&w.h, F::Command, "a", kc::A);
+    send_chord(&w.h, F::Command, "c", kc::C);
+    send_chord(&w.h, F::Command, "v", kc::V);
+    w.settle(400);
+    assert_eq!(
+        w.eval("window.__ev.join()"),
+        "\"\"",
+        "the page behind the sheet got an edit event"
+    );
+    assert_eq!(
+        w.eval("getSelection().toString()"),
+        "\"copy me\"",
+        "Cmd+A reached the page behind the sheet"
+    );
+    // The same holds from the moment the modal is declared, before its
+    // sheet exists: with the sheet gone and the page focused, they work.
+    w.h.with_app(|a| a.dispatch(noriba_gui::dispatch::WidgetAction::ModalCancel));
+    w.until("the sheet is gone", |w| {
+        w.h.main.window.attachedSheet().is_none() && w.h.with_app(|a| a.modal_stack().is_empty())
+    });
+    choose_menu(&w.h, MenuCommand::Copy);
+    w.until_eval("window.__ev.join()", "\"copy:copy me\"");
 }

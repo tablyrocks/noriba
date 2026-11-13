@@ -11,7 +11,7 @@ use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSEventType, NSView};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
 use crate::app::key_mods_from_bits;
-use crate::platform::macos::browser::responder_in_browser;
+use crate::platform::macos::browser::{edit_target, responder_in_browser};
 use crate::platform::macos::os_state;
 use crate::platform::macos::viewer::responder_in_page;
 use crate::platform::macos::webview_common::edit::{key_edit_selector, send_edit_action};
@@ -119,16 +119,14 @@ impl ContainerView {
     /// Shift+Cmd+Z have no menu item to carry them, so the matching edit
     /// action is sent down the page's responder chain here. `true`: sent
     /// (the event is consumed). Never for the viewer page, which handles
-    /// its own keys, and decided before (and apart from) `asks_router`.
+    /// its own keys, never while a modal is in front of the page
+    /// (`browser::edit_target`), and decided before (and apart from)
+    /// `asks_router`.
     fn browser_edit_sent(&self, event: &NSEvent) -> bool {
         if event.r#type() != NSEventType::KeyDown {
             return false;
         }
-        let Some(first) = self
-            .window()
-            .and_then(|w| w.firstResponder())
-            .filter(|r| responder_in_browser(self, r))
-        else {
+        let Some(first) = self.terminal().and_then(|t| edit_target(&t)) else {
             return false;
         };
         let flags = event.modifierFlags();

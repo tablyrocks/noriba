@@ -13,8 +13,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use block2::RcBlock;
-use objc2::msg_send;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::{AnyThread, msg_send};
+use objc2_foundation::{
+    NSString, NSURLAuthenticationChallenge, NSURLProtectionSpace,
+    NSURLSessionAuthChallengeDisposition as Disposition,
+};
 use objc2_web_kit::{WKMediaCaptureType, WKPermissionDecision};
 
 const NOT_A_PAGE: &str = "Blocked a link that is not a web page";
@@ -271,7 +276,72 @@ pub fn media_permission_and_basic_auth_are_refused() {
     });
     assert_ne!(w.eval("window.__m"), "\"granted\"");
 
-    // Basic authentication: cancelled, so the 401 page itself shows and no
+    // Credential challenges, asked of the navigation delegate the way
+    // WebKit asks: every one is cancelled; only the server's own trust is
+    // left to the system.
+    // SAFETY: main thread; a plain getter of a live web view.
+    let navigation = unsafe { web.navigationDelegate() }.expect("a navigation delegate");
+    // SAFETY: immutable Foundation constants.
+    let (basic, digest, client, trust) = unsafe {
+        (
+            objc2_foundation::NSURLAuthenticationMethodHTTPBasic,
+            objc2_foundation::NSURLAuthenticationMethodHTTPDigest,
+            objc2_foundation::NSURLAuthenticationMethodClientCertificate,
+            objc2_foundation::NSURLAuthenticationMethodServerTrust,
+        )
+    };
+    for (method, want) in [
+        (basic, Disposition::CancelAuthenticationChallenge),
+        (digest, Disposition::CancelAuthenticationChallenge),
+        (client, Disposition::CancelAuthenticationChallenge),
+        (trust, Disposition::PerformDefaultHandling),
+    ] {
+        let space = NSURLProtectionSpace::initWithHost_port_protocol_realm_authenticationMethod(
+            NSURLProtectionSpace::alloc(),
+            &NSString::from_str("127.0.0.1"),
+            80,
+            None,
+            Some(&NSString::from_str("noriba")),
+            Some(method),
+        );
+        // The sender is not used by the delegate.
+        let sender = objc2_foundation::NSObject::new();
+        // SAFETY: the designated initializer's signature; every optional
+        // argument is nil.
+        let challenge: Retained<NSURLAuthenticationChallenge> = unsafe {
+            msg_send![
+                NSURLAuthenticationChallenge::alloc(),
+                initWithProtectionSpace: &*space,
+                proposedCredential: std::ptr::null::<AnyObject>(),
+                previousFailureCount: 0isize,
+                failureResponse: std::ptr::null::<AnyObject>(),
+                error: std::ptr::null::<AnyObject>(),
+                sender: &*sender
+            ]
+        };
+        let answered: Rc<Cell<Option<(Disposition, bool)>>> = Rc::default();
+        let sink = answered.clone();
+        let block = RcBlock::new(move |d: Disposition, credential: *mut AnyObject| {
+            sink.set(Some((d, credential.is_null())));
+        });
+        // SAFETY: the selector's signature (object, object, block); the
+        // delegate calls the block once and keeps nothing.
+        let () = unsafe {
+            msg_send![
+                &*navigation,
+                webView: &*web,
+                didReceiveAuthenticationChallenge: &*challenge,
+                completionHandler: &*block
+            ]
+        };
+        assert_eq!(
+            answered.get(),
+            Some((want, true)),
+            "{method}: no credential, {want:?}"
+        );
+    }
+
+    // Basic authentication end to end: the 401 page itself shows and no
     // credential sheet is attached to the window.
     w.eval("location.href = '/auth'; 1");
     w.until("the 401 page", |w| w.page().title == "Denied");

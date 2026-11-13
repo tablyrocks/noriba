@@ -161,43 +161,87 @@ fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Move the complete file `staged` into `dir` as `name`, or as the first
-/// free numbered name. Never replaces a file: a name taken between the
-/// look and the move goes on to the next.
-pub(super) fn place(dir: &Path, name: &str, staged: &Path) -> io::Result<PathBuf> {
-    place_with(dir, name, staged, Path::exists)
+/// How the complete file reached the download folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placed {
+    /// Renamed: the file is the staged one, extended attributes included.
+    Moved,
+    /// Copied byte for byte (another volume, or one that cannot rename
+    /// exclusively): a new file, which carries no extended attribute.
+    Copied,
 }
 
-/// `place` with the existence check given (a test makes it stale to play
-/// the race).
+/// Move the complete file `staged` into `dir` as `name`, or as the first
+/// free numbered name. Never replaces a file: a name taken between the
+/// look and the move goes on to the next. `rename` is `rename_new` (a test
+/// gives one that fails to play another volume).
 fn place_with(
     dir: &Path,
     name: &str,
     staged: &Path,
     exists: impl Fn(&Path) -> bool,
-) -> io::Result<PathBuf> {
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<(PathBuf, Placed)> {
     std::fs::create_dir_all(dir)?;
     for _ in 0..PLACE_ATTEMPTS {
         let target =
             unique_path(dir, name, &exists).ok_or_else(|| io::Error::other("no free file name"))?;
-        let moved = match rename_new(staged, &target) {
+        let moved = match rename(staged, &target) {
             Err(e)
                 if matches!(
                     e.raw_os_error(),
                     Some(libc::EXDEV | libc::ENOTSUP | libc::EINVAL)
                 ) =>
             {
-                copy_new(staged, &target)
+                copy_new(staged, &target).map(|()| Placed::Copied)
             }
-            other => other,
+            other => other.map(|()| Placed::Moved),
         };
         match moved {
-            Ok(()) => return Ok(target),
+            Ok(how) => return Ok((target, how)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
     }
     Err(io::Error::other("lost every race for a file name"))
+}
+
+/// Quarantine the complete file `staged` and put it into `dir` (see
+/// [`place_with`]). The staged file is marked first, so nothing unmarked is
+/// ever in the download folder after a rename; a copy is a new file without
+/// the mark, so it is marked again, and when that fails it is deleted
+/// (fail closed: no file is kept without its quarantine).
+fn keep(
+    dir: &Path,
+    name: &str,
+    staged: &Path,
+    origin: Option<&str>,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<PathBuf, String> {
+    quarantine(staged, origin).map_err(|e| format!("quarantine: {e}"))?;
+    let (path, how) =
+        place_with(dir, name, staged, Path::exists, rename).map_err(|e| format!("place: {e}"))?;
+    if how == Placed::Copied
+        && let Err(e) = quarantine(&path, origin)
+    {
+        let _ = std::fs::remove_file(&path);
+        return Err(format!("quarantine of the copy: {e}"));
+    }
+    Ok(path)
+}
+
+/// What a quarantine names as the file's origin: scheme and host of the
+/// request it came from, or of the page for content the page made itself
+/// (`blob:` / `data:`). Never more than scheme and host.
+pub(crate) fn quarantine_origin(
+    request_url: Option<&str>,
+    page_url: Option<&str>,
+) -> Option<String> {
+    [request_url, page_url]
+        .into_iter()
+        .flatten()
+        .find_map(|u| WebUrl::parse(u).ok())
+        .map(|u| u.redacted())
 }
 
 /// Mark `path` as downloaded from the web by noriba, so Gatekeeper checks
@@ -214,20 +258,27 @@ pub(super) fn quarantine(path: &Path, origin: Option<&str>) -> Result<(), String
         if let Some(origin) = origin.and_then(|o| NSURL::URLWithString(&NSString::from_str(o))) {
             props.insert(kLSQuarantineOriginURLKey, &*origin);
         }
+        // Only the domain and the code: the description names the file.
         url.setResourceValue_forKey_error(Some(&props), NSURLQuarantinePropertiesKey)
-            .map_err(|e| e.localizedDescription().to_string())
+            .map_err(|e| format!("{} {}", e.domain(), e.code()))
     }
 }
 
-/// Scheme and host of the request a download came from (`None`: not a web
-/// URL, e.g. a `blob:` the page made).
-fn origin_of(download: &WKDownload) -> Option<String> {
-    // SAFETY: main thread; a plain getter of a live download.
-    let url = unsafe { download.originalRequest() }?
-        .URL()?
-        .absoluteString()?
-        .to_string();
-    WebUrl::parse(&url).ok().map(|u| u.redacted())
+/// The quarantine origin of `download` in `tid`'s page (see
+/// [`quarantine_origin`]).
+fn origin_of(window: &Window, tid: TerminalId, download: &WKDownload) -> Option<String> {
+    // SAFETY: main thread; plain getters of a live download / web view.
+    let request = unsafe { download.originalRequest() }
+        .and_then(|r| r.URL())
+        .and_then(|u| u.absoluteString())
+        .map(|s| s.to_string());
+    let page = window
+        .with_browser_host(|h| h.pages.get(&tid).map(|p| p.web.clone()))
+        .flatten()
+        .and_then(|web| unsafe { web.URL() })
+        .and_then(|u| u.absoluteString())
+        .map(|s| s.to_string());
+    quarantine_origin(request.as_deref(), page.as_deref())
 }
 
 /// A staging folder of its own for one download, readable by the user only.
@@ -461,9 +512,8 @@ fn finished(window: &Window, download: &WKDownload) {
     let placed = (|| -> Result<PathBuf, String> {
         let staged = a.staged.as_deref().ok_or("no staged file")?;
         let dir = download_dir(window).ok_or("no download folder")?;
-        quarantine(staged, origin_of(download).as_deref())
-            .map_err(|e| format!("quarantine: {e}"))?;
-        place(&dir, &a.name, staged).map_err(|e| format!("place: {e}"))
+        let origin = origin_of(window, a.tid, download);
+        keep(&dir, &a.name, staged, origin.as_deref(), rename_new)
     })();
     discard_staged(a.staged.as_deref());
     match placed {
@@ -597,9 +647,13 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (dl, st) = (d.path().join("dl"), d.path().join("st"));
         std::fs::create_dir_all(&st).unwrap();
-        let a = place(&dl, "a.txt", &staged(&st, "one")).unwrap();
-        let b = place(&dl, "a.txt", &staged(&st, "two")).unwrap();
-        let c = place(&dl, "a.txt", &staged(&st, "three")).unwrap();
+        let place = |body: &str| {
+            let (path, how) =
+                place_with(&dl, "a.txt", &staged(&st, body), Path::exists, rename_new).unwrap();
+            assert_eq!(how, Placed::Moved);
+            path
+        };
+        let (a, b, c) = (place("one"), place("two"), place("three"));
         assert_eq!(
             (leaf(&a), leaf(&b), leaf(&c)),
             ("a.txt".into(), "a (1).txt".into(), "a (2).txt".into())
@@ -616,13 +670,19 @@ mod tests {
         let st = tempfile::tempdir().unwrap();
         // The first look is stale: the name seems free though it is taken.
         let stale = Cell::new(true);
-        let got = place_with(d.path(), "a.txt", &staged(st.path(), "late"), |p| {
-            if stale.replace(false) {
-                false
-            } else {
-                p.exists()
-            }
-        })
+        let (got, _) = place_with(
+            d.path(),
+            "a.txt",
+            &staged(st.path(), "late"),
+            |p| {
+                if stale.replace(false) {
+                    false
+                } else {
+                    p.exists()
+                }
+            },
+            rename_new,
+        )
         .unwrap();
         assert_eq!(leaf(&got), "a (1).txt");
         assert_eq!(
@@ -666,6 +726,83 @@ mod tests {
         }
         assert!(is_executable("setup.DMG") && is_executable("a.command"));
         assert!(!is_executable("report.pdf"));
+    }
+
+    /// The value of `com.apple.quarantine` on `path` (`None`: not set).
+    fn quarantine_value(path: &Path) -> Option<String> {
+        let name = CString::new("com.apple.quarantine").unwrap();
+        let path = c_path(path).unwrap();
+        let mut value = [0u8; 512];
+        // SAFETY: valid NUL-terminated strings and a buffer of the given size.
+        let len = unsafe {
+            libc::getxattr(
+                path.as_ptr(),
+                name.as_ptr(),
+                value.as_mut_ptr().cast(),
+                value.len(),
+                0,
+                0,
+            )
+        };
+        usize::try_from(len)
+            .ok()
+            .map(|n| String::from_utf8_lossy(&value[..n]).into_owned())
+    }
+
+    fn other_volume(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::from_raw_os_error(libc::EXDEV))
+    }
+
+    #[test]
+    fn a_file_copied_from_another_volume_is_quarantined_too() {
+        let d = tempfile::tempdir().unwrap();
+        let (dl, st) = (d.path().join("dl"), d.path().join("st"));
+        std::fs::create_dir_all(&st).unwrap();
+        // A copy alone drops the mark: this is what `keep` must repair.
+        let plain = staged(&st, "x");
+        quarantine(&plain, None).unwrap();
+        let (copied, how) =
+            place_with(&dl, "plain.bin", &plain, Path::exists, other_volume).unwrap();
+        assert_eq!(how, Placed::Copied);
+        assert_eq!(quarantine_value(&copied), None, "a byte copy has no mark");
+
+        let kept = keep(
+            &dl,
+            "tool.dmg",
+            &staged(&st, "payload"),
+            Some("https://example.com"),
+            other_volume,
+        )
+        .unwrap();
+        assert_eq!(leaf(&kept), "tool.dmg");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "payload");
+        let mark = quarantine_value(&kept).expect("the copy is quarantined");
+        assert!(mark.contains(";noriba;"), "{mark}");
+        // The renamed file keeps the mark it got while staged.
+        let moved = keep(&dl, "doc.pdf", &staged(&st, "p"), None, rename_new).unwrap();
+        assert!(quarantine_value(&moved).is_some_and(|m| m.contains(";noriba;")));
+    }
+
+    #[test]
+    fn the_origin_is_scheme_and_host_of_the_request_or_else_of_the_page() {
+        assert_eq!(
+            quarantine_origin(
+                Some("https://dl.example.com/a/b.zip?token=secret#f"),
+                Some("https://www.example.com/page")
+            )
+            .as_deref(),
+            Some("https://dl.example.com")
+        );
+        // Content the page made itself: the page's own origin.
+        for made in ["blob:https://www.example.com/1234", "data:text/plain,x"] {
+            assert_eq!(
+                quarantine_origin(Some(made), Some("https://www.example.com/page?q=1")).as_deref(),
+                Some("https://www.example.com"),
+                "{made}"
+            );
+        }
+        assert_eq!(quarantine_origin(None, None), None);
+        assert_eq!(quarantine_origin(Some("blob:x"), Some("about:blank")), None);
     }
 
     #[test]
