@@ -793,7 +793,7 @@ pub fn shown_matches(shown: &str, url: &WebUrl) -> bool;  // WebUrl::parse(shown
 pub fn link_route(origin: &LinkOrigin, url: &WebUrl, shift: bool, open_links_in: OpenLinksIn) -> LinkRoute;
 ```
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 ```rust
 // noriba-terminal tests/links.rs
@@ -828,10 +828,10 @@ fn route_table() {
 }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-terminal links` / `cargo test -p noriba-gui --lib browser::link_route` → FAIL。
-- [ ] **Step 3: 実装する** — `osc8_hit` は `cells[lo..=hi]` の各セルの `text` (クラスタ) か `ch` を順に連結 (幅 2 の続きのセルは飛ばす)。`link_route`: 行き先 = `(open_links_in == Noriba) != shift` なら Browser、それ以外 System。Browser のときの confirm = 「同じ」でないこと (TerminalText は同じ、Osc8 / Markdown は `shown_matches`、Pdf / `text: None` / OldPage は違う)。
-- [ ] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-terminal` / `cargo test -p noriba-gui --lib browser:: app::tests::links_hover` / `cargo check-win` / `cargo check-mac` → PASS。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(gui): add link_route decision and OSC 8 visible text (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-terminal links` / `cargo test -p noriba-gui --lib browser::link_route` → FAIL。
+- [x] **Step 3: 実装する** — `osc8_hit` は `cells[lo..=hi]` の各セルの `text` (クラスタ) か `ch` を順に連結 (幅 2 の続きのセルは飛ばす)。`link_route`: 行き先 = `(open_links_in == Noriba) != shift` なら Browser、それ以外 System。Browser のときの confirm = 「同じ」でないこと (TerminalText は同じ、Osc8 / Markdown は `shown_matches`、Pdf / `text: None` / OldPage は違う)。
+- [x] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-terminal` / `cargo test -p noriba-gui --lib browser:: app::tests::links_hover` / `cargo check-win` / `cargo check-mac` → PASS。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -am "feat(gui): add link_route decision and OSC 8 visible text (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[リンクの確認 (§14)]: OSC 8 と Markdown で表示と行き先が違うときは、行き先が `127.0.0.1` でも確認が出る。`text` / `source` が無いときは「違う」。
