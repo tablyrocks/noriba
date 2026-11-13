@@ -76,7 +76,7 @@ tests = [
 
 [[item]]
 id = "LINK-004"
-title = "Anything leaving the viewer opens only after the confirmation modal; Enter and Esc cancel; the test window records but never launches"
+title = "Anything handed to the OS (a URL through the OS-browser route, that is Ctrl/Cmd+Shift+click or open_links_in = \"system\", a path to the default app) opens only after the OpenExternal confirmation modal; Enter and Esc cancel; the test window records but never launches"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -157,7 +157,7 @@ tests_macos = [
 
 [[item]]
 id = "LINK-007"
-title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL asks and opens the browser, an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a notice, and it also works in a mouse-tracking Claude Code on macOS"
+title = "Real use on both OSes: Claude Code's Update(...) path opens, path:line jumps to the line, a URL opens in noriba's own browser (and with Ctrl/Cmd+Shift+click it asks, then opens the OS browser), an image opens in the viewer, a folder / .docx asks and opens the default app, an .exe / .app shows a notice, and it also works in a mouse-tracking Claude Code on macOS"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "manual"
@@ -279,7 +279,7 @@ tests_macos = [
 
 [[item]]
 id = "LINK-013"
-title = "A clicked URL with userinfo, a bidi / format character or a host too long for the never-elided head of the confirmation is refused and is no link; an unresolvable path is no link (no underline, a tracking-mode click reaches the app); a double click opens one confirmation"
+title = "A clicked URL with userinfo, a bidi / format character or a host over the length cap is refused and is no link; an unresolvable path is no link (no underline, a tracking-mode click reaches the app); a double click opens one confirmation"
 introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
@@ -304,4 +304,36 @@ tests = [
   "noriba-gui[lib]::state::notice::tests::the_notice_is_hidden_once_expired",
   "noriba-gui[lib]::app::tests::header_notice::test_header_notice_shows_in_failed_tone_and_arms_its_expiry",
   "noriba-gui[lib]::app::tests::header_notice::test_header_notice_expires",
+]
+
+[[item]]
+id = "LINK-015"
+title = "An OSC 8 link, a Markdown link or a PDF link whose shown text differs from its target (also for a loopback target), that has no text, or whose text is missing, over-long, unparsable or undecodable, asks first with the target's host before it opens in noriba's browser; a link whose shown text is its target opens without asking, and a plain scanned terminal URL opens without asking"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_links::an_osc8_link_whose_text_differs_asks_with_the_host_even_for_loopback",
+  "noriba-gui[lib]::app::tests::browser_links::an_osc8_link_whose_text_is_the_target_opens_without_asking",
+  "noriba-gui[lib]::app::tests::browser_links::a_scanned_terminal_url_opens_in_noriba_without_confirmation",
+  "noriba-gui[lib]::app::tests::browser_links::markdown_links_use_text_and_source_and_old_pages_are_treated_as_different",
+  "noriba-gui[lib]::app::tests::browser_links::a_markdown_link_with_an_over_long_text_counts_as_different",
+  "noriba-gui[lib]::app::tests::browser_links::a_link_message_with_an_unknown_source_still_asks_as_an_old_page",
+  "noriba-gui[lib]::app::tests::browser_links::a_link_message_with_a_lone_surrogate_text_still_asks_as_an_old_page",
+  "noriba-gui[lib]::browser::link_route::tests::route_table",
+  "noriba-gui[lib]::browser::link_route::tests::missing_overlong_or_unparsable_text_counts_as_different",
+  "noriba-gui[lib]::browser::link_route::tests::near_misses_stay_different_and_the_intended_normalizations_are_same",
+]
+
+[[item]]
+id = "LINK-016"
+title = "A link whose target host has an xn-- (IDN) label always asks first with the host shown as punycode, for every origin (terminal text, OSC 8, Markdown, PDF), also when the shown text is the same"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_links::an_idn_target_always_asks_even_for_plain_terminal_text",
+  "noriba-gui[lib]::browser::link_route::tests::an_idn_target_always_confirms_for_every_origin",
+  "noriba-viewer[lib]::web::tests::has_idn_host_detects_any_xn_label",
+  "noriba-viewer[lib]::web::tests::display_shows_idn_hosts_as_punycode",
 ]

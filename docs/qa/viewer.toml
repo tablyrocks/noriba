@@ -420,7 +420,7 @@ tests = [
 
 [[item]]
 id = "VIEW-016"
-title = "Page messages: copy (Quote / Plain, copy on select), links (http / https to the browser after URL validation at the sink, relative .md into the viewer with percent-decoding, .. refused, nothing else), scroll (kept only when it carries the version of the active viewer's document: another version, none or null is dropped) and focus-terminal are handled; malformed messages are ignored"
+title = "Page messages: copy (Quote / Plain, copy on select), links (an http / https link whose text is its target opens in noriba's own browser and nothing goes through the OS opener, a URL refused by the link check records nothing, relative .md into the viewer with percent-decoding, .. refused, nothing else), scroll (kept only when it carries the version of the active viewer's document: another version, none or null is dropped) and focus-terminal are handled; malformed messages are ignored"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -632,7 +632,7 @@ tests = [
 
 [[item]]
 id = "VIEW-026"
-title = "A copy requested in the real page puts the Quote text on the clipboard, and a scroll in the real page is remembered by the App (macOS also: a link click in the real page opens the URL through the side effect and does not navigate the page)"
+title = "A copy requested in the real page puts the Quote text on the clipboard, and a scroll in the real page is remembered by the App (macOS also: with open_links_in = system a link click in the real page shows the OS-browser confirmation without navigating the page, and confirming it opens the URL through the side effect)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
