@@ -705,6 +705,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         "browser_data::a_download_link_to_page_made_content_is_saved_and_never_shown",
         browser_data::a_download_link_to_page_made_content_is_saved_and_never_shown,
     ),
+    web(
+        "browser_focus::only_the_declared_terminals_page_is_shown",
+        browser_focus::only_the_declared_terminals_page_is_shown,
+    ),
 ];
 
 /// A browser test row: its pages load over HTTP, so it gets 120 s.

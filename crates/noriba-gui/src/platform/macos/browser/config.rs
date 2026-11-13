@@ -88,3 +88,32 @@ pub(super) fn configuration(
         Ok(config)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_never_gets_a_real_store() {
+        // The product (no test store, nothing recorded): this build's own.
+        assert_eq!(
+            store_id().as_deref(),
+            Some(crate::browser::browser_store_id())
+        );
+        // A test that records side effects but named no store gets none.
+        side_effects::record_for_test(true);
+        assert_eq!(store_id(), None);
+        // The store a test named is the one used.
+        let mine = uuid::Uuid::new_v4();
+        test_use_data_store(mine);
+        assert_eq!(store_id(), Some(mine.to_string()));
+        side_effects::record_for_test(false);
+        assert_eq!(store_id(), Some(mine.to_string()));
+        for real in [
+            crate::browser::BROWSER_STORE_RELEASE,
+            crate::browser::BROWSER_STORE_DEBUG,
+        ] {
+            assert_ne!(mine.to_string(), real);
+        }
+    }
+}

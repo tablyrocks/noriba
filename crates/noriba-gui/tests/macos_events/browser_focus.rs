@@ -138,6 +138,26 @@ pub fn a_press_in_the_page_gives_it_the_keyboard_once_and_closing_hands_it_back(
     w.settle(200);
     assert_eq!(focus_events(&w), Vec::<bool>::new());
 
+    // The press's mark was used up: once the host has taken the keyboard
+    // back, the page cannot take it again without another press.
+    w.h.with_app(|a| a.set_browser_focused(false));
+    w.until("the terminal has the keyboard", |w| {
+        terminal_is_first_responder(&w.h)
+    });
+    let web = w.services().test_browser_page(w.tid).unwrap();
+    w.h.main.window.makeFirstResponder(Some(web.as_super()));
+    assert!(
+        !w.h.main.container.browser_page_has_focus(),
+        "the page took the keyboard without a press"
+    );
+    w.h.main
+        .window
+        .makeFirstResponder(Some(w.h.main.view.as_super()));
+    click_page(&w);
+    w.until("the page has the keyboard again", |w| {
+        w.h.main.container.browser_page_has_focus() && app_focused(w)
+    });
+
     // Closing the focused page hands the keyboard back to the terminal.
     let tid = w.tid;
     w.h.with_app(|a| a.close_pane(tid, Some(Slot::Web)));
@@ -392,4 +412,31 @@ pub fn exactly_one_of_the_viewer_page_and_the_browser_page_is_shown() {
     wait("only the browser page is shown again", &|| {
         shown() == (false, true)
     });
+}
+
+pub fn only_the_declared_terminals_page_is_shown() {
+    let w = Web::open(&[("/a", page("A", "a")), ("/b", page("B", "b"))], "/a");
+    w.until_url("/a");
+    // The other terminal comes forward and opens a page of its own.
+    let (tid, other) = (w.tid, w.other);
+    let url = WebUrl::parse(&w.http.url("/b")).unwrap();
+    w.h.with_app(|a| {
+        a.set_active_terminal(other);
+        a.open_url_in_browser(other, url);
+    });
+    let hidden = |w: &Web, t| w.services().test_browser_page(t).map(|p| p.isHidden());
+    w.until("only the other terminal's page is shown", |w| {
+        hidden(w, tid) == Some(true) && hidden(w, other) == Some(false)
+    });
+    assert_eq!(
+        w.services().test_browser_page_count(),
+        2,
+        "one page per terminal"
+    );
+    // Back to the first terminal: its page (and its history) is still there.
+    w.h.with_app(|a| a.set_active_terminal(tid));
+    w.until("only the first terminal's page is shown", |w| {
+        hidden(w, tid) == Some(false) && hidden(w, other) == Some(true)
+    });
+    assert_eq!(w.eval("document.title"), "\"A\"");
 }
