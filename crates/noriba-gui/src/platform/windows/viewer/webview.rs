@@ -13,6 +13,7 @@ use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::Internal;
+use crate::platform::windows::webview_common::visual;
 
 /// Which `remove_*` releases a registered event handler.
 #[derive(Debug, Clone, Copy)]
@@ -117,43 +118,19 @@ impl WebView {
             let controller: ICoreWebView2Controller =
                 composition.cast().map_err(e("Controller"))?;
             // A failure past this point closes the controller (and unhooks
-            // the visual once it was added) before it is released: a
-            // controller released without `Close()` stays alive until process
-            // teardown, which raises the exit exception (spike 2).
-            let abandon = |err: String, visual: Option<&IDCompositionVisual>| {
-                if let Some(visual) = visual {
-                    let _ = composition.SetRootVisualTarget(None::<&windows::core::IUnknown>);
-                    let _ = dcomp.root.RemoveVisual(visual);
-                    let _ = dcomp.device.Commit();
-                }
+            // the visual once it was added, in `hook_visual`) before it is
+            // released: a controller released without `Close()` stays alive
+            // until process teardown, which raises the exit exception
+            // (spike 2).
+            let abandon = |err: String| {
                 let _ = controller.Close();
                 err
             };
             let webview = controller
                 .CoreWebView2()
-                .map_err(|err| abandon(e("CoreWebView2")(err), None))?;
-            let visual = dcomp
-                .device
-                .CreateVisual()
-                .map_err(|err| abandon(e("CreateVisual")(err), None))?;
-            let hooked = (|| -> Result<(), String> {
-                dcomp
-                    .root
-                    .AddVisual(&visual, false, None::<&IDCompositionVisual>)
-                    .map_err(e("AddVisual"))?;
-                if super::test_seams::take_attach_failure(hwnd) {
-                    return Err("injected: attach failed after AddVisual".into());
-                }
-                composition
-                    .SetRootVisualTarget(&visual)
-                    .map_err(e("SetRootVisualTarget"))?;
-                controller.SetIsVisible(false).map_err(e("SetIsVisible"))?;
-                dcomp.device.Commit().map_err(e("Commit"))?;
-                Ok(())
-            })();
-            if let Err(err) = hooked {
-                return Err(abandon(err, Some(&visual)));
-            }
+                .map_err(|err| abandon(e("CoreWebView2")(err)))?;
+            let visual =
+                visual::hook_visual(hwnd, &composition, &controller, dcomp).map_err(abandon)?;
             let mut wv = WebView {
                 hwnd,
                 env,
@@ -448,49 +425,12 @@ impl WebView {
     /// Position and clip the page (spike 2: bounds and the visual offset must
     /// agree for mouse and IME positions). `px` = (l, t, r, b) client pixels.
     pub(super) fn set_bounds(&mut self, px: (i32, i32, i32, i32), scale: f32) {
-        let (l, t, r, b) = px;
-        let (w, h) = ((r - l) as f32, (b - t) as f32);
-        let radius = noriba_gallery::widgets::ViewerContainer::BODY_RADIUS_PX * scale;
-        unsafe {
-            let bounds = windows::Win32::Foundation::RECT {
-                left: l,
-                top: t,
-                right: r,
-                bottom: b,
-            };
-            if let Err(e) = self.controller.SetBounds(bounds) {
-                tracing::debug!(error = %e, "viewer: SetBounds failed");
-            }
-            let _ = self.visual.SetOffsetX2(l as f32);
-            let _ = self.visual.SetOffsetY2(t as f32);
-            if let Ok(clip) = self.dcomp.device.CreateRectangleClip() {
-                let _ = clip.SetLeft2(0.0);
-                let _ = clip.SetTop2(0.0);
-                let _ = clip.SetRight2(w);
-                let _ = clip.SetBottom2(h);
-                let _ = clip.SetBottomLeftRadiusX2(radius);
-                let _ = clip.SetBottomLeftRadiusY2(radius);
-                let _ = clip.SetBottomRightRadiusX2(radius);
-                let _ = clip.SetBottomRightRadiusY2(radius);
-                let _ = self.visual.SetClip(&clip);
-            }
-            let _ = self.dcomp.device.Commit();
-        }
+        visual::set_bounds(&self.controller, &self.visual, &self.dcomp, px, scale);
     }
 
     /// The colour shown before the page paints (and behind it on overscroll).
     pub(super) fn set_background(&self, rgb: (u8, u8, u8)) {
-        if let Ok(c2) = self.controller.cast::<ICoreWebView2Controller2>() {
-            let color = COREWEBVIEW2_COLOR {
-                A: 255,
-                R: rgb.0,
-                G: rgb.1,
-                B: rgb.2,
-            };
-            unsafe {
-                let _ = c2.SetDefaultBackgroundColor(color);
-            }
-        }
+        visual::set_background(&self.controller, rgb);
     }
 
     /// Give the page keyboard focus.
@@ -504,9 +444,7 @@ impl WebView {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
-        if let Err(e) = unsafe { self.controller.SetIsVisible(visible) } {
-            tracing::debug!(error = %e, "SetIsVisible failed");
-        }
+        visual::set_visible(&self.controller, visible);
     }
 
     /// `Controller.Close()` and detach the visual; the COM references go
@@ -541,11 +479,7 @@ impl WebView {
             }
         }
         unsafe {
-            let _ = self
-                .composition
-                .SetRootVisualTarget(None::<&windows::core::IUnknown>);
-            let _ = self.dcomp.root.RemoveVisual(&self.visual);
-            let _ = self.dcomp.device.Commit();
+            visual::unhook_visual(&self.composition, &self.visual, &self.dcomp);
             if let Err(e) = self.controller.Close() {
                 tracing::debug!(error = %e, "Controller.Close failed");
             }

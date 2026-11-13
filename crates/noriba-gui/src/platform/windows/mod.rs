@@ -1634,6 +1634,8 @@ pub use input::{
 pub mod single_instance;
 
 pub mod viewer;
+
+mod webview_common;
 pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
 
 #[cfg(test)]

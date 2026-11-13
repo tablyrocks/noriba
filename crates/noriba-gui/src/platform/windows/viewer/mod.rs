@@ -11,7 +11,7 @@ mod resources;
 pub mod test_seams;
 mod webview;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
@@ -91,8 +91,6 @@ thread_local! {
     static HOSTS: RefCell<HashMap<isize, ViewerHost>> = RefCell::new(HashMap::new());
     static INTERNAL: RefCell<VecDeque<(isize, Internal)>> = const { RefCell::new(VecDeque::new()) };
     static OUTBOX: RefCell<VecDeque<(isize, ViewerEvent)>> = const { RefCell::new(VecDeque::new()) };
-    /// `CoInitializeEx` succeeded on this thread (balanced in `shutdown_all`).
-    static COM_INITIALIZED: Cell<bool> = const { Cell::new(false) };
     /// What the App and the window said since the host last looked, kept
     /// outside the host: `declare` / `set_minimized` can run while the host
     /// is taken out (a COM call made from `with_host` pumps messages).
@@ -370,9 +368,7 @@ pub fn shutdown_all() {
     INBOX.with(|m| m.borrow_mut().clear());
     CONFIGURED.with(|c| c.borrow_mut().clear());
     DEFERRED.with(|d| d.borrow_mut().clear());
-    if COM_INITIALIZED.with(|c| c.replace(false)) {
-        unsafe { windows::Win32::System::Com::CoUninitialize() };
-    }
+    super::webview_common::release_com();
 }
 
 /// How long `shutdown_all` waits for a WebView that is still being created.
@@ -449,19 +445,6 @@ fn settle_creations_now(limit: std::time::Duration) {
             MsgWaitForMultipleObjects(None, false, 10, QS_ALLINPUT);
         }
     }
-}
-
-/// `CoInitializeEx(COINIT_APARTMENTTHREADED)` once on this thread.
-pub(super) fn ensure_com() -> Result<(), String> {
-    if COM_INITIALIZED.with(Cell::get) {
-        return Ok(());
-    }
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
-        .ok()
-        .map_err(|e| format!("CoInitializeEx: {e}"))?;
-    COM_INITIALIZED.with(|c| c.set(true));
-    Ok(())
 }
 
 /// Minimize / restore: a minimized window hides the WebView (it stops
