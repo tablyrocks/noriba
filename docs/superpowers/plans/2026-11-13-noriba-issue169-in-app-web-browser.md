@@ -1216,7 +1216,7 @@ impl App {
 
 viewer.js の `text`: `a.textContent` の前後の空白を除き、空白の連続を 1 つにして、2,048 文字で切る。空なら `text` を送らない (= `None`、画像だけのリンク)。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 ```rust
 // browser_links.rs
@@ -1255,19 +1255,19 @@ fn page_title_and_url_never_reach_sidebar_window_title_tray_or_notifications() {
 
 `tests/modal_terminal_settings.rs` (Windows 全体ゲート) に `clear_browser_data_asks_then_sends_clear_data` を足す (macOS の同等は Task 15 の `macos_events`)。
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib app::tests::browser_links app::tests::browser_redaction app::tests::links app::tests::viewer_messages` → FAIL。
-- [ ] **Step 3: 実装する**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --lib app::tests::browser_links app::tests::browser_redaction app::tests::links app::tests::viewer_messages` → FAIL。
+- [x] **Step 3: 実装する**
   - `activate_link_hit`: `LinkTarget::Url(raw)` → `validate_link_url(&raw)` (Task 2) → `WebUrl::parse` → origin = `hit.shown` があれば `Osc8 { shown }`、無ければ `TerminalText`。`LinkTarget::Path` は今のまま。
   - `route_web_link`: `link_route(&origin, &url, shift, self.settings.browser.open_links_in)` → `Browser { confirm: false }` は `open_url_in_browser`、`confirm: true` は `push_modal(Modal::open_in_browser(tid, url.as_str()))` (同じ確認が一番上なら足さない、`push_open_external` と同じ)、`System` は `push_open_external(ExternalKind::Url, url.as_str())`。
   - `viewer_follow_link`: http(s) は `validate_link_url` → `route_web_link(tid, url, origin, false)` (origin は `source`: Markdown → `Markdown { text }`、Pdf → `Pdf`、None → `OldPage`)。今の「確認なしで `open_url`」はやめる。相対リンクは今のまま。
   - ログ: `on_viewer_message` の `tracing::debug!(%json, ..)` は `len = json.len()` だけに。`open_url` の 3 か所と `delegates.rs:110` は `redacted()` (パースできなければ `"<invalid url>"`)。
-- [ ] **Step 4: 通ることを確かめる**
+- [x] **Step 4: 通ることを確かめる**
 
 Run: `cargo test -p noriba-gui --lib app::tests::` / `cargo test -p noriba-gui --test link_click_router --test modal_terminal_settings --test pixel_snapshots` / `cargo test -p noriba-viewer` / `cargo check-win` / `cargo check-mac`
 Expected: PASS。
 
-- [ ] **Step 5: 複数行の貼り付けの確認 (spec §5.13、直さない)** — `crates/noriba-gui/src/app/input/dnd.rs:58-63` (`send_as_paste`) は、bracketed paste が無効なら貼り付けをそのまま送る (改行ごとに実行される) ことを確かめた。PR のコメントにこの結果を書き、Backlog の Issue の下書き (英語) を洋一郎さんに見せる。起票は承認のあと (process.md §4)。
-- [ ] **Step 6: コミット、push、判定をコメント** — `git commit -m "feat(gui): route terminal, Markdown and PDF links through link_route and redact URL logs (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 5: 複数行の貼り付けの確認 (spec §5.13、直さない)** — `crates/noriba-gui/src/app/input/dnd.rs:58-63` (`send_as_paste`) は、bracketed paste が無効なら貼り付けをそのまま送る (改行ごとに実行される) ことを確かめた。PR のコメントにこの結果を書き、Backlog の Issue の下書き (英語) を洋一郎さんに見せる。起票は承認のあと (process.md §4)。
+- [x] **Step 6: コミット、push、判定をコメント** — `git commit -m "feat(gui): route terminal, Markdown and PDF links through link_route and redact URL logs (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[リンクの確認 (§14)]、§4[開く URL の確認] (Markdown の href も `validate_link_url` を通る)、§4[秘密の情報] (ログは scheme と host だけ)、§4[ほかの表示への漏れ]。
