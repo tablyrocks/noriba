@@ -19,6 +19,7 @@ pub enum LinkOrigin {
     OldPage,
 }
 
+/// Where a clicked http(s) link goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkRoute {
     /// The in-app browser; `confirm`: ask before navigating.
@@ -27,10 +28,16 @@ pub enum LinkRoute {
     System,
 }
 
-/// Visible text as the Markdown side sends it (spec §8 item 14): trimmed,
-/// whitespace runs folded to one space. Empty or over `MAX_URL_CHARS` is
-/// `None`: this side never trusts the sender's own cap.
+/// The visible text of an OSC 8 or Markdown link, normalized like the
+/// Markdown side does (spec §8 item 14): trimmed, whitespace runs folded to
+/// one space. Empty or over `MAX_URL_CHARS` is `None`: this side never trusts
+/// the sender's own cap. Text far past the cap is refused before any
+/// allocation (a UTF-8 char is at most 4 bytes, so this only ever refuses
+/// text whose folded form could not fit anyway, bar absurd whitespace runs).
 fn normalized(shown: &str) -> Option<String> {
+    if shown.len() > MAX_URL_CHARS * 4 {
+        return None;
+    }
     let folded = shown.split_whitespace().collect::<Vec<_>>().join(" ");
     (!folded.is_empty() && folded.chars().count() <= MAX_URL_CHARS).then_some(folded)
 }
@@ -184,5 +191,44 @@ mod tests {
         let u = url("https://a.example/");
         assert!(!shown_matches("https://evil@a.example/", &u));
         assert!(!shown_matches("ftp://a.example/", &u));
+    }
+
+    #[test]
+    fn near_misses_stay_different_and_the_intended_normalizations_are_same() {
+        let target = url("https://a.example/admin?x=1#f");
+        for different in [
+            "https://a.example/Admin?x=1#f",
+            "https://a.example/admin/?x=1#f",
+            "https://a.example/%61dmin?x=1#f",
+            "https://a.example/admin?x=2#f",
+            "https://a.example/admin#f",
+            "https://a.example/admin?x=1#g",
+            "https://a.example/admin?x=1",
+            "http://a.example/admin?x=1#f",
+            "https://a.example:8443/admin?x=1#f",
+            "https://www.a.example/admin?x=1#f",
+            "https://a.example.evil.example/admin?x=1#f",
+            "https://evil.example/https://a.example/admin?x=1#f",
+        ] {
+            assert!(!shown_matches(different, &target), "{different}");
+        }
+        for same in [
+            "https://a.example:443/admin?x=1#f",
+            "https://A.EXAMPLE/admin?x=1#f",
+            "HTTPS://a.example./admin?x=1#f",
+            "  https://a.example/admin?x=1#f	",
+        ] {
+            assert!(shown_matches(same, &target), "{same}");
+        }
+        let root = url("https://a.example/");
+        assert!(shown_matches("https://a.example", &root));
+        assert!(!shown_matches("https://a.example/x", &root));
+    }
+
+    #[test]
+    fn text_far_past_the_cap_is_refused_without_folding_it() {
+        let u = url("https://a.example/");
+        let huge = format!("https://a.example/ {}", "x ".repeat(MAX_URL_CHARS * 4));
+        assert!(!shown_matches(&huge, &u));
     }
 }

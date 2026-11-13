@@ -236,3 +236,26 @@ fn an_osc8_visible_text_keeps_wide_glyphs_whole_and_joins_wrapped_rows() {
     let hit = t.link_at(0, 0).expect("OSC 8 link");
     assert_eq!(hit.shown.as_deref(), Some("日本語ab"));
 }
+
+#[test]
+fn an_osc8_visible_text_keeps_clusters_whole_and_a_click_on_a_wide_half_finds_the_run() {
+    // A combining-mark cluster (narrow) and a ZWJ emoji cluster (wide).
+    let text = "cafe\u{301}!\u{1F468}\u{200D}\u{1F469}x";
+    let t = feed_term(
+        30,
+        3,
+        &format!("\x1b]8;;https://a.example/\x1b\\{text}\x1b]8;;\x1b\\"),
+    );
+    let hit = t.link_at(0, 0).expect("OSC 8 link");
+    assert_eq!(hit.shown.as_deref(), Some(text));
+    // The right half (continuation cell) of a wide glyph gives the whole run.
+    let t = feed_term(10, 3, "\x1b]8;;https://a.example/\x1b\\日本\x1b]8;;\x1b\\");
+    assert_eq!(
+        t.link_at(0, 1).and_then(|h| h.shown).as_deref(),
+        Some("日本")
+    );
+    assert_eq!(
+        t.link_at(0, 3).and_then(|h| h.shown).as_deref(),
+        Some("日本")
+    );
+}

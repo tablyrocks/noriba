@@ -8,6 +8,7 @@
 use super::Terminal;
 use super::vt::osc::percent_decode;
 use super::width::{char_cell_width, cluster_cell_width};
+use crate::cell::Cell;
 use std::ops::Range;
 
 /// How many rows above / below the probed row a logical line is followed.
@@ -225,6 +226,16 @@ fn target_of_uri(uri: &str) -> Option<LinkTarget> {
     Some(LinkTarget::Url(uri.to_string()))
 }
 
+/// The columns a cell's text takes (at least 1). Both the scanner's walk and
+/// the OSC 8 text walk use it, so their wide-glyph skipping cannot drift.
+fn cell_width(cell: &Cell) -> u16 {
+    cell.text
+        .as_deref()
+        .map(cluster_cell_width)
+        .unwrap_or_else(|| char_cell_width(cell.ch))
+        .max(1)
+}
+
 /// One char of a logical line's text and the cells it occupies.
 struct Slot {
     abs_row: usize,
@@ -257,12 +268,7 @@ impl Terminal {
             let mut i = 0;
             while i < cells.len() {
                 let cell = &cells[i];
-                let width = cell
-                    .text
-                    .as_deref()
-                    .map(cluster_cell_width)
-                    .unwrap_or_else(|| char_cell_width(cell.ch))
-                    .max(1);
+                let width = cell_width(cell);
                 let mut push = |c: char| {
                     text.push(c);
                     slots.push(Slot {
@@ -335,12 +341,7 @@ impl Terminal {
                 continue;
             }
             let cell = &screen.buffer[r].cells[c as usize];
-            let width = cell
-                .text
-                .as_deref()
-                .map(cluster_cell_width)
-                .unwrap_or_else(|| char_cell_width(cell.ch))
-                .max(1);
+            let width = cell_width(cell);
             match cell.text.as_deref() {
                 Some(t) => shown.push_str(t),
                 None => shown.push(cell.ch),
