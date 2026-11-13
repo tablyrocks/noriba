@@ -131,19 +131,33 @@ fn cap_length(name: &str) -> String {
     if u16n <= MAX_NAME_UNITS && u8n <= MAX_NAME_UNITS {
         return name.to_owned();
     }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() && e.chars().count() <= MAX_KEPT_EXT_CHARS => (s, e),
+    let (stem, dot_ext) = split_short_ext(name);
+    fit(stem, "", dot_ext)
+}
+
+/// Split off a short extension (with its dot); a long one stays in the stem.
+fn split_short_ext(name: &str) -> (&str, &str) {
+    match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.chars().count() <= MAX_KEPT_EXT_CHARS => {
+            (s, &name[s.len()..])
+        }
         _ => (name, ""),
-    };
-    let dot_ext = if ext.is_empty() {
-        String::new()
-    } else {
-        format!(".{ext}")
-    };
-    let (e16, e8) = units(&dot_ext);
-    let cut = trim_tail(cut_to(stem, MAX_NAME_UNITS - e16, MAX_NAME_UNITS - e8));
+    }
+}
+
+/// `stem + middle + dot_ext`, with the stem cut (on a char boundary, no
+/// trailing dot / space, `"download"` if nothing is left) so the whole fits
+/// both budgets. `middle` and `dot_ext` are kept whole.
+fn fit(stem: &str, middle: &str, dot_ext: &str) -> String {
+    let (m16, m8) = units(middle);
+    let (e16, e8) = units(dot_ext);
+    let cut = trim_tail(cut_to(
+        stem,
+        MAX_NAME_UNITS.saturating_sub(m16 + e16),
+        MAX_NAME_UNITS.saturating_sub(m8 + e8),
+    ));
     let cut = if cut.is_empty() { "download" } else { cut };
-    format!("{cut}{dot_ext}")
+    format!("{cut}{middle}{dot_ext}")
 }
 
 /// Reduce a suggested file name to a safe plain name. Never empty: falls
@@ -195,19 +209,17 @@ pub fn is_executable(sanitized: &str) -> bool {
 
 /// `dir/name`, or `dir/stem (N).ext` with the smallest `N >= 1` that
 /// `exists` does not report as taken. Gives up with `None` after 10,000
-/// attempts. The answer is only a hint: the caller must still create the file
+/// attempts. The stem is cut when needed so the numbered name stays within
+/// the 255 UTF-16 unit / 255 UTF-8 byte caps and keeps its extension. The answer is only a hint: the caller must still create the file
 /// with `create_new` semantics and retry on a race.
 pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let first = dir.join(name);
     if !exists(&first) {
         return Some(first);
     }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
-        _ => (name, String::new()),
-    };
+    let (stem, dot_ext) = split_short_ext(name);
     (1..=MAX_UNIQUE_ATTEMPTS)
-        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .map(|n| dir.join(fit(stem, &format!(" ({n})"), dot_ext)))
         .find(|p| !exists(p))
 }
 
@@ -259,6 +271,41 @@ mod tests {
             unique_path(Path::new("D"), "b", |_| false),
             Some(Path::new("D").join("b"))
         );
+    }
+
+    fn file_name_of(p: &Path) -> String {
+        p.file_name().unwrap().to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn unique_path_keeps_a_capped_ascii_name_within_the_caps() {
+        let name = sanitize_file_name(&format!("{}.pdf", "a".repeat(400)));
+        assert_eq!(name.len(), 255);
+        let got = unique_path(Path::new("D"), &name, |p| file_name_of(p) == name).unwrap();
+        let got = file_name_of(&got);
+        assert_within_caps(&got);
+        assert_eq!(got, format!("{} (1).pdf", "a".repeat(247)));
+    }
+
+    #[test]
+    fn unique_path_keeps_a_capped_multibyte_name_within_the_caps() {
+        let name = sanitize_file_name(&format!("{}.txt", "\u{3042}".repeat(200)));
+        let taken = |p: &Path| {
+            let n = file_name_of(p);
+            n == name || n.ends_with(" (1).txt") || n.ends_with(" (2).txt")
+        };
+        let got = file_name_of(&unique_path(Path::new("D"), &name, taken).unwrap());
+        assert_within_caps(&got);
+        assert_eq!(got, format!("{} (3).txt", "\u{3042}".repeat(82)));
+    }
+
+    #[test]
+    fn unique_path_numbers_up_to_the_cap_stay_within_the_caps() {
+        let name = sanitize_file_name(&format!("{}.pdf", "a".repeat(400)));
+        let taken = |p: &Path| !file_name_of(p).ends_with(" (10000).pdf");
+        let got = file_name_of(&unique_path(Path::new("D"), &name, taken).unwrap());
+        assert_within_caps(&got);
+        assert!(got.ends_with(" (10000).pdf"), "{got:?}");
     }
 
     #[test]
@@ -319,7 +366,7 @@ mod tests {
         let cjk = format!("{}.txt", "\u{3042}".repeat(200));
         let got = sanitize_file_name(&cjk);
         assert_within_caps(&got);
-        assert!(got.ends_with(".txt"));
+        assert_eq!(got, format!("{}.txt", "\u{3042}".repeat(83)));
 
         // 4-byte chars: surrogate pairs in UTF-16.
         let emoji = format!("{}.png", "\u{1F600}".repeat(200));
@@ -337,13 +384,29 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_keeps_a_16_char_extension_but_drops_a_17_char_one() {
+        let ext16 = "e".repeat(16);
+        let got = sanitize_file_name(&format!("{}.{ext16}", "a".repeat(400)));
+        assert_within_caps(&got);
+        assert!(got.ends_with(&format!(".{ext16}")), "{got:?}");
+        assert_eq!(got.len(), 255);
+
+        let ext17 = "e".repeat(17);
+        let got = sanitize_file_name(&format!("{}.{ext17}", "a".repeat(400)));
+        assert_within_caps(&got);
+        assert!(!got.ends_with(&format!(".{ext17}")), "{got:?}");
+        assert_eq!(got, "a".repeat(255));
+    }
+
+    #[test]
     fn sanitize_cut_never_leaves_an_empty_stem_or_trailing_dot_or_space() {
         let dots = format!("a{}b.pdf", ".".repeat(400));
         assert_within_caps(&sanitize_file_name(&dots));
         let spaces = format!("a{}b.pdf", " ".repeat(400));
         assert_within_caps(&sanitize_file_name(&spaces));
-        let ext_only = format!("x.{}", "e".repeat(16));
-        assert_eq!(sanitize_file_name(&ext_only), ext_only);
+        // The whole cut stem is spaces: fall back to "download", keep ext.
+        let blank = format!("{}x.pdf", " ".repeat(300));
+        assert_eq!(sanitize_file_name(&blank), "download.pdf");
     }
 
     #[test]
@@ -351,6 +414,6 @@ mod tests {
         let raw = format!("CON{}x.txt", " ".repeat(300));
         let got = sanitize_file_name(&raw);
         assert_within_caps(&got);
-        assert!(!is_reserved(&got), "{got:?}");
+        assert_eq!(got, "_CON.txt");
     }
 }
