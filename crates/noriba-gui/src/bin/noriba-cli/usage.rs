@@ -8,6 +8,8 @@ USAGE:
                                       show a Markdown, PDF or source <file> in this terminal's
                                       viewer (a quote copied from the viewer works as is)
     noriba-cli view open <file> p.<n> show a PDF at page <n>
+    noriba-cli view open <URL>        show a web page (an http:// or https:// address) in
+                                      this terminal's browser; no page or line can follow it
     noriba-cli view goto <line>[-<line>] | p.<n>
                                       move the viewer to a line, a line range or a PDF page
     noriba-cli view find <text>... [--list | --nth <n>]
@@ -15,8 +17,11 @@ USAGE:
     noriba-cli view find --next | --prev
                                       jump to the next / previous match of the last find
     noriba-cli view outline           list the headings (Markdown) or bookmarks (PDF)
-    noriba-cli view status            which file and which line / page is on screen
-    noriba-cli view close             close this terminal's viewer
+    noriba-cli view status [--web | --file]
+                                      which file (line / page) or web page is on screen
+    noriba-cli view close [--web | --file]
+                                      close this terminal's viewer or browser; without a
+                                      flag, the one in front
     noriba-cli open <file>            (shortcut for view open)
     noriba-cli close                  (shortcut for view close)
 

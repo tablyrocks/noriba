@@ -514,3 +514,122 @@ fn terminal_open_resolves_a_relative_cwd_against_the_cli_cwd() {
     let (req, _, _) = run_view(&["terminal", "open"], IpcResponse::ok_with_data("tid-2"));
     assert_eq!(cwd_of(req), None, "no --cwd: noriba picks the caller's cwd");
 }
+
+fn cli_in(server: &IpcServer) -> Command {
+    let mut c = cli();
+    c.env("NORIBA_TERMINAL_ID", "tid-1")
+        .env("NORIBA_IPC", server.endpoint());
+    c
+}
+
+#[test]
+fn view_open_with_a_url_sends_open_url_without_resolving_a_path() {
+    let server = unique_server();
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["view", "open", "https://a.example/x"],
+        vec!["open", "https://a.example/x"],
+    ] {
+        let child = cli_in(&server)
+            .current_dir(dir.path())
+            .args(&args)
+            .spawn()
+            .unwrap();
+        let req = answer(&server, IpcResponse::ok());
+        assert_eq!(
+            req,
+            IpcRequest::OpenUrl {
+                terminal: "tid-1".into(),
+                url: "https://a.example/x".into(),
+            },
+            "{args:?}"
+        );
+        assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
+    }
+}
+
+#[test]
+fn view_open_refuses_a_bad_url_locally() {
+    let server = unique_server();
+    let out = cli_in(&server)
+        .args(["view", "open", "https://user:pw@a.example/"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("userinfo"), "{err}");
+    assert!(!err.contains("pw@"), "{err}");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(server.try_recv().is_none(), "nothing may be sent");
+}
+
+#[test]
+fn view_open_url_with_at_is_a_usage_error() {
+    let server = unique_server();
+    let out = cli_in(&server)
+        .args(["view", "open", "https://a.example/x", "p.3"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(server.try_recv().is_none());
+}
+
+#[test]
+fn a_relative_path_named_like_http_is_still_a_file() {
+    let server = unique_server();
+    let dir = tempfile::tempdir().unwrap();
+    let child = cli_in(&server)
+        .current_dir(dir.path())
+        .args(["view", "open", "http-notes.md"])
+        .spawn()
+        .unwrap();
+    let req = answer(&server, IpcResponse::ok());
+    assert!(
+        matches!(&req, IpcRequest::Open { path, at: None, .. } if path.ends_with("http-notes.md")),
+        "{req:?}"
+    );
+    assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
+}
+
+#[test]
+fn close_and_status_send_the_chosen_slot() {
+    use noriba_viewer::protocol::Slot;
+    let server = unique_server();
+    let cases: [(&[&str], Option<Slot>, bool); 4] = [
+        (&["view", "close", "--web"], Some(Slot::Web), true),
+        (&["view", "close", "--file"], Some(Slot::File), true),
+        (&["view", "status", "--web"], Some(Slot::Web), false),
+        (&["view", "status"], None, false),
+    ];
+    for (args, slot, is_close) in cases {
+        let child = cli_in(&server).args(args).spawn().unwrap();
+        let req = answer(&server, IpcResponse::ok());
+        let terminal = "tid-1".to_string();
+        let want = if is_close {
+            IpcRequest::Close { terminal, slot }
+        } else {
+            IpcRequest::ViewStatus { terminal, slot }
+        };
+        assert_eq!(req, want, "{args:?}");
+        assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
+    }
+}
+
+#[test]
+fn view_status_prints_the_host_answer_as_is() {
+    let server = unique_server();
+    let child = cli_in(&server)
+        .args(["view", "status", "--web"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut r = IpcResponse::ok();
+    r.data = Some("https://a.example/p (Web, \"T\")".into());
+    answer(&server, r);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "https://a.example/p (Web, \"T\")\n"
+    );
+}
