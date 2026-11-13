@@ -51,3 +51,27 @@ fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
     );
     assert_eq!(restarted.painter.background(), app.painter.background());
 }
+
+/// #169: `[browser] open_links_in` has no settings UI yet, so a hand-edited
+/// value must survive `App::mark_settings_dirty` (every resize / move / spawn).
+/// Writes only into a `TempDir`, never the real settings file.
+#[test]
+fn a_hand_edited_open_links_in_survives_a_settings_save() {
+    let mut settings = SettingsState::default();
+    settings.browser.open_links_in = noriba_config::OpenLinksIn::System;
+    let mut app = App::new_test_app_with_settings(settings).expect("test app");
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+    app.mark_settings_dirty();
+    app.settings_save.take().unwrap().flush_and_join();
+
+    assert_eq!(
+        settings_io::load(&path)
+            .expect("settings saved")
+            .browser
+            .open_links_in,
+        noriba_config::OpenLinksIn::System,
+    );
+}
