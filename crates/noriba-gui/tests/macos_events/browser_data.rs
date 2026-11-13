@@ -545,6 +545,19 @@ pub fn closing_the_terminal_releases_the_webview() {
     w.open_url("/b");
     w.until_url("/b");
     assert_eq!(w.services().test_browser_page_count(), 1);
+
+    // The host's own `Close` while the App still declares the page: the
+    // declaration left in the slot does not remake it.
+    w.command(BrowserCommand::Close);
+    w.until("the page is gone again", |w| {
+        w.services().test_browser_page_count() == 0
+    });
+    w.settle(400);
+    assert_eq!(
+        w.services().test_browser_page_count(),
+        0,
+        "a stale declaration remade the closed page"
+    );
 }
 
 pub fn shutdown_releases_every_page_and_a_queued_turn_recreates_none() {
