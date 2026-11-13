@@ -117,7 +117,7 @@ impl ContainerView {
     pub fn page_has_focus(&self) -> bool {
         self.window()
             .and_then(|w| w.firstResponder())
-            .is_some_and(|r| responder_in_page(&r))
+            .is_some_and(|r| responder_in_page(self, &r))
     }
 
     /// Whether `performKeyEquivalent:` asks the router for `event`: not
