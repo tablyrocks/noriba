@@ -94,3 +94,20 @@ impl BrowserSlot {
         self.lock().data_dir.clone()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_clear_data_reports_pending_requests_once() {
+        let slot = BrowserSlot::default();
+        assert!(!slot.take_clear_data());
+        slot.request_clear_data();
+        slot.request_clear_data();
+        assert_eq!(slot.clear_data_requests(), 2);
+        assert!(slot.take_clear_data(), "two requests count as one drain");
+        assert_eq!(slot.clear_data_requests(), 0);
+        assert!(!slot.take_clear_data());
+    }
+}

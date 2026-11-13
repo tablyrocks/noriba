@@ -187,59 +187,18 @@ pub(super) fn draw_modal_showcase(
             url_lines,
             buttons,
         } => {
-            let x = body_rect.x + ModalFrame::BODY_PADDING_DIP;
-            let w = (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0);
-            let mut ly = body_rect.y + ModalFrame::BODY_PADDING_DIP;
-            let line_h = TextStyle::BodyMd.line_height_px();
-            Text::new(
-                Rect::new(x, ly, w, line_h),
-                intro,
-                TextStyle::BodyMd,
-                palette.on_surface,
-            )
-            .with_alpha(alpha)
-            .draw(canvas, fonts);
-            ly += line_h + 4.0;
-            // The host headline: wrapped over as many lines as it needs, never
-            // elided (the same lines the app draws).
-            let host_style = TextStyle::HeadlineSm;
-            let measure = |t: &str| fonts.measure(host_style, t);
-            let host_h = host_style.line_height_px();
-            for (dim, strong) in &host {
-                let mut hx = x;
-                for (piece, color) in [(dim, palette.outline), (strong, palette.on_surface)] {
-                    if piece.is_empty() {
-                        continue;
-                    }
-                    let pw = measure(piece) + 1.0;
-                    // Clipped to the body: a line never runs past the modal.
-                    let clipped = pw.min((x + w - hx).max(0.0));
-                    Text::new(
-                        Rect::new(hx, ly, clipped, host_h),
-                        piece.clone(),
-                        host_style,
-                        color,
-                    )
-                    .with_truncate(TruncateMode::None)
-                    .with_alpha(alpha)
-                    .draw(canvas, fonts);
-                    hx += pw - 1.0;
-                }
-                ly += host_h;
-            }
-            ly += 8.0;
-            let mono_h = TextStyle::CodeBody.line_height_px();
-            for line in &url_lines {
-                Text::new(
-                    Rect::new(x, ly, w, mono_h),
-                    line.clone(),
-                    TextStyle::CodeBody,
-                    palette.on_surface_variant,
-                )
-                .with_alpha(alpha)
-                .draw(canvas, fonts);
-                ly += mono_h + 4.0;
-            }
+            crate::widgets::draw_browser_confirm_body(
+                canvas,
+                fonts,
+                palette,
+                body_rect,
+                &crate::widgets::BrowserConfirmBody {
+                    intro: &intro,
+                    host: &host,
+                    url_lines: &url_lines,
+                },
+                alpha,
+            );
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
         }

@@ -78,8 +78,14 @@ fn logs_never_carry_query_or_path() {
         app.window().open_url("https://a.example/p?token=s3cret\"x");
         app.window().open_url(SECRET_URL);
         app.window().open_url("not a url?token=s3cret/p");
+        // Neither a page message nor a link: only its size may be logged.
+        app.on_viewer_message(&format!(r#"{{"kind":"nope","href":"{SECRET_URL}"}}"#));
     });
     assert_clean(&log);
+    assert!(
+        log.contains("ignored viewer message"),
+        "the ignored-message line never ran: {log}"
+    );
     assert!(
         log.contains("https://a.example"),
         "the host is what is logged"

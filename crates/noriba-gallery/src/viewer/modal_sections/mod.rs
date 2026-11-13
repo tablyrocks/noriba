@@ -21,7 +21,7 @@ pub use draw_modals_page as draw_modal_page;
 
 use crate::primitives::{
     BodyMdCaretMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,
-    Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField, TruncateMode,
+    Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
@@ -36,7 +36,6 @@ use crate::target_wrap::{
     OpenTarget, browser_confirm_height, browser_confirm_height_with_host, confirm_height,
     open_body_lines, open_intro, open_title, wrap_host, wrap_modal_target,
 };
-use crate::text_layout::TextMeasure;
 use showcase::{
     ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons, primary_buttons,
 };

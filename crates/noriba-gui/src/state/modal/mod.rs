@@ -881,6 +881,7 @@ pub enum ModalKeyAction {
     ShellPickerConfirm(NewTerminalShell),
     /// Task 4 (v0.4.0): Terminal Settings confirmed with updated settings and WSL translation flag.
     TerminalSettingsConfirm(noriba_config::settings::TerminalSettings, bool),
+    /// #169: the Terminal tab's Browser button asks to clear browser data.
     ClearBrowserData,
     Ignore,
 }

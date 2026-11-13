@@ -505,6 +505,43 @@ mod tests {
     }
 
     #[test]
+    fn the_link_confirmation_view_carries_the_host_lines_and_the_body_does_not_repeat_them() {
+        use crate::widget_tree::node::ModalFormView;
+        let mut m = Modal::open_in_browser(
+            TerminalId::new(),
+            "https://accounts.google.com.verify-session.example.net:8443/a?b=1".into(),
+        );
+        let ModalFormView::Confirm {
+            host, body_lines, ..
+        } = m.build_form_view(
+            &[],
+            noriba_gallery::primitives::Rect::new(0.0, 0.0, 1000.0, 800.0),
+        )
+        else {
+            panic!("Confirm view expected");
+        };
+        assert!(host.len() > 1, "a long host wraps: {host:?}");
+        let dim: String = host.iter().map(|l| l.dim.as_str()).collect();
+        let strong: String = host.iter().map(|l| l.strong.as_str()).collect();
+        assert_eq!(dim, "accounts.google.com.verify-session.");
+        assert_eq!(strong, "example.net:8443");
+        // The body is the intro + the URL: the host is drawn only as the headline.
+        assert_eq!(
+            body_lines[0],
+            open_intro(OpenTarget::NoribaBrowser, cfg!(target_os = "macos"))
+        );
+        let url_part = body_lines[1..].join("");
+        assert!(url_part.contains("/a?b=1"));
+        assert!(
+            !body_lines
+                .iter()
+                .any(|l| l.contains("accounts.google.com.verify-session.")
+                    && !l.contains("https://")),
+            "the host must not repeat as a plain body line: {body_lines:?}"
+        );
+    }
+
+    #[test]
     fn the_link_confirmation_shows_the_host_with_the_registrable_domain_emphasized() {
         let lines = host_of("https://accounts.google.com.verify-session.example.net:8443/a?b=1");
         let dim: String = lines.iter().map(|l| l.dim.as_str()).collect();
