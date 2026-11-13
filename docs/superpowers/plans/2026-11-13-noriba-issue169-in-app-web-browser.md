@@ -1443,7 +1443,7 @@ pub(super) fn menu_item_allowed(name: &str) -> bool;   // pure; separators colla
 impl Window { pub fn show_in_folder(&self, path: &Path); } // SHOpenFolderAndSelectItems (never opens the file)
 ```
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 ```rust
 // context_menu.rs unit test
@@ -1474,15 +1474,15 @@ impl Window { pub fn show_in_folder(&self, path: &Path); } // SHOpenFolderAndSel
 #[test] fn clear_data_empties_the_profile() { /* set a cookie on 127.0.0.1; ClearData; reload -> document.cookie == "" */ }
 ```
 
-- [ ] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` → 新しいテストが FAIL。
-- [ ] **Step 3: 実装する**
+- [x] **Step 2: 失敗を確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` → 新しいテストが FAIL。
+- [x] **Step 3: 実装する**
   - `DownloadStarting`: `SetHandled(true)` (既定のダウンロード画面を隠す) → 名前 = `sanitize_file_name(ResultFilePath のファイル名)` → `unique_path(download_dir, ..)` を `SetResultFilePath` (保存先はダウンロードフォルダ。テストは上書きのフォルダ。サーバーの名前をそのまま使わない) → `is_executable` なら `GetDeferral` を表に入れて `DownloadConfirm { request }` (答えが `keep: false` なら `SetCancel(true)`、どちらでも `Complete()`)。終わったら (`StateChanged` → `COMPLETED`) `DownloadSaved`。MOTW と SmartScreen は WebView2 に任せる (`IsReputationCheckingRequired = true`)。
   - `ScriptDialogOpening`: `GetDeferral` を表に入れて `Dialog { request, kind, domain: WebUrl::parse(uri).host(), message, default_text }`。答え: Ok → `Accept()`、Text → `SetResultText` + `Accept()`、Leave → `Accept()`、Cancel / Stay → 何もせず、どれも最後に `Complete()`。
   - `ContextMenuRequested`: `GetMenuItems` から `menu_item_allowed` でないものを外し、連続する区切りと端の区切りを外す。
   - `PermissionRequested`: 種類を問わず `COREWEBVIEW2_PERMISSION_STATE_DENY` + `SetHandled(true)`。`ScreenCaptureStarting`: `SetCancel(true)`。`ClientCertificateRequested` / `BasicAuthenticationRequested`: `SetCancel(true)`。
   - `ClearData`: controller があれば、その `Profile2::ClearBrowsingDataAll`。1 つも無く、環境も作っていなければ data dir を消す (環境があるときは消さない)。
-- [ ] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` / `cargo check-win` / `cargo check-mac` → PASS。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(windows): handle browser downloads, dialogs, context menu and permission guards (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 4: 通ることを確かめる** — Run: `cargo test -p noriba-gui --test browser_windows` / `cargo check-win` / `cargo check-mac` → PASS。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "feat(windows): handle browser downloads, dialogs, context menu and permission guards (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - §4[ダウンロード]、§4[アップロード] (`<input type=file>` は OS の画面だけ。Task 1 の計測結果どおりか)、§4[ダイアログ]、§4[右クリックのメニュー・ドラッグ]、§4[権限・証明書・認証]、§4[ログイン情報の保存先] (データを消す)。
