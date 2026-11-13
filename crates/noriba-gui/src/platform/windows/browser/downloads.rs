@@ -250,6 +250,11 @@ pub(super) fn on_download(
     c: &Ctx,
     args: &ICoreWebView2DownloadStartingEventArgs,
 ) -> Option<BrowserEvent> {
+    if c.is_parked() {
+        // A parked page starts no download: cancelled, nothing held.
+        refuse(args);
+        return None;
+    }
     match start(c, args) {
         Ok(ev) => ev,
         Err(e) => {
@@ -352,7 +357,7 @@ impl super::view::BrowserView {
             .map_err(|e| format!("DownloadStarting: {e}"))?;
         }
         let t = tok;
-        self.removers.push(Box::new(move || {
+        self.guard_removers.push(Box::new(move || {
             drop(unsafe { wv4.remove_DownloadStarting(t) })
         }));
 
@@ -374,7 +379,7 @@ impl super::view::BrowserView {
             .map_err(|e| format!("SaveAsUIShowing: {e}"))?;
         }
         let t = tok;
-        self.removers.push(Box::new(move || {
+        self.guard_removers.push(Box::new(move || {
             drop(unsafe { wv25.remove_SaveAsUIShowing(t) })
         }));
         Ok(())

@@ -144,6 +144,19 @@ impl Window {
         super::test_seams::held_clears(self.hwnd)
     }
 
+    /// Test-only: parked pages keep running (not stopped, not blanked), so
+    /// only the guards hold them.
+    #[doc(hidden)]
+    pub fn test_browser_keep_parked_live(&self) {
+        super::test_seams::keep_parked_live(self.hwnd);
+    }
+
+    /// Test-only: the address each parked controller shows now.
+    #[doc(hidden)]
+    pub fn test_browser_parked_sources(&self) -> Vec<String> {
+        super::test_seams::parked_sources(self.hwnd)
+    }
+
     /// Test-only: closed views whose controllers wait for their clears.
     #[doc(hidden)]
     pub fn test_browser_parked_views(&self) -> usize {

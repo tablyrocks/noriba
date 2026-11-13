@@ -50,11 +50,17 @@ impl Drop for Throwaway {
 /// completion of a clear whose controller was closed.
 struct ParkedView {
     controller: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    /// The guard registrations, kept (deny-only) while parked and removed just
+    /// before the controller is closed.
+    guards: Vec<Box<dyn FnOnce()>>,
     waiting: std::collections::BTreeSet<u64>,
 }
 
 impl Drop for ParkedView {
     fn drop(&mut self) {
+        for remove in std::mem::take(&mut self.guards) {
+            remove();
+        }
         if let Err(e) = unsafe { self.controller.Close() } {
             tracing::debug!(error = %e, "browser: closing a parked controller failed");
         }
@@ -125,6 +131,19 @@ impl BrowserHost {
         self.clears.len() as u32
     }
 
+    /// The page address each parked controller shows now (tests).
+    pub(super) fn parked_sources(&self) -> Vec<String> {
+        self.parked
+            .iter()
+            .map(|p| {
+                let mut src = windows::core::PWSTR::null();
+                unsafe { p.controller.CoreWebView2().and_then(|w| w.Source(&mut src)) }
+                    .map(|()| webview2_com::take_pwstr(src))
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
     /// Closed views whose controllers wait for their clears (tests read it).
     pub(super) fn parked_views(&self) -> usize {
         self.parked.len()
@@ -158,9 +177,20 @@ impl BrowserHost {
         if waiting.is_empty() {
             return;
         }
-        if let Some(controller) = v.park() {
+        // A GotFocus whose `PageFocus` is still queued would leave the focus
+        // in a hidden controller: hand it back now when this view had it (or
+        // was the one declared focused).
+        let declared_focus = self
+            .declared
+            .as_ref()
+            .is_some_and(|s| s.terminal == tid && s.focus);
+        if v.page_has_focus || declared_focus {
+            self.hand_focus_back();
+        }
+        if let Some((controller, guards)) = v.park() {
             self.parked.push(ParkedView {
                 controller,
+                guards,
                 waiting,
             });
         }

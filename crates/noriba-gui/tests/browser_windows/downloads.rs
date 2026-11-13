@@ -624,3 +624,126 @@ fn losing_the_browser_process_forgets_every_clear_and_closes_parked_controllers(
     });
     assert_eq!(f.window.test_browser_parked_views(), 0);
 }
+
+/// Visible top-level windows of this process (a popup would add one).
+fn top_level_windows() -> usize {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
+    use windows::core::BOOL;
+    unsafe extern "system" fn count(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == std::process::id() && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            unsafe { *(lparam.0 as *mut usize) += 1 };
+        }
+        BOOL(1)
+    }
+    let mut n = 0usize;
+    unsafe {
+        let _ = EnumWindows(Some(count), LPARAM(&mut n as *mut usize as isize));
+    }
+    n
+}
+
+/// A page that, once armed, tries everything a guard exists for: on a timer
+/// and on `pagehide` it starts a script download, opens a popup and sets the
+/// location to another path.
+fn hostile_page() -> Route {
+    page(
+        "P",
+        "<script>         function fire(){           var a=document.createElement('a');a.href='/dl';a.download='x.bin';           document.body.appendChild(a);a.click();           try{window.open('/popup')}catch(e){}           location.href='/target';         }         addEventListener('pagehide',fire);         </script><button id='b' onclick='setTimeout(fire,2500)'          style='width:120px;height:40px'>go</button>",
+    )
+}
+
+fn parked_page_scenario(keep_live: bool) {
+    let (mut f, dl) = open_with_downloads(&[
+        ("/p", hostile_page()),
+        ("/dl", attachment("attachment; filename=x.bin", "data")),
+        ("/popup", page("Popup", "x")),
+        ("/target", page("Target", "x")),
+    ]);
+    let windows_before = top_level_windows();
+    if keep_live {
+        // The page is neither stopped nor blanked: only the guards hold it.
+        f.window.test_browser_keep_parked_live();
+    }
+    // Arm the timer, then park the view behind a held clear.
+    // A real click arms it, so the popup attempt has a user gesture (without
+    // one Chromium blocks `window.open` before any guard is asked).
+    f.click_element("b");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("Ready(A) is held", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    close_the_pane(&mut f);
+    assert_eq!(f.window.test_browser_parked_views(), 1);
+    // Let the timer and `pagehide` fire against the parked page.
+    f.settle(4500);
+    assert!(
+        names(&dl).is_empty(),
+        "a parked page saved {:?}",
+        names(&dl)
+    );
+    // A cancelled request is still fetched by WebView2 (also while not
+    // parked), so HTTP hits prove nothing here: the empty download folder,
+    // the unchanged address below and the window count do.
+    assert_eq!(
+        top_level_windows(),
+        windows_before,
+        "a parked page opened a window"
+    );
+    let sources = f.window.test_browser_parked_sources();
+    if keep_live {
+        assert!(
+            sources.len() == 1 && sources[0].ends_with("/p"),
+            "a parked page was moved away: {sources:?}"
+        );
+    } else {
+        assert_eq!(
+            sources,
+            vec!["about:blank".to_string()],
+            "the parked page is not blank"
+        );
+    }
+    f.window.test_browser_release_clear_completions();
+    f.until("the parked controller was closed", |f| {
+        f.window.test_browser_parked_views() == 0
+    });
+}
+
+#[test]
+fn a_parked_page_that_keeps_running_is_held_by_the_guards_alone() {
+    parked_page_scenario(true);
+}
+
+#[test]
+fn a_parked_page_is_stopped_and_blanked() {
+    parked_page_scenario(false);
+}
+
+#[test]
+fn a_view_closed_right_after_a_clear_started_finishes_it_without_the_hold_seam() {
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
+    f.window.request_clear_browser_data();
+    // One flush starts the clear; the pane is closed before WebView2 has
+    // necessarily reported it.
+    f.until("the clear started", |f| {
+        f.window.test_browser_clears_in_flight() >= 1 || !f.window.test_browser_clear_pending()
+    });
+    close_the_pane(&mut f);
+    f.until("no clear in flight and nothing parked", |f| {
+        f.window.test_browser_clears_in_flight() == 0 && f.window.test_browser_parked_views() == 0
+    });
+    // A later view needs no clear of its own.
+    f.window.test_browser_hold_clear_completions();
+    let q0 = hits(&f, "/q");
+    f.open_url("/q");
+    f.until("the page loaded without a clear", |f| hits(f, "/q") > q0);
+    assert_eq!(f.window.test_browser_held_clears(), 0, "an extra clear ran");
+    f.window.test_browser_release_clear_completions();
+}

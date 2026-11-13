@@ -89,6 +89,18 @@ pub(super) fn on_dialog(
     c: &Ctx,
     args: &ICoreWebView2ScriptDialogOpeningEventArgs,
 ) -> Option<BrowserEvent> {
+    if c.is_parked() {
+        // A parked page gets the automatic answer at once: nothing is held
+        // or shown.
+        let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
+        if unsafe { args.Kind(&mut kind) }.is_ok()
+            && let Some(kind) = kind_of(kind)
+            && let Err(e) = apply_answer(args, &auto_answer(kind))
+        {
+            tracing::debug!(error = %e, "browser: answering a parked script dialog failed");
+        }
+        return None;
+    }
     let read = || -> windows::core::Result<(DialogKind, String, String, String)> {
         let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
         let (mut uri, mut msg, mut def) = (PWSTR::null(), PWSTR::null(), PWSTR::null());
@@ -220,7 +232,7 @@ impl super::view::BrowserView {
             .map_err(|e| format!("ScriptDialogOpening: {e}"))?;
         }
         let t = tok;
-        self.removers.push(Box::new(move || {
+        self.guard_removers.push(Box::new(move || {
             drop(unsafe { wv.remove_ScriptDialogOpening(t) })
         }));
         Ok(())

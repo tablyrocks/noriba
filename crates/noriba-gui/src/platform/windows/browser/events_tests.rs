@@ -98,10 +98,41 @@ fn nav_maybe(uri: Option<&'static str>, frame: FrameKind) -> (Option<BrowserEven
         cancelled: Cell::new(false),
     }
     .into();
-    let ev = on_navigation_starting(&iface, frame);
+    let ev = on_navigation_starting(&iface, frame, false);
     let mut cancel = BOOL::default();
     unsafe { iface.Cancel(&mut cancel).unwrap() };
     (ev, cancel.as_bool())
+}
+
+/// The decision for a parked view (only `about:blank` may start).
+fn nav_parked(uri: &'static str, frame: FrameKind) -> bool {
+    let iface: ICoreWebView2NavigationStartingEventArgs = FakeNav {
+        uri: Some(uri),
+        cancelled: Cell::new(false),
+    }
+    .into();
+    on_navigation_starting(&iface, frame, true);
+    let mut cancel = BOOL::default();
+    unsafe { iface.Cancel(&mut cancel).unwrap() };
+    cancel.as_bool()
+}
+
+#[test]
+fn a_parked_view_may_only_go_to_about_blank() {
+    for frame in [FrameKind::TopLevel, FrameKind::Frame] {
+        assert!(!nav_parked("about:blank", frame));
+        assert!(!nav_parked("ABOUT:BLANK", frame));
+        for uri in [
+            "https://example.com/",
+            "http://localhost/x",
+            "about:srcdoc",
+            "data:text/html,x",
+            "blob:https://a/1",
+            "file:///c:/x",
+        ] {
+            assert!(nav_parked(uri, frame), "{uri} {frame:?}");
+        }
+    }
 }
 
 #[test]

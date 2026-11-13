@@ -40,6 +40,9 @@ pub(super) struct Ctx {
     pub(super) tid: TerminalId,
     generation: Arc<AtomicU64>,
     cert_error: Arc<AtomicBool>,
+    /// The view was parked (closed for the App, controller kept until its
+    /// profile clears completed): the guards only deny and say nothing.
+    parked: Arc<AtomicBool>,
 }
 
 impl Ctx {
@@ -47,7 +50,15 @@ impl Ctx {
         HWND(self.raw as *mut core::ffi::c_void)
     }
 
+    /// A parked view is detached from the App.
+    pub(super) fn is_parked(&self) -> bool {
+        self.parked.load(Ordering::Acquire)
+    }
+
     pub(super) fn send(&self, ev: BrowserEvent) {
+        if self.is_parked() {
+            return;
+        }
         super::send_event(
             self.hwnd(),
             self.tid,
@@ -71,8 +82,12 @@ fn uri_of(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Res
 fn on_navigation_starting(
     args: &ICoreWebView2NavigationStartingEventArgs,
     frame: FrameKind,
+    parked: bool,
 ) -> Option<BrowserEvent> {
     let allowed = match uri_of(args) {
+        // A parked page may only go to `about:blank` (what the host sent it
+        // to); nothing a script starts after that is allowed.
+        Ok(uri) if parked => uri.eq_ignore_ascii_case("about:blank"),
         Ok(uri) => navigation_allowed(&uri, frame),
         Err(e) => {
             tracing::warn!(error = %e, "browser: unreadable navigation URI, cancelling");
@@ -167,6 +182,7 @@ impl BrowserView {
             tid: self.tid,
             generation: self.generation.clone(),
             cert_error: self.cert_error.clone(),
+            parked: self.parked.clone(),
         }
     }
 
@@ -185,7 +201,9 @@ impl BrowserView {
             wv.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if let Some(ev) = on_navigation_starting(&args, FrameKind::TopLevel) {
+                    if let Some(ev) =
+                        on_navigation_starting(&args, FrameKind::TopLevel, cc.is_parked())
+                    {
                         // An allowed navigation: the next document's
                         // certificate state starts clean. The document
                         // itself starts at its commit (`ContentLoading`),
@@ -203,7 +221,7 @@ impl BrowserView {
             )
             .map_err(e("NavigationStarting"))?;
             let (w, t) = (wv.clone(), tok);
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(w.remove_NavigationStarting(t))));
 
             // Frames, nested ones included.
@@ -211,7 +229,9 @@ impl BrowserView {
             wv.add_FrameNavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if let Some(ev) = on_navigation_starting(&args, FrameKind::Frame) {
+                    if let Some(ev) =
+                        on_navigation_starting(&args, FrameKind::Frame, cc.is_parked())
+                    {
                         cc.send(ev);
                     }
                     Ok(())
@@ -220,7 +240,7 @@ impl BrowserView {
             )
             .map_err(e("FrameNavigationStarting"))?;
             let (w, t) = (wv.clone(), tok);
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(w.remove_FrameNavigationStarting(t))));
 
             // External app schemes (`mailto:`, `ms-settings:`, ...) always
@@ -239,7 +259,7 @@ impl BrowserView {
             )
             .map_err(e("LaunchingExternalUriScheme"))?;
             let t = tok;
-            self.removers.push(Box::new(move || {
+            self.guard_removers.push(Box::new(move || {
                 drop(wv18.remove_LaunchingExternalUriScheme(t))
             }));
 
@@ -249,6 +269,10 @@ impl BrowserView {
                 &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                     let Some(args) = args else { return Ok(()) };
                     args.SetHandled(true)?;
+                    if cc.is_parked() {
+                        // Handled, no window, no navigation.
+                        return Ok(());
+                    }
                     let mut raw = PWSTR::null();
                     // Fail closed: an unreadable URI is a refused one.
                     let uri = match args.Uri(&mut raw) {
@@ -275,7 +299,7 @@ impl BrowserView {
             )
             .map_err(e("NewWindowRequested"))?;
             let (w, t) = (wv.clone(), tok);
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(w.remove_NewWindowRequested(t))));
 
             // Where the page is, and what it can do.
@@ -387,7 +411,7 @@ impl BrowserView {
             )
             .map_err(e("ServerCertificateErrorDetected"))?;
             let t = tok;
-            self.removers.push(Box::new(move || {
+            self.guard_removers.push(Box::new(move || {
                 drop(wv14.remove_ServerCertificateErrorDetected(t))
             }));
 

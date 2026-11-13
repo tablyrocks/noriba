@@ -58,6 +58,9 @@ impl AttachFailure {
     }
 }
 
+/// A detached view's controller and the guard removers still to run.
+pub(super) type Detached = (ICoreWebView2Controller, Vec<Box<dyn FnOnce()>>);
+
 pub(super) struct BrowserView {
     pub(super) hwnd: HWND,
     pub(super) tid: TerminalId,
@@ -66,8 +69,17 @@ pub(super) struct BrowserView {
     pub(super) webview: ICoreWebView2,
     visual: IDCompositionVisual,
     dcomp: noriba_render::d2d::Composition,
-    /// Event registrations, removed first in `close`.
+    /// Event registrations that talk to the App, removed first in `close`
+    /// and in `park`.
     pub(super) removers: Vec<Box<dyn FnOnce()>>,
+    /// The guards (navigation, new windows, external apps, certificates,
+    /// permissions, auth, downloads, dialogs, menu): they stay registered
+    /// while the view is parked (deny-only, see `parked`) and go with the
+    /// controller.
+    pub(super) guard_removers: Vec<Box<dyn FnOnce()>>,
+    /// Set by `park`: the guards stop talking to the App and deny whatever the
+    /// old page still tries.
+    pub(super) parked: Arc<AtomicBool>,
     closed: bool,
     /// The generation of the page shown; read by the callbacks so every
     /// event carries the page it belongs to.
@@ -153,6 +165,8 @@ impl BrowserView {
             visual,
             dcomp: dcomp.clone(),
             removers: Vec::new(),
+            guard_removers: Vec::new(),
+            parked: Arc::new(AtomicBool::new(false)),
             closed: false,
             generation: Arc::new(AtomicU64::new(generation)),
             cert_error: Arc::new(AtomicBool::new(false)),
@@ -323,38 +337,47 @@ impl BrowserView {
     /// Remove the event registrations, detach the visual, `Controller.Close()`;
     /// the COM references go with `self`.
     pub(super) fn close(&mut self) {
-        if let Some(controller) = self.detach()
-            && let Err(e) = unsafe { controller.Close() }
-        {
-            tracing::debug!(error = %e, "browser: Controller.Close failed");
+        if let Some((controller, guards)) = self.detach() {
+            for remove in guards {
+                remove();
+            }
+            if let Err(e) = unsafe { controller.Close() } {
+                tracing::debug!(error = %e, "browser: Controller.Close failed");
+            }
         }
     }
 
-    /// Like `close`, but the controller is hidden and handed back still open:
-    /// a profile clear started through it can only complete while it lives.
-    /// The caller closes it once its clears arrived. `None` when the view was
-    /// closed already.
-    pub(super) fn park(&mut self) -> Option<ICoreWebView2Controller> {
+    /// Like `close`, but the controller is hidden and handed back still open
+    /// together with its guard removers: a profile clear started through it
+    /// can only complete while it lives. The guards stay registered and now
+    /// only deny (`parked`), so the old page cannot download, open windows,
+    /// navigate away or ask for anything meanwhile. The caller closes the
+    /// controller (after the guard removers) once its clears arrived. `None`
+    /// when the view was closed already.
+    pub(super) fn park(&mut self) -> Option<Detached> {
         if self.closed {
             return None;
         }
-        // The guards (navigation, permissions, downloads, new windows) are
-        // removed by `detach`, so the page must stop running first: stop the
-        // load and leave for `about:blank` (allowed) while they still stand.
-        unsafe {
-            let _ = self.webview.Stop();
-            let _ = self
-                .webview
-                .Navigate(&windows::core::HSTRING::from("about:blank"));
+        // Deny-only first, then stop the page and blank it (allowed) while
+        // every guard still stands.
+        self.parked
+            .store(true, std::sync::atomic::Ordering::Release);
+        if !super::test_seams::parked_stays_live(self.hwnd) {
+            unsafe {
+                let _ = self.webview.Stop();
+                let _ = self
+                    .webview
+                    .Navigate(&windows::core::HSTRING::from("about:blank"));
+            }
         }
-        let controller = self.detach()?;
+        let (controller, guards) = self.detach()?;
         let _ = unsafe { controller.SetIsVisible(false) };
-        Some(controller)
+        Some((controller, guards))
     }
 
-    /// Everything `close` does except `Controller.Close`; the controller is
-    /// returned for the caller to close or park.
-    fn detach(&mut self) -> Option<ICoreWebView2Controller> {
+    /// Everything `close` does except removing the guards and
+    /// `Controller.Close`; those are returned for the caller to run or park.
+    fn detach(&mut self) -> Option<Detached> {
         if std::mem::replace(&mut self.closed, true) {
             return None;
         }
@@ -366,7 +389,10 @@ impl BrowserView {
             remove();
         }
         visual::unhook_visual(&self.composition, &self.visual, &self.dcomp);
-        Some(self.controller.clone())
+        Some((
+            self.controller.clone(),
+            std::mem::take(&mut self.guard_removers),
+        ))
     }
 }
 

@@ -76,7 +76,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("PermissionRequested"))?;
             let (w, t) = (wv.clone(), tok);
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(w.remove_PermissionRequested(t))));
 
             let cc = c.clone();
@@ -94,7 +94,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ScreenCaptureStarting"))?;
             let t = tok;
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(wv27.remove_ScreenCaptureStarting(t))));
 
             let wv5: ICoreWebView2_5 = wv.cast().map_err(e("WebView2_5"))?;
@@ -111,7 +111,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ClientCertificateRequested"))?;
             let t = tok;
-            self.removers.push(Box::new(move || {
+            self.guard_removers.push(Box::new(move || {
                 drop(wv5.remove_ClientCertificateRequested(t))
             }));
 
@@ -129,7 +129,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("BasicAuthenticationRequested"))?;
             let t = tok;
-            self.removers.push(Box::new(move || {
+            self.guard_removers.push(Box::new(move || {
                 drop(wv10.remove_BasicAuthenticationRequested(t))
             }));
 
@@ -147,7 +147,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ContextMenuRequested"))?;
             let t = tok;
-            self.removers
+            self.guard_removers
                 .push(Box::new(move || drop(wv11.remove_ContextMenuRequested(t))));
         }
         Ok(())

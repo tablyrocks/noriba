@@ -44,6 +44,9 @@ thread_local! {
     static FAIL_ATTACH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     static FAIL_CLEAR: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     /// Windows whose clear completions are held back; what was held.
+    /// Windows whose parked pages are not stopped and blanked (so a test can
+    /// prove the guards alone hold a page that keeps running).
+    static KEEP_PARKED_LIVE: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     static HOLD_CLEAR: RefCell<HashMap<isize, Vec<HeldClear>>> = RefCell::new(HashMap::new());
 }
 
@@ -98,6 +101,15 @@ pub(super) fn take_clear_failure(hwnd: HWND) -> bool {
 
 type HeldClear = (super::profile::ClearVia, Result<(), String>);
 
+/// Do not stop and blank a page when its view is parked.
+pub fn keep_parked_live(hwnd: HWND) {
+    KEEP_PARKED_LIVE.with(|s| s.borrow_mut().insert(key(hwnd)));
+}
+
+pub(super) fn parked_stays_live(hwnd: HWND) -> bool {
+    KEEP_PARKED_LIVE.with(|s| s.borrow().contains(&key(hwnd)))
+}
+
 /// Hold every clear completion of this window until `release_clear`.
 pub fn hold_clear(hwnd: HWND) {
     HOLD_CLEAR.with(|m| {
@@ -133,6 +145,7 @@ pub fn release_clear(hwnd: HWND) {
 /// A destroyed window keeps no seam.
 pub(super) fn clear_window(hwnd: HWND) {
     HOLD_CLEAR.with(|m| m.borrow_mut().remove(&key(hwnd)));
+    KEEP_PARKED_LIVE.with(|s| s.borrow_mut().remove(&key(hwnd)));
     FAIL_CLEAR.with(|s| s.borrow_mut().remove(&key(hwnd)));
     FAILED_INTERFACE.with(|m| m.borrow_mut().remove(&key(hwnd)));
     FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)));
@@ -215,6 +228,11 @@ pub fn allow_external_drop(hwnd: HWND, tid: TerminalId) -> Option<bool> {
 /// Completions the hold seam is keeping right now.
 pub fn held_clears(hwnd: HWND) -> usize {
     HOLD_CLEAR.with(|m| m.borrow().get(&key(hwnd)).map_or(0, |h| h.len()))
+}
+
+/// The address each parked controller shows now.
+pub fn parked_sources(hwnd: HWND) -> Vec<String> {
+    super::with_host(hwnd, |h| h.parked_sources()).unwrap_or_default()
 }
 
 /// Closed views whose controllers wait for their clears.
