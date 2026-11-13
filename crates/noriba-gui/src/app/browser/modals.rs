@@ -295,7 +295,7 @@ impl App {
         true
     }
 
-    /// The Browser row's button: ask "Clear browser data?" over the settings.
+    /// The Web Browser tab's button: ask "Clear browser data?" over the settings.
     /// Asked once: the same question already on top adds nothing.
     pub(in crate::app) fn ask_to_clear_browser_data(&mut self) {
         let asked = self

@@ -141,3 +141,28 @@ fn cancelling_settings_keeps_open_links_in() {
         noriba_config::OpenLinksIn::Noriba
     );
 }
+
+/// The settings modal opened through the app starts its "Open links in"
+/// switch from the stored value, so a Save that leaves the switch alone keeps
+/// it (it must not fall back to the default).
+#[test]
+fn opening_settings_shows_the_stored_open_links_in_and_save_keeps_it() {
+    use noriba_gui::state::modal::ModalForm;
+    let mut settings = SettingsState::default();
+    settings.browser.open_links_in = noriba_config::OpenLinksIn::System;
+    let mut app = App::new_test_app_with_settings(settings).expect("test app");
+    app.open_terminal_settings_modal();
+    let ModalForm::TerminalSettings(state) = &app.modal_stack().last().expect("modal").form else {
+        panic!("settings modal expected");
+    };
+    assert_eq!(
+        state.open_links_in_to_commit(),
+        noriba_config::OpenLinksIn::System
+    );
+    let terminal = app.settings.terminal.clone();
+    app.confirm_terminal_settings(terminal, false);
+    assert_eq!(
+        app.settings.browser.open_links_in,
+        noriba_config::OpenLinksIn::System
+    );
+}
