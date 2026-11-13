@@ -199,6 +199,7 @@ fn the_third_dialog_within_ten_seconds_offers_mute_and_mute_dismisses_until_navi
 
     // The fourth: check the "Stop dialogs from this page" box, then answer
     // (Cancel): the harmless answer, and the document is muted.
+    app.test_on_browser_event_at(a, g, dialog(10, DialogKind::Confirm), t0);
     app.dispatch(WidgetAction::ModalStop);
     app.dispatch(WidgetAction::ModalCancel);
     settle(&mut app);
