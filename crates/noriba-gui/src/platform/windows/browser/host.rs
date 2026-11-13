@@ -5,7 +5,9 @@
 
 use std::collections::HashMap;
 
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Environment,
+};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::SetCursor;
@@ -49,10 +51,11 @@ impl Drop for Throwaway {
 /// profile clear started through it has completed: WebView2 never calls the
 /// completion of a clear whose controller was closed.
 struct ParkedView {
-    controller: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    controller: ICoreWebView2Controller,
     /// The guard registrations, kept (deny-only) while parked and removed just
     /// before the controller is closed.
     guards: Vec<Box<dyn FnOnce()>>,
+    /// Ids of this view's clears not completed yet.
     waiting: std::collections::BTreeSet<u64>,
 }
 
@@ -127,8 +130,8 @@ impl BrowserHost {
         }
     }
 
-    pub(super) fn clears_in_flight(&self) -> u32 {
-        self.clears.len() as u32
+    pub(super) fn clears_in_flight(&self) -> usize {
+        self.clears.len()
     }
 
     /// The page address each parked controller shows now (tests).
@@ -153,7 +156,7 @@ impl BrowserHost {
     /// from the clear's unique id; the id is counted until its completion.
     fn begin_clear(
         &mut self,
-        webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+        webview: &ICoreWebView2,
         make: impl FnOnce(u64) -> super::profile::ClearVia,
     ) -> u64 {
         let id = self.clears.begin();
@@ -168,6 +171,17 @@ impl BrowserHost {
         let Some(ViewSlot::Ready(mut v)) = self.views.remove(&tid) else {
             return;
         };
+        // The page is about to go away with keyboard focus: hand it back
+        // first (like `fail`). A GotFocus whose `PageFocus` is still queued
+        // would otherwise leave the focus in a hidden, parked controller, so
+        // the view the App declared focused counts too.
+        let declared_focus = self
+            .declared
+            .as_ref()
+            .is_some_and(|s| s.terminal == tid && s.focus);
+        if v.page_has_focus || declared_focus {
+            self.hand_focus_back();
+        }
         let waiting: std::collections::BTreeSet<u64> = v
             .clears
             .iter()
@@ -176,16 +190,6 @@ impl BrowserHost {
             .collect();
         if waiting.is_empty() {
             return;
-        }
-        // A GotFocus whose `PageFocus` is still queued would leave the focus
-        // in a hidden controller: hand it back now when this view had it (or
-        // was the one declared focused).
-        let declared_focus = self
-            .declared
-            .as_ref()
-            .is_some_and(|s| s.terminal == tid && s.focus);
-        if v.page_has_focus || declared_focus {
-            self.hand_focus_back();
         }
         if let Some((controller, guards)) = v.park() {
             self.parked.push(ParkedView {
@@ -657,14 +661,10 @@ impl BrowserHost {
                 BrowserCommand::Close => {
                     if let Some(ViewSlot::Ready(v)) = self.views.get(&tid) {
                         let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
-                        let had_focus = v.page_has_focus;
                         self.suppress(tid, g);
-                        // The page is about to go away with keyboard focus:
-                        // hand it back first (like `fail`).
-                        if had_focus {
-                            self.hand_focus_back();
-                        }
                     }
+                    // `remove_view` hands the keyboard focus back when the page
+                    // had it (once, whether the view is closed or parked).
                     self.remove_view(tid);
                 }
                 BrowserCommand::AnswerDialog { request, answer } => {

@@ -653,7 +653,20 @@ fn top_level_windows() -> usize {
 fn hostile_page() -> Route {
     page(
         "P",
-        "<script>         function fire(){           var a=document.createElement('a');a.href='/dl';a.download='x.bin';           document.body.appendChild(a);a.click();           try{window.open('/popup')}catch(e){}           location.href='/target';         }         addEventListener('pagehide',fire);         </script><button id='b' onclick='setTimeout(fire,2500)'          style='width:120px;height:40px'>go</button>",
+        concat!(
+            "<script>",
+            "function fire(){",
+            " var a=document.createElement('a');",
+            " a.href='/dl';a.download='x.bin';",
+            " document.body.appendChild(a);a.click();",
+            " try{window.open('/popup')}catch(e){}",
+            " location.href='/target';",
+            "}",
+            "addEventListener('pagehide',fire);",
+            "</script>",
+            "<button id='b' onclick='setTimeout(fire,2500)'",
+            " style='width:120px;height:40px'>go</button>",
+        ),
     )
 }
 
@@ -678,6 +691,8 @@ fn parked_page_scenario(keep_live: bool) {
     f.until("Ready(A) is held", |f| {
         f.window.test_browser_held_clears() == 1
     });
+    let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
+    let tried_before = hits(&f, "/dl") + hits(&f, "/target");
     close_the_pane(&mut f);
     assert_eq!(f.window.test_browser_parked_views(), 1);
     // Let the timer and `pagehide` fire against the parked page.
@@ -687,9 +702,17 @@ fn parked_page_scenario(keep_live: bool) {
         "a parked page saved {:?}",
         names(&dl)
     );
-    // A cancelled request is still fetched by WebView2 (also while not
-    // parked), so HTTP hits prove nothing here: the empty download folder,
-    // the unchanged address below and the window count do.
+    // HTTP hits do not prove a navigation, only that the page tried (WebView2
+    // fetches a cancelled request too, parked or not). What proves the guards
+    // held is the empty download folder, the unchanged address below and the
+    // window count; the hits are the positive control that the script ran.
+    if keep_live {
+        assert!(
+            hits(&f, "/dl") + hits(&f, "/target") > tried_before,
+            "the hostile script never ran while parked: {:?}",
+            f.http.hits()
+        );
+    }
     assert_eq!(
         top_level_windows(),
         windows_before,
@@ -729,16 +752,37 @@ fn a_view_closed_right_after_a_clear_started_finishes_it_without_the_hold_seam()
     let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
     f.until("title P", |f| f.page().title == "P");
     let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
-    f.window.request_clear_browser_data();
-    // One flush starts the clear; the pane is closed before WebView2 has
-    // necessarily reported it.
-    f.until("the clear started", |f| {
-        f.window.test_browser_clears_in_flight() >= 1 || !f.window.test_browser_clear_pending()
-    });
-    close_the_pane(&mut f);
-    f.until("no clear in flight and nothing parked", |f| {
-        f.window.test_browser_clears_in_flight() == 0 && f.window.test_browser_parked_views() == 0
-    });
+    // The completion may beat the Close in a given attempt (no hold seam), so
+    // the cycle is retried a bounded number of times; at least one attempt
+    // must have parked the view, or the test proved nothing.
+    let mut parked_once = false;
+    for attempt in 0..6 {
+        if attempt > 0 {
+            f.open_url("/p");
+            f.until("title P", |f| f.page().title == "P");
+        }
+        f.window.request_clear_browser_data();
+        // `begin_clear` counts the clear synchronously, so this is the first
+        // moment the pane can be closed with the clear running.
+        f.until("the clear started", |f| {
+            f.window.test_browser_clears_in_flight() >= 1
+        });
+        close_the_pane(&mut f);
+        if f.window.test_browser_parked_views() == 1 {
+            parked_once = true;
+        }
+        f.until("no clear in flight and nothing parked", |f| {
+            f.window.test_browser_clears_in_flight() == 0
+                && f.window.test_browser_parked_views() == 0
+        });
+        if parked_once {
+            break;
+        }
+    }
+    assert!(
+        parked_once,
+        "no attempt closed the view while its clear was running"
+    );
     // A later view needs no clear of its own.
     f.window.test_browser_hold_clear_completions();
     let q0 = hits(&f, "/q");

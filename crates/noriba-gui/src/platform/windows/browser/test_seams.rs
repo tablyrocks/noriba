@@ -43,10 +43,10 @@ thread_local! {
     static FAILED_INTERFACE: RefCell<HashMap<isize, &'static str>> = RefCell::new(HashMap::new());
     static FAIL_ATTACH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     static FAIL_CLEAR: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
-    /// Windows whose clear completions are held back; what was held.
     /// Windows whose parked pages are not stopped and blanked (so a test can
     /// prove the guards alone hold a page that keeps running).
     static KEEP_PARKED_LIVE: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    /// Windows whose clear completions are held back; what was held.
     static HOLD_CLEAR: RefCell<HashMap<isize, Vec<HeldClear>>> = RefCell::new(HashMap::new());
 }
 
@@ -241,7 +241,7 @@ pub fn parked_views(hwnd: HWND) -> usize {
 }
 
 /// Profile clears started and not completed yet.
-pub fn clears_in_flight(hwnd: HWND) -> u32 {
+pub fn clears_in_flight(hwnd: HWND) -> usize {
     super::with_host(hwnd, |h| h.clears_in_flight()).unwrap_or(0)
 }
 

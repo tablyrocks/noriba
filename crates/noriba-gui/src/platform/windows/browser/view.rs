@@ -2,7 +2,7 @@
 //! `host.rs`, locked down in `configure`, wired to the host in `events.rs`.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use webview2_com::ExecuteScriptCompletedHandler;
@@ -360,18 +360,19 @@ impl BrowserView {
         }
         // Deny-only first, then stop the page and blank it (allowed) while
         // every guard still stands.
-        self.parked
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.parked.store(true, Ordering::Release);
         if !super::test_seams::parked_stays_live(self.hwnd) {
-            unsafe {
-                let _ = self.webview.Stop();
-                let _ = self
-                    .webview
-                    .Navigate(&windows::core::HSTRING::from("about:blank"));
+            if let Err(e) = unsafe { self.webview.Stop() } {
+                tracing::debug!(error = %e, "browser: stopping a parked page failed");
+            }
+            if let Err(e) = unsafe { self.webview.Navigate(&HSTRING::from("about:blank")) } {
+                tracing::debug!(error = %e, "browser: blanking a parked page failed");
             }
         }
         let (controller, guards) = self.detach()?;
-        let _ = unsafe { controller.SetIsVisible(false) };
+        if let Err(e) = unsafe { controller.SetIsVisible(false) } {
+            tracing::debug!(error = %e, "browser: hiding a parked controller failed");
+        }
         Some((controller, guards))
     }
 

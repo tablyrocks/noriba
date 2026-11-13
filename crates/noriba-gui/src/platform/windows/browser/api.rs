@@ -165,7 +165,7 @@ impl Window {
 
     /// Test-only: profile clears started and not completed yet.
     #[doc(hidden)]
-    pub fn test_browser_clears_in_flight(&self) -> u32 {
+    pub fn test_browser_clears_in_flight(&self) -> usize {
         super::test_seams::clears_in_flight(self.hwnd)
     }
 
