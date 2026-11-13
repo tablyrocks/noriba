@@ -505,6 +505,17 @@ fn draw_terminal_tab(
     .draw(canvas, fonts);
     draw_setting_button(canvas, fonts, palette, alpha, &view.copy_on_select);
     draw_setting_button(canvas, fonts, palette, alpha, &view.right_click_paste);
+
+    // ── 4c. Browser Section (#169) ──
+    Text::new(
+        Rect::new(x0, view.clear_browser_data.0.y - 20.0, 230.0, 16.0),
+        "Browser",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(canvas, fonts);
+    draw_setting_button(canvas, fonts, palette, alpha, &view.clear_browser_data);
 }
 
 /// One toggle / selector button of the Terminal Settings modal: teal when

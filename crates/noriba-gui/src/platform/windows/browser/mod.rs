@@ -63,6 +63,18 @@ impl Window {
         of(self.hwnd).push_command(tid, cmd);
     }
 
+    /// "Clear browser data" was confirmed: the host deletes the shared
+    /// profile folder (no terminal or page needed).
+    pub fn request_clear_browser_data(&self) {
+        of(self.hwnd).request_clear_data();
+    }
+
+    /// Test-only: the clear-data requests not yet taken by the host.
+    #[doc(hidden)]
+    pub fn test_browser_clear_data_requests(&self) -> u32 {
+        of(self.hwnd).clear_data_requests()
+    }
+
     /// Test-only: the last declared browser surface.
     #[doc(hidden)]
     pub fn test_browser_surface(&self) -> Option<BrowserSurfaceSpec> {

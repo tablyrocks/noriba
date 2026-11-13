@@ -73,6 +73,7 @@ mod hover;
 use hover::draw_hover_overlay;
 
 mod modal;
+mod modal_host;
 pub use modal::draw_modal_window;
 use modal::{draw_modal, draw_scrim, push_modal_hits};
 

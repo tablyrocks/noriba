@@ -6,6 +6,7 @@
 //! a `BrowserEvent` is never logged with `?ev` (it carries URLs and titles).
 
 mod ipc;
+mod links;
 mod modals;
 
 #[cfg(test)]
@@ -40,6 +41,12 @@ impl App {
         self.state.open_web(tid, url);
         self.mark_dirty();
         self.invalidate();
+    }
+
+    /// Test-only: where a clicked link goes (the setting `link_route` reads).
+    #[doc(hidden)]
+    pub fn test_set_open_links_in(&mut self, to: noriba_config::browser::OpenLinksIn) {
+        self.settings.browser.open_links_in = to;
     }
 
     /// Closes one pane of `tid`: the named slot, or (`None`) the front pane.

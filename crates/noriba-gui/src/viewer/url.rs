@@ -28,6 +28,12 @@ pub fn validate_web_url(url: &str) -> Option<String> {
     Some(format!("{scheme}://{rest}"))
 }
 
+/// What a log may say about `url`: its scheme and host only (the path, query
+/// and fragment can hold tokens), or `"<invalid url>"` when it does not parse.
+pub fn redacted_for_log(url: &str) -> String {
+    WebUrl::parse(url).map_or_else(|_| "<invalid url>".to_owned(), |u| u.redacted())
+}
+
 /// The stricter gate for a URL clicked in the terminal (#3), so the
 /// confirmation shows exactly where it goes: [`validate_web_url`] (the
 /// shell-launcher character gate), then [`WebUrl::parse`] (the one parser:

@@ -7,9 +7,10 @@ mod page_messages;
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, LinkSource, PageMessage};
 
 use super::App;
+use crate::browser::link_route::LinkOrigin;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
@@ -390,7 +391,9 @@ impl App {
     /// string from the WebView). Malformed messages are ignored.
     pub fn on_viewer_message(&mut self, json: &str) {
         let Ok(msg) = noriba_viewer::protocol::decode_page_message(json) else {
-            tracing::debug!(%json, "ignored viewer message");
+            // Only the size: a link message carries a full URL (query
+            // included) that must not reach the log.
+            tracing::debug!(len = json.len(), "ignored viewer message");
             return;
         };
         let Some(tid) = self.state.active_terminal else {
@@ -436,7 +439,9 @@ impl App {
                     tracing::debug!("viewer copy: clipboard write failed");
                 }
             }
-            PageMessage::Link { href, .. } => self.viewer_follow_link(tid, &href),
+            PageMessage::Link { href, text, source } => {
+                self.viewer_follow_link(tid, &href, text, source);
+            }
             PageMessage::Scroll {
                 ratio,
                 version,
@@ -498,13 +503,31 @@ impl App {
         }
     }
 
-    /// Spec §4.5 / §7.3: `http(s)` opens in the browser, a relative Markdown
-    /// file inside the document's folder opens in this viewer, everything
-    /// else (other schemes, absolute paths, escapes) is ignored.
-    fn viewer_follow_link(&mut self, tid: TerminalId, href: &str) {
+    /// Spec §4.5 / §7.3: `http(s)` goes through `route_web_link` (the page's
+    /// `source` and `text` say whether the visible text is the target; a
+    /// page that sends neither counts as "different" and asks), a relative
+    /// Markdown file inside the document's folder opens in this viewer,
+    /// everything else (other schemes, absolute paths, escapes) is ignored.
+    fn viewer_follow_link(
+        &mut self,
+        tid: TerminalId,
+        href: &str,
+        text: Option<String>,
+        source: Option<LinkSource>,
+    ) {
         let lower = href.to_ascii_lowercase();
         if lower.starts_with("https://") || lower.starts_with("http://") {
-            self.window().open_url(href);
+            let Some(url) = crate::viewer::url::validate_link_url(href)
+                .and_then(|u| noriba_viewer::web::WebUrl::parse(&u).ok())
+            else {
+                return;
+            };
+            let origin = match source {
+                Some(LinkSource::Markdown) => LinkOrigin::Markdown { text },
+                Some(LinkSource::Pdf) => LinkOrigin::Pdf,
+                None => LinkOrigin::OldPage,
+            };
+            self.route_web_link(tid, url, origin, false);
             return;
         }
         // Anchors stay in the page; javascript:, data:, file: and absolute

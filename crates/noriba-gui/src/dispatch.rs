@@ -302,6 +302,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsBellMode
         | WidgetId::TerminalSettingsCopyOnSelect
         | WidgetId::TerminalSettingsRightClickPaste
+        | WidgetId::TerminalSettingsClearBrowserData
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
         | WidgetId::TerminalSettingsOptionAsMeta => {
@@ -482,6 +483,7 @@ mod tests {
         for widget in [
             WidgetId::TerminalSettingsCopyOnSelect,
             WidgetId::TerminalSettingsRightClickPaste,
+            WidgetId::TerminalSettingsClearBrowserData,
             WidgetId::TerminalSettingsOsNotifications,
             WidgetId::TerminalSettingsHideMessage,
         ] {

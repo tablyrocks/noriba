@@ -90,7 +90,7 @@ fn set_tab(modal: &mut Modal, tab: SettingsTab) {
 fn settings_opens_on_the_terminal_tab_titled_settings() {
     let mut modal = settings_modal();
     let viewport = Rect::new(0.0, 0.0, 1280.0, 900.0);
-    assert_eq!(modal.desired_size(), (540.0, 600.0));
+    assert_eq!(modal.desired_size(), (540.0, 660.0));
     let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
         panic!("terminal settings view");
     };
@@ -203,6 +203,7 @@ fn tab_order_stays_inside_each_tab() {
         s.bottom_left_focus(),
         F::CopyOnSelect,
         F::RightClickPaste,
+        F::ClearBrowserData,
         F::Cancel,
         F::Save,
     ];

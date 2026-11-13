@@ -367,19 +367,27 @@ fn the_link_confirmation_and_clear_data_confirmation_act_only_on_confirm() {
     app.push_modal(crate::state::modal::Modal::clear_browser_data());
     app.close_top_modal_cancel();
     settle(&mut app);
-    assert!(
-        !answers(&app)
-            .iter()
-            .any(|(_, c)| *c == BrowserCommand::ClearData)
-    );
+    assert_eq!(app.window().test_browser_clear_data_requests(), 0);
     app.push_modal(crate::state::modal::Modal::clear_browser_data());
     app.dispatch(WidgetAction::ModalDestructive);
     settle(&mut app);
-    assert!(
-        answers(&app)
-            .iter()
-            .any(|(_, c)| *c == BrowserCommand::ClearData)
-    );
+    assert_eq!(app.window().test_browser_clear_data_requests(), 1);
+}
+
+#[test]
+fn clearing_browser_data_works_with_no_terminal_and_no_web_view() {
+    let _guard = super::viewer_test_guard();
+    let mut app = App::new_test_app().unwrap();
+    assert_eq!(app.state().active_terminal, None);
+    app.push_modal(crate::state::modal::Modal::clear_browser_data());
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert_eq!(app.window().test_browser_clear_data_requests(), 0);
+    app.push_modal(crate::state::modal::Modal::clear_browser_data());
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert_eq!(app.window().test_browser_clear_data_requests(), 1);
+    assert!(app.window().test_browser_commands().is_empty());
 }
 
 fn burst(app: &mut App, a: TerminalId, kind: DialogKind) {

@@ -648,13 +648,11 @@ impl Modal {
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
             ModalForm::OpenExternal { .. } => {
                 let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: Some(OPEN_TARGET_FIRST_LINE),
-                    field: None,
-                    stop: None,
-                    buttons: vec![
+                    Some(OPEN_TARGET_FIRST_LINE),
+                    vec![
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
@@ -672,7 +670,7 @@ impl Modal {
                             widget_id: WidgetId::ModalDestructiveButton,
                         },
                     ],
-                }
+                )
             }
             form @ (ModalForm::OpenInBrowser { .. }
             | ModalForm::BrowserDialog { .. }
@@ -682,13 +680,11 @@ impl Modal {
             }
             ModalForm::About { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: None,
-                    field: None,
-                    stop: None,
-                    buttons: vec![ButtonView {
+                    None,
+                    vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
                         kind: ModalButtonKind::Primary,
@@ -696,17 +692,15 @@ impl Modal {
                         focused: true,
                         widget_id: WidgetId::ModalPrimaryButton,
                     }],
-                }
+                )
             }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: None,
-                    field: None,
-                    stop: None,
-                    buttons: vec![
+                    None,
+                    vec![
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
@@ -724,7 +718,7 @@ impl Modal {
                             widget_id: WidgetId::ModalDestructiveButton,
                         },
                     ],
-                }
+                )
             }
         }
     }
@@ -761,7 +755,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 600.0),
+            ModalForm::TerminalSettings(_) => (540.0, 660.0),
         }
     }
 
@@ -887,6 +881,7 @@ pub enum ModalKeyAction {
     ShellPickerConfirm(NewTerminalShell),
     /// Task 4 (v0.4.0): Terminal Settings confirmed with updated settings and WSL translation flag.
     TerminalSettingsConfirm(noriba_config::settings::TerminalSettings, bool),
+    ClearBrowserData,
     Ignore,
 }
 

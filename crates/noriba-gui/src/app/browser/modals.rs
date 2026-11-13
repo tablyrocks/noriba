@@ -284,16 +284,27 @@ impl App {
                 });
             }
             Some(BrowserModal::ClearData) => {
+                // The profile folder is shared by every view: a window-level
+                // request, with or without a terminal or a page.
                 self.close_top_modal_confirm_with(|app| {
-                    // Any terminal's command reaches the shared profile.
-                    if let Some(tid) = app.state.active_terminal {
-                        app.window().browser_command(tid, BrowserCommand::ClearData);
-                    }
+                    app.window().request_clear_browser_data();
                 });
             }
             None => return false,
         }
         true
+    }
+
+    /// The Browser row's button: ask "Clear browser data?" over the settings.
+    /// Asked once: the same question already on top adds nothing.
+    pub(in crate::app) fn ask_to_clear_browser_data(&mut self) {
+        let asked = self
+            .modal_stack()
+            .last()
+            .is_some_and(|m| matches!(m.form, ModalForm::ClearBrowserData));
+        if !asked {
+            self.push_modal(crate::state::modal::Modal::clear_browser_data());
+        }
     }
 
     /// `tid` is going away (or its page is replaced): every browser modal of

@@ -10,14 +10,14 @@
 use std::borrow::Cow;
 
 use noriba_gallery::target_wrap::{
-    OpenTarget, TARGET_LINE_CELLS, confirm_height, open_intro, open_title, wrap_modal_target,
-    wrap_target,
+    OpenTarget, TARGET_LINE_CELLS, browser_confirm_height, confirm_height, open_intro, open_title,
+    wrap_modal_target, wrap_target,
 };
 use noriba_viewer::web::{WebUrl, clean_title};
 
 use super::*;
 use crate::browser::event::DialogKind;
-use crate::widget_tree::node::StopRowView;
+use crate::widget_tree::node::{HostLineView, StopRowView};
 
 /// A page's dialog as the modal needs it (the `BrowserEvent::Dialog` fields,
 /// and the page it came from). Everything the page controls is untrusted.
@@ -260,6 +260,7 @@ pub(super) fn form_view(
         title,
         body_lines,
         mono_from: mono_from(form),
+        host: host_view(form),
         buttons,
         field,
         stop,
@@ -341,13 +342,38 @@ pub(super) fn action_label(form: &ModalForm) -> &'static str {
     }
 }
 
-/// The host never gets elided: a long one wraps over as many lines as it
-/// needs (`wrap_target` cuts only past `max_lines`, and none is set).
-fn host_lines(url: &str) -> Vec<String> {
-    match WebUrl::parse(url) {
-        Ok(u) => wrap_target(u.host(), TARGET_LINE_CELLS, usize::MAX),
-        Err(_) => Vec::new(),
-    }
+/// Cells of the headline (18 px proportional) host a line holds: the body is
+/// 360 DIP wide, and a wide letter takes about 12 DIP, so 26 always fit.
+pub(super) const HOST_LINE_CELLS: usize = 26;
+
+/// The destination host as the headline of the link confirmation (the
+/// approved gallery sample): the subdomain dim, the registrable domain (and
+/// port) emphasized. The host never gets elided: a long one wraps over as many
+/// lines as it needs (`wrap_target` cuts only past `max_lines`, and none is
+/// set). Empty for every other form.
+pub(super) fn host_view(form: &ModalForm) -> Vec<HostLineView> {
+    let ModalForm::OpenInBrowser { url, .. } = form else {
+        return Vec::new();
+    };
+    let Ok(parsed) = WebUrl::parse(url) else {
+        return Vec::new();
+    };
+    let d = parsed.display();
+    let full = format!("{}{}{}", d.subdomain, d.registrable, d.port);
+    let dim_chars = d.subdomain.chars().count();
+    let mut offset = 0;
+    wrap_target(&full, HOST_LINE_CELLS, usize::MAX)
+        .into_iter()
+        .map(|line| {
+            let n = line.chars().count();
+            let dim_n = dim_chars.saturating_sub(offset).min(n);
+            offset += n;
+            HostLineView {
+                dim: line.chars().take(dim_n).collect(),
+                strong: line.chars().skip(dim_n).collect(),
+            }
+        })
+        .collect()
 }
 
 /// The index of the first line drawn in the monospace style, if any.
@@ -382,11 +408,10 @@ fn wrapped_message(message: &str) -> Vec<String> {
 
 pub(super) fn body_lines(form: &ModalForm, is_macos: bool) -> Vec<String> {
     match form {
-        // The intro, the destination's host in full (wrapped, never elided),
-        // then the whole URL.
+        // The intro, then the whole URL; the host headline between them is
+        // `host_view` (drawn large, not as a body line).
         ModalForm::OpenInBrowser { url, .. } => {
             let mut lines = vec![open_intro(OpenTarget::NoribaBrowser, is_macos).to_string()];
-            lines.extend(host_lines(url));
             lines.extend(wrap_modal_target(url));
             lines
         }
@@ -439,6 +464,15 @@ pub(super) fn desired_height(form: &ModalForm, is_macos: bool) -> f32 {
             ..
         }
     ));
+    if matches!(form, ModalForm::OpenInBrowser { .. }) {
+        // The gallery sample's height holds one host line; a wrapped host
+        // adds a headline row per extra line.
+        let lines = body_lines(form, is_macos).len() - 1;
+        let extra = host_view(form).len().saturating_sub(1);
+        return browser_confirm_height(lines)
+            + extra as f32
+                * noriba_gallery::tokens::typography::TextStyle::HeadlineSm.line_height_px();
+    }
     confirm_height(body_lines(form, is_macos).len() + field + stop)
 }
 
@@ -484,17 +518,60 @@ mod tests {
         assert!(message.len() < 10_000, "{}", message.len());
     }
 
+    fn host_of(url: &str) -> Vec<crate::widget_tree::node::HostLineView> {
+        host_view(&Modal::open_in_browser(TerminalId::new(), url.into()).form)
+    }
+
+    #[test]
+    fn the_link_confirmation_shows_the_host_with_the_registrable_domain_emphasized() {
+        let lines = host_of("https://accounts.google.com.verify-session.example.net:8443/a?b=1");
+        let dim: String = lines.iter().map(|l| l.dim.as_str()).collect();
+        let strong: String = lines.iter().map(|l| l.strong.as_str()).collect();
+        assert_eq!(dim, "accounts.google.com.verify-session.");
+        assert_eq!(strong, "example.net:8443");
+        // The path and query are in the URL lines, never in the headline.
+        let m = Modal::open_in_browser(TerminalId::new(), "https://a.example.net/p?q=1".into());
+        let body = body_lines(&m.form, false);
+        assert_eq!(body[0], open_intro(OpenTarget::NoribaBrowser, false));
+        assert!(body[1..].join("").contains("/p?q=1"));
+        // A bare host and an IDN host (punycode as is) stay whole.
+        let one = host_of("http://localhost:3000/");
+        assert_eq!(one.len(), 1);
+        assert_eq!(format!("{}{}", one[0].dim, one[0].strong), "localhost:3000");
+        let idn = host_of("https://xn--pple-43d.com/sign-in");
+        assert_eq!(
+            format!("{}{}", idn[0].dim, idn[0].strong),
+            "xn--pple-43d.com"
+        );
+    }
+
     #[test]
     fn a_long_host_in_the_link_confirmation_is_wrapped_and_never_elided() {
         let host = format!("{}.example.org", "a".repeat(100));
-        let m = Modal::open_in_browser(TerminalId::new(), format!("https://{host}/path"));
-        let lines = body_lines(&m.form, false);
-        let shown: String = lines.iter().skip(1).cloned().collect::<Vec<_>>().join("");
-        assert!(shown.contains(&host), "{lines:?}");
+        let lines = host_of(&format!("https://{host}/path"));
+        let joined: String = lines
+            .iter()
+            .flat_map(|l| [l.dim.as_str(), l.strong.as_str()])
+            .collect();
+        assert_eq!(joined, host);
+        assert!(lines.len() > 1, "a long host wraps over lines");
         assert!(
-            !lines.iter().any(|l| l.contains('…')),
-            "nothing is elided: {lines:?}"
+            lines
+                .iter()
+                .all(|l| l.dim.chars().count() + l.strong.chars().count() <= HOST_LINE_CELLS),
+            "{lines:?}"
         );
+        assert!(!joined.contains('…'));
+    }
+
+    #[test]
+    fn the_confirmation_grows_with_the_host_lines_it_wraps() {
+        let short = Modal::open_in_browser(TerminalId::new(), "https://a.example.org/".into());
+        let long = Modal::open_in_browser(
+            TerminalId::new(),
+            format!("https://{}.example.org/", "a".repeat(100)),
+        );
+        assert!(desired_height(&long.form, false) > desired_height(&short.form, false));
     }
 
     #[test]

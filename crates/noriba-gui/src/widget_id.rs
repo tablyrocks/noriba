@@ -167,6 +167,8 @@ pub enum WidgetId {
     TerminalSettingsCopyOnSelect,
     /// Terminal Settings modal (v0.4.15): `[clipboard] right_click_paste` toggle.
     TerminalSettingsRightClickPaste,
+    /// Terminal Settings modal (#169): the Browser row's "Clear browser data" button.
+    TerminalSettingsClearBrowserData,
     /// Terminal Settings modal (v0.5.2): [notification] os_notifications toggle.
     TerminalSettingsOsNotifications,
     /// Terminal Settings modal (v0.5.2): os_notifications_hide_body toggle.

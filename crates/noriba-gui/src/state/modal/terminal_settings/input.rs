@@ -104,6 +104,12 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::RightClickPaste;
                 self.sync_focus();
             }
+            // An action, not a setting: a click only moves the focus here (the
+            // app asks the question, `App::dispatch`).
+            WidgetId::TerminalSettingsClearBrowserData => {
+                self.focused_control = TerminalSettingsFocus::ClearBrowserData;
+                self.sync_focus();
+            }
             WidgetId::TerminalSettingsOsNotifications => {
                 self.os_notifications = !self.os_notifications;
                 self.focused_control = TerminalSettingsFocus::OsNotifications;
@@ -249,6 +255,7 @@ impl TerminalSettingsState {
                     self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::ClearBrowserData => ModalKeyAction::ClearBrowserData,
                 TerminalSettingsFocus::OsNotifications => {
                     self.os_notifications = !self.os_notifications;
                     ModalKeyAction::Ignore
@@ -309,6 +316,7 @@ impl TerminalSettingsState {
                     self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::ClearBrowserData => ModalKeyAction::ClearBrowserData,
                 TerminalSettingsFocus::OsNotifications => {
                     self.os_notifications = !self.os_notifications;
                     ModalKeyAction::Ignore

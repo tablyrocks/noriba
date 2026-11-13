@@ -59,6 +59,7 @@ impl TerminalSettingsState {
                 self.bottom_left_focus(),
                 F::CopyOnSelect,
                 F::RightClickPaste,
+                F::ClearBrowserData,
             ]),
             SettingsTab::Appearance => order.extend([F::ThemeMode, F::ThemeTiles]),
             SettingsTab::Notifications => {

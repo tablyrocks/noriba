@@ -779,7 +779,10 @@ impl Window {
         use windows::Win32::UI::Shell::ShellExecuteW;
 
         let Some(url) = crate::viewer::url::validate_web_url(url) else {
-            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "refused to open a URL that is not plain http(s)"
+            );
             return;
         };
         let url = url.as_str();
@@ -798,7 +801,10 @@ impl Window {
             )
         };
         if result.0 as isize <= 32 {
-            tracing::warn!(%url, "ShellExecuteW failed to open the URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "ShellExecuteW failed to open the URL"
+            );
         }
     }
 

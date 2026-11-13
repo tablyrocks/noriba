@@ -76,5 +76,4 @@ pub enum BrowserCommand {
     AnswerDialog { request: u64, answer: DialogAnswer },
     ResolveDownload { request: u64, keep: bool },
     Close,
-    ClearData,
 }

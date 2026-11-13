@@ -121,11 +121,18 @@ fn draw_modal_contents(
             buttons,
             field,
             stop,
+            host,
             ..
         } => {
-            draw_modal_body_lines(
-                canvas, fonts, palette, &frame, body_lines, *mono_from, alpha,
-            );
+            if host.is_empty() {
+                draw_modal_body_lines(
+                    canvas, fonts, palette, &frame, body_lines, *mono_from, alpha,
+                );
+            } else {
+                super::modal_host::draw_modal_body_with_host(
+                    canvas, fonts, palette, &frame, body_lines, host, alpha,
+                );
+            }
             if let Some(field) = field {
                 draw_modal_text_field(canvas, fonts, palette, field);
             }
@@ -298,7 +305,11 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         Radius::Sm.px(view.bottom_left.0.height),
                         view.bottom_left.4.clone(),
                     );
-                    for toggle in [&view.copy_on_select, &view.right_click_paste] {
+                    for toggle in [
+                        &view.copy_on_select,
+                        &view.right_click_paste,
+                        &view.clear_browser_data,
+                    ] {
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }

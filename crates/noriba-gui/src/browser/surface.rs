@@ -37,6 +37,8 @@ struct SlotInner {
     last: Option<BrowserSurfaceSpec>,
     commands: Vec<(TerminalId, BrowserCommand)>,
     data_dir: Option<PathBuf>,
+    /// Confirmed "Clear browser data" requests the host has not run yet.
+    clear_data: u32,
 }
 
 impl BrowserSlot {
@@ -64,6 +66,24 @@ impl BrowserSlot {
 
     pub fn take_commands(&self) -> Vec<(TerminalId, BrowserCommand)> {
         std::mem::take(&mut self.lock().commands)
+    }
+
+    /// "Clear browser data" was confirmed. A window-level request: the data
+    /// folder is shared by every terminal's view, so it is not a command of one
+    /// view and works with no view (or terminal) at all.
+    pub fn request_clear_data(&self) {
+        let mut inner = self.lock();
+        inner.clear_data = inner.clear_data.saturating_add(1);
+    }
+
+    /// Requests made so far and not yet taken by the host (tests read it).
+    pub fn clear_data_requests(&self) -> u32 {
+        self.lock().clear_data
+    }
+
+    /// Takes the pending requests: `true` when the host should clear the data.
+    pub fn take_clear_data(&self) -> bool {
+        std::mem::take(&mut self.lock().clear_data) > 0
     }
 
     pub fn set_data_dir(&self, dir: PathBuf) {

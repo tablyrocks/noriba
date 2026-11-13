@@ -142,7 +142,10 @@ async function destPage(s, dest) {
 const linkService = {
   eventBus: { dispatch() {}, on() {}, off() {}, _on() {}, _off() {} },
   externalLinkEnabled: false, externalLinkTarget: 0, externalLinkRel: 'noopener', isInPresentationMode: false,
-  getDestinationHash: () => '#', getAnchorUrl: () => '#', addLinkAttributes: () => {},
+  getDestinationHash: () => '#', getAnchorUrl: () => '#',
+  // #169: an external link keeps its URL in a data attribute, not an href, so a
+  // click never navigates the page; viewer.js posts it as a `pdf` link.
+  addLinkAttributes(link, url) { if (typeof url === 'string') link.dataset.noribaUrl = url; },
   executeNamedAction() {}, executeSetOCGState() {},
   async goToDestination(dest) {
     if (!st || !st.doc) return;

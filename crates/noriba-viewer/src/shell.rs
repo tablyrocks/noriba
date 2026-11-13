@@ -200,6 +200,22 @@ mod tests {
     }
 
     #[test]
+    fn link_clicks_carry_their_text_and_source() {
+        let (js, _) = shell_asset("viewer.js", WINDOWS_ORIGIN).unwrap();
+        let js = String::from_utf8(js).unwrap();
+        // A Markdown link names its text and source; a PDF link annotation
+        // names its source (its URL sits in a data attribute, no href).
+        assert!(js.contains("source: 'markdown'"));
+        assert!(js.contains("source: 'pdf'"));
+        assert!(js.contains("a[data-noriba-url]"));
+        assert!(js.contains(".slice(0, 2048)"));
+        let (pdf, _) = shell_asset("pdf-view.js", WINDOWS_ORIGIN).unwrap();
+        let pdf = String::from_utf8(pdf).unwrap();
+        assert!(pdf.contains("link.dataset.noribaUrl = url"));
+        assert!(pdf.contains("externalLinkEnabled: false"));
+    }
+
+    #[test]
     fn markdown_raw_view_highlight_assets() {
         let (js_bytes, _) = shell_asset("viewer.js", WINDOWS_ORIGIN).unwrap();
         let js = String::from_utf8(js_bytes).unwrap();

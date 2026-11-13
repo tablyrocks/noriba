@@ -106,7 +106,8 @@ introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:link_click_router]::ctrl_click_on_a_url_asks_and_does_not_select",
+  "noriba-gui[test:link_click_router]::ctrl_click_on_a_url_opens_it_in_noriba_and_does_not_select",
+  "noriba-gui[test:link_click_router]::shift_ctrl_click_on_a_url_asks_before_the_os_browser_and_does_not_select",
   "noriba-gui[test:link_click_router]::ctrl_click_on_a_link_keeps_an_existing_selection",
   "noriba-gui[test:link_click_router]::plain_click_on_a_url_does_nothing_new",
   "noriba-gui[test:link_click_router]::tracking_mode_click_on_a_confirmed_path_opens_and_sends_nothing_to_the_pty",

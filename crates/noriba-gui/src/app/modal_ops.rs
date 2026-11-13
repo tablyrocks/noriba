@@ -108,6 +108,10 @@ impl App {
                 self.confirm_terminal_settings(settings, wsl);
                 return;
             }
+            ModalKeyAction::ClearBrowserData => {
+                self.ask_to_clear_browser_data();
+                return;
+            }
             _ => {}
         }
         let font_metrics = BodyMdCaretMetrics(&self.fonts);
@@ -174,6 +178,7 @@ impl App {
             ModalKeyAction::Cancel
             | ModalKeyAction::Confirm
             | ModalKeyAction::ShellPickerConfirm(_)
+            | ModalKeyAction::ClearBrowserData
             | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)

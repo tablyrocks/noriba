@@ -54,6 +54,8 @@ pub enum TerminalSettingsFocus {
     BellMode,
     CopyOnSelect,
     RightClickPaste,
+    /// #169: the Browser row's "Clear browser data" button (an action).
+    ClearBrowserData,
     OsNotifications,
     HideMessage,
     /// v0.5.3: the Light / Dark / System mode switch of the Appearance tab.
@@ -263,6 +265,7 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
             TerminalSettingsFocus::CopyOnSelect => WidgetId::TerminalSettingsCopyOnSelect,
             TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
+            TerminalSettingsFocus::ClearBrowserData => WidgetId::TerminalSettingsClearBrowserData,
             TerminalSettingsFocus::OsNotifications => WidgetId::TerminalSettingsOsNotifications,
             TerminalSettingsFocus::HideMessage => WidgetId::TerminalSettingsHideMessage,
             TerminalSettingsFocus::ThemeMode => {

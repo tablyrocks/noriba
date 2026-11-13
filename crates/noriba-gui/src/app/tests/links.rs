@@ -76,6 +76,8 @@ fn clicking_an_image_path_opens_the_viewer_without_asking_and_drops_the_line() {
 #[test]
 fn clicking_a_url_asks_first() {
     let mut app = App::new_test_app().unwrap();
+    // #169: noriba's own browser is the default; the OS-browser route asks.
+    app.settings.browser.open_links_in = noriba_config::browser::OpenLinksIn::System;
     let (tid, _fake) = app.test_seed_fake_session();
     app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
     match &app.modal_stack().last().expect("a modal").form {
@@ -194,6 +196,7 @@ fn two_quick_clicks_on_a_path_open_one_confirmation() {
 #[test]
 fn two_clicks_on_a_url_open_one_confirmation() {
     let mut app = App::new_test_app().unwrap();
+    app.settings.browser.open_links_in = noriba_config::browser::OpenLinksIn::System;
     let (tid, _fake) = app.test_seed_fake_session();
     app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
     app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));

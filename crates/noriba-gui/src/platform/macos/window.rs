@@ -771,7 +771,10 @@ impl Window {
     /// records it (when a test turned record mode on).
     pub fn open_url(&self, url: &str) {
         let Some(url) = crate::viewer::url::validate_web_url(url) else {
-            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "refused to open a URL that is not plain http(s)"
+            );
             return;
         };
         let url = url.as_str();
@@ -783,7 +786,10 @@ impl Window {
             return;
         }
         let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-            tracing::warn!(%url, "not a valid URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "not a valid URL"
+            );
             return;
         };
         let scheme_ok = ns_url.scheme().is_some_and(|s| {
@@ -793,11 +799,17 @@ impl Window {
             )
         });
         if !scheme_ok {
-            tracing::warn!(%url, "NSURL scheme is not http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "NSURL scheme is not http(s)"
+            );
             return;
         }
         if !NSWorkspace::sharedWorkspace().openURL(&ns_url) {
-            tracing::warn!(%url, "NSWorkspace failed to open the URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "NSWorkspace failed to open the URL"
+            );
         }
     }
 

@@ -274,6 +274,15 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
+    // 4c. Browser row (#169), 60 DIP below the Clipboard row.
+    let clear_browser_data = (
+        Rect::new(x0, clipboard_y + 60.0, 230.0, 28.0),
+        "Clear browser data".to_string(),
+        false,
+        state.focused_control == terminal_settings::TerminalSettingsFocus::ClearBrowserData,
+        WidgetId::TerminalSettingsClearBrowserData,
+    );
+
     // Appearance tab
     let theme_modes = [
         (ThemeMode::Light, "\u{2600} Light"),
@@ -440,6 +449,7 @@ pub(super) fn terminal_settings_view(
         bell_mode,
         copy_on_select,
         right_click_paste,
+        clear_browser_data,
         os_notifications,
         hide_message,
         hide_message_enabled: state.os_notifications,

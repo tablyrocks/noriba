@@ -202,6 +202,35 @@ pub struct BrowserHeaderView {
     pub body_action: Option<String>,
 }
 
+/// One line of the link confirmation's host headline: the subdomain part in
+/// the dim style, the registrable domain (and port) emphasized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostLineView {
+    pub dim: String,
+    pub strong: String,
+}
+
+impl ModalFormView {
+    /// A plain confirmation: body lines (monospace from `mono_from`) and
+    /// footer buttons; no field, no Stop row, no host headline.
+    pub fn confirm(
+        title: String,
+        body_lines: Vec<String>,
+        mono_from: Option<usize>,
+        buttons: Vec<ButtonView>,
+    ) -> Self {
+        Self::Confirm {
+            title,
+            body_lines,
+            mono_from,
+            buttons,
+            field: None,
+            stop: None,
+            host: Vec::new(),
+        }
+    }
+}
+
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
 /// holds these flat, in draw order (Z-order back-to-front).
 pub enum WidgetNode {
@@ -398,6 +427,9 @@ pub enum ModalFormView {
         field: Option<Box<TextFieldView>>,
         /// #169: the page dialog "Stop dialogs from this page" checkbox row.
         stop: Option<Box<StopRowView>>,
+        /// #169: the link confirmation's destination host, drawn as a headline
+        /// between body line 0 (the intro) and the rest; empty for other forms.
+        host: Vec<HostLineView>,
     },
     /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
     /// plus a Cancel button below.
@@ -477,6 +509,9 @@ pub struct TerminalSettingsView {
     pub copy_on_select: (Rect, String, bool, bool, WidgetId),
     /// v0.4.15: Clipboard row, right: right-click paste toggle.
     pub right_click_paste: (Rect, String, bool, bool, WidgetId),
+    /// #169: Browser row (last of the Terminal tab): the "Clear browser data"
+    /// button. An action: never active.
+    pub clear_browser_data: (Rect, String, bool, bool, WidgetId),
     /// v0.5.2: Notifications row, left: OS notifications toggle.
     pub os_notifications: (Rect, String, bool, bool, WidgetId),
     /// v0.5.2: Notifications row, right: hide message toggle.

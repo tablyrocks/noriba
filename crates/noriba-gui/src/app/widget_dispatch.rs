@@ -283,6 +283,8 @@ impl App {
                 None
             }
             WidgetAction::TerminalSettingsClick(widget) => {
+                // #169: the Browser row's button asks, over the settings.
+                let asks_to_clear = widget == WidgetId::TerminalSettingsClearBrowserData;
                 let new_focus = if let Some(modal) = self.state.modal_stack.last_mut()
                     && let ModalForm::TerminalSettings(state) = &mut modal.form
                 {
@@ -294,6 +296,9 @@ impl App {
                 if let Some(focus) = new_focus {
                     self.set_focused_widget(focus);
                     self.invalidate();
+                    if asks_to_clear {
+                        self.ask_to_clear_browser_data();
+                    }
                 }
                 None
             }
