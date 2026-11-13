@@ -215,6 +215,11 @@ fn the_page_has_no_channel_to_noriba() {
     // The host never listens for a page's messages, serves its resources or
     // adds an object to its script (checked on the source: a handler cannot
     // be told from silence at run time).
+    // And the guard that must be there is: the external-app cancel is
+    // registered and answers through `on_external_uri`.
+    let events = include_str!("../src/platform/windows/browser/events.rs");
+    assert!(events.contains("add_LaunchingExternalUriScheme"));
+    assert!(events.contains("on_external_uri(&args)"));
     for file in [
         include_str!("../src/platform/windows/browser/events.rs"),
         include_str!("../src/platform/windows/browser/view.rs"),
@@ -284,7 +289,11 @@ fn an_unmarked_got_focus_is_handed_back_and_never_reaches_the_app() {
     });
     let tid = f.tid;
     let before = unsafe { GetFocus() };
+    let seen = f.window.test_browser_got_focus_count(tid);
     f.window.test_browser_move_focus_unannounced(tid);
+    f.until("the page got focus", |f| {
+        f.window.test_browser_got_focus_count(tid) > seen
+    });
     f.settle(600);
     assert!(
         !f.app().browser_focused(),
@@ -320,13 +329,11 @@ fn a_click_into_the_page_gives_it_focus_once() {
     f.h.mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON);
     f.h.mouse(WM_LBUTTONUP, x, y, 0);
     f.until("the click focused the page", |f| f.app().browser_focused());
-    // The mark was used up: take focus away, then an unmarked focus is
-    // handed back again.
-    f.app().set_browser_focused(false);
-    f.settle(150);
-    f.window.test_browser_move_focus_unannounced(tid);
-    f.settle(400);
-    assert!(!f.app().browser_focused(), "the mark was not consumed");
+    // The press's mark went with the focus it was for (once, not forever).
+    assert!(
+        !f.window.test_browser_user_action_pending(tid),
+        "the mark outlived the focus it was for"
+    );
 }
 
 #[test]
@@ -441,7 +448,7 @@ fn a_browser_process_exit_drops_the_views_and_a_new_page_makes_them_again() {
 }
 
 #[test]
-fn a_marked_got_focus_is_reported_once() {
+fn a_marked_got_focus_is_reported_and_uses_up_its_mark() {
     let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
     f.until("title P", |f| f.page().title == "P");
     f.until("shown", |f| {
@@ -451,21 +458,20 @@ fn a_marked_got_focus_is_reported_once() {
     let tid = f.tid;
     // A forwarded press marks the focus that follows as the user's.
     f.window.test_browser_note_user_action(tid);
+    let seen = f.window.test_browser_got_focus_count(tid);
     f.window.test_browser_move_focus_unannounced(tid);
+    // The App may take the report and move on in the same pump, so the
+    // report is noted whenever it is seen.
+    let mut reported = false;
     f.until("the marked focus reached the App", |f| {
-        f.app().browser_focused()
+        reported |= f.app().browser_focused();
+        f.window.test_browser_got_focus_count(tid) > seen && reported
     });
-    // The mark is used up: the next focus nobody asked for is handed back.
+    // The mark is used up by the focus it was for.
     assert!(
         !f.window.test_browser_user_action_pending(tid),
         "the mark outlived the focus it was for"
     );
-    f.app().set_browser_focused(false);
-    f.settle(150);
-    f.window.test_browser_move_focus_unannounced(tid);
-    f.settle(400);
-    assert!(!f.app().browser_focused(), "the mark was not consumed");
-    assert!(!f.window.test_browser_page_has_focus(tid));
 }
 
 /// A top-level `blob:` page is something Chromium lets a page navigate to,
@@ -483,4 +489,42 @@ fn a_blob_page_never_replaces_the_page() {
     f.settle(300);
     assert_eq!(f.page().url, here);
     assert_eq!(f.eval("document.title"), "\"P\"");
+}
+
+#[test]
+fn closing_a_page_that_has_focus_hands_focus_back_to_the_window() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until("shown", |f| {
+        f.window.test_browser_visible(f.tid) == Some(true)
+    });
+    f.settle(200);
+    let tid = f.tid;
+    // Click into the page, so it holds real focus.
+    let (l, t, r, b) = f
+        .app()
+        .test_widget_rect_px(&WidgetId::BrowserBody(tid))
+        .expect("the browser body was drawn");
+    let (x, y) = ((l + r) / 2, (t + b) / 2);
+    f.h.mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    f.h.mouse(WM_LBUTTONUP, x, y, 0);
+    f.until("the page holds focus", |f| {
+        f.app().browser_focused() && f.window.test_browser_page_has_focus(tid)
+    });
+    let handbacks = f.window.test_browser_focus_handbacks();
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.until("the view was closed", |f| {
+        f.window.test_browser_view_count() == 0
+    });
+    f.settle(200);
+    assert!(
+        f.window.test_browser_focus_handbacks() > handbacks,
+        "focus was not handed back before the page closed"
+    );
+    assert_eq!(
+        unsafe { GetFocus() },
+        f.window.hwnd(),
+        "focus was left on the closed page"
+    );
 }

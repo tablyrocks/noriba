@@ -46,6 +46,8 @@ pub(super) struct BrowserHost {
     suppressed: Vec<(TerminalId, u64)>,
     evals: HashMap<u64, Option<String>>,
     next_eval: u64,
+    /// Times focus was handed back to the window (tests read it).
+    handbacks: u32,
 }
 
 impl BrowserHost {
@@ -62,7 +64,12 @@ impl BrowserHost {
             suppressed: Vec::new(),
             evals: HashMap::new(),
             next_eval: 1,
+            handbacks: 0,
         }
+    }
+
+    pub(super) fn handbacks(&self) -> u32 {
+        self.handbacks
     }
 
     pub(super) fn is_unavailable(&self) -> bool {
@@ -163,7 +170,8 @@ impl BrowserHost {
 
     /// Hand keyboard focus back to the window (the page that has it is about
     /// to go away or must not keep it).
-    fn hand_focus_back(&self) {
+    fn hand_focus_back(&mut self) {
+        self.handbacks += 1;
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
@@ -253,6 +261,7 @@ impl BrowserHost {
             .as_ref()
             .is_some_and(|s| s.terminal == tid && s.focus);
         view.page_has_focus = true;
+        view.got_focus_count += 1;
         match browser_got_focus(user_action, move_pending, still_wanted) {
             BrowserGotFocus::Report => self.event(tid, generation, BrowserEvent::Focus(true)),
             BrowserGotFocus::Absorb => {}
@@ -414,7 +423,13 @@ impl BrowserHost {
                 BrowserCommand::Close => {
                     if let Some(ViewSlot::Ready(v)) = self.views.get(&tid) {
                         let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
+                        let had_focus = v.page_has_focus;
                         self.suppress(tid, g);
+                        // The page is about to go away with keyboard focus:
+                        // hand it back first (like `fail`).
+                        if had_focus {
+                            self.hand_focus_back();
+                        }
                     }
                     self.views.remove(&tid);
                 }

@@ -86,6 +86,8 @@ pub(super) struct BrowserView {
     pub(super) focus_applied: Option<bool>,
     /// The page holds real focus (`GotFocus` since the last `LostFocus`).
     pub(super) page_has_focus: bool,
+    /// `GotFocus` events seen (tests read it).
+    pub(super) got_focus_count: u32,
     /// We called `MoveFocus` and its `GotFocus` has not arrived yet.
     pub(super) move_focus_pending: bool,
     /// A mouse press was forwarded to the page: the next `GotFocus` is the
@@ -150,6 +152,7 @@ impl BrowserView {
             pointer_inside: false,
             focus_applied: None,
             page_has_focus: false,
+            got_focus_count: 0,
             move_focus_pending: false,
             user_action_at: None,
         };
@@ -211,19 +214,27 @@ impl BrowserView {
     }
 
     pub(super) fn go_back(&self) {
-        let _ = unsafe { self.webview.GoBack() };
+        if let Err(e) = unsafe { self.webview.GoBack() } {
+            tracing::debug!(error = %e, "browser: GoBack failed");
+        }
     }
 
     pub(super) fn go_forward(&self) {
-        let _ = unsafe { self.webview.GoForward() };
+        if let Err(e) = unsafe { self.webview.GoForward() } {
+            tracing::debug!(error = %e, "browser: GoForward failed");
+        }
     }
 
     pub(super) fn reload(&self) {
-        let _ = unsafe { self.webview.Reload() };
+        if let Err(e) = unsafe { self.webview.Reload() } {
+            tracing::debug!(error = %e, "browser: Reload failed");
+        }
     }
 
     pub(super) fn stop(&self) {
-        let _ = unsafe { self.webview.Stop() };
+        if let Err(e) = unsafe { self.webview.Stop() } {
+            tracing::debug!(error = %e, "browser: Stop failed");
+        }
     }
 
     /// Run `js` in the page; with an `id`, its JSON result comes back as

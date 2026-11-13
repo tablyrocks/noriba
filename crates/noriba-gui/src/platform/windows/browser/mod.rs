@@ -301,7 +301,8 @@ pub(super) fn set_minimized(hwnd: HWND, minimized: bool) {
 pub(super) fn shutdown(hwnd: HWND) {
     test_seams::clear_window(hwnd);
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
-    drop(host); // `BrowserHost::drop` closes every WebView
+    // Dropping the host drops its views; each one closes its WebView.
+    drop(host);
     DIRTY.with(|d| d.borrow_mut().remove(&key(hwnd)));
     DEFERRED.with(|d| d.borrow_mut().retain(|k| *k != key(hwnd)));
     let queued: Vec<Internal> = INTERNAL.with(|q| {

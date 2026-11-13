@@ -67,29 +67,38 @@ fn uri_of(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Res
 /// and its redirects) and `FrameNavigationStarting` (`Frame`): a URL the
 /// policy refuses is cancelled and reported as `Blocked{Scheme}`; an allowed
 /// top-level one starts a document (`NavigationStarting`); an allowed frame
-/// one is no news.
+/// one is no news. Fail closed: a URI that cannot be read is refused too.
 fn on_navigation_starting(
     args: &ICoreWebView2NavigationStartingEventArgs,
     frame: FrameKind,
-) -> windows::core::Result<Option<BrowserEvent>> {
-    if navigation_allowed(&uri_of(args)?, frame) {
-        return Ok((frame == FrameKind::TopLevel).then_some(BrowserEvent::NavigationStarting));
+) -> Option<BrowserEvent> {
+    let allowed = match uri_of(args) {
+        Ok(uri) => navigation_allowed(&uri, frame),
+        Err(e) => {
+            tracing::warn!(error = %e, "browser: unreadable navigation URI, cancelling");
+            false
+        }
+    };
+    if allowed {
+        return (frame == FrameKind::TopLevel).then_some(BrowserEvent::NavigationStarting);
     }
-    unsafe { args.SetCancel(true)? };
-    Ok(Some(BrowserEvent::Blocked {
+    if let Err(e) = unsafe { args.SetCancel(true) } {
+        tracing::warn!(error = %e, "browser: SetCancel failed on a refused navigation");
+    }
+    Some(BrowserEvent::Blocked {
         what: BlockedKind::Scheme,
-    }))
+    })
 }
 
 /// `LaunchingExternalUriScheme`: always cancelled (Task 1 measured
 /// `ms-settings:` launching an app without a prompt, also from an iframe).
-fn on_external_uri(
-    args: &ICoreWebView2LaunchingExternalUriSchemeEventArgs,
-) -> windows::core::Result<BrowserEvent> {
-    unsafe { args.SetCancel(true)? };
-    Ok(BrowserEvent::Blocked {
+fn on_external_uri(args: &ICoreWebView2LaunchingExternalUriSchemeEventArgs) -> BrowserEvent {
+    if let Err(e) = unsafe { args.SetCancel(true) } {
+        tracing::warn!(error = %e, "browser: SetCancel failed on an external app launch");
+    }
+    BrowserEvent::Blocked {
         what: BlockedKind::ExternalApp,
-    })
+    }
 }
 
 /// The `Navigated` event for `sender`'s current state.
@@ -176,7 +185,7 @@ impl BrowserView {
             wv.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if let Some(ev) = on_navigation_starting(&args, FrameKind::TopLevel)? {
+                    if let Some(ev) = on_navigation_starting(&args, FrameKind::TopLevel) {
                         if ev == BrowserEvent::NavigationStarting {
                             cc.cert_error.store(false, Ordering::Release);
                         }
@@ -196,7 +205,7 @@ impl BrowserView {
             wv.add_FrameNavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    if let Some(ev) = on_navigation_starting(&args, FrameKind::Frame)? {
+                    if let Some(ev) = on_navigation_starting(&args, FrameKind::Frame) {
                         cc.send(ev);
                     }
                     Ok(())
@@ -216,7 +225,7 @@ impl BrowserView {
             wv18.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
                     if let Some(args) = args {
-                        cc.send(on_external_uri(&args)?);
+                        cc.send(on_external_uri(&args));
                     }
                     Ok(())
                 })),
@@ -234,18 +243,25 @@ impl BrowserView {
                 &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                     let Some(args) = args else { return Ok(()) };
                     args.SetHandled(true)?;
-                    let mut uri = PWSTR::null();
-                    args.Uri(&mut uri)?;
-                    let uri = webview2_com::take_pwstr(uri);
+                    let mut raw = PWSTR::null();
+                    // Fail closed: an unreadable URI is a refused one.
+                    let uri = match args.Uri(&mut raw) {
+                        Ok(()) => webview2_com::take_pwstr(raw),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "browser: unreadable window URI");
+                            String::new()
+                        }
+                    };
                     if !navigation_allowed(&uri, FrameKind::TopLevel) {
                         cc.send(BrowserEvent::Blocked {
                             what: BlockedKind::Scheme,
                         });
                     } else if !uri.eq_ignore_ascii_case("about:blank")
                         && let Some(sender) = sender
+                        && let Err(e) = sender.Navigate(&HSTRING::from(uri))
                     {
                         // A blank popup would wipe this page for nothing.
-                        let _ = sender.Navigate(&HSTRING::from(uri));
+                        tracing::warn!(error = %e, "browser: Navigate to a new window failed");
                     }
                     Ok(())
                 })),
@@ -335,8 +351,13 @@ impl BrowserView {
             let wv14: ICoreWebView2_14 = wv.cast().map_err(e("WebView2_14"))?;
             wv14.add_ServerCertificateErrorDetected(
                 &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
-                    if let Some(args) = args {
-                        args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
+                    // The error is recorded and shown even when the cancel
+                    // itself fails: the page is never marked secure.
+                    if let Some(args) = args
+                        && let Err(e) =
+                            args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)
+                    {
+                        tracing::warn!(error = %e, "browser: cancelling a certificate error failed");
                     }
                     cc.cert_error.store(true, Ordering::Release);
                     cc.send(BrowserEvent::Blocked {

@@ -108,6 +108,21 @@ pub fn page_has_focus(hwnd: HWND, tid: TerminalId) -> bool {
     .unwrap_or(false)
 }
 
+/// How many `GotFocus` events the host has seen for `tid`'s page (a focus
+/// test that never gets one proves nothing).
+pub fn got_focus_count(hwnd: HWND, tid: TerminalId) -> u32 {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => v.got_focus_count,
+        _ => 0,
+    })
+    .unwrap_or(0)
+}
+
+/// How many times the host handed keyboard focus back to the window.
+pub fn focus_handbacks(hwnd: HWND) -> u32 {
+    super::with_host(hwnd, |h| h.handbacks()).unwrap_or(0)
+}
+
 /// A mouse-press mark is still waiting for a `GotFocus`.
 pub fn user_action_pending(hwnd: HWND, tid: TerminalId) -> bool {
     super::with_host(hwnd, |h| match h.views.get(&tid) {

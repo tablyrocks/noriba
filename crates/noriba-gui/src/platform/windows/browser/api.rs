@@ -160,6 +160,18 @@ impl Window {
         super::test_seams::user_action_pending(self.hwnd, tid)
     }
 
+    /// Test-only: how many times the host handed focus back to the window.
+    #[doc(hidden)]
+    pub fn test_browser_focus_handbacks(&self) -> u32 {
+        super::test_seams::focus_handbacks(self.hwnd)
+    }
+
+    /// Test-only: how many `GotFocus` events the host saw for `tid`'s page.
+    #[doc(hidden)]
+    pub fn test_browser_got_focus_count(&self, tid: TerminalId) -> u32 {
+        super::test_seams::got_focus_count(self.hwnd, tid)
+    }
+
     /// Test-only: whether the host thinks `tid`'s page holds real focus.
     #[doc(hidden)]
     pub fn test_browser_page_has_focus(&self, tid: TerminalId) -> bool {

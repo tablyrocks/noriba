@@ -1616,11 +1616,5 @@ pub fn shutdown_webviews() {
     webview_common::release_com();
 }
 
-/// The old name of `shutdown_webviews`, kept for the callers that only had
-/// a viewer.
-pub fn shutdown_viewers() {
-    shutdown_webviews();
-}
-
 #[cfg(test)]
 mod tests;

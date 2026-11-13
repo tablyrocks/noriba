@@ -23,13 +23,18 @@ fn co_string(s: &str) -> PWSTR {
 
 #[implement(ICoreWebView2NavigationStartingEventArgs)]
 struct FakeNav {
-    uri: &'static str,
+    /// `None`: `Uri()` fails.
+    uri: Option<&'static str>,
     cancelled: Cell<bool>,
 }
 
 impl ICoreWebView2NavigationStartingEventArgs_Impl for FakeNav_Impl {
     fn Uri(&self, uri: *mut PWSTR) -> windows::core::Result<()> {
-        unsafe { *uri = co_string(self.uri) };
+        // A real failure code (`Error::empty()` would read as success).
+        let text = self.uri.ok_or_else(|| {
+            windows::core::Error::from(windows::core::HRESULT(0x8000_4005_u32 as i32))
+        })?;
+        unsafe { *uri = co_string(text) };
         Ok(())
     }
     fn IsUserInitiated(&self, _: *mut BOOL) -> windows::core::Result<()> {
@@ -84,12 +89,16 @@ impl ICoreWebView2LaunchingExternalUriSchemeEventArgs_Impl for FakeExternal_Impl
 }
 
 fn nav(uri: &'static str, frame: FrameKind) -> (Option<BrowserEvent>, bool) {
+    nav_maybe(Some(uri), frame)
+}
+
+fn nav_maybe(uri: Option<&'static str>, frame: FrameKind) -> (Option<BrowserEvent>, bool) {
     let iface: ICoreWebView2NavigationStartingEventArgs = FakeNav {
         uri,
         cancelled: Cell::new(false),
     }
     .into();
-    let ev = on_navigation_starting(&iface, frame).unwrap();
+    let ev = on_navigation_starting(&iface, frame);
     let mut cancel = BOOL::default();
     unsafe { iface.Cancel(&mut cancel).unwrap() };
     (ev, cancel.as_bool())
@@ -101,7 +110,7 @@ fn an_external_uri_is_always_cancelled_and_reported_as_an_app_request() {
         cancelled: Cell::new(false),
     }
     .into();
-    let ev = on_external_uri(&iface).unwrap();
+    let ev = on_external_uri(&iface);
     let mut cancel = BOOL::default();
     unsafe { iface.Cancel(&mut cancel).unwrap() };
     assert!(cancel.as_bool(), "an external app launch was not cancelled");
@@ -138,4 +147,19 @@ fn a_web_url_is_not_cancelled_and_only_the_top_level_starts_a_document() {
     let (ev, cancelled) = nav("https://example.org/", FrameKind::Frame);
     assert!(!cancelled);
     assert_eq!(ev, None);
+}
+
+/// Fail closed: a URI that cannot be read is never waved through.
+#[test]
+fn an_unreadable_uri_is_cancelled_at_top_level_and_in_a_frame() {
+    for frame in [FrameKind::TopLevel, FrameKind::Frame] {
+        let (ev, cancelled) = nav_maybe(None, frame);
+        assert!(cancelled, "{frame:?}: an unreadable URI went through");
+        assert_eq!(
+            ev,
+            Some(BrowserEvent::Blocked {
+                what: BlockedKind::Scheme
+            })
+        );
+    }
 }

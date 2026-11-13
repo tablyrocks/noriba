@@ -48,7 +48,7 @@ mod exit {
         )
     }
 
-    /// The production exit path: window alive, `shutdown_viewers()`, then
+    /// The production exit path: window alive, `shutdown_webviews()`, then
     /// the Runner / App dropped and `main` returns.
     pub fn exit_after_viewer_shutdown_leaves_no_crash_report() {
         let (stdout, reports) = run_child("clean");
@@ -87,7 +87,7 @@ mod exit {
     }
 
     /// Self-check that the test above can fail, in the production shape:
-    /// skip `shutdown_viewers()`, keep the window alive, drop the Runner /
+    /// skip `shutdown_webviews()`, keep the window alive, drop the Runner /
     /// App and return. Leaves a report (0x87A) every time (2026-10-07: 6 of 6
     /// debug runs, 2 of 2 release runs). Ignored because it writes a ~35 MB
     /// minidump into a temp folder.
@@ -158,13 +158,13 @@ mod exit {
             }
             _ => return None,
         }
-        noriba_gui::window::shutdown_viewers();
+        noriba_gui::window::shutdown_webviews();
         assert_eq!(window.test_viewer_phase(), "idle", "a host survived");
         Some(())
     }
 
     /// Exit right after the first frame started creating the WebView (the
-    /// environment has not arrived): `shutdown_viewers()` lets the creation
+    /// environment has not arrived): `shutdown_webviews()` lets the creation
     /// finish (bounded) and closes it, so nothing outlives `main`.
     pub fn exit_while_the_webview_is_being_created_leaves_no_crash_report() {
         let (stdout, reports) = run_child("exit-while-creating");
@@ -386,16 +386,16 @@ mod exit {
         match role {
             // Production (`main_windows.rs`): `post_quit` only posts WM_QUIT,
             // the event loop returns with the main window still alive, then
-            // `shutdown_viewers()` and `drop(runner)`. The window is never
+            // `shutdown_webviews()` and `drop(runner)`. The window is never
             // destroyed, so no WM_NCDESTROY can close the WebView for us.
             "clean" | "clean-pdf" => {
-                noriba_gui::window::shutdown_viewers();
+                noriba_gui::window::shutdown_webviews();
                 assert_eq!(window.test_viewer_phase(), "idle", "a host survived");
                 assert!(window.test_viewer_runtime().is_none(), "a WebView survived");
                 drop(h.into_handler());
             }
             // Production shape without the fix: window alive, no
-            // `shutdown_viewers()`, Runner / App dropped; the WebView stays
+            // `shutdown_webviews()`, Runner / App dropped; the WebView stays
             // in the host thread-local until thread teardown.
             "leak-window-alive" => drop(h.into_handler()),
             // The spike's shape: the window is destroyed while the WebView
