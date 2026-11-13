@@ -130,6 +130,10 @@ pub(super) fn draw_appearance_tab(
     }
 }
 
+/// Width of a text line on the Web Browser tab: the 540 DIP settings frame
+/// (`Modal::desired_size`) minus `ModalFrame::BODY_PADDING_DIP` on both sides.
+const WEB_BROWSER_TEXT_W: f32 = 500.0;
+
 /// The Web Browser tab (#169): the "Open links in" switch and the
 /// "Clear browser data" button, each with a one-line hint.
 pub(super) fn draw_web_browser_tab(
@@ -145,7 +149,7 @@ pub(super) fn draw_web_browser_tab(
             .draw(canvas, fonts);
     };
     let [first, second] = &view.open_links_in;
-    let body_w = 500.0;
+    let body_w = WEB_BROWSER_TEXT_W;
     text(
         canvas,
         Rect::new(first.0.x, first.0.y - 20.0, body_w, 16.0),

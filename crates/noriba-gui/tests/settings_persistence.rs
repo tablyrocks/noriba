@@ -53,8 +53,9 @@ fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
 }
 
 /// #169: a `[browser] open_links_in` the settings modal never touched (for
-/// example a hand-edited one) must survive `App::mark_settings_dirty` (every resize / move / spawn).
-/// Writes only into a `TempDir`, never the real settings file.
+/// example a hand-edited one) must survive `App::mark_settings_dirty` (every
+/// resize / move / spawn). Writes only into a `TempDir`, never the real
+/// settings file.
 #[test]
 fn a_hand_edited_open_links_in_survives_a_settings_save() {
     let mut settings = SettingsState::default();

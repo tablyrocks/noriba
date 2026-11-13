@@ -278,16 +278,11 @@ pub(super) fn terminal_settings_view(
     let switch_focused =
         state.focused_control == terminal_settings::TerminalSettingsFocus::OpenLinksIn;
     let open_links_in = [
-        (OpenLinksIn::Noriba, "noriba's browser"),
-        (OpenLinksIn::System, "System browser"),
+        (0.0_f32, OpenLinksIn::Noriba, "noriba's browser"),
+        (1.0, OpenLinksIn::System, "System browser"),
     ]
-    .map(|(choice, label)| {
+    .map(|(i, choice, label)| {
         let selected = state.open_links_in == choice;
-        let i = if choice == OpenLinksIn::Noriba {
-            0.0
-        } else {
-            1.0
-        };
         (
             Rect::new(x0 + i * 148.0, rect.y + 102.0, 144.0, 28.0),
             label.to_string(),

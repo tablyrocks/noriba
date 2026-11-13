@@ -191,8 +191,8 @@ fn clicking_the_clear_button_focuses_it_and_changes_nothing_else() {
 }
 
 /// The button asks first and only a confirmation clears the data, with no
-/// terminal and no web view (Windows full gate; the macOS twin is
-/// `macos_events`).
+/// terminal and no web view (Windows full gate; the OS-neutral twin is
+/// `app::tests::browser_modals`).
 #[cfg(target_os = "windows")]
 #[test]
 fn clear_browser_data_asks_then_sends_clear_data() {
