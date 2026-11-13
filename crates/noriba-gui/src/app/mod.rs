@@ -491,6 +491,7 @@ impl App {
             viewer: self.settings.viewer,
             appearance: self.settings.appearance,
             sidebar: self.settings.sidebar,
+            browser: self.settings.browser,
         });
     }
 

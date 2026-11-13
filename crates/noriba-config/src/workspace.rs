@@ -57,6 +57,57 @@ pub struct PersistedTerminalSpec {
     /// Issue #65: terminal messaging join state persisted across noriba restarts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub messaging: Option<PersistedMessagingJoin>,
+    /// #169: the in-app browser this terminal had open (origin + path only, never query or fragment).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<PersistedBrowser>,
+    /// #169: which pane was in front. Missing in older files (= file).
+    #[serde(default, skip_serializing_if = "PersistedFront::is_file")]
+    pub front: PersistedFront,
+}
+
+/// #169: persisted in-app browser state; `url` is `WebUrl::persisted()` and is re-parsed on restore.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersistedBrowser {
+    pub url: String,
+}
+
+/// #169: which pane of a terminal is in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PersistedFront {
+    #[default]
+    File,
+    Web,
+}
+
+impl PersistedFront {
+    pub fn is_file(&self) -> bool {
+        matches!(self, Self::File)
+    }
+}
+
+// Lenient string serde: an unknown value falls back to `File` with a warning
+// instead of failing the whole workspace.toml.
+impl Serialize for PersistedFront {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(match self {
+            Self::File => "file",
+            Self::Web => "web",
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for PersistedFront {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(d)?;
+        Ok(match raw.as_str() {
+            "file" => Self::File,
+            "web" => Self::Web,
+            _ => {
+                tracing::warn!(value = %raw, "unknown persisted front; using file");
+                Self::File
+            }
+        })
+    }
 }
 
 /// Issue #65 terminal messaging join state persisted per terminal.
@@ -140,6 +191,8 @@ mod tests {
                     },
                     viewer: None,
                     messaging: None,
+                    browser: None,
+                    front: PersistedFront::File,
                 }],
             }],
         }
@@ -390,5 +443,61 @@ kind = "power_shell7"
             Some(std::path::Path::new(r"C:\work\remap\frontend"))
         );
         assert!(matches!(t.shell, PersistedShellChoice::PowerShell7));
+    }
+
+    const SPEC_TOML: &str = "id = \"01937a1b-3fe2-7001-8000-000000000001\"
+name = \"wsl\"
+[shell]
+kind = \"power_shell7\"
+";
+
+    #[test]
+    fn browser_and_front_are_optional_and_round_trip() {
+        let t: PersistedTerminalSpec = toml::from_str(SPEC_TOML).unwrap();
+        assert_eq!((t.browser.clone(), t.front), (None, PersistedFront::File));
+        let mut t2 = t.clone();
+        t2.browser = Some(PersistedBrowser {
+            url: "https://a.example/p".into(),
+        });
+        t2.front = PersistedFront::Web;
+        let s = toml::to_string(&t2).unwrap();
+        assert!(s.contains("front = \"web\""), "{s}");
+        assert_eq!(toml::from_str::<PersistedTerminalSpec>(&s).unwrap(), t2);
+        assert!(
+            !toml::to_string(&t).unwrap().contains("front"),
+            "File is not written"
+        );
+    }
+
+    #[test]
+    fn unknown_front_falls_back_to_file() {
+        // `front` is a top-level key, so it goes before the [shell] table.
+        let hand_edited = format!(
+            "front = \"sideways\"
+{SPEC_TOML}"
+        );
+        let t: PersistedTerminalSpec = toml::from_str(&hand_edited).unwrap();
+        assert_eq!(t.front, PersistedFront::File);
+        assert_eq!(t.name, "wsl", "the rest of the spec still applies");
+    }
+
+    #[test]
+    fn long_browser_url_round_trips_unchanged() {
+        let url = format!("https://a.example/{}", "p/".repeat(2000));
+        let mut t: PersistedTerminalSpec = toml::from_str(SPEC_TOML).unwrap();
+        t.browser = Some(PersistedBrowser { url: url.clone() });
+        let back: PersistedTerminalSpec = toml::from_str(&toml::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back.browser.unwrap().url, url);
+    }
+
+    #[test]
+    fn front_web_without_browser_loads_as_is() {
+        // Hand-edited: the restore layer decides what to do; the parser must not fail.
+        let text = format!(
+            "front = \"web\"
+{SPEC_TOML}"
+        );
+        let t: PersistedTerminalSpec = toml::from_str(&text).unwrap();
+        assert_eq!((t.front, t.browser), (PersistedFront::Web, None));
     }
 }

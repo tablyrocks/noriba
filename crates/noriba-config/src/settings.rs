@@ -36,6 +36,9 @@ pub struct SettingsState {
     /// v0.5.27: sidebar behavior (#140 sidebar motion).
     #[serde(default)]
     pub sidebar: SidebarSettings,
+    /// #169: in-app web browser settings.
+    #[serde(default)]
+    pub browser: crate::browser::BrowserSettings,
 }
 
 impl Default for SettingsState {
@@ -55,6 +58,7 @@ impl Default for SettingsState {
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
+            browser: Default::default(),
         }
     }
 }
@@ -451,6 +455,7 @@ mod tests {
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
+            browser: Default::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -508,6 +513,7 @@ mod tests {
             viewer: ViewerSettings::default(),
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
+            browser: Default::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");

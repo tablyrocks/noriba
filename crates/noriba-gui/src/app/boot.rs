@@ -425,6 +425,8 @@ mod tests {
                     shell: unavailable_persisted_shell(),
                     viewer: None,
                     messaging: None,
+                    browser: None,
+                    front: noriba_config::workspace::PersistedFront::File,
                 }],
             }],
             ..empty_workspace()

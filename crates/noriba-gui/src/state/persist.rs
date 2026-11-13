@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use noriba_config::settings::SettingsState;
 use noriba_config::settings_io;
 use noriba_config::workspace::{
-    CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedProject, PersistedShellChoice,
+    CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedFront, PersistedProject, PersistedShellChoice,
     PersistedTerminalSpec, WorkspaceState,
 };
 use noriba_config::workspace_io::{self, WorkspacePath};
@@ -72,6 +72,8 @@ fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminal
         shell: persisted_shell(&t.shell),
         viewer: viewer.persisted(t.id),
         messaging: t.messaging.clone(),
+        browser: None,
+        front: PersistedFront::File,
     }
 }
 
@@ -801,6 +803,7 @@ mod tests {
             viewer: Default::default(),
             appearance: Default::default(),
             sidebar: Default::default(),
+            browser: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -853,6 +856,7 @@ mod tests {
             viewer: Default::default(),
             appearance: Default::default(),
             sidebar: Default::default(),
+            browser: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 
