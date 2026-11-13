@@ -10,10 +10,24 @@ title = "noriba-cli view open <URL> (and the top-level open <URL> alias) sends O
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[bin:noriba-cli]::args::tests::a_url_after_open_is_kept_whole_and_never_split_as_a_quote",
   "noriba-gui[bin:noriba-cli]::args::tests::view_close_and_status_take_web_or_file",
   "noriba-gui[bin:noriba-cli]::web::tests::a_non_utf8_url_is_refused",
+  "noriba-gui[bin:noriba-cli]::web::tests::a_refused_url_names_the_reason_and_is_not_echoed",
+  "noriba-gui[bin:noriba-cli]::web::tests::a_url_becomes_open_url_with_the_normalized_text",
+  "noriba-gui[bin:noriba-cli]::web::tests::only_an_http_or_https_prefix_makes_a_url",
+  "noriba-gui[test:noriba_cli]::view_open_with_a_url_sends_open_url_without_resolving_a_path",
+  "noriba-gui[test:noriba_cli]::view_open_refuses_a_bad_url_locally",
+  "noriba-gui[test:noriba_cli]::view_open_url_with_at_is_a_usage_error",
+  "noriba-gui[test:noriba_cli]::a_relative_path_named_like_http_is_still_a_file",
+  "noriba-gui[test:noriba_cli]::an_old_noriba_rejecting_a_url_open_names_the_url_form",
+  "noriba-gui[test:noriba_cli]::close_and_status_send_the_chosen_slot",
+  "noriba-gui[test:noriba_cli]::view_status_prints_the_host_answer_as_is",
+]
+tests_macos = [
+  "noriba-gui[bin:noriba-cli]::args::tests::a_url_after_open_is_kept_whole_and_never_split_as_a_quote",
+  "noriba-gui[bin:noriba-cli]::args::tests::view_close_and_status_take_web_or_file",
   "noriba-gui[bin:noriba-cli]::web::tests::a_refused_url_names_the_reason_and_is_not_echoed",
   "noriba-gui[bin:noriba-cli]::web::tests::a_url_becomes_open_url_with_the_normalized_text",
   "noriba-gui[bin:noriba-cli]::web::tests::only_an_http_or_https_prefix_makes_a_url",
@@ -336,6 +350,7 @@ tests = [
   "noriba-gui[test:modal_terminal_settings_browser]::clicking_a_choice_selects_it_and_focuses_the_switch",
   "noriba-gui[test:modal_terminal_settings_browser]::clicking_the_clear_button_focuses_it_and_changes_nothing_else",
   "noriba-gui[test:modal_terminal_settings_browser]::the_modal_is_600_tall_again",
+  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
   "noriba-gui[test:settings_persistence]::a_hand_edited_open_links_in_survives_a_settings_save",
   "noriba-config[lib]::browser::tests::browser_section_defaults_to_noriba_and_round_trips",
   "noriba-config[lib]::browser::tests::unknown_open_links_in_falls_back_to_noriba_without_failing_the_file",
@@ -383,7 +398,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-020"
-title = "Ctrl (Cmd) + Shift + click on a link, and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
+title = "Ctrl (Cmd) + Shift + click on a terminal link, and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -408,11 +423,11 @@ tests = [
 
 [[item]]
 id = "BROWSER-022"
-title = "The link confirmation shows the target's host with its registrable domain emphasized and the subdomain dim, wrapped and never elided (a long or spoofing host grows the modal, the body does not repeat the host lines), renders for a short and a wrapped host, and its approved copy fits the modal body in the real UI font; the download and beforeunload modals use the approved copy"
+title = "The link confirmation shows the target's host with its registrable domain emphasized and the subdomain dim, wrapped and never elided (a long or spoofing host grows the modal, the body does not repeat the host lines), renders for a short and a wrapped host; the download and beforeunload modals use the approved copy; Windows also: every intro line of the modal fits the body in the real UI font"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[lib]::state::modal::browser::tests::the_link_confirmation_shows_the_host_with_the_registrable_domain_emphasized",
   "noriba-gui[lib]::state::modal::browser::tests::a_long_host_in_the_link_confirmation_is_wrapped_and_never_elided",
   "noriba-gui[lib]::state::modal::browser::tests::the_confirmation_grows_with_the_host_lines_it_wraps",
@@ -422,6 +437,16 @@ tests = [
   "noriba-gallery[lib]::target_wrap::tests::a_spoofing_host_wraps_whole_with_the_subdomain_dim",
   "noriba-gallery[lib]::target_wrap::tests::the_browser_confirmation_holds_its_rows_and_grows_with_its_url_lines",
   "noriba-gallery[test:target_wrap_fit]::every_intro_line_fits_the_modal_body_in_the_real_ui_font",
+]
+tests_macos = [
+  "noriba-gui[lib]::state::modal::browser::tests::the_link_confirmation_shows_the_host_with_the_registrable_domain_emphasized",
+  "noriba-gui[lib]::state::modal::browser::tests::a_long_host_in_the_link_confirmation_is_wrapped_and_never_elided",
+  "noriba-gui[lib]::state::modal::browser::tests::the_confirmation_grows_with_the_host_lines_it_wraps",
+  "noriba-gui[lib]::state::modal::browser::tests::the_link_confirmation_view_carries_the_host_lines_and_the_body_does_not_repeat_them",
+  "noriba-gui[lib]::state::modal::browser::tests::the_approved_copy_is_used_for_downloads_and_beforeunload",
+  "noriba-gui[lib]::app::tests::browser_links::the_confirmation_renders_for_a_short_and_a_wrapped_host",
+  "noriba-gallery[lib]::target_wrap::tests::a_spoofing_host_wraps_whole_with_the_subdomain_dim",
+  "noriba-gallery[lib]::target_wrap::tests::the_browser_confirmation_holds_its_rows_and_grows_with_its_url_lines",
 ]
 
 [[item]]
@@ -487,7 +512,7 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::browser_guards::hidden_page_dialogs_are_answered_and_visible_ones_become_sheets",
   "noriba-gui[test:macos_events]::browser_guards::a_held_dialog_is_answered_once_when_its_page_crashes_closes_or_the_app_quits",
-  "noriba-gui[lib]::platform::macos::browser::ui::tests::answers_accept_or_decline_and_only_a_prompt_carrying_text",
+  "noriba-gui[lib]::platform::macos::browser::ui::tests::answers_accept_or_decline_and_only_a_prompt_carries_text",
 ]
 
 [[item]]
@@ -618,11 +643,11 @@ tests_macos = [
 
 [[item]]
 id = "BROWSER-034"
-title = "Every permission request is denied and reported (camera, microphone, location, notifications, clipboard read, and the rest), screen sharing is cancelled, Basic / Digest / NTLM authentication and client-certificate requests are cancelled, and Save as is cancelled (Windows: real WebView2 and the handlers; macOS: real WKWebView for media permission and Basic auth, and only certificate error codes are certificate errors with the server's own trust left to the system)"
+title = "Windows: every permission request is denied and reported, screen sharing is cancelled, Basic authentication and client-certificate requests are cancelled, and Save as is cancelled (real WebView2 and the handlers)"
 introduced = "v0.5.39"
-os = ["windows", "macos"]
+os = ["windows"]
 kind = "auto"
-tests_windows = [
+tests = [
   "noriba-gui[lib]::platform::windows::browser::guards_tests::every_permission_is_denied_and_reported",
   "noriba-gui[lib]::platform::windows::browser::guards_tests::screen_capture_is_cancelled_and_handled",
   "noriba-gui[lib]::platform::windows::browser::guards_tests::a_basic_auth_request_is_cancelled",
@@ -631,11 +656,6 @@ tests_windows = [
   "noriba-gui[test:browser_windows]::guards::permission_requests_are_denied",
   "noriba-gui[test:browser_windows]::guards::basic_auth_is_cancelled",
   "noriba-gui[test:browser_windows]::downloads::save_as_ui_is_cancelled",
-]
-tests_macos = [
-  "noriba-gui[test:macos_events]::browser_guards::media_permission_and_basic_auth_are_refused",
-  "noriba-gui[lib]::platform::macos::browser::navigation::tests::only_the_servers_own_trust_is_left_to_the_system",
-  "noriba-gui[lib]::platform::macos::browser::navigation::tests::only_certificate_codes_are_certificate_errors",
 ]
 
 [[item]]
@@ -728,7 +748,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-039"
-title = "What reaches the log is redacted: logs never carry the query or the path, an unparsable URL is logged as invalid, and the page's title and URL never reach the sidebar, the window title, the tray / menu bar or OS notifications"
+title = "What reaches the log is redacted: logs never carry the query or the path, an unparsable URL is logged as invalid, and the page's title and URL never reach the sidebar rows, rail tiles and preview cards, the tray / menu bar summary or OS notifications (the OS window title is not asserted: no code path sets it from page text, and there is no test seam for it)"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -875,3 +895,24 @@ steps = """
 """
 expect = "The certificate-error pages offer no way to proceed; the file chooser is the OS's own and the page only learns the chosen file"
 
+[[item]]
+id = "BROWSER-047"
+title = "macOS: camera and microphone requests are refused and reported and a Basic authentication challenge on a real page is refused, every authentication challenge except the server's own trust (Basic / Digest / NTLM / Negotiate / client certificate) is cancelled, and only certificate error codes count as certificate errors"
+introduced = "v0.5.39"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::browser_guards::media_permission_and_basic_auth_are_refused",
+  "noriba-gui[lib]::platform::macos::browser::navigation::tests::only_the_servers_own_trust_is_left_to_the_system",
+  "noriba-gui[lib]::platform::macos::browser::navigation::tests::only_certificate_codes_are_certificate_errors",
+]
+
+[[item]]
+id = "BROWSER-048"
+title = "A page's title, URL and saved file name never reach the mirror a remote noriba subscribes to: a joined, screen-sharing terminal with a browser page publishes a terminal list and a screen that carry its terminal grid but none of the page's secrets (spec section 4: remote view, and the remote-list part of the leaks row)"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_mirror::a_page_title_url_and_download_never_reach_the_mirror_list_or_screen",
+]

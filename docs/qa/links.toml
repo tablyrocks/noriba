@@ -82,6 +82,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::links::clicking_a_url_asks_first",
+  "noriba-gui[lib]::app::tests::browser_links::shift_click_and_system_setting_go_through_the_os_confirmation",
   "noriba-gui[lib]::app::tests::open_external::open_external_starts_on_cancel_and_enter_cancels",
   "noriba-gui[lib]::app::tests::open_external::open_external_escape_cancels",
   "noriba-gui[lib]::app::tests::open_external::open_external_open_button_opens_the_url",
@@ -92,6 +93,7 @@ tests = [
 ]
 tests_macos = [
   "noriba-gui[lib]::app::tests::links::clicking_a_url_asks_first",
+  "noriba-gui[lib]::app::tests::browser_links::shift_click_and_system_setting_go_through_the_os_confirmation",
   "noriba-gui[lib]::state::modal::tests::open_external_starts_on_cancel_with_two_focus_stops",
   "noriba-gui[test:modal_input_routing]::open_external_enter_confirms_on_focus_and_escape_cancels",
   "noriba-gui[test:macos_events]::modal::open_external_enter_is_cancel_and_opens_nothing",

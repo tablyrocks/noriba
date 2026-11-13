@@ -4,6 +4,7 @@ mod browser_events;
 mod browser_focus;
 mod browser_ipc;
 mod browser_links;
+mod browser_mirror;
 mod browser_modals;
 mod browser_mouse;
 mod browser_pane;
