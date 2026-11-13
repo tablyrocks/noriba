@@ -16,7 +16,10 @@ use crate::primitives::{
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use crate::widgets::{
+    DotSurface, IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant,
+    StatusLabel, StatusTone, draw_status_label,
+};
 use noriba_render::Canvas;
 
 /// Which pane of a terminal is in front (only drawn when both exist).
@@ -136,6 +139,7 @@ struct Plan {
     url: Rect,
     pane: Option<[Rect; 2]>,
     open: IconButton,
+    notice: Option<Rect>,
     close: IconButton,
 }
 
@@ -148,12 +152,17 @@ pub struct BrowserHeader {
     pub can_forward: bool,
     pub loading: bool,
     pub pane_switch: Option<PaneFace>,
-    /// A notice in the URL field (`Saved report.pdf`, `Copied`).
+    /// A notice in its own slot right of the URL field (`Saved report.pdf`,
+    /// `Copied`); it never replaces the URL, the lock or the domain.
     pub status_text: Option<String>,
+    /// The notice's tone, as #213's status label colours it.
+    pub notice_tone: StatusTone,
     /// The notice's action (`Show in folder`, `Reload`).
     pub notice_action: Option<String>,
     /// Centred in the body (WebView2 Runtime missing, page crashed).
     pub body_text: Option<String>,
+    /// A button under the body text (`Reload` after a repeated crash).
+    pub body_action: Option<String>,
 }
 
 impl BrowserHeader {
@@ -174,6 +183,11 @@ impl BrowserHeader {
     pub const LOCK_PX: f32 = 16.0;
     pub const SEGMENT_HEIGHT_PX: f32 = 26.0;
     pub const SEGMENT_WIDTH_PX: f32 = 34.0;
+    /// The notice slot is not worth drawing below this width.
+    pub const NOTICE_FLOOR_PX: f32 = 48.0;
+    /// Controls give way for a notice until it has at least this much.
+    pub const NOTICE_COMFORT_PX: f32 = 96.0;
+    pub const BODY_BUTTON_HEIGHT_PX: f32 = 32.0;
     pub const URL_STYLE: TextStyle = TextStyle::LabelMd;
     pub const NOTICE_STYLE: TextStyle = TextStyle::LabelSm;
     pub const RADIUS: Radius = Radius::Default;
@@ -188,8 +202,10 @@ impl BrowserHeader {
             loading: false,
             pane_switch: None,
             status_text: None,
+            notice_tone: StatusTone::Neutral,
             notice_action: None,
             body_text: None,
+            body_action: None,
         }
     }
 
@@ -217,6 +233,16 @@ impl BrowserHeader {
     pub fn with_status(mut self, text: Option<String>, action: Option<String>) -> Self {
         self.status_text = text;
         self.notice_action = action;
+        self
+    }
+
+    pub fn with_status_tone(mut self, tone: StatusTone) -> Self {
+        self.notice_tone = tone;
+        self
+    }
+
+    pub fn with_body_action(mut self, label: Option<String>) -> Self {
+        self.body_action = label;
         self
     }
 
@@ -267,7 +293,7 @@ impl BrowserHeader {
     /// a zero-width rect so callers need no special case). The field is
     /// never made narrower than it takes to draw the registrable domain
     /// whole (`strong_w`), so those controls drop before the domain is cut.
-    fn plan(&self, strong_w: f32) -> Plan {
+    fn plan(&self, strong_w: f32, notice_w: f32) -> Plan {
         let header = self.header_rect();
         let dim = IconButtonSize::Sm.dim_px();
         let nav = |on: bool| {
@@ -309,8 +335,30 @@ impl BrowserHeader {
             ]
         };
 
+        // Room beyond the field's minimum, spent on the pane switch, the open
+        // button and the notice slot. A notice outranks the controls only
+        // when they would leave it less than `NOTICE_COMFORT_PX`.
+        let room = right - url_left - url_min;
+        let pane_cost = seg_w * 2.0 + Self::GAP_PX;
+        let open_cost = dim + Self::GAP_PX;
+        let pane_ok = self.pane_switch.is_some() && room >= pane_cost;
+        let open_ok = room - if pane_ok { pane_cost } else { 0.0 } >= open_cost;
+        let (mut want_pane, mut want_open) = (pane_ok, open_ok);
+        let leftover = |p: bool, o: bool| {
+            room - if p { pane_cost } else { 0.0 } - if o { open_cost } else { 0.0 }
+        };
+        if notice_w > 0.0 {
+            let need = Self::NOTICE_COMFORT_PX + Self::GAP_PX;
+            let tries = [(pane_ok, open_ok), (pane_ok, false), (false, false)];
+            let (p, o) = tries
+                .into_iter()
+                .find(|&(p, o)| leftover(p, o) >= need)
+                .unwrap_or((false, false));
+            (want_pane, want_open) = (p, o);
+        }
+
         let mut pane = self.pane_switch.map(|_| none_at(right));
-        if pane.is_some() && right - (seg_w * 2.0 + Self::GAP_PX) - url_left >= url_min {
+        if want_pane {
             let left = right - seg_w * 2.0;
             pane = Some([
                 Rect::new(left, seg_y, seg_w, Self::SEGMENT_HEIGHT_PX),
@@ -320,9 +368,24 @@ impl BrowserHeader {
         }
         let mut open = self.button(right, IconName::OpenInNew, InteractionState::Idle);
         open.rect.width = 0.0;
-        if right - (dim + Self::GAP_PX) - url_left >= url_min {
+        if want_open {
             open = self.button(right - dim, IconName::OpenInNew, InteractionState::Idle);
             right = open.rect.x - Self::GAP_PX;
+        }
+        let mut notice = None;
+        if notice_w > 0.0 {
+            let free = right - url_left - url_min - Self::GAP_PX;
+            let w = notice_w.min(free);
+            if w >= Self::NOTICE_FLOOR_PX.min(notice_w) {
+                let lh = Self::NOTICE_STYLE.line_height_px();
+                notice = Some(Rect::new(
+                    right - w,
+                    header.y + (header.height - lh) / 2.0,
+                    w,
+                    lh,
+                ));
+                right -= w + Self::GAP_PX;
+            }
         }
         let url = Rect::new(
             url_left,
@@ -337,8 +400,25 @@ impl BrowserHeader {
             url,
             pane,
             open,
+            notice,
             close,
         }
+    }
+
+    /// The notice's natural width: its text, then its action.
+    fn notice_width(&self, m: &dyn TextMeasure) -> f32 {
+        let Some(text) = &self.status_text else {
+            return 0.0;
+        };
+        let action = self
+            .notice_action
+            .as_ref()
+            .map_or(0.0, |a| Self::GAP_PX + m.measure(Self::NOTICE_STYLE, a));
+        m.measure(Self::NOTICE_STYLE, text) + action
+    }
+
+    fn plan_for(&self, m: &dyn TextMeasure) -> Plan {
+        self.plan(self.strong_width(m), self.notice_width(m))
     }
 
     /// The registrable domain and port as drawn: the width the field keeps.
@@ -348,47 +428,65 @@ impl BrowserHeader {
     }
 
     pub fn back_button(&self) -> IconButton {
-        self.plan(0.0).back
+        self.plan(0.0, 0.0).back
     }
 
     pub fn forward_button(&self) -> IconButton {
-        self.plan(0.0).forward
+        self.plan(0.0, 0.0).forward
     }
 
     /// The stop glyph while loading, the reload arrow otherwise.
     pub fn reload_button(&self) -> IconButton {
-        self.plan(0.0).reload
+        self.plan(0.0, 0.0).reload
     }
 
     /// Zero-width when the header is too narrow to show it.
     pub fn open_external_button(&self, m: &dyn TextMeasure) -> IconButton {
-        self.plan(self.strong_width(m)).open
+        self.plan_for(m).open
     }
 
     pub fn close_button(&self) -> IconButton {
-        self.plan(0.0).close
+        self.plan(0.0, 0.0).close
     }
 
     /// The URL field (also the click target that copies the URL).
     pub fn url_rect(&self, m: &dyn TextMeasure) -> Rect {
-        self.plan(self.strong_width(m)).url
+        self.plan_for(m).url
     }
 
     /// `None` unless both panes exist; zero-width rects when too narrow.
     pub fn pane_segments(&self, m: &dyn TextMeasure) -> Option<[Rect; 2]> {
-        self.plan(self.strong_width(m)).pane
+        self.plan_for(m).pane
     }
 
-    /// The notice's action, right-aligned in the field; `None` without a
-    /// notice, an action, or room for it.
+    /// The notice's slot, right of the URL field; `None` without a notice
+    /// or without room for one (the field never gives way for it).
+    pub fn notice_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        self.status_text.as_ref()?;
+        self.plan_for(m).notice
+    }
+
+    /// The notice's action, right-aligned in the slot.
     pub fn notice_action_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
-        let (_, action) = self.status_text.as_ref().zip(self.notice_action.as_ref())?;
-        let url = self.url_rect(m);
-        let w = m.measure(Self::NOTICE_STYLE, action);
-        let lh = Self::NOTICE_STYLE.line_height_px();
-        let x = url.right() - Self::URL_PAD_X - w;
-        (x >= url.x + Self::URL_PAD_X + 24.0)
-            .then(|| Rect::new(x, url.y + (url.height - lh) / 2.0, w, lh))
+        let action = self.notice_action.as_ref()?;
+        let slot = self.notice_rect(m)?;
+        let w = m.measure(Self::NOTICE_STYLE, action).min(slot.width);
+        Some(Rect::new(slot.right() - w, slot.y, w, slot.height))
+    }
+
+    /// The button under the body text; `None` without an action.
+    pub fn body_action_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let label = self.body_action.as_ref()?;
+        let body = self.body_rect();
+        let w = (m.measure(TextStyle::LabelLg, label) + 40.0).min(body.width);
+        let lh = TextStyle::LabelMd.line_height_px();
+        let top = body.y + (body.height - (lh + 8.0 + Self::BODY_BUTTON_HEIGHT_PX)) / 2.0;
+        Some(Rect::new(
+            body.x + (body.width - w) / 2.0,
+            top.max(body.y) + lh + 8.0,
+            w,
+            Self::BODY_BUTTON_HEIGHT_PX,
+        ))
     }
 
     /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
@@ -421,7 +519,7 @@ impl BrowserHeader {
             palette.terminal_header,
         );
 
-        let plan = self.plan(self.strong_width(fonts));
+        let plan = self.plan_for(fonts);
         for b in [&plan.back, &plan.forward, &plan.reload, &plan.close] {
             b.clone()
                 .with_tint(palette.terminal_fg)
@@ -437,18 +535,28 @@ impl BrowserHeader {
             draw_pane_switch(canvas, fonts, palette, rects, face);
         }
         self.draw_url_field(canvas, fonts, palette, plan.url);
+        self.draw_notice(canvas, fonts, palette);
 
         if let Some(text) = &self.body_text {
             let body = self.body_rect();
             let lh = TextStyle::LabelMd.line_height_px();
+            let y = match self.body_action_rect(fonts) {
+                Some(b) => b.y - 8.0 - lh,
+                None => body.y + (body.height - lh) / 2.0,
+            };
             Text::new(
-                Rect::new(body.x, body.y + (body.height - lh) / 2.0, body.width, lh),
+                Rect::new(body.x, y, body.width, lh),
                 text.clone(),
                 TextStyle::LabelMd,
                 palette.outline,
             )
             .centered()
             .draw(canvas, fonts);
+        }
+        if let (Some(label), Some(r)) = (&self.body_action, self.body_action_rect(fonts)) {
+            PillButton::new(r, label.clone())
+                .with_variant(PillButtonVariant::Primary)
+                .draw(canvas, fonts, palette);
         }
 
         RoundedRect {
@@ -520,10 +628,6 @@ impl BrowserHeader {
             HeaderSecurity::Other => {}
         }
         let room = (url.right() - Self::URL_PAD_X - x).max(0.0);
-        if self.status_text.is_some() {
-            self.draw_notice(canvas, fonts, palette, url, x, room);
-            return;
-        }
         let measure = |s: &str| fonts.measure(Self::URL_STYLE, s);
         let fitted = fit_header_url(&self.url, room, &measure);
         let (dim, strong) = match self.security {
@@ -556,30 +660,25 @@ impl BrowserHeader {
         }
     }
 
-    fn draw_notice(
-        &self,
-        canvas: &mut dyn Canvas,
-        fonts: &UiFonts,
-        palette: &Palette,
-        url: Rect,
-        x: f32,
-        room: f32,
-    ) {
-        let text = self.status_text.as_deref().unwrap_or_default();
-        let lh = Self::NOTICE_STYLE.line_height_px();
-        let ty = url.y + (url.height - lh) / 2.0;
+    /// The notice in its slot, drawn like #213's status label: tone colour on
+    /// the terminal header, then the action in the link colour.
+    fn draw_notice(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let (Some(text), Some(slot)) = (&self.status_text, self.notice_rect(fonts)) else {
+            return;
+        };
         let action = self.notice_action_rect(fonts);
-        let text_w = action.map_or(room, |a| (a.x - Self::GAP_PX - x).max(0.0));
-        Text::new(
-            Rect::new(x, ty, text_w, lh),
-            text,
+        let text_w = action.map_or(slot.width, |a| (a.x - Self::GAP_PX - slot.x).max(0.0));
+        draw_status_label(
+            canvas,
+            fonts,
+            palette,
+            Rect::new(slot.x, slot.y, text_w, slot.height),
+            &StatusLabel::plain(text.clone(), self.notice_tone),
             Self::NOTICE_STYLE,
-            palette.terminal_fg,
-        )
-        .with_truncate(TruncateMode::End)
-        .draw(canvas, fonts);
+            DotSurface::TerminalHeader,
+        );
         if let (Some(r), Some(label)) = (action, &self.notice_action) {
-            Text::new(r, label.clone(), Self::NOTICE_STYLE, palette.primary_soft)
+            Text::new(r, label.clone(), Self::NOTICE_STYLE, palette.primary)
                 .with_truncate(TruncateMode::None)
                 .draw(canvas, fonts);
         }
@@ -774,6 +873,51 @@ mod tests {
                 && h.open_external_button(&m).rect.width == 0.0
         });
         assert!(kept);
+    }
+
+    #[test]
+    fn a_notice_gets_its_own_slot_and_never_takes_the_url_field() {
+        let m = FixedAdvance::new(7.0);
+        let plain = BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 100.0), spoof());
+        let h = plain.clone().with_status(
+            Some("Saved report.pdf".into()),
+            Some("Show in folder".into()),
+        );
+        let slot = h.notice_rect(&m).expect("a 640 DIP header has room");
+        let url = h.url_rect(&m);
+        assert!(url.right() <= slot.x, "{url:?} {slot:?}");
+        assert!(slot.right() <= h.close_button().rect.x);
+        let action = h.notice_action_rect(&m).expect("action fits");
+        assert!(action.x >= slot.x && action.right() <= slot.right() + 0.01);
+        // The field keeps the whole domain (lock + "example.net" at 7 DIP).
+        let needed = BrowserHeader::URL_PAD_X * 2.0 + BrowserHeader::LOCK_PX + 6.0 + 77.0;
+        for width in (300..=700).step_by(10) {
+            let h = BrowserHeader::new(Rect::new(0.0, 0.0, width as f32, 100.0), spoof())
+                .with_pane_switch(Some(PaneFace::Web))
+                .with_status(Some("Saved report.pdf".into()), None);
+            assert!(h.url_rect(&m).width >= needed, "{width}");
+            if let Some(slot) = h.notice_rect(&m) {
+                assert!(h.url_rect(&m).right() <= slot.x, "{width}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crashed_page_offers_a_reload_button_in_the_body() {
+        let m = FixedAdvance::new(7.0);
+        let none = BrowserHeader::new(Rect::new(0.0, 0.0, 580.0, 120.0), spoof());
+        assert!(none.body_action_rect(&m).is_none());
+        let h = none
+            .with_body_text(Some("Page crashed".into()))
+            .with_body_action(Some("Reload".into()));
+        let b = h.body_action_rect(&m).expect("body button");
+        let body = h.body_rect();
+        assert!(b.x >= body.x && b.right() <= body.right());
+        assert!(
+            b.y >= body.y && b.bottom() <= body.bottom(),
+            "{b:?} {body:?}"
+        );
+        assert!(b.width > 0.0);
     }
 
     #[test]

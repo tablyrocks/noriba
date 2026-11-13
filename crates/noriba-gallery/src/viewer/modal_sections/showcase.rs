@@ -37,6 +37,15 @@ pub(super) enum ModalBody {
         lines: Vec<String>,
         buttons: [ShowcaseButton; 2],
     },
+    /// The noriba-browser link confirmation (#169): the intro, the
+    /// destination host as a headline (subdomain dim, registrable domain
+    /// emphasized, punycode as is), then the full URL dim in mono.
+    OpenBrowser {
+        intro: String,
+        host: HeaderUrl,
+        url_lines: Vec<String>,
+        buttons: [ShowcaseButton; 2],
+    },
     /// A page's alert / confirm / prompt (#169): the message, an optional
     /// prompt field, an optional `Stop dialogs from this page` row, and one
     /// or two footer buttons.
@@ -168,6 +177,66 @@ pub(super) fn draw_modal_showcase(
             field.draw(canvas, fonts, palette, &metrics);
             if field.focused {
                 FocusRing::new(field.rect, Radius::Sm).draw(canvas, palette);
+            }
+            draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
+            draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
+        }
+        ModalBody::OpenBrowser {
+            intro,
+            host,
+            url_lines,
+            buttons,
+        } => {
+            let x = body_rect.x + ModalFrame::BODY_PADDING_DIP;
+            let w = (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0);
+            let mut ly = body_rect.y + ModalFrame::BODY_PADDING_DIP;
+            let line_h = TextStyle::BodyMd.line_height_px();
+            Text::new(
+                Rect::new(x, ly, w, line_h),
+                intro,
+                TextStyle::BodyMd,
+                palette.on_surface,
+            )
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
+            ly += line_h + 4.0;
+            // The host line: the registrable domain is never elided.
+            let host_style = TextStyle::HeadlineSm;
+            let measure = |t: &str| fonts.measure(host_style, t);
+            let fitted = fit_header_url(&host, w, &measure);
+            let host_h = host_style.line_height_px();
+            let mut hx = x;
+            for (piece, color) in [
+                (&fitted.dim_head, palette.outline),
+                (&fitted.strong, palette.on_surface),
+            ] {
+                if piece.is_empty() {
+                    continue;
+                }
+                let pw = measure(piece) + 1.0;
+                Text::new(
+                    Rect::new(hx, ly, pw, host_h),
+                    piece.clone(),
+                    host_style,
+                    color,
+                )
+                .with_truncate(TruncateMode::None)
+                .with_alpha(alpha)
+                .draw(canvas, fonts);
+                hx += pw - 1.0;
+            }
+            ly += host_h + 8.0;
+            let mono_h = TextStyle::CodeBody.line_height_px();
+            for line in &url_lines {
+                Text::new(
+                    Rect::new(x, ly, w, mono_h),
+                    line.clone(),
+                    TextStyle::CodeBody,
+                    palette.on_surface_variant,
+                )
+                .with_alpha(alpha)
+                .draw(canvas, fonts);
+                ly += mono_h + 4.0;
             }
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);

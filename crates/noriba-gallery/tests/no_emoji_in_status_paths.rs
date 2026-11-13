@@ -344,3 +344,43 @@ fn browser_header_draws_no_emoji_for_every_state() {
         }
     }
 }
+
+/// Round 1 (I1): a notice must never replace the URL; the registrable domain stays drawn.
+#[test]
+fn a_notice_leaves_the_registrable_domain_drawn() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: "accounts.google.com.verify-session.".into(),
+        registrable: "example.net".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    let palette = &palettes()[0];
+    for notice in [
+        "Saved report.pdf",
+        "Blocked a link to another app",
+        "Copied",
+    ] {
+        let mut c = RecordingCanvas::new(1.0);
+        BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 96.0), url.clone())
+            .with_status(Some(notice.into()), None)
+            .draw_card(&mut c, &fonts, palette);
+        let texts: Vec<&String> = c
+            .cmds
+            .iter()
+            .filter_map(|d| match d {
+                DrawCmd::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.contains("example.net")),
+            "{notice}: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains(notice)),
+            "{notice}: {texts:?}"
+        );
+    }
+}

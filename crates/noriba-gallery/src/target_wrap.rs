@@ -109,9 +109,40 @@ pub fn confirm_height(lines: usize) -> f32 {
     fitted.max(200.0)
 }
 
+/// Height of the noriba-browser link confirmation (#169): the intro, a host
+/// line in the headline style (the registrable domain emphasized), then the
+/// full URL in `url_lines` mono lines, dim. Never below 200 DIP.
+pub fn browser_confirm_height(url_lines: usize) -> f32 {
+    let intro = TextStyle::BodyMd.line_height_px() + 4.0;
+    let host = TextStyle::HeadlineSm.line_height_px() + 8.0;
+    let url = TextStyle::CodeBody.line_height_px() + 4.0;
+    let fitted = ModalFrame::TITLE_HEIGHT_DIP
+        + ModalFrame::BODY_PADDING_DIP * 2.0
+        + intro
+        + host
+        + url_lines as f32 * url
+        + ModalFrame::FOOTER_HEIGHT_DIP;
+    fitted.max(200.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_browser_confirmation_grows_with_its_url_lines_and_holds_the_host_line() {
+        assert!(browser_confirm_height(3) > browser_confirm_height(1));
+        let host = TextStyle::HeadlineSm.line_height_px() + 8.0;
+        let intro = TextStyle::BodyMd.line_height_px() + 4.0;
+        let url = TextStyle::CodeBody.line_height_px() + 4.0;
+        let fitted = ModalFrame::TITLE_HEIGHT_DIP
+            + ModalFrame::BODY_PADDING_DIP * 2.0
+            + intro
+            + host
+            + 3.0 * url
+            + ModalFrame::FOOTER_HEIGHT_DIP;
+        assert!(browser_confirm_height(3) >= fitted);
+    }
 
     fn cells(s: &str) -> usize {
         s.chars().map(|c| char_cell_width(c) as usize).sum()

@@ -7,11 +7,13 @@ use crate::primitives::{ElevationShadow, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::widgets::{BrowserHeader, HeaderSecurity, HeaderUrl, PaneFace, ViewerContainer};
+use crate::widgets::{
+    BrowserHeader, HeaderSecurity, HeaderUrl, PaneFace, StatusTone, ViewerContainer,
+};
 use noriba_render::Canvas;
 
 const CARD_W: f32 = 580.0;
-const CARD_H: f32 = 96.0;
+const CARD_H: f32 = 120.0;
 const LABEL_H: f32 = 22.0;
 const ROW_GAP: f32 = 20.0;
 const COL_GAP: f32 = 32.0;
@@ -119,22 +121,28 @@ fn samples() -> Vec<Sample> {
         sample(
             "Notice: download saved (action)",
             CARD_W,
-            card(CARD_W, docs()).with_status(
-                Some("Saved report.pdf".into()),
-                Some("Show in folder".into()),
-            ),
+            card(CARD_W, docs())
+                .with_status(
+                    Some("Saved report.pdf".into()),
+                    Some("Show in folder".into()),
+                )
+                .with_status_tone(StatusTone::Success),
         ),
         sample(
             "Notice: blocked link",
             CARD_W,
-            card(CARD_W, docs()).with_status(Some("Blocked a link to another app".into()), None),
+            card(CARD_W, docs())
+                .with_status(Some("Blocked a link to another app".into()), None)
+                .with_status_tone(StatusTone::Waiting),
         ),
         sample(
-            "Notice: page crashed (action) + body text",
+            "Notice: page crashed (action); body text + Reload button",
             CARD_W,
             card(CARD_W, docs())
                 .with_status(Some("Page crashed".into()), Some("Reload".into()))
-                .with_body_text(Some("Page crashed".into())),
+                .with_status_tone(StatusTone::Failed)
+                .with_body_text(Some("Page crashed".into()))
+                .with_body_action(Some("Reload".into())),
         ),
         sample(
             "Notice: URL copied",

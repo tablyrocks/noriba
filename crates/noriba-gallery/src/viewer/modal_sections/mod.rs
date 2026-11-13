@@ -21,7 +21,7 @@ pub use draw_modals_page as draw_modal_page;
 
 use crate::primitives::{
     BodyMdCaretMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,
-    Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
+    Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField, TruncateMode,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
@@ -32,7 +32,12 @@ use noriba_render::{Bounds, Canvas, Color, Paint};
 mod showcase;
 mod terminal_settings;
 mod terminal_settings_appearance;
-use crate::target_wrap::{OpenTarget, confirm_height, open_body_lines, open_title};
+use crate::target_wrap::{
+    OpenTarget, browser_confirm_height, confirm_height, open_body_lines, open_intro, open_title,
+    wrap_modal_target,
+};
+use crate::text_layout::TextMeasure;
+use crate::widgets::{HeaderUrl, fit_header_url};
 use showcase::{
     ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons, primary_buttons,
 };
@@ -51,10 +56,29 @@ const OPEN_FOLDER: &str = if cfg!(target_os = "macos") {
 };
 
 const PUNYCODE_URL: &str = "https://xn--pple-43d.com/sign-in";
+const SPOOF_URL: &str =
+    "https://accounts.google.com.verify-session.example.net/verify/abcdef/ghijkl?token=1";
 const DIALOG_TITLE: &str = "docs.google.com says";
 const STOP_DIALOGS: &str = "Stop dialogs from this page";
 /// A prompt dialog: the alert's body plus the 32 DIP field and its gap.
 const PROMPT_HEIGHT: f32 = 260.0;
+
+/// The noriba-browser link confirmation for `url`, whose host is cut into
+/// `subdomain` + `registrable` (the real app takes both from `UrlDisplay`).
+fn browser_body(is_macos: bool, subdomain: &str, registrable: &str, url: &str) -> ModalBody {
+    ModalBody::OpenBrowser {
+        intro: open_intro(OpenTarget::NoribaBrowser, is_macos).to_string(),
+        host: HeaderUrl {
+            scheme: String::new(),
+            subdomain: subdomain.into(),
+            registrable: registrable.into(),
+            port: String::new(),
+            rest: String::new(),
+        },
+        url_lines: wrap_modal_target(url),
+        buttons: open_buttons(),
+    }
+}
 
 /// A URL long enough to show the wrapped head + `…` + tail form.
 fn long_sample_url() -> String {
@@ -82,7 +106,8 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(200.0)
         + row(confirm_height(long_url_lines().len()))
-        + row(200.0)
+        + row(browser_confirm_height(1))
+        + row(browser_confirm_height(wrap_modal_target(SPOOF_URL).len()).max(200.0))
         + row(200.0)
         + row(PROMPT_HEIGHT)
         + row(200.0)
@@ -313,37 +338,34 @@ pub fn draw_modals_page(
     );
     y += long_h + ROW_GAP;
 
-    // ── Rows 3c-3f: the in-app browser's confirmations (#169) ──
+    // ── Rows 3c-3g: the in-app browser's confirmations (#169) ──
+    let spoof_lines = wrap_modal_target(SPOOF_URL);
+    let link_h = browser_confirm_height(1);
+    let spoof_h = browser_confirm_height(spoof_lines.len());
     y += LABEL_HEIGHT;
     draw_modal_showcase(
         canvas,
         fonts,
         palette,
         shadow,
-        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-        "Confirm (Open link in noriba's browser)",
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, link_h),
+        "Confirm (noriba's browser, host line)",
         open_title(OpenTarget::NoribaBrowser),
         1.0,
-        ModalBody::OpenExternal {
-            lines: open_body_lines(OpenTarget::NoribaBrowser, is_macos, SAMPLE_URL),
-            buttons: open_buttons(),
-        },
+        browser_body(is_macos, "", "example.com", SAMPLE_URL),
     );
     draw_modal_showcase(
         canvas,
         fonts,
         palette,
         shadow,
-        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-        "Confirm (noriba's browser, punycode host)",
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, link_h),
+        "Confirm (noriba's browser, punycode host as is)",
         open_title(OpenTarget::NoribaBrowser),
         1.0,
-        ModalBody::OpenExternal {
-            lines: open_body_lines(OpenTarget::NoribaBrowser, is_macos, PUNYCODE_URL),
-            buttons: open_buttons(),
-        },
+        browser_body(is_macos, "", "xn--pple-43d.com", PUNYCODE_URL),
     );
-    y += 200.0 + ROW_GAP;
+    y += link_h + ROW_GAP;
 
     y += LABEL_HEIGHT;
     draw_modal_showcase(
@@ -351,14 +373,30 @@ pub fn draw_modals_page(
         fonts,
         palette,
         shadow,
-        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-        "Page dialog (alert)",
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, spoof_h),
+        "Confirm (spoofing subdomain: example.net whole)",
+        open_title(OpenTarget::NoribaBrowser),
+        1.0,
+        browser_body(
+            is_macos,
+            "accounts.google.com.verify-session.",
+            "example.net",
+            SPOOF_URL,
+        ),
+    );
+    draw_modal_showcase(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Page dialog (alert, the usual case: no Stop row)",
         DIALOG_TITLE,
         1.0,
         ModalBody::Dialog {
             message: "Your session is about to expire.".into(),
             field: None,
-            stop_label: Some(STOP_DIALOGS),
+            stop_label: None,
             buttons: vec![ShowcaseButton {
                 label: "OK".into(),
                 kind: ModalButtonKind::Primary,
@@ -367,13 +405,16 @@ pub fn draw_modals_page(
             }],
         },
     );
+    y += spoof_h.max(200.0) + ROW_GAP;
+
+    y += LABEL_HEIGHT;
     draw_modal_showcase(
         canvas,
         fonts,
         palette,
         shadow,
-        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-        "Page dialog (confirm)",
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Page dialog (confirm, 3rd within 10 s: Stop row)",
         DIALOG_TITLE,
         1.0,
         ModalBody::Dialog {
@@ -383,29 +424,6 @@ pub fn draw_modals_page(
             buttons: Vec::from(primary_buttons("Cancel", "OK")),
         },
     );
-    y += 200.0 + ROW_GAP;
-
-    y += LABEL_HEIGHT;
-    {
-        let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Untitled");
-        field.focused = true;
-        draw_modal_showcase(
-            canvas,
-            fonts,
-            palette,
-            shadow,
-            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, PROMPT_HEIGHT),
-            "Page dialog (prompt)",
-            DIALOG_TITLE,
-            1.0,
-            ModalBody::Dialog {
-                message: "Name this document:".into(),
-                field: Some(field),
-                stop_label: Some(STOP_DIALOGS),
-                buttons: Vec::from(primary_buttons("Cancel", "OK")),
-            },
-        );
-    }
     draw_modal_showcase(
         canvas,
         fonts,
@@ -427,15 +445,35 @@ pub fn draw_modals_page(
             },
         },
     );
-    y += PROMPT_HEIGHT + ROW_GAP;
+    y += 200.0 + ROW_GAP;
 
     y += LABEL_HEIGHT;
+    {
+        let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Untitled");
+        field.focused = true;
+        draw_modal_showcase(
+            canvas,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, PROMPT_HEIGHT),
+            "Page dialog (prompt, Stop row)",
+            DIALOG_TITLE,
+            1.0,
+            ModalBody::Dialog {
+                message: "Name this document:".into(),
+                field: Some(field),
+                stop_label: Some(STOP_DIALOGS),
+                buttons: Vec::from(primary_buttons("Cancel", "OK")),
+            },
+        );
+    }
     draw_modal_showcase(
         canvas,
         fonts,
         palette,
         shadow,
-        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         "Confirm (Clear browser data)",
         "Clear browser data?",
         1.0,
@@ -447,12 +485,15 @@ pub fn draw_modals_page(
             buttons: confirm_buttons("Clear", true),
         },
     );
+    y += PROMPT_HEIGHT + ROW_GAP;
+
+    y += LABEL_HEIGHT;
     draw_modal_showcase(
         canvas,
         fonts,
         palette,
         shadow,
-        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         "Confirm (Leave page, beforeunload)",
         "Leave this page?",
         1.0,
