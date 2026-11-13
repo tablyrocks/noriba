@@ -95,10 +95,16 @@ pub(super) fn fit_to_path(dir: &Path, name: &str) -> Option<String> {
 /// is already there is never touched: the smallest free numbered name wins and
 /// a race for it moves on to the next.
 pub(super) fn reserve(dir: &Path, name: &str) -> io::Result<PathBuf> {
+    reserve_with(dir, name, Path::exists)
+}
+
+/// `reserve` with the existence check given (a test makes it stale to play
+/// the race).
+fn reserve_with(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     for _ in 0..RESERVE_ATTEMPTS {
-        let path = unique_path(dir, name, |p| p.exists())
-            .ok_or_else(|| io::Error::other("no free file name"))?;
+        let path =
+            unique_path(dir, name, &exists).ok_or_else(|| io::Error::other("no free file name"))?;
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -378,6 +384,27 @@ mod tests {
         assert_eq!(leaf(&b), "a (1).txt");
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "mine");
         assert_eq!(leaf(&reserve(d.path(), "a.txt").unwrap()), "a (2).txt");
+    }
+
+    #[test]
+    fn losing_the_race_for_a_name_never_overwrites_the_winner() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "winner").unwrap();
+        // The first look is stale: the name seems free though it is taken.
+        let stale = Cell::new(true);
+        let got = reserve_with(d.path(), "a.txt", |p| {
+            if stale.replace(false) {
+                false
+            } else {
+                p.exists()
+            }
+        })
+        .unwrap();
+        assert_eq!(leaf(&got), "a (1).txt");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("a.txt")).unwrap(),
+            "winner"
+        );
     }
 
     #[test]
