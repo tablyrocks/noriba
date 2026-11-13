@@ -46,34 +46,139 @@ pub const EXECUTABLE_EXTENSIONS: &[&str] = &[
     "webloc",
 ];
 
+/// Device names Windows reserves in every directory, with or without an
+/// extension (compared case-insensitively on the stem trimmed of spaces).
 const RESERVED_STEMS: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "CONIN$",
+    "CONOUT$",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
 
-/// Reduce a suggested file name to a safe plain name. Never empty: falls
-/// back to `"download"`.
-pub fn sanitize_file_name(suggested: &str) -> String {
-    // Only what follows the last path separator or drive colon.
-    let base = suggested
-        .rsplit(['/', '\\', ':'])
+/// Longest result, in UTF-16 code units (NTFS) and in UTF-8 bytes (APFS).
+const MAX_NAME_UNITS: usize = 255;
+/// Longest extension (dot excluded, in chars) that is kept when cutting.
+const MAX_KEPT_EXT_CHARS: usize = 16;
+/// Attempts [`unique_path`] makes before giving up.
+const MAX_UNIQUE_ATTEMPTS: u32 = 10_000;
+
+fn is_reserved(name: &str) -> bool {
+    let stem = name
+        .split('.')
         .next()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    RESERVED_STEMS.iter().any(|r| {
+        r.chars()
+            .flat_map(char::to_uppercase)
+            .eq(stem.chars().flat_map(char::to_uppercase))
+    })
+}
+
+/// Length of `s` in UTF-16 code units and UTF-8 bytes.
+fn units(s: &str) -> (usize, usize) {
+    (s.encode_utf16().count(), s.len())
+}
+
+/// Longest prefix of `s` (on a char boundary) within both budgets.
+fn cut_to(s: &str, utf16: usize, utf8: usize) -> &str {
+    let (mut u16n, mut u8n) = (0, 0);
+    for (i, c) in s.char_indices() {
+        u16n += c.len_utf16();
+        u8n += c.len_utf8();
+        if u16n > utf16 || u8n > utf8 {
+            return &s[..i];
+        }
+    }
+    s
+}
+
+fn trim_tail(s: &str) -> &str {
+    s.trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+}
+
+/// Cap `name` at [`MAX_NAME_UNITS`] in both encodings, cutting the stem and
+/// keeping a short extension. Never returns an empty stem or a trailing
+/// dot / space.
+fn cap_length(name: &str) -> String {
+    let (u16n, u8n) = units(name);
+    if u16n <= MAX_NAME_UNITS && u8n <= MAX_NAME_UNITS {
+        return name.to_owned();
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.chars().count() <= MAX_KEPT_EXT_CHARS => (s, e),
+        _ => (name, ""),
+    };
+    let dot_ext = if ext.is_empty() {
+        String::new()
+    } else {
+        format!(".{ext}")
+    };
+    let (e16, e8) = units(&dot_ext);
+    let cut = trim_tail(cut_to(stem, MAX_NAME_UNITS - e16, MAX_NAME_UNITS - e8));
+    let cut = if cut.is_empty() { "download" } else { cut };
+    format!("{cut}{dot_ext}")
+}
+
+/// Reduce a suggested file name to a safe plain name. Never empty: falls
+/// back to `"download"`. The result is at most 255 UTF-16 code units and
+/// 255 UTF-8 bytes.
+pub fn sanitize_file_name(suggested: &str) -> String {
+    // Only what follows the last path separator.
+    let base = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
+    // ':' (NTFS streams, drive-relative names) and the Windows-invalid
+    // characters become '_' on every OS; controls and hidden format
+    // characters are dropped.
     let cleaned: String = base
         .chars()
         .filter(|c| !c.is_control() && !has_hidden_format_char(c.encode_utf8(&mut [0; 4])))
+        .map(|c| match c {
+            ':' | '<' | '>' | '"' | '|' | '?' | '*' => '_',
+            c => c,
+        })
         .collect();
-    let cleaned = cleaned
-        .trim_start_matches('.')
-        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    let cleaned = trim_tail(cleaned.trim_start_matches('.'));
     if cleaned.is_empty() {
         return "download".to_owned();
     }
-    let stem = cleaned.split('.').next().unwrap_or_default();
-    if RESERVED_STEMS.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
+    let prefixed = if is_reserved(cleaned) {
         format!("_{cleaned}")
     } else {
         cleaned.to_owned()
+    };
+    let capped = cap_length(&prefixed);
+    // Cutting can expose a reserved stem ("CON   x" -> "CON"); the prefix
+    // makes the stem safe and the cap is applied again.
+    if is_reserved(&capped) {
+        cap_length(&format!("_{capped}"))
+    } else {
+        capped
     }
 }
 
@@ -89,20 +194,21 @@ pub fn is_executable(sanitized: &str) -> bool {
 }
 
 /// `dir/name`, or `dir/stem (N).ext` with the smallest `N >= 1` that
-/// `exists` does not report as taken.
-pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+/// `exists` does not report as taken. Gives up with `None` after 10,000
+/// attempts. The answer is only a hint: the caller must still create the file
+/// with `create_new` semantics and retry on a race.
+pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let first = dir.join(name);
     if !exists(&first) {
-        return first;
+        return Some(first);
     }
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
         _ => (name, String::new()),
     };
-    (1u32..)
+    (1..=MAX_UNIQUE_ATTEMPTS)
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
         .find(|p| !exists(p))
-        .expect("an unbounded counter always finds a free name")
 }
 
 #[cfg(test)]
@@ -124,7 +230,7 @@ mod tests {
             ("COM1.log", "_COM1.log"),
             ("", "download"),
             ("...", "download"),
-            ("C:report.pdf", "report.pdf"),
+            ("C:report.pdf", "C_report.pdf"),
         ] {
             assert_eq!(sanitize_file_name(raw), want, "{raw:?}");
         }
@@ -147,11 +253,104 @@ mod tests {
         };
         assert_eq!(
             unique_path(Path::new("D"), "a.pdf", taken),
-            Path::new("D").join("a (2).pdf")
+            Some(Path::new("D").join("a (2).pdf"))
         );
         assert_eq!(
             unique_path(Path::new("D"), "b", |_| false),
-            Path::new("D").join("b")
+            Some(Path::new("D").join("b"))
         );
+    }
+
+    #[test]
+    fn unique_path_gives_up_after_the_attempt_cap() {
+        let calls = std::cell::Cell::new(0u32);
+        let always_taken = |_: &Path| {
+            calls.set(calls.get() + 1);
+            true
+        };
+        assert_eq!(unique_path(Path::new("D"), "a.pdf", always_taken), None);
+        assert_eq!(calls.get(), MAX_UNIQUE_ATTEMPTS + 1);
+    }
+
+    #[test]
+    fn sanitize_maps_colon_and_windows_invalid_characters() {
+        for (raw, want) in [
+            ("a.pdf:Zone.Identifier", "a.pdf_Zone.Identifier"),
+            ("C:report.pdf", "C_report.pdf"),
+            ("Chapter 1: Intro.pdf", "Chapter 1_ Intro.pdf"),
+            ("a<b>c\"d|e?f*g.txt", "a_b_c_d_e_f_g.txt"),
+            ("dir\\sub/x:y.txt", "x_y.txt"),
+        ] {
+            assert_eq!(sanitize_file_name(raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_catches_reserved_names_with_spaces_case_and_extras() {
+        for (raw, want) in [
+            ("NUL .txt", "_NUL .txt"),
+            ("conin$", "_conin$"),
+            ("CONOUT$.log", "_CONOUT$.log"),
+            ("COM\u{b9}.txt", "_COM\u{b9}.txt"),
+            ("lpt\u{b3}", "_lpt\u{b3}"),
+            ("Com9", "_Com9"),
+            ("COM0.txt", "COM0.txt"),
+            ("CONSOLE", "CONSOLE"),
+        ] {
+            assert_eq!(sanitize_file_name(raw), want, "{raw:?}");
+        }
+    }
+
+    fn assert_within_caps(name: &str) {
+        assert!(name.len() <= 255, "{} bytes", name.len());
+        assert!(name.encode_utf16().count() <= 255);
+        assert!(!name.is_empty() && !name.starts_with('.'));
+        assert!(!name.ends_with('.') && !name.ends_with(' '));
+    }
+
+    #[test]
+    fn sanitize_caps_length_keeping_a_short_extension() {
+        let long = format!("{}.pdf", "a".repeat(400));
+        let got = sanitize_file_name(&long);
+        assert_within_caps(&got);
+        assert!(got.ends_with(".pdf") && got.len() == 255);
+
+        // 3-byte chars: the byte budget bites first, cut on a boundary.
+        let cjk = format!("{}.txt", "\u{3042}".repeat(200));
+        let got = sanitize_file_name(&cjk);
+        assert_within_caps(&got);
+        assert!(got.ends_with(".txt"));
+
+        // 4-byte chars: surrogate pairs in UTF-16.
+        let emoji = format!("{}.png", "\u{1F600}".repeat(200));
+        let got = sanitize_file_name(&emoji);
+        assert_within_caps(&got);
+        assert!(got.ends_with(".png"));
+    }
+
+    #[test]
+    fn sanitize_caps_length_without_keeping_a_long_extension() {
+        let long_ext = format!("a.{}", "b".repeat(400));
+        assert_within_caps(&sanitize_file_name(&long_ext));
+        let longer = format!("{}.{}", "a".repeat(400), "b".repeat(17));
+        assert_within_caps(&sanitize_file_name(&longer));
+    }
+
+    #[test]
+    fn sanitize_cut_never_leaves_an_empty_stem_or_trailing_dot_or_space() {
+        let dots = format!("a{}b.pdf", ".".repeat(400));
+        assert_within_caps(&sanitize_file_name(&dots));
+        let spaces = format!("a{}b.pdf", " ".repeat(400));
+        assert_within_caps(&sanitize_file_name(&spaces));
+        let ext_only = format!("x.{}", "e".repeat(16));
+        assert_eq!(sanitize_file_name(&ext_only), ext_only);
+    }
+
+    #[test]
+    fn sanitize_cut_that_exposes_a_reserved_stem_is_prefixed() {
+        let raw = format!("CON{}x.txt", " ".repeat(300));
+        let got = sanitize_file_name(&raw);
+        assert_within_caps(&got);
+        assert!(!is_reserved(&got), "{got:?}");
     }
 }
