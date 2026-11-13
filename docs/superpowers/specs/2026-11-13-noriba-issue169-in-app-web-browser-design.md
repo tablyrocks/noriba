@@ -442,3 +442,24 @@ WebMCP の Issue で、次のことが守れるようにしておく。
 - 承認のあと、WebMCP の Issue を Backlog に起票する (下書きを見てもらってから)。§5.14 の注意点も、その Issue に書く。
 - invariants は、実装の PR で §4.1 のとおりに変え、「## 18. In-app Browser (#169)」を足す。
 - 実装中にこの spec と違う判断が要るときは、spec を直してから進める。
+
+## 8. プラン作成時の補足 (2026-11-13、洋一郎さん承認)
+
+プラン ([`../plans/2026-11-13-noriba-issue169-in-app-web-browser.md`](../plans/2026-11-13-noriba-issue169-in-app-web-browser.md)) を書く途中で見つかった書き漏れと、その決め方。詳しい形はプランの該当タスクにある。
+
+1. **`noriba-terminal` も変わる**: OSC 8 のリンクの「表示と行き先が同じか」を比べるため、`LinkHit` にリンクの見えている文字を持たせる (§5.1 の表に足す)。
+2. **`validate_link_url`**: 今の場所 (`noriba-gui/src/viewer/url.rs`) のまま、中で `WebUrl::parse` を使う。確認の画面と URL の表示は WHATWG の形 (ASCII 以外のホストは punycode、パスは percent-encoding) で出す。
+3. **`BrowserEvent` の追加**: ダイアログとダウンロードの確認に、答えを返すための番号 (`request`) を持たせる。`Created` / `Unavailable` / `NavigationStarting` / `BrowserProcessExited` を足す。
+4. **`WebUrl` で表せない移動先** (`about:blank`、エンジンのエラーのページ): `BrowserState.url` は最後の URL のまま、`security` を `Other` にする。
+5. **「ブラウザのデータを消す」**: 設定画面の Terminal タブの最後に「Browser」の行を置く。押したら「Clear browser data? You will be signed out of every site.」の確認を出す。
+6. **ページタイトルの整え方**: 制御文字と bidi 文字を除き、空白をまとめ、200 文字までにする (`clean_title`)。ヘッダーと `view status` の出力の両方に使う。
+7. **ブラウザにフォーカスがある間の noriba のコピー／貼り付けの和音** (Windows `Ctrl+Shift+C/V`): 取り返して、何もしない。ページのコピーと貼り付けは、ページの操作 (`Ctrl+C/V`、右クリックのメニュー) で行う。
+8. **macOS のカット・すべて選択・取り消し・やり直し**: Edit メニューの項目は足さず、キーの経路で first responder (WKWebView) に送る。
+9. **`noriba-cli open <URL>`** (トップレベルの別名) も URL として扱う。URL に `--at` を付けたら使い方のエラーにする。
+10. **表示中のページの `beforeunload`**: 「Leave this page?」の Leave / Stay の確認を出す。隠れているページは §4 のとおり、自動で離れる。
+11. **COM の後始末の順番**: `shutdown_webviews()` で、ブラウザ → 文書ビューア → `CoUninitialize` の順にする。
+12. **決まりの文書の誤り**: `architecture.md` §7 の `DispatchOp` の場所を、`platform/windows/dispatcher.rs` に正す。
+13. **知らせの場所**: #213 と同じ書き方で、ブラウザのヘッダー (ビューアのカードのヘッダー) の状態の文字に出す。
+14. **Markdown のリンクの見えている文字**: `textContent` の前後の空白を除き、空白の連続を 1 つにまとめ、2,048 文字までにする。空なら `text` を送らない (= 「違う」)。
+15. **QA の既存の行**: `links.toml` に加えて、`viewer.toml` の Markdown の http(s) リンクの行と、macOS のリンクの行も、経路の変更に合わせて直す。
+16. **ファイルの大きさ**: §5.11 の 3 ファイルのほかに、`noriba-viewer/src/protocol.rs` (984 行)、`noriba-config/src/settings.rs` (1,019 行)、`platform/windows/mod.rs` (1,640 行)、`app/modal_ops.rs` (1,000 行) にも足さない。必要なら、ふるまいを変えない分割を先にする。
