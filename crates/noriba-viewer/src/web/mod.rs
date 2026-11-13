@@ -38,9 +38,17 @@ pub struct WebUrl {
     url: url::Url,
 }
 
-/// True for control characters and bidi / invisible format characters.
+/// True for control characters and bidi / invisible format characters. Wider
+/// than `link::has_hidden_format_char` (which the terminal link checks keep
+/// using unchanged): also the Arabic letter mark, Mongolian vowel separator,
+/// interlinear annotation marks and the tag characters, which can hide text.
 pub(crate) fn is_hidden_char(c: char) -> bool {
-    c.is_control() || has_hidden_format_char(c.encode_utf8(&mut [0; 4]))
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}' | '\u{180E}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}'
+        )
+        || has_hidden_format_char(c.encode_utf8(&mut [0; 4]))
 }
 
 /// The authority part of `input` as the WHATWG parser sees it: after the
@@ -68,7 +76,8 @@ impl WebUrl {
         }
         if !url.username().is_empty()
             || url.password().is_some()
-            || input_authority(input.trim()).contains('@')
+            // The parser strips only C0 controls and space at the ends.
+            || input_authority(input.trim_matches(|c: char| c <= ' ')).contains('@')
         {
             return Err(WebUrlError::UserInfo);
         }

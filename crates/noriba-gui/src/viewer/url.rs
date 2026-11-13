@@ -37,12 +37,16 @@ pub fn validate_web_url(url: &str) -> Option<String> {
 /// serialization.
 pub fn validate_link_url(url: &str) -> Option<String> {
     let web = WebUrl::parse(&validate_web_url(url)?).ok()?;
+    // The host parser percent-decodes the host, so the serialization can hold
+    // a character the launcher gate refuses (`%22` -> `"`): gate the value
+    // that is actually returned.
+    let out = validate_web_url(web.as_str())?;
     let head_cells: usize = web
         .origin()
         .chars()
         .map(|c| noriba_terminal::char_cell_width(c) as usize)
         .sum();
-    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then(|| web.as_str().to_owned())
+    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then_some(out)
 }
 
 #[cfg(test)]
@@ -119,6 +123,12 @@ mod tests {
             "https://a.example/\u{FEFF}",
             "https://a.example/\u{2066}x",
             "javascript:alert(1)",
+            // The host parser percent-decodes these into launcher-forbidden
+            // characters, so the returned serialization must be re-gated.
+            "https://a%22b.example/",
+            "https://a%27b.example/",
+            "https://a%60b.example/",
+            "https://a%7Bb.example/",
         ] {
             assert_eq!(l(bad), None, "{bad:?}");
         }

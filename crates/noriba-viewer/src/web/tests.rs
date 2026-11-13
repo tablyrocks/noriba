@@ -100,3 +100,89 @@ fn clean_title_strips_controls_and_caps_length() {
         MAX_TITLE_CHARS
     );
 }
+
+#[test]
+fn parse_refuses_userinfo_in_every_whatwg_authority_form() {
+    for bad in [
+        "https:@a.example/",
+        r"https:\\@a.example/",
+        r"https:/\@a.example/",
+    ] {
+        assert_eq!(WebUrl::parse(bad), Err(WebUrlError::UserInfo), "{bad:?}");
+    }
+    for ok in ["https://a.example?q=a@b", "https://a.example/#a@b"] {
+        assert!(WebUrl::parse(ok).is_ok(), "{ok:?}");
+    }
+}
+
+#[test]
+fn parse_refuses_a_host_made_only_of_dots() {
+    assert_eq!(WebUrl::parse("http://./"), Err(WebUrlError::Invalid));
+}
+
+#[test]
+fn parse_trims_c0_controls_and_space_like_the_parser() {
+    assert_eq!(
+        WebUrl::parse("  https://a.example/  ").unwrap().as_str(),
+        "https://a.example/"
+    );
+    assert_eq!(
+        WebUrl::parse(" https:@a.example/ "),
+        Err(WebUrlError::UserInfo)
+    );
+}
+
+#[test]
+fn max_url_chars_boundary() {
+    let prefix = "https://a.example/";
+    let exact = format!("{prefix}{}", "a".repeat(MAX_URL_CHARS - prefix.len()));
+    assert_eq!(exact.chars().count(), MAX_URL_CHARS);
+    assert!(WebUrl::parse(&exact).is_ok());
+    assert_eq!(
+        WebUrl::parse(&format!("{exact}a")),
+        Err(WebUrlError::TooLong)
+    );
+}
+
+#[test]
+fn origin_drops_an_explicit_default_port() {
+    assert_eq!(
+        WebUrl::parse("https://a.example:443/").unwrap().origin(),
+        "https://a.example"
+    );
+    assert_eq!(
+        WebUrl::parse("http://a.example:80/").unwrap().origin(),
+        "http://a.example"
+    );
+    assert_eq!(
+        WebUrl::parse("https://a.example:8443/").unwrap().origin(),
+        "https://a.example:8443"
+    );
+}
+
+#[test]
+fn debug_marks_empty_query_and_fragment_without_printing_them() {
+    let dbg = format!("{:?}", WebUrl::parse("https://a.example/?#").unwrap());
+    assert!(dbg.contains("?…#…"), "{dbg}");
+    assert!(!dbg.contains("?#"), "{dbg}");
+}
+
+#[test]
+fn hidden_format_characters_are_refused_and_stripped() {
+    for c in [
+        '\u{061C}',
+        '\u{E0041}',
+        '\u{E0000}',
+        '\u{E007F}',
+        '\u{180E}',
+        '\u{FFF9}',
+        '\u{FFFB}',
+    ] {
+        assert_eq!(clean_title(&format!("a{c}b")), "ab", "{c:?}");
+        assert_eq!(
+            WebUrl::parse(&format!("https://a.example/{c}")),
+            Err(WebUrlError::HiddenCharacter),
+            "{c:?}"
+        );
+    }
+}
