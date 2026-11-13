@@ -283,3 +283,18 @@ pub(crate) fn set_test_read_delay(delay: Duration) {
 pub(crate) fn test_dropped_answers() -> u64 {
     DROPPED_ANSWERS.load(Ordering::Relaxed)
 }
+
+impl crate::platform::macos::window::Window {
+    /// Test-only: delay every background image read of the viewer scheme.
+    #[doc(hidden)]
+    pub fn test_set_doc_asset_delay(&self, delay: std::time::Duration) {
+        set_test_read_delay(delay);
+    }
+
+    /// Test-only: image reads (process-wide) whose task WebKit had stopped
+    /// by the time they came back, so they were dropped unanswered.
+    #[doc(hidden)]
+    pub fn test_viewer_dropped_asset_answers(&self) -> u64 {
+        test_dropped_answers()
+    }
+}

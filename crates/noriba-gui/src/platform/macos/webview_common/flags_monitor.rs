@@ -1,9 +1,10 @@
-//! While the page has focus, flagsChanged reaches only the WKWebView, so a
+//! While a page has focus, flagsChanged reaches only the WKWebView, so a
 //! local monitor hands it to the terminal view (the Cmd release commits
 //! the project cycle). Only then: the terminal's own `flagsChanged:` covers
 //! the terminal-focused case, and calling both would release twice. Only
 //! events for the main window count (a sheet's `ModalView` forwards its
-//! own).
+//! own). The viewer and the browser each install one, for their own pages
+//! only (`has_focus`), so one event is never handed over twice.
 
 use std::ptr::NonNull;
 
@@ -18,15 +19,20 @@ use crate::platform::macos::event_loop::{ContainerView, TerminalView};
 pub(crate) struct FlagsMonitor(Retained<AnyObject>);
 
 impl FlagsMonitor {
-    /// Install the monitor; `None` when AppKit returns no monitor.
-    pub(crate) fn install(terminal: &TerminalView, container: &ContainerView) -> Option<Self> {
+    /// Install the monitor for the pages `has_focus` answers for; `None`
+    /// when AppKit returns no monitor.
+    pub(crate) fn install(
+        terminal: &TerminalView,
+        container: &ContainerView,
+        has_focus: fn(&ContainerView) -> bool,
+    ) -> Option<Self> {
         let t = Weak::new(terminal);
         let c = Weak::new(container);
         let block = RcBlock::new(move |ev: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit passes a live event for the block's duration.
             let e = unsafe { ev.as_ref() };
             if let (Some(t), Some(c)) = (t.load(), c.load()) {
-                handle(e, &t, &c);
+                handle(e, &t, &c, has_focus);
             }
             ev.as_ptr()
         });
@@ -36,19 +42,24 @@ impl FlagsMonitor {
             NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::FlagsChanged, &block)
         };
         if token.is_none() {
-            tracing::warn!("viewer: no flagsChanged monitor; a Cmd release in the page is lost");
+            tracing::warn!("no flagsChanged monitor; a Cmd release in the page is lost");
         }
         token.map(Self)
     }
 }
 
-/// Hand `event` to the terminal when it is for the main window and the
-/// page has focus there.
-fn handle(event: &NSEvent, terminal: &TerminalView, container: &ContainerView) {
+/// Hand `event` to the terminal when it is for the main window and one of
+/// the monitor's pages has focus there.
+fn handle(
+    event: &NSEvent,
+    terminal: &TerminalView,
+    container: &ContainerView,
+    has_focus: fn(&ContainerView) -> bool,
+) {
     let for_main = container
         .window()
         .is_some_and(|w| w.windowNumber() == event.windowNumber());
-    if for_main && container.page_has_focus() {
+    if for_main && has_focus(container) {
         terminal.handle_flags_changed(event);
     }
 }

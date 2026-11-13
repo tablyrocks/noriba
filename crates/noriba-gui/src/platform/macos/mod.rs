@@ -9,7 +9,8 @@
 //! - Avoid class-method overrides in `define_class!` (e.g. `+layerClass`
 //!   does not take effect in objc2 0.6.4).
 
-mod browser;
+#[doc(hidden)]
+pub mod browser;
 mod deadline;
 pub mod dnd;
 pub mod event_loop;

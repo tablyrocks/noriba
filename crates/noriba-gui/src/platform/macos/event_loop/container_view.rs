@@ -11,8 +11,10 @@ use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSEventType, NSView};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
 use crate::app::key_mods_from_bits;
+use crate::platform::macos::browser::responder_in_browser;
 use crate::platform::macos::os_state;
 use crate::platform::macos::viewer::responder_in_page;
+use crate::platform::macos::webview_common::edit::{key_edit_selector, send_edit_action};
 use crate::shortcut::ShortcutScheme;
 use crate::viewer::keys::page_owns_key;
 
@@ -53,10 +55,11 @@ define_class!(
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            let consumed = self.asks_router(event)
-                && self
-                    .terminal()
-                    .is_some_and(|t| t.key_equivalent_consumed(event));
+            let consumed = self.browser_edit_sent(event)
+                || (self.asks_router(event)
+                    && self
+                        .terminal()
+                        .is_some_and(|t| t.key_equivalent_consumed(event)));
             if consumed {
                 true
             } else {
@@ -94,7 +97,7 @@ impl ContainerView {
         self.ivars().terminal.load()
     }
 
-    /// Whether the viewer page has focus and `event` is one of its edit
+    /// Whether a page has focus and `event` is one of its edit
     /// chords (Cmd+C / V / A / X / Z), which the page handles itself (spec
     /// §4.4); every other chord still reaches the router before the page.
     /// Side-effect free: WebKit re-sends the key equivalents the page did
@@ -112,12 +115,49 @@ impl ContainerView {
         })
     }
 
+    /// #169: while a browser page has focus, Cmd+X / Cmd+A / Cmd+Z /
+    /// Shift+Cmd+Z have no menu item to carry them, so the matching edit
+    /// action is sent down the page's responder chain here. `true`: sent
+    /// (the event is consumed). Never for the viewer page, which handles
+    /// its own keys, and decided before (and apart from) `asks_router`.
+    fn browser_edit_sent(&self, event: &NSEvent) -> bool {
+        if event.r#type() != NSEventType::KeyDown {
+            return false;
+        }
+        let Some(first) = self
+            .window()
+            .and_then(|w| w.firstResponder())
+            .filter(|r| responder_in_browser(self, r))
+        else {
+            return false;
+        };
+        let flags = event.modifierFlags();
+        let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+        key_down_input(event.keyCode(), chars.as_deref(), flags)
+            .and_then(|input| key_edit_selector(input.vk?, key_mods_from_bits(input.mods)))
+            .is_some_and(|sel| send_edit_action(&first, sel))
+    }
+
+    /// Whether a page (the viewer's or a browser's, or a view inside one)
+    /// is the window's first responder.
+    pub fn page_has_focus(&self) -> bool {
+        self.viewer_page_has_focus() || self.browser_page_has_focus()
+    }
+
     /// Whether the viewer page (or a view inside it) is the window's first
     /// responder.
-    pub fn page_has_focus(&self) -> bool {
+    pub fn viewer_page_has_focus(&self) -> bool {
         self.window()
             .and_then(|w| w.firstResponder())
             .is_some_and(|r| responder_in_page(self, &r))
+    }
+
+    /// Whether a browser page (or a view inside it) is the window's first
+    /// responder (#169).
+    pub fn browser_page_has_focus(&self) -> bool {
+        self.window()
+            .and_then(|w| w.firstResponder())
+            .is_some_and(|r| responder_in_browser(self, &r))
     }
 
     /// Whether `performKeyEquivalent:` asks the router for `event`: not

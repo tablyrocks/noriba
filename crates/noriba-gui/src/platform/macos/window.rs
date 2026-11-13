@@ -137,6 +137,9 @@ pub(super) enum Inner {
         os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
         /// #144: the menu bar item and its popup panel (`platform/macos/status_item.rs`).
         status_item: MainThreadBound<Box<RefCell<super::status_item::StatusItemHost>>>,
+        /// #169: the browser WKWebViews (`platform/macos/browser`). Never
+        /// borrowed across an AppKit / WebKit call.
+        browser_host: MainThreadBound<Box<RefCell<super::browser::BrowserHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -169,6 +172,7 @@ impl Window {
                 viewer: MainThreadBound::new(Box::default(), mtm),
                 os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
                 status_item: MainThreadBound::new(Box::default(), mtm),
+                browser_host: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
             browser: Arc::default(),
@@ -435,19 +439,6 @@ impl Window {
     #[doc(hidden)]
     pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
         super::viewer::test_eval_result(self, id)
-    }
-
-    /// Test-only: delay every background image read of the viewer scheme.
-    #[doc(hidden)]
-    pub fn test_set_doc_asset_delay(&self, delay: std::time::Duration) {
-        super::viewer::scheme::set_test_read_delay(delay);
-    }
-
-    /// Test-only: image reads (process-wide) whose task WebKit had stopped
-    /// by the time they came back, so they were dropped unanswered.
-    #[doc(hidden)]
-    pub fn test_viewer_dropped_asset_answers(&self) -> u64 {
-        super::viewer::scheme::test_dropped_answers()
     }
 
     /// Test-only: the last declared viewer surface.

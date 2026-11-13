@@ -5,6 +5,11 @@
 //! browser) keep their own hosts and delegates, and no host borrow is held
 //! across the AppKit calls made here.
 
+pub(crate) mod edit;
+mod flags_monitor;
+
+pub(crate) use flags_monitor::FlagsMonitor;
+
 use objc2::{ClassType, Message};
 use objc2_app_kit::{NSResponder, NSView, NSWindowOrderingMode};
 use objc2_quartz_core::{CACornerMask, CALayer};

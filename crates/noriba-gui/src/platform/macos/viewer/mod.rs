@@ -7,7 +7,6 @@
 //! ever held across an AppKit / WebKit call.
 
 mod delegates;
-mod flags_monitor;
 mod page_view;
 pub(crate) mod scheme;
 
@@ -29,7 +28,9 @@ use objc2_foundation::{
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
 
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
-use crate::platform::macos::webview_common::{focus_view, place_in_container, responder_in};
+use crate::platform::macos::webview_common::{
+    FlagsMonitor, focus_view, place_in_container, responder_in,
+};
 use crate::platform::macos::window::Window;
 use crate::viewer::crash::crash_gives_up;
 use crate::viewer::page_sync::PageSync;
@@ -70,7 +71,7 @@ pub(crate) struct Page {
     focus_settled: bool,
     /// Hands flagsChanged to the terminal while the page has focus; removed
     /// with the page (`None`: AppKit gave no monitor).
-    _flags: Option<flags_monitor::FlagsMonitor>,
+    _flags: Option<FlagsMonitor>,
 }
 
 impl Page {
@@ -195,7 +196,7 @@ pub(crate) fn apply_viewer(
     // not to whatever AppKit picks as the next key view.
     let want_focus = visible && spec.as_ref().is_some_and(|s| s.focus);
     if !want_focus && (!visible || (focus_applied != Some(false) && focus_settled)) {
-        if container.page_has_focus() {
+        if container.viewer_page_has_focus() {
             focus_view(container, terminal.as_super());
         }
         set_focus_applied(host, false);
@@ -429,7 +430,7 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         background: None,
         focus_applied: None,
         focus_settled: true,
-        _flags: flags_monitor::FlagsMonitor::install(terminal, container),
+        _flags: FlagsMonitor::install(terminal, container, ContainerView::viewer_page_has_focus),
     })
 }
 
@@ -551,7 +552,10 @@ pub(crate) fn test_eval_result(window: &Window, id: u64) -> Option<String> {
 ///
 /// `result` must be what WebKit returned (an `NSString` / `NSNumber` /
 /// `NSNull` / `NSArray` / `NSDictionary`).
-unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) -> String {
+pub(crate) unsafe fn eval_result_text(
+    result: Option<&AnyObject>,
+    error: Option<&NSError>,
+) -> String {
     if let Some(e) = error {
         return format!("error: {}", e.localizedDescription());
     }

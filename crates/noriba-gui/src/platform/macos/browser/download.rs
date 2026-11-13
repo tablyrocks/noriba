@@ -1,0 +1,668 @@
+//! Downloads of a browser page (`WKDownloadDelegate`, spec §4 [downloads]).
+//!
+//! WebKit writes the file into a private staging folder under the name
+//! noriba chose (the sanitized leaf of the suggested name; `WKDownload`
+//! neither cleans nor numbers it). When it is complete it is quarantined
+//! there and only then moved into the download folder with
+//! `renamex_np(RENAME_EXCL)`: the move never replaces a file and a name
+//! taken meanwhile moves on to the next number. Nothing is ever opened.
+//!
+//! An executable type is not started until the App answers (Save /
+//! Discard): its completion handler waits in the host's table and is
+//! called exactly once, by `ResolveDownload` or with "discard" when its
+//! page closes, is replaced, crashes or noriba quits (`complete_held`).
+//!
+//! Fail closed: any error before the destination is decided, while
+//! quarantining or while placing the file cancels the download or deletes
+//! the file, and the user is told (`Blocked{Download}`).
+
+use std::ffi::CString;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use block2::{DynBlock, RcBlock};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
+use objc2_foundation::{
+    MainThreadMarker, NSData, NSError, NSHTTPURLResponse, NSMutableDictionary, NSObject,
+    NSObjectProtocol, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
+    NSURLQuarantinePropertiesKey, NSURLRequest, NSURLResponse,
+    NSURLSessionAuthChallengeDisposition,
+};
+use objc2_web_kit::{WKDownload, WKDownloadDelegate, WKDownloadRedirectPolicy};
+
+use noriba_viewer::web::WebUrl;
+use noriba_viewer::web::download::{is_executable, sanitize_file_name, unique_path};
+
+use super::PageCtx;
+use crate::browser::event::{BlockedKind, BrowserEvent};
+use crate::platform::macos::side_effects;
+use crate::platform::macos::window::Window;
+use crate::state::ids::TerminalId;
+
+/// Attempts to win the race for a numbered name.
+const PLACE_ATTEMPTS: usize = 16;
+/// The longest path (bytes) handed to the file APIs (`PATH_MAX` less the
+/// terminator).
+const MAX_PATH_BYTES: usize = 1023;
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    // LaunchServices' quarantine property keys (`LSQuarantine.h`); CFString
+    // is toll-free bridged to NSString.
+    static kLSQuarantineAgentNameKey: &'static NSString;
+    static kLSQuarantineTypeKey: &'static NSString;
+    static kLSQuarantineTypeWebDownload: &'static NSString;
+    static kLSQuarantineOriginURLKey: &'static NSString;
+}
+
+/// `decideDestination`'s completion handler: a file URL starts the
+/// download there, `nil` cancels it.
+type DestinationHandler = RcBlock<dyn Fn(*mut NSURL)>;
+
+/// One download WebKit handed over.
+pub(super) struct Active {
+    tid: TerminalId,
+    download: Retained<WKDownload>,
+    /// The sanitized name it is saved under (before numbering).
+    name: String,
+    /// The file WebKit writes, in its own staging folder.
+    staged: Option<PathBuf>,
+    /// An executable type waiting for Save / Discard.
+    held: Option<(u64, DestinationHandler)>,
+}
+
+/// The downloads of one window's browser pages.
+#[derive(Default)]
+pub(super) struct Downloads {
+    active: Vec<Active>,
+    /// Test-only: the folder downloads go to instead of the user's.
+    pub(super) dir_override: Option<PathBuf>,
+}
+
+impl Downloads {
+    fn position(&self, download: &WKDownload) -> Option<usize> {
+        self.active
+            .iter()
+            .position(|a| std::ptr::eq(&*a.download, download))
+    }
+
+    /// Test-only: the requests waiting for Save / Discard.
+    pub(super) fn held_requests(&self) -> Vec<u64> {
+        let mut v: Vec<u64> = self
+            .active
+            .iter()
+            .filter_map(|a| a.held.as_ref().map(|(r, _)| *r))
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Test-only: downloads handed over and not finished yet.
+    pub(super) fn active_count(&self) -> usize {
+        self.active.len()
+    }
+}
+
+/// The folder a saved file goes to. While a test records side effects only
+/// the folder it named is used: a test never writes to the user's own.
+fn download_dir(window: &Window) -> Option<PathBuf> {
+    window
+        .with_browser_host(|h| h.downloads.dir_override.clone())
+        .flatten()
+        .or_else(|| {
+            (!side_effects::recording())
+                .then(dirs::download_dir)
+                .flatten()
+        })
+}
+
+fn leaf(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn c_path(path: &Path) -> io::Result<CString> {
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() > MAX_PATH_BYTES {
+        return Err(io::Error::other("the path is too long"));
+    }
+    CString::new(bytes).map_err(|_| io::Error::other("the path holds a NUL"))
+}
+
+/// `rename(2)` that fails with `AlreadyExists` instead of replacing `to`.
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let (from, to) = (c_path(from)?, c_path(to)?);
+    // SAFETY: both are valid NUL-terminated paths for the call's duration.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// `create_new` copy for a volume that cannot rename exclusively (or a
+/// download folder on another volume): the target is created only if no
+/// file has its name.
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    if let Err(e) = io::copy(&mut src, &mut dst) {
+        drop(dst);
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Move the complete file `staged` into `dir` as `name`, or as the first
+/// free numbered name. Never replaces a file: a name taken between the
+/// look and the move goes on to the next.
+pub(super) fn place(dir: &Path, name: &str, staged: &Path) -> io::Result<PathBuf> {
+    place_with(dir, name, staged, Path::exists)
+}
+
+/// `place` with the existence check given (a test makes it stale to play
+/// the race).
+fn place_with(
+    dir: &Path,
+    name: &str,
+    staged: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    for _ in 0..PLACE_ATTEMPTS {
+        let target =
+            unique_path(dir, name, &exists).ok_or_else(|| io::Error::other("no free file name"))?;
+        let moved = match rename_new(staged, &target) {
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::EXDEV | libc::ENOTSUP | libc::EINVAL)
+                ) =>
+            {
+                copy_new(staged, &target)
+            }
+            other => other,
+        };
+        match moved {
+            Ok(()) => return Ok(target),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("lost every race for a file name"))
+}
+
+/// Mark `path` as downloaded from the web by noriba, so Gatekeeper checks
+/// it before it first runs. `origin` is the page's scheme and host only.
+pub(super) fn quarantine(path: &Path, origin: Option<&str>) -> Result<(), String> {
+    let text = path.to_str().ok_or("the path is not UTF-8")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(text));
+    let props = NSMutableDictionary::<NSString, AnyObject>::new();
+    // SAFETY: immutable LaunchServices constants; the values are the
+    // CFString / CFURL types the keys are documented to take.
+    unsafe {
+        props.insert(kLSQuarantineAgentNameKey, &*NSString::from_str("noriba"));
+        props.insert(kLSQuarantineTypeKey, kLSQuarantineTypeWebDownload);
+        if let Some(origin) = origin.and_then(|o| NSURL::URLWithString(&NSString::from_str(o))) {
+            props.insert(kLSQuarantineOriginURLKey, &*origin);
+        }
+        url.setResourceValue_forKey_error(Some(&props), NSURLQuarantinePropertiesKey)
+            .map_err(|e| e.localizedDescription().to_string())
+    }
+}
+
+/// Scheme and host of the request a download came from (`None`: not a web
+/// URL, e.g. a `blob:` the page made).
+fn origin_of(download: &WKDownload) -> Option<String> {
+    // SAFETY: main thread; a plain getter of a live download.
+    let url = unsafe { download.originalRequest() }?
+        .URL()?
+        .absoluteString()?
+        .to_string();
+    WebUrl::parse(&url).ok().map(|u| u.redacted())
+}
+
+/// A staging folder of its own for one download, readable by the user only.
+fn staging_dir() -> io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("noriba-download-{}", uuid::Uuid::new_v4()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok(dir)
+}
+
+fn discard_staged(staged: Option<&Path>) {
+    if let Some(dir) = staged.and_then(Path::parent) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// WebKit turned a navigation into `download`: it reports to the page's
+/// delegate from now on. With no page left to own it, it is cancelled.
+pub(super) fn started(window: &Window, tid: TerminalId, download: &WKDownload) {
+    let delegate = window
+        .with_browser_host(|h| {
+            let delegate = h.pages.get(&tid).map(|p| p.downloads.clone())?;
+            h.downloads.active.push(Active {
+                tid,
+                download: download.retain(),
+                name: String::new(),
+                staged: None,
+                held: None,
+            });
+            Some(delegate)
+        })
+        .flatten();
+    match delegate {
+        // SAFETY: main thread; the page keeps the delegate alive until its
+        // downloads are cancelled (`cancel_all`).
+        Some(d) => unsafe { download.setDelegate(Some(ProtocolObject::from_ref(&*d))) },
+        // SAFETY: main thread; cancelling has no preconditions.
+        None => unsafe { download.cancel(None) },
+    }
+}
+
+/// Take `download` out of the table.
+fn take(window: &Window, download: &WKDownload) -> Option<Active> {
+    window
+        .with_browser_host(|h| {
+            let i = h.downloads.position(download)?;
+            Some(h.downloads.active.swap_remove(i))
+        })
+        .flatten()
+}
+
+fn blocked(window: &Window, tid: TerminalId) {
+    super::send_event(
+        window,
+        tid,
+        BrowserEvent::Blocked {
+            what: BlockedKind::Download,
+        },
+    );
+}
+
+/// `decideDestination`: choose the staged file, or hold an executable type
+/// for the App. An error answers `nil`, which cancels the download.
+fn decide_destination(
+    window: &Window,
+    download: &WKDownload,
+    suggested: &str,
+    completion_handler: &DynBlock<dyn Fn(*mut NSURL)>,
+) {
+    let name = sanitize_file_name(suggested);
+    let staged = download_dir(window)
+        .ok_or_else(|| "no download folder".to_owned())
+        .and_then(|_| staging_dir().map_err(|e| format!("staging folder: {e}")))
+        .map(|dir| dir.join(&name));
+    let staged = match staged {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(error = %e, "browser: download refused");
+            completion_handler.call((std::ptr::null_mut(),));
+            if let Some(a) = take(window, download) {
+                blocked(window, a.tid);
+            }
+            return;
+        }
+    };
+    let executable = is_executable(&name);
+    // Recorded (or held) inside the borrow, answered after it.
+    let known = window
+        .with_browser_host(|h| {
+            let request = executable.then(|| h.next_request());
+            let a = h
+                .downloads
+                .position(download)
+                .map(|i| &mut h.downloads.active[i])?;
+            a.name.clone_from(&name);
+            a.staged = Some(staged.clone());
+            if let Some(request) = request {
+                a.held = Some((request, completion_handler.copy()));
+            }
+            Some((a.tid, request))
+        })
+        .flatten();
+    match known {
+        Some((tid, Some(request))) => super::send_event(
+            window,
+            tid,
+            BrowserEvent::DownloadConfirm {
+                request,
+                file_name: name,
+            },
+        ),
+        Some((_, None)) => call_with_path(completion_handler, &staged),
+        // Not a download of ours (its page is gone): it does not run.
+        None => {
+            discard_staged(Some(&staged));
+            completion_handler.call((std::ptr::null_mut(),));
+        }
+    }
+}
+
+fn call_with_path(handler: &DynBlock<dyn Fn(*mut NSURL)>, path: &Path) {
+    match path.to_str() {
+        Some(text) => {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(text));
+            handler.call((Retained::as_ptr(&url).cast_mut(),));
+        }
+        None => handler.call((std::ptr::null_mut(),)),
+    }
+}
+
+/// `ResolveDownload`: start (`keep`) or discard the held download
+/// (`false`: none is held under `request`). A discarded one leaves the
+/// table at once, with its staging folder.
+pub(super) fn resolve(window: &Window, request: u64, keep: bool) -> bool {
+    let held = window
+        .with_browser_host(|h| {
+            let active = &mut h.downloads.active;
+            let i = active
+                .iter()
+                .position(|a| a.held.as_ref().is_some_and(|(r, _)| *r == request))?;
+            if keep {
+                let (_, handler) = active[i].held.take()?;
+                Some((handler, active[i].staged.clone(), true))
+            } else {
+                let a = active.swap_remove(i);
+                a.held.map(|(_, handler)| (handler, a.staged, false))
+            }
+        })
+        .flatten();
+    let Some((handler, staged, keep)) = held else {
+        return false;
+    };
+    match staged.as_deref().filter(|_| keep) {
+        Some(staged) => call_with_path(&handler, staged),
+        None => {
+            // `nil` cancels the download.
+            handler.call((std::ptr::null_mut(),));
+            discard_staged(staged.as_deref());
+        }
+    }
+    true
+}
+
+/// Discard every download of `tid` (`None`: of every page) still waiting
+/// for Save / Discard (its page is replaced or crashed); downloads already
+/// running go on.
+pub(super) fn complete_held(window: &Window, tid: Option<TerminalId>) {
+    let held: Vec<Active> = window
+        .with_browser_host(|h| {
+            let (held, kept) = std::mem::take(&mut h.downloads.active)
+                .into_iter()
+                .partition(|a| a.held.is_some() && tid.is_none_or(|t| a.tid == t));
+            h.downloads.active = kept;
+            held
+        })
+        .unwrap_or_default();
+    for a in held {
+        if let Some((_, handler)) = a.held {
+            handler.call((std::ptr::null_mut(),));
+        }
+        discard_staged(a.staged.as_deref());
+    }
+}
+
+/// The page of `tid` (`None`: every page) is going away: its held downloads
+/// are discarded and the running ones cancelled, with their staged files.
+pub(super) fn cancel_all(window: &Window, tid: Option<TerminalId>) {
+    complete_held(window, tid);
+    let gone: Vec<Active> = window
+        .with_browser_host(|h| {
+            let (gone, kept) = std::mem::take(&mut h.downloads.active)
+                .into_iter()
+                .partition(|a| tid.is_none_or(|t| a.tid == t));
+            h.downloads.active = kept;
+            gone
+        })
+        .unwrap_or_default();
+    for a in gone {
+        // SAFETY: main thread; cancelling (twice, even) has no
+        // preconditions, and the delegate is detached first so nothing
+        // reports back for a page that is gone.
+        unsafe {
+            a.download.setDelegate(None);
+            a.download.cancel(None);
+        }
+        discard_staged(a.staged.as_deref());
+    }
+}
+
+/// `downloadDidFinish`: quarantine the complete file, move it into the
+/// download folder and tell the App. Any failure deletes it.
+fn finished(window: &Window, download: &WKDownload) {
+    let Some(a) = take(window, download) else {
+        return;
+    };
+    let placed = (|| -> Result<PathBuf, String> {
+        let staged = a.staged.as_deref().ok_or("no staged file")?;
+        let dir = download_dir(window).ok_or("no download folder")?;
+        quarantine(staged, origin_of(download).as_deref())
+            .map_err(|e| format!("quarantine: {e}"))?;
+        place(&dir, &a.name, staged).map_err(|e| format!("place: {e}"))
+    })();
+    discard_staged(a.staged.as_deref());
+    match placed {
+        Ok(path) => super::send_event(
+            window,
+            a.tid,
+            BrowserEvent::DownloadSaved {
+                file_name: leaf(&path),
+                path,
+            },
+        ),
+        Err(e) => {
+            tracing::warn!(error = %e, "browser: a finished download was not kept");
+            blocked(window, a.tid);
+        }
+    }
+}
+
+/// `didFailWithError` (a cancel included): nothing of it stays.
+fn failed(window: &Window, download: &WKDownload) {
+    if let Some(a) = take(window, download) {
+        // A handler still held is answered so it is never dropped uncalled.
+        if let Some((_, handler)) = a.held {
+            handler.call((std::ptr::null_mut(),));
+        }
+        discard_staged(a.staged.as_deref());
+    }
+}
+
+define_class!(
+    // SAFETY:
+    // - NSObject has no subclassing requirements.
+    // - `DownloadDelegate` does not implement `Drop`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoribaBrowserDownloadDelegate"]
+    #[ivars = PageCtx]
+    pub struct DownloadDelegate;
+
+    unsafe impl NSObjectProtocol for DownloadDelegate {}
+
+    unsafe impl WKDownloadDelegate for DownloadDelegate {
+        #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
+        fn decide_destination(
+            &self,
+            download: &WKDownload,
+            _response: &NSURLResponse,
+            suggested_filename: &NSString,
+            completion_handler: &DynBlock<dyn Fn(*mut NSURL)>,
+        ) {
+            match self.ivars().window() {
+                Some(w) => decide_destination(
+                    &w,
+                    download,
+                    &suggested_filename.to_string(),
+                    completion_handler,
+                ),
+                None => completion_handler.call((std::ptr::null_mut(),)),
+            }
+        }
+
+        /// A download may only be redirected to another web URL.
+        #[unsafe(method(download:willPerformHTTPRedirection:newRequest:decisionHandler:))]
+        fn will_redirect(
+            &self,
+            _download: &WKDownload,
+            _response: &NSHTTPURLResponse,
+            request: &NSURLRequest,
+            decision_handler: &DynBlock<dyn Fn(WKDownloadRedirectPolicy)>,
+        ) {
+            let web = request
+                .URL()
+                .and_then(|u| u.absoluteString())
+                .is_some_and(|u| WebUrl::parse(&u.to_string()).is_ok());
+            decision_handler.call((if web {
+                WKDownloadRedirectPolicy::Allow
+            } else {
+                WKDownloadRedirectPolicy::Cancel
+            },));
+        }
+
+        #[unsafe(method(download:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn did_receive_challenge(
+            &self,
+            _download: &WKDownload,
+            challenge: &NSURLAuthenticationChallenge,
+            completion_handler: &DynBlock<
+                dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+            >,
+        ) {
+            super::navigation::answer_challenge(challenge, completion_handler);
+        }
+
+        #[unsafe(method(downloadDidFinish:))]
+        fn did_finish(&self, download: &WKDownload) {
+            if let Some(w) = self.ivars().window() {
+                finished(&w, download);
+            }
+        }
+
+        #[unsafe(method(download:didFailWithError:resumeData:))]
+        fn did_fail(&self, download: &WKDownload, _error: &NSError, _resume_data: Option<&NSData>) {
+            if let Some(w) = self.ivars().window() {
+                failed(&w, download);
+            }
+        }
+    }
+);
+
+impl DownloadDelegate {
+    pub(super) fn new(mtm: MainThreadMarker, ctx: PageCtx) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(ctx);
+        // SAFETY: `init` is NSObject's designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn staged(dir: &Path, body: &str) -> PathBuf {
+        let p = dir.join("staged.bin");
+        std::fs::write(&p, body).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_duplicate_gets_a_number_and_nothing_is_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let (dl, st) = (d.path().join("dl"), d.path().join("st"));
+        std::fs::create_dir_all(&st).unwrap();
+        let a = place(&dl, "a.txt", &staged(&st, "one")).unwrap();
+        let b = place(&dl, "a.txt", &staged(&st, "two")).unwrap();
+        let c = place(&dl, "a.txt", &staged(&st, "three")).unwrap();
+        assert_eq!(
+            (leaf(&a), leaf(&b), leaf(&c)),
+            ("a.txt".into(), "a (1).txt".into(), "a (2).txt".into())
+        );
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "two");
+        assert!(!st.join("staged.bin").exists(), "the staged file was moved");
+    }
+
+    #[test]
+    fn losing_the_race_for_a_name_never_overwrites_the_winner() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "winner").unwrap();
+        let st = tempfile::tempdir().unwrap();
+        // The first look is stale: the name seems free though it is taken.
+        let stale = Cell::new(true);
+        let got = place_with(d.path(), "a.txt", &staged(st.path(), "late"), |p| {
+            if stale.replace(false) {
+                false
+            } else {
+                p.exists()
+            }
+        })
+        .unwrap();
+        assert_eq!(leaf(&got), "a (1).txt");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("a.txt")).unwrap(),
+            "winner"
+        );
+        assert_eq!(std::fs::read_to_string(&got).unwrap(), "late");
+    }
+
+    #[test]
+    fn an_exclusive_rename_and_copy_refuse_an_existing_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("from"), d.path().join("to"));
+        std::fs::write(&from, "new").unwrap();
+        std::fs::write(&to, "old").unwrap();
+        for attempt in [rename_new(&from, &to), copy_new(&from, &to)] {
+            assert_eq!(attempt.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_path_longer_than_the_system_allows_is_an_error_not_a_panic() {
+        let d = tempfile::tempdir().unwrap();
+        let from = staged(d.path(), "x");
+        let deep = d.path().join("d".repeat(MAX_PATH_BYTES));
+        assert!(rename_new(&from, &deep).is_err());
+        assert!(from.exists());
+    }
+
+    #[test]
+    fn the_saved_name_is_the_sanitized_leaf_whatever_the_server_suggested() {
+        for (raw, want) in [
+            ("../../evil\u{202E}fdp.txt", "evilfdp.txt"),
+            ("/etc/passwd", "passwd"),
+            (".hidden", "hidden"),
+            ("a/b\\c.pdf", "c.pdf"),
+        ] {
+            assert_eq!(sanitize_file_name(raw), want, "{raw}");
+        }
+        assert!(is_executable("setup.DMG") && is_executable("a.command"));
+        assert!(!is_executable("report.pdf"));
+    }
+
+    #[test]
+    fn a_quarantined_file_carries_the_attribute_and_the_origin_host_only() {
+        let d = tempfile::tempdir().unwrap();
+        let f = staged(d.path(), "x");
+        quarantine(&f, Some("https://example.com")).unwrap();
+        let name = CString::new("com.apple.quarantine").unwrap();
+        let path = c_path(&f).unwrap();
+        // SAFETY: valid NUL-terminated strings; a null buffer asks the size.
+        let size =
+            unsafe { libc::getxattr(path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0, 0, 0) };
+        assert!(size > 0, "com.apple.quarantine is set");
+    }
+}

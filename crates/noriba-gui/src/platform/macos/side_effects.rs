@@ -17,6 +17,9 @@ pub enum SideEffect {
     OpenFolder(PathBuf),
     /// `Window::open_path`: a file or folder opened with its default app.
     OpenPath(PathBuf),
+    /// `Window::show_in_folder`: a file selected in a Finder window (the
+    /// file itself is never opened).
+    RevealPath(PathBuf),
     /// `Window::open_url`: an `http(s)` link from the viewer page.
     OpenUrl(String),
     /// `bring_app_forward`: unhide + activate + (deminiaturize) + order front.
