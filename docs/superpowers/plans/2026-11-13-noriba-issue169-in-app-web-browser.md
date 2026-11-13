@@ -912,10 +912,10 @@ pub(crate) fn focus_view(container: &ContainerView, view: &NSView) -> bool;
 
 メニューの Copy / Paste を first responder に送る部品 (`webview_common/edit.rs`) は、呼び出し元ができる Task 15 で作る (呼び出し元の無い関数を `#[allow(dead_code)]` で残さない)。
 
-- [ ] **Step 1: 移す前の macOS テストを mac で記録する** (mac ロールに依頼) — Run: `cargo test -p noriba-gui --test macos_events -- viewer` と `cargo test -p noriba-gui --test viewer_exit_macos` → 件数をメモ。
-- [ ] **Step 2: 部品を移し、ビューアは呼ぶだけにする** — `create_page` の順番 (setHidden → addSubview → wantsLayer → cornerRadius / maskedCorners → load_shell) を変えない。
-- [ ] **Step 3: 同じテストが同じ件数で通ることを mac で確かめる** — Step 1 と同じ + `cargo test -p noriba-gui --test macos_events -- viewer_code viewer_image viewer_nav viewer_pdf` + Windows から `cargo check-mac` / `cargo check-win`。
-- [ ] **Step 4: コミット、push、判定をコメント** — `git commit -am "refactor(macos): extract shared WKWebView parts into webview_common (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 1: 移す前の macOS テストを mac で記録する** (mac ロールに依頼) — Run: `cargo test -p noriba-gui --test macos_events -- viewer` と `cargo test -p noriba-gui --test viewer_exit_macos` → 件数をメモ。
+- [x] **Step 2: 部品を移し、ビューアは呼ぶだけにする** — `create_page` の順番 (setHidden → addSubview → wantsLayer → cornerRadius / maskedCorners → load_shell) を変えない。
+- [x] **Step 3: 同じテストが同じ件数で通ることを mac で確かめる** — Step 1 と同じ + `cargo test -p noriba-gui --test macos_events -- viewer_code viewer_image viewer_nav viewer_pdf` + Windows から `cargo check-mac` / `cargo check-win`。
+- [x] **Step 4: コミット、push、判定をコメント** — `git commit -am "refactor(macos): extract shared WKWebView parts into webview_common (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - ふるまいを変えない: `invariants.md` §6「Borrow Invariants」(AppKit 呼び出しの間に `RefCell<App>` / `ViewerHost` を借りない)、§7「macOS Navigation Limits」。
