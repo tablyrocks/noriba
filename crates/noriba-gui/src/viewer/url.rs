@@ -1,6 +1,8 @@
 //! The one gate every URL passes before it is handed to the OS browser
 //! launcher (`ShellExecuteW` / `NSWorkspace`).
 
+use noriba_viewer::web::WebUrl;
+
 /// Characters that must never reach a shell-level URL launcher.
 const FORBIDDEN: &[char] = &['\\', '"', '\'', '<', '>', '`', '^', '|', '{', '}'];
 
@@ -27,26 +29,20 @@ pub fn validate_web_url(url: &str) -> Option<String> {
 }
 
 /// The stricter gate for a URL clicked in the terminal (#3), so the
-/// confirmation shows exactly where it goes: [`validate_web_url`], plus no
-/// userinfo (`user@` before the host), no bidi / invisible format character,
-/// and `scheme://host[:port]` short enough to stay inside the head of the
-/// target that the confirmation never elides.
+/// confirmation shows exactly where it goes: [`validate_web_url`] (the
+/// shell-launcher character gate), then [`WebUrl::parse`] (the one parser:
+/// no userinfo, no control / bidi / invisible format character, normalized
+/// host), then `scheme://host[:port]` short enough to stay inside the head of
+/// the target that the confirmation never elides. Returns the parser's
+/// serialization.
 pub fn validate_link_url(url: &str) -> Option<String> {
-    let url = validate_web_url(url)?;
-    if noriba_viewer::link::has_hidden_format_char(&url) {
-        return None;
-    }
-    let after_scheme = url.find("://")? + 3;
-    let rest = &url[after_scheme..];
-    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    if authority.contains('@') {
-        return None;
-    }
-    let head_cells: usize = url[..after_scheme + authority.len()]
+    let web = WebUrl::parse(&validate_web_url(url)?).ok()?;
+    let head_cells: usize = web
+        .origin()
         .chars()
         .map(|c| noriba_terminal::char_cell_width(c) as usize)
         .sum();
-    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then_some(url)
+    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then(|| web.as_str().to_owned())
 }
 
 #[cfg(test)]
@@ -94,13 +90,19 @@ mod tests {
     #[test]
     fn link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts() {
         use super::validate_link_url as l;
-        for ok in [
-            "https://a.example/x@y",
-            "https://a.example?q=a@b",
-            "https://a.example#a@b",
-            "https://ja.wikipedia.org/wiki/東京",
+        // The parser's serialization is returned (bare host gets a `/`,
+        // non-ASCII path bytes are percent-encoded, numeric hosts are canonical).
+        for (input, expected) in [
+            ("https://a.example/x@y", "https://a.example/x@y"),
+            ("https://a.example?q=a@b", "https://a.example/?q=a@b"),
+            ("https://a.example#a@b", "https://a.example/#a@b"),
+            ("http://0x7f.1/", "http://127.0.0.1/"),
+            (
+                "https://ja.wikipedia.org/wiki/東京",
+                "https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC",
+            ),
         ] {
-            assert_eq!(l(ok).as_deref(), Some(ok), "{ok:?}");
+            assert_eq!(l(input).as_deref(), Some(expected), "{input:?}");
         }
         let padded = format!(
             "https://www.google.com%2F{}@evil.example/x",
