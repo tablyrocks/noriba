@@ -41,6 +41,12 @@ fn opening_a_url_bumps_the_generation_and_stale_events_are_dropped() {
     assert_eq!(hub.get(t).unwrap().title, "new");
     // An unknown terminal is stale too.
     assert!(!hub.apply(tid(), g2, &BrowserEvent::Created, now));
+    // A newer generation can only be another terminal's page: refused.
+    let other = tid();
+    let g3 = hub.open(other, url("https://c.example/"));
+    assert!(g3 > g2);
+    assert!(!hub.apply(t, g3, &BrowserEvent::TitleChanged("x".into()), now));
+    assert_eq!(hub.get(t).unwrap().title, "new");
 }
 
 #[test]
@@ -336,4 +342,35 @@ fn the_saved_notice_shows_a_cleaned_file_name() {
     );
     let text = hub.get(t).unwrap().notice.clone().unwrap().text;
     assert_eq!(text, "Saved agpj.exe");
+}
+
+#[test]
+fn a_navigation_the_url_type_cannot_hold_keeps_the_url_but_loses_the_lock() {
+    let long = format!("https://evil.example/{}", "x".repeat(2100));
+    for bad in ["https://x@evil.example/", long.as_str()] {
+        let mut hub = BrowserHub::default();
+        let t = tid();
+        let g = hub.open(t, url("https://trusted.example/"));
+        let now = Instant::now();
+        hub.apply(t, g, &navigated("https://trusted.example/"), now);
+        assert_eq!(hub.get(t).unwrap().security, Security::Https);
+        assert!(hub.apply(t, g, &navigated(bad), now));
+        let s = hub.get(t).unwrap();
+        assert_eq!(s.url.host(), "trusted.example");
+        assert_eq!(s.security, Security::Other);
+    }
+}
+
+#[test]
+fn a_saved_url_longer_than_the_restore_cap_falls_back_to_the_origin() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let path = "あ".repeat(1000);
+    hub.open(t, url(&format!("https://a.example/{path}")));
+    let p = hub.persisted(t).unwrap();
+    assert!(p.url.chars().count() <= noriba_viewer::web::MAX_URL_CHARS);
+    assert_eq!(p.url, "https://a.example");
+    let mut fresh = BrowserHub::default();
+    assert!(fresh.restore(t, &p));
+    assert_eq!(fresh.get(t).unwrap().url.host(), "a.example");
 }

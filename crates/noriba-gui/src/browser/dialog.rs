@@ -50,6 +50,10 @@ impl DialogLimiter {
             self.recent.pop_front();
         }
         self.recent.push_back(now);
+        // Only the last BURST matter: the oldest of them decides the window.
+        while self.recent.len() > BURST {
+            self.recent.pop_front();
+        }
         DialogDisposition::Show {
             offer_mute: self.recent.len() >= BURST,
         }
@@ -73,5 +77,24 @@ pub fn auto_answer(kind: DialogKind) -> DialogAnswer {
         DialogKind::Alert => DialogAnswer::Ok,
         DialogKind::Confirm | DialogKind::Prompt => DialogAnswer::Cancel,
         DialogKind::BeforeUnload => DialogAnswer::Leave,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_burst_of_timestamps_is_kept() {
+        let mut l = DialogLimiter::default();
+        let t0 = Instant::now();
+        for i in 0..50 {
+            l.on_dialog(t0 + Duration::from_millis(i), 1);
+        }
+        assert_eq!(l.recent.len(), BURST);
+        assert_eq!(
+            l.on_dialog(t0 + Duration::from_millis(60), 1),
+            DialogDisposition::Show { offer_mute: true }
+        );
     }
 }

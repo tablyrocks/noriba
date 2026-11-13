@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::workspace::PersistedBrowser;
-use noriba_viewer::web::{WebUrl, clean_title};
+use noriba_viewer::web::{MAX_URL_CHARS, WebUrl, clean_title};
 
 use super::dialog::DialogLimiter;
 use super::event::{BlockedKind, BrowserEvent};
@@ -122,7 +122,7 @@ impl BrowserHub {
         let Some(s) = self.states.get_mut(&tid) else {
             return false;
         };
-        if generation < s.generation {
+        if generation != s.generation {
             return false;
         }
         let notice = match ev {
@@ -138,12 +138,17 @@ impl BrowserHub {
             } => {
                 s.document_seq += 1;
                 // `about:blank` and the like keep the last real URL.
-                if let Ok(parsed) = WebUrl::parse(url) {
-                    s.url = parsed;
-                }
+                // The page is somewhere the header cannot name, so it must
+                // not keep the last page's lock either (spec §8.4).
+                s.security = match WebUrl::parse(url) {
+                    Ok(parsed) => {
+                        s.url = parsed;
+                        *security
+                    }
+                    Err(_) => Security::Other,
+                };
                 s.can_go_back = *can_go_back;
                 s.can_go_forward = *can_go_forward;
-                s.security = *security;
                 None
             }
             BrowserEvent::TitleChanged(t) => {
@@ -194,8 +199,16 @@ impl BrowserHub {
 
     /// What may be written to workspace.toml: origin and path only.
     pub fn persisted(&self, tid: TerminalId) -> Option<PersistedBrowser> {
-        self.states.get(&tid).map(|s| PersistedBrowser {
-            url: s.url.persisted(),
+        self.states.get(&tid).map(|s| {
+            let full = s.url.persisted();
+            // Longer than the restore cap would be dropped on the next start:
+            // keep the origin so the page still comes back.
+            let url = if full.chars().count() > MAX_URL_CHARS {
+                s.url.origin()
+            } else {
+                full
+            };
+            PersistedBrowser { url }
         })
     }
 
