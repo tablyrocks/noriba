@@ -10,8 +10,8 @@
 use std::borrow::Cow;
 
 use noriba_gallery::target_wrap::{
-    OpenTarget, TARGET_LINE_CELLS, browser_confirm_height, confirm_height, open_intro, open_title,
-    wrap_modal_target, wrap_target,
+    OpenTarget, TARGET_LINE_CELLS, browser_confirm_height_with_host, confirm_height, open_intro,
+    open_title, wrap_host, wrap_modal_target, wrap_target,
 };
 use noriba_viewer::web::{WebUrl, clean_title};
 
@@ -342,15 +342,11 @@ pub(super) fn action_label(form: &ModalForm) -> &'static str {
     }
 }
 
-/// Cells of the headline (18 px proportional) host a line holds: the body is
-/// 360 DIP wide, and a wide letter takes about 12 DIP, so 26 always fit.
-pub(super) const HOST_LINE_CELLS: usize = 26;
-
 /// The destination host as the headline of the link confirmation (the
 /// approved gallery sample): the subdomain dim, the registrable domain (and
 /// port) emphasized. The host never gets elided: a long one wraps over as many
-/// lines as it needs (`wrap_target` cuts only past `max_lines`, and none is
-/// set). Empty for every other form.
+/// lines as it needs (`noriba_gallery::target_wrap::wrap_host`, shared with the
+/// gallery sample). Empty for every other form.
 pub(super) fn host_view(form: &ModalForm) -> Vec<HostLineView> {
     let ModalForm::OpenInBrowser { url, .. } = form else {
         return Vec::new();
@@ -359,20 +355,9 @@ pub(super) fn host_view(form: &ModalForm) -> Vec<HostLineView> {
         return Vec::new();
     };
     let d = parsed.display();
-    let full = format!("{}{}{}", d.subdomain, d.registrable, d.port);
-    let dim_chars = d.subdomain.chars().count();
-    let mut offset = 0;
-    wrap_target(&full, HOST_LINE_CELLS, usize::MAX)
+    wrap_host(&d.subdomain, &format!("{}{}", d.registrable, d.port))
         .into_iter()
-        .map(|line| {
-            let n = line.chars().count();
-            let dim_n = dim_chars.saturating_sub(offset).min(n);
-            offset += n;
-            HostLineView {
-                dim: line.chars().take(dim_n).collect(),
-                strong: line.chars().skip(dim_n).collect(),
-            }
-        })
+        .map(|(dim, strong)| HostLineView { dim, strong })
         .collect()
 }
 
@@ -468,10 +453,7 @@ pub(super) fn desired_height(form: &ModalForm, is_macos: bool) -> f32 {
         // The gallery sample's height holds one host line; a wrapped host
         // adds a headline row per extra line.
         let lines = body_lines(form, is_macos).len() - 1;
-        let extra = host_view(form).len().saturating_sub(1);
-        return browser_confirm_height(lines)
-            + extra as f32
-                * noriba_gallery::tokens::typography::TextStyle::HeadlineSm.line_height_px();
+        return browser_confirm_height_with_host(host_view(form).len(), lines);
     }
     confirm_height(body_lines(form, is_macos).len() + field + stop)
 }
@@ -558,7 +540,8 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .all(|l| l.dim.chars().count() + l.strong.chars().count() <= HOST_LINE_CELLS),
+                .all(|l| l.dim.chars().count() + l.strong.chars().count()
+                    <= noriba_gallery::target_wrap::HOST_LINE_CELLS),
             "{lines:?}"
         );
         assert!(!joined.contains('…'));

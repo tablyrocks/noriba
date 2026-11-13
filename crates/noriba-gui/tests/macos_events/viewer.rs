@@ -370,6 +370,15 @@ pub fn view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered()
         "\"noriba-viewer://app/index.html\"",
         "the link did not navigate the page"
     );
+    // Nothing reached the OS before the answer; confirming opens it once.
+    assert!(h.with_app(|a| a.window().test_opened_urls().is_empty()));
+    h.with_app(|a| a.dispatch(noriba_gui::dispatch::WidgetAction::ModalDestructive));
+    wait_page(&h, "the confirmed link reaching the OS opener", |h| {
+        h.with_app(|a| {
+            a.modal_stack().is_empty()
+                && a.window().test_opened_urls() == vec!["https://example.com/".to_string()]
+        })
+    });
     h.page_eval("scrollTo(0, document.documentElement.scrollHeight); 1");
     wait_page(&h, "scroll saved", |h| {
         h.with_app(|a| a.test_viewer_scroll(tid))

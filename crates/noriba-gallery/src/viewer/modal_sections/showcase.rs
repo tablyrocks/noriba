@@ -42,7 +42,7 @@ pub(super) enum ModalBody {
     /// emphasized, punycode as is), then the full URL dim in mono.
     OpenBrowser {
         intro: String,
-        host: HeaderUrl,
+        host: Vec<(String, String)>,
         url_lines: Vec<String>,
         buttons: [ShowcaseButton; 2],
     },
@@ -200,35 +200,34 @@ pub(super) fn draw_modal_showcase(
             .with_alpha(alpha)
             .draw(canvas, fonts);
             ly += line_h + 4.0;
-            // The host line: the registrable domain is never elided.
+            // The host headline: wrapped over as many lines as it needs, never
+            // elided (the same lines the app draws).
             let host_style = TextStyle::HeadlineSm;
             let measure = |t: &str| fonts.measure(host_style, t);
-            let fitted = fit_header_url(&host, w, &measure);
             let host_h = host_style.line_height_px();
-            let mut hx = x;
-            for (piece, color) in [
-                (&fitted.dim_head, palette.outline),
-                (&fitted.strong, palette.on_surface),
-            ] {
-                if piece.is_empty() {
-                    continue;
+            for (dim, strong) in &host {
+                let mut hx = x;
+                for (piece, color) in [(dim, palette.outline), (strong, palette.on_surface)] {
+                    if piece.is_empty() {
+                        continue;
+                    }
+                    let pw = measure(piece) + 1.0;
+                    // Clipped to the body: a line never runs past the modal.
+                    let clipped = pw.min((x + w - hx).max(0.0));
+                    Text::new(
+                        Rect::new(hx, ly, clipped, host_h),
+                        piece.clone(),
+                        host_style,
+                        color,
+                    )
+                    .with_truncate(TruncateMode::None)
+                    .with_alpha(alpha)
+                    .draw(canvas, fonts);
+                    hx += pw - 1.0;
                 }
-                let pw = measure(piece) + 1.0;
-                // Clipped to the body for now: a host wider than it is cut
-                // at the edge instead of running past the modal.
-                let clipped = pw.min((x + w - hx).max(0.0));
-                Text::new(
-                    Rect::new(hx, ly, clipped, host_h),
-                    piece.clone(),
-                    host_style,
-                    color,
-                )
-                .with_truncate(TruncateMode::None)
-                .with_alpha(alpha)
-                .draw(canvas, fonts);
-                hx += pw - 1.0;
+                ly += host_h;
             }
-            ly += host_h + 8.0;
+            ly += 8.0;
             let mono_h = TextStyle::CodeBody.line_height_px();
             for line in &url_lines {
                 Text::new(

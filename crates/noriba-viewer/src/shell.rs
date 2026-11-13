@@ -208,7 +208,10 @@ mod tests {
         assert!(js.contains("source: 'markdown'"));
         assert!(js.contains("source: 'pdf'"));
         assert!(js.contains("a[data-noriba-url]"));
-        assert!(js.contains(".slice(0, 2048)"));
+        // The cut is by code points (a lone surrogate would make the whole
+        // message undecodable).
+        assert!(js.contains(".trim()).slice(0, 2048).join('')"));
+        assert!(js.contains("Array.from(a.textContent"));
         let (pdf, _) = shell_asset("pdf-view.js", WINDOWS_ORIGIN).unwrap();
         let pdf = String::from_utf8(pdf).unwrap();
         assert!(pdf.contains("link.dataset.noribaUrl = url"));

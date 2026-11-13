@@ -117,10 +117,16 @@ fn blocked_and_download_events_become_strip_notices_that_expire_on_their_own() {
     let view = app.test_browser_header_view(tid).unwrap().notice.unwrap();
     assert_eq!(view.action.as_deref(), Some("Show in folder"));
 
-    // The action opens the folder the file is in.
+    // The action opens the folder the file is in. The macOS headless window
+    // records an open only while the side-effect recorder is on.
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::side_effects::record_for_test(true);
     app.dispatch(WidgetAction::BrowserNoticeAction(tid));
+    let opened = app.window().test_opened_paths();
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::side_effects::record_for_test(false);
     assert_eq!(
-        app.window().test_opened_paths(),
+        opened,
         vec![std::path::PathBuf::from("C:/Users/u/Downloads")]
     );
     app.test_sync_browser_events_at(t0 + Duration::from_secs(NOTICE_SAVED_SECS));

@@ -387,6 +387,20 @@ pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
+/// #169: the `href` of a `kind: "link"` message whose other fields (`text`,
+/// `source`) could not be decoded, so the click can still be treated as
+/// "different" (asked about) instead of silently dropped. `None` for any
+/// other kind or a missing / non-string `href`.
+pub fn decode_link_href(json: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Bare {
+        kind: String,
+        href: String,
+    }
+    let bare: Bare = serde_json::from_str(json).ok()?;
+    (bare.kind == "link").then_some(bare.href)
+}
+
 /// One heading of a document's outline: Markdown headings carry a source
 /// `line`, PDF outline entries a `page`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

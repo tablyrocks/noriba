@@ -679,6 +679,25 @@ fn link_messages_from_old_pages_have_no_text_and_no_source() {
 }
 
 #[test]
+fn a_link_that_fails_to_decode_still_yields_its_href() {
+    for json in [
+        r#"{"kind":"link","href":"https://a/","source":"gopher"}"#,
+        r#"{"kind":"link","href":"https://a/","text":"x\ud83d","source":"markdown"}"#,
+    ] {
+        assert!(decode_page_message(json).is_err(), "{json}");
+        assert_eq!(decode_link_href(json).as_deref(), Some("https://a/"));
+    }
+    // Another kind, a missing or non-string href, and garbage give nothing.
+    assert_eq!(
+        decode_link_href(r#"{"kind":"copy","href":"https://a/"}"#),
+        None
+    );
+    assert_eq!(decode_link_href(r#"{"kind":"link"}"#), None);
+    assert_eq!(decode_link_href(r#"{"kind":"link","href":7}"#), None);
+    assert_eq!(decode_link_href("nope"), None);
+}
+
+#[test]
 fn open_url_obeys_the_default_reply_timeout() {
     let req = IpcRequest::OpenUrl {
         terminal: "t".into(),

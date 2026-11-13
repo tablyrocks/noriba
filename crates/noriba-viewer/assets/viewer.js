@@ -366,7 +366,9 @@
     }
     // #169: the link's visible text (trimmed, whitespace folded, at most 2,048
     // characters); an image-only link has none and sends no `text`.
-    const text = a.textContent.replace(/\s+/g, ' ').trim().slice(0, 2048);
+    // Cut by code points, never inside a surrogate pair (a lone surrogate would
+    // make the message undecodable).
+    const text = Array.from(a.textContent.replace(/\s+/g, ' ').trim()).slice(0, 2048).join('');
     post(text ? { kind: 'link', href, text, source: 'markdown' } : { kind: 'link', href, source: 'markdown' });
   });
   addEventListener('contextmenu', (e) => e.preventDefault());

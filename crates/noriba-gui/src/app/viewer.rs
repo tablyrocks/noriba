@@ -391,6 +391,15 @@ impl App {
     /// string from the WebView). Malformed messages are ignored.
     pub fn on_viewer_message(&mut self, json: &str) {
         let Ok(msg) = noriba_viewer::protocol::decode_page_message(json) else {
+            // A link whose text or source cannot be decoded (a lone
+            // surrogate, a future source) still counts as "different": it
+            // asks. Only `kind` + `href` are read; anything else is dropped.
+            if let Some(href) = noriba_viewer::protocol::decode_link_href(json) {
+                if let Some(tid) = self.state.active_terminal {
+                    self.viewer_follow_link(tid, &href, None, None);
+                }
+                return;
+            }
             // Only the size: a link message carries a full URL (query
             // included) that must not reach the log.
             tracing::debug!(len = json.len(), "ignored viewer message");

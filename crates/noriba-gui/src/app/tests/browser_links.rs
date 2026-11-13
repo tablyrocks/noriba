@@ -233,15 +233,49 @@ fn a_markdown_link_with_an_over_long_text_counts_as_different() {
 }
 
 #[test]
-fn a_link_message_that_does_not_decode_opens_nothing() {
+fn a_link_message_with_an_unknown_source_still_asks_as_an_old_page() {
     let (mut app, tid) = app_with_viewer();
     link(
         &mut app,
         r#"{"kind":"link","href":"https://example.com/a","source":"gopher"}"#,
     );
-    assert_eq!(opened(&app, tid), None);
-    assert!(app.modal_stack().is_empty());
+    match top_form(&app).expect("a confirmation") {
+        ModalForm::OpenInBrowser { url, .. } => assert_eq!(url, "https://example.com/a"),
+        _ => panic!("expected OpenInBrowser"),
+    }
+    assert_eq!(opened(&app, tid), None, "nothing opens before the answer");
     assert!(app.window().test_opened_urls().is_empty());
+}
+
+#[test]
+fn a_link_message_with_a_lone_surrogate_text_still_asks_as_an_old_page() {
+    let (mut app, tid) = app_with_viewer();
+    // A text cut inside a surrogate pair: serde rejects the lone `\ud83d`.
+    link(
+        &mut app,
+        r#"{"kind":"link","href":"https://example.com/a","text":"ab\ud83d","source":"markdown"}"#,
+    );
+    match top_form(&app).expect("a confirmation") {
+        ModalForm::OpenInBrowser { url, .. } => assert_eq!(url, "https://example.com/a"),
+        _ => panic!("expected OpenInBrowser"),
+    }
+    assert_eq!(opened(&app, tid), None);
+}
+
+#[test]
+fn an_undecodable_link_message_without_a_valid_href_opens_nothing() {
+    let (mut app, tid) = app_with_viewer();
+    for json in [
+        r#"{"kind":"link","source":"gopher"}"#,
+        r#"{"kind":"link","href":"javascript:alert(1)","source":"gopher"}"#,
+        r#"{"kind":"link","href":"https://u:p@example.com/a","source":"gopher"}"#,
+        r#"{"kind":"link","href":7,"source":"gopher"}"#,
+    ] {
+        link(&mut app, json);
+        assert_eq!(opened(&app, tid), None, "{json}");
+        assert!(app.modal_stack().is_empty(), "{json}");
+        assert!(app.window().test_opened_urls().is_empty(), "{json}");
+    }
 }
 
 #[test]

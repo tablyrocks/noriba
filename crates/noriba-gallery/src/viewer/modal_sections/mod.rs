@@ -33,11 +33,10 @@ mod showcase;
 mod terminal_settings;
 mod terminal_settings_appearance;
 use crate::target_wrap::{
-    OpenTarget, browser_confirm_height, confirm_height, open_body_lines, open_intro, open_title,
-    wrap_modal_target,
+    OpenTarget, browser_confirm_height, browser_confirm_height_with_host, confirm_height,
+    open_body_lines, open_intro, open_title, wrap_host, wrap_modal_target,
 };
 use crate::text_layout::TextMeasure;
-use crate::widgets::{HeaderUrl, fit_header_url};
 use showcase::{
     ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons, primary_buttons,
 };
@@ -58,6 +57,16 @@ const OPEN_FOLDER: &str = if cfg!(target_os = "macos") {
 const PUNYCODE_URL: &str = "https://xn--pple-43d.com/sign-in";
 const SPOOF_URL: &str =
     "https://accounts.google.com.verify-session.example.net/verify/abcdef/ghijkl?token=1";
+const SPOOF_SUBDOMAIN: &str = "accounts.google.com.verify-session.";
+const SPOOF_REGISTRABLE: &str = "example.net";
+
+/// Height of the spoofing-subdomain sample: its host wraps over several rows.
+fn spoof_height() -> f32 {
+    browser_confirm_height_with_host(
+        wrap_host(SPOOF_SUBDOMAIN, SPOOF_REGISTRABLE).len(),
+        wrap_modal_target(SPOOF_URL).len(),
+    )
+}
 const DIALOG_TITLE: &str = "docs.google.com says";
 const STOP_DIALOGS: &str = "Stop dialogs from this page";
 /// A prompt dialog: the alert's body plus the 32 DIP field and its gap.
@@ -68,13 +77,7 @@ const PROMPT_HEIGHT: f32 = 260.0;
 fn browser_body(is_macos: bool, subdomain: &str, registrable: &str, url: &str) -> ModalBody {
     ModalBody::OpenBrowser {
         intro: open_intro(OpenTarget::NoribaBrowser, is_macos).to_string(),
-        host: HeaderUrl {
-            scheme: String::new(),
-            subdomain: subdomain.into(),
-            registrable: registrable.into(),
-            port: String::new(),
-            rest: String::new(),
-        },
+        host: wrap_host(subdomain, registrable),
         url_lines: wrap_modal_target(url),
         buttons: open_buttons(),
     }
@@ -107,7 +110,7 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(confirm_height(long_url_lines().len()))
         + row(browser_confirm_height(1))
-        + row(browser_confirm_height(wrap_modal_target(SPOOF_URL).len()))
+        + row(spoof_height())
         + row(200.0)
         + row(PROMPT_HEIGHT)
         + row(200.0)
@@ -339,9 +342,8 @@ pub fn draw_modals_page(
     y += long_h + ROW_GAP;
 
     // ── Rows 3c-3g: the in-app browser's confirmations (#169) ──
-    let spoof_lines = wrap_modal_target(SPOOF_URL);
     let link_h = browser_confirm_height(1);
-    let spoof_h = browser_confirm_height(spoof_lines.len());
+    let spoof_h = spoof_height();
     y += LABEL_HEIGHT;
     draw_modal_showcase(
         canvas,
@@ -374,15 +376,10 @@ pub fn draw_modals_page(
         palette,
         shadow,
         Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, spoof_h),
-        "Confirm (spoofing subdomain: example.net whole)",
+        "Confirm (spoofing subdomain: host wrapped, never elided)",
         open_title(OpenTarget::NoribaBrowser),
         1.0,
-        browser_body(
-            is_macos,
-            "accounts.google.com.verify-session.",
-            "example.net",
-            SPOOF_URL,
-        ),
+        browser_body(is_macos, SPOOF_SUBDOMAIN, SPOOF_REGISTRABLE, SPOOF_URL),
     );
     draw_modal_showcase(
         canvas,
