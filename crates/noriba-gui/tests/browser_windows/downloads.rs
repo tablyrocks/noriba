@@ -542,3 +542,85 @@ fn every_clear_path_counts_itself_in_and_out_exactly_once() {
     });
     assert_eq!(f.window.test_browser_clears_in_flight(), 0);
 }
+
+#[test]
+fn a_completion_that_arrives_after_its_view_closed_leaves_nothing_in_flight() {
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let hits = |f: &Fixture, path: &str| f.http.hits().iter().filter(|h| *h == path).count();
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    // The completion was queued by WebView2 and is now held: only after this
+    // does the view close, so it arrives after the Close.
+    f.until("Ready(A) is held", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    close_the_pane(&mut f);
+    assert_eq!(f.window.test_browser_clears_in_flight(), 1);
+    f.window.test_browser_release_clear_completions();
+    f.until("nothing in flight", |f| {
+        f.window.test_browser_clears_in_flight() == 0
+    });
+    // A later view needs no clear of its own: its page loads even while every
+    // completion is held back again (an extra clear would hold it).
+    f.window.test_browser_hold_clear_completions();
+    let q0 = hits(&f, "/q");
+    f.open_url("/q");
+    f.until("the page loaded without a clear", |f| hits(f, "/q") > q0);
+    assert_eq!(f.window.test_browser_held_clears(), 0, "an extra clear ran");
+    f.window.test_browser_release_clear_completions();
+}
+
+#[test]
+fn a_closed_view_with_a_clear_running_is_parked_until_its_completion_arrives() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("Ready(A) is held", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    close_the_pane(&mut f);
+    assert_eq!(
+        f.window.test_browser_parked_views(),
+        1,
+        "the controller was closed under a running clear"
+    );
+    f.window.test_browser_release_clear_completions();
+    f.until("the parked controller was closed", |f| {
+        f.window.test_browser_parked_views() == 0
+    });
+    // A view with nothing running is closed at once, never parked.
+    f.open_url("/p");
+    f.until("title P", |f| f.page().title == "P");
+    close_the_pane(&mut f);
+    assert_eq!(f.window.test_browser_parked_views(), 0);
+}
+
+#[test]
+fn losing_the_browser_process_forgets_every_clear_and_closes_parked_controllers() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("Ready(A) is held", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    close_the_pane(&mut f);
+    assert_eq!(f.window.test_browser_parked_views(), 1);
+    // A new view holds its first page behind the running clear (its own
+    // FirstLoad clear is held too), then the browser process dies.
+    f.open_url("/p");
+    let tid = f.tid;
+    f.until("the new view exists", |f| {
+        f.window.test_browser_phase(tid) == "ready"
+    });
+    f.until("two clears counted", |f| {
+        f.window.test_browser_clears_in_flight() == 2
+    });
+    f.window.test_browser_process_failed(tid, true);
+    f.until("no clear is counted any more", |f| {
+        f.window.test_browser_clears_in_flight() == 0
+    });
+    assert_eq!(f.window.test_browser_parked_views(), 0);
+}

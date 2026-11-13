@@ -93,10 +93,11 @@ pub(super) struct BrowserView {
     /// The first page, held back until the profile clear started for this
     /// view finished (so it never loads with the old cookies).
     pub(super) pending_url: Option<String>,
-    /// Profile clears started through this view and not completed. WebView2
-    /// never calls the completion of a clear whose controller was closed, so
-    /// closing the view gives these back (`BrowserHost::on_view_closed`).
-    pub(super) clears_through: u32,
+    /// Ids of the profile clears started through this view and not completed
+    /// yet. WebView2 never calls the completion of a clear whose controller
+    /// was closed, so a view with any of these is parked, not closed
+    /// (`BrowserView::park`), until they all arrived.
+    pub(super) clears: Vec<u64>,
     /// The generation this view was made for (identifies it among views of
     /// the same terminal made one after another).
     pub(super) born: u64,
@@ -165,7 +166,7 @@ impl BrowserView {
             got_focus_count: 0,
             move_focus_pending: false,
             pending_url: None,
-            clears_through: 0,
+            clears: Vec::new(),
             born: generation,
             user_action_at: None,
         };
@@ -322,8 +323,28 @@ impl BrowserView {
     /// Remove the event registrations, detach the visual, `Controller.Close()`;
     /// the COM references go with `self`.
     pub(super) fn close(&mut self) {
+        if let Some(controller) = self.detach()
+            && let Err(e) = unsafe { controller.Close() }
+        {
+            tracing::debug!(error = %e, "browser: Controller.Close failed");
+        }
+    }
+
+    /// Like `close`, but the controller is hidden and handed back still open:
+    /// a profile clear started through it can only complete while it lives.
+    /// The caller closes it once its clears arrived. `None` when the view was
+    /// closed already.
+    pub(super) fn park(&mut self) -> Option<ICoreWebView2Controller> {
+        let controller = self.detach()?;
+        let _ = unsafe { controller.SetIsVisible(false) };
+        Some(controller)
+    }
+
+    /// Everything `close` does except `Controller.Close`; the controller is
+    /// returned for the caller to close or park.
+    fn detach(&mut self) -> Option<ICoreWebView2Controller> {
         if std::mem::replace(&mut self.closed, true) {
-            return;
+            return None;
         }
         // A held dialog or download is answered (automatically) before the
         // controller goes: no page script stays blocked on it.
@@ -332,12 +353,8 @@ impl BrowserView {
         for remove in std::mem::take(&mut self.removers) {
             remove();
         }
-        unsafe {
-            visual::unhook_visual(&self.composition, &self.visual, &self.dcomp);
-            if let Err(e) = self.controller.Close() {
-                tracing::debug!(error = %e, "browser: Controller.Close failed");
-            }
-        }
+        visual::unhook_visual(&self.composition, &self.visual, &self.dcomp);
+        Some(self.controller.clone())
     }
 }
 

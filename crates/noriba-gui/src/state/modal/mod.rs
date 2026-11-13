@@ -214,6 +214,10 @@ impl Modal {
     /// Gap between the last form field and its inline error line.
     pub const FIELD_ERROR_GAP_DIP: f32 = 6.0;
 
+    /// Width of the Settings frame; the Web Browser tab derives its text
+    /// width from it.
+    pub const SETTINGS_FRAME_W_DIP: f32 = 540.0;
+
     /// Task 4 (v0.4.0): Terminal settings modal with the WSL translation
     /// toggle in the bottom-left slot (the Windows layout).
     pub fn terminal_settings(
@@ -715,7 +719,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 600.0),
+            ModalForm::TerminalSettings(_) => (Self::SETTINGS_FRAME_W_DIP, 600.0),
         }
     }
 

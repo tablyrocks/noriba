@@ -130,9 +130,11 @@ pub(super) fn draw_appearance_tab(
     }
 }
 
-/// Width of a text line on the Web Browser tab: the 540 DIP settings frame
-/// (`Modal::desired_size`) minus `ModalFrame::BODY_PADDING_DIP` on both sides.
-const WEB_BROWSER_TEXT_W: f32 = 500.0;
+/// Width of a text line on the Web Browser tab: the settings frame
+/// (`Modal::SETTINGS_FRAME_W_DIP`, also what `Modal::desired_size` uses) minus
+/// `ModalFrame::BODY_PADDING_DIP` on both sides.
+const WEB_BROWSER_TEXT_W: f32 = crate::state::modal::Modal::SETTINGS_FRAME_W_DIP
+    - 2.0 * noriba_gallery::widgets::ModalFrame::BODY_PADDING_DIP;
 
 /// The Web Browser tab (#169): the "Open links in" switch and the
 /// "Clear browser data" button, each with a one-line hint.

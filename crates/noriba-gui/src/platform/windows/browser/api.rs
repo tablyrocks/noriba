@@ -138,6 +138,18 @@ impl Window {
         super::test_seams::clear_pending(self.hwnd)
     }
 
+    /// Test-only: clear completions the hold seam keeps right now.
+    #[doc(hidden)]
+    pub fn test_browser_held_clears(&self) -> usize {
+        super::test_seams::held_clears(self.hwnd)
+    }
+
+    /// Test-only: closed views whose controllers wait for their clears.
+    #[doc(hidden)]
+    pub fn test_browser_parked_views(&self) -> usize {
+        super::test_seams::parked_views(self.hwnd)
+    }
+
     /// Test-only: profile clears started and not completed yet.
     #[doc(hidden)]
     pub fn test_browser_clears_in_flight(&self) -> u32 {

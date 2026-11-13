@@ -45,9 +45,27 @@ impl Drop for Throwaway {
     }
 }
 
+/// A closed view whose controller stays open (hidden, detached) until every
+/// profile clear started through it has completed: WebView2 never calls the
+/// completion of a clear whose controller was closed.
+struct ParkedView {
+    controller: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    waiting: std::collections::BTreeSet<u64>,
+}
+
+impl Drop for ParkedView {
+    fn drop(&mut self) {
+        if let Err(e) = unsafe { self.controller.Close() } {
+            tracing::debug!(error = %e, "browser: closing a parked controller failed");
+        }
+    }
+}
+
 pub(super) struct BrowserHost {
     /// First, so the views close before the environment is released.
     pub(super) views: HashMap<TerminalId, ViewSlot>,
+    /// Right after `views`: closed before the environment is released too.
+    parked: Vec<ParkedView>,
     env: Option<ICoreWebView2Environment>,
     env_requested: bool,
     hwnd: HWND,
@@ -73,15 +91,9 @@ pub(super) struct BrowserHost {
     /// dropped if the throwaway fails; the single "Couldn't clear browser
     /// data" notice covers it.
     clear_pending: bool,
-    /// Profile clears started and not completed yet (every `ClearVia`). A
-    /// view made while this is above zero holds its first page, so a clear
-    /// that began before the view existed (through a ready view that has
-    /// since closed, or a first page whose view was closed) still finishes
-    /// before any page loads.
-    clears_in_flight: u32,
-    /// Of `clears_in_flight`, those whose view was closed before they
-    /// completed: nothing will report them, a later completion retires them.
-    orphaned_clears: u32,
+    /// The profile clears started and not completed yet, by unique id (every
+    /// `ClearVia`). A view made while any is running holds its first page.
+    clears: super::profile::ClearLedger,
     /// Declared after `env`, so dropped after it: harmless (it only holds a
     /// controller, closed in `Drop`), unlike the views' first-in-the-struct rule.
     throwaway: Throwaway,
@@ -91,6 +103,7 @@ impl BrowserHost {
     pub(super) fn new(hwnd: HWND, cfg: BrowserHostConfig) -> Self {
         Self {
             views: HashMap::new(),
+            parked: Vec::new(),
             env: None,
             env_requested: false,
             hwnd,
@@ -103,47 +116,54 @@ impl BrowserHost {
             next_eval: 1,
             handbacks: 0,
             clear_pending: false,
-            clears_in_flight: 0,
-            orphaned_clears: 0,
+            clears: super::profile::ClearLedger::default(),
             throwaway: Throwaway::Idle,
         }
     }
 
     pub(super) fn clears_in_flight(&self) -> u32 {
-        self.clears_in_flight
+        self.clears.len() as u32
     }
 
-    /// Start a profile clear and count it until `on_clear_completed` (or,
-    /// for one run through a view, until that view is closed).
+    /// Closed views whose controllers wait for their clears (tests read it).
+    pub(super) fn parked_views(&self) -> usize {
+        self.parked.len()
+    }
+
+    /// Start a profile clear through `webview`. `make` builds the `ClearVia`
+    /// from the clear's unique id; the id is counted until its completion.
     fn begin_clear(
         &mut self,
         webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
-        via: super::profile::ClearVia,
-    ) {
-        self.clears_in_flight += 1;
-        if let Some(tid) = via.view_of()
-            && let Some(ViewSlot::Ready(v)) = self.views.get_mut(&tid)
-        {
-            v.clears_through += 1;
-        }
-        super::profile::start_clear(self.hwnd, webview, via);
+        make: impl FnOnce(u64) -> super::profile::ClearVia,
+    ) -> u64 {
+        let id = self.clears.begin();
+        super::profile::start_clear(self.hwnd, webview, make(id));
+        id
     }
 
-    /// Remove the view of `tid`. WebView2 never calls the completion of a
-    /// clear whose controller was closed, yet the clear may still be running
-    /// in the browser process: those clears are orphaned. They keep holding a
-    /// new view's first page until a clear started after them completes
-    /// (`retire_orphans`; the profile runs its clears in order).
+    /// Remove the view of `tid`. A clear started through it can only complete
+    /// while its controller lives, so a view with clears still running is
+    /// parked (hidden, detached) until each of its own completions arrived.
     fn remove_view(&mut self, tid: TerminalId) {
-        if let Some(ViewSlot::Ready(v)) = self.views.remove(&tid) {
-            self.orphaned_clears += v.clears_through;
+        let Some(ViewSlot::Ready(mut v)) = self.views.remove(&tid) else {
+            return;
+        };
+        let waiting: std::collections::BTreeSet<u64> = v
+            .clears
+            .iter()
+            .copied()
+            .filter(|id| self.clears.contains(*id))
+            .collect();
+        if waiting.is_empty() {
+            return;
         }
-    }
-
-    /// A clear completed: every orphan started before it is over too.
-    fn retire_orphans(&mut self) {
-        self.clears_in_flight = self.clears_in_flight.saturating_sub(self.orphaned_clears);
-        self.orphaned_clears = 0;
+        if let Some(controller) = v.park() {
+            self.parked.push(ParkedView {
+                controller,
+                waiting,
+            });
+        }
     }
 
     pub(super) fn clear_pending(&self) -> bool {
@@ -328,18 +348,18 @@ impl BrowserHost {
         match BrowserView::attach(self.hwnd, tid, cc, &self.cfg.composition, generation) {
             Ok(mut view) => {
                 // Any clear started and not completed (a throwaway, a ready
-                // view's, or one whose view is gone) holds this first page.
-                let clearing = self.clears_in_flight > 0;
+                // view's, one whose view is closed) holds this first page.
+                let clearing = !self.clears.is_empty();
                 if std::mem::take(&mut self.clear_pending) || clearing {
                     // The profile is cleared before this page's first load.
                     view.pending_url = Some(url);
-                    // Not in `views` yet: count it on the view itself.
-                    view.clears_through += 1;
                     let webview = view.webview.clone();
-                    self.begin_clear(
-                        &webview,
-                        super::profile::ClearVia::FirstLoad(tid, generation),
-                    );
+                    let id = self.begin_clear(&webview, |id| super::profile::ClearVia::FirstLoad {
+                        tid,
+                        born: generation,
+                        id,
+                    });
+                    view.clears.push(id);
                 } else {
                     view.navigate(&url);
                 }
@@ -388,30 +408,26 @@ impl BrowserHost {
     /// throwaway controller, let a held-back first page load.
     fn on_clear_completed(&mut self, via: super::profile::ClearVia, result: Result<(), String>) {
         // Every start queues exactly one completion, success or failure,
-        // unless its view was closed first (`remove_view` orphaned it, so a
-        // completion for a gone view counts for nothing).
-        let counted = match via.view_of() {
-            None => true,
-            Some(tid) => match self.views.get_mut(&tid) {
-                Some(ViewSlot::Ready(v)) => {
-                    v.clears_through = v.clears_through.saturating_sub(1);
-                    true
-                }
-                _ => false,
-            },
-        };
-        if counted {
-            self.clears_in_flight = self.clears_in_flight.saturating_sub(1);
-            // Anything orphaned before this one started is over by now.
-            self.retire_orphans();
+        // and it removes exactly its own clear, whatever became of its view.
+        let id = via.id();
+        self.clears.complete(id);
+        for slot in self.views.values_mut() {
+            if let ViewSlot::Ready(v) = slot {
+                v.clears.retain(|c| *c != id);
+            }
         }
+        for p in &mut self.parked {
+            p.waiting.remove(&id);
+        }
+        // A parked controller whose clears all arrived is closed for real.
+        self.parked.retain(|p| !p.waiting.is_empty());
         if let Err(e) = result {
             super::report_clear_failure(self.hwnd, e);
         }
         if via.ends_throwaway() {
             self.throwaway = Throwaway::Idle;
         }
-        if let super::profile::ClearVia::FirstLoad(tid, _) = via
+        if let super::profile::ClearVia::FirstLoad { tid, .. } = via
             && let Some(v) = self.ready_mut(tid)
             && via.releases(tid, v.born)
             && let Some(url) = v.pending_url.take()
@@ -482,9 +498,10 @@ impl BrowserHost {
                 self.env = None;
                 self.env_requested = false;
                 self.throwaway = Throwaway::Idle;
-                // The browser process is gone: no clear can complete.
-                self.clears_in_flight = 0;
-                self.orphaned_clears = 0;
+                // The browser process is gone: no clear can complete, and a
+                // parked controller has nothing left to wait for.
+                self.clears.reset();
+                self.parked.clear();
                 for (t, g) in &told {
                     self.suppress(*t, *g);
                 }
@@ -516,8 +533,8 @@ impl BrowserHost {
         self.env = None;
         self.env_requested = false;
         self.throwaway = Throwaway::Idle;
-        self.clears_in_flight = 0;
-        self.orphaned_clears = 0;
+        self.clears.reset();
+        self.parked.clear();
         if std::mem::take(&mut self.clear_pending) {
             super::report_clear_failure(self.hwnd, format!("the browser is unavailable: {shown}"));
         }
@@ -662,7 +679,10 @@ impl BrowserHost {
             super::profile::ClearPlan::Profile => {
                 self.clear_pending = false;
                 if let Some((tid, wv)) = ready {
-                    self.begin_clear(&wv, super::profile::ClearVia::Ready(tid));
+                    let id = self.begin_clear(&wv, super::profile::ClearVia::Ready);
+                    if let Some(ViewSlot::Ready(v)) = self.views.get_mut(&tid) {
+                        v.clears.push(id);
+                    }
                 }
             }
             super::profile::ClearPlan::Wait => {}

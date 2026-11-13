@@ -17,36 +17,78 @@ use super::Internal;
 use crate::state::ids::TerminalId;
 
 /// Which clear a completion belongs to, so it releases only its own hold.
+/// Every clear has a unique `id` (`ClearLedger::begin`); a completion removes
+/// exactly its own id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::platform::windows) enum ClearVia {
-    /// Through a view that was already ready (the terminal it belongs to).
-    Ready(TerminalId),
+    /// Through a view that was already ready.
+    Ready(u64),
     /// Through the throwaway controller.
-    Throwaway,
+    Throwaway(u64),
     /// Through a view whose first page waits for it: the terminal and the
     /// generation the view was made for.
-    FirstLoad(TerminalId, u64),
+    FirstLoad { tid: TerminalId, born: u64, id: u64 },
 }
 
 impl ClearVia {
-    /// Whether this completion ends the throwaway controller's job.
-    pub(super) fn ends_throwaway(self) -> bool {
-        matches!(self, ClearVia::Throwaway)
+    /// The unique id of this clear.
+    pub(super) fn id(self) -> u64 {
+        match self {
+            ClearVia::Ready(id) | ClearVia::Throwaway(id) | ClearVia::FirstLoad { id, .. } => id,
+        }
     }
 
-    /// The terminal whose view this clear runs through, if it runs through one.
-    pub(super) fn view_of(self) -> Option<TerminalId> {
-        match self {
-            ClearVia::Ready(t) | ClearVia::FirstLoad(t, _) => Some(t),
-            ClearVia::Throwaway => None,
-        }
+    /// Whether this completion ends the throwaway controller's job.
+    pub(super) fn ends_throwaway(self) -> bool {
+        matches!(self, ClearVia::Throwaway(_))
     }
 
     /// Whether this completion releases the held first page of the view of
     /// `tid` that was made for generation `born` (a view of the same terminal
     /// made later has another one).
     pub(super) fn releases(self, tid: TerminalId, born: u64) -> bool {
-        matches!(self, ClearVia::FirstLoad(t, g) if t == tid && g == born)
+        matches!(self, ClearVia::FirstLoad { tid: t, born: g, .. } if t == tid && g == born)
+    }
+}
+
+/// The clears started and not completed yet, by unique id. Nothing here
+/// assumes the order in which the profile finishes them: a completion removes
+/// exactly its own id, whether its view is open, parked or gone.
+#[derive(Debug, Default)]
+pub(super) struct ClearLedger {
+    next: u64,
+    in_flight: std::collections::BTreeSet<u64>,
+}
+
+impl ClearLedger {
+    /// Start counting a new clear and return its id.
+    pub(super) fn begin(&mut self) -> u64 {
+        self.next += 1;
+        self.in_flight.insert(self.next);
+        self.next
+    }
+
+    /// A completion arrived: stop counting exactly this clear (`false` when
+    /// it was not counted, for example after `reset`).
+    pub(super) fn complete(&mut self, id: u64) -> bool {
+        self.in_flight.remove(&id)
+    }
+
+    pub(super) fn contains(&self, id: u64) -> bool {
+        self.in_flight.contains(&id)
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.in_flight.len()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
+    /// The environment is gone: no clear can complete any more.
+    pub(super) fn reset(&mut self) {
+        self.in_flight.clear();
     }
 }
 
@@ -120,19 +162,63 @@ mod tests {
     #[test]
     fn a_completion_releases_only_its_own_hold() {
         let (t, other) = (TerminalId::new(), TerminalId::new());
-        let via = ClearVia::FirstLoad(t, 3);
+        let via = ClearVia::FirstLoad {
+            tid: t,
+            born: 3,
+            id: 1,
+        };
         assert!(via.releases(t, 3));
         assert!(!via.releases(t, 4), "a view made later was released");
         assert!(!via.releases(other, 3), "another terminal was released");
-        assert!(!ClearVia::Ready(t).releases(t, 3));
-        assert!(!ClearVia::Throwaway.releases(t, 3));
+        assert!(!ClearVia::Ready(1).releases(t, 3));
+        assert!(!ClearVia::Throwaway(1).releases(t, 3));
     }
 
     #[test]
     fn only_the_throwaways_own_completion_ends_it() {
-        assert!(ClearVia::Throwaway.ends_throwaway());
-        assert!(!ClearVia::Ready(TerminalId::new()).ends_throwaway());
-        assert!(!ClearVia::FirstLoad(TerminalId::new(), 1).ends_throwaway());
+        assert!(ClearVia::Throwaway(1).ends_throwaway());
+        assert!(!ClearVia::Ready(1).ends_throwaway());
+        assert!(
+            !ClearVia::FirstLoad {
+                tid: TerminalId::new(),
+                born: 1,
+                id: 2
+            }
+            .ends_throwaway()
+        );
+    }
+
+    #[test]
+    fn a_completion_removes_exactly_its_own_clear_whatever_the_order() {
+        // Clear Z (the first confirmation) and clear X (the second one) are
+        // both running; Z completing must not retire X, and a completion that
+        // arrives late (or twice) removes nothing else.
+        let mut ledger = ClearLedger::default();
+        let z = ledger.begin();
+        let x = ledger.begin();
+        assert_eq!(ledger.len(), 2);
+        assert!(ledger.complete(z));
+        assert!(ledger.contains(x), "X was retired by Z's completion");
+        assert!(!ledger.is_empty(), "a view made now must still hold");
+        assert!(!ledger.complete(z), "a second completion removed something");
+        assert!(ledger.contains(x));
+        assert!(ledger.complete(x));
+        assert!(ledger.is_empty());
+    }
+
+    #[test]
+    fn ids_are_never_reused_and_a_reset_forgets_every_clear() {
+        let mut ledger = ClearLedger::default();
+        let a = ledger.begin();
+        ledger.reset();
+        assert!(ledger.is_empty());
+        let b = ledger.begin();
+        assert_ne!(a, b);
+        assert!(
+            !ledger.complete(a),
+            "a completion from before the reset counted"
+        );
+        assert!(ledger.contains(b));
     }
 
     #[test]

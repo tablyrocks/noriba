@@ -212,6 +212,16 @@ pub fn allow_external_drop(hwnd: HWND, tid: TerminalId) -> Option<bool> {
     .flatten()
 }
 
+/// Completions the hold seam is keeping right now.
+pub fn held_clears(hwnd: HWND) -> usize {
+    HOLD_CLEAR.with(|m| m.borrow().get(&key(hwnd)).map_or(0, |h| h.len()))
+}
+
+/// Closed views whose controllers wait for their clears.
+pub fn parked_views(hwnd: HWND) -> usize {
+    super::with_host(hwnd, |h| h.parked_views()).unwrap_or(0)
+}
+
 /// Profile clears started and not completed yet.
 pub fn clears_in_flight(hwnd: HWND) -> u32 {
     super::with_host(hwnd, |h| h.clears_in_flight()).unwrap_or(0)
