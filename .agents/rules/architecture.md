@@ -82,7 +82,7 @@ The application core (`App` in `crates/noriba-gui/src/app/mod.rs`) wires all sub
 
 ### 7. WindowHandler Monomorphisation
 - `WindowHandler` is dispatched through a monomorphised `DispatchFn`, avoiding `dyn` runtime dispatch overhead.
-- When adding window events, extend `DispatchOp` and the `dispatch<H>` shim in `platform/windows/wnd_proc.rs` together.
+- When adding window events, extend `DispatchOp` (in `platform/windows/dispatcher.rs`) and the `dispatch<H>` shim in `platform/windows/wnd_proc.rs` together.
 
 ### 8. Centralized Input Routing
 - Input routing resides exclusively in `app/input/router.rs` (`InputRouter` + `InputHost` trait).

@@ -152,3 +152,25 @@ Images and Mermaid diagrams are shown fitted, with zoom and pan, and have no lin
 `mermaid.min.js` is embedded and served by `noriba_viewer::shell` like the other shell files;
 the page loads it only when a document has a ```` ```mermaid ```` block or is a Mermaid file,
 and renders the diagram to inline SVG (a syntax error shows a banner with the source).
+
+## In-app browser (v0.5.39, #169)
+
+A terminal can show a web page in a second slot (`slot = web`) next to its file viewer. The OS-neutral
+state lives in `noriba-gui/src/browser/` (`BrowserState`, `link_route`, `scheme_policy::navigation_allowed`,
+the dialog and download gates, the focus mark) and `AppState.browser`; `app/browser/` is the `App` side:
+`ipc.rs` (`OpenUrl`, `view status` of a page), `links.rs` (the link entrances and `link_route`),
+`modals.rs` (the link confirmation, dialog, download and Clear browser data modals). The persisted form
+is the URL's origin and path only (`state/persist.rs`).
+
+Each OS has its own host: `platform/windows/browser/` (WebView2: `host.rs` owns the views, the
+environment and the throwaway controller, `view.rs` one view, `events.rs` / `guards.rs` the navigation and
+permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan) and `platform/macos/browser/`
+(WKWebView: `web_view.rs`, `navigation.rs`, `download.rs`, `clear.rs`, `ui.rs` for the sheets). Both talk to
+the App through the window's browser slot (`api.rs` / `window_api.rs`): the App declares a
+`BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back through
+`WakeFn`. Neither host registers a page-to-host channel, and neither shares an environment, data store or
+resource handler with the document viewer. On Windows both hosts initialise COM through `ensure_com`, and
+`shutdown_webviews()` closes the browser, then the viewer, then COM.
+
+When a sheet cannot be made and the modal is drawn inline (fallback), a focused viewer or browser page
+keeps the keyboard; this predates the browser and is a follow-up candidate.
