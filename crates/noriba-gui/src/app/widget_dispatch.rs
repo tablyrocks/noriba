@@ -114,18 +114,48 @@ impl App {
                 self.close_viewer(tid);
                 None
             }
-            WidgetAction::BrowserBack(_)
-            | WidgetAction::BrowserForward(_)
-            | WidgetAction::BrowserReloadStop(_)
-            | WidgetAction::BrowserCopyUrl(_)
-            | WidgetAction::BrowserOpenExternal(_)
-            | WidgetAction::BrowserClose(_)
-            | WidgetAction::BrowserFocusBody
-            | WidgetAction::BrowserNoticeAction(_)
-            | WidgetAction::BrowserNoticeClose(_)
-            | WidgetAction::BrowserReload(_)
-            | WidgetAction::PaneSwitch(..) => {
-                self.dispatch_browser_action(action);
+            WidgetAction::BrowserBack(tid) => {
+                self.browser_back(tid);
+                None
+            }
+            WidgetAction::BrowserForward(tid) => {
+                self.browser_forward(tid);
+                None
+            }
+            WidgetAction::BrowserReloadStop(tid) => {
+                self.browser_reload_or_stop(tid);
+                None
+            }
+            WidgetAction::BrowserReload(tid) => {
+                self.browser_reload_crashed(tid);
+                None
+            }
+            WidgetAction::BrowserCopyUrl(tid) => {
+                self.browser_copy_url(tid);
+                None
+            }
+            WidgetAction::BrowserOpenExternal(tid) => {
+                self.browser_open_external(tid);
+                None
+            }
+            WidgetAction::BrowserClose(tid) => {
+                self.browser_close_button(tid);
+                None
+            }
+            WidgetAction::BrowserFocusBody => {
+                self.browser_focus_body();
+                None
+            }
+            WidgetAction::BrowserNoticeAction(tid) => {
+                self.browser_notice_action(tid);
+                None
+            }
+            WidgetAction::BrowserNoticeClose(tid) => {
+                self.browser_dismiss_notice(tid);
+                None
+            }
+            WidgetAction::PaneSwitch(tid, front) => {
+                self.browser_switch_pane(tid, front);
                 None
             }
             WidgetAction::ViewerFocusBody => {
@@ -146,6 +176,7 @@ impl App {
                 // target the terminal). The click itself is routed as usual.
                 if matches!(button, dispatch::MouseButton::Left) {
                     self.set_viewer_focused(false);
+                    self.set_browser_focused(false);
                 }
                 // `x_in_body`/`y_in_body` are in DIP, relative to the
                 // body rect's origin (see `dispatch::widget_id_to_action`).

@@ -9,6 +9,7 @@ use crate::browser::pane::PaneFront;
 use crate::dispatch::WidgetAction;
 use crate::shortcut::ShortcutAction;
 use crate::state::ids::TerminalId;
+use crate::state::shell_choice::available_picker_shells;
 
 fn app_with_page() -> (App, TerminalId) {
     let mut app = App::new_test_app().unwrap();
@@ -19,6 +20,25 @@ fn app_with_page() -> (App, TerminalId) {
     app.resize(1600, 900);
     app.render().expect("render");
     (app, tid)
+}
+
+/// Two terminals, `a` active, both with their web pane in front.
+fn two_with_pages() -> (App, TerminalId, TerminalId) {
+    let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
+    app.enable_fake_spawn_for_test();
+    let a = app.test_seed_active_terminal();
+    let b = app
+        .spawn_terminal(available_picker_shells()[0].shell)
+        .expect("second terminal");
+    app.dispatch(WidgetAction::SelectTerminal(a));
+    for t in [a, b] {
+        app.test_state_mut()
+            .open_web(t, WebUrl::parse("https://a.example/").unwrap());
+    }
+    app.resize(1600, 900);
+    app.render().expect("render");
+    (app, a, b)
 }
 
 fn generation(app: &App, tid: TerminalId) -> u64 {
@@ -69,10 +89,74 @@ fn a_focused_page_hollows_the_cursor_and_the_focus_shortcut_toggles_it() {
     // A click on the page area takes focus too, only while it is shown.
     app.dispatch(WidgetAction::BrowserFocusBody);
     assert!(app.state().browser.focused);
-    // The terminal body click gives it back.
-    app.set_browser_focused(false);
+    // A real left press on the terminal body gives it back.
+    app.dispatch(WidgetAction::MainTerminalBody {
+        x_in_body: 5.0,
+        y_in_body: 5.0,
+        button: crate::dispatch::MouseButton::Left,
+        click_count: 1,
+        mods: 0,
+    });
+    assert!(!app.state().browser.focused);
     assert!(app.test_grid_window_focused());
     let _ = tid;
+}
+
+#[test]
+fn switching_the_active_terminal_drops_the_page_focus_even_when_both_show_a_page() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, b) = two_with_pages();
+    app.dispatch(WidgetAction::BrowserFocusBody);
+    assert!(app.state().browser.focused);
+    app.dispatch(WidgetAction::SelectTerminal(b));
+    app.render().expect("render");
+    assert_eq!(app.state().active_terminal, Some(b));
+    assert!(
+        !app.state().browser.focused,
+        "b's page must not inherit a's keys"
+    );
+    let _ = a;
+}
+
+#[test]
+fn a_background_pages_focus_event_does_not_focus_the_active_page() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, _, b) = two_with_pages();
+    let gb = generation(&app, b);
+    app.on_browser_event(b, gb, BrowserEvent::Focus(true));
+    assert!(!app.state().browser.focused);
+}
+
+#[test]
+fn a_click_on_the_page_area_does_nothing_while_the_page_is_hidden() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, tid) = app_with_page();
+    app.open_viewer(tid, "/w/a.md".into());
+    app.render().expect("render");
+    assert_eq!(app.state().effective_front(tid), Some(PaneFront::File));
+    app.dispatch(WidgetAction::BrowserFocusBody);
+    assert!(!app.state().browser.focused);
+}
+
+#[test]
+fn a_page_that_gave_up_after_crashing_cannot_hold_the_keys() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, tid) = app_with_page();
+    let g = generation(&app, tid);
+    app.dispatch(WidgetAction::BrowserFocusBody);
+    assert!(app.state().browser.focused);
+    let t0 = std::time::Instant::now();
+    // The first crash reloads once and keeps the page.
+    app.test_on_browser_event_at(tid, g, BrowserEvent::Crashed, t0);
+    assert!(app.state().browser.focused);
+    // A quick second one gives up: the body shows `Page crashed`.
+    app.test_on_browser_event_at(tid, g, BrowserEvent::Crashed, t0);
+    assert!(app.state().browser.get(tid).unwrap().crashed);
+    assert!(!app.state().browser.focused);
+    app.render().expect("render");
+    assert!(!app.browser_focusable());
+    app.dispatch(WidgetAction::BrowserFocusBody);
+    assert!(!app.state().browser.focused, "a crashed body takes no keys");
 }
 
 #[test]

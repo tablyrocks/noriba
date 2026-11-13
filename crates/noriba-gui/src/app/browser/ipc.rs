@@ -2,7 +2,7 @@
 //! the reply of `view status` for a page (the slot-aware `Close` and the
 //! refusal of `goto` / `find` / `outline` sit at their old entrances).
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+use noriba_viewer::protocol::IpcResponse;
 use noriba_viewer::web::{WebUrl, WebUrlError, clean_title};
 
 use super::super::App;
@@ -28,14 +28,11 @@ impl App {
     /// `OpenUrl`: show a page in a local terminal's web slot. The terminal
     /// must exist; no project limit is added (the CLI's own terminal id is
     /// the authority, as for `Open`).
-    pub(in crate::app) fn answer_browser_ipc(&mut self, req: IpcRequest) -> IpcResponse {
-        let IpcRequest::OpenUrl { terminal, url } = req else {
-            unreachable!("only OpenUrl is answered here");
-        };
-        let Some(tid) = tid_of(&terminal, &self.state) else {
+    pub(in crate::app) fn answer_browser_ipc(&mut self, terminal: &str, url: &str) -> IpcResponse {
+        let Some(tid) = tid_of(terminal, &self.state) else {
             return IpcResponse::err("unknown terminal");
         };
-        match WebUrl::parse(&url) {
+        match WebUrl::parse(url) {
             Ok(url) => {
                 self.open_url_in_browser(tid, url);
                 IpcResponse::ok()

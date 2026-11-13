@@ -152,9 +152,12 @@ fn copying_the_url_flashes_the_field_for_a_moment_only() {
     let _guard = super::viewer_test_guard();
     let (mut app, tid, _) = app_with_page();
     app.dispatch(WidgetAction::BrowserCopyUrl(tid));
+    // Re-stamped in the far future so a slow machine cannot expire it early.
+    let t0 = Instant::now() + Duration::from_secs(3600);
+    app.test_state_mut().browser.highlight_url(tid, t0);
     app.render().expect("render");
     assert!(app.test_browser_header_view(tid).unwrap().url_highlight);
-    app.test_sync_browser_events_at(Instant::now() + Duration::from_millis(URL_HIGHLIGHT_MS + 50));
+    app.test_sync_browser_events_at(t0 + Duration::from_millis(URL_HIGHLIGHT_MS + 50));
     app.render().expect("render");
     assert!(!app.test_browser_header_view(tid).unwrap().url_highlight);
     assert!(status(&app, tid).is_none(), "never a text notice");

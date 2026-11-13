@@ -18,7 +18,7 @@ use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod browser;
-pub use browser::{BrowserSlot, SAVE_GUARD};
+pub use browser::{BrowserSlot, DialogRequest, SAVE_GUARD};
 mod confirm;
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;

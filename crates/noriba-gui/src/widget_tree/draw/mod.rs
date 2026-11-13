@@ -54,8 +54,8 @@ mod main_terminal;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
 
 mod browser;
+pub use browser::browser_body_rect;
 use browser::draw_browser_container;
-pub use browser::{PAGE_CRASHED, browser_body_rect};
 
 mod remote;
 pub use remote::remote_scale;

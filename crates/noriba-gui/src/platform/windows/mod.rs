@@ -1205,7 +1205,8 @@ mod test_folders {
 }
 
 /// The latest viewer-surface declaration per window (v0.5.0 stub: the
-/// WebView is driven from it later). `Window` is a bare `HWND`, so the slot lives here.
+/// WebView is driven from it later). `Window` is a bare `HWND`, so the slot
+/// lives here.
 mod viewer_slots {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, PoisonError};
@@ -1413,7 +1414,8 @@ impl Window {
         viewer::configure(self.hwnd, cfg);
     }
 
-    /// Declare the viewer page for this frame (`None`: no viewer). The slot keeps it for tests; the viewer host drives the WebView from it.
+    /// Declare the viewer page for this frame (`None`: no viewer). The slot
+    /// keeps it for tests; the viewer host drives the WebView from it.
     pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
         viewer_slots::of(self.hwnd).set(spec.clone());
         viewer::declare(self.hwnd, spec);
@@ -1635,6 +1637,7 @@ pub mod single_instance;
 
 mod browser;
 pub mod viewer;
+
 mod webview_common;
 pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
 

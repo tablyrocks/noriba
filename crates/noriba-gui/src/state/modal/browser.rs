@@ -19,6 +19,18 @@ use super::*;
 use crate::browser::event::DialogKind;
 use crate::widget_tree::node::StopRowView;
 
+/// A page's dialog as the modal needs it (the `BrowserEvent::Dialog` fields,
+/// and the page it came from). Everything the page controls is untrusted.
+#[derive(Debug, Clone, Copy)]
+pub struct DialogRequest<'a> {
+    pub generation: u64,
+    pub request: u64,
+    pub kind: DialogKind,
+    pub domain: &'a str,
+    pub message: &'a str,
+    pub default_text: &'a str,
+}
+
 /// How long after a download confirmation opens its Save button ignores the
 /// user (a click aimed at the page must not save a file).
 pub const SAVE_GUARD: std::time::Duration = std::time::Duration::from_millis(500);
@@ -44,19 +56,18 @@ impl Modal {
         Self::browser_modal(ModalForm::OpenInBrowser { tid, url }, 0)
     }
 
-    /// A page's alert / confirm / prompt / beforeunload. `message`, `domain`
-    /// and `default_text` come from the page: cleaned here.
-    #[allow(clippy::too_many_arguments)]
-    pub fn browser_dialog(
-        tid: TerminalId,
-        generation: u64,
-        request: u64,
-        kind: DialogKind,
-        domain: &str,
-        message: &str,
-        default_text: &str,
-        offer_mute: bool,
-    ) -> Self {
+    /// A page's alert / confirm / prompt / beforeunload. The domain, the
+    /// message and the default text come from the page: cleaned (and the
+    /// message capped) here.
+    pub fn browser_dialog(tid: TerminalId, req: &DialogRequest<'_>, offer_mute: bool) -> Self {
+        let DialogRequest {
+            generation,
+            request,
+            kind,
+            domain,
+            message,
+            default_text,
+        } = *req;
         let form = ModalForm::BrowserDialog {
             tid,
             generation,
@@ -166,43 +177,40 @@ pub(super) fn form_view(
     body_lines: Vec<String>,
 ) -> ModalFormView {
     let order = slots(form);
-    let buttons_n = order
-        .iter()
-        .filter(|s| !matches!(s, BrowserSlot::Field | BrowserSlot::Stop))
-        .count();
-    let rects = frame.footer_button_rects(buttons_n);
-    let visual: Vec<BrowserSlot> = order
-        .iter()
-        .copied()
-        .filter(|s| !matches!(s, BrowserSlot::Stop | BrowserSlot::Field))
-        .collect();
-    let mut buttons = Vec::new();
-    for (rect, slot) in rects.into_iter().zip(visual) {
-        let ordinal = order.iter().position(|s| *s == slot).unwrap_or(0);
-        let (label, kind) = match slot {
-            BrowserSlot::Secondary => (secondary_label(form), ModalButtonKind::Secondary),
-            BrowserSlot::Stop => unreachable!("Stop is a checkbox row, not a button"),
-            _ => (
-                action_label(form),
-                if matches!(
-                    form,
-                    ModalForm::ClearBrowserData | ModalForm::BrowserDownload { .. }
-                ) {
-                    ModalButtonKind::Destructive
-                } else {
-                    ModalButtonKind::Primary
-                },
-            ),
+    // The footer: Cancel / Stay / Discard (not for an alert), then the action.
+    let mut specs = Vec::new();
+    if let Some(ordinal) = order.iter().position(|s| *s == BrowserSlot::Secondary) {
+        specs.push((
+            ordinal,
+            BrowserSlot::Secondary,
+            secondary_label(form),
+            ModalButtonKind::Secondary,
+        ));
+    }
+    if let Some(ordinal) = order.iter().position(|s| *s == BrowserSlot::Action) {
+        let kind = if matches!(
+            form,
+            ModalForm::ClearBrowserData | ModalForm::BrowserDownload { .. }
+        ) {
+            ModalButtonKind::Destructive
+        } else {
+            ModalButtonKind::Primary
         };
-        buttons.push(ButtonView {
+        specs.push((ordinal, BrowserSlot::Action, action_label(form), kind));
+    }
+    let rects = frame.footer_button_rects(specs.len());
+    let buttons: Vec<ButtonView> = rects
+        .into_iter()
+        .zip(specs)
+        .map(|(rect, (ordinal, slot, label, kind))| ButtonView {
             rect,
             label: label.into(),
             kind,
             enabled: true,
             focused: focused == ordinal,
             widget_id: slot_widget(form, slot),
-        });
-    }
+        })
+        .collect();
     let body = frame.body_rect();
     let pad = ModalFrame::BODY_PADDING_DIP;
     let line_h = TextStyle::BodyMd.line_height_px();
@@ -261,9 +269,26 @@ pub(super) fn form_view(
 /// The label of the burst checkbox.
 pub const STOP_LABEL: &str = "Stop dialogs from this page";
 
-/// A dialog message as lines of text: each line cleaned, the whole capped.
+/// A page's dialog message, cleaned and capped when the modal is built (it
+/// is wrapped on every paint, so the stored text must be small): at most
+/// `MESSAGE_MAX_LINES` lines, a longer one keeping its head and its last two
+/// lines around a "…" line. Each line is cut by `clean_title`, so the whole is
+/// bounded by `MESSAGE_MAX_LINES` times a line.
 fn clean_message(raw: &str) -> String {
-    raw.lines().map(clean_title).collect::<Vec<_>>().join("\n")
+    let mut lines = raw.lines();
+    let mut kept: Vec<String> = lines
+        .by_ref()
+        .take(MESSAGE_MAX_LINES)
+        .map(clean_title)
+        .collect();
+    if lines.next().is_some() {
+        kept.truncate(MESSAGE_MAX_LINES - 3);
+        kept.push("…".into());
+        let mut tail: Vec<String> = raw.lines().rev().take(2).map(clean_title).collect();
+        tail.reverse();
+        kept.extend(tail);
+    }
+    kept.join("\n")
 }
 
 /// Whether the form is a page's dialog of `kind == Alert` (one OK button).
@@ -421,6 +446,44 @@ pub(super) fn desired_height(form: &ModalForm, is_macos: bool) -> f32 {
 mod tests {
     use super::*;
 
+    fn request<'a>(kind: DialogKind, domain: &'a str, message: &'a str) -> DialogRequest<'a> {
+        DialogRequest {
+            generation: 1,
+            request: 1,
+            kind,
+            domain,
+            message,
+            default_text: "",
+        }
+    }
+
+    #[test]
+    fn a_huge_message_is_capped_when_the_modal_is_built() {
+        let huge = "x\n".repeat(2_000_000);
+        let m = Modal::browser_dialog(
+            TerminalId::new(),
+            &request(DialogKind::Alert, "a.example", &huge),
+            false,
+        );
+        let ModalForm::BrowserDialog { message, .. } = &m.form else {
+            panic!("a dialog");
+        };
+        assert!(message.len() <= MESSAGE_MAX_LINES * 4, "{}", message.len());
+        assert_eq!(message.lines().count(), MESSAGE_MAX_LINES);
+        assert_eq!(body_lines(&m.form, false).len(), MESSAGE_MAX_LINES);
+        // One enormous line is bounded too.
+        let one_line = "y".repeat(5_000_000);
+        let m = Modal::browser_dialog(
+            TerminalId::new(),
+            &request(DialogKind::Alert, "a.example", &one_line),
+            false,
+        );
+        let ModalForm::BrowserDialog { message, .. } = &m.form else {
+            panic!("a dialog");
+        };
+        assert!(message.len() < 10_000, "{}", message.len());
+    }
+
     #[test]
     fn a_long_host_in_the_link_confirmation_is_wrapped_and_never_elided() {
         let host = format!("{}.example.org", "a".repeat(100));
@@ -438,12 +501,11 @@ mod tests {
     fn page_text_is_cleaned_before_it_reaches_a_view() {
         let m = Modal::browser_dialog(
             TerminalId::new(),
-            1,
-            1,
-            DialogKind::Confirm,
-            "docs.\u{202E}google.com",
-            "line one\u{202E}\nline\u{0}two",
-            "",
+            &request(
+                DialogKind::Confirm,
+                "docs.\u{202E}google.com",
+                "line one\u{202E}\nline\u{0}two",
+            ),
             false,
         );
         let ModalForm::BrowserDialog {
@@ -473,7 +535,7 @@ mod tests {
     #[test]
     fn stop_is_an_addition_to_the_buttons_of_every_kind() {
         let dialog = |kind, mute| {
-            Modal::browser_dialog(TerminalId::new(), 1, 1, kind, "a.example", "m", "", mute)
+            Modal::browser_dialog(TerminalId::new(), &request(kind, "a.example", "m"), mute)
         };
         for kind in [
             DialogKind::Alert,
@@ -508,12 +570,7 @@ mod tests {
         );
         let u = Modal::browser_dialog(
             TerminalId::new(),
-            1,
-            1,
-            DialogKind::BeforeUnload,
-            "docs.google.com",
-            "",
-            "",
+            &request(DialogKind::BeforeUnload, "docs.google.com", ""),
             false,
         );
         assert_eq!(

@@ -8,6 +8,9 @@
 mod ipc;
 mod modals;
 
+#[cfg(test)]
+pub(in crate::app) use ipc::NO_PAGE;
+
 use std::time::Instant;
 
 use noriba_viewer::link::ExternalKind;
@@ -19,8 +22,9 @@ use crate::browser::event::{BrowserCommand, BrowserEvent};
 use crate::browser::pane::PaneFront;
 use crate::browser::state::NoticeAction;
 use crate::browser::surface::BrowserSurfaceSpec;
-use crate::dispatch::WidgetAction;
 use crate::state::ids::TerminalId;
+use crate::state::modal::DialogRequest;
+use crate::widget_tree::build::browser::PAGE_CRASHED;
 
 /// The reply of `view goto` / `find` / `outline` while a page is in front.
 pub const WEB_NO_PLACE: &str = "not available for a web page (the web pane is in front)";
@@ -98,8 +102,13 @@ impl App {
             BrowserEvent::Focus(focused) => self.on_browser_platform_focus(tid, focused),
             // The first crash reloads once; a second one soon after gave up
             // in the hub (the body shows `Page crashed` and a Reload button).
-            BrowserEvent::Crashed if self.state.browser.get(tid).is_some_and(|s| !s.crashed) => {
-                self.window().browser_command(tid, BrowserCommand::Reload);
+            BrowserEvent::Crashed => {
+                if self.state.browser.get(tid).is_some_and(|s| s.crashed) {
+                    // Gave up: a crashed body has no page to type into.
+                    self.set_browser_focused(false);
+                } else {
+                    self.window().browser_command(tid, BrowserCommand::Reload);
+                }
             }
             BrowserEvent::Dialog {
                 request,
@@ -109,12 +118,14 @@ impl App {
                 default_text,
             } => self.on_browser_dialog(
                 tid,
-                generation,
-                request,
-                kind,
-                &domain,
-                &message,
-                &default_text,
+                &DialogRequest {
+                    generation,
+                    request,
+                    kind,
+                    domain: &domain,
+                    message: &message,
+                    default_text: &default_text,
+                },
                 now,
             ),
             BrowserEvent::DownloadConfirm { request, file_name } => {
@@ -179,10 +190,12 @@ impl App {
             visible: !self.inline_modal_shown(),
             focus: self.state.browser.focused && self.browser_focusable(),
             background: (bg.r, bg.g, bg.b),
-            status_text: self.state.browser.platform_error.clone().or_else(|| {
-                s.crashed
-                    .then(|| crate::widget_tree::draw::PAGE_CRASHED.to_owned())
-            }),
+            status_text: self
+                .state
+                .browser
+                .platform_error
+                .clone()
+                .or_else(|| s.crashed.then(|| PAGE_CRASHED.to_owned())),
         })
     }
 
@@ -193,7 +206,7 @@ impl App {
         self.state.browser.platform_error.is_none()
             && self.state.active_terminal.is_some_and(|t| {
                 self.browser_declared == Some(t)
-                    && self.state.browser.get(t).is_some()
+                    && self.state.browser.get(t).is_some_and(|s| !s.crashed)
                     && self.state.effective_front(t) == Some(PaneFront::Web)
             })
     }
@@ -250,78 +263,80 @@ impl App {
         self.browser_declared = surface.filter(|s| s.visible).map(|s| s.terminal);
     }
 
-    /// A header or body click that belongs to the browser card.
-    pub(super) fn dispatch_browser_action(&mut self, action: WidgetAction) {
-        match action {
-            WidgetAction::BrowserBack(tid) => {
-                if self.state.browser.get(tid).is_some_and(|s| s.can_go_back) {
-                    self.window().browser_command(tid, BrowserCommand::Back);
-                }
-            }
-            WidgetAction::BrowserForward(tid) => {
-                if self
-                    .state
-                    .browser
-                    .get(tid)
-                    .is_some_and(|s| s.can_go_forward)
-                {
-                    self.window().browser_command(tid, BrowserCommand::Forward);
-                }
-            }
-            WidgetAction::BrowserReloadStop(tid) => {
-                if let Some(s) = self.state.browser.get(tid) {
-                    let cmd = if s.loading {
-                        BrowserCommand::Stop
-                    } else {
-                        BrowserCommand::Reload
-                    };
-                    self.window().browser_command(tid, cmd);
-                }
-            }
-            WidgetAction::BrowserReload(tid) => {
-                // The `Reload` button of a crashed page: try the page again.
-                if let Some(s) = self.state.browser.get_mut(tid) {
-                    s.crashed = false;
-                    s.reloaded_after_crash_at = None;
-                    self.window().browser_command(tid, BrowserCommand::Reload);
-                    self.invalidate();
-                }
-            }
-            WidgetAction::BrowserCopyUrl(tid) => self.browser_copy_url(tid),
-            WidgetAction::BrowserOpenExternal(tid) => {
-                if let Some(s) = self.state.browser.get(tid) {
-                    let target = s.url.as_str().to_owned();
-                    self.push_open_external(ExternalKind::Url, target);
-                }
-            }
-            WidgetAction::BrowserClose(tid) => {
-                self.close_pane(tid, Some(Slot::Web));
-            }
-            WidgetAction::BrowserFocusBody => {
-                if self.browser_focusable() {
-                    self.set_browser_focused(true);
-                }
-            }
-            WidgetAction::BrowserNoticeAction(tid) => self.browser_notice_action(tid),
-            WidgetAction::BrowserNoticeClose(tid) => {
-                if self.state.browser.dismiss_notice(tid) {
-                    self.invalidate();
-                }
-            }
-            WidgetAction::PaneSwitch(tid, front) => {
-                // Only a terminal holding both panes has the switch.
-                if self.state.viewer.get(tid).is_some() && self.state.browser.get(tid).is_some() {
-                    self.state.set_front(tid, front);
-                    self.mark_dirty();
-                    self.invalidate();
-                }
-            }
-            _ => unreachable!("only browser actions are routed here"),
+    pub(super) fn browser_back(&mut self, tid: TerminalId) {
+        if self.state.browser.get(tid).is_some_and(|s| s.can_go_back) {
+            self.window().browser_command(tid, BrowserCommand::Back);
+        }
+    }
+
+    pub(super) fn browser_forward(&mut self, tid: TerminalId) {
+        if self
+            .state
+            .browser
+            .get(tid)
+            .is_some_and(|s| s.can_go_forward)
+        {
+            self.window().browser_command(tid, BrowserCommand::Forward);
+        }
+    }
+
+    pub(super) fn browser_reload_or_stop(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.browser.get(tid) {
+            let cmd = if s.loading {
+                BrowserCommand::Stop
+            } else {
+                BrowserCommand::Reload
+            };
+            self.window().browser_command(tid, cmd);
+        }
+    }
+
+    /// The `Reload` button of a crashed page: try the page again.
+    pub(super) fn browser_reload_crashed(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.browser.get_mut(tid) {
+            s.crashed = false;
+            s.reloaded_after_crash_at = None;
+            self.window().browser_command(tid, BrowserCommand::Reload);
+            self.invalidate();
+        }
+    }
+
+    pub(super) fn browser_open_external(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.browser.get(tid) {
+            let target = s.url.as_str().to_owned();
+            self.push_open_external(ExternalKind::Url, target);
+        }
+    }
+
+    /// The header's close button: only the web slot closes.
+    pub(super) fn browser_close_button(&mut self, tid: TerminalId) {
+        self.close_pane(tid, Some(Slot::Web));
+    }
+
+    /// A click on the page area takes the keyboard, while the page is shown.
+    pub(super) fn browser_focus_body(&mut self) {
+        if self.browser_focusable() {
+            self.set_browser_focused(true);
+        }
+    }
+
+    pub(super) fn browser_dismiss_notice(&mut self, tid: TerminalId) {
+        if self.state.browser.dismiss_notice(tid) {
+            self.invalidate();
+        }
+    }
+
+    /// Only a terminal holding both panes has the pane switch.
+    pub(super) fn browser_switch_pane(&mut self, tid: TerminalId, front: PaneFront) {
+        if self.state.viewer.get(tid).is_some() && self.state.browser.get(tid).is_some() {
+            self.state.set_front(tid, front);
+            self.mark_dirty();
+            self.invalidate();
         }
     }
 
     /// The URL field was clicked: copy the whole URL and flash the field.
-    fn browser_copy_url(&mut self, tid: TerminalId) {
+    pub(super) fn browser_copy_url(&mut self, tid: TerminalId) {
         let Some(url) = self
             .state
             .browser
@@ -339,7 +354,7 @@ impl App {
 
     /// The notice strip's action: `Show in folder` opens the folder the
     /// download was saved in.
-    fn browser_notice_action(&mut self, tid: TerminalId) {
+    pub(super) fn browser_notice_action(&mut self, tid: TerminalId) {
         let action = self
             .state
             .browser

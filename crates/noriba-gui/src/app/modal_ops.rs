@@ -13,7 +13,6 @@ use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMod
 use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
-
 use crate::shortcut::ShortcutScheme;
 use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
@@ -444,6 +443,35 @@ impl App {
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         }
         popped
+    }
+
+    /// Removes the modal at `i` of the stack (not necessarily the top) and
+    /// keeps what is kept per modal in step: its native window id, and the
+    /// focus saved before it. The top modal hands focus back as it closes; a
+    /// modal beneath another gives its saved focus up to the one above (that
+    /// one now restores what was focused before the removed modal).
+    pub(in crate::app) fn remove_modal_at(&mut self, i: usize) {
+        if i + 1 == self.state.modal_stack.len() {
+            let _ = self.pop_modal();
+            let restored = self
+                .state
+                .focus_before_modal
+                .pop()
+                .unwrap_or(WidgetId::MainTerminal);
+            self.set_focused_widget(restored);
+            return;
+        }
+        self.state.modal_stack.remove(i);
+        if i < self.modal_surface_ids.len() {
+            self.modal_surface_ids.remove(i);
+        }
+        if i + 1 < self.state.focus_before_modal.len() {
+            self.state.focus_before_modal.remove(i + 1);
+        }
+        self.pop_modal_surface();
+        self.action_history.push(ActionKind::ModalClose);
+        self.refresh_blink_tick_awake();
+        self.invalidate();
     }
 
     /// Dismiss the top modal as a cancellation (Escape, scrim click, the

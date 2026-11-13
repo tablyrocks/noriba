@@ -16,7 +16,7 @@ use crate::browser::dialog::{DialogDisposition, auto_answer, dialog_shown};
 use crate::browser::event::{BrowserCommand, DialogAnswer, DialogKind};
 use crate::browser::pane::PaneFront;
 use crate::state::ids::TerminalId;
-use crate::state::modal::{Modal, ModalAnimation, ModalForm, SAVE_GUARD};
+use crate::state::modal::{DialogRequest, Modal, ModalAnimation, ModalForm, SAVE_GUARD};
 
 /// What the user's "no" (Esc, Cancel, the scrim) answers: the dialog is
 /// declined, which for `beforeunload` is "stay".
@@ -60,18 +60,13 @@ impl App {
 
     /// A page's dialog arrived. Shown for the visible front page, unless the
     /// page was muted; otherwise answered at once.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn on_browser_dialog(
         &mut self,
         tid: TerminalId,
-        generation: u64,
-        request: u64,
-        kind: DialogKind,
-        domain: &str,
-        message: &str,
-        default_text: &str,
+        req: &DialogRequest<'_>,
         now: Instant,
     ) {
+        let (kind, request) = (req.kind, req.request);
         let auto = BrowserCommand::AnswerDialog {
             request,
             answer: auto_answer(kind),
@@ -87,16 +82,7 @@ impl App {
         match s.dialogs.on_dialog(now, document_seq) {
             DialogDisposition::AutoDismiss => self.window().browser_command(tid, auto),
             DialogDisposition::Show { offer_mute } => {
-                self.push_modal(Modal::browser_dialog(
-                    tid,
-                    generation,
-                    request,
-                    kind,
-                    domain,
-                    message,
-                    default_text,
-                    offer_mute,
-                ));
+                self.push_modal(Modal::browser_dialog(tid, req, offer_mute));
             }
         }
     }
@@ -340,30 +326,18 @@ impl App {
             if let Some(cmd) = command {
                 self.window().browser_command(tid, cmd);
             }
-            if i + 1 == self.state.modal_stack.len() {
-                let _ = self.pop_modal();
-                let restored = self
-                    .state
-                    .focus_before_modal
-                    .pop()
-                    .unwrap_or(crate::widget_id::WidgetId::MainTerminal);
-                self.set_focused_widget(restored);
-            } else {
-                self.state.modal_stack.remove(i);
-                if i < self.state.focus_before_modal.len() {
-                    self.state.focus_before_modal.remove(i);
-                }
-            }
+            self.remove_modal_at(i);
         }
     }
 
     /// `tid`'s page is going away for good (the terminal closes): its modals
     /// are dropped with their answers, then the view is closed.
     pub(in crate::app) fn release_browser(&mut self, tid: TerminalId) {
+        // A pending link confirmation outlives a page that was never opened.
+        self.drop_browser_modals(tid);
         if self.state.browser.get(tid).is_none() {
             return;
         }
-        self.drop_browser_modals(tid);
         self.window().browser_command(tid, BrowserCommand::Close);
     }
 }

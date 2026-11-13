@@ -106,6 +106,7 @@ fn header_actions_send_commands_and_copy_the_url() {
 
     // Disabled buttons do nothing.
     app.dispatch(WidgetAction::BrowserBack(tid));
+    app.dispatch(WidgetAction::BrowserForward(tid));
     assert!(app.window().test_browser_commands().is_empty());
     app.on_browser_event(
         tid,
@@ -212,6 +213,7 @@ fn an_unrepresentable_navigation_leaves_the_header_without_a_lock() {
         security: crate::browser::state::Security::Https,
     };
     app.on_browser_event(tid, g, nav("https://docs.example.org/"));
+    app.render().expect("render");
     assert_eq!(
         app.test_browser_header_view(tid).unwrap().security,
         noriba_gallery::widgets::HeaderSecurity::Secure

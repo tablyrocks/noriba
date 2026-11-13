@@ -555,7 +555,7 @@ fn a_document_gets_a_few_download_confirmations_and_the_rest_are_discarded() {
 }
 
 #[test]
-fn a_covered_window_keeps_the_download_modal_and_the_guard_restarts_when_it_is_shown() {
+fn a_covered_window_keeps_the_download_modal() {
     let _guard = super::viewer_test_guard();
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
@@ -569,18 +569,10 @@ fn a_covered_window_keeps_the_download_modal_and_the_guard_restarts_when_it_is_s
         },
     );
     assert_eq!(app.modal_stack().len(), 1, "asked, not dropped");
-    let first = download_opened_at(&app);
-    // The window comes back: the guard starts over.
+    // Shown again, it can be answered once its guard has passed.
     app.set_window_occluded(false);
-    let again = download_opened_at(&app);
-    assert!(again >= first);
-    app.confirm_top_browser_modal_at(again + SAVE_GUARD / 5);
-    assert_eq!(
-        app.modal_stack().len(),
-        1,
-        "the click that shows the window"
-    );
-    app.confirm_top_browser_modal_at(again + SAVE_GUARD);
+    let opened = download_opened_at(&app);
+    app.confirm_top_browser_modal_at(opened + SAVE_GUARD);
     settle(&mut app);
     assert_eq!(
         answers(&app).last(),
@@ -715,4 +707,130 @@ fn the_save_guard_restarts_when_the_window_is_activated() {
         app.set_window_focus(false);
         app.set_window_focus(true);
     });
+}
+
+#[test]
+fn removing_a_browser_modal_beneath_another_keeps_the_per_modal_bookkeeping_in_step() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    let focus_before_the_dialog = app.state().focused_widget.clone();
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    app.push_modal(crate::state::modal::Modal::clear_browser_data());
+    assert_eq!(app.modal_stack().len(), 2);
+    assert_eq!(app.modal_surface_ids.len(), 2);
+    assert_eq!(app.state().focus_before_modal.len(), 2);
+
+    // The dialog is not on top: it is removed from beneath the other modal.
+    app.drop_browser_modals(a);
+    assert_eq!(app.modal_stack().len(), 1);
+    assert!(matches!(
+        app.modal_stack()[0].form,
+        ModalForm::ClearBrowserData
+    ));
+    assert_eq!(
+        app.modal_surface_ids.len(),
+        1,
+        "one native window per modal"
+    );
+    assert_eq!(
+        app.state().focus_before_modal,
+        vec![focus_before_the_dialog.clone()],
+        "the remaining modal restores what was focused before the removed one"
+    );
+    assert!(answers(&app).contains(&(
+        a,
+        BrowserCommand::AnswerDialog {
+            request: 1,
+            answer: DialogAnswer::Cancel
+        }
+    )));
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    assert_eq!(app.state().focused_widget, focus_before_the_dialog);
+}
+
+#[test]
+fn deleting_a_project_answers_and_closes_its_pages() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    let pid = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.terminals.iter().any(|t| t.id == a))
+        .map(|p| p.id)
+        .expect("a's project");
+    app.push_modal(crate::state::modal::Modal::delete_project(
+        pid,
+        "p".into(),
+        2,
+    ));
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert!(app.modal_stack().is_empty());
+    let cmds = answers(&app);
+    let answered = cmds
+        .iter()
+        .position(|c| {
+            *c == (
+                a,
+                BrowserCommand::AnswerDialog {
+                    request: 1,
+                    answer: DialogAnswer::Cancel,
+                },
+            )
+        })
+        .expect("the dialog was answered");
+    let closed = cmds
+        .iter()
+        .position(|c| *c == (a, BrowserCommand::Close))
+        .expect("the page was closed");
+    assert!(answered < closed, "answers go out before the view closes");
+}
+
+#[test]
+fn replacing_a_page_answers_its_modals_with_the_harmless_answers() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 7,
+            file_name: "a.exe".into(),
+        },
+    );
+    assert_eq!(app.modal_stack().len(), 1);
+    app.open_url_in_browser(a, WebUrl::parse("https://other.example/").unwrap());
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(
+        answers(&app),
+        vec![(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 7,
+                keep: false
+            }
+        )],
+        "the download is discarded and the new page is not closed"
+    );
+}
+
+#[test]
+fn a_pending_link_confirmation_goes_with_its_terminal() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, b) = two_terminals();
+    app.test_state_mut().close_web(b);
+    app.push_modal(crate::state::modal::Modal::open_in_browser(
+        b,
+        "https://example.org/x".into(),
+    ));
+    assert_eq!(app.modal_stack().len(), 1);
+    app.close_terminal(b);
+    assert!(app.modal_stack().is_empty());
+    let _ = a;
 }

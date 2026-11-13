@@ -1,8 +1,12 @@
 //! What the App declares to the platform host each frame (the browser's
 //! counterpart of `viewer::surface`).
 
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+
 use noriba_viewer::web::WebUrl;
 
+use super::event::BrowserCommand;
 use crate::state::ids::TerminalId;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,11 +22,6 @@ pub struct BrowserSurfaceSpec {
     /// Platform error / crashed text drawn in the body.
     pub status_text: Option<String>,
 }
-
-use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
-
-use super::event::BrowserCommand;
 
 /// The last declared surface, the commands queued for the web views and the
 /// data folder the host was configured with. Both platforms keep one per

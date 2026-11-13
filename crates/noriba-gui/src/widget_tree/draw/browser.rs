@@ -40,8 +40,6 @@ pub fn browser_body_rect(rect: Rect, view: &BrowserHeaderView) -> Rect {
     card_of(rect, view).body_rect()
 }
 
-pub use crate::widget_tree::build::browser::PAGE_CRASHED;
-
 /// Draw the browser card and register its hit targets. The body is left
 /// empty on purpose: the platform web view covers it (a body text such as
 /// `Page crashed` is drawn by the card itself).

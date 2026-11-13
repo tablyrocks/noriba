@@ -160,7 +160,9 @@ impl App {
             | IpcRequest::FindStep { .. }
             | IpcRequest::Outline { .. }
             | IpcRequest::ViewStatus { .. } => self.answer_view_request(req),
-            IpcRequest::OpenUrl { .. } => IpcStep::Reply(self.answer_browser_ipc(req)),
+            IpcRequest::OpenUrl { terminal, url } => {
+                IpcStep::Reply(self.answer_browser_ipc(&terminal, &url))
+            }
             other => IpcStep::Reply(self.answer_ipc_request(other)),
         }
     }

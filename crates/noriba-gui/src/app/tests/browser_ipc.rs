@@ -4,6 +4,7 @@
 use noriba_viewer::protocol::{IpcRequest, Slot};
 
 use crate::app::App;
+use crate::app::browser::NO_PAGE;
 use crate::app::browser::WEB_NO_PLACE;
 use crate::browser::event::{BrowserCommand, BrowserEvent};
 use crate::browser::pane::PaneFront;
@@ -49,9 +50,17 @@ fn open_file(app: &mut App, t: TerminalId, dir: &tempfile::TempDir) {
 
 #[test]
 fn open_url_shows_the_web_pane_without_moving_focus() {
+    let _guard = super::viewer_test_guard();
     let (mut app, a, b) = app_with_two();
+    app.resize(1600, 900);
+    app.render().expect("render");
     let resp = open_url(&mut app, a, URL);
     assert!(resp.ok, "{resp:?}");
+    // Rendered, the page is on screen and could take focus, yet holds none.
+    app.render().expect("render");
+    app.render().expect("render");
+    assert!(app.browser_focusable());
+    assert!(!app.window().test_browser_surface().unwrap().focus);
     assert_eq!(app.state().browser.get(a).unwrap().url.as_str(), URL);
     assert_eq!(app.state().effective_front(a), Some(PaneFront::Web));
     // Nothing moved: not the active terminal, not the keyboard focus.
@@ -232,4 +241,50 @@ fn view_status_of_a_web_front_cleans_the_title() {
     assert!(open_url(&mut app, a, "https://a.example/p?token=secret#f").ok);
     let s = status(&mut app);
     assert!(s.starts_with("https://a.example/p ("), "{s}");
+}
+
+#[test]
+fn slot_web_is_honoured_while_the_file_is_in_front() {
+    let (mut app, a, _) = app_with_two();
+    let dir = tempfile::tempdir().unwrap();
+    open_file(&mut app, a, &dir);
+    assert!(open_url(&mut app, a, URL).ok);
+    app.test_state_mut().set_front(a, PaneFront::File);
+    let status = |app: &mut App, slot| {
+        app.handle_ipc_request(IpcRequest::ViewStatus {
+            terminal: id(a),
+            slot,
+        })
+    };
+    // The web slot is answered even though the file is in front.
+    let web = status(&mut app, Some(Slot::Web));
+    assert!(web.ok, "{web:?}");
+    assert!(web.data.unwrap().contains("(Web,"));
+    // Closing it leaves the file in front and open.
+    let r = app.handle_ipc_request(IpcRequest::Close {
+        terminal: id(a),
+        slot: Some(Slot::Web),
+    });
+    assert!(r.ok, "{r:?}");
+    assert!(app.state().browser.get(a).is_none());
+    assert!(app.state().viewer.get(a).is_some());
+    assert_eq!(app.state().effective_front(a), Some(PaneFront::File));
+    // With no page, the slot reports so.
+    let none = status(&mut app, Some(Slot::Web));
+    assert_eq!(none.error.as_deref(), Some(NO_PAGE));
+}
+
+#[test]
+fn view_status_cleans_a_title_set_behind_the_hubs_back() {
+    let (mut app, a, _) = app_with_two();
+    assert!(open_url(&mut app, a, URL).ok);
+    app.test_state_mut().browser.get_mut(a).unwrap().title = "a\nb\u{202E}".into();
+    let data = app
+        .handle_ipc_request(IpcRequest::ViewStatus {
+            terminal: id(a),
+            slot: None,
+        })
+        .data
+        .unwrap();
+    assert!(data.ends_with("(Web, \"a b\")"), "{data}");
 }
