@@ -613,8 +613,7 @@ fn view_status_prints_the_host_answer_as_is() {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "https://a.example/p (Web, \"T\")
-"
+        "https://a.example/p (Web, \"T\")\n"
     );
 }
 
