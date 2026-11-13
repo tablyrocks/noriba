@@ -234,3 +234,29 @@ fn a_crash_sends_one_reload_and_a_second_quick_crash_shows_page_crashed() {
             .is_none()
     );
 }
+
+#[test]
+fn a_clear_that_could_not_be_done_becomes_an_os_notification() {
+    let _guard = super::viewer_test_guard();
+    let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
+    // Nothing yet: a working clear says nothing.
+    app.test_sync_browser_events_at(Instant::now());
+    assert!(app.window().test_os_notify_commands().is_empty());
+    app.window()
+        .test_browser_report_clear_failure("the host could not clear");
+    app.test_sync_browser_events_at(Instant::now());
+    let cmds = app.window().test_os_notify_commands();
+    assert!(
+        cmds.iter().any(|c| matches!(
+            c,
+            crate::os_notify::OsNotifyCommand::Post { title, body, .. }
+                if title == super::super::browser::CLEAR_FAILED_TITLE
+                    && body == "the host could not clear"
+        )),
+        "{cmds:?}"
+    );
+    // Told once.
+    app.test_sync_browser_events_at(Instant::now());
+    assert!(app.window().test_os_notify_commands().is_empty());
+}

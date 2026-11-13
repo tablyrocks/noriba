@@ -9,7 +9,10 @@ use windows::core::Interface;
 use super::Ctx;
 use crate::browser::event::{BlockedKind, BrowserEvent};
 
-/// `PermissionRequested`: any kind is denied and the default prompt hidden.
+/// `PermissionRequested`: any kind is denied. `SetState(DENY)` alone is
+/// enough (measured: notifications, geolocation and camera are all refused
+/// without a prompt); `SetHandled` only stops a frame-level request from being
+/// raised again at the WebView level, so it is not used.
 pub(super) fn on_permission(args: &ICoreWebView2PermissionRequestedEventArgs) -> BrowserEvent {
     if let Err(e) = unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY) } {
         tracing::warn!(error = %e, "browser: denying a permission failed");

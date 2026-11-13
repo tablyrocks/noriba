@@ -120,6 +120,24 @@ impl Window {
         super::test_seams::allow_external_drop(self.hwnd, tid)
     }
 
+    /// The reason a confirmed clear could not be done, once (the App tells
+    /// the user).
+    pub fn take_browser_clear_failure(&self) -> Option<String> {
+        of(self.hwnd).take_clear_failure()
+    }
+
+    /// Test-only: the host reports that clearing failed.
+    #[doc(hidden)]
+    pub fn test_browser_report_clear_failure(&self, reason: &str) {
+        super::report_clear_failure(self.hwnd, reason.to_owned());
+    }
+
+    /// Test-only: make the next clear attempt fail.
+    #[doc(hidden)]
+    pub fn test_browser_fail_next_clear(&self) {
+        super::test_seams::fail_next_clear(self.hwnd);
+    }
+
     /// Test-only: the clear-data requests not yet taken by the host.
     #[doc(hidden)]
     pub fn test_browser_clear_data_requests(&self) -> u32 {

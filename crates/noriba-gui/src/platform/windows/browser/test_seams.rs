@@ -42,6 +42,7 @@ pub fn eval_result(hwnd: HWND, id: u64) -> Option<String> {
 thread_local! {
     static FAILED_INTERFACE: RefCell<HashMap<isize, &'static str>> = RefCell::new(HashMap::new());
     static FAIL_ATTACH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    static FAIL_CLEAR: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
 }
 
 /// Make `name` (an entry of `REQUIRED`) look missing for this window.
@@ -84,8 +85,18 @@ pub fn process_failed(hwnd: HWND, tid: TerminalId, browser_process: bool) {
     super::queue_internal(hwnd, Internal::ProcessFailed(tid, kind));
 }
 
+/// Make the next profile clear of this window fail.
+pub fn fail_next_clear(hwnd: HWND) {
+    FAIL_CLEAR.with(|s| s.borrow_mut().insert(key(hwnd)));
+}
+
+pub(super) fn take_clear_failure(hwnd: HWND) -> bool {
+    FAIL_CLEAR.with(|s| s.borrow_mut().remove(&key(hwnd)))
+}
+
 /// A destroyed window keeps no seam.
 pub(super) fn clear_window(hwnd: HWND) {
+    FAIL_CLEAR.with(|s| s.borrow_mut().remove(&key(hwnd)));
     FAILED_INTERFACE.with(|m| m.borrow_mut().remove(&key(hwnd)));
     FAIL_ATTACH.with(|s| s.borrow_mut().remove(&key(hwnd)));
 }

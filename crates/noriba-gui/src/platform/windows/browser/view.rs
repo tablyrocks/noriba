@@ -90,6 +90,9 @@ pub(super) struct BrowserView {
     pub(super) got_focus_count: u32,
     /// We called `MoveFocus` and its `GotFocus` has not arrived yet.
     pub(super) move_focus_pending: bool,
+    /// The first page, held back until the profile clear started for this
+    /// view finished (so it never loads with the old cookies).
+    pub(super) pending_url: Option<String>,
     /// A mouse press was forwarded to the page: the next `GotFocus` is the
     /// user's (spec §4 [focus]); consumed by it, expires on its own.
     user_action_at: Option<Instant>,
@@ -154,6 +157,7 @@ impl BrowserView {
             page_has_focus: false,
             got_focus_count: 0,
             move_focus_pending: false,
+            pending_url: None,
             user_action_at: None,
         };
         // On failure `view` drops here, which closes it (registrations too).

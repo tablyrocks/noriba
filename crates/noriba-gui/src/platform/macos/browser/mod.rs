@@ -25,6 +25,18 @@ impl Window {
         self.browser.request_clear_data();
     }
 
+    /// The reason a confirmed clear could not be done, once (the App tells
+    /// the user).
+    pub fn take_browser_clear_failure(&self) -> Option<String> {
+        self.browser.take_clear_failure()
+    }
+
+    /// Test-only: the host reports that clearing failed.
+    #[doc(hidden)]
+    pub fn test_browser_report_clear_failure(&self, reason: &str) {
+        self.browser.fail_clear(reason.to_owned());
+    }
+
     /// Test-only: the clear-data requests not yet taken by the host.
     #[doc(hidden)]
     pub fn test_browser_clear_data_requests(&self) -> u32 {

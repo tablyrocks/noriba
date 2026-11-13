@@ -39,6 +39,9 @@ struct SlotInner {
     data_dir: Option<PathBuf>,
     /// Confirmed "Clear browser data" requests the host has not run yet.
     clear_data: u32,
+    /// Why the last "Clear browser data" could not be done, until the App
+    /// has told the user.
+    clear_failure: Option<String>,
 }
 
 impl BrowserSlot {
@@ -86,6 +89,16 @@ impl BrowserSlot {
         std::mem::take(&mut self.lock().clear_data) > 0
     }
 
+    /// The host could not clear the data: the App tells the user.
+    pub fn fail_clear(&self, reason: String) {
+        self.lock().clear_failure = Some(reason);
+    }
+
+    /// Takes the reason a clear failed, once.
+    pub fn take_clear_failure(&self) -> Option<String> {
+        self.lock().clear_failure.take()
+    }
+
     pub fn set_data_dir(&self, dir: PathBuf) {
         self.lock().data_dir = Some(dir);
     }
@@ -98,6 +111,15 @@ impl BrowserSlot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clear_failure_is_taken_once() {
+        let slot = BrowserSlot::default();
+        assert_eq!(slot.take_clear_failure(), None);
+        slot.fail_clear("why".into());
+        assert_eq!(slot.take_clear_failure().as_deref(), Some("why"));
+        assert_eq!(slot.take_clear_failure(), None);
+    }
 
     #[test]
     fn take_clear_data_reports_pending_requests_once() {

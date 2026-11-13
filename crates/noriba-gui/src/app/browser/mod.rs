@@ -28,6 +28,9 @@ use crate::state::modal::DialogRequest;
 use crate::widget_tree::build::browser::PAGE_CRASHED;
 
 /// The reply of `view goto` / `find` / `outline` while a page is in front.
+/// The title of the OS notification for a clear that did not happen.
+pub const CLEAR_FAILED_TITLE: &str = "Couldn't clear browser data";
+
 pub const WEB_NO_PLACE: &str = "not available for a web page (the web pane is in front)";
 
 /// What the tests read of a page (`App::test_browser_page`).
@@ -167,10 +170,34 @@ impl App {
     }
 
     pub(crate) fn sync_browser_events_at(&mut self, now: Instant) {
+        if let Some(reason) = self.window().take_browser_clear_failure() {
+            self.notify_clear_failed(&reason);
+        }
         if self.state.browser.expire(now) {
             self.invalidate();
         }
         self.arm_browser_expiry();
+    }
+
+    /// "Clear browser data" could not be done: say so through the OS
+    /// notification (the user just confirmed being signed out of every site,
+    /// so a silent failure would be a false assurance). Shown whether or not
+    /// the window is active; only the OS refusing notifications (or the user
+    /// switching them off for noriba there) leaves the log alone.
+    fn notify_clear_failed(&mut self, reason: &str) {
+        tracing::warn!(reason, "browser data could not be cleared");
+        if self.window().os_notify_availability()
+            != crate::os_notify::OsNotifyAvailability::Available
+        {
+            return;
+        }
+        self.window()
+            .apply_os_notifications(vec![crate::os_notify::OsNotifyCommand::Post {
+                tid: crate::os_notify::BROWSER_DATA_TID,
+                title: CLEAR_FAILED_TITLE.to_owned(),
+                body: reason.to_owned(),
+                group: "browser_data".to_owned(),
+            }]);
     }
 
     /// Ask for a frame when the next notice or highlight ends.

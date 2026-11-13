@@ -154,9 +154,11 @@ impl Fixture {
     }
 
     /// The centre of the page element `id`, in window client pixels. The
-    /// forwarded point reaches the page as CSS pixels one to one (measured:
-    /// a click at body-relative (x, y) reads `clientX == x`, also with a
-    /// device pixel ratio of 1.5 in this test window).
+    /// point reaches the page one to one as CSS pixels only because the test
+    /// process is DPI-unaware (it never runs `main`, which makes the app
+    /// per-monitor aware), so Windows virtualizes its client coordinates to
+    /// 96-DPI units; in the real app a raw-pixel point is divided by the
+    /// rasterization scale. Not a property of the forwarding.
     pub fn element_center_px(&mut self, id: &str) -> (i32, i32) {
         let tid = self.tid;
         // Let a frame declare the body rect first.

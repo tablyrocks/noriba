@@ -356,3 +356,68 @@ fn clear_data_with_an_environment_but_no_page_never_deletes_under_it() {
         "the folder was deleted under a live environment"
     );
 }
+
+/// Close the page's pane (the environment stays), leaving no view.
+fn close_the_pane(f: &mut Fixture) {
+    let tid = f.tid;
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.until("the view was closed", |f| {
+        f.window.test_browser_view_count() == 0
+    });
+}
+
+#[test]
+fn clear_data_with_an_environment_but_no_page_clears_through_a_throwaway_controller() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.eval("document.cookie = 'k=v; max-age=3600; path=/'; 1");
+    f.until_eval("document.cookie", "\"k=v\"");
+    close_the_pane(&mut f);
+    let data = f.dir.path().join("browser");
+    f.window.request_clear_browser_data();
+    f.settle(1500);
+    // The page opened again must not see the old session.
+    f.open_url("/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until_eval("document.cookie", "\"\"");
+    assert!(data.exists(), "the profile folder was deleted");
+    assert!(
+        f.window.test_os_notify_commands().is_empty(),
+        "a clear that worked said something"
+    );
+}
+
+#[test]
+fn a_clear_requested_while_the_page_is_still_loading_runs_before_its_first_load() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.eval("document.cookie = 'k=v; max-age=3600; path=/'; 1");
+    f.until_eval("document.cookie", "\"k=v\"");
+    close_the_pane(&mut f);
+    // Reopen and ask at once: the view is still being made.
+    f.open_url("/p");
+    f.window.request_clear_browser_data();
+    f.until("title P", |f| f.page().title == "P");
+    f.until_eval("document.cookie", "\"\"");
+}
+
+#[test]
+fn a_failed_clear_is_told_to_the_user_through_an_os_notification() {
+    for with_view in [false, true] {
+        let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+        f.until("title P", |f| f.page().title == "P");
+        if !with_view {
+            close_the_pane(&mut f);
+        }
+        f.window.test_browser_fail_next_clear();
+        f.window.request_clear_browser_data();
+        f.until("a notification", |f| {
+            let cmds = f.window.test_os_notify_commands();
+            cmds.iter().any(|c| {
+                matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { title, body, .. }
+                    if title == "Couldn't clear browser data" && body.contains("test failure"))
+            })
+        });
+    }
+}

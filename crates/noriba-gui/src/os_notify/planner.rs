@@ -16,6 +16,8 @@ use noriba_gallery::widgets::WaitKind;
 /// #213: the notification slot of the startup crash report; no terminal
 /// ever has the nil id, so it cannot collide with a terminal's slot.
 pub const CRASH_REPORT_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::nil());
+/// The notification slot of "Couldn't clear browser data" (no terminal).
+pub const BROWSER_DATA_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::from_u128(1));
 
 /// One frame's view of the world (spec §2.1).
 pub struct FrameInput<'a> {

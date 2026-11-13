@@ -85,6 +85,10 @@ pub(super) enum Internal {
     /// The WebView gained (`GotFocus`) or lost (`LostFocus`) focus.
     PageFocus(TerminalId, bool),
     ProcessFailed(TerminalId, ProcessKind),
+    /// A profile clear finished (`Some`: through that terminal's view, whose
+    /// first navigation waited for it; `None`: through a ready view or the
+    /// throwaway controller).
+    ClearCompleted(Option<TerminalId>, Result<(), String>),
 }
 
 /// What the App is told, in order.
@@ -110,6 +114,19 @@ thread_local! {
     /// Windows whose `WM_NORIBA_BROWSER` arrived while a handler was running;
     /// posted again once the outermost one returned (`flush_all`).
     static DEFERRED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The terminal id the throwaway controller (made only to clear the profile
+/// when no page is open) is created under; no real terminal has it.
+pub(super) const THROWAWAY_TID: TerminalId =
+    TerminalId::from_uuid(uuid::Uuid::from_u128(0x7468_726f_7761_7761_79));
+
+/// Tell the App (through the window's slot, on its next frame) why a confirmed
+/// "Clear browser data" did not happen.
+pub(super) fn report_clear_failure(hwnd: HWND, reason: String) {
+    let reason: String = reason.chars().take(160).collect();
+    api::of(hwnd).fail_clear(reason);
+    super::Window::from_hwnd(hwnd).invalidate();
 }
 
 fn key(hwnd: HWND) -> isize {

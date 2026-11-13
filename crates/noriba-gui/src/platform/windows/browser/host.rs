@@ -28,6 +28,23 @@ pub(super) enum ViewSlot {
     Ready(Box<BrowserView>),
 }
 
+/// The controller made only to clear the profile when no page is open: never
+/// shown, closed once the clear finished (or the host goes away).
+enum Throwaway {
+    Idle,
+    /// Asked for, not made yet.
+    Creating,
+    Clearing(webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController),
+}
+
+impl Drop for Throwaway {
+    fn drop(&mut self) {
+        if let Throwaway::Clearing(cc) = self {
+            crate::platform::windows::webview_common::close_unattached(cc, "browser");
+        }
+    }
+}
+
 pub(super) struct BrowserHost {
     /// First, so the views close before the environment is released.
     pub(super) views: HashMap<TerminalId, ViewSlot>,
@@ -48,6 +65,11 @@ pub(super) struct BrowserHost {
     next_eval: u64,
     /// Times focus was handed back to the window (tests read it).
     handbacks: u32,
+    /// A confirmed "Clear browser data" is not done yet. Kept while a view or
+    /// the throwaway controller is being made: the profile is cleared before
+    /// any page can load with the old cookies.
+    clear_pending: bool,
+    throwaway: Throwaway,
 }
 
 impl BrowserHost {
@@ -65,6 +87,8 @@ impl BrowserHost {
             evals: HashMap::new(),
             next_eval: 1,
             handbacks: 0,
+            clear_pending: false,
+            throwaway: Throwaway::Idle,
         }
     }
 
@@ -79,6 +103,7 @@ impl BrowserHost {
     pub(super) fn is_creating(&self) -> bool {
         self.unavailable.is_none()
             && (self.env_requested && self.env.is_none()
+                || matches!(self.throwaway, Throwaway::Creating)
                 || self.views.values().any(|v| {
                     matches!(
                         v,
@@ -187,6 +212,18 @@ impl BrowserHost {
                 self.env_requested = false;
                 self.fail_declared(e, super::CREATE_FAILED);
             }
+            Internal::ControllerCreated(tid, Ok(cc)) if tid == super::THROWAWAY_TID => {
+                self.on_throwaway(cc)
+            }
+            Internal::ControllerCreated(tid, Err(e)) if tid == super::THROWAWAY_TID => {
+                self.throwaway = Throwaway::Idle;
+                self.clear_pending = false;
+                super::report_clear_failure(
+                    self.hwnd,
+                    format!("could not create a controller: {e}"),
+                );
+            }
+            Internal::ClearCompleted(who, result) => self.on_clear_completed(who, result),
             Internal::ControllerCreated(tid, Ok(cc)) => self.on_controller(tid, cc),
             Internal::ControllerCreated(tid, Err(e)) => {
                 if let Some(ViewSlot::Creating { generation, .. }) = self.views.get(&tid) {
@@ -227,8 +264,14 @@ impl BrowserHost {
         };
         let (generation, url) = (*generation, url.clone());
         match BrowserView::attach(self.hwnd, tid, cc, &self.cfg.composition, generation) {
-            Ok(view) => {
-                view.navigate(&url);
+            Ok(mut view) => {
+                if std::mem::take(&mut self.clear_pending) {
+                    // The profile is cleared before this page's first load.
+                    view.pending_url = Some(url);
+                    super::profile::start_clear(self.hwnd, &view.webview, Some(tid));
+                } else {
+                    view.navigate(&url);
+                }
                 self.views.insert(tid, ViewSlot::Ready(Box::new(view)));
                 self.event(tid, generation, BrowserEvent::Created);
             }
@@ -239,6 +282,54 @@ impl BrowserHost {
                     super::CREATE_FAILED
                 };
                 self.fail(tid, generation, f.log, shown);
+            }
+        }
+    }
+
+    /// The throwaway controller arrived: clear the profile through it.
+    fn on_throwaway(
+        &mut self,
+        cc: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController,
+    ) {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+        use windows::core::Interface;
+        if !matches!(self.throwaway, Throwaway::Creating) {
+            return crate::platform::windows::webview_common::close_unattached(&cc, "browser");
+        }
+        let webview = cc
+            .cast::<ICoreWebView2Controller>()
+            .and_then(|c| unsafe { c.CoreWebView2() });
+        match webview {
+            Ok(wv) => {
+                super::profile::start_clear(self.hwnd, &wv, None);
+                self.throwaway = Throwaway::Clearing(cc);
+            }
+            Err(e) => {
+                crate::platform::windows::webview_common::close_unattached(&cc, "browser");
+                self.throwaway = Throwaway::Idle;
+                self.clear_pending = false;
+                super::report_clear_failure(self.hwnd, format!("controller unusable: {e}"));
+            }
+        }
+    }
+
+    /// A profile clear finished: tell the user if it failed, release the
+    /// throwaway controller, let a held-back first page load.
+    fn on_clear_completed(&mut self, who: Option<TerminalId>, result: Result<(), String>) {
+        if let Err(e) = result {
+            super::report_clear_failure(self.hwnd, e);
+        }
+        match who {
+            Some(tid) => {
+                if let Some(v) = self.ready_mut(tid)
+                    && let Some(url) = v.pending_url.take()
+                {
+                    v.navigate(&url);
+                }
+            }
+            None => {
+                self.throwaway = Throwaway::Idle;
+                self.clear_pending = false;
             }
         }
     }
@@ -304,6 +395,7 @@ impl BrowserHost {
                 self.views.clear();
                 self.env = None;
                 self.env_requested = false;
+                self.throwaway = Throwaway::Idle;
                 for (t, g) in &told {
                     self.suppress(*t, *g);
                 }
@@ -334,6 +426,10 @@ impl BrowserHost {
         self.views.clear();
         self.env = None;
         self.env_requested = false;
+        self.throwaway = Throwaway::Idle;
+        if std::mem::take(&mut self.clear_pending) {
+            super::report_clear_failure(self.hwnd, format!("the browser is unavailable: {shown}"));
+        }
         self.unavailable = Some(shown.to_string());
         self.event(
             tid,
@@ -448,30 +544,54 @@ impl BrowserHost {
     }
 
     /// A confirmed "Clear browser data" (window-level: no terminal needed).
+    /// Never dropped: it stays pending while a controller is being made.
     fn run_clear_data(&mut self) {
-        if !super::api::of(self.hwnd).take_clear_data() {
+        if super::api::of(self.hwnd).take_clear_data() {
+            self.clear_pending = true;
+        }
+        if !self.clear_pending {
             return;
         }
         let ready = self.views.values().find_map(|v| match v {
-            ViewSlot::Ready(v) => Some(v),
+            ViewSlot::Ready(v) => Some(v.webview.clone()),
             ViewSlot::Creating { .. } => None,
         });
-        let environment_made = self.env.is_some() || self.env_requested;
-        match super::profile::clear_plan(ready.is_some(), environment_made) {
+        let pending = self
+            .views
+            .values()
+            .any(|v| matches!(v, ViewSlot::Creating { .. }))
+            || !matches!(self.throwaway, Throwaway::Idle)
+            || (self.env_requested && self.env.is_none());
+        let made = self.env.is_some() || self.env_requested;
+        match super::profile::clear_plan(ready.is_some(), pending, made) {
             super::profile::ClearPlan::Profile => {
-                if let Some(v) = ready {
-                    super::profile::clear_profile(&v.webview);
+                self.clear_pending = false;
+                if let Some(wv) = ready {
+                    super::profile::start_clear(self.hwnd, &wv, None);
+                }
+            }
+            super::profile::ClearPlan::Wait => {}
+            super::profile::ClearPlan::Throwaway => {
+                let Some(env) = self.env.clone() else { return };
+                self.throwaway = Throwaway::Creating;
+                if let Err(e) =
+                    super::environment::create_controller(self.hwnd, super::THROWAWAY_TID, &env)
+                {
+                    self.throwaway = Throwaway::Idle;
+                    self.clear_pending = false;
+                    super::report_clear_failure(self.hwnd, e);
                 }
             }
             super::profile::ClearPlan::DeleteFolder => {
+                self.clear_pending = false;
                 if let Err(e) = std::fs::remove_dir_all(&self.cfg.data_dir)
                     && e.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(error = %e, "browser: deleting the profile folder failed");
+                    super::report_clear_failure(
+                        self.hwnd,
+                        format!("could not delete the browser data folder: {e}"),
+                    );
                 }
-            }
-            super::profile::ClearPlan::Skip => {
-                tracing::warn!("browser: profile not cleared, no page is open to clear it through");
             }
         }
     }
