@@ -13,8 +13,28 @@ use super::event::{BlockedKind, BrowserEvent};
 use crate::state::ids::TerminalId;
 use crate::viewer::crash::crash_gives_up;
 
-/// How long a notice stays in the header.
-pub const NOTICE_SECS: u64 = 4;
+/// How long a "Saved <name>" notice stays in the strip under the header.
+pub const NOTICE_SAVED_SECS: u64 = 8;
+/// How long a "Blocked ..." notice stays in the strip.
+pub const NOTICE_BLOCKED_SECS: u64 = 5;
+/// How long the URL field stays highlighted after a click copied the URL.
+pub const URL_HIGHLIGHT_MS: u64 = 700;
+
+/// What a notice is about; the strip colours it and picks its lifetime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Saved,
+    Blocked,
+}
+
+impl NoticeKind {
+    fn lifetime(self) -> Duration {
+        Duration::from_secs(match self {
+            NoticeKind::Saved => NOTICE_SAVED_SECS,
+            NoticeKind::Blocked => NOTICE_BLOCKED_SECS,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Security {
@@ -26,11 +46,11 @@ pub enum Security {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeAction {
     ShowInFolder(PathBuf),
-    Reload,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserNotice {
+    pub kind: NoticeKind,
     pub text: String,
     pub action: Option<NoticeAction>,
     pub expires_at: Instant,
@@ -51,6 +71,15 @@ pub struct BrowserState {
     pub crashed: bool,
     pub reloaded_after_crash_at: Option<Instant>,
     pub dialogs: DialogLimiter,
+    /// `Copied`: the URL field is highlighted until this instant (a reaction
+    /// to the user's own click, so never a notice).
+    pub url_highlight_until: Option<Instant>,
+}
+
+impl BrowserState {
+    pub fn url_highlighted(&self, now: Instant) -> bool {
+        self.url_highlight_until.is_some_and(|t| now < t)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +123,7 @@ impl BrowserHub {
                 crashed: false,
                 reloaded_after_crash_at: None,
                 dialogs: DialogLimiter::default(),
+                url_highlight_until: None,
             },
         );
         generation
@@ -159,8 +189,11 @@ impl BrowserHub {
                 s.loading = *l;
                 None
             }
-            BrowserEvent::Blocked { what } => Some((blocked_text(*what).to_owned(), None)),
+            BrowserEvent::Blocked { what } => {
+                Some((NoticeKind::Blocked, blocked_text(*what).to_owned(), None))
+            }
             BrowserEvent::DownloadSaved { file_name, path } => Some((
+                NoticeKind::Saved,
                 format!("Saved {}", clean_title(file_name)),
                 Some(NoticeAction::ShowInFolder(path.clone())),
             )),
@@ -179,22 +212,55 @@ impl BrowserHub {
             | BrowserEvent::BrowserProcessExited
             | BrowserEvent::Focus(_) => None,
         };
-        if let Some((text, action)) = notice {
-            s.notice = Some(new_notice(text, action, now));
+        if let Some((kind, text, action)) = notice {
+            s.notice = Some(new_notice(kind, text, action, now));
         }
         true
     }
 
-    pub fn push_notice(
-        &mut self,
-        tid: TerminalId,
-        text: String,
-        action: Option<NoticeAction>,
-        now: Instant,
-    ) {
+    /// The strip's close button: `true` when there was a notice to clear.
+    pub fn dismiss_notice(&mut self, tid: TerminalId) -> bool {
+        self.states
+            .get_mut(&tid)
+            .is_some_and(|s| s.notice.take().is_some())
+    }
+
+    /// Highlights the URL field for a moment (the click copied the URL).
+    pub fn highlight_url(&mut self, tid: TerminalId, now: Instant) {
         if let Some(s) = self.states.get_mut(&tid) {
-            s.notice = Some(new_notice(text, action, now));
+            s.url_highlight_until = Some(now + Duration::from_millis(URL_HIGHLIGHT_MS));
         }
+    }
+
+    /// Drops every notice and highlight that ended by `now`; `true` when
+    /// something changed (the header needs a frame).
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        for s in self.states.values_mut() {
+            if s.notice.as_ref().is_some_and(|n| now >= n.expires_at) {
+                s.notice = None;
+                changed = true;
+            }
+            if s.url_highlight_until.is_some_and(|t| now >= t) {
+                s.url_highlight_until = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The earliest instant a notice or highlight ends, for a frame deadline.
+    pub fn next_expiry(&self) -> Option<Instant> {
+        self.states
+            .values()
+            .flat_map(|s| {
+                [
+                    s.notice.as_ref().map(|n| n.expires_at),
+                    s.url_highlight_until,
+                ]
+            })
+            .flatten()
+            .min()
     }
 
     /// What may be written to workspace.toml: origin and path only.
@@ -233,11 +299,17 @@ impl BrowserHub {
     }
 }
 
-fn new_notice(text: String, action: Option<NoticeAction>, now: Instant) -> BrowserNotice {
+fn new_notice(
+    kind: NoticeKind,
+    text: String,
+    action: Option<NoticeAction>,
+    now: Instant,
+) -> BrowserNotice {
     BrowserNotice {
+        kind,
         text,
         action,
-        expires_at: now + Duration::from_secs(NOTICE_SECS),
+        expires_at: now + kind.lifetime(),
     }
 }
 

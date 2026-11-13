@@ -160,3 +160,43 @@ fn restore_drops_a_url_that_no_longer_parses() {
         assert_eq!(restored.effective_front(t), Some(PaneFront::File));
     }
 }
+
+#[test]
+fn opening_a_file_brings_file_forward_and_closing_it_clears_the_slot() {
+    let (mut state, t) = state_with_terminal();
+    state.open_web(t, url("http://127.0.0.1:9/x"));
+    assert_eq!(state.effective_front(t), Some(PaneFront::Web));
+
+    // No set_front by hand: opening a file is what brings File forward.
+    state.open_file(t, "a.md".into(), true);
+    assert_eq!(state.effective_front(t), Some(PaneFront::File));
+
+    // A page opened later is in front again, then the file comes back
+    // forward on its own when the file is opened once more.
+    state.open_web(t, url("http://127.0.0.1:9/y"));
+    assert_eq!(state.effective_front(t), Some(PaneFront::Web));
+    state.open_file(t, "b.md".into(), true);
+    assert_eq!(state.effective_front(t), Some(PaneFront::File));
+
+    // Closing the file leaves the page in front; the web slot is untouched.
+    assert!(state.close_file(t, true));
+    assert!(state.viewer.get(t).is_none());
+    assert_eq!(state.effective_front(t), Some(PaneFront::Web));
+    assert!(state.browser.get(t).is_some());
+
+    // Closing the only remaining pane drops the stored front.
+    assert!(state.close_web(t));
+    assert!(!state.pane_open(t));
+    assert!(!state.close_file(t, true));
+    assert!(!state.pane_front.contains_key(&t));
+}
+
+#[test]
+fn closing_the_file_of_a_file_only_terminal_drops_the_stored_front() {
+    let (mut state, t) = state_with_terminal();
+    state.open_file(t, "a.md".into(), true);
+    assert!(state.pane_front.contains_key(&t));
+    assert!(state.close_file(t, true));
+    assert!(!state.pane_front.contains_key(&t));
+    assert!(!state.pane_open(t));
+}

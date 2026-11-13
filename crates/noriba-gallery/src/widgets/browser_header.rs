@@ -120,7 +120,7 @@ pub struct BrowserHeader {
     pub status_text: Option<String>,
     /// The notice's tone, as #213's status label colours it.
     pub notice_tone: StatusTone,
-    /// The notice's action (`Show in folder`, `Reload`).
+    /// The notice's action (`Show in folder`). Reload is a body action.
     pub notice_action: Option<String>,
     /// `Copied`: a brief highlight of the URL field instead of any text.
     pub url_highlight: bool,

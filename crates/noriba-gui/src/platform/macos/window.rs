@@ -107,6 +107,8 @@ pub struct Window {
     inner: Arc<Inner>,
     /// The latest viewer-surface declaration (v0.5.0 stub).
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
+    /// #169: the browser's record (`platform/macos/browser`).
+    pub(super) browser: Arc<crate::browser::surface::BrowserSlot>,
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
     deadline: Arc<Mutex<Option<Instant>>>,
     /// #148: why the next frame was asked for (shared with the `WakeFn`).
@@ -169,6 +171,7 @@ impl Window {
                 status_item: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
+            browser: Arc::default(),
             deadline: Arc::default(),
             frame_cause: Arc::default(),
         }
@@ -194,6 +197,7 @@ impl Window {
                 wake_requests: AtomicU32::new(0),
             }),
             viewer: Arc::default(),
+            browser: Arc::default(),
             deadline: Arc::default(),
             frame_cause: Arc::default(),
         }

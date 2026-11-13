@@ -49,4 +49,26 @@ impl AppState {
         }
         closed
     }
+
+    /// Opens (or replaces) the file slot of `tid` and brings it forward.
+    /// Returns the document's generation.
+    pub fn open_file(&mut self, tid: TerminalId, path: std::path::PathBuf, active: bool) -> u64 {
+        let generation = self.viewer.open(tid, path, active);
+        self.set_front(tid, PaneFront::File);
+        generation
+    }
+
+    /// Closes the file slot only. A page still open comes forward; with
+    /// nothing left the stored front is dropped. `true` when there was a file.
+    pub fn close_file(&mut self, tid: TerminalId, active: bool) -> bool {
+        let closed = self.viewer.close(tid, active);
+        if closed {
+            if self.browser.get(tid).is_some() {
+                self.set_front(tid, PaneFront::Web);
+            } else {
+                self.pane_front.remove(&tid);
+            }
+        }
+        closed
+    }
 }

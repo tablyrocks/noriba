@@ -6,7 +6,10 @@ use super::dialog::{DialogDisposition, DialogLimiter, auto_answer, dialog_shown}
 use super::event::{BlockedKind, BrowserEvent, DialogAnswer, DialogKind};
 use super::focus::{BrowserGotFocus, browser_got_focus};
 use super::scheme_policy::{FrameKind, navigation_allowed};
-use super::state::{BrowserHub, NOTICE_SECS, NoticeAction, Security};
+use super::state::{
+    BrowserHub, NOTICE_BLOCKED_SECS, NOTICE_SAVED_SECS, NoticeAction, NoticeKind, Security,
+    URL_HIGHLIGHT_MS,
+};
 use super::ua::safari_suffix;
 use super::{BROWSER_STORE_DEBUG, BROWSER_STORE_RELEASE, browser_data_dir};
 use crate::state::ids::TerminalId;
@@ -131,7 +134,8 @@ fn notices_expire_and_blocked_events_make_one() {
     );
     let n = hub.get(t).unwrap().notice.clone().unwrap();
     assert!(n.text.contains("app"));
-    assert_eq!(n.expires_at, now + Duration::from_secs(NOTICE_SECS));
+    assert_eq!(n.kind, NoticeKind::Blocked);
+    assert_eq!(n.expires_at, now + Duration::from_secs(NOTICE_BLOCKED_SECS));
     let path = std::path::PathBuf::from("a.zip");
     hub.apply(
         t,
@@ -144,6 +148,8 @@ fn notices_expire_and_blocked_events_make_one() {
     );
     let n = hub.get(t).unwrap().notice.clone().unwrap();
     assert_eq!(n.action, Some(NoticeAction::ShowInFolder(path)));
+    assert_eq!(n.kind, NoticeKind::Saved);
+    assert_eq!(n.expires_at, now + Duration::from_secs(NOTICE_SAVED_SECS));
 }
 
 #[test]
@@ -373,4 +379,55 @@ fn a_saved_url_longer_than_the_restore_cap_falls_back_to_the_origin() {
     let mut fresh = BrowserHub::default();
     assert!(fresh.restore(t, &p));
     assert_eq!(fresh.get(t).unwrap().url.host(), "a.example");
+}
+
+#[test]
+fn saved_lasts_longer_than_blocked_and_each_expires_on_its_own() {
+    const { assert!(NOTICE_SAVED_SECS > NOTICE_BLOCKED_SECS) };
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    let now = Instant::now();
+    hub.apply(
+        t,
+        g,
+        &BrowserEvent::Blocked {
+            what: BlockedKind::Scheme,
+        },
+        now,
+    );
+    let just_before = now + Duration::from_secs(NOTICE_BLOCKED_SECS) - Duration::from_millis(1);
+    assert!(!hub.expire(just_before));
+    assert!(hub.get(t).unwrap().notice.is_some());
+    assert!(hub.expire(now + Duration::from_secs(NOTICE_BLOCKED_SECS)));
+    assert!(hub.get(t).unwrap().notice.is_none());
+}
+
+#[test]
+fn dismissing_clears_the_notice_and_copied_is_a_timed_highlight_not_a_notice() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    let now = Instant::now();
+    hub.apply(
+        t,
+        g,
+        &BrowserEvent::Blocked {
+            what: BlockedKind::Download,
+        },
+        now,
+    );
+    assert!(hub.dismiss_notice(t));
+    assert!(!hub.dismiss_notice(t));
+
+    hub.highlight_url(t, now);
+    let s = hub.get(t).unwrap();
+    assert!(s.notice.is_none(), "Copied is not a notice");
+    assert!(s.url_highlighted(now));
+    let end = now + Duration::from_millis(URL_HIGHLIGHT_MS);
+    assert!(s.url_highlighted(end - Duration::from_millis(1)));
+    assert!(!s.url_highlighted(end));
+    assert_eq!(hub.next_expiry(), Some(end));
+    assert!(hub.expire(end));
+    assert_eq!(hub.next_expiry(), None);
 }
