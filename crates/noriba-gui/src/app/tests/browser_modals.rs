@@ -542,3 +542,30 @@ fn a_document_gets_a_few_download_confirmations_and_the_rest_are_discarded() {
     ask(&mut app, 10);
     assert_eq!(app.modal_stack().len(), 1);
 }
+
+#[test]
+fn a_download_is_discarded_while_the_window_is_covered() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.set_window_occluded(true);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 4,
+            file_name: "a.exe".into(),
+        },
+    );
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(
+        answers(&app).last(),
+        Some(&(
+            a,
+            BrowserCommand::ResolveDownload {
+                request: 4,
+                keep: false
+            }
+        ))
+    );
+}

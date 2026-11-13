@@ -115,7 +115,10 @@ impl App {
             let seq = s.document_seq;
             s.downloads.allow(seq)
         });
-        if allowed && self.browser_visible_to_user(tid) {
+        // Unlike a dialog, a download is never asked while the window is covered:
+        // the click that brings it forward must not land on Save.
+        let seen = !self.state.window_state.is_hidden();
+        if allowed && seen && self.browser_visible_to_user(tid) {
             self.push_modal(Modal::browser_download(tid, generation, request, file_name));
         } else {
             self.window().browser_command(
