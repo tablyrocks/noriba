@@ -433,6 +433,13 @@ impl App {
         })
     }
 
+    /// Test-only: record a frame's declaration as the platform presenting it
+    /// would (`browser_focusable` reads it).
+    #[doc(hidden)]
+    pub fn note_browser_declared_for_test(&mut self, surface: Option<&BrowserSurfaceSpec>) {
+        self.note_browser_declared(surface);
+    }
+
     /// Test-only: drop the notice of `tid`'s page (to see the next one).
     #[doc(hidden)]
     pub fn test_clear_browser_notice(&mut self, tid: TerminalId) {

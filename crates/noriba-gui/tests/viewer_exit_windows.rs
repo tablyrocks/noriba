@@ -6,7 +6,12 @@
 //! `harness = false`: the child role runs on the main thread of this binary.
 
 #[cfg(target_os = "windows")]
+#[path = "support/http_fixture.rs"]
+mod http_fixture;
+
+#[cfg(target_os = "windows")]
 mod exit {
+    use super::http_fixture;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -50,6 +55,18 @@ mod exit {
         assert!(
             stdout.contains("VIEWER_READY"),
             "the child never had a WebView: {stdout}"
+        );
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "exit left a crash report");
+    }
+
+    /// #169: a browser WebView made and used, then the production exit path
+    /// (`shutdown_webviews()`: browsers, viewers, COM once) and `main` returns.
+    pub fn exit_after_browser_shutdown_leaves_no_crash_report() {
+        let (stdout, reports) = run_child("browser-clean");
+        assert!(
+            stdout.contains("BROWSER_READY"),
+            "the child never had a browser WebView: {stdout}"
         );
         assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
         assert_eq!(reports, 0, "exit left a crash report");
@@ -195,11 +212,71 @@ mod exit {
         }
     }
 
+    /// The `browser-clean` child: a browser WebView on a `127.0.0.1` page,
+    /// used once (navigation, script), then the production exit.
+    fn browser_child(dir: PathBuf) {
+        use noriba_gui::app::App;
+        use noriba_gui::window::test_synth::install_handler_for_test;
+        use noriba_gui::window::{Runner, Window};
+        use windows::Win32::UI::WindowsAndMessaging::WM_PAINT;
+
+        noriba_gui::crash::apply_settings(noriba_gui::crash::CrashConfig {
+            reports_dir: dir.join("crash-reports"),
+            generate_minidump: true,
+            ..noriba_gui::crash::CrashConfig::early_default()
+        });
+        noriba_gui::crash::install_seh_handler();
+        let http = http_fixture::HttpFixture::start();
+        http.route(
+            "/p",
+            http_fixture::Route::html("<!doctype html><title>Exit</title><body>x</body>"),
+        );
+        // Opened through a redirect, so the redirect path is released too.
+        http.route("/r", http_fixture::Route::redirect("/p"));
+        let window = Window::create_test_with_real_proc_shown().expect("window");
+        let settings = noriba_config::settings::SettingsState::default();
+        let mut app = App::new_test_app_on(window, settings, Vec::new()).expect("app");
+        app.test_enable_browser_webview(&dir.join("browser"));
+        let tid = app.test_seed_active_terminal();
+        app.open_url_in_browser(
+            tid,
+            noriba_viewer::web::WebUrl::parse(&http.url("/r")).unwrap(),
+        );
+        let mut h = install_handler_for_test(window, Runner::new(app));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let pump = |h: &mut noriba_gui::window::test_synth::HandlerHarness<Runner>| {
+            assert!(Instant::now() < deadline, "the browser timed out");
+            h.send(WM_PAINT, 0, 0);
+            h.pump_all();
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        while window.test_browser_phase(tid) != "ready" {
+            pump(&mut h);
+        }
+        let id = window.test_browser_eval(tid, "document.title");
+        assert_ne!(id, 0);
+        while window.test_browser_eval_result(id).is_none() {
+            pump(&mut h);
+        }
+        assert!(
+            http.hits().iter().any(|p| p == "/p"),
+            "the page was not served"
+        );
+        println!("BROWSER_READY");
+        noriba_gui::window::shutdown_webviews();
+        assert_eq!(window.test_browser_view_count(), 0, "a view survived");
+        drop(h.into_handler());
+        println!("CHILD_RETURNING");
+    }
+
     /// The child: a real-proc window, an App with the WebView enabled on a
     /// temp data folder, a viewer opened on a Markdown file (`clean-pdf`: a
     /// one-page PDF, waited for until a page canvas exists), wait until the
     /// page is ready, drive the mouse / key / script paths once, then end as `role` says and return from `main`.
     pub fn child(role: &str, dir: PathBuf) {
+        if role == "browser-clean" {
+            return browser_child(dir);
+        }
         use noriba_gui::app::App;
         use noriba_gui::window::test_synth::install_handler_for_test;
         use noriba_gui::window::{Runner, Window};
@@ -341,6 +418,13 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
         ..noriba_gui::test_runner::test(
             "exit_after_viewer_shutdown_leaves_no_crash_report",
             exit::exit_after_viewer_shutdown_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "exit_after_browser_shutdown_leaves_no_crash_report",
+            exit::exit_after_browser_shutdown_leaves_no_crash_report,
         )
     },
     noriba_gui::test_runner::MainThreadTest {

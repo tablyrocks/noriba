@@ -5,6 +5,7 @@ mod browser_focus;
 mod browser_ipc;
 mod browser_links;
 mod browser_modals;
+mod browser_mouse;
 mod browser_pane;
 mod browser_redaction;
 mod cursor_hide_frames;

@@ -284,11 +284,11 @@ impl BrowserHost {
                 let told: Vec<(TerminalId, u64)> = self
                     .views
                     .iter()
-                    .filter_map(|(t, v)| match v {
+                    .map(|(t, v)| match v {
                         ViewSlot::Ready(v) => {
-                            Some((*t, v.generation.load(std::sync::atomic::Ordering::Acquire)))
+                            (*t, v.generation.load(std::sync::atomic::Ordering::Acquire))
                         }
-                        ViewSlot::Creating { generation, .. } => Some((*t, *generation)),
+                        ViewSlot::Creating { generation, .. } => (*t, *generation),
                     })
                     .collect();
                 self.views.clear();
