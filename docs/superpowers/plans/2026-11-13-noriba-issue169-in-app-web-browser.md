@@ -875,18 +875,18 @@ pub(in crate::platform::windows) fn on_got_focus(move_pending: bool, still_wante
 
 `Accelerator` を `ViewerEvent` から切り離すため、`KeyFromPage { KeyDown { vk, mods, sys }, KeyUp { vk } }` を共通にし、ビューアは `ViewerEvent::KeyDown` / `KeyUp` に包み直す。
 
-- [ ] **Step 1: 移す前のテストの数を記録する**
+- [x] **Step 1: 移す前のテストの数を記録する**
 
 Run: `cargo test -p noriba-gui --lib platform::windows 2>&1 | Select-String "test result"` と `cargo test -p noriba-gui --test viewer_webview_windows --test viewer_exit_windows -- --include-ignored`
 Expected: 全部 PASS。件数をメモする。
 
-- [ ] **Step 2: 関数を移し、ビューアは呼ぶだけにする** — 本体はコピーではなく移動。`attach` の `abandon` の順番 (`SetRootVisualTarget(None)` → `RemoveVisual` → `Commit` → `Close`) と `test_seams::take_attach_failure` の位置を変えない。
-- [ ] **Step 3: 同じテストが同じ件数で通ることを確かめる**
+- [x] **Step 2: 関数を移し、ビューアは呼ぶだけにする** — 本体はコピーではなく移動。`attach` の `abandon` の順番 (`SetRootVisualTarget(None)` → `RemoveVisual` → `Commit` → `Close`) と `test_seams::take_attach_failure` の位置を変えない。
+- [x] **Step 3: 同じテストが同じ件数で通ることを確かめる**
 
 Run: Step 1 と同じコマンド + `cargo test -p noriba-gui --test viewer_code_windows --test viewer_image_windows --test viewer_pdf_windows --test viewer_nav_windows --test viewer_hold_windows` + `cargo check-win` + `cargo check-mac`
 Expected: 件数も結果も Step 1 と同じ (移したテストはパスが変わるだけ)。
 
-- [ ] **Step 4: コミット、push、判定をコメント** — `git commit -am "refactor(windows): extract shared WebView2 parts into webview_common (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 7 review: <verdict> - behaviour-neutral; same viewer test counts before/after: <n>."`
+- [x] **Step 4: コミット、push、判定をコメント** — `git commit -am "refactor(windows): extract shared WebView2 parts into webview_common (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 7 review: <verdict> - behaviour-neutral; same viewer test counts before/after: <n>."`
 
 **Review Focus:**
 - ふるまいを変えない: `invariants.md` §7「Windows WebView2 Hosting」「WebView Creation & Lifetime」(COM は viewer host だけ、の文言は Task 16 で直す。コードはこの時点で同じ動き)。
