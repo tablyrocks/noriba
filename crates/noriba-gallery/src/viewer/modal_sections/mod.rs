@@ -29,9 +29,11 @@ use crate::viewer::sections::CANVAS_PAD_X;
 use crate::widgets::ModalFrame;
 use noriba_render::{Bounds, Canvas, Color, Paint};
 
+mod settings_tabs;
 mod showcase;
 mod terminal_settings;
 mod terminal_settings_appearance;
+mod terminal_settings_browser;
 use crate::target_wrap::{
     OpenTarget, browser_confirm_height, browser_confirm_height_with_host, confirm_height,
     open_body_lines, open_intro, open_title, wrap_host, wrap_modal_target,
@@ -41,6 +43,7 @@ use showcase::{
 };
 use terminal_settings::draw_terminal_settings_mockup;
 use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
+use terminal_settings_browser::draw_terminal_settings_browser_mockup;
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
@@ -115,6 +118,7 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(200.0)
         + row(200.0)
+        + row(600.0)
         + row(600.0)
         + row(600.0)
         + 40.0
@@ -589,6 +593,18 @@ pub fn draw_modals_page(
         shadow,
         Rect::new(col0, y, 540.0, 600.0),
         "Settings Modal — Appearance Tab (v0.5.37 System Theme)",
+    );
+    y += 600.0 + ROW_GAP;
+
+    // ── Row 8: Settings Modal Web Browser Tab (#169) ──
+    y += LABEL_HEIGHT;
+    draw_terminal_settings_browser_mockup(
+        canvas,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, 540.0, 600.0),
+        "Settings Modal — Web Browser Tab (#169)",
     );
 }
 

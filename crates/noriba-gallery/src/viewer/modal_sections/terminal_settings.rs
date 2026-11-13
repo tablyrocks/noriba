@@ -1,5 +1,6 @@
 //! Settings modal preview (v0.4.0; tabs since v0.5.3).
 
+use super::settings_tabs::draw_settings_tab_strip;
 use super::showcase::{ShowcaseButton, draw_showcase_button};
 use super::*;
 
@@ -57,57 +58,7 @@ pub(super) fn draw_terminal_settings_mockup(
     let metrics = BodyMdCaretMetrics(fonts);
 
     // ── 0. Tab strip (v0.5.3), Terminal selected ──
-    for (i, (tab_label, selected)) in [
-        ("Terminal", true),
-        ("Appearance", false),
-        ("Notifications", false),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let tab_rect = Rect::new(x0 + i as f32 * 120.0, rect.y + 44.0, 112.0, 28.0);
-        let (fill, stroke, text_color) = if selected {
-            (
-                palette.surface_subtle,
-                StrokeSpec {
-                    color: palette.primary,
-                    alpha: 1.0,
-                    width_px: 1.5,
-                },
-                palette.primary,
-            )
-        } else {
-            (
-                palette.surface,
-                StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                },
-                palette.on_surface_variant,
-            )
-        };
-        RoundedRect {
-            rect: tab_rect,
-            radius: Radius::Sm,
-            fill: Some((fill, 1.0)),
-            stroke: Some(stroke),
-        }
-        .draw(canvas);
-        Text::new(
-            Rect::new(
-                tab_rect.x,
-                tab_rect.y + (tab_rect.height - 16.0) / 2.0,
-                tab_rect.width,
-                16.0,
-            ),
-            tab_label,
-            TextStyle::LabelMd,
-            text_color,
-        )
-        .with_align(TextAlign::Center)
-        .draw(canvas, fonts);
-    }
+    draw_settings_tab_strip(canvas, fonts, palette, x0, rect.y + 44.0, 0);
 
     // ── 1. Font Section ──
     let mut cur_y = rect.y + 82.0;
