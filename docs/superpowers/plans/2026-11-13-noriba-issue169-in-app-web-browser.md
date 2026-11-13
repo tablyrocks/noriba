@@ -1573,11 +1573,11 @@ pub fn clear_data_removes_cookies(h: &mut MacHarness) {}
 - Modify: `docs/guide/en/viewer.md` / `docs/guide/ja/viewer.md` (§2.1 Commands、§2.3 The layout (📄 / 🌐)、§3.3 Links (新しい経路と確認)、新しい節「Web pages」(できること・できないこと、既知の制限 spec §5.13))
 - Modify: `docs/architecture.md` (`browser/` モジュールと `platform/*/browser/`)
 
-- [ ] **Step 1: 書く** — `invariants.md` の新しい節は、ほかの節と同じ短い箇条書きで、コードの名前 (`WebUrl::parse`、`navigation_allowed`、`browser_got_focus`、`link_route`、`REQUIRED`) を入れる。
-- [ ] **Step 2: スキルの同期の手順を確かめる** — `skills/noriba-viewer/SKILL.md` を変えたので、同じリリースで `~/.dotfiles/claude/skills/noriba-viewer/SKILL.md` にコピーして `diff` で一致を確かめ、dotfiles ではスキルのファイルだけをコミットする (push は洋一郎さんの指示待ち)。
-- [ ] **Step 3: 確かめる** — Run: `cargo xtask qa lint` (ドキュメントへの参照) / `git diff --stat`。
-- [ ] **Step 4: 代表的な変更の抜粋を洋一郎さんに見せる** (外向きの文書: README とガイド。`~/.claude/CLAUDE.md` Git の決まり)。
-- [ ] **Step 5: コミット、push、判定をコメント** — `git commit -m "docs: document the in-app browser in rules, skill, README and guide (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
+- [x] **Step 1: 書く** — `invariants.md` の新しい節は、ほかの節と同じ短い箇条書きで、コードの名前 (`WebUrl::parse`、`navigation_allowed`、`browser_got_focus`、`link_route`、`REQUIRED`) を入れる。
+- [x] **Step 2: スキルの同期の手順を確かめる** — `skills/noriba-viewer/SKILL.md` を変えたので、同じリリースで `~/.dotfiles/claude/skills/noriba-viewer/SKILL.md` にコピーして `diff` で一致を確かめ、dotfiles ではスキルのファイルだけをコミットする (push は洋一郎さんの指示待ち)。
+- [x] **Step 3: 確かめる** — Run: `cargo xtask qa lint` (ドキュメントへの参照) / `git diff --stat`。
+- [x] **Step 4: 代表的な変更の抜粋を洋一郎さんに見せる** (外向きの文書: README とガイド。`~/.claude/CLAUDE.md` Git の決まり)。
+- [x] **Step 5: コミット、push、判定をコメント** — `git commit -m "docs: document the in-app browser in rules, skill, README and guide (#169)"` → fetch / merge / push → `gh pr comment <PR> ...`
 
 **Review Focus:**
 - spec §4.1 の 6 行が全部反映されているか (§4 Shortcut Scheme は変えない、D11)。
