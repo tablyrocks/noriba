@@ -3,9 +3,9 @@
   "release": "v0.6.0",
   "os": "macos",
   "os_version": "27.0.1",
-  "commit": "6bf4e111edba0f36195941a00278dd1378707e63",
+  "commit": "733f3e9926732b21c444af0fb67c409b07225c98",
   "dirty": false,
-  "started_at": "2026-11-14T11:51:59Z",
+  "started_at": "2026-11-14T12:18:12Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
