@@ -142,7 +142,7 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
 ```
 
 - Steps:
-- [ ] **Step 1: Write failing tests** in `args/help_tests.rs`:
+- [x] **Step 1: Write failing tests** in `args/help_tests.rs`:
   - `every_child_answers_help_and_h`: for each table row, `<g> <n> --help` and `<g> <n> -h` give `Help(Command(g, n))`. Run the same through `term` for terminal.
   - `help_wins_over_other_flags_and_missing_arguments`:
     - `msg send --help` (no target), `msg join --help` (no `--role`), `msg send --role --help` and `terminal open --bogus --help` all give `Help(Command)`.
@@ -157,15 +157,15 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
   - `view_open_help_and_paths`: `view open --help` and `view open -h` give help. `view open ./--help` gives `Open { path: "./--help" }`. The shortcut `open --help` gives `Open { path: "--help" }`.
   - `table_and_parser_agree`: for every row and every `FlagSpec`, a value flag accepts `--f v` and `--f=v`, a switch accepts `--f` and refuses `--f=x` ("takes no value"), and every alias resolves. A flag not in the row gives the existing "unknown flag" error.
   - `unknown_subcommand_lists_come_from_the_table`: the existing texts are unchanged (`view: unknown subcommand "x" (open, goto, find, outline, status, close)`).
-- [ ] **Step 2: Run them and see them fail**: `cargo test -p noriba-gui --bin noriba-cli help_tests`.
-- [ ] **Step 3: Implement**:
+- [x] **Step 2: Run them and see them fail**: `cargo test -p noriba-gui --bin noriba-cli help_tests`.
+- [x] **Step 3: Implement**:
   - `tokenize` reads `spec.flags`; the per-call flag arrays are gone.
   - `--help` / `-h` before `--` returns the early help.
   - `parse_args` handles `[group, --help|-h, ..]` and a bare `[group]`.
   - `parse_view_open` treats a single `--help` / `-h` word as help.
   - `main.rs` prints `Help(All)` with `render_usage()`, `Help(Group)` with `render_group` and `Help(Command)` with `render_command`, all on stdout with exit 0, before the `NORIBA_TERMINAL_ID` check.
-- [ ] **Step 4: Run** every test of the bin (`args::tests`, `help_tests`, `usage::`), `--test noriba_cli`, then `cargo check-win`, `cargo check-mac`, clippy and fmt.
-- [ ] **Step 5: Commit, push and post the review verdict**
+- [x] **Step 4: Run** every test of the bin (`args::tests`, `help_tests`, `usage::`), `--test noriba_cli`, then `cargo check-win`, `cargo check-mac`, clippy and fmt.
+- [x] **Step 5: Commit, push and post the review verdict**
   - Commit: `feat(cli): answer --help and -h on every noriba-cli group and child command (#221)`
   - Push, then `gh pr comment <PR> --body-file <review summary>`.
 
