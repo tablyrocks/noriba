@@ -1004,7 +1004,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-055"
-title = "Windows: closing a page while its view is still being made leaves no view, a hung page (RENDER_PROCESS_UNRESPONSIVE) is not a crash and is not reloaded while exited processes are, a pop-up needs a user gesture and the page's own origin (a same-origin frame still works in a real page), and the File System Access pickers do not exist while the Origin Private File System stays"
+title = "Windows: closing a page while its view is still being made leaves no view, a hung page (RENDER_PROCESS_UNRESPONSIVE) is not a crash and is not reloaded while exited processes are, a pop-up needs a user gesture and the page's own origin (a same-origin frame still works in a real page), the File System Access pickers do not exist while the Origin Private File System stays, a certificate error keeps the lock off across a navigation that does not commit, and only the newest navigation's completion re-reports the address"
 introduced = "v0.5.39"
 os = ["windows"]
 kind = "auto"
@@ -1012,6 +1012,7 @@ tests = [
   "noriba-gui[test:browser_windows]::closing_a_page_while_its_view_is_being_made_leaves_no_view",
   "noriba-gui[test:browser_windows]::opening_twice_and_closing_while_the_view_is_being_made_leaves_no_view",
   "noriba-gui[lib]::platform::windows::browser::events::events_tests::a_certificate_error_survives_a_navigation_that_does_not_commit",
+  "noriba-gui[lib]::platform::windows::browser::events::events_tests::only_the_newest_navigations_completion_is_reported",
   "noriba-gui[lib]::platform::windows::browser::events::events_tests::only_an_exited_process_is_a_failure_and_a_hung_page_is_not",
   "noriba-gui[lib]::platform::windows::browser::events::events_tests::a_popup_needs_a_user_gesture_and_the_pages_own_origin",
   "noriba-gui[test:browser_windows]::guards::a_popup_asked_by_a_same_origin_frame_still_opens_in_the_page",
@@ -1036,7 +1037,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-057"
-title = "The automatic-download flood gate (used by the macOS host, where WKWebView has no multiple-downloads permission): a document's first download is allowed, each later one needs a user press within the window, the press is good for that window only and the first download leaves it for the second, a page that is not shown gets its first download only, and a new document starts over without the old press; the state is per page: a document the page loaded by itself does not start over, and a load noriba started counts as asked for"
+title = "The automatic-download flood gate (used by the macOS host, where WKWebView has no multiple-downloads permission): the state is per page: the page's first download is allowed, each later one needs a user press within the window, the press is good for that window only and the first download leaves it for the second, and a page that is not shown gets its first download only; a document the user pressed for starts over and uses up the press, a load noriba started counts as asked for, and a document the page loaded by itself does not start over"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"

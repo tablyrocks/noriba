@@ -166,8 +166,10 @@ is the URL's origin and path only (`state/persist.rs`).
 
 Each OS has its own host: `platform/windows/browser/` (WebView2: `host.rs` owns the views, the
 environment and the throwaway controller, `view.rs` one view, `events.rs` / `guards.rs` the navigation and
-permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan) and `platform/macos/browser/`
-(WKWebView: `web_view.rs`, `navigation.rs`, `download.rs`, `clear.rs`, `ui.rs` for the sheets). Both talk to
+permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan and the tombstone sweep; `webview_common/env_scrub.rs` sets the
+`WEBVIEW2_*` variables aside while an environment is made) and `platform/macos/browser/` (WKWebView: `web_view.rs`,
+`navigation.rs`, `loads.rs` the state report and host loads, `download.rs`, `download_delegate.rs`, `place.rs` placing and
+quarantine, `clear.rs`, `ui.rs` for the sheets). Both talk to
 the App through the window's browser slot (`api.rs` / `window_api.rs`): the App declares a
 `BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back (Windows queues them and posts `WM_NORIBA_BROWSER`; macOS delivers them on the main thread with `send_event`). The OS-neutral half is `browser/` (state hub, dialogs, `security.rs` for the one lock rule, `download_flood.rs` for the macOS automatic-download gate, link routing) and `noriba_viewer::web` (the one `WebUrl` parser on the `url` and `psl` crates, display split, file-name rules). Neither host registers a page-to-host channel, and neither shares an environment, data store or
 resource handler with the document viewer. On Windows both hosts initialise COM through `ensure_com`, and

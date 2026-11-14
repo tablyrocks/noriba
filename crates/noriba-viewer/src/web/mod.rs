@@ -98,7 +98,9 @@ impl WebUrl {
     /// refused and there is no length cap. A page can commit such a URL
     /// (`https://docs.google.com@evil.example/`, an OAuth hop of 3,000
     /// characters), and the header must then name the real host, never the
-    /// previous page's. Not a gate: a navigation is never allowed by it.
+    /// previous page's. It never allows a navigation by itself; it may supply
+    /// the origin of an engine-reported page URL for a check whose other side
+    /// is read with `parse_serialized`.
     pub fn parse_reporting(input: &str) -> Result<WebUrl, WebUrlError> {
         if input.is_empty() {
             return Err(WebUrlError::Empty);
