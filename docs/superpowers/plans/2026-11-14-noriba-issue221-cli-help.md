@@ -98,20 +98,20 @@ pub(crate) fn render_usage() -> String;
   Each flag's help line comes from today's `USAGE` text and the matching skill. For example, `msg join --raw` gets "paste the message text as is, without the sender line (for a plain shell that runs delivered commands)". `terminal open --role` gets "join messaging with this role right after the tab opens (implies --auto-enter)".
 
 - Steps:
-- [ ] **Step 1: Write failing tests** in `usage/tests.rs`:
+- [x] **Step 1: Write failing tests** in `usage/tests.rs`:
   - `every_command_help_names_its_args_flags_and_examples`: for every row, `render_command` contains the `noriba-cli <group> <name>` header, every `ArgSpec.name`, every `FlagSpec.name` and alias, every example, the `EXIT:` line and `-h, --help`.
   - `help_lines_fit_in_80_columns`: every line of every `render_command`, every `render_group` and `render_usage` has at most 80 characters (counted as chars).
   - `group_help_lists_every_child_with_its_summary`.
   - `top_level_usage_keeps_every_synopsis_and_points_at_per_command_help`: `render_usage()` contains every synopsis line, the `open` / `close` / `term` shortcut lines, `--help | -h`, `--version`, the `--` note, and `noriba-cli <command> <sub> --help`.
   - `command_lookup_finds_every_row_and_nothing_else`: also `command(Group::View, "nope") == None`.
   - `no_flag_is_listed_twice_in_a_command`.
-- [ ] **Step 2: Run them and see them fail to compile**: `cargo test -p noriba-gui --bin noriba-cli usage::`.
-- [ ] **Step 3: Implement** the types, the table and the renderers in the layout of spec §5.3:
+- [x] **Step 2: Run them and see them fail to compile**: `cargo test -p noriba-gui --bin noriba-cli usage::`.
+- [x] **Step 3: Implement** the types, the table and the renderers in the layout of spec §5.3:
   - The child help has a header `noriba-cli <g> <n>: <summary>`, then `USAGE:`, `ARGUMENTS:` (only when there are args), `FLAGS:` (always; `-h, --help` last), `NOTES` lines (only when there are any), `EXAMPLES:` and `EXIT:`.
   - `render_usage()` keeps today's sections and their information.
   - Replace every `USAGE` use with `render_usage()`.
-- [ ] **Step 4: Run** the `usage::` tests, then the whole `cargo test -p noriba-gui --bin noriba-cli` and `--test noriba_cli` (the old tests that look for `noriba-cli open` etc. still pass). Then `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and open the draft PR**
+- [x] **Step 4: Run** the `usage::` tests, then the whole `cargo test -p noriba-gui --bin noriba-cli` and `--test noriba_cli` (the old tests that look for `noriba-cli open` etc. still pass). Then `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and open the draft PR**
   - Commit: `feat(cli): describe every noriba-cli command in one table and render the help from it (#221)`
   - Push: `git push origin feature/issue-221-cli-help`
   - Draft PR: `gh pr create --draft --base main --title "noriba-cli: --help for every subcommand and child command (#221)"`. The body starts with `Closes #221.` and states that the PR stays draft until #218 is merged and folded in (Task 5).
