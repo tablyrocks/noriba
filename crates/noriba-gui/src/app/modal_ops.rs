@@ -452,6 +452,9 @@ impl App {
         let popped = self.state.modal_stack.pop();
         self.pop_modal_surface();
         if popped.is_some() {
+            // The modal beneath comes to the front: a click or key aimed at
+            // the one that just closed must not land on its answer button.
+            self.restart_download_guards();
             self.action_history.push(ActionKind::ModalClose);
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         }

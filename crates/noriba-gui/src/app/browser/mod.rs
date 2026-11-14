@@ -123,6 +123,8 @@ impl App {
                 self.set_browser_focused(false);
             }
             BrowserEvent::Focus(focused) => self.on_browser_platform_focus(tid, focused),
+            // A new document committed: a dialog of the old one is stale.
+            BrowserEvent::NavigationStarting => self.answer_stale_dialogs(tid),
             BrowserEvent::BrowserProcessExited => {
                 if self.state.active_terminal == Some(tid) {
                     self.set_browser_focused(false);

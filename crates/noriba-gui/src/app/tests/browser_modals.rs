@@ -56,6 +56,15 @@ fn download_opened_at(app: &App) -> Instant {
     }
 }
 
+/// Lets the dialog on top pass its answer guard (as time passing would).
+fn age_dialog(app: &mut App) {
+    if let ModalForm::BrowserDialog { opened_at, .. } =
+        &mut app.test_state_mut().modal_stack.last_mut().unwrap().form
+    {
+        *opened_at = Instant::now() - SAVE_GUARD * 4;
+    }
+}
+
 fn type_text(app: &mut App, text: &str) {
     for c in text.chars() {
         app.dispatch_key_maybe_modal_outcome(0, KeyMods::default(), Some(c));
@@ -150,6 +159,7 @@ fn confirming_answers_ok_and_cancelling_answers_the_harmless_answer() {
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
     app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
+    age_dialog(&mut app);
     app.dispatch(WidgetAction::ModalDestructive);
     settle(&mut app);
     app.on_browser_event(a, g, dialog(2, DialogKind::Confirm));
@@ -425,6 +435,7 @@ fn an_alert_burst_can_be_muted_and_stop_is_a_control_of_its_own() {
         1,
         "checking the box answers nothing"
     );
+    age_dialog(&mut app);
     app.dispatch(WidgetAction::ModalPrimary);
     settle(&mut app);
     assert_eq!(answer_of(&app), Some(DialogAnswer::Ok));
@@ -467,6 +478,8 @@ fn a_prompt_answers_the_text_typed_into_its_field() {
     let _guard = super::viewer_test_guard();
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
+    // The page holds the keyboard: the prompt starts in its field.
+    app.set_browser_focused(true);
     app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
     assert_eq!(
         app.state().focused_widget,
@@ -474,6 +487,7 @@ fn a_prompt_answers_the_text_typed_into_its_field() {
     );
     type_text(&mut app, "!");
     // Enter in the field is OK, with the typed text.
+    age_dialog(&mut app);
     app.confirm_top_modal();
     settle(&mut app);
     assert_eq!(answer_of(&app), Some(DialogAnswer::Text("default!".into())));
@@ -855,4 +869,166 @@ fn a_pending_link_confirmation_goes_with_its_terminal() {
     app.close_terminal(b);
     assert!(app.modal_stack().is_empty());
     let _ = a;
+}
+
+#[test]
+fn keys_right_after_a_prompt_appears_do_not_answer_it_and_it_starts_on_cancel() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    // The page did not hold the keyboard: the user is typing in a terminal.
+    assert!(!app.browser_focused());
+    app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
+    assert_eq!(
+        app.state().focused_widget,
+        crate::widget_id::WidgetId::ModalSecondaryButton,
+        "Cancel, field unfocused"
+    );
+    type_text(&mut app, "hunter2");
+    let ModalForm::BrowserDialog { input, .. } = &app.modal_stack().last().unwrap().form else {
+        panic!("a dialog");
+    };
+    assert_eq!(input.text, "default", "typed text never reaches the field");
+    // Enter right after arrival does not submit it.
+    assert!(app.confirm_top_browser_modal());
+    assert_eq!(app.modal_stack().len(), 1);
+    assert!(answers(&app).is_empty());
+    // After the guard the answer goes through, and it is the typed-for-nobody
+    // default, not the keystrokes.
+    age_dialog(&mut app);
+    app.confirm_top_browser_modal();
+    settle(&mut app);
+    assert_eq!(answer_of(&app), Some(DialogAnswer::Text("default".into())));
+}
+
+#[test]
+fn a_dialog_of_a_page_that_is_not_laid_out_is_answered_at_once() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.note_browser_declared_for_test(None);
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(answers(&app).len(), 1);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 2,
+            file_name: "a.exe".into(),
+        },
+    );
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(
+        answers(&app).last().map(|(_, c)| c.clone()),
+        Some(BrowserCommand::ResolveDownload {
+            request: 2,
+            keep: false
+        })
+    );
+}
+
+#[test]
+fn the_dialog_title_names_the_registrable_domain_and_never_says_nothing() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    let title_of = |app: &App| app.modal_stack().last().unwrap().title().to_string();
+    let ev = |domain: &str| BrowserEvent::Dialog {
+        request: 1,
+        kind: DialogKind::Prompt,
+        domain: domain.into(),
+        message: "m".into(),
+        default_text: String::new(),
+    };
+    // A long spoof host: the registrable domain is what the title names.
+    let spoof = format!("accounts.google.com.{}.evil.example", "a".repeat(150));
+    app.on_browser_event(a, g, ev(&spoof));
+    assert_eq!(title_of(&app), "evil.example says");
+    app.close_top_modal_cancel();
+    settle(&mut app);
+    // A data: / srcdoc frame has no host: say it is embedded, on which page.
+    app.on_browser_event(a, g, ev(""));
+    // (The full sentence does not fit the title: it says so in the body.)
+    assert_eq!(title_of(&app), "An embedded page says");
+    let crate::widget_tree::node::ModalFormView::Confirm { body_lines, .. } = app
+        .test_state_mut()
+        .modal_stack
+        .last_mut()
+        .unwrap()
+        .build_form_view(
+            &[],
+            noriba_gallery::primitives::Rect::new(0.0, 0.0, 1000.0, 800.0),
+        )
+    else {
+        panic!("a confirm view");
+    };
+    assert_eq!(
+        body_lines.first().map(String::as_str),
+        Some("on google.com")
+    );
+}
+
+#[test]
+fn a_dialog_of_an_older_document_is_answered_when_a_new_one_commits_and_stop_mutes_its_own() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(a, g, BrowserEvent::NavigationStarting);
+    let seq1 = app.state().browser.get(a).unwrap().document_seq;
+    app.on_browser_event(a, g, dialog(1, DialogKind::Confirm));
+    assert_eq!(app.modal_stack().len(), 1);
+    // A new document commits: the old one's question is answered for the user.
+    app.on_browser_event(a, g, BrowserEvent::NavigationStarting);
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(
+        answers(&app).last().map(|(_, c)| c.clone()),
+        Some(BrowserCommand::AnswerDialog {
+            request: 1,
+            answer: DialogAnswer::Cancel
+        })
+    );
+    let seq2 = app.state().browser.get(a).unwrap().document_seq;
+    assert!(seq2 > seq1);
+    // The recorded document is what "Stop dialogs" mutes.
+    let t0 = Instant::now();
+    app.test_on_browser_event_at(a, g, dialog(2, DialogKind::Confirm), t0);
+    if let ModalForm::BrowserDialog { document_seq, .. } =
+        &mut app.test_state_mut().modal_stack.last_mut().unwrap().form
+    {
+        assert_eq!(*document_seq, seq2);
+        *document_seq = seq1;
+    }
+    app.dispatch(WidgetAction::ModalCancel);
+    settle(&mut app);
+    // (Stop was not checked, so nothing is muted yet.)
+    app.test_on_browser_event_at(a, g, dialog(3, DialogKind::Confirm), t0);
+    assert_eq!(app.modal_stack().len(), 1);
+}
+
+#[test]
+fn a_modal_that_comes_to_the_top_again_restarts_the_answer_guards() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = two_terminals();
+    let g = generation(&app, a);
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::DownloadConfirm {
+            request: 1,
+            file_name: "a.exe".into(),
+        },
+    );
+    let backdated = Instant::now() - SAVE_GUARD * 4;
+    if let ModalForm::BrowserDownload { opened_at, .. } =
+        &mut app.test_state_mut().modal_stack.last_mut().unwrap().form
+    {
+        *opened_at = backdated;
+    }
+    // An alert opens over it and is closed: the download is on top again.
+    app.on_browser_event(a, g, dialog(2, DialogKind::Alert));
+    let _ = app.pop_modal();
+    assert!(download_opened_at(&app) > backdated, "the guard restarted");
+    app.confirm_top_browser_modal_at(backdated + SAVE_GUARD * 2);
+    assert_eq!(app.modal_stack().len(), 1, "an early Save is ignored");
 }

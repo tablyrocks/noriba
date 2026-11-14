@@ -4,7 +4,7 @@
 
 mod display;
 pub mod download;
-pub use display::UrlDisplay;
+pub use display::{UrlDisplay, registrable_domain};
 
 use crate::link::is_hidden_format_char;
 
@@ -79,7 +79,7 @@ impl WebUrl {
         if input.chars().any(is_hidden_char) {
             return Err(WebUrlError::HiddenCharacter);
         }
-        let mut url = url::Url::parse(input).map_err(|_| WebUrlError::Invalid)?;
+        let url = url::Url::parse(input).map_err(|_| WebUrlError::Invalid)?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err(WebUrlError::NotHttp);
         }
@@ -189,6 +189,16 @@ impl std::fmt::Debug for WebUrl {
         }
         f.write_str(")")
     }
+}
+
+/// A host name from the page (a dialog's frame origin) made safe to show:
+/// control and bidi / invisible format characters and whitespace removed. No
+/// length cap: a host is at most 253 characters, and cutting it could hide
+/// the registrable domain at its end.
+pub fn clean_host(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_whitespace() && !is_hidden_char(*c))
+        .collect()
 }
 
 /// A page title that is safe to show: control and bidi / invisible format

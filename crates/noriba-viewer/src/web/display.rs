@@ -57,3 +57,13 @@ fn registrable_len(url: &WebUrl, host: &str) -> usize {
         _ => host.len(),
     }
 }
+
+/// The registrable domain (eTLD+1, PSL private section included) of `host`;
+/// the whole host when it is an IP address, has no dot or is itself a public
+/// suffix (the same rule the address bar uses).
+pub fn registrable_domain(host: &str) -> String {
+    match url::Host::parse(host) {
+        Ok(url::Host::Domain(d)) if d.contains('.') => psl::domain_str(&d).unwrap_or(&d).to_owned(),
+        _ => host.to_owned(),
+    }
+}

@@ -98,6 +98,15 @@ pub enum ModalForm {
         offer_mute: bool,
         /// The "Stop dialogs from this page" box is checked.
         stop_checked: bool,
+        /// The host of the page the dialog was raised on (the top frame), for
+        /// a frame with no usable origin.
+        top_domain: String,
+        /// The document that raised it: "Stop dialogs" mutes this one, and a
+        /// newer committed document answers the dialog for the user.
+        document_seq: u64,
+        /// When it opened: OK / Leave / the prompt answer ignore the user for
+        /// `SAVE_GUARD` after (keys typed for the terminal must not answer).
+        opened_at: Instant,
     },
     /// #169: an executable download: save or discard.
     BrowserDownload {
@@ -342,7 +351,15 @@ impl Modal {
             ModalForm::BrowserDialog {
                 kind: crate::browser::event::DialogKind::Prompt,
                 ..
-            } => WidgetId::ModalTextField,
+            } => {
+                // A prompt opened while the keyboard was not on the page
+                // starts on Cancel, with its field unfocused.
+                if self.focused_ordinal == 0 {
+                    WidgetId::ModalTextField
+                } else {
+                    WidgetId::ModalSecondaryButton
+                }
+            }
             form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
             ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
@@ -723,7 +740,7 @@ impl Modal {
         }
     }
 
-    fn title(&self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn title(&self) -> std::borrow::Cow<'static, str> {
         match &self.form {
             ModalForm::NewProject { .. } => "New project".into(),
             ModalForm::RenameProject { .. } => "Rename project".into(),

@@ -51,7 +51,11 @@ impl App {
     fn browser_visible_to_user(&self, tid: TerminalId) -> bool {
         dialog_shown(
             self.state.active_terminal == Some(tid),
-            self.state.effective_front(tid) == Some(PaneFront::Web),
+            // On screen: in front AND laid out (a narrow main area or an
+            // inline modal hides the card, and the user cannot see a dialog
+            // the page raised there).
+            self.state.effective_front(tid) == Some(PaneFront::Web)
+                && self.browser_declared == Some(tid),
             // Only a minimized window hides a dialog: one merely covered by
             // another app is still the user's to answer.
             self.state.window_state.minimized,
@@ -79,10 +83,21 @@ impl App {
             return;
         };
         let document_seq = s.document_seq;
+        let top_host = s.url.host().to_owned();
+        let page_held_keyboard = self.browser_has_focus();
+        let Some(s) = self.state.browser.get_mut(tid) else {
+            return;
+        };
         match s.dialogs.on_dialog(now, document_seq) {
             DialogDisposition::AutoDismiss => self.window().browser_command(tid, auto),
             DialogDisposition::Show { offer_mute } => {
-                self.push_modal(Modal::browser_dialog(tid, req, offer_mute));
+                self.push_modal(
+                    Modal::browser_dialog(tid, req, offer_mute).with_dialog_context(
+                        &top_host,
+                        document_seq,
+                        page_held_keyboard,
+                    ),
+                );
             }
         }
     }
@@ -132,7 +147,7 @@ impl App {
     /// Esc, the secondary button or the scrim on a browser modal: the page
     /// gets the answer that declines (a download is discarded).
     pub(in crate::app) fn decline_top_browser_modal(&mut self) {
-        let mut mute = false;
+        let mut mute = None;
         let command = match self.open_top_modal_form() {
             Some(ModalForm::BrowserDialog {
                 tid,
@@ -140,9 +155,10 @@ impl App {
                 request,
                 kind,
                 stop_checked,
+                document_seq,
                 ..
             }) if self.modal_page_is_current(*tid, *generation) => {
-                mute = *stop_checked;
+                mute = stop_checked.then_some(*document_seq);
                 Some((
                     *tid,
                     BrowserCommand::AnswerDialog {
@@ -167,18 +183,55 @@ impl App {
         };
         if let Some((tid, cmd)) = command {
             self.window().browser_command(tid, cmd);
-            if mute {
-                self.mute_document(tid);
+            if let Some(seq) = mute {
+                self.mute_document(tid, seq);
             }
         }
     }
 
-    /// Every further dialog of `tid`'s current document is answered without
-    /// asking, until the page navigates.
-    fn mute_document(&mut self, tid: TerminalId) {
+    /// Every further dialog of document `seq` of `tid`'s page is answered
+    /// without asking, until a new document commits. The sequence is the one
+    /// the dialog was raised by: a dialog of an older document that is still
+    /// open must not mute the page that replaced it.
+    fn mute_document(&mut self, tid: TerminalId, seq: u64) {
         if let Some(s) = self.state.browser.get_mut(tid) {
-            let seq = s.document_seq;
             s.dialogs.mute(seq);
+        }
+    }
+
+    /// A new document committed in `tid`'s page: a dialog the old document
+    /// raised is answered for the user (the harmless answer) and closed, so
+    /// the new page never inherits a question it did not ask.
+    pub(in crate::app) fn answer_stale_dialogs(&mut self, tid: TerminalId) {
+        let Some(current) = self.state.browser.get(tid).map(|s| s.document_seq) else {
+            return;
+        };
+        let mut i = self.state.modal_stack.len();
+        while i > 0 {
+            i -= 1;
+            let m = &self.state.modal_stack[i];
+            let ModalForm::BrowserDialog {
+                tid: t,
+                request,
+                kind,
+                document_seq,
+                ..
+            } = &m.form
+            else {
+                continue;
+            };
+            if *t != tid
+                || *document_seq >= current
+                || matches!(m.animation, ModalAnimation::Closing { .. })
+            {
+                continue;
+            }
+            let cmd = BrowserCommand::AnswerDialog {
+                request: *request,
+                answer: auto_answer(*kind),
+            };
+            self.window().browser_command(tid, cmd);
+            self.remove_modal_at(i);
         }
     }
 
@@ -206,13 +259,16 @@ impl App {
     }
 
     /// The window is back in front of the user (restored, uncovered or
-    /// activated): every download confirmation waits again before Save works,
-    /// so the click that brought the window back cannot land on it.
+    /// activated), or the modal on top changed: every download confirmation
+    /// and page dialog waits again before its answering button works, so the
+    /// click or key that brought it to the front cannot land on it.
     pub(in crate::app) fn restart_download_guards(&mut self) {
         let now = Instant::now();
         for m in &mut self.state.modal_stack {
-            if let ModalForm::BrowserDownload { opened_at, .. } = &mut m.form {
-                *opened_at = now;
+            match &mut m.form {
+                ModalForm::BrowserDownload { opened_at, .. }
+                | ModalForm::BrowserDialog { opened_at, .. } => *opened_at = now,
+                _ => {}
             }
         }
     }
@@ -236,7 +292,14 @@ impl App {
                 kind,
                 input,
                 stop,
+                document_seq,
+                opened_at,
             }) => {
+                // A key or click aimed at the terminal or the page must not
+                // answer a dialog the page raised a moment ago.
+                if now.saturating_duration_since(opened_at) < SAVE_GUARD {
+                    return true;
+                }
                 if self.modal_page_is_current(tid, generation) {
                     self.window().browser_command(
                         tid,
@@ -246,7 +309,7 @@ impl App {
                         },
                     );
                     if stop {
-                        self.mute_document(tid);
+                        self.mute_document(tid, document_seq);
                     }
                 }
                 self.close_top_modal_confirm_with(|_app| {});
@@ -363,6 +426,8 @@ enum BrowserModal {
         kind: DialogKind,
         input: String,
         stop: bool,
+        document_seq: u64,
+        opened_at: Instant,
     },
     Download {
         tid: TerminalId,
@@ -387,6 +452,8 @@ impl ModalForm {
                 kind,
                 input,
                 stop_checked,
+                document_seq,
+                opened_at,
                 ..
             } => BrowserModal::Dialog {
                 tid: *tid,
@@ -395,6 +462,8 @@ impl ModalForm {
                 kind: *kind,
                 input: input.text.clone(),
                 stop: *stop_checked,
+                document_seq: *document_seq,
+                opened_at: *opened_at,
             },
             ModalForm::BrowserDownload {
                 tid,

@@ -13,7 +13,7 @@ use noriba_gallery::target_wrap::{
     OpenTarget, TARGET_LINE_CELLS, browser_confirm_height_with_host, confirm_height, open_intro,
     open_title, wrap_host, wrap_modal_target, wrap_target,
 };
-use noriba_viewer::web::{WebUrl, clean_title};
+use noriba_viewer::web::{WebUrl, clean_host, clean_title, registrable_domain};
 
 use super::*;
 use crate::browser::event::DialogKind;
@@ -73,14 +73,46 @@ impl Modal {
             generation,
             request,
             kind,
-            domain: clean_title(domain),
+            // The host is never cut (a 200-character cap could drop the
+            // registrable domain at its end): the title decides how to show it.
+            domain: clean_host(domain),
             message: clean_message(message),
             input: prompt_field(default_text),
             offer_mute,
             stop_checked: false,
+            top_domain: String::new(),
+            document_seq: 0,
+            opened_at: Instant::now(),
         };
         // An alert has its one OK button; the others start on the safe side.
         Self::browser_modal(form, 0)
+    }
+
+    /// What the App knows of the page that raised the dialog: the top frame's
+    /// host (for a frame with no usable origin), the document, and whether
+    /// the page held the keyboard when the dialog arrived. A prompt then
+    /// starts on Cancel with its field unfocused, so text typed for the
+    /// terminal lands on the safe side.
+    pub fn with_dialog_context(
+        mut self,
+        top_host: &str,
+        document_seq: u64,
+        page_held_keyboard: bool,
+    ) -> Self {
+        if let ModalForm::BrowserDialog {
+            kind,
+            top_domain,
+            document_seq: seq,
+            ..
+        } = &mut self.form
+        {
+            *top_domain = clean_host(top_host);
+            *seq = document_seq;
+            if *kind == DialogKind::Prompt && !page_held_keyboard {
+                self.focused_ordinal = 1;
+            }
+        }
+        self
     }
 
     /// An executable download: save or discard. Discard is the initial focus.
@@ -306,13 +338,62 @@ pub(super) fn is_alert(form: &ModalForm) -> bool {
 pub(super) fn title(form: &ModalForm) -> Cow<'static, str> {
     match form {
         ModalForm::OpenInBrowser { .. } => open_title(OpenTarget::NoribaBrowser).into(),
-        ModalForm::BrowserDialog { kind, domain, .. } => match kind {
+        ModalForm::BrowserDialog { kind, .. } => match kind {
             DialogKind::BeforeUnload => "Leave this page?".into(),
-            _ => format!("{domain} says").into(),
+            _ => dialog_subject(form).title.into(),
         },
         ModalForm::BrowserDownload { .. } => "Save this file?".into(),
         ModalForm::ClearBrowserData => "Clear browser data?".into(),
         _ => unreachable!("not a browser form"),
+    }
+}
+
+/// The longest title (in characters) that is drawn whole in the modal.
+const TITLE_FITS_CHARS: usize = 32;
+
+/// Who a page dialog speaks for. The title names the registrable domain
+/// (never cut); one that does not fit says so in general terms and the full
+/// host goes in the body, wrapped over as many lines as it needs.
+struct DialogSubject {
+    title: String,
+    /// Body lines naming the host when the title could not.
+    host_lines: Vec<String>,
+}
+
+fn dialog_subject(form: &ModalForm) -> DialogSubject {
+    let ModalForm::BrowserDialog {
+        domain, top_domain, ..
+    } = form
+    else {
+        unreachable!("a dialog form");
+    };
+    // An empty origin (a data: / srcdoc / blob: frame, a sandboxed one) must
+    // never read as noriba speaking: name the page it is embedded in.
+    let embedded = domain.is_empty();
+    let host = if embedded { top_domain } else { domain };
+    let registrable = registrable_domain(host);
+    let full = if embedded {
+        format!("An embedded page on {registrable} says")
+    } else {
+        format!("{registrable} says")
+    };
+    if full.chars().count() <= TITLE_FITS_CHARS {
+        return DialogSubject {
+            title: full,
+            host_lines: Vec::new(),
+        };
+    }
+    DialogSubject {
+        title: if embedded {
+            "An embedded page says".into()
+        } else {
+            "This page says".into()
+        },
+        host_lines: if embedded {
+            wrap_target(&format!("on {registrable}"), TARGET_LINE_CELLS, usize::MAX)
+        } else {
+            wrap_target(host, TARGET_LINE_CELLS, usize::MAX)
+        },
     }
 }
 
@@ -405,12 +486,21 @@ pub(super) fn body_lines(form: &ModalForm, is_macos: bool) -> Vec<String> {
         ModalForm::BrowserDialog {
             kind: DialogKind::BeforeUnload,
             domain,
+            top_domain,
             ..
         } => vec![
             "Changes you made may not be saved.".to_string(),
-            domain.clone(),
+            if domain.is_empty() {
+                top_domain.clone()
+            } else {
+                domain.clone()
+            },
         ],
-        ModalForm::BrowserDialog { message, .. } => wrapped_message(message),
+        ModalForm::BrowserDialog { message, .. } => {
+            let mut lines = dialog_subject(form).host_lines;
+            lines.extend(wrapped_message(message));
+            lines
+        }
         ModalForm::BrowserDownload { file_name, .. } => {
             let mut lines = wrap_target(
                 &format!("{file_name} can run programs on your computer."),
@@ -613,7 +703,7 @@ mod tests {
         };
         assert_eq!(domain, "docs.google.com");
         assert_eq!(message, "line one\nlinetwo");
-        assert_eq!(title(&m.form), "docs.google.com says");
+        assert_eq!(title(&m.form), "google.com says");
     }
 
     #[test]

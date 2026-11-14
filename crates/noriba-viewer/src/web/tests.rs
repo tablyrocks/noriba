@@ -250,3 +250,15 @@ fn parse_serialized_accepts_what_parse_serialized_even_past_the_cap() {
         Err(WebUrlError::HiddenCharacter)
     );
 }
+
+#[test]
+fn registrable_domain_and_clean_host() {
+    assert_eq!(registrable_domain("a.b.example.co.uk"), "example.co.uk");
+    assert_eq!(registrable_domain("foo.blogspot.com"), "foo.blogspot.com");
+    assert_eq!(registrable_domain("127.0.0.1"), "127.0.0.1");
+    assert_eq!(registrable_domain("localhost"), "localhost");
+    assert_eq!(registrable_domain(""), "");
+    let long = format!("accounts.google.com.{}.evil.example", "a".repeat(180));
+    assert_eq!(clean_host(&long), long, "no length cap");
+    assert_eq!(clean_host("a\u{202E}b .c"), "ab.c");
+}
