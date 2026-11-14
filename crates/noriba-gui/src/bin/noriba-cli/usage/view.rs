@@ -6,10 +6,11 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         group: Group::View,
         name: "open",
-        summary: "show a Markdown, PDF or source file in the viewer",
+        summary: "show a Markdown, PDF or source file, or a web page",
         synopsis: &[
             "noriba-cli view open <file>[:<line>[-<line>]]",
             "noriba-cli view open <file> p.<n>",
+            "noriba-cli view open <URL>",
         ],
         args: &[
             ArgSpec {
@@ -20,16 +21,23 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "p.<n>",
                 help: "open a PDF at page <n>",
             },
+            ArgSpec {
+                name: "<URL>",
+                help: "a web page (an http:// or https:// address), shown in
+this terminal's browser",
+            },
         ],
         flags: &[],
         notes: &[
             "A quote copied from the viewer works as is; p.<n> shows a PDF",
-            "at page <n>.",
-            "`noriba-cli open <file>` is a shortcut that takes the path as is.",
+            "at page <n>. A <URL> takes no page or line.",
+            "`noriba-cli open <file> | <URL>` is a shortcut that takes the path",
+            "as is.",
         ],
         examples: &[
             "noriba-cli view open docs/plan.md:12-20",
             "noriba-cli view open paper.pdf p.3",
+            "noriba-cli view open http://localhost:3000",
         ],
         exit: EXIT,
     },
@@ -112,23 +120,55 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         group: Group::View,
         name: "status",
-        summary: "which file and which line / page is on screen",
-        synopsis: &["noriba-cli view status"],
+        summary: "which file (line / page) or web page is on screen",
+        synopsis: &["noriba-cli view status [--web | --file]"],
         args: &[],
-        flags: &[],
-        notes: &[],
-        examples: &["noriba-cli view status"],
+        flags: &[
+            FlagSpec {
+                name: "--web",
+                aliases: &[],
+                value: None,
+                help: "ask about this terminal's web page",
+            },
+            FlagSpec {
+                name: "--file",
+                aliases: &[],
+                value: None,
+                help: "ask about this terminal's file viewer",
+            },
+        ],
+        notes: &[
+            "Without a flag, it asks about the one in front.",
+            "--web and --file exclude each other.",
+        ],
+        examples: &["noriba-cli view status", "noriba-cli view status --web"],
         exit: EXIT,
     },
     CommandSpec {
         group: Group::View,
         name: "close",
-        summary: "close this terminal's viewer",
-        synopsis: &["noriba-cli view close"],
+        summary: "close this terminal's viewer or web page",
+        synopsis: &["noriba-cli view close [--web | --file]"],
         args: &[],
-        flags: &[],
-        notes: &[],
-        examples: &["noriba-cli view close"],
+        flags: &[
+            FlagSpec {
+                name: "--web",
+                aliases: &[],
+                value: None,
+                help: "close this terminal's web page",
+            },
+            FlagSpec {
+                name: "--file",
+                aliases: &[],
+                value: None,
+                help: "close this terminal's file viewer",
+            },
+        ],
+        notes: &[
+            "Without a flag, it closes the one in front.",
+            "--web and --file exclude each other.",
+        ],
+        examples: &["noriba-cli view close", "noriba-cli view close --web"],
         exit: EXIT,
     },
 ];

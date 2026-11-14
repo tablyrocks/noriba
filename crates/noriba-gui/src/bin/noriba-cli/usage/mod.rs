@@ -204,7 +204,7 @@ pub(crate) fn render_usage() -> String {
         "File viewer",
         Group::View,
         &[
-            "noriba-cli open <file>            (shortcut for view open)",
+            "noriba-cli open <file> | <URL>    (shortcut for view open)",
             "noriba-cli close                  (shortcut for view close)",
         ],
     );

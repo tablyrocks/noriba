@@ -420,7 +420,7 @@ tests = [
 
 [[item]]
 id = "VIEW-016"
-title = "Page messages: copy (Quote / Plain, copy on select), links (http / https to the browser after URL validation at the sink, relative .md into the viewer with percent-decoding, .. refused, nothing else), scroll (kept only when it carries the version of the active viewer's document: another version, none or null is dropped) and focus-terminal are handled; malformed messages are ignored"
+title = "Page messages: copy (Quote / Plain, copy on select), links (an http / https link whose text is its target opens in noriba's own browser and nothing goes through the OS opener, a URL refused by the link check records nothing, relative .md into the viewer with percent-decoding, .. refused, nothing else), scroll (kept only when it carries the version of the active viewer's document: another version, none or null is dropped) and focus-terminal are handled; malformed messages are ignored"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -552,7 +552,7 @@ expect = "The elapsed time is recorded and compared with the previous record; a 
 
 [[item]]
 id = "VIEW-022"
-title = "Exit leaves no crash report. Windows: a real WebView2 that has run its script, resource, mouse, wheel and key-event paths is shut down by shutdown_viewers() and the process returns from main (the gate runs the debug build; the release build is a hand check); the ignored self-checks in the same binary, which skip the shutdown and must leave a report, are run by hand with --include-ignored. macOS: a child process with a ready, focused WKWebView quits for real (post_quit -> NSApplication terminate:, and from the ExitApp sheet attached over the page by clicking its Quit button); applicationWillTerminate: has released the page, the child exits 0, writes no crash report (signal handler on a temp reports folder) and the page's WebContent process (pid from WebKit's _webProcessIdentifier) is gone afterwards; the ignored leak role (release skipped) only records what happens"
+title = "Exit leaves no crash report. Windows: a real WebView2 that has run its script, resource, mouse, wheel and key-event paths is shut down by shutdown_webviews() and the process returns from main (the gate runs the debug build; the release build is a hand check); the ignored self-checks in the same binary, which skip the shutdown and must leave a report, are run by hand with --include-ignored. macOS: a child process with a ready, focused WKWebView quits for real (post_quit -> NSApplication terminate:, and from the ExitApp sheet attached over the page by clicking its Quit button); applicationWillTerminate: has released the page, the child exits 0, writes no crash report (signal handler on a temp reports folder) and the page's WebContent process (pid from WebKit's _webProcessIdentifier) is gone afterwards; the ignored leak role (release skipped) only records what happens"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -632,7 +632,7 @@ tests = [
 
 [[item]]
 id = "VIEW-026"
-title = "A copy requested in the real page puts the Quote text on the clipboard, and a scroll in the real page is remembered by the App (macOS also: a link click in the real page opens the URL through the side effect and does not navigate the page)"
+title = "A copy requested in the real page puts the Quote text on the clipboard, and a scroll in the real page is remembered by the App (macOS also: with open_links_in = system a link click in the real page shows the OS-browser confirmation without navigating the page, and confirming it opens the URL through the side effect)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -717,7 +717,7 @@ tests_windows = [
   "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_for_a_background_terminals_viewer_is_refused",
   "noriba-gui[test:viewer_webview_windows]::page_focus_and_key_events_reach_the_app_and_router",
   "noriba-gui[test:viewer_webview_windows]::a_real_page_focus_change_reaches_the_app",
-  "noriba-gui[lib]::platform::windows::viewer::input::tests::the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases",
+  "noriba-gui[lib]::platform::windows::webview_common::input::tests::the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases",
 ]
 
 [[item]]
@@ -732,7 +732,7 @@ tests = [
 
 [[item]]
 id = "VIEW-032"
-title = "Failure reporting: a crashed page is reloaded once and a second crash within 30 s of that reload is reported (no reload loop; the shared rule viewer::crash) and a later failure changes nothing; giving up on a focused page clears the viewer focus and hands keyboard focus back (Windows: to the window; macOS: the terminal becomes first responder); a page that cannot be created puts its text in the body and creates nothing. Windows also: a missing WebView2 Runtime is reported likewise; a real browser-process exit (the process is killed) is reported at once as a browser exit, without a reload; a real render-process exit (the renderer is killed) reloads the page in a new renderer and killing that one within 30 s is reported; after giving up, shutdown_viewers runs and the host is gone; a platform error replaces the body status. macOS also: a WKWebView that cannot be created is never retried; a termination before the shell's first navigation committed loads the shell again"
+title = "Failure reporting: a crashed page is reloaded once and a second crash within 30 s of that reload is reported (no reload loop; the shared rule viewer::crash) and a later failure changes nothing; giving up on a focused page clears the viewer focus and hands keyboard focus back (Windows: to the window; macOS: the terminal becomes first responder); a page that cannot be created puts its text in the body and creates nothing. Windows also: a missing WebView2 Runtime is reported likewise; a real browser-process exit (the process is killed) is reported at once as a browser exit, without a reload; a real render-process exit (the renderer is killed) reloads the page in a new renderer and killing that one within 30 s is reported; after giving up, shutdown_webviews runs and the host is gone; a platform error replaces the body status. macOS also: a WKWebView that cannot be created is never retried; a termination before the shell's first navigation committed loads the shell again"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -926,7 +926,7 @@ expect = "While the page is clicked the terminal cursor is hollow and Cmd+C copi
 
 [[item]]
 id = "VIEW-043"
-title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_viewers lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close. The controller-queued role holds the controller's result with a test seam so the race with a synchronous completion cannot hide the state; the hold releases into a ready WebView"
+title = "Windows viewer host robustness: exiting while the WebView2 is being created (right after the first frame, or with the controller's result queued and unapplied) and after an attach that failed once its visual was added leaves no crash report (shutdown_webviews lets a creation finish for at most 2 s with the handler suspended, so no message reaches the App while it pumps, and closes queued controllers; a failed attach closes the controller and removes its visual) and the failed attach is reported with the create-failed text; a WM_NORIBA_VIEWER dispatched while a handler runs neither re-enters the handler nor is lost (posted again after the outermost one); a declaration or a minimize / restore made while the host is taken out is applied by the next flush; document images are read on at most 4 pooled worker threads and every queued read completes. RENDER_PROCESS_UNRESPONSIVE is ignored (roadmap Backlog 5.3). The exit roles also pass with the defensive closes removed (2026-10-08): they pin the result, not the need for each close. The controller-queued role holds the controller's result with a test seam so the race with a synchronous completion cannot hide the state; the hold releases into a ready WebView"
 introduced = "v0.5.0"
 os = ["windows"]
 kind = "auto"
@@ -1472,4 +1472,16 @@ tests = [
   "noriba-gui[bin:noriba-cli]::usage::tests::every_command_help_names_its_args_flags_and_examples",
   "noriba-gui[test:noriba_cli]::group_help_exits_zero_and_a_bare_group_exits_two",
   "noriba-gui[test:noriba_cli]::child_help_prints_on_stdout_and_exits_zero_outside_noriba",
+]
+
+[[item]]
+id = "VIEW-072"
+title = "noriba-cli view open --help names the <URL> form with an http:// example, view status --help and view close --help list --web and --file with their notes, the top-level usage keeps open <file> | <URL>, and the parser accepts exactly the flags the table lists"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::usage::tests::web_page_forms_of_view_are_in_the_table",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::table_and_parser_agree",
+  "noriba-gui[bin:noriba-cli]::args::tests::view_close_and_status_take_web_or_file",
 ]
