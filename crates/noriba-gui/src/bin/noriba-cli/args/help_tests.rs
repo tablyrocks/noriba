@@ -1,7 +1,7 @@
 //! Tests for `--help` / `-h` handling and the table-driven flag parsing.
 
 use super::{Cli, HelpTopic, UsageError, parse_args};
-use crate::usage::{Group, commands, render_group};
+use crate::usage::{Group, command, commands, render_command, render_group};
 use std::ffi::OsString;
 
 fn parse(line: &[&str]) -> Result<Cli, UsageError> {
@@ -151,6 +151,10 @@ fn view_open_help_and_paths() {
             at: None
         }
     );
+    // No argument, or too many, prints the view-open help as the usage error.
+    let open_help = render_command(command(Group::View, "open").unwrap());
+    assert_eq!(err(&["view", "open"]), open_help);
+    assert_eq!(err(&["view", "open", "a.pdf", "p.3", "extra"]), open_help);
 }
 
 /// Parse `<g> <name> <extra...>` with the arguments each row needs satisfied,

@@ -487,7 +487,7 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
         "close" => {
             let t = tokenize(spec(Group::Terminal, sub), rest)?;
             let [target_id] = t.positionals.as_slice() else {
-                return Err(stop_err("terminal close: expected <TERMINAL_ID>"));
+                return Err(stop_err("terminal close: expected <ID>"));
             };
             Ok(Cli::TerminalClose {
                 target_id: target_id.clone(),
