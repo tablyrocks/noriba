@@ -573,3 +573,41 @@ fn closing_a_page_while_its_view_is_being_made_leaves_no_view() {
     assert_ne!(f.window.test_browser_phase(tid), "ready");
     assert!(f.http.hits().is_empty(), "the closed page was loaded");
 }
+
+#[test]
+fn a_navigation_that_does_not_commit_restores_the_real_address() {
+    use noriba_gui::browser::state::Security;
+    let none = Route {
+        status: 204,
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let mut f = Fixture::open(&[("/a", page("A", "a")), ("/none", none)], "/a");
+    f.until("title A", |f| f.page().title == "A");
+    f.until("loaded", |f| !f.page().loading);
+    let here = f.http.url("/a");
+    let tid = f.tid;
+    f.open_url("/none");
+    // Right after the open the target is only pending: the page that shows
+    // is still the old one, with no lock.
+    {
+        let s = f.app().state().browser.get(tid).unwrap();
+        assert!(s.pending.is_some());
+        assert_eq!(s.security, Security::Other);
+        assert_eq!(s.url.as_str(), here);
+    }
+    f.until("the request was made", |f| {
+        f.http.hits().iter().any(|p| p == "/none")
+    });
+    // A 204 never commits: NavigationCompleted reports the real Source.
+    f.until("the real address came back", |f| {
+        f.app()
+            .state()
+            .browser
+            .get(tid)
+            .is_some_and(|s| s.pending.is_none())
+    });
+    let s = f.app().state().browser.get(tid).unwrap();
+    assert_eq!(s.url.as_str(), here);
+    assert_eq!(s.security, Security::Http, "the old page's own lock state");
+}

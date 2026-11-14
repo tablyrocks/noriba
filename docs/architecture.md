@@ -69,6 +69,8 @@ noriba-cli view … / msg … / terminal …
          └─ Phase A: sync_viewer_requests → App::dispatch_ipc_request (app/messaging.rs)
                ├─ view open / close / goto / find / outline / status → viewer (app/viewer*.rs);
                │     a PDF find / outline is parked until the page answers
+               ├─ view open <URL>             → OpenUrl: App::answer_browser_ipc (app/browser/ipc.rs);
+               │     view status / close with slot=web reach the web slot only
                ├─ msg join / leave / status   → answered on the UI thread
                ├─ msg list / send             → MessagingHost::submit(NetJob) (below)
                └─ terminal open / close       → App::answer_terminal_request (app/terminal_ipc.rs)
@@ -167,8 +169,7 @@ environment and the throwaway controller, `view.rs` one view, `events.rs` / `gua
 permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan) and `platform/macos/browser/`
 (WKWebView: `web_view.rs`, `navigation.rs`, `download.rs`, `clear.rs`, `ui.rs` for the sheets). Both talk to
 the App through the window's browser slot (`api.rs` / `window_api.rs`): the App declares a
-`BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back through
-`WakeFn`. Neither host registers a page-to-host channel, and neither shares an environment, data store or
+`BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back (Windows queues them and posts `WM_NORIBA_BROWSER`; macOS delivers them on the main thread with `send_event`). Neither host registers a page-to-host channel, and neither shares an environment, data store or
 resource handler with the document viewer. On Windows both hosts initialise COM through `ensure_com`, and
 `shutdown_webviews()` closes the browser, then the viewer, then COM.
 

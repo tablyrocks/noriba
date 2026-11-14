@@ -358,7 +358,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-018"
-title = "A link decides where it goes from its origin, text and target: a scanned terminal URL, or an OSC 8 / Markdown / PDF link whose shown text is the target, opens in noriba's browser without asking; a link whose text differs (also for loopback), has no text, or whose text is missing, over-long, unparsable or undecodable counts as different and asks first with the target's host; an xn-- (IDN) target always asks, for every origin; a link with userinfo, or a URL the link check refuses, opens nothing and asks nothing; the routing table is exhaustive"
+title = "A link decides where it goes from its origin, text and target: a scanned terminal URL, or an OSC 8 / Markdown link whose shown text is the target, opens in noriba's browser without asking; a PDF link always asks; a link whose text differs (also for loopback), has no text, or whose text is missing, over-long, unparsable or undecodable counts as different and asks first with the target's host; an xn-- (IDN) target always asks, for every origin; a link with userinfo, or a URL the link check refuses, opens nothing and asks nothing; the routing table is exhaustive"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -381,7 +381,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-019"
-title = "Markdown and PDF page links reach the same routing with their shown text and source: text and source decide same / different, an old page (no text or no source) and an unknown source count as different, an over-long or lone-surrogate text still asks, a link message that fails to decode still routes its href as an old page and one without a valid href opens nothing; the viewer shell sends the text and source and the protocol decodes them"
+title = "Markdown and PDF page links reach the same routing with their shown text and source: text and source decide same / different, an old page (no text or no source) and an unknown source count as different, an over-long or lone-surrogate text still asks, a link message that fails to decode still routes its href as an old page and one without a valid href opens nothing; the protocol decodes the text and source (the viewer shell's script is checked as text only, not in a real page)"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -398,7 +398,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-020"
-title = "Ctrl (Cmd) + Shift + click on a terminal link, and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
+title = "Ctrl (Cmd) + Shift + click on a terminal link (Shift applies to terminal links only), and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -451,7 +451,7 @@ tests_macos = [
 
 [[item]]
 id = "BROWSER-023"
-title = "Page text shown in a browser modal is cleaned and capped before it reaches a view (a huge message keeps its head and tail), Stop is an addition to the buttons of every dialog kind, the stop box is a row under the message that Enter and Space toggle, a prompt answers the text typed into its field, and confirming answers OK while cancelling answers the harmless answer"
+title = "Page text shown in a browser modal is cleaned and capped before it reaches a view (a huge message keeps its head and tail), Stop is an addition to the buttons of every dialog kind, the stop box is a row under the message that Enter and Space toggle, a prompt answers the text typed into its field, confirming answers OK while cancelling answers the harmless answer, and the dialog title names the registrable domain (a frame with no origin says it is embedded, and on which page)"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -463,11 +463,12 @@ tests = [
   "noriba-gui[lib]::app::tests::browser_modals::the_stop_box_is_a_row_under_the_message_that_enter_and_space_toggle",
   "noriba-gui[lib]::app::tests::browser_modals::a_prompt_answers_the_text_typed_into_its_field",
   "noriba-gui[lib]::app::tests::browser_modals::confirming_answers_ok_and_cancelling_answers_the_harmless_answer",
+  "noriba-gui[lib]::app::tests::browser_modals::the_dialog_title_names_the_registrable_domain_and_never_says_nothing",
 ]
 
 [[item]]
 id = "BROWSER-024"
-title = "Dialogs (alert / confirm / prompt / beforeunload) are shown only for the visible front web page (a hidden page, a minimized window or a page of another terminal is answered at once with the harmless answer; an occluded but not minimized window still shows it), an alert burst offers Stop on the third within 10 seconds and Stop dismisses until the next navigation, a burst beforeunload still offers Stay, and removing, replacing, closing or deleting a page answers its pending modals"
+title = "Dialogs (alert / confirm / prompt / beforeunload) are shown only for the visible front web page (a hidden page, a minimized window or a page of another terminal is answered at once with the harmless answer; an occluded but not minimized window still shows it), an alert burst offers Stop on the third within 10 seconds and Stop dismisses until the next committed document, a burst beforeunload still offers Stay, and removing, replacing, closing or deleting a page answers its pending modals"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -622,7 +623,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-033"
-title = "The page's right-click menu keeps only Cut, Copy, Paste, Select all, Copy link, Copy image, Back, Forward and Reload (Save as, Print, New window and Inspect are never allowed, separators are tidied, a menu with nothing allowed is empty), and a file dropped on the page is not delivered; checked on real pages on both OSes"
+title = "The page's right-click menu keeps only Cut, Copy, Paste, Select all, Copy link, Copy image, Back, Forward and Reload (Save as, Print, New window and Inspect are never allowed, separators are tidied, a menu with nothing allowed is empty), and external drop is switched off on the real view (a flag check on both OSes: Windows `AllowExternalDrop == false`, macOS no registered dragged types; no real file drop is simulated); the menu is checked on real pages on both OSes"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -878,7 +879,7 @@ expect = "The link under the pointer is the one that opens, the selection starts
 
 [[item]]
 id = "BROWSER-046"
-title = "A page with an invalid or self-signed certificate is not opened and cannot be proceeded past (known limit, spec section 5.13), and a file the page asks to upload goes through the OS file chooser only, on both OSes"
+title = "A page with an invalid or self-signed certificate is not opened, shows no lock and cannot be proceeded past (known limit, spec section 5.13; the lock rule itself is BROWSER-053), and a file the page asks to upload goes through the OS file chooser only, on both OSes"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "manual"
@@ -890,7 +891,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/browser/navigation.rs",
 ]
 steps = """
-1. Open https://self-signed.badssl.com/ and https://expired.badssl.com/ with `noriba-cli view open`
+1. Open https://self-signed.badssl.com/ and https://expired.badssl.com/ with `noriba-cli view open` and look at the header: no lock
 2. Open a page with an <input type=file> (for example https://www.w3schools.com/howto/howto_html_file_upload_button.asp), click it and pick a file in the OS chooser
 """
 expect = "The certificate-error pages offer no way to proceed; the file chooser is the OS's own and the page only learns the chosen file"
@@ -915,4 +916,111 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::browser_mirror::a_page_title_url_and_download_never_reach_the_mirror_list_or_screen",
+]
+
+[[item]]
+id = "BROWSER-049"
+title = "A page that is being opened is only pending: the header keeps naming the page that really shows (no lock, muted) until the engine reports the first address of the new generation, the dialog mute, download count and document_seq of that page survive an open that never commits and change when a new document commits, a navigation the strict URL parser refuses (userinfo, over 2,048 characters) shows its real host without the user name and never the previous page's, about:blank and error pages keep the last URL without a lock, and the parsers behind it (reporting parse, serialized parse) behave as specified"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::browser::tests::an_open_is_pending_until_the_first_navigated_and_never_shows_the_target_as_the_page",
+  "noriba-gui[lib]::browser::tests::an_uncommitted_open_keeps_the_dialog_mute_and_download_gate_of_the_old_document",
+  "noriba-gui[lib]::browser::tests::a_navigation_the_strict_parser_refuses_shows_its_real_host_without_userinfo",
+  "noriba-gui[lib]::browser::tests::about_blank_and_error_pages_keep_the_last_url_without_a_lock",
+  "noriba-viewer[lib]::web::tests::parse_reporting_strips_userinfo_and_has_no_length_cap",
+  "noriba-viewer[lib]::web::tests::parse_serialized_accepts_what_parse_serialized_even_past_the_cap",
+]
+
+[[item]]
+id = "BROWSER-050"
+title = "Windows: a navigation that does not commit (a 204) leaves the old page, and the header gets the real address back from NavigationCompleted"
+introduced = "v0.5.39"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::a_navigation_that_does_not_commit_restores_the_real_address",
+]
+
+[[item]]
+id = "BROWSER-051"
+title = "The lock rule is one function for both hosts (https with only secure content and a committed document gets it, http is not secure, anything else has none), a certificate error removes the lock, and the browser process exiting stops the loading state and shows Page crashed with Reload"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::browser::security::tests::the_lock_needs_https_secure_content_and_a_committed_document",
+  "noriba-gui[lib]::browser::tests::a_blocked_certificate_removes_the_lock",
+  "noriba-gui[lib]::browser::tests::the_browser_process_exiting_stops_loading_and_shows_the_crashed_body",
+  "noriba-gui[lib]::app::tests::browser_events::the_browser_process_exiting_shows_the_crashed_body_and_stops_loading",
+]
+
+[[item]]
+id = "BROWSER-052"
+title = "A page dialog is shown only when its card is on screen, ignores its answer buttons for the guard time after it appears and whenever the modal above it closes (so keys meant for a terminal never answer it), a prompt opened while the page did not hold the keyboard starts on Cancel with its field unfocused, a dialog of an older document is answered automatically when a new one commits and Stop mutes the document the dialog belongs to; download confirmations restart their Save guard when they come to the top again"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_modals::keys_right_after_a_prompt_appears_do_not_answer_it_and_it_starts_on_cancel",
+  "noriba-gui[lib]::app::tests::browser_modals::a_dialog_of_a_page_that_is_not_laid_out_is_answered_at_once",
+  "noriba-gui[lib]::app::tests::browser_modals::a_dialog_of_an_older_document_is_answered_when_a_new_one_commits_and_stop_mutes_its_own",
+  "noriba-gui[lib]::app::tests::browser_modals::a_modal_that_comes_to_the_top_again_restarts_the_answer_guards",
+]
+
+[[item]]
+id = "BROWSER-053"
+title = "A link whose serialization is longer than the typed-text cap (2,000 kanji) still opens, asks and confirms from the terminal, and arrives through noriba-cli; the open-in-your-browser button hands over a URL percent-encoded where the launcher gate would refuse it; an open over a page that holds the keyboard hands the keyboard back to the terminal"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_links::a_link_whose_serialization_passes_the_typed_text_cap_still_opens_and_confirms",
+  "noriba-gui[lib]::app::tests::browser_ipc::open_url_accepts_a_serialization_longer_than_the_typed_text_cap",
+  "noriba-gui[lib]::app::tests::browser_pane::open_in_system_browser_encodes_what_the_launcher_gate_refuses",
+  "noriba-gui[lib]::viewer::url::tests::encode_for_launcher_makes_a_serialization_pass_the_gate",
+  "noriba-gui[lib]::app::tests::browser_ipc::opening_a_url_over_a_page_that_holds_the_keyboard_hands_it_back_to_the_terminal",
+]
+
+[[item]]
+id = "BROWSER-054"
+title = "The executable-download list holds the Windows Attachment Manager high-risk and Chromium dangerous types and the macOS launchers, a long saved file name keeps its head and its extension in the confirmation and the Saved notice, and the registrable-domain / host cleaning used by the dialog title never cuts a host"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::web::download::tests::the_attachment_manager_and_chromium_dangerous_types_are_executable",
+  "noriba-viewer[lib]::web::tests::clean_file_name_keeps_head_and_the_extension_of_a_long_name",
+  "noriba-viewer[lib]::web::tests::registrable_domain_and_clean_host",
+  "noriba-gui[lib]::browser::tests::a_long_saved_file_name_keeps_its_extension_in_the_notice",
+]
+
+[[item]]
+id = "BROWSER-055"
+title = "Windows: closing a page while its view is still being made leaves no view, a hung page (RENDER_PROCESS_UNRESPONSIVE) is not a crash and is not reloaded while exited processes are, a pop-up needs a user gesture and the page's own origin (a same-origin frame still works in a real page), and the File System Access pickers do not exist"
+introduced = "v0.5.39"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::closing_a_page_while_its_view_is_being_made_leaves_no_view",
+  "noriba-gui[lib]::platform::windows::browser::events::events_tests::only_an_exited_process_is_a_failure_and_a_hung_page_is_not",
+  "noriba-gui[lib]::platform::windows::browser::events::events_tests::a_popup_needs_a_user_gesture_and_the_pages_own_origin",
+  "noriba-gui[test:browser_windows]::guards::a_popup_asked_by_a_same_origin_frame_still_opens_in_the_page",
+  "noriba-gui[test:browser_windows]::guards::the_file_system_access_pickers_do_not_exist",
+]
+
+[[item]]
+id = "BROWSER-056"
+title = "Windows: after a successful Clear browser data every loaded page is reloaded, the profile folder is renamed away at once and deleted off the UI thread, the throwaway clear controller is locked down and guarded like a page's view, and inherited WEBVIEW2_* variables are removed before the environments are made"
+introduced = "v0.5.39"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::downloads::a_clear_reloads_every_page_that_is_open",
+  "noriba-gui[test:browser_windows]::downloads::clear_data_without_any_browser_deletes_the_profile_folder",
+  "noriba-gui[lib]::platform::windows::browser::profile::tests::the_folder_is_renamed_away_at_once_and_a_missing_one_is_fine",
+  "noriba-gui[test:browser_windows]::downloads::the_throwaway_clear_controller_is_locked_down_and_guarded_like_a_page",
+  "noriba-gui[lib]::platform::windows::browser::environment::tests::only_webview2_variables_are_picked_whatever_their_case",
+  "noriba-gui[lib]::platform::windows::browser::environment::tests::scrubbing_removes_an_inherited_variable_from_the_process",
 ]

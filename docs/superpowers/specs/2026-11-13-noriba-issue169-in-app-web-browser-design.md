@@ -166,7 +166,7 @@ pub struct BrowserState {
     pub security: Security,     // Https / Http / Other
     pub notice: Option<BrowserNotice>, // blocked link, download saved, crashed, ...
     pub generation: u64,        // bumped on each OpenUrl; stale events are dropped
-    pub document_seq: u64,      // bumped on every navigation / source change (§5.14)
+    pub document_seq: u64,      // bumped when a new document commits (§5.14)
 }
 
 pub struct BrowserHub {
@@ -290,7 +290,7 @@ pub enum PaneFront { File, Web }
     - `LaunchingExternalUriScheme`: 必ず取り消して、知らせる。
     - `NewWindowRequested`: URI を確かめてから、同じ WebView で開く。
   - 表示の更新
-    - `SourceChanged` / `HistoryChanged`: URL、戻る／進む、`document_seq` を更新する。
+    - `SourceChanged` / `HistoryChanged`: URL、戻る／進むを更新する (`document_seq` は新しいドキュメントのコミットでだけ増える。§5.14)。
     - `DocumentTitleChanged`、`ContentLoading`、`NavigationCompleted`: タイトルと読み込み中の表示を更新する。
   - ダウンロード
     - `DownloadStarting`: 保存先を、ダウンロードフォルダの中の整えた名前にする。名前はサーバーのものをそのまま使わない。既定の表示は隠し、実行できる種類は確かめる (deferral を使う)。
@@ -411,7 +411,7 @@ pub enum PaneFront { File, Web }
 
 WebMCP の Issue で、次のことが守れるようにしておく。
 
-- `document_seq` は `NavigationStarting` と `SourceChanged` の両方で増やす。ホストからページに何かを呼ぶときは、`document_seq` と origin を毎回確かめ直す。あるページで集めたツールの一覧を、リダイレクトのあとの別のページで実行しないため。
+- `document_seq` は新しいドキュメントがコミットされたときだけ増やす (Windows は非エラーページの `ContentLoading`、macOS は `didCommitNavigation`)。ダウンロード、204、中断した移動、同じドキュメント内の変更 (`pushState`、フラグメント) では増やさない。`open` が渡した URL はコミットされるまで「保留中」で、ヘッダーは本当に表示しているページのアドレスを、鍵なしで出す。ホストからページに何かを呼ぶときは、`document_seq` と origin を毎回確かめ直す。あるページで集めたツールの一覧を、リダイレクトのあとの別のページで実行しないため。
 - WebView2 の `ExecuteScript` は、ページと同じ世界で動く (isolated world が無い)。だから、ページから返ってきた値は、全部信用しない前提で扱う。
 - ログイン情報の保存先は、全部のプロジェクトで共有される。だから、サイトごとの許可は、プロジェクトごと (またはターミナルごと) にも分ける必要がある。
 - 本物の WebMCP を使うための起動引数は、保存先ごとに決まる (§5.7)。保存先を分けるかどうかを決めてから、橋渡しを作る。
