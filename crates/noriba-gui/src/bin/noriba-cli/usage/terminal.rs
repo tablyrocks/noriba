@@ -40,7 +40,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--role",
                 aliases: &[],
                 value: Some("<ROLE>"),
-                help: "join messaging with this role right after the tab\nopens (implies --auto-enter)",
+                help: "join messaging with this role before the command\nreturns (implies --auto-enter)",
             },
             FlagSpec {
                 name: "--desc",

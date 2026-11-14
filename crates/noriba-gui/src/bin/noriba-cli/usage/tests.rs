@@ -248,4 +248,44 @@ fn usage_notes_appear_only_in_the_top_level_help() {
         "{term}"
     );
     assert!(!term.contains("NOTES:"), "{term}");
+    // ...and each moved fact is still said by a row of the child help.
+    for (text, facts) in [
+        (
+            &join,
+            &[
+                "as is, without the sender line",
+                "(for a plain shell that runs delivered commands)",
+                "screen private",
+            ][..],
+        ),
+        (
+            &send,
+            &[
+                "read from stdin when omitted",
+                "(one trailing newline is dropped)",
+                "waits the whole window",
+                "1-3 s",
+            ][..],
+        ),
+        (
+            &open,
+            &["a quote copied from", "open a PDF at page <n>"][..],
+        ),
+        (
+            &term,
+            &[
+                "after `--`; passed as is",
+                "join messaging with this role before the command",
+                "returns (implies --auto-enter)",
+            ][..],
+        ),
+    ] {
+        for fact in facts {
+            assert!(
+                text.contains(fact),
+                "{fact:?} missing
+{text}"
+            );
+        }
+    }
 }
