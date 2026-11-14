@@ -1476,7 +1476,7 @@ tests = [
 
 [[item]]
 id = "VIEW-072"
-title = "noriba-cli view open --help names the <URL> form with an http:// example, view status --help and view close --help list --web and --file with their notes, the top-level usage keeps open <file> | <URL>, and the parser accepts exactly the flags the table lists"
+title = "noriba-cli view open --help names the <URL> form with an http:// example, view status --help and view close --help list --web and --file with their notes, the close shortcut takes them too, the top-level usage keeps open <file> | <URL>, and the parser accepts exactly the flags the table lists"
 introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"

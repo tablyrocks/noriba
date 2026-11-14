@@ -25,7 +25,7 @@ The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`no
 
 ### Crate Roles and Responsibilities
 
-- **`noriba-gui`**: Application entry point (`noriba` binary) and the companion console CLI (`noriba-cli` binary, `src/bin/noriba-cli.rs`: `view` / `msg` / `terminal` subcommands over the local IPC endpoint). Wires the reactive UI, state management, windowing, and input dispatch across Windows and macOS platform backends.
+- **`noriba-gui`**: Application entry point (`noriba` binary) and the companion console CLI (`noriba-cli` binary, `src/bin/noriba-cli/` (`main.rs`, `args.rs`, `usage/`, `web.rs`): `view` / `msg` / `terminal` subcommands over the local IPC endpoint). Wires the reactive UI, state management, windowing, and input dispatch across Windows and macOS platform backends.
 - **`noriba-gallery`**: Owns the design tokens, primitives, composed widgets, and showcase binary (`cargo run -p noriba-gallery`).
 - **`noriba-render`**: Defines OS-neutral rendering abstractions (`Canvas`, `FontLoader`, `RenderBackend` traits) and the pure-Rust cell grid. Direct2D implementation for Windows; Metal and CoreText implementation for macOS.
 - **`noriba-viewer`**: Pure-Rust IPC protocol, Markdown resolution, and quote handling, plus `noriba_viewer::web` for the in-app browser: the one `WebUrl` parser (`url` and `psl` crates), the URL display split, page-title and download file-name cleaning, and the executable-type list. Shared between `noriba` and `noriba-cli`.

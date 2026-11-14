@@ -235,7 +235,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-011"
-title = "Windows: every terminal that shows a page has its own WebView2, closing the terminal closes its WebView and shutdown leaves none, and exit after the browser WebViews were shut down leaves no crash report"
+title = "Windows: closing the web pane closes the terminal's WebView2 and shutdown leaves none, and exit after the browser WebViews were shut down leaves no crash report"
 introduced = "v0.6.0"
 os = ["windows"]
 kind = "auto"
@@ -246,7 +246,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-012"
-title = "macOS: only the declared terminal's browser page is shown (exactly one of the viewer page and the browser page), a page that is not shown never keeps the keyboard, closing the terminal releases its WKWebView, shutdown releases every page and a queued turn recreates none, and a minimized window hides the page"
+title = "macOS: only the declared terminal's browser page is shown (exactly one of the viewer page and the browser page), a page that is not shown never keeps the keyboard, closing the web pane releases its WKWebView, shutdown releases every page and a queued turn recreates none, and a minimized window hides the page"
 introduced = "v0.6.0"
 os = ["macos"]
 kind = "auto"
@@ -261,13 +261,12 @@ tests = [
 
 [[item]]
 id = "BROWSER-013"
-title = "The browser keeps its login data apart from the document viewer and apart between release and debug builds: the data folder (Windows) and the store id (macOS) differ between release and debug, tests never touch the real store, and the User-Agent carries the Safari suffix"
+title = "The browser keeps its login data apart from the document viewer and apart between release and debug builds: the data folder (Windows) and the store id (macOS) differ between release and debug, tests never touch the real store, and (macOS) the User-Agent carries the Safari suffix"
 introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
   "noriba-gui[lib]::browser::tests::data_dirs_and_store_ids_differ_between_release_and_debug",
-  "noriba-gui[lib]::browser::tests::safari_suffix_uses_major_and_minor_only",
   "noriba-gui[test:browser_windows]::debug_and_release_use_different_data_folders",
 ]
 tests_macos = [
@@ -398,7 +397,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-020"
-title = "Ctrl (Cmd) + Shift + click on a terminal link (Shift applies to terminal links only), and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
+title = "Ctrl (Cmd) + Shift + click on a terminal link, and the open_links_in = \"system\" setting, go to the OS browser through the OpenExternal confirmation; Ctrl (Cmd) + click on a terminal URL opens it in noriba's browser and selects nothing; a Markdown link goes to the OS browser when the setting says so"
 introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -541,7 +540,7 @@ tests_macos = [
 
 [[item]]
 id = "BROWSER-028"
-title = "A page can never start an OS application: every external URI scheme is cancelled in every frame and reported as an app request, never launched (Windows: LaunchingExternalUriScheme; macOS: the navigation is cancelled), and neither OS opens anything for it"
+title = "A page can never start an OS application: every external URI scheme is cancelled in every frame and reported as an app request, never launched (Windows: the navigation handlers report the scheme on a real WebView2, and LaunchingExternalUriScheme is cancelled over its event arguments; macOS: the navigation is cancelled), and neither OS opens anything for it"
 introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -556,7 +555,7 @@ tests_macos = [
 
 [[item]]
 id = "BROWSER-029"
-title = "The page has no channel to noriba and cannot reach the document viewer's resources: Windows registers no WebMessageReceived and no host objects and the viewer's https://noriba.viewer resources are unreachable; macOS registers no script message handler and the noriba-viewer scheme is unreachable"
+title = "The page has no channel to noriba and cannot reach the document viewer's resources: Windows registers no WebMessageReceived and no host objects (a source scan, plus a runtime check that hostObjects is rejected and postMessage changes nothing) and the viewer's https://noriba.viewer resources are unreachable; macOS registers no script message handler and the noriba-viewer scheme is unreachable"
 introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"

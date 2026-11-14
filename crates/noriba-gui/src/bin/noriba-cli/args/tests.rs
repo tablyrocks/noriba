@@ -643,6 +643,14 @@ fn view_close_and_status_take_web_or_file() {
         })
     );
     assert_eq!(parse(&["close"]), Ok(Cli::Close { slot: None }));
+    // The `close` shortcut takes the same flags as `view close`.
+    assert_eq!(
+        parse(&["close", "--web"]),
+        Ok(Cli::Close {
+            slot: Some(Slot::Web)
+        })
+    );
+    assert!(parse(&["close", "--web", "--file"]).is_err());
     assert!(parse(&["view", "close", "--web", "--file"]).is_err());
     assert!(parse(&["view", "status", "--file", "--web"]).is_err());
     assert!(parse(&["view", "close", "--web", "junk"]).is_err());
