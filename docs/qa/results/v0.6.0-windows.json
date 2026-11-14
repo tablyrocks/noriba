@@ -3,9 +3,9 @@
   "release": "v0.6.0",
   "os": "windows",
   "os_version": "10.0.26300.9974",
-  "commit": "6bf4e111edba0f36195941a00278dd1378707e63",
+  "commit": "733f3e9926732b21c444af0fb67c409b07225c98",
   "dirty": false,
-  "started_at": "2026-11-14T11:51:31Z",
+  "started_at": "2026-11-14T12:17:52Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -421,7 +421,6 @@
       "status": "pass",
       "tests": {
         "noriba-gui[lib]::browser::tests::data_dirs_and_store_ids_differ_between_release_and_debug": "ok",
-        "noriba-gui[lib]::browser::tests::safari_suffix_uses_major_and_minor_only": "ok",
         "noriba-gui[test:browser_windows]::debug_and_release_use_different_data_folders": "ok"
       }
     },
@@ -3166,7 +3165,14 @@
     "PERSIST-007": {
       "status": "pass",
       "tests": {
-        "noriba-gui[test:modal_terminal_settings_browser]::clear_browser_data_asks_then_sends_clear_data": "ok"
+        "noriba-gui[test:modal_terminal_settings_browser]::arrows_enter_and_space_flip_the_switch": "ok",
+        "noriba-gui[test:modal_terminal_settings_browser]::clear_browser_data_asks_then_sends_clear_data": "ok",
+        "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving": "ok",
+        "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser": "ok",
+        "noriba-gui[test:modal_terminal_settings_browser]::the_terminal_tab_has_no_browser_row": "ok",
+        "noriba-gui[test:settings_persistence]::cancelling_settings_keeps_open_links_in": "ok",
+        "noriba-gui[test:settings_persistence]::open_links_in_chosen_in_settings_is_saved_and_reloaded": "ok",
+        "noriba-gui[test:settings_persistence]::opening_settings_shows_the_stored_open_links_in_and_save_keeps_it": "ok"
       }
     },
     "QAT-001": {
