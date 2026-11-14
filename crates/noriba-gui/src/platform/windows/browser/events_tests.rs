@@ -8,7 +8,7 @@ use windows::Win32::System::Com::CoTaskMemAlloc;
 use windows::core::{BOOL, PWSTR, implement};
 
 use super::{
-    on_external_uri, on_navigation_starting, popup_allowed, process_kind,
+    completion_is_current, on_external_uri, on_navigation_starting, popup_allowed, process_kind,
     reset_cert_error_on_commit,
 };
 use crate::browser::event::{BlockedKind, BrowserEvent};
@@ -244,5 +244,14 @@ fn a_certificate_error_survives_a_navigation_that_does_not_commit() {
     assert!(
         !flag.load(Ordering::Acquire),
         "a committed document starts clean"
+    );
+}
+
+#[test]
+fn only_the_newest_navigations_completion_is_reported() {
+    assert!(completion_is_current(7, 7));
+    assert!(
+        !completion_is_current(6, 7),
+        "the cancelled end of a superseded navigation must not clear pending or the spinner"
     );
 }

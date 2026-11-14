@@ -184,6 +184,14 @@ fn popup_requested_by_the_user(
     })
 }
 
+/// The end of navigation `completed` says something about the page only when
+/// it is the newest allowed top-level navigation that started: an older one
+/// (superseded by an `OpenUrl` while it loaded) ends cancelled while the new
+/// one is still in flight.
+pub(super) fn completion_is_current(completed: u64, latest_started: u64) -> bool {
+    completed == latest_started
+}
+
 /// A committed document starts its certificate state clean; a navigation
 /// that does not commit (a download link, a 204, Stay, Stop) keeps the page
 /// and so the certificate error it already had (the lock must not come back).
@@ -493,7 +501,7 @@ impl BrowserView {
                     if let Some(args) = args {
                         let mut id = 0u64;
                         if args.NavigationId(&mut id).is_ok()
-                            && id != cc.latest_nav.load(Ordering::Acquire)
+                            && !completion_is_current(id, cc.latest_nav.load(Ordering::Acquire))
                         {
                             return Ok(());
                         }
