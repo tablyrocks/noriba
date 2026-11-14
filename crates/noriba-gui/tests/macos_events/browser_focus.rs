@@ -437,10 +437,11 @@ pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
     // back unused.
     w.eval("getSelection().removeAllRanges(); 1");
     assert!(send_chord(&w.h, F::Command, "a", kc::A));
+    w.until_eval("window.__k.join()", "\"cmd+a\"");
+    w.until("WebKit sends the chord back", |_| resent.count() == 1);
     w.until("everything is selected", |w| {
         w.eval("getSelection().toString()").contains("copy me")
     });
-    assert_eq!(w.eval("window.__k.join()"), "\"cmd+a\"");
     assert_eq!(resent.count(), 1, "WebKit sent the chord back once");
     // Cmd+X cuts (the page sees the event).
     assert!(send_chord(&w.h, F::Command, "x", kc::X));

@@ -669,9 +669,15 @@ pub fn clear_data_removes_cookies() {
         "the cookie was stored: {:?}",
         w.http.hits()
     );
+    let seq = w.page().document_seq;
     w.services().request_clear_browser_data();
     wait_for_clear(&w);
     assert_eq!(w.services().take_browser_clear_failure(), None);
+    // The open page is reloaded after the clear: let that finish first.
+    w.until("the page is reloaded", |w| {
+        let p = w.page();
+        p.document_seq > seq && !p.loading
+    });
     w.eval("location.href = '/b'; 1");
     w.until_url("/b");
     let hits = w.http.hits();
