@@ -118,6 +118,8 @@ pub(super) struct BrowserHost {
 
 impl BrowserHost {
     pub(super) fn new(hwnd: HWND, cfg: BrowserHostConfig) -> Self {
+        // Folders a clear renamed away and an exit or error kept: gone now.
+        super::profile::sweep_tombstones_in_background(hwnd, cfg.data_dir.clone(), false);
         Self {
             views: HashMap::new(),
             parked: Vec::new(),
@@ -419,7 +421,6 @@ impl BrowserHost {
         }
     }
 
-    /// The throwaway controller arrived: clear the profile through it.
     /// Test-only: whether the throwaway controller (if one is alive) was
     /// locked down like a page's view, and how many guards it has.
     pub(super) fn throwaway_probe(&self) -> Option<(bool, usize)> {
@@ -441,6 +442,7 @@ impl BrowserHost {
         ))
     }
 
+    /// The throwaway controller arrived: clear the profile through it.
     fn on_throwaway(
         &mut self,
         cc: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController,
@@ -808,8 +810,13 @@ impl BrowserHost {
                 // later user at once), deleted on a worker: a big profile
                 // must not freeze the window.
                 match super::profile::tombstone_folder(&self.cfg.data_dir) {
-                    Ok(Some(tomb)) => super::profile::delete_tombstone(self.hwnd, tomb),
-                    Ok(None) => {}
+                    // The sweep deletes this tombstone and any an exit or a
+                    // failure left behind (they still hold the old logins).
+                    Ok(_) => super::profile::sweep_tombstones_in_background(
+                        self.hwnd,
+                        self.cfg.data_dir.clone(),
+                        true,
+                    ),
                     Err(e) => super::report_clear_failure(
                         self.hwnd,
                         format!("could not delete the browser data folder: {e}"),

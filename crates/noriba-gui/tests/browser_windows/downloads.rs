@@ -332,6 +332,11 @@ fn clear_data_without_any_browser_deletes_the_profile_folder() {
     let data = f.dir.path().join("browser");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("sentinel"), "x").unwrap();
+    // A folder an earlier clear renamed away and an exit left behind: the
+    // next clear removes it too (it still holds the old logins).
+    let leftover = f.dir.path().join("browser.deleting-0");
+    std::fs::create_dir_all(&leftover).unwrap();
+    std::fs::write(leftover.join("old-cookie"), "x").unwrap();
     // No frame has run: no environment was ever made.
     f.window.request_clear_browser_data();
     assert!(!data.exists(), "the profile folder was not deleted");

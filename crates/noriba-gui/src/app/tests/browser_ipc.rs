@@ -333,3 +333,17 @@ fn opening_a_url_over_a_page_that_holds_the_keyboard_hands_it_back_to_the_termin
         "page A's typing must not reach page B"
     );
 }
+
+#[test]
+fn open_url_refuses_a_serialization_past_sixteen_times_the_typed_cap() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = app_with_two();
+    let max = 16 * noriba_viewer::web::MAX_URL_CHARS;
+    let prefix = "https://a.example/";
+    let ok = format!("{prefix}{}", "x".repeat(max - prefix.len()));
+    assert!(open_url(&mut app, a, &ok).ok, "at the cap");
+    let too_long = format!("{ok}x");
+    let resp = open_url(&mut app, a, &too_long);
+    assert!(!resp.ok);
+    assert!(resp.error.unwrap_or_default().contains("too long"));
+}

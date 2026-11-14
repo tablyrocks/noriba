@@ -144,26 +144,54 @@ pub(super) fn tombstone_folder(
     }
 }
 
-/// Delete a folder `tombstone_folder` made, off the UI thread (it can take
-/// seconds for a big profile). A failure is told through the same notice as
-/// every other failed clear.
-pub(super) fn delete_tombstone(hwnd: HWND, tomb: std::path::PathBuf) {
+/// Delete every `<data folder name>.deleting-*` sibling of `data_dir`: the
+/// folders `tombstone_folder` renamed away, including the ones an exit or a
+/// failure left behind (they still hold the old logins). Returns the first
+/// error after trying them all.
+pub(super) fn sweep_tombstones(data_dir: &std::path::Path) -> std::io::Result<()> {
+    let (Some(parent), Some(name)) = (data_dir.parent(), data_dir.file_name()) else {
+        return Ok(());
+    };
+    let prefix = format!("{}.deleting-", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Ok(());
+    };
+    let mut first_error = None;
+    for entry in entries.filter_map(Result::ok) {
+        if entry.file_name().to_string_lossy().starts_with(&prefix)
+            && let Err(e) = std::fs::remove_dir_all(entry.path())
+        {
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// Sweep the tombstones off the UI thread (a big profile takes seconds). With
+/// `report`, a failure is told through the notice of every failed clear; at
+/// host start (`report` false) it is only logged.
+pub(super) fn sweep_tombstones_in_background(
+    hwnd: HWND,
+    data_dir: std::path::PathBuf,
+    report: bool,
+) {
     let raw = hwnd.0 as isize;
     let spawned = std::thread::Builder::new()
         .name("noriba-browser-clear".into())
         .spawn(move || {
-            if let Err(e) = std::fs::remove_dir_all(&tomb) {
-                super::report_clear_failure(
-                    HWND(raw as *mut core::ffi::c_void),
-                    format!("could not delete the browser data folder: {e}"),
-                );
+            if let Err(e) = sweep_tombstones(&data_dir) {
+                if report {
+                    super::report_clear_failure(
+                        HWND(raw as *mut core::ffi::c_void),
+                        format!("could not delete the browser data folder: {e}"),
+                    );
+                } else {
+                    tracing::warn!(error = %e, "browser: sweeping old profile folders failed");
+                }
             }
         });
     if let Err(e) = spawned {
-        super::report_clear_failure(
-            hwnd,
-            format!("could not delete the browser data folder: {e}"),
-        );
+        tracing::warn!(error = %e, "browser: could not start the profile sweep");
     }
 }
 
@@ -286,6 +314,28 @@ mod tests {
                 .to_string_lossy()
                 .starts_with("browser.deleting-")
         );
+    }
+
+    #[test]
+    fn the_sweep_removes_every_tombstone_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("browser");
+        std::fs::create_dir_all(data.join("keep")).unwrap();
+        for n in ["browser.deleting-1", "browser.deleting-22"] {
+            std::fs::create_dir_all(dir.path().join(n).join("sub")).unwrap();
+            std::fs::write(dir.path().join(n).join("sub").join("f"), "x").unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("browser-debug.deleting-3")).unwrap();
+        std::fs::create_dir_all(dir.path().join("other")).unwrap();
+        sweep_tombstones(&data).unwrap();
+        assert!(data.join("keep").exists(), "the live profile stays");
+        assert!(!dir.path().join("browser.deleting-1").exists());
+        assert!(!dir.path().join("browser.deleting-22").exists());
+        assert!(dir.path().join("browser-debug.deleting-3").exists());
+        assert!(dir.path().join("other").exists());
+        // Nothing to sweep, or no folder at all, is fine.
+        sweep_tombstones(&data).unwrap();
+        sweep_tombstones(&dir.path().join("missing").join("browser")).unwrap();
     }
 
     #[test]

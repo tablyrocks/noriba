@@ -9,6 +9,10 @@ use super::super::App;
 use super::super::viewer::tid_of;
 use crate::state::ids::TerminalId;
 
+/// The longest serialized URL `OpenUrl` accepts (the typed-text cap, 9
+/// characters per percent-encoded character at worst, rounded up).
+const MAX_SERIALIZED_URL_CHARS: usize = 16 * noriba_viewer::web::MAX_URL_CHARS;
+
 /// What `view status` says when a slot is asked for but holds nothing.
 pub(in crate::app) const NO_PAGE: &str = "no web page is open in the viewer";
 
@@ -32,6 +36,14 @@ impl App {
         let Some(tid) = tid_of(terminal, &self.state) else {
             return IpcResponse::err("unknown terminal");
         };
+        // A generous cap: the serialization of a typed URL can be 9 times its
+        // text, but not unbounded (any process of the user can send 64 KB).
+        if url.chars().count() > MAX_SERIALIZED_URL_CHARS {
+            return IpcResponse::err(format!(
+                "cannot open the URL: {}",
+                url_error_text(&WebUrlError::TooLong)
+            ));
+        }
         // The CLI sends the serialization of a URL it already parsed (with the
         // typed-text cap): percent-encoding can inflate that past the cap.
         match WebUrl::parse_serialized(url) {

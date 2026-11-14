@@ -352,7 +352,12 @@ pub(super) fn title(form: &ModalForm) -> Cow<'static, str> {
 }
 
 /// The longest title (in characters) that is drawn whole in the modal.
-const TITLE_FITS_CHARS: usize = 32;
+const TITLE_FITS_CHARS: usize = 26;
+
+/// Cells of a body line that always fit the 360 DIP body in the proportional
+/// body font even for wide letters (about 10 DIP each): a host is wrapped at
+/// this width, never cut.
+const HOST_BODY_CELLS: usize = 30;
 
 /// Who a page dialog speaks for. The title names the registrable domain
 /// (never cut); one that does not fit says so in general terms and the full
@@ -393,9 +398,9 @@ fn dialog_subject(form: &ModalForm) -> DialogSubject {
             "This page says".into()
         },
         host_lines: if embedded {
-            wrap_target(&format!("on {registrable}"), TARGET_LINE_CELLS, usize::MAX)
+            wrap_target(&format!("on {registrable}"), HOST_BODY_CELLS, usize::MAX)
         } else {
-            wrap_target(host, TARGET_LINE_CELLS, usize::MAX)
+            wrap_target(host, HOST_BODY_CELLS, usize::MAX)
         },
     }
 }
@@ -435,7 +440,7 @@ pub(super) fn host_view(form: &ModalForm) -> Vec<HostLineView> {
     let ModalForm::OpenInBrowser { url, .. } = form else {
         return Vec::new();
     };
-    let Ok(parsed) = WebUrl::parse(url) else {
+    let Ok(parsed) = WebUrl::parse_serialized(url) else {
         return Vec::new();
     };
     let d = parsed.display();
@@ -491,14 +496,21 @@ pub(super) fn body_lines(form: &ModalForm, is_macos: bool) -> Vec<String> {
             domain,
             top_domain,
             ..
-        } => vec![
-            "Changes you made may not be saved.".to_string(),
-            if domain.is_empty() {
-                top_domain.clone()
-            } else {
-                domain.clone()
-            },
-        ],
+        } => {
+            let mut lines = vec!["Changes you made may not be saved.".to_string()];
+            // The whole host, wrapped: its end is the registrable domain and
+            // must not be elided by the drawing.
+            lines.extend(wrap_target(
+                if domain.is_empty() {
+                    top_domain
+                } else {
+                    domain
+                },
+                HOST_BODY_CELLS,
+                usize::MAX,
+            ));
+            lines
+        }
         ModalForm::BrowserDialog { message, .. } => {
             let mut lines = dialog_subject(form).host_lines;
             lines.extend(wrapped_message(message));
@@ -707,6 +719,61 @@ mod tests {
         assert_eq!(domain, "docs.google.com");
         assert_eq!(message, "line one\nlinetwo");
         assert_eq!(title(&m.form), "google.com says");
+    }
+
+    #[test]
+    fn a_link_past_the_typed_text_cap_still_gets_its_host_headline() {
+        let url = WebUrl::parse(&format!("https://docs.example.org/{}", "あ".repeat(2000)))
+            .unwrap()
+            .as_str()
+            .to_owned();
+        assert!(url.chars().count() > noriba_viewer::web::MAX_URL_CHARS);
+        let lines = host_of(&url);
+        assert!(!lines.is_empty(), "the host headline was dropped");
+        let joined: String = lines
+            .iter()
+            .map(|l| format!("{}{}", l.dim, l.strong))
+            .collect();
+        assert_eq!(joined, "docs.example.org");
+    }
+
+    #[test]
+    fn a_long_host_is_wrapped_never_cut_in_the_title_fallback_and_the_beforeunload_body() {
+        let host = format!(
+            "accounts.google.com.{}.evil-registrable-domain.example",
+            "a".repeat(40)
+        );
+        // A registrable domain of 27 characters does not fit the title.
+        let m = Modal::browser_dialog(
+            TerminalId::new(),
+            &request(DialogKind::Alert, &host, "m"),
+            false,
+        );
+        assert_eq!(title(&m.form), "This page says");
+        let body = body_lines(&m.form, false);
+        assert!(
+            body.iter().all(|l| l.chars().count() <= HOST_BODY_CELLS),
+            "{body:?}"
+        );
+        assert_eq!(
+            body[..body.len() - 1].concat(),
+            host,
+            "the whole host, in order"
+        );
+        // beforeunload: the same wrapping, the registrable domain at the end.
+        let u = Modal::browser_dialog(
+            TerminalId::new(),
+            &request(DialogKind::BeforeUnload, &host, ""),
+            false,
+        );
+        let body = body_lines(&u.form, false);
+        assert_eq!(body[0], "Changes you made may not be saved.");
+        assert!(
+            body[1..]
+                .iter()
+                .all(|l| l.chars().count() <= HOST_BODY_CELLS)
+        );
+        assert_eq!(body[1..].concat(), host);
     }
 
     #[test]

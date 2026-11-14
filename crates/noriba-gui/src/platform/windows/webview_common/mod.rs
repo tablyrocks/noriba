@@ -3,6 +3,7 @@
 //! and the focus decision. They hold no per-page state and queue nothing, so
 //! the viewer and the browser keep their own hosts and callbacks.
 
+pub(in crate::platform::windows) mod env_scrub;
 pub(in crate::platform::windows) mod focus;
 pub(in crate::platform::windows) mod input;
 pub(in crate::platform::windows) mod settle;
@@ -37,6 +38,14 @@ pub(in crate::platform::windows) fn release_com() {
 
 /// A WebView2 Runtime is installed (checked before creating anything).
 pub(in crate::platform::windows) fn runtime_available() -> bool {
+    // The check and the creation must see the same environment.
+    env_scrub::begin();
+    let ok = runtime_present();
+    env_scrub::end();
+    ok
+}
+
+fn runtime_present() -> bool {
     use windows::core::{PCWSTR, PWSTR};
     let mut version = PWSTR::null();
     let ok = unsafe {

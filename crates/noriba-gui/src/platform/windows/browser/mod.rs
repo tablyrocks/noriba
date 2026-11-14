@@ -16,7 +16,6 @@ mod context_menu;
 mod dialogs;
 mod downloads;
 mod environment;
-pub(in crate::platform::windows) use environment::scrub_inherited_environment;
 mod events;
 mod guards;
 #[cfg(test)]

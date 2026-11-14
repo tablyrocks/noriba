@@ -56,6 +56,7 @@ impl WebView {
         let hwnd_raw = hwnd.0 as isize;
         let handler =
             CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
+                crate::platform::windows::webview_common::env_scrub::end();
                 let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
                 let item = match (result, env) {
                     (Ok(()), Some(env)) => Ok(env),
@@ -67,11 +68,13 @@ impl WebView {
             }));
         let dir = HSTRING::from(data_dir.as_os_str());
         // The same protection as the browser's environment: no inherited
-        // `WEBVIEW2_*` variable changes how this one is made.
-        crate::platform::windows::browser::scrub_inherited_environment();
+        // `WEBVIEW2_*` variable changes how this one is made (put back by
+        // the completion above).
+        crate::platform::windows::webview_common::env_scrub::begin();
         unsafe {
             CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, &options, &handler)
         }
+        .inspect_err(|_| crate::platform::windows::webview_common::env_scrub::end())
         .map_err(|e| format!("CreateCoreWebView2EnvironmentWithOptions: {e}"))
     }
 

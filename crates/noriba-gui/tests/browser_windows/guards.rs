@@ -296,9 +296,11 @@ fn a_popup_asked_by_a_same_origin_frame_still_opens_in_the_page() {
 /// Probe (spec §4 [downloads]): the File System Access pickers would let a
 /// page write a file wherever the user points a Save dialog, outside the
 /// download rules. They must not exist (the environment switches the API
-/// off). The other route, a drag-out of `DownloadURL` data, needs the OS drag
-/// loop and cannot be driven from a test; it stays covered by the external
-/// drop being off and by the downloads going through the download guards.
+/// off), while the Origin Private File System that web apps use
+/// (`navigator.storage.getDirectory`, no picker, no user-visible path) stays.
+/// The other route, a drag-out of `DownloadURL` data, needs the OS drag loop:
+/// it is UNVERIFIED (turning external drops off does not cover a drag that
+/// starts in the page).
 #[test]
 fn the_file_system_access_pickers_do_not_exist() {
     let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
@@ -309,5 +311,10 @@ fn the_file_system_access_pickers_do_not_exist() {
         ),
         "\"undefined,undefined,undefined,true\"",
         "a secure context, yet no picker"
+    );
+    assert_eq!(
+        f.eval("typeof navigator.storage.getDirectory"),
+        "\"function\"",
+        "the flags took the Origin Private File System away too"
     );
 }
