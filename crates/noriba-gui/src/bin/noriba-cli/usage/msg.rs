@@ -1,8 +1,6 @@
 //! Table rows of `noriba-cli msg`.
 
-use super::{ArgSpec, CommandSpec, FlagSpec, Group};
-
-const EXIT: &str = "0 done, 1 refused or no answer, 2 usage error";
+use super::{ArgSpec, CommandSpec, EXIT, FlagSpec, Group};
 
 pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {

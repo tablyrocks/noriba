@@ -1,6 +1,6 @@
 //! Tests for the command table and its three renderers.
 
-use super::{Group, command, commands, render_command, render_group, render_usage};
+use super::{Group, command, commands, flag_label, render_command, render_group, render_usage};
 
 const GROUPS: [Group; 3] = [Group::View, Group::Msg, Group::Terminal];
 
@@ -16,12 +16,24 @@ fn every_command_help_names_its_args_flags_and_examples() {
         assert!(text.contains(&header), "{header}: header\n{text}");
         for a in spec.args {
             assert!(text.contains(a.name), "{header}: arg {}", a.name);
+            for line in a.help.lines() {
+                assert!(text.contains(line), "{header}: arg help {line:?}");
+            }
         }
         for f in spec.flags {
             assert!(text.contains(f.name), "{header}: flag {}", f.name);
             for alias in f.aliases {
                 assert!(text.contains(alias), "{header}: alias {alias}");
             }
+            // The flag's own row (not just its mention in the synopsis).
+            let row = format!("  {}", flag_label(f));
+            assert!(text.contains(&row), "{header}: flag row {row:?}");
+            for line in f.help.lines() {
+                assert!(text.contains(line), "{header}: flag help {line:?}");
+            }
+        }
+        for n in spec.notes {
+            assert!(text.contains(n), "{header}: note {n:?}");
         }
         for e in spec.examples {
             assert!(text.contains(e), "{header}: example {e}");
@@ -125,5 +137,51 @@ fn no_flag_is_listed_twice_in_a_command() {
                 seen.push(n);
             }
         }
+    }
+}
+
+#[test]
+fn child_help_layout_follows_the_spec() {
+    for spec in all_commands() {
+        let text = render_command(spec);
+        let header = format!("{} {}", spec.group.word(), spec.name);
+        let at = |s: &str| text.find(s);
+        let mut order = vec![at("USAGE:")];
+        order.push(at("FLAGS:"));
+        order.push(at("EXAMPLES:"));
+        order.push(at("EXIT:"));
+        let mut last = 0;
+        for i in order {
+            let i = i.unwrap_or_else(|| panic!("{header}: section missing\n{text}"));
+            assert!(i >= last, "{header}: sections out of order\n{text}");
+            last = i;
+        }
+        assert_eq!(
+            at("ARGUMENTS:").is_some(),
+            !spec.args.is_empty(),
+            "{header}"
+        );
+        assert_eq!(at("NOTES:").is_some(), !spec.notes.is_empty(), "{header}");
+        if let (Some(a), Some(u), Some(f)) = (at("ARGUMENTS:"), at("USAGE:"), at("FLAGS:")) {
+            assert!(
+                u < a && a < f,
+                "{header}: ARGUMENTS between USAGE and FLAGS"
+            );
+        }
+        if let (Some(n), Some(f), Some(e)) = (at("NOTES:"), at("FLAGS:"), at("EXAMPLES:")) {
+            assert!(f < n && n < e, "{header}: NOTES between FLAGS and EXAMPLES");
+        }
+        // `-h, --help` is the last row of the FLAGS block.
+        let flags = &text[at("FLAGS:").unwrap()..];
+        let block: Vec<&str> = flags
+            .lines()
+            .skip(1)
+            .take_while(|l| !l.is_empty())
+            .collect();
+        let last_row = block.iter().rev().find(|l| !l.starts_with("   ")).unwrap();
+        assert!(
+            last_row.trim_start().starts_with("-h, --help"),
+            "{header}: {block:?}"
+        );
     }
 }

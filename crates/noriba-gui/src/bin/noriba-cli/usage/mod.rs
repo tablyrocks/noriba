@@ -70,6 +70,9 @@ pub(crate) struct CommandSpec {
     pub(crate) exit: &'static str,
 }
 
+/// The exit-code line shared by the rows that do not need their own.
+pub(super) const EXIT: &str = "0 done, 1 refused or no answer, 2 usage error";
+
 /// Every row of the table, grouped in display order.
 fn table() -> impl Iterator<Item = &'static CommandSpec> {
     view::COMMANDS
@@ -220,9 +223,12 @@ pub(crate) fn render_usage() -> String {
         Group::Msg,
         &[],
     );
-    out.push_str(
-        "  A flag takes its value as the next word or as --flag=value; `--` ends the\n  flags so a message may start with `-`.\n\n  General:\n    noriba-cli --help | -h            show this help message\n    noriba-cli --version              show version\n\nRun noriba-cli <command> <sub> --help for one command's flags and examples.\n",
-    );
+    out.push_str("  A flag takes its value as the next word or as --flag=value; `--` ends the\n");
+    out.push_str("  flags so a message may start with `-`.\n\n");
+    out.push_str("  General:\n");
+    out.push_str("    noriba-cli --help | -h            show this help message\n");
+    out.push_str("    noriba-cli --version              show version\n\n");
+    out.push_str("Run `noriba-cli <command> <sub> --help` for one command's flags and examples.\n");
     out
 }
 
