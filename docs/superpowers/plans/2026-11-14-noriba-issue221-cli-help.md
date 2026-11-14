@@ -179,14 +179,14 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
 - Consumes: the built `noriba-cli` binary (Tasks 1-2).
 
 - Steps:
-- [ ] **Step 1: Write failing tests** in `tests/noriba_cli.rs`. Run each without `NORIBA_TERMINAL_ID` / `NORIBA_IPC`: call `env_remove` on both, so that the test also passes inside a noriba terminal.
+- [x] **Step 1: Write failing tests** in `tests/noriba_cli.rs`. Run each without `NORIBA_TERMINAL_ID` / `NORIBA_IPC`: call `env_remove` on both, so that the test also passes inside a noriba terminal.
   - `child_help_prints_on_stdout_and_exits_zero_outside_noriba`: `msg send --help`, `view open -h` and `terminal open --help` exit 0 with an empty stderr, and stdout starts with `noriba-cli <g> <n>:`.
   - `group_help_exits_zero_and_a_bare_group_exits_two`: `view --help` exits 0 with stdout listing `goto`. A bare `msg` exits 2 with stderr listing `send`.
   - `help_with_a_closed_stdout_still_exits_zero_without_panicking`: extend the existing loop so that it also runs `msg send --help`.
-- [ ] **Step 2: Run them and see them fail** (before Task 2 is merged into the working tree, or by reverting the `main.rs` help arms locally).
-- [ ] **Step 3: Make them pass.** No product change is expected after Task 2; any fix goes to `main.rs`.
-- [ ] **Step 4: Register every new test of Tasks 1-3** in the manifests, with `introduced = "v0.5.39"`. Run `cargo xtask qa lint`.
-- [ ] **Step 5: Commit, push and post the review verdict**
+- [x] **Step 2: Run them and see them fail** (before Task 2 is merged into the working tree, or by reverting the `main.rs` help arms locally).
+- [x] **Step 3: Make them pass.** No product change is expected after Task 2; any fix goes to `main.rs`.
+- [x] **Step 4: Register every new test of Tasks 1-3** in the manifests, with `introduced = "v0.5.39"`. Run `cargo xtask qa lint`.
+- [x] **Step 5: Commit, push and post the review verdict**
   - Commit: `test(cli): pin per-command --help end to end and register it in QA (#221)`
 
 ---
