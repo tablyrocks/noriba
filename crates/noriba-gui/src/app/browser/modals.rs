@@ -339,7 +339,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     // Re-checked: the link was validated when it was routed,
                     // but a stale confirmation must never open anything else.
-                    if let Ok(url) = WebUrl::parse(&url)
+                    if let Ok(url) = WebUrl::parse_serialized(&url)
                         && app.state.find_terminal(tid).is_some()
                     {
                         app.open_url_in_browser(tid, url);

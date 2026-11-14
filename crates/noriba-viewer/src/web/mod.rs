@@ -205,6 +205,12 @@ pub fn clean_host(raw: &str) -> String {
 /// characters removed, whitespace runs collapsed to one space, trimmed, and
 /// at most [`MAX_TITLE_CHARS`] characters.
 pub fn clean_title(raw: &str) -> String {
+    let collapsed = collapse(raw);
+    let capped: String = collapsed.chars().take(MAX_TITLE_CHARS).collect();
+    capped.trim_end().to_owned()
+}
+
+fn collapse(raw: &str) -> String {
     let mapped: String = raw
         .chars()
         .filter_map(|c| {
@@ -217,9 +223,26 @@ pub fn clean_title(raw: &str) -> String {
             }
         })
         .collect();
-    let collapsed = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
-    let capped: String = collapsed.chars().take(MAX_TITLE_CHARS).collect();
-    capped.trim_end().to_owned()
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A download's file name made safe to show, at most [`MAX_TITLE_CHARS`]
+/// characters. A longer name keeps its head and its tail (with the
+/// extension) around an ellipsis, so the part that says what kind of file it
+/// is can never be cut away (`clean_title` would cut the end).
+pub fn clean_file_name(raw: &str) -> String {
+    let name = collapse(raw);
+    let len = name.chars().count();
+    if len <= MAX_TITLE_CHARS {
+        return name;
+    }
+    let tail_len = name
+        .rsplit_once('.')
+        .map_or(0, |(_, ext)| ext.chars().count() + 1)
+        .clamp(12, 40);
+    let head: String = name.chars().take(MAX_TITLE_CHARS - 1 - tail_len).collect();
+    let tail: String = name.chars().skip(len - tail_len).collect();
+    format!("{}…{tail}", head.trim_end())
 }
 
 #[cfg(test)]

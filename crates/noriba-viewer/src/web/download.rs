@@ -44,6 +44,42 @@ pub const EXECUTABLE_EXTENSIONS: &[&str] = &[
     "sh",
     "workflow",
     "webloc",
+    // Windows Attachment Manager high-risk types and Chromium's dangerous
+    // types: they run code, mount an image or open a shortcut that does.
+    "msc",
+    "chm",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "appref-ms",
+    "settingcontent-ms",
+    "library-ms",
+    "searchconnector-ms",
+    "search-ms",
+    "xll",
+    "application",
+    "scf",
+    "inf",
+    "msp",
+    "mst",
+    "gadget",
+    "diagcab",
+    "xbap",
+    "wsc",
+    "sct",
+    "ws",
+    "hlp",
+    "website",
+    "inetloc",
+    "fileloc",
+    "afploc",
+    "ftploc",
+    "scpt",
+    "scptd",
+    "applescript",
+    "mobileconfig",
+    "shortcut",
 ];
 
 /// Device names Windows reserves in every directory, with or without an
@@ -253,6 +289,49 @@ mod tests {
         assert!(is_executable(&sanitize_file_name("Setup.EXE.")));
         assert!(is_executable("tool.Command") && is_executable("x.dmg") && is_executable("y.ps1"));
         assert!(!is_executable("report.pdf") && !is_executable("exe"));
+    }
+
+    #[test]
+    fn the_attachment_manager_and_chromium_dangerous_types_are_executable() {
+        for name in [
+            "invoice.msc",
+            "a.chm",
+            "d.ISO",
+            "d.img",
+            "d.vhd",
+            "d.vhdx",
+            "x.appref-ms",
+            "x.settingcontent-ms",
+            "x.library-ms",
+            "x.searchConnector-ms",
+            "x.search-ms",
+            "x.xll",
+            "x.application",
+            "x.scf",
+            "x.inf",
+            "x.msp",
+            "x.mst",
+            "x.gadget",
+            "x.diagcab",
+            "x.xbap",
+            "x.wsc",
+            "x.sct",
+            "x.ws",
+            "x.hlp",
+            "x.website",
+            "x.inetloc",
+            "x.fileloc",
+            "x.afploc",
+            "x.ftploc",
+            "x.scpt",
+            "x.scptd",
+            "x.applescript",
+            "x.mobileconfig",
+            "x.shortcut",
+        ] {
+            assert!(is_executable(name), "{name}");
+        }
+        assert!(!is_executable("notes.txt") && !is_executable("photo.png"));
     }
 
     #[test]

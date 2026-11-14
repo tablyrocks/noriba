@@ -528,3 +528,21 @@ fn dismissing_clears_the_notice_and_copied_is_a_timed_highlight_not_a_notice() {
     assert!(hub.expire(end));
     assert_eq!(hub.next_expiry(), None);
 }
+
+#[test]
+fn a_long_saved_file_name_keeps_its_extension_in_the_notice() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    hub.apply(
+        t,
+        g,
+        &BrowserEvent::DownloadSaved {
+            file_name: format!("{}.exe", "a".repeat(400)),
+            path: std::path::PathBuf::from("x"),
+        },
+        Instant::now(),
+    );
+    let text = hub.get(t).unwrap().notice.clone().unwrap().text;
+    assert!(text.ends_with(".exe"), "{text}");
+}

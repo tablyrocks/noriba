@@ -526,9 +526,7 @@ impl App {
     ) {
         let lower = href.to_ascii_lowercase();
         if lower.starts_with("https://") || lower.starts_with("http://") {
-            let Some(url) = crate::viewer::url::validate_link_url(href)
-                .and_then(|u| noriba_viewer::web::WebUrl::parse(&u).ok())
-            else {
+            let Some(url) = crate::viewer::url::validate_link_web(href) else {
                 return;
             };
             let origin = match source {

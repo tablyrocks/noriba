@@ -361,7 +361,9 @@ impl App {
 
     pub(super) fn browser_open_external(&mut self, tid: TerminalId) {
         if let Some(s) = self.state.browser.get(tid) {
-            let target = s.url.as_str().to_owned();
+            // Percent-encoded where the launcher gate would refuse it, so the
+            // confirmed open never silently fails.
+            let target = crate::viewer::url::encode_for_launcher(s.url.as_str());
             self.push_open_external(ExternalKind::Url, target);
         }
     }

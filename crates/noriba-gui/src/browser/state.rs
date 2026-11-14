@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::workspace::PersistedBrowser;
-use noriba_viewer::web::{MAX_URL_CHARS, WebUrl, clean_title};
+use noriba_viewer::web::{MAX_URL_CHARS, WebUrl, clean_file_name, clean_title};
 
 use super::dialog::{DialogLimiter, DownloadGate};
 use super::event::{BlockedKind, BrowserEvent};
@@ -233,7 +233,7 @@ impl BrowserHub {
             }
             BrowserEvent::DownloadSaved { file_name, path } => Some((
                 NoticeKind::Saved,
-                format!("Saved {}", clean_title(file_name)),
+                format!("Saved {}", clean_file_name(file_name)),
                 Some(NoticeAction::ShowInFolder(path.clone())),
             )),
             BrowserEvent::Crashed => {

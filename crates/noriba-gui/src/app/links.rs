@@ -12,7 +12,6 @@ use noriba_viewer::link::{
 };
 use noriba_viewer::location::Location;
 use noriba_viewer::resolve::document_kind;
-use noriba_viewer::web::WebUrl;
 
 use super::App;
 use crate::browser::link_route::LinkOrigin;
@@ -59,10 +58,7 @@ impl App {
         let LinkHit { target, shown, .. } = hit;
         match target {
             LinkTarget::Url(url) => {
-                let Some(url) = crate::viewer::url::validate_link_url(&url) else {
-                    return;
-                };
-                let Ok(url) = WebUrl::parse(&url) else {
+                let Some(url) = crate::viewer::url::validate_link_web(&url) else {
                     return;
                 };
                 let origin = match shown {

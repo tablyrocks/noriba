@@ -306,3 +306,25 @@ fn the_confirmation_renders_for_a_short_and_a_wrapped_host() {
         settle(&mut app);
     }
 }
+
+#[test]
+fn a_link_whose_serialization_passes_the_typed_text_cap_still_opens_and_confirms() {
+    let (mut app, tid) = app_with_viewer();
+    // 2,000 kanji are 18,000 characters once percent-encoded: the typed text
+    // is under the 2,048 cap, its serialization far over it.
+    let url = format!("https://example.com/{}", "あ".repeat(2000));
+    app.activate_link(tid, LinkTarget::Url(url.clone()));
+    let page = app.state().browser.get(tid).expect("it opened");
+    assert!(page.navigation_url().as_str().chars().count() > 2048);
+    assert!(app.modal_stack().is_empty());
+    // Through the confirmation (shown text differs) the answer opens it too.
+    let (mut app, tid) = app_with_viewer();
+    app.activate_link_hit(tid, hit(&url, Some("docs")), false);
+    assert_eq!(app.modal_stack().len(), 1);
+    app.dispatch(WidgetAction::ModalDestructive);
+    settle(&mut app);
+    assert!(
+        app.state().browser.get(tid).is_some(),
+        "confirmed and opened"
+    );
+}

@@ -32,7 +32,9 @@ impl App {
         let Some(tid) = tid_of(terminal, &self.state) else {
             return IpcResponse::err("unknown terminal");
         };
-        match WebUrl::parse(url) {
+        // The CLI sends the serialization of a URL it already parsed (with the
+        // typed-text cap): percent-encoding can inflate that past the cap.
+        match WebUrl::parse_serialized(url) {
             Ok(url) => {
                 self.open_url_in_browser(tid, url);
                 IpcResponse::ok()

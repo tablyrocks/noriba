@@ -152,6 +152,29 @@ fn header_actions_send_commands_and_copy_the_url() {
 }
 
 #[test]
+fn open_in_system_browser_encodes_what_the_launcher_gate_refuses() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, tid) = app_with_page();
+    let g = app.state().browser.get(tid).unwrap().generation;
+    app.on_browser_event(
+        tid,
+        g,
+        BrowserEvent::Navigated {
+            url: "https://s.example/s?q=a|b".into(),
+            can_go_back: false,
+            can_go_forward: false,
+            security: crate::browser::state::Security::Https,
+        },
+    );
+    app.dispatch(WidgetAction::BrowserOpenExternal(tid));
+    let form = &app.modal_stack().last().expect("a confirmation").form;
+    assert!(
+        matches!(form, ModalForm::OpenExternal { kind: ExternalKind::Url, target }
+            if target == "https://s.example/s?q=a%7Cb")
+    );
+}
+
+#[test]
 fn the_close_button_closes_only_the_web_slot() {
     let _guard = super::viewer_test_guard();
     let (mut app, tid) = app_with_page();

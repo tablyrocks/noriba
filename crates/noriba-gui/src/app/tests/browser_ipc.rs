@@ -301,3 +301,18 @@ fn view_status_cleans_a_title_set_behind_the_hubs_back() {
         .unwrap();
     assert!(data.ends_with("(Web, \"a b\")"), "{data}");
 }
+
+#[test]
+fn open_url_accepts_a_serialization_longer_than_the_typed_text_cap() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = app_with_two();
+    let typed = format!("https://a.example/{}", "あ".repeat(2000));
+    let serialized = noriba_viewer::web::WebUrl::parse(&typed)
+        .unwrap()
+        .as_str()
+        .to_owned();
+    assert!(serialized.chars().count() > 2048);
+    let resp = open_url(&mut app, a, &serialized);
+    assert!(resp.ok, "{resp:?}");
+    assert!(app.state().browser.get(a).is_some());
+}

@@ -262,3 +262,13 @@ fn registrable_domain_and_clean_host() {
     assert_eq!(clean_host(&long), long, "no length cap");
     assert_eq!(clean_host("a\u{202E}b .c"), "ab.c");
 }
+
+#[test]
+fn clean_file_name_keeps_head_and_the_extension_of_a_long_name() {
+    let long = format!("{}.exe", "a".repeat(300));
+    let c = clean_file_name(&long);
+    assert!(c.chars().count() <= MAX_TITLE_CHARS);
+    assert!(c.ends_with(".exe") && c.contains('…') && c.starts_with("aaaa"));
+    assert_eq!(clean_file_name("a\u{202E}b.txt"), "ab.txt");
+    assert_eq!(clean_file_name("short.pdf"), "short.pdf");
+}

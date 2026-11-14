@@ -13,7 +13,7 @@ use noriba_gallery::target_wrap::{
     OpenTarget, TARGET_LINE_CELLS, browser_confirm_height_with_host, confirm_height, open_intro,
     open_title, wrap_host, wrap_modal_target, wrap_target,
 };
-use noriba_viewer::web::{WebUrl, clean_host, clean_title, registrable_domain};
+use noriba_viewer::web::{WebUrl, clean_file_name, clean_host, clean_title, registrable_domain};
 
 use super::*;
 use crate::browser::event::DialogKind;
@@ -117,7 +117,7 @@ impl Modal {
 
     /// An executable download: save or discard. Discard is the initial focus.
     pub fn browser_download(tid: TerminalId, generation: u64, request: u64, name: &str) -> Self {
-        let file_name = clean_title(name);
+        let file_name = clean_file_name(name);
         Self::browser_modal(
             ModalForm::BrowserDownload {
                 tid,
