@@ -8,7 +8,7 @@ Code, Codex CLI and Antigravity CLI.
 
 | Skill | What the agent learns |
 |---|---|
-| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown, PDF, image, Mermaid diagram (`.mmd` / `.mermaid`) or source / text file in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`), only when you ask for it; jump to a line, page or text match and tell you what is on screen (`noriba-cli view goto` / `find` / `outline` / `status`); read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`, `src/main.rs:12-20 "…"`). |
+| [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown, PDF, image, Mermaid diagram (`.mmd` / `.mermaid`) or source / text file, or a web page (`noriba-cli view open <URL>`), in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`, `--web` / `--file` to pick the file or the page), only when you ask for it; jump to a line, page or text match and tell you what is on screen (`noriba-cli view goto` / `find` / `outline` / `status`); read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`, `src/main.rs:12-20 "…"`). |
 | [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
 | [`noriba-terminal`](noriba-terminal/SKILL.md) | Open a new terminal tab in the project window (`noriba-cli terminal open`) to visibly run processes, dev servers or auxiliary AI coding agents, and close them when finished (`noriba-cli terminal close <id>`). |
 

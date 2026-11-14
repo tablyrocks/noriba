@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.5.38** です。アプリ内のトーストに代わる OS 通知とヘッダーでの復帰操作 (#213)、コントラストを直したターミナル配色 27 種類 (#207)、色付きの行と Ink の再描画のリフロー修正 (#79, #81)、WSL のカレントディレクトリの `~` 表示 (#93)、`noriba-cli terminal open --background` (#210)、OS のライト / ダークへの追従 (#50)、CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 27 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
+現在のバージョンは **v0.6.0** です。開発サーバーやドキュメント、Google ドキュメントをビューアのペインで開けるアプリ内ウェブブラウザー (#169)、コマンドごとの `noriba-cli <グループ> <コマンド> --help` (#221)、アプリ内のトーストに代わる OS 通知とヘッダーでの復帰操作 (#213)、コントラストを直したターミナル配色 27 種類 (#207)、色付きの行と Ink の再描画のリフロー修正 (#79, #81)、WSL のカレントディレクトリの `~` 表示 (#93)、`noriba-cli terminal open --background` (#210)、OS のライト / ダークへの追従 (#50)、CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 27 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -143,6 +143,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 `view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF、画像、Mermaid の図、ソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
+- `noriba-cli view <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli view --help` はコマンドの一覧です (`msg` と `terminal` も同じ)。ヘルプは noriba の外でも表示できます。
 - 引数が `http://` か `https://` で始まるとウェブページ、それ以外はファイルとして扱います。ページには `:行` も `p.N` も付けられず、ページが前に出ている間の `goto` / `find` / `outline` は `not available for a web page` と答えます。`view status --web` は `<origin><path> (Web, "<title>")` を表示します。`status` と `close` の `--web` / `--file` で対象の枠を選べます (付けなければ前に出ているほう)。
 - Markdown (`.md` / `.markdown`)、画像、Mermaid (`.mmd` / `.mermaid`)、ソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
 - 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤り (`noriba-cli` 自身が URL を断った場合も含む) か noriba のターミナルの外で実行した場合です。
