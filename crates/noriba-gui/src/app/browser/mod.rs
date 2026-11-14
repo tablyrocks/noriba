@@ -145,7 +145,8 @@ impl App {
                         self.set_browser_focused(false);
                     }
                 } else {
-                    self.window().browser_command(tid, BrowserCommand::Reload);
+                    self.window()
+                        .browser_command(tid, BrowserCommand::ReloadAfterCrash);
                 }
             }
             BrowserEvent::Dialog {

@@ -25,6 +25,8 @@ use objc2_web_kit::{
 use super::PageCtx;
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::{FrameKind, navigation_allowed};
+use crate::platform::macos::window::Window;
+use crate::state::ids::TerminalId;
 
 /// What `decidePolicyForNavigationAction` answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,42 +202,50 @@ define_class!(
         fn action_became_download(
             &self,
             _web_view: &WKWebView,
-            _action: &WKNavigationAction,
+            action: &WKNavigationAction,
             download: &WKDownload,
         ) {
-            self.on_download(download);
+            // SAFETY: WebKit hands a live action; plain getters.
+            let main_frame =
+                unsafe { action.targetFrame() }.is_some_and(|f| unsafe { f.isMainFrame() });
+            self.on_download(download, main_frame);
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn response_became_download(
             &self,
             _web_view: &WKWebView,
-            _response: &WKNavigationResponse,
+            response: &WKNavigationResponse,
             download: &WKDownload,
         ) {
-            self.on_download(download);
+            // SAFETY: WebKit hands a live response; a plain getter.
+            let main_frame = unsafe { response.isForMainFrame() };
+            self.on_download(download, main_frame);
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn did_start_provisional(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            self.provisional(true, false);
+            self.navigated(super::navigation_started, false);
         }
 
         /// A new document committed (never called for a same-document
         /// change, a download or a load that failed before it).
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn did_commit(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            self.provisional(false, true);
+        fn did_commit(&self, _web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            self.navigated(
+                |window, tid| super::navigation_committed(window, tid, navigation),
+                true,
+            );
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn did_fail_provisional(
             &self,
             _web_view: &WKWebView,
-            _navigation: Option<&WKNavigation>,
+            navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            self.failed_provisional(error);
+            self.failed_provisional(navigation, error);
         }
 
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
@@ -302,6 +312,12 @@ impl NavDelegate {
             .and_then(|r| r.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
             .map(|s| s.to_string());
         let policy = if response_is_download(can_show, disposition.as_deref()) {
+            // SAFETY: as above.
+            if unsafe { response.isForMainFrame() }
+                && let Some(window) = self.ivars().window()
+            {
+                super::host_load_becomes_download(&window, self.ivars().tid);
+            }
             WKNavigationResponsePolicy::Download
         } else {
             WKNavigationResponsePolicy::Allow
@@ -309,10 +325,12 @@ impl NavDelegate {
         decision_handler.call((policy,));
     }
 
-    fn on_download(&self, download: &WKDownload) {
+    /// `main_frame`: the navigation that became `download` was the
+    /// outermost page's (the only kind a load of noriba's can be).
+    fn on_download(&self, download: &WKDownload, main_frame: bool) {
         let ctx = self.ivars();
         if let Some(window) = ctx.window() {
-            super::download::started(&window, ctx.tid, download);
+            super::download::started(&window, ctx.tid, download, main_frame);
         } else {
             // Nobody to decide where it goes: it must not run.
             // SAFETY: main thread; cancelling a download has no preconditions.
@@ -320,10 +338,13 @@ impl NavDelegate {
         }
     }
 
-    fn provisional(&self, provisional: bool, committed: bool) {
+    /// A navigation started, committed or failed: `record` it in the
+    /// host, tell the App of a new document (`committed`) and report the
+    /// page's state.
+    fn navigated(&self, record: impl FnOnce(&Window, TerminalId), committed: bool) {
         let ctx = self.ivars();
         if let Some(window) = ctx.window() {
-            super::set_provisional(&window, ctx.tid, provisional, committed);
+            record(&window, ctx.tid);
             if committed {
                 ctx.send(BrowserEvent::NavigationStarting);
             }
@@ -331,8 +352,11 @@ impl NavDelegate {
         }
     }
 
-    fn failed_provisional(&self, error: &NSError) {
-        self.provisional(false, false);
+    fn failed_provisional(&self, navigation: Option<&WKNavigation>, error: &NSError) {
+        self.navigated(
+            |window, tid| super::navigation_failed(window, tid, navigation),
+            false,
+        );
         // SAFETY: an immutable Foundation constant.
         let url_domain = unsafe { NSURLErrorDomain };
         if error.domain().isEqualToString(url_domain) && is_certificate_error(error.code()) {

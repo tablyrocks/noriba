@@ -709,7 +709,8 @@ impl BrowserHost {
                 BrowserCommand::Back => self.ready(tid).iter().for_each(|v| v.go_back()),
                 BrowserCommand::Forward => self.ready(tid).iter().for_each(|v| v.go_forward()),
                 BrowserCommand::Stop => self.ready(tid).iter().for_each(|v| v.stop()),
-                BrowserCommand::Reload => {
+                // Who asked for the reload makes no difference here.
+                BrowserCommand::Reload | BrowserCommand::ReloadAfterCrash => {
                     self.suppressed.retain(|(t, _)| *t != tid);
                     self.ready(tid).iter().for_each(|v| v.reload());
                 }

@@ -190,7 +190,7 @@ fn a_crash_sends_one_reload_and_a_second_quick_crash_shows_page_crashed() {
     app.test_on_browser_event_at(tid, g, BrowserEvent::Crashed, t0);
     assert_eq!(
         app.window().test_browser_commands(),
-        vec![(tid, BrowserCommand::Reload)]
+        vec![(tid, BrowserCommand::ReloadAfterCrash)]
     );
     app.render().expect("render");
     assert!(

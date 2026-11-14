@@ -76,8 +76,18 @@ pub enum BrowserCommand {
     Back,
     Forward,
     Reload,
+    /// The one reload noriba makes by itself after a page crashed. Not the
+    /// user's doing: a host must not count it as asked for (macOS: it
+    /// gives the page no new download, spec §4 [downloads]).
+    ReloadAfterCrash,
     Stop,
-    AnswerDialog { request: u64, answer: DialogAnswer },
-    ResolveDownload { request: u64, keep: bool },
+    AnswerDialog {
+        request: u64,
+        answer: DialogAnswer,
+    },
+    ResolveDownload {
+        request: u64,
+        keep: bool,
+    },
     Close,
 }

@@ -4,15 +4,17 @@
 //! no terminal. A page created while a removal runs holds its first load
 //! until it is done, so no page loads with the old cookies, and every page
 //! already open is reloaded when it is done: a document that stays keeps
-//! its session in memory and would write its cookies back. A page that was
-//! on its way somewhere else is sent there again instead (a reload would
-//! bring back the document it was leaving).
+//! its session in memory and would write its cookies back. A page that
+//! noriba had sent somewhere else and that has not arrived yet is sent
+//! there again instead (a reload would bring back the document it was
+//! leaving). The reload is noriba's own doing, not the user's: it gives a
+//! page no new download.
 
 use block2::RcBlock;
 use objc2_foundation::{MainThreadMarker, NSDate};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use super::{config, host_load, host_reload};
+use super::{config, host_load};
 use crate::platform::macos::window::Window;
 
 /// Tell the App (through the window's slot, on its next frame) why a
@@ -55,8 +57,8 @@ pub(super) fn run(window: &Window, mtm: MainThreadMarker) {
 /// A data removal finished: once none is running, the first loads held for
 /// it start and every other page is reloaded.
 pub(super) fn completed(window: &Window) {
-    // (whose page, the page, its URL, whether to load that URL anew: its
-    // first load was held, or a load was on its way)
+    // (whose page, the page, the URL to load anew: its first load was held,
+    // or a load of noriba's was on its way; `None`: reload what it shows)
     let pages = window
         .with_browser_host(|h| {
             if h.seams.hold_clear {
@@ -70,23 +72,29 @@ pub(super) fn completed(window: &Window) {
             Some(
                 h.pages
                     .iter_mut()
-                    .map(|(tid, p)| match p.held_url.take() {
-                        Some(url) => (*tid, p.web.clone(), url, true),
-                        None => (*tid, p.web.clone(), p.url.clone(), p.provisional),
+                    .map(|(tid, p)| {
+                        let anew = p
+                            .held_url
+                            .take()
+                            .or_else(|| p.host_load.as_ref().and_then(|l| l.url.clone()));
+                        (*tid, p.web.clone(), anew)
                     })
                     .collect::<Vec<_>>(),
             )
         })
         .flatten()
         .unwrap_or_default();
-    for (tid, web, url, anew) in pages {
-        if anew {
-            host_load(window, tid, &web, &url);
-        // SAFETY: main thread; a plain getter of a live web view.
-        } else if unsafe { web.URL() }.is_some() {
-            host_reload(window, tid, &web, &url);
+    for (tid, web, anew) in pages {
+        match anew {
+            // The URL the user opened: asked for, as when it was opened.
+            Some(url) => host_load(window, tid, &web, &url, true),
+            // What the page shows (a load the page itself had started is
+            // dropped for it). Nothing is told to the flood gate.
+            // SAFETY: main thread; plain calls on a live web view.
+            None if unsafe { web.URL() }.is_some() => drop(unsafe { web.reload() }),
+            // No URL: nothing was loaded, or the page's process ended (the
+            // App decides about a crashed page, not a data clear).
+            None => {}
         }
-        // No URL: nothing was loaded, or the page's process ended (the App
-        // decides about a crashed page, not a data clear).
     }
 }

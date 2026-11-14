@@ -105,7 +105,8 @@ impl Window {
     }
 
     /// The user pressed a mouse button or a key in `tid`'s page (its view
-    /// says so): one later download of its document may run for it.
+    /// says so): one later download of the page may run for it, or the
+    /// document it brings lets the page start over.
     pub(crate) fn browser_user_pressed(&self, tid: TerminalId) {
         let now = std::time::Instant::now();
         self.with_browser_host(|h| {

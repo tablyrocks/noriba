@@ -19,7 +19,7 @@ pub fn a_page_that_reloads_itself_gets_one_download() {
                     "<script>sessionStorage.n = Number(sessionStorage.n || 0) + 1; \
                      const f = document.createElement('iframe'); f.style.display = 'none'; \
                      f.src = '/f'; document.body.appendChild(f); \
-                     setTimeout(() => location.reload(), 300);</script>",
+                     if (!sessionStorage.stop) setTimeout(() => location.reload(), 300);</script>",
                 ),
             ),
             (
@@ -51,6 +51,13 @@ pub fn a_page_that_reloads_itself_gets_one_download() {
     });
     more(&w, 6);
     assert_eq!(names(&w.downloads).len(), 2, "{:?}", names(&w.downloads));
+    // (The page stops reloading itself now: a reload of its own made just
+    // after Back was asked for would take its place.)
+    w.eval("sessionStorage.stop = 1; 1");
+    w.settle(600);
+    let reloads = documents(&w);
+    w.settle(600);
+    assert_eq!(documents(&w), reloads, "the page still reloads itself");
     // Back: the page it brings may download once without a press ...
     w.command(BrowserCommand::Back);
     w.until_url("/a");
@@ -58,14 +65,141 @@ pub fn a_page_that_reloads_itself_gets_one_download() {
     w.until("the download after Back", |w| {
         names(&w.downloads).len() == 3
     });
-    // ... and so may the one Forward brings, once.
+    // ... and so may the one Forward brings, once. (It comes back as it
+    // was left, without running its script again.)
     w.command(BrowserCommand::Forward);
+    w.until_url("/loop");
+    let again = "{ const f = document.createElement('iframe'); f.style.display = 'none'; \
+         f.src = '/f'; document.body.appendChild(f); } 1";
+    w.eval(again);
     w.until("the download after Forward", |w| {
         names(&w.downloads).len() == 4
     });
-    more(&w, 6);
+    // What that page then starts by itself is refused again.
+    let tid = w.tid;
+    w.h.with_app(|a| a.test_clear_browser_notice(tid));
+    w.eval(
+        "{ const f = document.createElement('iframe'); f.style.display = 'none'; \
+         f.src = '/f'; document.body.appendChild(f); } 1",
+    );
+    w.until_notice("Blocked a download");
+    w.settle(300);
     assert_eq!(names(&w.downloads).len(), 4, "{:?}", names(&w.downloads));
     stop_the_page(&w);
+}
+
+/// A page that starts a download as soon as it is loaded.
+const DOWNLOADS_ON_LOAD: &str = "<script>{ const f = document.createElement('iframe'); \
+    f.style.display = 'none'; f.src = '/f'; document.body.appendChild(f); }</script>";
+
+pub fn the_reload_after_a_crash_gives_the_page_no_new_download() {
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            ("/greedy", page("Greedy", DOWNLOADS_ON_LOAD)),
+            (
+                "/f",
+                attachment("attachment; filename=\"f.txt\"", "payload"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    // The user opens the page: its one download runs.
+    w.open_url("/greedy");
+    w.until("the page's download", |w| names(&w.downloads).len() == 1);
+    let seq = w.page().document_seq;
+    // Its process ends (a page can crash itself): noriba reloads it once
+    // by itself, and that is not the user asking for anything.
+    let tid = w.tid;
+    w.h.with_app(|a| a.test_clear_browser_notice(tid));
+    w.services().test_browser_process_terminated(w.tid);
+    w.until("the page is back", |w| {
+        let p = w.page();
+        p.document_seq > seq && !p.loading
+    });
+    w.until_notice("Blocked a download");
+    w.settle(300);
+    assert_eq!(names(&w.downloads), vec!["f.txt"], "a file per crash");
+    // The user's own Reload is asked for.
+    w.command(BrowserCommand::Reload);
+    w.until("the download after the user's Reload", |w| {
+        names(&w.downloads).len() == 2
+    });
+    stop_the_page(&w);
+}
+
+pub fn a_file_noriba_opens_is_saved_whatever_the_page_shown_does() {
+    // Page A used its one download and keeps trying, every 100 ms.
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            (
+                "/busy",
+                page(
+                    "Busy",
+                    "<script>window.__n = 0; setInterval(() => { window.__n++; \
+                     const f = document.createElement('iframe'); f.style.display = 'none'; \
+                     f.src = '/f'; document.body.appendChild(f); }, 100);</script>",
+                ),
+            ),
+            (
+                "/f",
+                attachment("attachment; filename=\"f.txt\"", "payload"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    w.open_url("/busy");
+    w.until("the page's own download", |w| {
+        names(&w.downloads) == ["f.txt"]
+    });
+    w.until_eval("window.__n > 5", "true");
+    // The user opens a file that takes a while to answer: it is saved
+    // when it comes, and A gets nothing of what that load is owed, before
+    // or after. (WebKit holds the timers of the page shown back while the
+    // load noriba started is on its way, so A cannot even try meanwhile;
+    // the rule that keeps the two apart is tested in `download_flood`.)
+    let late = SlowServer::start("s");
+    w.open_absolute(&late.url("/late"));
+    w.until("the opened file", |w| {
+        names(&w.downloads).contains(&"late.txt".to_owned())
+    });
+    let tries: u32 = w.eval("window.__n").parse().unwrap();
+    w.until("the page kept trying", |w| {
+        w.eval("window.__n").parse::<u32>().unwrap() >= tries + 8
+    });
+    w.settle(300);
+    assert_eq!(names(&w.downloads), vec!["f.txt", "late.txt"]);
+    assert_eq!(
+        std::fs::read_to_string(w.downloads.join("late.txt")).unwrap(),
+        "the user's"
+    );
+    stop_the_page(&w);
+}
+
+pub fn a_clear_reloads_the_page_shown_not_where_a_link_was_going() {
+    let w = Web::open(&cookie_routes(), "/a");
+    w.until_url("/a");
+    // The user browsed on from the page that was opened ...
+    w.eval("location.href = '/b'; 1");
+    w.until_url("/b");
+    let slow = SlowServer::start("s");
+    // ... and the page is going somewhere else (a link) when the data is
+    // cleared: the page shown is reloaded. Not the URL once opened, and
+    // noriba does not ask again for where the page was going.
+    w.eval(&format!("location.href = '{}'; 1", slow.url("/slow-x")));
+    w.until("the request of the page", |_| slow.hits("/slow-x") == 1);
+    let loads = |w: &Web, path: &str| w.http.hits().iter().filter(|h| *h == path).count();
+    let (a, b) = (loads(&w, "/a"), loads(&w, "/b"));
+    w.services().request_clear_browser_data();
+    wait_for_clear(&w);
+    w.until("the page shown is reloaded", |w| loads(w, "/b") == b + 1);
+    w.until_url("/b");
+    w.settle(300);
+    assert_eq!(loads(&w, "/a"), a, "the URL once opened was loaded");
+    assert_eq!(slow.hits("/slow-x"), 1, "noriba asked for it again");
 }
 
 pub fn urls_noriba_opens_are_asked_for() {
@@ -85,10 +219,16 @@ pub fn urls_noriba_opens_are_asked_for() {
     w.open_url("/f2");
     w.until_notice("Saved two.txt");
     assert_eq!(names(&w.downloads), vec!["one.txt", "two.txt"]);
-    // What the page then starts by itself is refused.
+    // The files the user opened did not use up the page's own one
+    // download; what it starts after that is refused.
     w.eval("location.href = '/f1'; 1");
+    w.until_notice("Saved one (1).txt");
+    w.eval("location.href = '/f2'; 1");
     w.until_notice("Blocked a download");
-    assert_eq!(names(&w.downloads), vec!["one.txt", "two.txt"]);
+    assert_eq!(
+        names(&w.downloads),
+        vec!["one (1).txt", "one.txt", "two.txt"]
+    );
 }
 
 pub fn a_page_on_its_way_goes_there_again_after_a_clear() {

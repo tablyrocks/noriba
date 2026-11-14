@@ -140,24 +140,35 @@ pub fn a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin()
     assert_eq!(w.eval("document.title"), "\"H2\"");
     assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
 
-    // A link and a form that ask for a new window, used by a script of a
-    // frame of another origin without any press: the page stays.
-    other.route(
+    // A link and a form that ask for a new window, used by a script
+    // without any press: in the page itself and in a frame of its own
+    // origin (where the origin rule has nothing against it) the page
+    // stays, because nothing opens a window without a press.
+    let scripted = |said: &str| {
+        format!(
+            "<a id=l target=_blank href='{c}'>c</a>\
+             <form id=f target=_blank action='{c}'></form>\
+             <script>setTimeout(() => {{ document.getElementById('l').click(); \
+             document.getElementById('f').submit(); {said} }}, 200);</script>"
+        )
+    };
+    w.http.route(
+        "/scripted",
+        page("S", &scripted("window.__said = 'scripted';")),
+    );
+    w.eval("location.href = '/scripted'; 1");
+    w.until_url("/scripted");
+    w.until_eval("window.__said", "\"scripted\"");
+    w.settle(500);
+    assert_eq!(w.page().url, w.http.url("/scripted"));
+    assert_eq!(w.eval("document.title"), "\"S\"");
+    w.http.route(
         "/script-frame",
-        page(
-            "F",
-            &format!(
-                "<a id=l target=_blank href='{c}'>c</a>\
-                 <form id=f target=_blank action='{c}'></form>\
-                 <script>setTimeout(() => {{ document.getElementById('l').click(); \
-                 document.getElementById('f').submit(); parent.postMessage('scripted', '*'); }}, 200);\
-                 </script>"
-            ),
-        ),
+        page("F", &scripted("parent.postMessage('scripted', '*');")),
     );
     w.http.route(
         "/host4",
-        page("H4", &full_frame(&other.url("/script-frame"))),
+        page("H4", &full_frame(&w.http.url("/script-frame"))),
     );
     w.eval("location.href = '/host4'; 1");
     w.until_url("/host4");
@@ -166,6 +177,11 @@ pub fn a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin()
     assert_eq!(w.page().url, w.http.url("/host4"));
     assert_eq!(w.eval("document.title"), "\"H4\"");
     assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
+    assert!(
+        !w.http.hits().iter().any(|h| h == "/c"),
+        "a window opened without a press: {:?}",
+        w.http.hits()
+    );
 
     // The origin a frame is compared with is the one of the document
     // shown, not of a load on its way: while the page is going to the

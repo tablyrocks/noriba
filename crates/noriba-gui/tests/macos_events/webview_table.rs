@@ -570,6 +570,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser::a_load_on_its_way_is_not_reported_as_the_page,
     ),
     web(
+        "browser::opening_a_fragment_of_the_page_shown_does_not_leave_it_on_its_way",
+        browser::opening_a_fragment_of_the_page_shown_does_not_leave_it_on_its_way,
+    ),
+    web(
         "browser::a_failed_creation_reports_unavailable_and_makes_no_page",
         browser::a_failed_creation_reports_unavailable_and_makes_no_page,
     ),
@@ -690,6 +694,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_loads::a_page_on_its_way_goes_there_again_after_a_clear,
     ),
     web(
+        "browser_loads::a_clear_reloads_the_page_shown_not_where_a_link_was_going",
+        browser_loads::a_clear_reloads_the_page_shown_not_where_a_link_was_going,
+    ),
+    web(
         "browser_data::a_page_cannot_flood_the_download_folder",
         browser_data::a_page_cannot_flood_the_download_folder,
     ),
@@ -702,8 +710,20 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_loads::urls_noriba_opens_are_asked_for,
     ),
     web(
+        "browser_loads::the_reload_after_a_crash_gives_the_page_no_new_download",
+        browser_loads::the_reload_after_a_crash_gives_the_page_no_new_download,
+    ),
+    web(
+        "browser_loads::a_file_noriba_opens_is_saved_whatever_the_page_shown_does",
+        browser_loads::a_file_noriba_opens_is_saved_whatever_the_page_shown_does,
+    ),
+    web(
         "browser_data::the_quarantine_origin_is_read_when_the_download_starts",
         browser_data::the_quarantine_origin_is_read_when_the_download_starts,
+    ),
+    web(
+        "browser_data::content_without_a_web_address_is_quarantined_as_the_document_shown",
+        browser_data::content_without_a_web_address_is_quarantined_as_the_document_shown,
     ),
     web(
         "browser_data::the_download_confirmation_names_the_file_as_it_will_be_saved",

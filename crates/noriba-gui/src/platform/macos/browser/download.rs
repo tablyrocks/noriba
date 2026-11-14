@@ -7,9 +7,11 @@
 //! `renamex_np(RENAME_EXCL)`: the move never replaces a file and a name
 //! taken meanwhile moves on to the next number. Nothing is ever opened.
 //!
-//! A document's first download runs; each later one needs the page shown
-//! and a press of the user (`browser::download_flood`), so a page cannot
-//! fill the download folder by itself.
+//! A page's first download runs; each later one needs the page shown and
+//! a press of the user, and the page starts over only for a load of
+//! noriba's or a document the user pressed for
+//! (`browser::download_flood`), so a page cannot fill the download folder
+//! by itself.
 //!
 //! An executable type is not started until the App answers (Save /
 //! Discard): its completion handler waits in the host's table and is
@@ -110,19 +112,13 @@ fn download_dir(window: &Window) -> Option<PathBuf> {
 
 /// The quarantine origin of `download` in `tid`'s page as it is now (see
 /// [`quarantine_origin`]); read when the download starts.
-fn origin_of(window: &Window, tid: TerminalId, download: &WKDownload) -> Option<String> {
-    // SAFETY: main thread; plain getters of a live download / web view.
-    let request = unsafe { download.originalRequest() }
-        .and_then(|r| r.URL())
-        .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string());
+fn origin_of(window: &Window, tid: TerminalId, request: Option<&str>) -> Option<String> {
+    // The page is the document shown, as recorded when it committed: the
+    // web view's own URL may already name a load on its way.
     let page = window
-        .with_browser_host(|h| h.pages.get(&tid).map(|p| p.web.clone()))
-        .flatten()
-        .and_then(|web| unsafe { web.URL() })
-        .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string());
-    quarantine_origin(request.as_deref(), page.as_deref())
+        .with_browser_host(|h| h.pages.get(&tid).and_then(|p| p.document_url.clone()))
+        .flatten();
+    quarantine_origin(request, page.as_deref())
 }
 
 /// A staging folder of its own for one download, readable by the user only.
@@ -143,17 +139,36 @@ fn discard_staged(staged: Option<&Path>) {
 /// delegate from now on. With no page left to own it, it is cancelled.
 ///
 /// The flood gate decides here, for every way a download starts: beyond
-/// its document's first, one runs only for a press of the user in the
-/// shown page; the others are cancelled and the user is told.
-pub(super) fn started(window: &Window, tid: TerminalId, download: &WKDownload) {
-    let origin = origin_of(window, tid, download);
+/// the page's first, one runs only for a press of the user in the shown
+/// page, or as what the URL noriba opened turned out to be (`main_frame`:
+/// the navigation that became it was the outermost page's); the others
+/// are cancelled and the user is told.
+pub(super) fn started(window: &Window, tid: TerminalId, download: &WKDownload, main_frame: bool) {
+    // SAFETY: main thread; plain getters of a live download.
+    let request = unsafe { download.originalRequest() }
+        .and_then(|r| r.URL())
+        .and_then(|u| u.absoluteString())
+        .map(|s| s.to_string());
+    let origin = origin_of(window, tid, request.as_deref());
     let now = std::time::Instant::now();
     // `Some(None)`: the page is there but the gate refused.
     let delegate = window
         .with_browser_host(|h| {
             let shown = !h.minimized;
             let page = h.pages.get_mut(&tid)?;
-            if !page.flood.allow(shown && page.hidden == Some(false), now) {
+            // What the URL noriba opened turned out to be (set aside when
+            // its response became a download): this one, when it is the
+            // outermost page's and for that URL.
+            let due = main_frame.then(|| page.host_download.take()).flatten();
+            let of_host_load = super::loads::is_host_download(request.as_deref(), due.as_deref());
+            if due.is_some() && !of_host_load {
+                // Another download took its place: nothing is owed.
+                page.flood.host_load_ended();
+            }
+            let allowed = page
+                .flood
+                .allow(shown && page.hidden == Some(false), now, of_host_load);
+            if !allowed {
                 return Some(None);
             }
             let delegate = page.downloads.clone();

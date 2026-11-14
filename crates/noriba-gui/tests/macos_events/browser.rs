@@ -21,8 +21,10 @@ pub mod http_fixture;
 pub use http_fixture::{HttpFixture, Route};
 
 /// A second origin on `127.0.0.1` whose paths under `/slow` never answer
-/// (the load stays on its way for as long as the test lives); every other
-/// path gets `body` as a page. Tests never reach the network.
+/// (the load stays on its way for as long as the test lives) and whose
+/// paths under `/late` answer after 700 ms with a file to save
+/// (`late.txt`); every other path gets `body` as a page. Tests never reach
+/// the network.
 pub struct SlowServer {
     pub origin: String,
     hits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -52,6 +54,15 @@ impl SlowServer {
                 seen.lock().unwrap().push(path.clone());
                 if path.starts_with("/slow") {
                     held.push(stream);
+                } else if path.starts_with("/late") {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(700));
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 X\r\nContent-Type: application/octet-stream\r\n\
+                              Content-Disposition: attachment; filename=\"late.txt\"\r\n\
+                              Content-Length: 10\r\nConnection: close\r\n\r\nthe user's",
+                        );
+                    });
                 } else {
                     let page = format!("<!doctype html><title>S</title><body>{body}</body>");
                     let _ = stream.write_all(
@@ -345,34 +356,9 @@ pub fn a_load_on_its_way_is_not_reported_as_the_page() {
     w.until_url("/a");
     let a = w.http.url("/a");
     let slow = SlowServer::start("s");
-    let b = slow.url("/slow-b");
+    // The page itself goes somewhere that never answers: whatever is told
+    // meanwhile names the document shown.
     w.take_events();
-    // noriba opens B, which never answers: the page shown is still A.
-    w.open_absolute(&b);
-    w.until("the request for B", |_| slow.hits("/slow-b") == 1);
-    w.settle(500);
-    let navigated: Vec<String> = w
-        .take_events()
-        .into_iter()
-        .filter_map(|e| match e {
-            BrowserEvent::Navigated { url, security, .. } => {
-                assert_ne!(
-                    security,
-                    noriba_gui::browser::state::Security::Https,
-                    "no lock while a load is on its way"
-                );
-                Some(url)
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(
-        navigated.iter().all(|u| *u == a),
-        "only the committed page is named: {navigated:?}"
-    );
-    assert!(w.page().loading, "the load is still on its way");
-    assert_eq!(w.eval("document.title"), "\"A\"");
-    // The page itself going somewhere slow is told the same way.
     let c = slow.url("/slow-c");
     w.eval(&format!("location.href = '{c}'; 1"));
     w.until("the request for C", |_| slow.hits("/slow-c") == 1);
@@ -382,6 +368,77 @@ pub fn a_load_on_its_way_is_not_reported_as_the_page() {
             assert_eq!(url, a, "a load on its way was named as the page");
         }
     }
+    assert_eq!(w.page().url, a);
+    w.eval("window.stop(); 1");
+    w.until("the load was stopped", |w| !w.page().loading);
+    w.take_events();
+    // noriba opens B, which never answers either. Nothing at all is told
+    // about the page: the first report of the new generation would end the
+    // App's wait for B, and there is only the old document to name.
+    let b = slow.url("/slow-b");
+    w.open_absolute(&b);
+    w.until("the request for B", |_| slow.hits("/slow-b") == 1);
+    w.settle(500);
+    let navigated: Vec<BrowserEvent> = w
+        .take_events()
+        .into_iter()
+        .filter(|e| matches!(e, BrowserEvent::Navigated { .. }))
+        .collect();
+    assert_eq!(
+        navigated,
+        Vec::new(),
+        "nothing is told while B is on its way"
+    );
+    assert!(w.page().loading, "the load is still on its way");
+    assert_eq!(w.eval("document.title"), "\"A\"");
+    // A change inside the document shown is not told as B's either.
+    w.eval("history.pushState({}, '', '/pushed'); 1");
+    w.settle(300);
+    assert!(
+        !w.take_events()
+            .iter()
+            .any(|e| matches!(e, BrowserEvent::Navigated { .. })),
+        "still on its way"
+    );
+}
+
+pub fn opening_a_fragment_of_the_page_shown_does_not_leave_it_on_its_way() {
+    let w = Web::open(
+        &[("/a", page("A", "<p id=x style='margin-top:3000px'>x</p>"))],
+        "/a",
+    );
+    w.until_url("/a");
+    let seq = w.page().document_seq;
+    // The same page, another place in it: WebKit only scrolls (no
+    // navigation starts or commits), and the header names the new address.
+    w.open_url("/a#x");
+    w.until("the header names the fragment", |w| {
+        w.page().url == w.http.url("/a#x")
+    });
+    assert_eq!(w.page().document_seq, seq, "no document was started");
+    assert_eq!(w.http.hits().iter().filter(|h| *h == "/a").count(), 1);
+    // The page is not held "on its way": what it does to its address
+    // afterwards is still told.
+    w.eval("history.pushState({}, '', '/pushed'); location.hash = 'y'; 1");
+    w.until("the header follows the page", |w| {
+        w.page().url == w.http.url("/pushed#y")
+    });
+    w.eval("history.go(-2); 1");
+    w.until("back at the fragment", |w| {
+        w.page().url == w.http.url("/a#x")
+    });
+    // And a data clear really reloads it (a load of the same fragment
+    // would start nothing).
+    w.services().request_clear_browser_data();
+    w.until("the clear ran", |w| {
+        let s = w.services();
+        s.test_browser_clear_data_requests() == 0 && s.test_browser_clears_running() == 0
+    });
+    w.until("the page is reloaded", |w| {
+        let p = w.page();
+        p.document_seq > seq && !p.loading
+    });
+    assert_eq!(w.http.hits().iter().filter(|h| *h == "/a").count(), 2);
 }
 
 pub fn a_failed_creation_reports_unavailable_and_makes_no_page() {

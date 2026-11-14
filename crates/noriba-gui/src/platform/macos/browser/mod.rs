@@ -53,8 +53,9 @@ use crate::state::ids::TerminalId;
 
 pub use config::test_use_data_store;
 use loads::{
-    host_load, host_navigates, host_reload, report_loading, report_state, report_title,
-    set_provisional,
+    HostLoad, Step, host_load, host_load_becomes_download, host_load_ended, host_step,
+    navigation_committed, navigation_failed, navigation_started, report_loading, report_state,
+    report_title,
 };
 pub use test_seams::{
     test_data_store, test_probe_menus, test_remove_data_store, test_take_probed_menus,
@@ -143,7 +144,16 @@ pub(crate) struct BrowserPage {
     document_url: Option<String>,
     /// The last `Navigated` sent (unchanged ones are not repeated).
     last_state: Option<BrowserEvent>,
-    /// The downloads of the current document and the user's last press.
+    /// The load noriba started that has not committed, failed or become
+    /// a download yet (`loads.rs`).
+    host_load: Option<HostLoad>,
+    /// The URL noriba opened whose response is being turned into a
+    /// download: the next download of the outermost page is that load's
+    /// (WebKit ends the navigation before it hands the download over).
+    host_download: Option<String>,
+    /// The downloads of this page and the user's last press (the page
+    /// starts over only for a load of noriba's or a document the user
+    /// pressed for).
     flood: DownloadFlood,
 }
 
@@ -396,6 +406,8 @@ fn create_page(
         committed_url: None,
         document_url: None,
         last_state: None,
+        host_load: None,
+        host_download: None,
         flood: DownloadFlood::default(),
     })
 }
@@ -488,7 +500,7 @@ fn ensure_page(
             drop(unused_flags);
             report(BrowserEvent::Created);
             if !held {
-                host_load(window, tid, &web, spec.url.as_str());
+                host_load(window, tid, &web, spec.url.as_str(), true);
             }
         }
         Err(e) => {
@@ -547,25 +559,27 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
         match cmd {
             BrowserCommand::Back => {
                 if let Some(web) = web_of(window, tid) {
-                    host_navigates(window, tid, false);
-                    // SAFETY: main thread; a live web view.
-                    drop(unsafe { web.goBack() });
+                    host_step(window, tid, &web, Step::Back, "", true);
                 }
             }
             BrowserCommand::Forward => {
                 if let Some(web) = web_of(window, tid) {
-                    host_navigates(window, tid, false);
-                    // SAFETY: main thread; a live web view.
-                    drop(unsafe { web.goForward() });
+                    host_step(window, tid, &web, Step::Forward, "", true);
                 }
             }
             BrowserCommand::Stop => {
                 if let Some(web) = web_of(window, tid) {
                     // SAFETY: main thread; a live web view.
                     unsafe { web.stopLoading() };
+                    // A load of noriba's that was stopped is over.
+                    host_load_ended(window, tid, None);
                 }
             }
-            BrowserCommand::Reload => {
+            BrowserCommand::Reload | BrowserCommand::ReloadAfterCrash => {
+                // The reload noriba makes by itself after a crash is not
+                // the user's: the flood gate owes it nothing, or a page
+                // that crashes itself would get a download per crash.
+                let asked = cmd == BrowserCommand::Reload;
                 let page = window
                     .with_browser_host(|h| {
                         h.suppressed.retain(|(t, _)| *t != tid);
@@ -578,7 +592,7 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
                     })
                     .flatten();
                 if let Some((web, url)) = page {
-                    host_reload(window, tid, &web, &url);
+                    host_step(window, tid, &web, Step::Reload, &url, asked);
                 }
             }
             BrowserCommand::Close => close_page(window, container, terminal, tid),
@@ -654,7 +668,7 @@ fn apply_page(
         download::complete_held(window, Some(tid));
         close_panels(window, Some(tid));
         if !held {
-            host_load(window, tid, &web, spec.url.as_str());
+            host_load(window, tid, &web, spec.url.as_str(), true);
         }
     }
     let set_focus_applied = |focus: bool| {

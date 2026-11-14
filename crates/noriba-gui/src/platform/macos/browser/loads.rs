@@ -3,36 +3,124 @@
 //!
 //! While a load is on its way the web view already names where it is
 //! going, so the URL reported is the last committed one, without a lock,
-//! until the new document commits or the load fails. A load noriba starts
-//! is marked provisional before it begins (WebKit's own callback comes
-//! later) and counts as asked for by the download flood gate.
+//! until the new document commits or the load fails; nothing is reported
+//! before a first document committed. A load noriba starts is tracked by
+//! its `WKNavigation` (`HostLoad`): the page counts as "on its way" until
+//! that very navigation commits, fails or becomes a download, whatever the
+//! page does meanwhile, and only its own document or download gets the
+//! credit of the download flood gate. A load that only moves inside the
+//! document shown (a fragment) starts nothing and is never tracked.
 
+use objc2::rc::Retained;
 use objc2_foundation::{NSString, NSURL, NSURLRequest};
+use objc2_web_kit::WKNavigation;
+
+use noriba_viewer::web::WebUrl;
 
 use super::{NoribaBrowserView, send_event, web_of};
 use crate::browser::event::BrowserEvent;
 use crate::browser::security::page_security;
+use crate::browser::state::Security;
 use crate::platform::macos::window::Window;
 use crate::state::ids::TerminalId;
 
-/// Start loading `url` in `web`.
-pub(super) fn load(web: &NoribaBrowserView, url: &str) {
+/// A load noriba started in a page that has not ended yet.
+pub(super) struct HostLoad {
+    /// WebKit's navigation for it (`None` only while the call that starts
+    /// it is running).
+    navigation: Option<Retained<WKNavigation>>,
+    /// The URL it loads (`None`: a reload or a step in the history).
+    pub(super) url: Option<String>,
+    /// The web view's URL is the target's, not the document's: an opened
+    /// URL. A reload or a history step may stay inside the document (no
+    /// commit ever comes), so it is not held to be on its way.
+    on_its_way: bool,
+}
+
+impl HostLoad {
+    fn is(&self, navigation: Option<&WKNavigation>) -> bool {
+        match (&self.navigation, navigation) {
+            (Some(mine), Some(theirs)) => std::ptr::eq(&**mine, theirs),
+            _ => false,
+        }
+    }
+}
+
+/// How noriba moves a page through its history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Back,
+    Forward,
+    Reload,
+}
+
+/// Start loading `url` in `web`; `None`: nothing was started (the URL is
+/// not one `NSURL` takes, or WebKit made no navigation of it).
+fn load(web: &NoribaBrowserView, url: &str) -> Option<Retained<WKNavigation>> {
     let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
         tracing::warn!("browser: the page URL is not valid for NSURL");
-        return;
+        return None;
     };
     // SAFETY: main thread; a live web view and a valid request.
-    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&ns_url)) };
+    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&ns_url)) }
+}
+
+/// `url` without its fragment.
+fn without_fragment(url: &str) -> &str {
+    url.split_once('#').map_or(url, |(base, _)| base)
+}
+
+/// Whether loading `target` only moves inside the document shown at
+/// `shown`: the same URL but for a fragment `target` has. WebKit scrolls
+/// for that and starts no navigation (no start, commit or failure is ever
+/// reported), so it must not be waited for.
+pub(crate) fn stays_in_document(target: &str, shown: Option<&str>) -> bool {
+    target.contains('#') && shown.is_some_and(|s| without_fragment(s) == without_fragment(target))
+}
+
+/// What a page reports as its address and lock, and whether a load is on
+/// its way (then it gets no lock). `web_url`: what the web view names
+/// now; `committed`: the URL of the document shown; `on_its_way`: a load
+/// was started and has not committed; `loading`: the web view is loading;
+/// `secure`: every resource of the page came over TLS. `None`: nothing to
+/// tell (no document ever committed, so the only URL there is names a
+/// place nothing was loaded from).
+pub(crate) fn address_to_report(
+    web_url: Option<&str>,
+    committed: Option<&str>,
+    on_its_way: bool,
+    loading: bool,
+    secure: bool,
+) -> Option<(String, Security, bool)> {
+    let committed = committed?;
+    // A load the page starts changes the web view's URL before WebKit says
+    // that it started, so a URL that differs from the document's while the
+    // view is loading is a load on its way as well. (A same-document change
+    // made while the document still loads is told when it is done: the
+    // `loading` observation reports the state too.)
+    let on_its_way = on_its_way || (loading && web_url != Some(committed));
+    let url = match web_url {
+        Some(url) if !on_its_way => url,
+        _ => committed,
+    };
+    // The lock is the rule both hosts share (`browser::security`): while
+    // a load is on its way the page gets none.
+    let security = page_security(url, secure, on_its_way);
+    Some((url.to_owned(), security, on_its_way))
 }
 
 /// The page's URL, history and lock changed (KVO, a commit, a failed
 /// load): tell the App, once per distinct state.
 pub(super) fn report_state(window: &Window, tid: TerminalId) {
-    let Some((web, provisional, committed)) = window
+    let Some((web, on_its_way, committed)) = window
         .with_browser_host(|h| {
-            h.pages
-                .get(&tid)
-                .map(|p| (p.web.clone(), p.provisional, p.committed_url.clone()))
+            h.pages.get(&tid).map(|p| {
+                (
+                    p.web.clone(),
+                    p.provisional || p.host_load.as_ref().is_some_and(|l| l.on_its_way),
+                    p.committed_url.clone(),
+                )
+            })
         })
         .flatten()
     else {
@@ -49,24 +137,15 @@ pub(super) fn report_state(window: &Window, tid: TerminalId) {
         )
     };
     let url = url.map(|u| u.to_string());
-    // While a load is on its way the web view already names where it is
-    // going: the page shown is still the last committed one, and that is
-    // the URL to tell (never an address nothing was loaded from yet). A
-    // load the page starts changes the web view's URL before WebKit says
-    // that it started, so a URL that differs from the document's while
-    // the view is loading is a load on its way as well. (A same-document
-    // change made while the document still loads is told when it is done:
-    // the `loading` observation reports the state too.)
-    let provisional = provisional || (loading && committed.is_some() && url != committed);
-    let url = if provisional { committed } else { url };
-    // No URL yet (nothing loaded, or the process just ended): no news.
-    let Some(url) = url else {
+    let Some((url, security, on_its_way)) = address_to_report(
+        url.as_deref(),
+        committed.as_deref(),
+        on_its_way,
+        loading,
+        secure,
+    ) else {
         return;
     };
-    // The lock is the rule both hosts share (`browser::security`): WebKit
-    // says whether every resource came over TLS, and a URL still loading
-    // is not the document's.
-    let security = page_security(&url, secure, provisional);
     let ev = BrowserEvent::Navigated {
         url,
         can_go_back: back,
@@ -76,7 +155,14 @@ pub(super) fn report_state(window: &Window, tid: TerminalId) {
     let fresh = window
         .with_browser_host(|h| {
             h.pages.get_mut(&tid).is_some_and(|p| {
-                if !provisional && let BrowserEvent::Navigated { url, .. } = &ev {
+                // The first report of a generation tells the App that the
+                // URL it opened is the page now. While that load is still
+                // on its way there is nothing to tell yet: naming the old
+                // document would end the App's wait for the new one.
+                if on_its_way && p.last_state.is_none() {
+                    return false;
+                }
+                if !on_its_way && let BrowserEvent::Navigated { url, .. } = &ev {
                     // The document's own URL (a same-document change
                     // included): what a later load is reported as until
                     // it commits.
@@ -109,71 +195,329 @@ pub(super) fn report_loading(window: &Window, tid: TerminalId) {
     if let Some(web) = web_of(window, tid) {
         // SAFETY: main thread; a plain getter of a live web view.
         let loading = unsafe { web.isLoading() };
+        if !loading {
+            // Nothing is loading any more: a load of noriba's that neither
+            // committed nor failed (it stayed inside the document, or its
+            // process ended) is over, so the page is not held "on its
+            // way" for good.
+            host_load_ended(window, tid, None);
+        }
         send_event(window, tid, BrowserEvent::LoadingChanged(loading));
         // What `report_state` held back while the view was loading.
         report_state(window, tid);
     }
 }
 
-/// A load started or ended (`provisional`); `committed`: a new document
-/// is shown, at the URL the web view names now. The flood gate decides
-/// whether the page starts over with it.
-pub(super) fn set_provisional(
+/// `didStartProvisionalNavigation`: a load is on its way.
+pub(super) fn navigation_started(window: &Window, tid: TerminalId) {
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid) {
+            p.provisional = true;
+        }
+    });
+}
+
+/// The URL of the document `web` shows: its current history item's. (The
+/// web view's own `URL` names a load noriba has just asked for instead,
+/// even while another document commits.)
+fn document_url(web: &NoribaBrowserView) -> Option<String> {
+    // SAFETY: main thread; plain getters of a live web view.
+    unsafe {
+        web.backForwardList()
+            .currentItem()
+            .map(|item| item.URL())
+            .or_else(|| web.URL())
+    }
+    .and_then(|u| u.absoluteString())
+    .map(|u| u.to_string())
+}
+
+/// `didCommitNavigation`: a new document is shown. When it is the one of
+/// the load noriba started that load is over, and the flood gate lets the
+/// page start over; otherwise the page (or the user's press in it) brought
+/// it, and a load of noriba's still on its way stays so.
+pub(super) fn navigation_committed(
     window: &Window,
     tid: TerminalId,
-    provisional: bool,
-    committed: bool,
+    navigation: Option<&WKNavigation>,
 ) {
-    let url = committed
-        .then(|| web_of(window, tid))
-        .flatten()
-        // SAFETY: main thread; a plain getter of a live web view.
-        .and_then(|web| unsafe { web.URL() })
-        .and_then(|u| u.absoluteString())
-        .map(|u| u.to_string());
+    let url = web_of(window, tid).and_then(|web| document_url(&web));
     let now = std::time::Instant::now();
     window.with_browser_host(|h| {
         let shown = !h.minimized;
         if let Some(p) = h.pages.get_mut(&tid) {
-            p.provisional = provisional;
-            if committed {
-                p.committed_url.clone_from(&url);
-                p.document_url = url;
-                p.flood
-                    .document_committed(shown && p.hidden == Some(false), now);
+            let by_host = p.host_load.as_ref().is_some_and(|l| l.is(navigation));
+            if by_host {
+                p.host_load = None;
             }
+            p.provisional = false;
+            p.committed_url.clone_from(&url);
+            p.document_url = url;
+            p.flood
+                .document_committed(shown && p.hidden == Some(false), now, by_host);
         }
     });
 }
 
-/// noriba itself starts a load in `tid`'s page (an opened URL, a reload,
-/// a step in the history): it is asked for (the flood gate), and `loads`
-/// says the web view's URL is not the document's from now on.
-pub(super) fn host_navigates(window: &Window, tid: TerminalId, loads: bool) {
+/// `didFailProvisionalNavigation`: the load `navigation` is over without a
+/// document.
+pub(super) fn navigation_failed(
+    window: &Window,
+    tid: TerminalId,
+    navigation: Option<&WKNavigation>,
+) {
     window.with_browser_host(|h| {
         if let Some(p) = h.pages.get_mut(&tid) {
-            p.flood.host_navigated();
-            if loads {
-                p.provisional = true;
+            p.provisional = false;
+        }
+    });
+    host_load_ended(window, tid, navigation);
+}
+
+/// The load noriba started in `tid`'s page is over without a document of
+/// its own: `navigation` failed (`None`: whichever it was; it was stopped,
+/// nothing is loading any more, or it became a download). What the flood
+/// gate owed it is gone.
+pub(super) fn host_load_ended(window: &Window, tid: TerminalId, navigation: Option<&WKNavigation>) {
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid)
+            && p.host_load
+                .as_ref()
+                .is_some_and(|l| navigation.is_none() || l.is(navigation))
+        {
+            p.host_load = None;
+            p.flood.host_load_ended();
+        }
+    });
+}
+
+/// The response of the outermost page is being turned into a download.
+/// When that page load is the one noriba started for a URL, the load ends
+/// here and the download about to be handed over is its own: WebKit
+/// reports the navigation as failed before it hands the download over, so
+/// what the load is owed is set aside now.
+pub(super) fn host_load_becomes_download(window: &Window, tid: TerminalId) {
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid)
+            && let Some(load) = p.host_load.take_if(|l| l.url.is_some())
+        {
+            p.host_download = load.url;
+        }
+    });
+}
+
+/// Whether a download whose first request went to `request_url` in the
+/// main frame is what the load noriba started for `host_url` became.
+/// Compared as the URLs they are, not as text.
+pub(crate) fn is_host_download(request_url: Option<&str>, host_url: Option<&str>) -> bool {
+    let parse = |u: Option<&str>| u.and_then(|u| WebUrl::parse_reporting(u).ok());
+    match (parse(request_url), parse(host_url)) {
+        (Some(request), Some(host)) => request.as_str() == host.as_str(),
+        _ => false,
+    }
+}
+
+/// Record that noriba's load of `navigation` runs in `tid`'s page;
+/// `asked`: the user asked for it, so the flood gate owes it a credit.
+fn track(
+    window: &Window,
+    tid: TerminalId,
+    navigation: Option<Retained<WKNavigation>>,
+    url: Option<&str>,
+    asked: bool,
+) {
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid) {
+            // Whatever an earlier load was still owed is not this one's.
+            p.host_download = None;
+            match navigation {
+                Some(navigation) => {
+                    p.host_load = Some(HostLoad {
+                        navigation: Some(navigation),
+                        url: url.map(str::to_owned),
+                        on_its_way: url.is_some(),
+                    });
+                    if asked {
+                        p.flood.host_navigated();
+                    }
+                }
+                // Nothing was started: nothing to wait for.
+                None => {
+                    p.host_load = None;
+                    p.flood.host_load_ended();
+                }
             }
         }
     });
 }
 
-/// Load `url` in `tid`'s page for noriba (see [`host_navigates`]).
-pub(super) fn host_load(window: &Window, tid: TerminalId, web: &NoribaBrowserView, url: &str) {
-    host_navigates(window, tid, true);
-    load(web, url);
+/// Load `url` in `tid`'s page for noriba; `asked`: the user asked for it
+/// (an opened URL), as opposed to noriba repairing something.
+pub(super) fn host_load(
+    window: &Window,
+    tid: TerminalId,
+    web: &NoribaBrowserView,
+    url: &str,
+    asked: bool,
+) {
+    let shown = window
+        .with_browser_host(|h| h.pages.get(&tid).and_then(|p| p.committed_url.clone()))
+        .flatten();
+    if stays_in_document(url, shown.as_deref()) {
+        // Only a move inside the document shown: WebKit reports no
+        // navigation for it, so there is nothing to wait for or to credit.
+        drop(load(web, url));
+        return;
+    }
+    // On its way from before the call: WebKit changes the web view's URL
+    // (and reports it) inside `loadRequest:`.
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid) {
+            p.host_load = Some(HostLoad {
+                navigation: None,
+                url: Some(url.to_owned()),
+                on_its_way: true,
+            });
+        }
+    });
+    let navigation = load(web, url);
+    track(window, tid, navigation, Some(url), asked);
 }
 
-/// Reload `tid`'s page `web` for noriba, or load `url` when no document
-/// ever committed (nothing to reload). Reloading a page whose process
-/// ended starts a new one.
-pub(super) fn host_reload(window: &Window, tid: TerminalId, web: &NoribaBrowserView, url: &str) {
-    host_navigates(window, tid, false);
+/// Move `tid`'s page `web` through its history for noriba. A reload with
+/// nothing to reload (no document ever committed) loads `url` instead.
+/// Reloading a page whose process ended starts a new one. `asked`: the
+/// user asked for it (the header's buttons, the crashed page's Reload), as
+/// opposed to noriba reloading by itself after a crash.
+pub(super) fn host_step(
+    window: &Window,
+    tid: TerminalId,
+    web: &NoribaBrowserView,
+    step: Step,
+    url: &str,
+    asked: bool,
+) {
     // SAFETY: main thread; a live web view.
-    let reloaded = unsafe { web.reload() };
-    if reloaded.is_none() {
-        host_load(window, tid, web, url);
+    let navigation = unsafe {
+        match step {
+            Step::Back => web.goBack(),
+            Step::Forward => web.goForward(),
+            Step::Reload => web.reload(),
+        }
+    };
+    match (navigation, step) {
+        (None, Step::Reload) => host_load(window, tid, web, url, asked),
+        (navigation, _) => track(window, tid, navigation, None, asked),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_fragment_of_the_document_shown_stays_in_it() {
+        let shown = Some("https://site.example/docs?v=1");
+        assert!(stays_in_document(
+            "https://site.example/docs?v=1#install",
+            shown
+        ));
+        assert!(stays_in_document(
+            "https://site.example/docs?v=1#",
+            Some("https://site.example/docs?v=1#old")
+        ));
+        // The same URL without a fragment is a real load (a reload).
+        assert!(!stays_in_document("https://site.example/docs?v=1", shown));
+        for other in [
+            "https://site.example/docs?v=2#install",
+            "https://site.example/other#install",
+            "https://other.example/docs?v=1#install",
+            "http://site.example/docs?v=1#install",
+        ] {
+            assert!(!stays_in_document(other, shown), "{other}");
+        }
+        // Nothing is shown yet: everything is a load.
+        assert!(!stays_in_document("https://site.example/docs#x", None));
+    }
+
+    #[test]
+    fn a_load_on_its_way_is_told_as_the_document_shown_without_a_lock() {
+        let (a, b) = ("https://a.example/", "https://b.example/");
+        let told = |web, committed, on_its_way, loading| {
+            address_to_report(web, committed, on_its_way, loading, true)
+                .map(|(url, security, _)| (url, security))
+        };
+        // Settled: the web view's URL, with its lock.
+        assert_eq!(
+            told(Some(a), Some(a), false, false),
+            Some((a.to_owned(), Security::Https))
+        );
+        // Mixed content takes the lock away.
+        assert_eq!(
+            address_to_report(Some(a), Some(a), false, false, false).map(|r| r.1),
+            Some(Security::Other)
+        );
+        // A load that was started: the document shown, no lock, although
+        // both are https and fully secure.
+        for loading in [false, true] {
+            assert_eq!(
+                told(Some(b), Some(a), true, loading),
+                Some((a.to_owned(), Security::Other))
+            );
+        }
+        // A load the page started that WebKit has not announced yet.
+        assert_eq!(
+            told(Some(b), Some(a), false, true),
+            Some((a.to_owned(), Security::Other))
+        );
+        // A same-document change of a settled page is the page's address.
+        let pushed = "https://a.example/pushed#f";
+        assert_eq!(
+            told(Some(pushed), Some(a), false, false),
+            Some((pushed.to_owned(), Security::Https))
+        );
+        // The web view names nothing (its process ended): the document.
+        assert_eq!(
+            told(None, Some(a), false, false),
+            Some((a.to_owned(), Security::Https))
+        );
+    }
+
+    #[test]
+    fn nothing_is_told_before_a_first_document_committed() {
+        // The very first load, on its way or failed: its target is not a
+        // page that was ever shown.
+        for on_its_way in [false, true] {
+            for loading in [false, true] {
+                assert_eq!(
+                    address_to_report(Some("https://b.example/"), None, on_its_way, loading, true),
+                    None
+                );
+            }
+        }
+        assert_eq!(address_to_report(None, None, false, false, true), None);
+    }
+
+    #[test]
+    fn only_the_download_of_the_url_noriba_opened_is_its_own() {
+        let host = Some("https://host.example/a.zip");
+        assert!(is_host_download(Some("https://host.example/a.zip"), host));
+        // The same URL as WebKit may spell it.
+        assert!(is_host_download(
+            Some("HTTPS://Host.Example:443/a.zip"),
+            host
+        ));
+        for other in [
+            "https://host.example/b.zip",
+            "https://host.example/a.zip?x=1",
+            "https://evil.example/a.zip",
+            "blob:https://host.example/1234",
+            "",
+        ] {
+            assert!(!is_host_download(Some(other), host), "{other}");
+        }
+        assert!(!is_host_download(None, host));
+        // A reload or a history step names no URL: no download is its own.
+        assert!(!is_host_download(Some("https://host.example/a.zip"), None));
     }
 }

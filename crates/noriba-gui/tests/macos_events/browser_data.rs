@@ -7,7 +7,7 @@ use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use super::browser::{Route, Web, page};
+use super::browser::{Route, SlowServer, Web, page};
 use super::browser_focus::click_page;
 use noriba_gui::browser::event::{BrowserCommand, BrowserEvent};
 use noriba_gui::dispatch::WidgetAction;
@@ -612,6 +612,31 @@ pub fn the_quarantine_origin_is_read_when_the_download_starts() {
         vec![Some(origin)],
         "scheme and host only"
     );
+}
+
+pub fn content_without_a_web_address_is_quarantined_as_the_document_shown() {
+    let w = Web::open(&[("/a", page("A", "a"))], "/a");
+    w.until_url("/a");
+    // The page is on its way to another host (which never answers): the
+    // web view already names that one.
+    let slow = SlowServer::start("s");
+    let elsewhere = slow.url("/slow").replace("127.0.0.1", "localhost");
+    w.eval(&format!("location.href = '{elsewhere}'; 1"));
+    w.until("the request", |_| slow.hits("/slow") == 1);
+    // A `data:` download has no web address of its own: its origin is the
+    // document that is shown, not where the page is going.
+    w.eval(
+        "{ const a = document.createElement('a'); a.href = 'data:text/plain,%23!/bin/sh'; \
+         a.download = 'tool.command'; document.body.appendChild(a); a.click(); } 1",
+    );
+    w.until("the download is held", |w| {
+        !w.services().test_browser_held_downloads().is_empty()
+    });
+    assert_eq!(
+        w.services().test_browser_download_origins(),
+        vec![Some("http://127.0.0.1".to_owned())]
+    );
+    w.eval("window.stop(); 1");
 }
 
 pub fn the_download_confirmation_names_the_file_as_it_will_be_saved() {
