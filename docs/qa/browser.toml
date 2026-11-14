@@ -235,18 +235,20 @@ tests = [
 
 [[item]]
 id = "BROWSER-011"
-title = "Windows: closing the web pane closes the terminal's WebView2 and shutdown leaves none, and exit after the browser WebViews were shut down leaves no crash report"
+title = "Windows: closing the web pane or its terminal closes the terminal's WebView2 (leaving another terminal's WebView2 intact) and shutdown leaves none, and exit after the browser WebViews were shut down leaves no crash report"
 introduced = "v0.6.0"
 os = ["windows"]
 kind = "auto"
 tests = [
+  "noriba-gui[test:browser_windows]::closing_the_web_pane_closes_its_webview_and_shutdown_leaves_none",
   "noriba-gui[test:browser_windows]::closing_the_terminal_closes_its_webview_and_shutdown_leaves_none",
+  "noriba-gui[test:browser_windows]::closing_one_terminal_leaves_another_terminals_webview_intact",
   "noriba-gui[test:viewer_exit_windows]::exit_after_browser_shutdown_leaves_no_crash_report",
 ]
 
 [[item]]
 id = "BROWSER-012"
-title = "macOS: only the declared terminal's browser page is shown (exactly one of the viewer page and the browser page), a page that is not shown never keeps the keyboard, closing the web pane releases its WKWebView, shutdown releases every page and a queued turn recreates none, and a minimized window hides the page"
+title = "macOS: only the declared terminal's browser page is shown (exactly one of the viewer page and the browser page), a page that is not shown never keeps the keyboard, closing the web pane or its terminal releases its WKWebView (leaving another terminal's WKWebView intact), shutdown releases every page and a queued turn recreates none, and a minimized window hides the page"
 introduced = "v0.6.0"
 os = ["macos"]
 kind = "auto"
@@ -254,7 +256,9 @@ tests = [
   "noriba-gui[test:macos_events]::browser_focus::only_the_declared_terminals_page_is_shown",
   "noriba-gui[test:macos_events]::browser_focus::exactly_one_of_the_viewer_page_and_the_browser_page_is_shown",
   "noriba-gui[test:macos_events]::browser_focus::a_page_that_is_not_shown_never_keeps_the_keyboard",
+  "noriba-gui[test:macos_events]::browser_data::closing_the_web_pane_releases_the_webview",
   "noriba-gui[test:macos_events]::browser_data::closing_the_terminal_releases_the_webview",
+  "noriba-gui[test:macos_events]::browser_data::closing_one_terminal_leaves_another_terminals_webview_intact",
   "noriba-gui[test:macos_events]::browser_data::shutdown_releases_every_page_and_a_queued_turn_recreates_none",
   "noriba-gui[test:macos_events]::browser_data::a_minimized_window_hides_the_page",
 ]

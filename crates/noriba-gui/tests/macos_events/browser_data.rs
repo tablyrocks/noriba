@@ -825,7 +825,7 @@ pub fn a_new_page_holds_its_first_load_until_the_clear_completes() {
     assert_eq!(w.services().test_browser_clears_running(), 0);
 }
 
-pub fn closing_the_terminal_releases_the_webview() {
+pub fn closing_the_web_pane_releases_the_webview() {
     // Everything up to the close runs in a pool of its own, as a turn of
     // the real run loop does: only a weak reference to the web view leaves
     // it, so nothing of the test keeps the view alive.
@@ -870,6 +870,77 @@ pub fn closing_the_terminal_releases_the_webview() {
         0,
         "a stale declaration remade the closed page"
     );
+}
+
+pub fn closing_the_terminal_releases_the_webview() {
+    let (w, weak): (Web, Weak<WKWebView>) = autoreleasepool(|_| {
+        let w = Web::open(&[("/a", page("A", "a"))], "/a");
+        w.until_url("/a");
+        let weak = Weak::from_retained(&w.services().test_browser_page(w.tid).unwrap());
+        assert_eq!(w.h.main.container.subviews().count(), 2);
+        let tid = w.tid;
+        w.h.with_app(|a| a.close_terminal(tid));
+        w.until("the page is gone", |w| {
+            w.services().test_browser_page_count() == 0
+        });
+        (w, weak)
+    });
+    assert_eq!(
+        w.h.main.container.subviews().count(),
+        1,
+        "removed from the view tree"
+    );
+    w.until("the WKWebView is deallocated", |_| {
+        autoreleasepool(|_| weak.load().is_none())
+    });
+    w.settle(300);
+    assert_eq!(w.services().test_browser_page_count(), 0);
+    w.services().test_shutdown_browser();
+    w.settle(200);
+    assert_eq!(w.services().test_browser_page_count(), 0);
+}
+
+pub fn closing_one_terminal_leaves_another_terminals_webview_intact() {
+    let (w, weak_a): (Web, Weak<WKWebView>) = autoreleasepool(|_| {
+        let w = Web::open(&[("/a", page("A", "a")), ("/b", page("B", "b"))], "/a");
+        w.until_url("/a");
+        let weak_a = Weak::from_retained(&w.services().test_browser_page(w.tid).unwrap());
+        let other = w.other;
+        let url_b = noriba_viewer::web::WebUrl::parse(&w.http.url("/b")).unwrap();
+        w.h.with_app(|a| {
+            a.set_active_terminal(other);
+            a.open_url_in_browser(other, url_b);
+        });
+        w.until("page B", |w| {
+            w.services().test_browser_page(other).is_some()
+                && w.h
+                    .with_app(|a| a.test_browser_page(other).is_some_and(|p| p.title == "B"))
+        });
+        assert_eq!(w.services().test_browser_page_count(), 2);
+        let tid = w.tid;
+        w.h.with_app(|a| a.close_terminal(tid));
+        w.until("one page remains", |w| {
+            w.services().test_browser_page_count() == 1
+        });
+        (w, weak_a)
+    });
+    w.until("closed terminal's WKWebView is deallocated", |_| {
+        autoreleasepool(|_| weak_a.load().is_none())
+    });
+    let other = w.other;
+    assert!(w.services().test_browser_page(other).is_some());
+    let services = w.services();
+    let eval_id = services.test_browser_eval(other, "document.title");
+    assert_ne!(eval_id, 0, "other terminal's WKWebView must remain ready");
+    let mut title = None;
+    w.until("other WKWebView script result", |_| {
+        title = services.test_browser_eval_result(eval_id);
+        title.is_some()
+    });
+    assert_eq!(title.as_deref(), Some("\"B\""));
+    services.test_shutdown_browser();
+    w.settle(200);
+    assert_eq!(services.test_browser_page_count(), 0);
 }
 
 pub fn shutdown_releases_every_page_and_a_queued_turn_recreates_none() {

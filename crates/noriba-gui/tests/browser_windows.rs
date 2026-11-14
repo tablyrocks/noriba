@@ -417,7 +417,7 @@ fn a_failed_attach_leaves_no_browser_and_the_cleanup_is_the_browsers_own() {
 }
 
 #[test]
-fn closing_the_terminal_closes_its_webview_and_shutdown_leaves_none() {
+fn closing_the_web_pane_closes_its_webview_and_shutdown_leaves_none() {
     let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
     f.until("title P", |f| f.page().title == "P");
     let tid = f.tid;
@@ -432,6 +432,55 @@ fn closing_the_terminal_closes_its_webview_and_shutdown_leaves_none() {
     f.until("a new view", |f| {
         f.window.test_browser_phase(tid) == "ready"
     });
+    noriba_gui::window::shutdown_browsers();
+    assert_eq!(f.window.test_browser_view_count(), 0);
+}
+
+#[test]
+fn closing_the_terminal_closes_its_webview_and_shutdown_leaves_none() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let tid = f.tid;
+    assert_eq!(f.window.test_browser_view_count(), 1);
+    f.app().close_terminal(tid);
+    f.until("the view was closed", |f| {
+        f.window.test_browser_view_count() == 0
+    });
+    assert!(f.app().test_browser_page(tid).is_none());
+    noriba_gui::window::shutdown_browsers();
+    assert_eq!(f.window.test_browser_view_count(), 0);
+}
+
+#[test]
+fn closing_one_terminal_leaves_another_terminals_webview_intact() {
+    let mut f = Fixture::open(&[("/a", page("A", "a")), ("/b", page("B", "b"))], "/a");
+    f.until("title A", |f| f.page().title == "A");
+    let tid = f.tid;
+    let other = f.other;
+    let url_b = noriba_viewer::web::WebUrl::parse(&f.http.url("/b")).unwrap();
+    f.app().set_active_terminal(other);
+    f.app().open_url_in_browser(other, url_b);
+    f.until("title B", |f| {
+        f.app()
+            .test_browser_page(other)
+            .is_some_and(|p| p.title == "B")
+    });
+    assert_eq!(f.window.test_browser_view_count(), 2);
+
+    f.app().close_terminal(tid);
+    f.until("one view remains", |f| {
+        f.window.test_browser_view_count() == 1
+    });
+    assert!(f.app().test_browser_page(tid).is_none());
+    let eval_id = f.window.test_browser_eval(other, "document.title");
+    assert_ne!(eval_id, 0, "other terminal's WebView must remain ready");
+    let mut title = None;
+    f.until("other WebView script result", |f| {
+        title = f.window.test_browser_eval_result(eval_id);
+        title.is_some()
+    });
+    assert_eq!(title.as_deref(), Some("\"B\""));
+
     noriba_gui::window::shutdown_browsers();
     assert_eq!(f.window.test_browser_view_count(), 0);
 }
