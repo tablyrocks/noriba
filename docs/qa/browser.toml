@@ -1036,7 +1036,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-057"
-title = "The automatic-download flood gate (used by the macOS host, where WKWebView has no multiple-downloads permission): a document's first download is allowed, each later one needs a user press within the window, the press is good for that window only and the first download leaves it for the second, a page that is not shown gets its first download only, and a new document starts over without the old press"
+title = "The automatic-download flood gate (used by the macOS host, where WKWebView has no multiple-downloads permission): a document's first download is allowed, each later one needs a user press within the window, the press is good for that window only and the first download leaves it for the second, a page that is not shown gets its first download only, and a new document starts over without the old press; the state is per page: a document the page loaded by itself does not start over, and a load noriba started counts as asked for"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1046,6 +1046,8 @@ tests = [
   "noriba-gui[lib]::browser::download_flood::tests::a_page_that_is_not_shown_gets_its_first_download_only",
   "noriba-gui[lib]::browser::download_flood::tests::a_new_document_starts_over_without_the_old_press",
   "noriba-gui[lib]::browser::download_flood::tests::the_first_download_leaves_the_press_for_the_second",
+  "noriba-gui[lib]::browser::download_flood::tests::a_document_the_page_loaded_by_itself_does_not_start_over",
+  "noriba-gui[lib]::browser::download_flood::tests::a_load_noriba_started_counts_as_asked_for",
 ]
 
 [[item]]
@@ -1064,4 +1066,20 @@ tests = [
   "noriba-gui[test:macos_events]::browser_data::the_quarantine_origin_is_read_when_the_download_starts",
   "noriba-gui[test:macos_events]::browser_data::the_download_confirmation_names_the_file_as_it_will_be_saved",
   "noriba-gui[test:macos_events]::browser_data::clear_data_reloads_the_open_page",
+]
+
+[[item]]
+id = "BROWSER-059"
+title = "macOS: a load on its way is never reported as the page (only the last committed URL, without a lock, also for a page-initiated load before WebKit reports it), a page that reloads itself gets one download while URLs noriba opens are asked for, a page on its way goes there again after a data clear, a download is redirected to web URLs only, a name held by a dangling link is taken, and a linked copy whose old name cannot be removed is still saved"
+introduced = "v0.5.39"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::browser::download::tests::a_linked_copy_whose_old_name_cannot_be_removed_is_still_saved",
+  "noriba-gui[lib]::platform::macos::browser::download::tests::a_name_held_by_a_dangling_link_is_taken",
+  "noriba-gui[lib]::platform::macos::browser::download_delegate::tests::a_download_is_redirected_to_web_urls_only",
+  "noriba-gui[test:macos_events]::browser::a_load_on_its_way_is_not_reported_as_the_page",
+  "noriba-gui[test:macos_events]::browser_loads::a_page_that_reloads_itself_gets_one_download",
+  "noriba-gui[test:macos_events]::browser_loads::urls_noriba_opens_are_asked_for",
+  "noriba-gui[test:macos_events]::browser_loads::a_page_on_its_way_goes_there_again_after_a_clear",
 ]
