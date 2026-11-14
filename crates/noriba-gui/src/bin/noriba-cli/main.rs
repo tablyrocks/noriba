@@ -21,10 +21,10 @@ use std::time::Duration;
 
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
-use args::{Cli, UsageError, parse_args};
+use args::{Cli, HelpTopic, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
-use usage::render_usage;
+use usage::{command, render_command, render_group, render_usage};
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
 const TIMEOUT_SLACK_SECS: u64 = 5;
@@ -62,8 +62,14 @@ fn main() -> ExitCode {
         }
     };
     match cli {
-        Cli::Help => {
-            out(&render_usage());
+        Cli::Help(topic) => {
+            out(&match topic {
+                HelpTopic::All => render_usage(),
+                HelpTopic::Group(g) => render_group(g),
+                HelpTopic::Command(g, n) => {
+                    render_command(command(g, n).expect("help topics name table rows"))
+                }
+            });
             return ExitCode::SUCCESS;
         }
         Cli::Version => {
@@ -103,7 +109,7 @@ fn main() -> ExitCode {
     let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
 
     let request = match cli {
-        Cli::Help | Cli::Version => unreachable!("answered above"),
+        Cli::Help(_) | Cli::Version => unreachable!("answered above"),
         Cli::Open { path, at } => {
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
