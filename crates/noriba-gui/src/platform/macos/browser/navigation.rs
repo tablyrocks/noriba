@@ -205,10 +205,10 @@ define_class!(
             action: &WKNavigationAction,
             download: &WKDownload,
         ) {
-            // SAFETY: WebKit hands a live action; plain getters.
-            let main_frame =
-                unsafe { action.targetFrame() }.is_some_and(|f| unsafe { f.isMainFrame() });
-            self.on_download(download, main_frame);
+            // A navigation turned into a download before any response
+            // (a `download` link): never what a URL noriba opened became.
+            let _ = action;
+            self.on_download(download, false);
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
@@ -316,7 +316,13 @@ impl NavDelegate {
             if unsafe { response.isForMainFrame() }
                 && let Some(window) = self.ivars().window()
             {
-                super::host_load_becomes_download(&window, self.ivars().tid);
+                // Where the response came from: after redirects it is not
+                // the URL that was opened, and the download is made of it.
+                let from = url_response
+                    .URL()
+                    .and_then(|u| u.absoluteString())
+                    .map(|u| u.to_string());
+                super::host_load_becomes_download(&window, self.ivars().tid, from);
             }
             WKNavigationResponsePolicy::Download
         } else {
@@ -325,12 +331,12 @@ impl NavDelegate {
         decision_handler.call((policy,));
     }
 
-    /// `main_frame`: the navigation that became `download` was the
-    /// outermost page's (the only kind a load of noriba's can be).
-    fn on_download(&self, download: &WKDownload, main_frame: bool) {
+    /// `page_response`: a response of the outermost page became
+    /// `download` (the only way a load of noriba's turns into one).
+    fn on_download(&self, download: &WKDownload, page_response: bool) {
         let ctx = self.ivars();
         if let Some(window) = ctx.window() {
-            super::download::started(&window, ctx.tid, download, main_frame);
+            super::download::started(&window, ctx.tid, download, page_response);
         } else {
             // Nobody to decide where it goes: it must not run.
             // SAFETY: main thread; cancelling a download has no preconditions.

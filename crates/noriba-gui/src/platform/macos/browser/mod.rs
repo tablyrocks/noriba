@@ -53,9 +53,9 @@ use crate::state::ids::TerminalId;
 
 pub use config::test_use_data_store;
 use loads::{
-    HostLoad, Step, host_load, host_load_becomes_download, host_load_ended, host_step,
-    navigation_committed, navigation_failed, navigation_started, report_loading, report_state,
-    report_title,
+    HostDownload, HostLoad, Step, host_load, host_load_becomes_download, host_load_dropped,
+    host_step, navigation_committed, navigation_failed, navigation_started, report_loading,
+    report_state, report_title,
 };
 pub use test_seams::{
     test_data_store, test_probe_menus, test_remove_data_store, test_take_probed_menus,
@@ -150,7 +150,7 @@ pub(crate) struct BrowserPage {
     /// The URL noriba opened whose response is being turned into a
     /// download: the next download of the outermost page is that load's
     /// (WebKit ends the navigation before it hands the download over).
-    host_download: Option<String>,
+    host_download: Option<HostDownload>,
     /// The downloads of this page and the user's last press (the page
     /// starts over only for a load of noriba's or a document the user
     /// pressed for).
@@ -315,6 +315,9 @@ fn close_panels(window: &Window, tid: Option<TerminalId>) {
 /// `webViewWebContentProcessDidTerminate:`: nothing of the dead page may
 /// keep waiting, then the App decides (reload once, then give up).
 fn process_terminated(window: &Window, tid: TerminalId) {
+    // A dead process reports no failed navigation: a load noriba had
+    // started in it is over, and nothing stays owed to it.
+    host_load_dropped(window, tid);
     complete_dialogs(window, Some(tid));
     download::complete_held(window, Some(tid));
     close_panels(window, Some(tid));
@@ -571,8 +574,9 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
                 if let Some(web) = web_of(window, tid) {
                     // SAFETY: main thread; a live web view.
                     unsafe { web.stopLoading() };
-                    // A load of noriba's that was stopped is over.
-                    host_load_ended(window, tid, None);
+                    // A load of noriba's that was stopped is over, and so
+                    // is a download of it that was about to come.
+                    host_load_dropped(window, tid);
                 }
             }
             BrowserCommand::Reload | BrowserCommand::ReloadAfterCrash => {

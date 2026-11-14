@@ -3,9 +3,10 @@
 //! and the ones a page starts by itself, as the download flood gate and
 //! "Clear browser data" tell them apart.
 
-use super::browser::{SlowServer, Web, page};
+use super::browser::{Route, SlowServer, Web, page};
 use super::browser_data::{attachment, cookie_routes, names, stop_the_page, wait_for_clear};
 use noriba_gui::browser::event::BrowserCommand;
+use objc2_foundation::NSObjectProtocol;
 
 pub fn a_page_that_reloads_itself_gets_one_download() {
     // Every document starts a download and then reloads itself.
@@ -175,6 +176,88 @@ pub fn a_file_noriba_opens_is_saved_whatever_the_page_shown_does() {
     assert_eq!(
         std::fs::read_to_string(w.downloads.join("late.txt")).unwrap(),
         "the user's"
+    );
+    stop_the_page(&w);
+}
+
+pub fn a_crash_while_noriba_loads_leaves_the_reload_no_credit() {
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            ("/greedy", page("Greedy", DOWNLOADS_ON_LOAD)),
+            (
+                "/f",
+                attachment("attachment; filename=\"f.txt\"", "payload"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    w.open_url("/greedy");
+    w.until("the page's download", |w| names(&w.downloads) == ["f.txt"]);
+    let seq = w.page().document_seq;
+    // The user opens another URL, which never answers; before it commits
+    // the page's process ends (a page can bring that about by itself).
+    let slow = SlowServer::start("s");
+    w.open_absolute(&slow.url("/slow-b"));
+    w.until("the request for B", |_| slow.hits("/slow-b") == 1);
+    let tid = w.tid;
+    w.h.with_app(|a| a.test_clear_browser_notice(tid));
+    // A real end of the process (WebKit's own test hook, the one that
+    // also reports it): a dead process reports no failed navigation for
+    // the load that was on its way.
+    let view = w.services().test_browser_page(w.tid).unwrap();
+    assert!(
+        view.respondsToSelector(objc2::sel!(_killWebContentProcessAndResetState)),
+        "WebKit has no hook to end the page's process"
+    );
+    // SAFETY: the web view answers the selector, which takes no argument
+    // and returns nothing.
+    let () = unsafe { objc2::msg_send![&*view, _killWebContentProcessAndResetState] };
+    // noriba reloads the page once by itself: what the user's load was
+    // owed is not handed to the page that comes back.
+    w.until("the page is back", |w| {
+        let p = w.page();
+        p.document_seq > seq && !p.loading
+    });
+    w.until_notice("Blocked a download");
+    w.settle(300);
+    assert_eq!(names(&w.downloads), vec!["f.txt"], "an unasked download");
+    stop_the_page(&w);
+}
+
+pub fn a_redirected_file_noriba_opens_is_saved() {
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            ("/greedy", page("Greedy", DOWNLOADS_ON_LOAD)),
+            (
+                "/f",
+                attachment("attachment; filename=\"f.txt\"", "payload"),
+            ),
+            // A release link: it answers with a redirect to where the file
+            // really is (a CDN, a presigned URL).
+            ("/release", Route::redirect("/cdn/file?sig=1")),
+            (
+                "/cdn/file",
+                attachment("attachment; filename=\"asked.txt\"", "the user's"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    // The page used its one download.
+    w.open_url("/greedy");
+    w.until("the page's download", |w| names(&w.downloads) == ["f.txt"]);
+    // The user opens the release link: the file is saved although the
+    // download is made from the address the redirect led to. And again.
+    w.open_url("/release");
+    w.until_notice("Saved asked.txt");
+    w.open_url("/release");
+    w.until_notice("Saved asked (1).txt");
+    assert_eq!(
+        names(&w.downloads),
+        vec!["asked (1).txt", "asked.txt", "f.txt"]
     );
     stop_the_page(&w);
 }

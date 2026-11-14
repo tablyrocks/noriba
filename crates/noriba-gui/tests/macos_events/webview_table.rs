@@ -718,6 +718,14 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_loads::a_file_noriba_opens_is_saved_whatever_the_page_shown_does,
     ),
     web(
+        "browser_loads::a_redirected_file_noriba_opens_is_saved",
+        browser_loads::a_redirected_file_noriba_opens_is_saved,
+    ),
+    web(
+        "browser_loads::a_crash_while_noriba_loads_leaves_the_reload_no_credit",
+        browser_loads::a_crash_while_noriba_loads_leaves_the_reload_no_credit,
+    ),
+    web(
         "browser_data::the_quarantine_origin_is_read_when_the_download_starts",
         browser_data::the_quarantine_origin_is_read_when_the_download_starts,
     ),

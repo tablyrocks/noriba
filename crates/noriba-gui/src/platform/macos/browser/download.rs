@@ -140,10 +140,15 @@ fn discard_staged(staged: Option<&Path>) {
 ///
 /// The flood gate decides here, for every way a download starts: beyond
 /// the page's first, one runs only for a press of the user in the shown
-/// page, or as what the URL noriba opened turned out to be (`main_frame`:
-/// the navigation that became it was the outermost page's); the others
-/// are cancelled and the user is told.
-pub(super) fn started(window: &Window, tid: TerminalId, download: &WKDownload, main_frame: bool) {
+/// page, or as what the URL noriba opened turned out to be
+/// (`page_response`: a response of the outermost page became it); the
+/// others are cancelled and the user is told.
+pub(super) fn started(
+    window: &Window,
+    tid: TerminalId,
+    download: &WKDownload,
+    page_response: bool,
+) {
     // SAFETY: main thread; plain getters of a live download.
     let request = unsafe { download.originalRequest() }
         .and_then(|r| r.URL())
@@ -157,14 +162,15 @@ pub(super) fn started(window: &Window, tid: TerminalId, download: &WKDownload, m
             let shown = !h.minimized;
             let page = h.pages.get_mut(&tid)?;
             // What the URL noriba opened turned out to be (set aside when
-            // its response became a download): this one, when it is the
-            // outermost page's and for that URL.
-            let due = main_frame.then(|| page.host_download.take()).flatten();
-            let of_host_load = super::loads::is_host_download(request.as_deref(), due.as_deref());
-            if due.is_some() && !of_host_load {
-                // Another download took its place: nothing is owed.
-                page.flood.host_load_ended();
-            }
+            // its response became a download): this one, when a response
+            // of the outermost page became it and it is made from that
+            // URL or from where its redirects led. Any other download
+            // leaves what is set aside alone: the file is still to come.
+            let of_host_load = page_response
+                && page
+                    .host_download
+                    .take_if(|due| due.is(request.as_deref()))
+                    .is_some();
             let allowed = page
                 .flood
                 .allow(shown && page.hidden == Some(false), now, of_host_load);

@@ -46,6 +46,16 @@ impl HostLoad {
     }
 }
 
+/// The URL noriba opened whose response is being turned into a download
+/// (WebKit ends the navigation before it hands the download over).
+pub(super) struct HostDownload {
+    /// The URL that was opened.
+    opened: String,
+    /// The URL the response came from: the same, or where redirects led.
+    /// WebKit builds the download from this one.
+    response: Option<String>,
+}
+
 /// How noriba moves a page through its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
@@ -250,6 +260,11 @@ pub(super) fn navigation_committed(
             if by_host {
                 p.host_load = None;
             }
+            // A download that was set aside and never handed over is not
+            // owed any more once another document is shown.
+            if p.host_download.take().is_some() {
+                p.flood.host_load_ended();
+            }
             p.provisional = false;
             p.committed_url.clone_from(&url);
             p.document_url = url;
@@ -275,45 +290,91 @@ pub(super) fn navigation_failed(
 }
 
 /// The load noriba started in `tid`'s page is over without a document of
-/// its own: `navigation` failed (`None`: whichever it was; it was stopped,
-/// nothing is loading any more, or it became a download). What the flood
-/// gate owed it is gone.
+/// its own: `navigation` failed (`None`: whichever it was; nothing is
+/// loading any more). What the flood gate owed it is gone, also when no
+/// load is recorded any more, unless its download was set aside and is
+/// about to be handed over (WebKit ends the navigation, and the loading,
+/// just before).
 pub(super) fn host_load_ended(window: &Window, tid: TerminalId, navigation: Option<&WKNavigation>) {
     window.with_browser_host(|h| {
-        if let Some(p) = h.pages.get_mut(&tid)
-            && p.host_load
-                .as_ref()
-                .is_some_and(|l| navigation.is_none() || l.is(navigation))
-        {
+        if let Some(p) = h.pages.get_mut(&tid) {
+            let ended = match &p.host_load {
+                Some(load) => navigation.is_none() || load.is(navigation),
+                None => p.host_download.is_none(),
+            };
+            if ended {
+                p.host_load = None;
+                p.flood.host_load_ended();
+            }
+        }
+    });
+}
+
+/// Whatever noriba had started in `tid`'s page is given up: the user
+/// stopped it, or the page's process ended (a dead process reports no
+/// failure). Nothing stays owed, a download set aside included.
+pub(super) fn host_load_dropped(window: &Window, tid: TerminalId) {
+    window.with_browser_host(|h| {
+        if let Some(p) = h.pages.get_mut(&tid) {
             p.host_load = None;
+            p.host_download = None;
             p.flood.host_load_ended();
         }
     });
 }
 
-/// The response of the outermost page is being turned into a download.
-/// When that page load is the one noriba started for a URL, the load ends
-/// here and the download about to be handed over is its own: WebKit
-/// reports the navigation as failed before it hands the download over, so
-/// what the load is owed is set aside now.
-pub(super) fn host_load_becomes_download(window: &Window, tid: TerminalId) {
+/// The response of the outermost page, which came from `response_url`, is
+/// being turned into a download. When that page load is the one noriba
+/// started for a URL, the load ends here and the download about to be
+/// handed over is its own: WebKit reports the navigation as failed before
+/// it hands the download over, so what the load is owed is set aside now.
+pub(super) fn host_load_becomes_download(
+    window: &Window,
+    tid: TerminalId,
+    response_url: Option<String>,
+) {
     window.with_browser_host(|h| {
         if let Some(p) = h.pages.get_mut(&tid)
             && let Some(load) = p.host_load.take_if(|l| l.url.is_some())
+            && let Some(opened) = load.url
         {
-            p.host_download = load.url;
+            p.host_download = Some(HostDownload {
+                opened,
+                response: response_url,
+            });
         }
     });
 }
 
-/// Whether a download whose first request went to `request_url` in the
-/// main frame is what the load noriba started for `host_url` became.
-/// Compared as the URLs they are, not as text.
-pub(crate) fn is_host_download(request_url: Option<&str>, host_url: Option<&str>) -> bool {
-    let parse = |u: Option<&str>| u.and_then(|u| WebUrl::parse_reporting(u).ok());
-    match (parse(request_url), parse(host_url)) {
-        (Some(request), Some(host)) => request.as_str() == host.as_str(),
+/// Whether two URLs are the same, as the URLs they are and not as text.
+fn same_url(a: &str, b: &str) -> bool {
+    let parse = |u: &str| WebUrl::parse_reporting(u).ok();
+    match (parse(a), parse(b)) {
+        (Some(a), Some(b)) => a.as_str() == b.as_str(),
         _ => false,
+    }
+}
+
+impl HostDownload {
+    /// Whether a download made from a request to `request_url` is the one
+    /// set aside: for the URL noriba opened, or for the one its redirects
+    /// led to (the response's), which is what WebKit makes it from.
+    pub(crate) fn is(&self, request_url: Option<&str>) -> bool {
+        request_url.is_some_and(|request| {
+            same_url(request, &self.opened)
+                || self
+                    .response
+                    .as_deref()
+                    .is_some_and(|response| same_url(request, response))
+        })
+    }
+
+    #[cfg(test)]
+    fn new(opened: &str, response: Option<&str>) -> Self {
+        Self {
+            opened: opened.to_owned(),
+            response: response.map(str::to_owned),
+        }
     }
 }
 
@@ -339,6 +400,10 @@ fn track(
                     });
                     if asked {
                         p.flood.host_navigated();
+                    } else {
+                        // What an earlier load was owed is not this one's:
+                        // a reload noriba makes by itself gets nothing.
+                        p.flood.host_load_ended();
                     }
                 }
                 // Nothing was started: nothing to wait for.
@@ -500,13 +565,10 @@ mod tests {
 
     #[test]
     fn only_the_download_of_the_url_noriba_opened_is_its_own() {
-        let host = Some("https://host.example/a.zip");
-        assert!(is_host_download(Some("https://host.example/a.zip"), host));
+        let plain = HostDownload::new("https://host.example/a.zip", None);
+        assert!(plain.is(Some("https://host.example/a.zip")));
         // The same URL as WebKit may spell it.
-        assert!(is_host_download(
-            Some("HTTPS://Host.Example:443/a.zip"),
-            host
-        ));
+        assert!(plain.is(Some("HTTPS://Host.Example:443/a.zip")));
         for other in [
             "https://host.example/b.zip",
             "https://host.example/a.zip?x=1",
@@ -514,10 +576,29 @@ mod tests {
             "blob:https://host.example/1234",
             "",
         ] {
-            assert!(!is_host_download(Some(other), host), "{other}");
+            assert!(!plain.is(Some(other)), "{other}");
         }
-        assert!(!is_host_download(None, host));
-        // A reload or a history step names no URL: no download is its own.
-        assert!(!is_host_download(Some("https://host.example/a.zip"), None));
+        assert!(!plain.is(None));
+    }
+
+    #[test]
+    fn a_download_from_where_the_redirects_led_is_its_own_too() {
+        // A release link that redirects to a presigned CDN address: WebKit
+        // makes the download from the address the response came from.
+        let redirected = HostDownload::new(
+            "https://github.example/o/r/releases/download/v1/x.zip",
+            Some("https://objects.cdn.example/x.zip?sig=abc"),
+        );
+        assert!(redirected.is(Some("https://objects.cdn.example/x.zip?sig=abc")));
+        assert!(redirected.is(Some(
+            "https://github.example/o/r/releases/download/v1/x.zip"
+        )));
+        for other in [
+            "https://objects.cdn.example/x.zip?sig=other",
+            "https://objects.cdn.example/y.zip",
+            "https://evil.example/x.zip?sig=abc",
+        ] {
+            assert!(!redirected.is(Some(other)), "{other}");
+        }
     }
 }
