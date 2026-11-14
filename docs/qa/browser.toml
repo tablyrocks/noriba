@@ -1078,7 +1078,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-059"
-title = "macOS: a load on its way is never reported as the page (only the last committed URL, without a lock, also for a page-initiated load before WebKit reports it, and nothing before a first commit), a fragment-only open of the page shown is not left on its way, a page that reloads itself or is reloaded after a crash gets no new download while a file noriba opens is saved whatever the page shown does, a data clear reloads the page shown (a load noriba started and that is still on its way goes there again, a link the page was following does not), a data: download is quarantined as the document shown, a download is redirected to web URLs only, a name held by a dangling link is taken, and a linked copy whose old name cannot be removed is still saved"
+title = "macOS: a load on its way is never reported as the page (only the last committed URL, without a lock, also for a page-initiated load before WebKit reports it, and nothing before a first commit), a fragment-only open of the page shown is not left on its way, a page that reloads itself or is reloaded after a crash (also one during a load noriba started) gets no new download while a file noriba opens is saved whatever the page shown does (also through redirects), a data clear reloads the page shown (a load noriba started and that is still on its way goes there again, a link the page was following does not), a data: download is quarantined as the document shown, a download is redirected to web URLs only, a name held by a dangling link is taken, and a linked copy whose old name cannot be removed is still saved"
 introduced = "v0.5.39"
 os = ["macos"]
 kind = "auto"
@@ -1094,6 +1094,9 @@ tests = [
   "noriba-gui[lib]::platform::macos::browser::loads::tests::a_load_on_its_way_is_told_as_the_document_shown_without_a_lock",
   "noriba-gui[lib]::platform::macos::browser::loads::tests::nothing_is_told_before_a_first_document_committed",
   "noriba-gui[lib]::platform::macos::browser::loads::tests::only_the_download_of_the_url_noriba_opened_is_its_own",
+  "noriba-gui[lib]::platform::macos::browser::loads::tests::a_download_from_where_the_redirects_led_is_its_own_too",
+  "noriba-gui[test:macos_events]::browser_loads::a_redirected_file_noriba_opens_is_saved",
+  "noriba-gui[test:macos_events]::browser_loads::a_crash_while_noriba_loads_leaves_the_reload_no_credit",
   "noriba-gui[test:macos_events]::browser::opening_a_fragment_of_the_page_shown_does_not_leave_it_on_its_way",
   "noriba-gui[test:macos_events]::browser_loads::the_reload_after_a_crash_gives_the_page_no_new_download",
   "noriba-gui[test:macos_events]::browser_loads::a_file_noriba_opens_is_saved_whatever_the_page_shown_does",
