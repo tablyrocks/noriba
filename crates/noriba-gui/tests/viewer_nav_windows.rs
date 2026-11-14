@@ -59,7 +59,7 @@ fn goto_a_markdown_line_centres_and_selects_it_without_focus() {
     );
     assert_eq!(f.eval("scrollY > 0"), "true");
     assert_eq!(f.eval("document.activeElement === document.body"), "true");
-    assert!(!f.app().viewer_focused());
+    assert!(!f.app().test_viewer_focused());
     f.until("lines reported", |f| {
         f.app()
             .state()

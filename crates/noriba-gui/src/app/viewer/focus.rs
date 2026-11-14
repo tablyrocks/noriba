@@ -60,7 +60,8 @@ impl App {
         self.set_viewer_focused(focused);
     }
 
-    pub fn viewer_focused(&self) -> bool {
+    #[doc(hidden)]
+    pub fn test_viewer_focused(&self) -> bool {
         self.state.viewer.focused
     }
 

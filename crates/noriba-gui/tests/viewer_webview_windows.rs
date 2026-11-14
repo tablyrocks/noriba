@@ -436,14 +436,14 @@ fn page_focus_and_key_events_reach_the_app_and_router() {
     let mut f = Fixture::open("# Keys\n");
     f.ready_page();
     f.window.test_push_viewer_event(ViewerEvent::Focus(true));
-    f.until("focused", |f| f.app().viewer_focused());
+    f.until("focused", |f| f.app().test_viewer_focused());
     // Ctrl+Shift+E from the page toggles focus back to the terminal.
     f.window.test_push_viewer_event(ViewerEvent::KeyDown {
         vk: 0x45,
         mods: 0x1 | 0x4,
         sys: false,
     });
-    f.until("unfocused", |f| !f.app().viewer_focused());
+    f.until("unfocused", |f| !f.app().test_viewer_focused());
     // The App's own focus request (Focus(true) made it declare focus, so
     // the host moved real focus into the page) can be answered by a real
     // GotFocus around the key. That answer is never reported back
@@ -458,7 +458,7 @@ fn page_focus_and_key_events_reach_the_app_and_router() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(
-        !f.app().viewer_focused(),
+        !f.app().test_viewer_focused(),
         "a late GotFocus focused the page again"
     );
 }
@@ -605,13 +605,13 @@ fn giving_up_on_a_focused_page_hands_focus_back_to_the_window() {
     f.until("page has focus", |f| {
         f.eval("document.hasFocus()") == "true"
     });
-    f.until("app follows", |f| f.app().viewer_focused());
+    f.until("app follows", |f| f.app().test_viewer_focused());
     f.expect_failure = true;
     f.window.test_viewer_browser_failed();
     f.until("reported", |f| {
         f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
-    assert!(!f.app().viewer_focused(), "the viewer kept its focus");
+    assert!(!f.app().test_viewer_focused(), "the viewer kept its focus");
     let focus = unsafe { GetFocus() };
     assert_eq!(focus, f.window.hwnd(), "keyboard focus was not handed back");
 }
@@ -628,10 +628,10 @@ fn a_real_page_focus_change_reaches_the_app() {
 ",
     );
     f.ready_page();
-    assert!(!f.app().viewer_focused());
+    assert!(!f.app().test_viewer_focused());
     f.window.test_viewer_move_focus_unannounced();
     f.until("the App follows the page's GotFocus", |f| {
-        f.app().viewer_focused()
+        f.app().test_viewer_focused()
     });
     assert_eq!(f.eval("document.hasFocus()"), "true");
     let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
@@ -640,7 +640,7 @@ fn a_real_page_focus_change_reaches_the_app() {
         let _ = SetFocus(Some(f.window.hwnd()));
     }
     f.until("the App follows the page's LostFocus", |f| {
-        !f.app().viewer_focused()
+        !f.app().test_viewer_focused()
     });
 }
 

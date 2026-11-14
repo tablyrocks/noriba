@@ -81,7 +81,10 @@ fn a_press_on_the_browser_body_goes_to_the_browser_page_and_asks_for_focus() {
         ]
     );
     assert!(host.viewer_sent.is_empty(), "the viewer's path was used");
-    assert!(app.browser_focused(), "a press on the page asks for focus");
+    assert!(
+        app.test_browser_focused(),
+        "a press on the page asks for focus"
+    );
     // Without a shown page the press is the terminal's, not the page's.
     let mut host = Rec::default();
     r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);

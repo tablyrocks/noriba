@@ -146,7 +146,7 @@ fn scroll_is_remembered_and_focus_terminal_moves_focus() {
     ));
     assert!((app.state().viewer.get(tid).unwrap().scroll - 0.42).abs() < 1e-6);
     app.on_viewer_message(r#"{"kind":"focus-terminal"}"#);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 /// A scroll carries the version of the document the page showed; one for

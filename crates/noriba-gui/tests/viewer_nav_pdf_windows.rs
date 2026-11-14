@@ -216,7 +216,7 @@ fn find_in_a_pdf_lists_every_page_and_selects_the_match_even_on_a_far_page() {
         "the far page's text layer was built"
     );
     assert_eq!(f.eval("document.activeElement === document.body"), "true");
-    assert!(!f.app().viewer_focused());
+    assert!(!f.app().test_viewer_focused());
 }
 
 #[test]

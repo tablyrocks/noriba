@@ -59,10 +59,10 @@ fn switching_terminals_clears_viewer_focus() {
     app.sync_viewer_activation();
     app.set_viewer_focused(true);
     app.sync_viewer_activation();
-    assert!(app.viewer_focused(), "no change of active terminal");
+    assert!(app.test_viewer_focused(), "no change of active terminal");
     app.dispatch(WidgetAction::SelectTerminal(b));
     app.sync_viewer_activation();
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus() {
     app.close_terminal(a);
     assert_ne!(app.state().active_terminal, Some(a));
     app.sync_viewer_activation();
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]
@@ -119,12 +119,12 @@ fn closing_a_background_terminals_viewer_keeps_the_active_viewers_focus() {
     });
     assert!(resp.ok, "{resp:?}");
     assert!(app.state().viewer.get(b).is_none());
-    assert!(app.viewer_focused(), "a's viewer keeps its focus");
+    assert!(app.test_viewer_focused(), "a's viewer keeps its focus");
     // Closing the active terminal's own viewer does clear it.
     let resp = app.handle_ipc_request(IpcRequest::Close {
         terminal: a.into_uuid().to_string(),
         slot: None,
     });
     assert!(resp.ok, "{resp:?}");
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }

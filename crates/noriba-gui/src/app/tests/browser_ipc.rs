@@ -326,10 +326,10 @@ fn opening_a_url_over_a_page_that_holds_the_keyboard_hands_it_back_to_the_termin
     assert!(open_url(&mut app, a, URL).ok);
     app.render().expect("render");
     app.set_browser_focused(true);
-    assert!(app.browser_focused());
+    assert!(app.test_browser_focused());
     assert!(open_url(&mut app, a, "https://other.example/").ok);
     assert!(
-        !app.browser_focused(),
+        !app.test_browser_focused(),
         "page A's typing must not reach page B"
     );
 }

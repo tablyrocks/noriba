@@ -86,7 +86,7 @@ pub fn view062_goto_a_markdown_line_centres_and_selects_it_without_focus() {
         h.page_eval("document.activeElement === document.body"),
         "true"
     );
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
     until_host(&h, "lines reported", |h| {
         h.with_app(|a| lines_on_screen(a, tid))
             .is_some_and(|(a, b)| a <= 59 && 59 <= b && a > 1)
@@ -403,7 +403,7 @@ pub fn view063_find_in_a_pdf_selects_the_match_on_a_far_page() {
         h.page_eval("document.activeElement === document.body"),
         "true"
     );
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
 }
 
 pub fn view063_outline_lists_the_bookmarks() {

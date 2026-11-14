@@ -284,7 +284,8 @@ impl App {
             })
     }
 
-    pub fn browser_focused(&self) -> bool {
+    #[doc(hidden)]
+    pub fn test_browser_focused(&self) -> bool {
         self.state.browser.focused
     }
 
