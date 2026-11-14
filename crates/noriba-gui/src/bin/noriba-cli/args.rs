@@ -150,6 +150,9 @@ fn unknown_sub(group: Group, other: &str) -> Stop {
 /// ends flag parsing; anything else starting with `-` is an unknown flag.
 /// `--help` / `-h` before `--` is an implicit switch of every child: words
 /// are read left to right, so an unknown flag seen first is still an error.
+/// Aliases from `spec.flags` are resolved only where a flag is recognized, so
+/// a word consumed as a flag's value is never rewritten (`--desc -b` and
+/// `--desc -h` keep the word).
 fn tokenize(spec: &'static CommandSpec, args: &[String]) -> Result<Tokens, Stop> {
     let ns = spec.group.word();
     let sub = spec.name;
@@ -178,17 +181,17 @@ fn tokenize(spec: &'static CommandSpec, args: &[String]) -> Result<Tokens, Stop>
             let word = format!("--{name}");
             if word == "--help" {
                 if inline.is_some() {
-                    return Err(usage_err(format!("{ns} {sub}: --help takes no value")).into());
+                    return Err(stop_err(format!("{ns} {sub}: --help takes no value")));
                 }
                 return Err(help());
             }
             let Some(f) = find(&word) else {
                 if word == "--json" {
-                    return Err(
-                        usage_err(format!("{ns} {sub}: --json is not implemented yet")).into(),
-                    );
+                    return Err(stop_err(format!(
+                        "{ns} {sub}: --json is not implemented yet"
+                    )));
                 }
-                return Err(usage_err(format!("{ns} {sub}: unknown flag {word}")).into());
+                return Err(stop_err(format!("{ns} {sub}: unknown flag {word}")));
             };
             let full = f.name;
             if f.value.is_some() {
@@ -200,9 +203,7 @@ fn tokenize(spec: &'static CommandSpec, args: &[String]) -> Result<Tokens, Stop>
                             Some(v) if v == "--help" => return Err(help()),
                             Some(v) if !v.starts_with("--") => v.clone(),
                             _ => {
-                                return Err(
-                                    usage_err(format!("{ns} {sub}: {full} needs a value")).into()
-                                );
+                                return Err(stop_err(format!("{ns} {sub}: {full} needs a value")));
                             }
                         }
                     }
@@ -210,17 +211,16 @@ fn tokenize(spec: &'static CommandSpec, args: &[String]) -> Result<Tokens, Stop>
                 tokens.values.push((full.to_string(), value));
             } else {
                 if inline.is_some() {
-                    return Err(usage_err(format!("{ns} {sub}: {full} takes no value")).into());
+                    return Err(stop_err(format!("{ns} {sub}: {full} takes no value")));
                 }
                 tokens.switches.push(full.to_string());
             }
         } else if let Some(f) = find(arg).filter(|f| f.value.is_none()) {
             tokens.switches.push(f.name.to_string());
         } else if arg.starts_with('-') && arg.len() > 1 {
-            return Err(usage_err(format!(
+            return Err(stop_err(format!(
                 "{ns} {sub}: unknown flag {arg} (use -- before text that starts with -)"
-            ))
-            .into());
+            )));
         } else {
             tokens.positionals.push(arg.clone());
         }
@@ -491,7 +491,8 @@ fn utf8_words(rest: &[Option<&str>], group: Group) -> Result<Vec<String>, Stop> 
 
 fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
     let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
-    let topic = |g| Err(Stop::Help(HelpTopic::Group(g)));
+    let group_help = |g| Err(Stop::Help(HelpTopic::Group(g)));
+    let bare_group = |g| Err(Stop::Usage(UsageError(render_group(g))));
     match words.as_slice() {
         [] => Err(Stop::Usage(UsageError(render_usage()))),
         [Some("--help"), ..] | [Some("-h"), ..] => Err(Stop::Help(HelpTopic::All)),
@@ -503,9 +504,9 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
             at: None,
         }),
         [Some("close")] => Ok(Cli::Close),
-        [Some("view"), Some("--help" | "-h"), ..] => topic(Group::View),
-        [Some("msg"), Some("--help" | "-h"), ..] => topic(Group::Msg),
-        [Some("terminal" | "term"), Some("--help" | "-h"), ..] => topic(Group::Terminal),
+        [Some("view"), Some("--help" | "-h"), ..] => group_help(Group::View),
+        [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
+        [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
@@ -513,11 +514,9 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         }
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
         // A bare group names its children on stderr (exit 2).
-        [Some("view")] => Err(Stop::Usage(UsageError(render_group(Group::View)))),
-        [Some("msg")] => Err(Stop::Usage(UsageError(render_group(Group::Msg)))),
-        [Some("terminal")] | [Some("term")] => {
-            Err(Stop::Usage(UsageError(render_group(Group::Terminal))))
-        }
+        [Some("view")] => bare_group(Group::View),
+        [Some("msg")] => bare_group(Group::Msg),
+        [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
         _ => Err(Stop::Usage(UsageError(render_usage()))),
     }
 }

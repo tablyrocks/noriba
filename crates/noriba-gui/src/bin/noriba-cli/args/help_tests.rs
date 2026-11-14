@@ -184,6 +184,10 @@ fn table_and_parser_agree() {
             let at = format!("{} {}", g.word(), c.name);
             for f in c.flags {
                 for spelling in std::iter::once(&f.name).chain(f.aliases) {
+                    assert!(
+                        !["-h", "--help"].contains(spelling),
+                        "{at}: {spelling} is reserved for help"
+                    );
                     let long = spelling.starts_with("--");
                     if f.value.is_some() {
                         assert_recognized(run_flag(g, c.name, &[spelling, "v"]), &at);
@@ -222,4 +226,22 @@ fn unknown_subcommand_lists_come_from_the_table() {
             .contains("msg: unknown subcommand \"x\" (join, leave, status, list, send)")
     );
     assert!(err(&["terminal", "x"]).contains("terminal: unknown subcommand \"x\" (open, close)"));
+}
+
+#[test]
+fn help_with_a_value_is_an_error() {
+    assert!(err(&["view", "find", "--help=x"]).contains("view find: --help takes no value"));
+}
+
+#[test]
+fn a_flag_value_equal_to_an_alias_stays_a_value() {
+    match ok(&["terminal", "open", "--desc", "-b"]) {
+        Cli::TerminalOpen {
+            desc, background, ..
+        } => {
+            assert_eq!(desc.as_deref(), Some("-b"));
+            assert!(!background);
+        }
+        other => panic!("{other:?}"),
+    }
 }
