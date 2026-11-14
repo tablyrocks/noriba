@@ -149,6 +149,9 @@ pub struct BrowserHeader {
 
 impl BrowserHeader {
     pub const NOT_SECURE_LABEL: &'static str = "Not secure";
+    /// The body text when the WebView2 Runtime is too old for the browser
+    /// (spec §5.10).
+    pub const UPDATE_RUNTIME_TEXT: &'static str = "Update the WebView2 Runtime to use the browser";
     pub const HEADER_HEIGHT_PX: f32 = 44.0;
     pub const BODY_PADDING_PX: f32 = 10.0;
     pub const PAD_X: f32 = 16.0;

@@ -42,7 +42,7 @@ pub(in crate::platform::windows) use api::{remove, reset};
 
 /// The body text when the WebView2 Runtime is too old for the browser
 /// (spec §5.10). A missing Runtime uses the viewer's own text.
-pub const UPDATE_RUNTIME: &str = "Update the WebView2 Runtime to use the browser";
+pub const UPDATE_RUNTIME: &str = noriba_gallery::widgets::BrowserHeader::UPDATE_RUNTIME_TEXT;
 /// The body text when a WebView could not be created for another reason.
 pub const CREATE_FAILED: &str = "Browser unavailable (could not create WebView2)";
 
