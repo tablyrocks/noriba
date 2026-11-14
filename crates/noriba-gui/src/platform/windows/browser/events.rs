@@ -7,8 +7,8 @@
 //! events. The page has no channel to noriba and the browser serves nothing
 //! of its own; `tests/browser_windows.rs` checks this file for both.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
@@ -39,10 +39,10 @@ pub(super) struct Ctx {
     pub(super) tid: TerminalId,
     generation: Arc<AtomicU64>,
     cert_error: Arc<AtomicBool>,
-    /// The id of the newest allowed top-level navigation that started: a
-    /// `NavigationCompleted` of an older one (superseded by an `OpenUrl`)
-    /// says nothing about the page now loading.
-    latest_nav: Arc<AtomicU64>,
+    /// The allowed top-level navigations seen starting: a
+    /// `NavigationCompleted` of one that a newer one superseded (an
+    /// `OpenUrl` while it loaded) says nothing about the page now loading.
+    nav_log: Arc<Mutex<NavLog>>,
     /// The view was parked (closed for the App, controller kept until its
     /// profile clears completed): the guards only deny and say nothing.
     parked: Arc<AtomicBool>,
@@ -58,7 +58,7 @@ impl Ctx {
             tid,
             generation: Arc::new(AtomicU64::new(0)),
             cert_error: Arc::new(AtomicBool::new(false)),
-            latest_nav: Arc::new(AtomicU64::new(0)),
+            nav_log: Arc::default(),
             parked: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -184,12 +184,31 @@ fn popup_requested_by_the_user(
     })
 }
 
-/// The end of navigation `completed` says something about the page only when
-/// it is the newest allowed top-level navigation that started: an older one
-/// (superseded by an `OpenUrl` while it loaded) ends cancelled while the new
-/// one is still in flight.
-pub(super) fn completion_is_current(completed: u64, latest_started: u64) -> bool {
-    completed == latest_started
+/// The ids of the allowed top-level navigations seen starting, oldest first
+/// (only the last few are kept).
+#[derive(Default)]
+pub(super) struct NavLog {
+    seen: Vec<u64>,
+}
+
+impl NavLog {
+    const KEPT: usize = 32;
+
+    pub(super) fn started(&mut self, id: u64) {
+        self.seen.push(id);
+        if self.seen.len() > Self::KEPT {
+            self.seen.remove(0);
+        }
+    }
+}
+
+/// The end of navigation `completed` is ignored only when it was seen
+/// starting and a newer one started since: it ends cancelled while the new
+/// one is still in flight. An id that was never recorded (a navigation the
+/// guard refused, or one whose start was not raised) is current, so its end
+/// still stops the spinner.
+pub(super) fn completion_is_current(completed: u64, log: &NavLog) -> bool {
+    !(log.seen.contains(&completed) && log.seen.last().is_some_and(|&latest| latest > completed))
 }
 
 /// A committed document starts its certificate state clean; a navigation
@@ -277,7 +296,7 @@ impl BrowserView {
             tid: self.tid,
             generation: self.generation.clone(),
             cert_error: self.cert_error.clone(),
-            latest_nav: self.latest_nav.clone(),
+            nav_log: self.nav_log.clone(),
             parked: self.parked.clone(),
         }
     }
@@ -307,7 +326,10 @@ impl BrowserView {
                         if ev == BrowserEvent::NavigationStarting {
                             let mut id = 0u64;
                             if args.NavigationId(&mut id).is_ok() {
-                                cc.latest_nav.store(id, Ordering::Release);
+                                cc.nav_log
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .started(id);
                             }
                         } else {
                             cc.send(ev);
@@ -367,8 +389,8 @@ impl BrowserView {
                 &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                     let Some(args) = args else { return Ok(()) };
                     // Fail closed: when the window cannot be claimed there is
-                    // nothing more to do than not navigate (no `?` here: the
-                    // refusal below must still run and tell the user).
+                    // nothing more to do than not navigate (no `?` here: a failure
+                    // is reported below and the handler then returns).
                     if let Err(e) = args.SetHandled(true) {
                         // The window was not claimed: WebView2 may open its
                         // own, which no guard sees. Say so and do not
@@ -501,7 +523,10 @@ impl BrowserView {
                     if let Some(args) = args {
                         let mut id = 0u64;
                         if args.NavigationId(&mut id).is_ok()
-                            && !completion_is_current(id, cc.latest_nav.load(Ordering::Acquire))
+                            && !completion_is_current(
+                                id,
+                                &cc.nav_log.lock().unwrap_or_else(PoisonError::into_inner),
+                            )
                         {
                             return Ok(());
                         }

@@ -212,6 +212,16 @@ fn an_unfocused_prompts_field_stays_out_of_the_tab_order_until_it_is_clicked() {
     assert_eq!(answer_of(&app), Some(DialogAnswer::Cancel));
     // A click on the field is the user's own choice: it joins the order.
     app.on_browser_event(a, g, dialog(2, DialogKind::Prompt));
+    // ... but not a click aimed at the terminal that lands on it as the
+    // dialog appears: the answer guard covers it, so typing stays out of it.
+    let before = app.modal_stack().last().unwrap().focused_ordinal;
+    app.dispatch(WidgetAction::ModalFocusTextField);
+    assert_eq!(
+        app.modal_stack().last().unwrap().focused_ordinal,
+        before,
+        "an early click on the field is ignored"
+    );
+    age_dialog(&mut app);
     app.dispatch(WidgetAction::ModalFocusTextField);
     app.test_state_mut()
         .modal_stack
@@ -276,9 +286,4 @@ fn a_page_dialog_that_comes_to_the_top_again_restarts_its_answer_guard() {
     assert!(app.confirm_top_browser_modal());
     assert_eq!(app.modal_stack().len(), 1, "an early click is ignored");
     assert!(answers(&app).is_empty());
-    let _ = (
-        BrowserCommand::Reload,
-        BrowserEvent::Created,
-        download_opened_at,
-    );
 }

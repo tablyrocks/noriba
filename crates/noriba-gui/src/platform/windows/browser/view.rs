@@ -1,8 +1,8 @@
 //! `BrowserView`: one terminal's WebView2 (visual hosting). Created in
 //! `host.rs`, locked down in `configure`, wired to the host in `events.rs`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use webview2_com::ExecuteScriptCompletedHandler;
@@ -86,7 +86,8 @@ pub(super) struct BrowserView {
     pub(super) generation: Arc<AtomicU64>,
     /// A certificate error was seen for the current navigation.
     pub(super) cert_error: Arc<AtomicBool>,
-    pub(super) latest_nav: Arc<AtomicU64>,
+    /// The top-level navigations seen starting (see `events::NavLog`).
+    pub(super) nav_log: Arc<Mutex<super::events::NavLog>>,
     /// What `SetIsVisible` last received.
     pub(super) visible: Option<bool>,
     /// The client-pixel rect `SetBounds` last received.
@@ -171,7 +172,7 @@ impl BrowserView {
             closed: false,
             generation: Arc::new(AtomicU64::new(generation)),
             cert_error: Arc::new(AtomicBool::new(false)),
-            latest_nav: Arc::new(AtomicU64::new(0)),
+            nav_log: Arc::default(),
             visible: None,
             bounds: None,
             background: None,

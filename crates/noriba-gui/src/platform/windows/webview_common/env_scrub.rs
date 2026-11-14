@@ -2,12 +2,15 @@
 //! noriba change how a WebView2 environment is made
 //! (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=...` would
 //! open the profile that holds the user's logins to every program of the
-//! user). They are taken out of the process while an environment is being
-//! made, and put back as soon as its creation completed, so terminals that
-//! start meanwhile and later keep the variables the user gave them.
+//! user). They are set aside only while an environment is being made (and
+//! while the runtime is probed), then put back as soon as its creation
+//! completed. Terminals started in that window (hundreds of ms) do NOT get
+//! `WEBVIEW2_*`: the child environment is copied from the process when the
+//! command is built. Terminals started before or after do.
 
 use std::ffi::OsString;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// How many creations are in flight, and the variables set aside.
 struct State {
@@ -32,23 +35,43 @@ fn webview2_variables(
     .collect()
 }
 
-/// Set the `WEBVIEW2_*` variables aside. Every `begin` needs one `end`.
-pub(in crate::platform::windows) fn begin() {
+/// One `begin`, to be ended exactly once: `Scrub::end` from the creation
+/// handler and from the error path can both run and only the first counts,
+/// so a second call can never put the variables back while another creation
+/// is in flight.
+#[derive(Clone)]
+pub(in crate::platform::windows) struct Scrub(Arc<AtomicBool>);
+
+impl Scrub {
+    pub(in crate::platform::windows) fn end(&self) {
+        if !self.0.swap(true, Ordering::AcqRel) {
+            release();
+        }
+    }
+}
+
+/// Set the `WEBVIEW2_*` variables aside until the returned token is ended.
+pub(in crate::platform::windows) fn begin() -> Scrub {
+    set_aside();
+    Scrub(Arc::new(AtomicBool::new(false)))
+}
+
+fn set_aside() {
     let mut st = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     st.depth += 1;
     for (name, value) in webview2_variables(std::env::vars_os()) {
         tracing::debug!(name = %name.to_string_lossy(), "webview: setting an inherited WebView2 variable aside");
-        // SAFETY: the process environment is only touched under `STATE`; no
-        // other code of noriba reads or writes `WEBVIEW2_*`, and the only
-        // concurrent readers are children being spawned, which read a
-        // consistent set (either with or without them).
+        // SAFETY: `set_var` / `remove_var` are safe to call on Windows (the
+        // process environment is guarded by the OS), and only this module
+        // changes `WEBVIEW2_*` (serialised by `STATE`). A reader on another
+        // thread sees a value either with or without it.
         unsafe { std::env::remove_var(&name) };
         st.saved.push((name, value));
     }
 }
 
 /// Put the variables back once the last creation in flight completed.
-pub(in crate::platform::windows) fn end() {
+fn release() {
     let mut st = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     st.depth = st.depth.saturating_sub(1);
     if st.depth == 0 {
@@ -95,15 +118,16 @@ mod tests {
         const NAME: &str = "WEBVIEW2_NORIBA_SCRUB_TEST_ONLY";
         // SAFETY: a name nothing else reads or writes.
         unsafe { std::env::set_var(NAME, "--remote-debugging-port=9222") };
-        begin();
+        let first = begin();
         assert!(std::env::var_os(NAME).is_none(), "gone while it is made");
-        begin();
-        end();
+        let second = begin();
+        second.end();
+        second.end();
         assert!(
             std::env::var_os(NAME).is_none(),
-            "still gone: another creation is in flight"
+            "still gone: another creation is in flight (a second end counts once)"
         );
-        end();
+        first.end();
         assert_eq!(
             std::env::var_os(NAME).as_deref(),
             Some(std::ffi::OsStr::new("--remote-debugging-port=9222")),

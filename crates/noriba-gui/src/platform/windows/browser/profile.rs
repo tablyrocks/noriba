@@ -127,7 +127,7 @@ pub(super) fn clear_plan(
 /// Move the profile folder `dir` out of the way at once (a rename, so the
 /// name is free and nothing can open it again) and return where it went.
 /// `Ok(None)`: there was no folder. The slow part, deleting the files of a big
-/// profile, is `delete_tombstone` on a worker thread.
+/// profile, is `sweep_tombstones` on a worker thread.
 pub(super) fn tombstone_folder(
     dir: &std::path::Path,
 ) -> std::io::Result<Option<std::path::PathBuf>> {
@@ -141,6 +141,15 @@ pub(super) fn tombstone_folder(
         Ok(()) => Ok(Some(tomb)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+/// Delete one tombstone. A folder that is already gone (another sweep, from
+/// the host start or another window, got there first) is success.
+fn remove_tombstone(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 
@@ -159,7 +168,7 @@ pub(super) fn sweep_tombstones(data_dir: &std::path::Path) -> std::io::Result<()
     let mut first_error = None;
     for entry in entries.filter_map(Result::ok) {
         if entry.file_name().to_string_lossy().starts_with(&prefix)
-            && let Err(e) = std::fs::remove_dir_all(entry.path())
+            && let Err(e) = remove_tombstone(&entry.path())
         {
             first_error.get_or_insert(e);
         }
@@ -192,6 +201,12 @@ pub(super) fn sweep_tombstones_in_background(
         });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "browser: could not start the profile sweep");
+        if report {
+            super::report_clear_failure(
+                hwnd,
+                format!("could not start deleting the browser data folder: {e}"),
+            );
+        }
     }
 }
 
@@ -336,6 +351,20 @@ mod tests {
         // Nothing to sweep, or no folder at all, is fine.
         sweep_tombstones(&data).unwrap();
         sweep_tombstones(&dir.path().join("missing").join("browser")).unwrap();
+    }
+
+    #[test]
+    fn a_tombstone_another_sweep_already_removed_is_not_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(remove_tombstone(&dir.path().join("browser.deleting-9")).is_ok());
+        let real = dir.path().join("browser.deleting-10");
+        std::fs::create_dir_all(&real).unwrap();
+        assert!(remove_tombstone(&real).is_ok());
+        assert!(!real.exists());
+        // Something that is not a folder is still an error worth telling.
+        let file = dir.path().join("browser.deleting-11");
+        std::fs::write(&file, "x").unwrap();
+        assert!(remove_tombstone(&file).is_err());
     }
 
     #[test]

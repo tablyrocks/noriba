@@ -39,9 +39,9 @@ pub(in crate::platform::windows) fn release_com() {
 /// A WebView2 Runtime is installed (checked before creating anything).
 pub(in crate::platform::windows) fn runtime_available() -> bool {
     // The check and the creation must see the same environment.
-    env_scrub::begin();
+    let scrub = env_scrub::begin();
     let ok = runtime_present();
-    env_scrub::end();
+    scrub.end();
     ok
 }
 

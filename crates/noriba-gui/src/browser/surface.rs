@@ -36,6 +36,10 @@ pub struct BrowserSlot {
 struct SlotInner {
     last: Option<BrowserSurfaceSpec>,
     commands: Vec<(TerminalId, BrowserCommand)>,
+    /// The generation the App had declared for a terminal when its `Close`
+    /// was queued (taken by the host with the command): a declaration made
+    /// after the `Close` is a re-open and must not be suppressed by it.
+    closed_at: Vec<(TerminalId, u64)>,
     data_dir: Option<PathBuf>,
     /// Confirmed "Clear browser data" requests the host has not run yet.
     clear_data: u32,
@@ -58,7 +62,22 @@ impl BrowserSlot {
     }
 
     pub fn push_command(&self, tid: TerminalId, cmd: BrowserCommand) {
-        self.lock().commands.push((tid, cmd));
+        let mut inner = self.lock();
+        if cmd == BrowserCommand::Close
+            && let Some(spec) = inner.last.as_ref().filter(|s| s.terminal == tid)
+        {
+            let at = (tid, spec.generation);
+            inner.closed_at.push(at);
+        }
+        inner.commands.push((tid, cmd));
+    }
+
+    /// The generation declared for `tid` when its oldest queued `Close` was
+    /// queued (`None`: nothing was declared for it then).
+    pub fn take_close_generation(&self, tid: TerminalId) -> Option<u64> {
+        let mut inner = self.lock();
+        let i = inner.closed_at.iter().position(|(t, _)| *t == tid)?;
+        Some(inner.closed_at.remove(i).1)
     }
 
     /// Every command queued so far, oldest first (tests read it; the host
@@ -119,6 +138,36 @@ mod tests {
         slot.fail_clear("why".into());
         assert_eq!(slot.take_clear_failure().as_deref(), Some("why"));
         assert_eq!(slot.take_clear_failure(), None);
+    }
+
+    fn spec(tid: TerminalId, generation: u64) -> BrowserSurfaceSpec {
+        BrowserSurfaceSpec {
+            terminal: tid,
+            generation,
+            url: WebUrl::parse("https://example.com/").unwrap(),
+            body_rect_dip: noriba_render::Rect::new(0.0, 0.0, 10.0, 10.0),
+            scale: 1.0,
+            visible: true,
+            focus: false,
+            background: (0, 0, 0),
+            status_text: None,
+        }
+    }
+
+    #[test]
+    fn a_close_remembers_the_generation_declared_when_it_was_queued() {
+        let slot = BrowserSlot::default();
+        let tid = TerminalId::new();
+        slot.set(Some(spec(tid, 3)));
+        slot.push_command(tid, BrowserCommand::Close);
+        // A re-open declared before the host runs: not the Close's to suppress.
+        slot.set(Some(spec(tid, 4)));
+        assert_eq!(slot.take_close_generation(tid), Some(3));
+        assert_eq!(slot.take_close_generation(tid), None);
+        // Another terminal's declaration is not recorded for this one.
+        slot.set(Some(spec(TerminalId::new(), 9)));
+        slot.push_command(tid, BrowserCommand::Close);
+        assert_eq!(slot.take_close_generation(tid), None);
     }
 
     #[test]

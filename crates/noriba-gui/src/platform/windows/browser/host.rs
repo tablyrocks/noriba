@@ -730,13 +730,13 @@ impl BrowserHost {
                     if let Some(g) = closing {
                         self.suppress(tid, g);
                     }
-                    // The newest declaration that names `tid` may be newer than
-                    // the slot (an `OpenUrl` right after the first open): it
-                    // must not be turned into a view by the next `apply`.
-                    if let Some(spec) = super::api::of(self.hwnd).last()
-                        && spec.terminal == tid
-                    {
-                        self.suppress(tid, spec.generation);
+                    // The declaration that named `tid` when the Close was queued
+                    // may be newer than the slot (an `OpenUrl` right after the
+                    // first open): it must not be turned into a view by the
+                    // next `apply`. One declared after the Close is a re-open
+                    // and stays allowed.
+                    if let Some(g) = super::api::of(self.hwnd).take_close_generation(tid) {
+                        self.suppress(tid, g);
                     }
                     // `remove_view` hands the keyboard focus back when the page
                     // had it (once, whether the view is closed or parked).

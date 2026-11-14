@@ -32,11 +32,15 @@ pub(super) fn create(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
     unsafe { options.set_additional_browser_arguments(BROWSER_ARGUMENTS.to_owned()) };
     let options: ICoreWebView2EnvironmentOptions = options.into();
     let hwnd_raw = hwnd.0 as isize;
+    // Set the inherited `WEBVIEW2_*` variables aside while the runtime starts
+    // (see `env_scrub`); the completion below puts them back.
+    let scrub = crate::platform::windows::webview_common::env_scrub::begin();
+    let on_done = scrub.clone();
     let handler =
         CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
             // The runtime has read its environment: the user's variables
             // go back to the process (terminals spawned from now on).
-            crate::platform::windows::webview_common::env_scrub::end();
+            on_done.end();
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
             let item = match (result, env) {
                 (Ok(()), Some(env)) => Ok(env),
@@ -47,11 +51,8 @@ pub(super) fn create(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
             Ok(())
         }));
     let dir = HSTRING::from(data_dir.as_os_str());
-    // Set the inherited `WEBVIEW2_*` variables aside while the runtime starts
-    // (see `env_scrub`); the completion above puts them back.
-    crate::platform::windows::webview_common::env_scrub::begin();
     unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, &options, &handler) }
-        .inspect_err(|_| crate::platform::windows::webview_common::env_scrub::end())
+        .inspect_err(|_| scrub.end())
         .map_err(|e| format!("CreateCoreWebView2EnvironmentWithOptions: {e}"))
 }
 

@@ -247,7 +247,15 @@ impl App {
                 None
             }
             WidgetAction::ModalFocusTextField => {
-                if self.state.modal_stack.last_mut().is_some() {
+                // A click aimed at the terminal that lands on the prompt's
+                // field just as the dialog appears must not pick the field
+                // (typing would then reach the page).
+                let guarded = self
+                    .state
+                    .modal_stack
+                    .last()
+                    .is_some_and(|m| m.answer_guard_active(std::time::Instant::now()));
+                if !guarded && self.state.modal_stack.last_mut().is_some() {
                     self.set_focused_widget(WidgetId::ModalTextField);
                     if let Some(modal) = self.state.modal_stack.last_mut() {
                         modal.focused_ordinal = 0;

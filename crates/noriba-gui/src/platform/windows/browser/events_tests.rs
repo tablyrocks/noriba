@@ -8,8 +8,8 @@ use windows::Win32::System::Com::CoTaskMemAlloc;
 use windows::core::{BOOL, PWSTR, implement};
 
 use super::{
-    completion_is_current, on_external_uri, on_navigation_starting, popup_allowed, process_kind,
-    reset_cert_error_on_commit,
+    NavLog, completion_is_current, on_external_uri, on_navigation_starting, popup_allowed,
+    process_kind, reset_cert_error_on_commit,
 };
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::FrameKind;
@@ -249,9 +249,17 @@ fn a_certificate_error_survives_a_navigation_that_does_not_commit() {
 
 #[test]
 fn only_the_newest_navigations_completion_is_reported() {
-    assert!(completion_is_current(7, 7));
+    let mut log = NavLog::default();
+    log.started(6);
+    assert!(completion_is_current(6, &log), "the only one is current");
+    log.started(7);
+    assert!(completion_is_current(7, &log));
     assert!(
-        !completion_is_current(6, 7),
+        !completion_is_current(6, &log),
         "the cancelled end of a superseded navigation must not clear pending or the spinner"
+    );
+    assert!(
+        completion_is_current(5, &log),
+        "an id never seen starting (refused, or a Stay) still ends the spinner"
     );
 }

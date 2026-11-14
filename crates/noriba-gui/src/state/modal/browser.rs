@@ -118,6 +118,39 @@ impl Modal {
         self
     }
 
+    /// The focus just landed on a prompt field that is out of the Tab order.
+    pub(super) fn field_skipped_in_tab(&self) -> bool {
+        self.focused_ordinal == 0
+            && matches!(
+                &self.form,
+                ModalForm::BrowserDialog {
+                    kind: DialogKind::Prompt,
+                    field_in_tab: false,
+                    ..
+                }
+            )
+    }
+
+    /// A click on the prompt's field: it joins the Tab order from now on.
+    pub fn unlock_prompt_field(&mut self) {
+        if let ModalForm::BrowserDialog { field_in_tab, .. } = &mut self.form {
+            *field_in_tab = true;
+        }
+    }
+
+    /// A page dialog or download confirmation raised less than `SAVE_GUARD`
+    /// before `now`: input aimed at the terminal or the page a moment ago
+    /// must not act on it (answer it, or pick its field).
+    pub fn answer_guard_active(&self, now: Instant) -> bool {
+        match &self.form {
+            ModalForm::BrowserDialog { opened_at, .. }
+            | ModalForm::BrowserDownload { opened_at, .. } => {
+                now.saturating_duration_since(*opened_at) < SAVE_GUARD
+            }
+            _ => false,
+        }
+    }
+
     /// An executable download: save or discard. Discard is the initial focus.
     pub fn browser_download(tid: TerminalId, generation: u64, request: u64, name: &str) -> Self {
         let file_name = clean_file_name(name);

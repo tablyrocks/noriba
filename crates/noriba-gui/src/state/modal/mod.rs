@@ -460,26 +460,6 @@ impl Modal {
         }
     }
 
-    /// The focus just landed on a prompt field that is out of the Tab order.
-    fn field_skipped_in_tab(&self) -> bool {
-        self.focused_ordinal == 0
-            && matches!(
-                &self.form,
-                ModalForm::BrowserDialog {
-                    kind: crate::browser::event::DialogKind::Prompt,
-                    field_in_tab: false,
-                    ..
-                }
-            )
-    }
-
-    /// A click on the prompt's field: it joins the Tab order from now on.
-    pub fn unlock_prompt_field(&mut self) {
-        if let ModalForm::BrowserDialog { field_in_tab, .. } = &mut self.form {
-            *field_in_tab = true;
-        }
-    }
-
     /// This modal's centred frame rect for `viewport` (spec §9.2). Shared
     /// by `build_form_view` (button/text-field rects are relative to it)
     /// and `widget_tree::build::build_widget_tree` (the `WidgetNode::Modal`
