@@ -294,6 +294,8 @@ impl App {
                     // itself, without the terminal's confirmation.
                     if self.state.viewer.focused && self.state.viewer.get(tid).is_some() {
                         self.close_viewer(tid);
+                    } else if self.browser_has_focus() {
+                        self.close_browser(tid);
                     } else {
                         self.dispatch(WidgetAction::CloseTerminal(tid));
                     }

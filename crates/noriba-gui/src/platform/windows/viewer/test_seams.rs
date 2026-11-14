@@ -95,7 +95,7 @@ pub fn inject_attach_failure(hwnd: HWND) {
     FAIL_ATTACH.with(|s| s.borrow_mut().insert(super::key(hwnd)));
 }
 
-pub(super) fn take_attach_failure(hwnd: HWND) -> bool {
+pub(in crate::platform::windows) fn take_attach_failure(hwnd: HWND) -> bool {
     FAIL_ATTACH.with(|s| s.borrow_mut().remove(&super::key(hwnd)))
 }
 

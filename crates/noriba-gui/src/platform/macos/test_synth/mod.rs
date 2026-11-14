@@ -20,8 +20,11 @@
 //! - The `App` is a `TestBoot`: temp-dir saves, `hook_dir = None`, every
 //!   spawn a `FakePty`.
 
+mod browser;
 pub mod dragging;
 pub mod events;
+
+pub use browser::remove_used_data_stores;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -175,6 +178,8 @@ impl MacHarness {
         let saved = boot.settings.window.clone();
         // Before the window exists, so nothing the boot does reaches the OS.
         side_effects::record_for_test(true);
+        // #169: browser pages of this harness use a data store of their own.
+        browser::use_fresh_store();
         // An off-screen window is never `Visible` and AppKit posts no
         // occlusion notification for it (Task 0 Q10); without this base
         // override noriba would skip every GPU frame. Merged into what a
@@ -579,6 +584,8 @@ impl Drop for MacHarness {
         if let Some(window) = self.main.view.window_services_handle() {
             // v0.5.0 plan 3: no WKWebView outlives the harness.
             crate::platform::macos::viewer::shutdown(&window);
+            // #169: nor any browser page.
+            browser::release(&window);
             window.test_end_all_sheets();
         }
         timer::clear_tick_callbacks(self.mtm);

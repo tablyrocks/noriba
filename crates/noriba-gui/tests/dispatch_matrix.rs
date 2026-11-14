@@ -227,3 +227,54 @@ fn dead_header_buttons_map_to_widget_actions() {
         Some(WidgetAction::TerminalClose(tid))
     );
 }
+
+#[test]
+fn browser_header_widgets_map_to_their_actions() {
+    use noriba_gui::browser::pane::PaneFront;
+    let t = TerminalId::new();
+    let go = |w| widget_id_to_action(w, 0.0, 0.0, None, &ctx());
+    assert_eq!(
+        go(WidgetId::BrowserBack(t)),
+        Some(WidgetAction::BrowserBack(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserForward(t)),
+        Some(WidgetAction::BrowserForward(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserReloadStop(t)),
+        Some(WidgetAction::BrowserReloadStop(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserUrl(t)),
+        Some(WidgetAction::BrowserCopyUrl(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserOpenExternal(t)),
+        Some(WidgetAction::BrowserOpenExternal(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserClose(t)),
+        Some(WidgetAction::BrowserClose(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserBody(t)),
+        Some(WidgetAction::BrowserFocusBody)
+    );
+    assert_eq!(
+        go(WidgetId::BrowserNoticeAction(t)),
+        Some(WidgetAction::BrowserNoticeAction(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserNoticeClose(t)),
+        Some(WidgetAction::BrowserNoticeClose(t))
+    );
+    assert_eq!(
+        go(WidgetId::BrowserBodyAction(t)),
+        Some(WidgetAction::BrowserReload(t))
+    );
+    assert_eq!(
+        go(WidgetId::PaneSwitch(t, PaneFront::Web)),
+        Some(WidgetAction::PaneSwitch(t, PaneFront::Web))
+    );
+}

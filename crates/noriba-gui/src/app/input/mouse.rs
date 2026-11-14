@@ -96,7 +96,8 @@ impl App {
             match node {
                 WidgetNode::MainTerminalContainer { rect, .. } => terminal = Some(*rect),
                 WidgetNode::ViewerSplitter { rect } => splitter = Some(*rect),
-                WidgetNode::ViewerContainer { rect, .. } => viewer = Some(*rect),
+                WidgetNode::ViewerContainer { rect, .. }
+                | WidgetNode::BrowserContainer { rect, .. } => viewer = Some(*rect),
                 _ => {}
             }
         }

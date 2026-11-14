@@ -8,7 +8,8 @@ use noriba_gallery::primitives::{
     CompositionSnapshot, ModalButtonKind, Rect, TextField, TruncateMode,
 };
 use noriba_gallery::widgets::{
-    HeaderAction, PreviewsButton, RemoteInputPanelLayout, StatusLabel, WaitKind,
+    HeaderAction, HeaderSecurity, HeaderUrl, PreviewsButton, RemoteInputPanelLayout, StatusLabel,
+    StatusTone, WaitKind,
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
@@ -167,6 +168,67 @@ pub struct ViewerHeaderView {
     /// Language name of a code document (from its path, so it shows while loading).
     pub language: Option<String>,
     pub pdf_page: Option<(u32, u32)>,
+    /// #169: the `[file | web]` switch, with the front pane; `None` unless
+    /// the terminal has both a file and a page.
+    pub pane_switch: Option<crate::browser::pane::PaneFront>,
+}
+
+/// #169: the notice strip under the browser header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserNoticeView {
+    pub text: String,
+    pub tone: StatusTone,
+    /// The action's label (`Show in folder`).
+    pub action: Option<String>,
+}
+
+/// #169: header data of the browser card, shaped from `BrowserHub` by
+/// `build_widget_tree`. It is the only widget-tree value that carries a
+/// page's URL; the page title never reaches the tree (spec §5.12).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserHeaderView {
+    pub url: HeaderUrl,
+    pub security: HeaderSecurity,
+    pub can_back: bool,
+    pub can_forward: bool,
+    pub loading: bool,
+    pub pane_switch: Option<crate::browser::pane::PaneFront>,
+    pub notice: Option<BrowserNoticeView>,
+    /// `Copied`: the URL field is highlighted for a moment.
+    pub url_highlight: bool,
+    /// Centred in the body (`Page crashed`, a missing runtime).
+    pub body_text: Option<String>,
+    /// The button under the body text (`Reload`).
+    pub body_action: Option<String>,
+}
+
+/// One line of the link confirmation's host headline: the subdomain part in
+/// the dim style, the registrable domain (and port) emphasized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostLineView {
+    pub dim: String,
+    pub strong: String,
+}
+
+impl ModalFormView {
+    /// A plain confirmation: body lines (monospace from `mono_from`) and
+    /// footer buttons; no field, no Stop row, no host headline.
+    pub fn confirm(
+        title: String,
+        body_lines: Vec<String>,
+        mono_from: Option<usize>,
+        buttons: Vec<ButtonView>,
+    ) -> Self {
+        Self::Confirm {
+            title,
+            body_lines,
+            mono_from,
+            buttons,
+            field: None,
+            stop: None,
+            host: Vec::new(),
+        }
+    }
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -203,6 +265,13 @@ pub enum WidgetNode {
         rect: Rect,
         tid: TerminalId,
         view: ViewerHeaderView,
+    },
+    /// #169: the browser card (header, notice strip, page area); the
+    /// platform web view covers the body.
+    BrowserContainer {
+        rect: Rect,
+        tid: TerminalId,
+        view: BrowserHeaderView,
     },
     ProjectHeaderBar {
         rect: Rect,
@@ -303,6 +372,16 @@ pub struct TextFieldView {
     pub scroll_offset_dip: f32,
 }
 
+/// #169: the checkbox row of a page dialog burst (spec §4 [dialogs]).
+pub struct StopRowView {
+    /// The whole row: the box and its label are one hit target.
+    pub rect: Rect,
+    pub label: &'static str,
+    pub checked: bool,
+    pub focused: bool,
+    pub widget_id: WidgetId,
+}
+
 /// Snapshot of one modal action button (spec §9.2 `ModalButton`).
 pub struct ButtonView {
     pub rect: Rect,
@@ -344,6 +423,13 @@ pub enum ModalFormView {
         mono_from: Option<usize>,
         /// Footer buttons, left to right (About has one, v0.4.24).
         buttons: Vec<ButtonView>,
+        /// #169: the page prompt answer field, drawn under the body lines.
+        field: Option<Box<TextFieldView>>,
+        /// #169: the page dialog "Stop dialogs from this page" checkbox row.
+        stop: Option<Box<StopRowView>>,
+        /// #169: the link confirmation's destination host, drawn as a headline
+        /// between body line 0 (the intro) and the rest; empty for other forms.
+        host: Vec<HostLineView>,
     },
     /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
     /// plus a Cancel button below.
@@ -423,6 +509,10 @@ pub struct TerminalSettingsView {
     pub copy_on_select: (Rect, String, bool, bool, WidgetId),
     /// v0.4.15: Clipboard row, right: right-click paste toggle.
     pub right_click_paste: (Rect, String, bool, bool, WidgetId),
+    /// #169: Web Browser tab, "Open links in": noriba's browser, then the system browser.
+    pub open_links_in: [(Rect, String, bool, bool, WidgetId); 2],
+    /// #169: Web Browser tab: the "Clear browser data" button. An action: never active.
+    pub clear_browser_data: (Rect, String, bool, bool, WidgetId),
     /// v0.5.2: Notifications row, left: OS notifications toggle.
     pub os_notifications: (Rect, String, bool, bool, WidgetId),
     /// v0.5.2: Notifications row, right: hide message toggle.

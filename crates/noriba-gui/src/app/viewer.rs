@@ -1,14 +1,16 @@
 //! Viewer header operations on `App` (v0.5.0). The `noriba-cli msg`
 //! requests the same IPC server carries are answered in `app/messaging.rs`.
 
+mod focus;
 mod page_messages;
 
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, LinkSource, PageMessage};
 
 use super::App;
+use crate::browser::link_route::LinkOrigin;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
@@ -164,11 +166,11 @@ impl App {
                     }
                 }
             }
-            IpcRequest::Close { terminal } => {
+            IpcRequest::Close { terminal, slot } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
                 };
-                self.close_viewer(tid);
+                self.close_pane(tid, slot);
                 IpcResponse::ok()
             }
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
@@ -185,16 +187,20 @@ impl App {
         }
     }
 
-    pub fn close_viewer(&mut self, tid: TerminalId) {
+    /// Closes the file slot of `tid` (a page still open comes forward).
+    /// `true` when there was a file.
+    pub fn close_viewer(&mut self, tid: TerminalId) -> bool {
         let generation = self.state.viewer.get(tid).map(|s| s.generation);
         let active = self.state.active_terminal == Some(tid);
-        if self.state.viewer.close(tid, active) {
-            if let Some(generation) = generation {
-                self.viewer_unwatch(tid, generation);
-            }
-            self.mark_dirty();
-            self.invalidate();
+        if !self.state.close_file(tid, active) {
+            return false;
         }
+        if let Some(generation) = generation {
+            self.viewer_unwatch(tid, generation);
+        }
+        self.mark_dirty();
+        self.invalidate();
+        true
     }
 
     /// Open `path` in `tid`'s viewer and start watching it. A previous
@@ -204,7 +210,7 @@ impl App {
             self.viewer_unwatch(tid, old);
         }
         let active = self.state.active_terminal == Some(tid);
-        self.state.viewer.open(tid, path, active);
+        self.state.open_file(tid, path, active);
         // Watch at once, even in the background, so the document is ready
         // the moment the terminal is activated.
         self.viewer_watch(tid);
@@ -275,6 +281,7 @@ impl App {
         if active != self.viewer_last_active {
             self.viewer_last_active = active;
             self.set_viewer_focused(false);
+            self.set_browser_focused(false);
         }
         let Some(tid) = active else { return };
         if self.state.viewer.has_unseen(tid) {
@@ -380,82 +387,22 @@ impl App {
         self.apply_load_event(e);
     }
 
-    /// Move keyboard focus to / from the viewer page (the platform layer
-    /// calls this when the page gains or loses real focus).
-    pub fn set_viewer_focused(&mut self, focused: bool) {
-        if self.state.viewer.focused != focused {
-            self.state.viewer.focused = focused;
-            self.invalidate();
-        }
-    }
-
-    /// Whether the viewer may take keyboard focus: the active terminal has a
-    /// viewer, the platform can show it, and the last frame declared its
-    /// surface visible (not hidden by an inline modal, not laid out away).
-    /// A page that is not on screen must never hold the keys.
-    pub(super) fn viewer_focusable(&self) -> bool {
-        self.state.viewer.platform_error.is_none()
-            && self.state.active_terminal.is_some_and(|t| {
-                self.viewer_declared == Some(t) && self.state.viewer.get(t).is_some()
-            })
-    }
-
-    /// Phase B, before drawing: drop viewer focus when the frame about to
-    /// be drawn cannot show the page (no viewer card in `tree`, an inline
-    /// modal over it, or a platform error), so the declaration that follows
-    /// carries `focus: false` and the cursor is drawn solid at once.
-    pub(super) fn drop_viewer_focus_if_hidden(&mut self, tree_shows_viewer: bool) {
-        let shown = tree_shows_viewer
-            && !self.inline_modal_shown()
-            && self.state.viewer.platform_error.is_none()
-            && self
-                .state
-                .active_terminal
-                .is_some_and(|t| self.state.viewer.get(t).is_some());
-        if !shown {
-            self.set_viewer_focused(false);
-        }
-    }
-
-    /// The page gained or lost real focus. Gaining it counts only for the
-    /// active terminal's viewer while it is shown (switching terminals
-    /// clears focus, and a late GotFocus must not focus a viewer that is no
-    /// longer shown).
-    pub fn on_viewer_platform_focus(&mut self, focused: bool) {
-        if focused && !self.viewer_focusable() {
-            // Still render once: the next declaration (focus: false) is
-            // what lets the platform take real focus back from the page.
-            self.invalidate();
-            return;
-        }
-        self.set_viewer_focused(focused);
-    }
-
-    pub fn viewer_focused(&self) -> bool {
-        self.state.viewer.focused
-    }
-
-    /// Whether the terminal cursor is drawn as if its window were focused:
-    /// a focused viewer page hollows it (spec D6). Focus reports to the
-    /// shell (`attention.rs`) deliberately keep using the window state.
-    pub(super) fn grid_window_focused(&self) -> bool {
-        self.state.window_state.focused && !self.state.viewer.focused
-    }
-
-    /// Whether the active terminal's viewer page currently has focus.
-    pub(super) fn viewer_has_focus(&self) -> bool {
-        self.state.viewer.focused
-            && self
-                .state
-                .active_terminal
-                .is_some_and(|t| self.state.viewer.get(t).is_some())
-    }
-
     /// A message from the viewer page (the platform layer passes the raw
     /// string from the WebView). Malformed messages are ignored.
     pub fn on_viewer_message(&mut self, json: &str) {
         let Ok(msg) = noriba_viewer::protocol::decode_page_message(json) else {
-            tracing::debug!(%json, "ignored viewer message");
+            // A link whose text or source cannot be decoded (a lone
+            // surrogate, a future source) still counts as "different": it
+            // asks. Only `kind` + `href` are read; anything else is dropped.
+            if let Some(href) = noriba_viewer::protocol::decode_link_href(json) {
+                if let Some(tid) = self.state.active_terminal {
+                    self.viewer_follow_link(tid, &href, None, None);
+                }
+                return;
+            }
+            // Only the size: a link message carries a full URL (query
+            // included) that must not reach the log.
+            tracing::debug!(len = json.len(), "ignored viewer message");
             return;
         };
         let Some(tid) = self.state.active_terminal else {
@@ -501,7 +448,9 @@ impl App {
                     tracing::debug!("viewer copy: clipboard write failed");
                 }
             }
-            PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
+            PageMessage::Link { href, text, source } => {
+                self.viewer_follow_link(tid, &href, text, source);
+            }
             PageMessage::Scroll {
                 ratio,
                 version,
@@ -563,13 +512,29 @@ impl App {
         }
     }
 
-    /// Spec §4.5 / §7.3: `http(s)` opens in the browser, a relative Markdown
-    /// file inside the document's folder opens in this viewer, everything
-    /// else (other schemes, absolute paths, escapes) is ignored.
-    fn viewer_follow_link(&mut self, tid: TerminalId, href: &str) {
+    /// Spec §4.5 / §7.3: `http(s)` goes through `route_web_link` (the page's
+    /// `source` and `text` say whether the visible text is the target; a
+    /// page that sends neither counts as "different" and asks), a relative
+    /// Markdown file inside the document's folder opens in this viewer,
+    /// everything else (other schemes, absolute paths, escapes) is ignored.
+    fn viewer_follow_link(
+        &mut self,
+        tid: TerminalId,
+        href: &str,
+        text: Option<String>,
+        source: Option<LinkSource>,
+    ) {
         let lower = href.to_ascii_lowercase();
         if lower.starts_with("https://") || lower.starts_with("http://") {
-            self.window().open_url(href);
+            let Some(url) = crate::viewer::url::validate_link_web(href) else {
+                return;
+            };
+            let origin = match source {
+                Some(LinkSource::Markdown) => LinkOrigin::Markdown { text },
+                Some(LinkSource::Pdf) => LinkOrigin::Pdf,
+                None => LinkOrigin::OldPage,
+            };
+            self.route_web_link(tid, url, origin, false);
             return;
         }
         // Anchors stay in the page; javascript:, data:, file: and absolute
@@ -613,6 +578,12 @@ impl App {
         if matches!(chord, ClipboardChord::Paste) && self.remote_input_has_focus() {
             return self.remote_input_paste();
         }
+        // #169: a focused page owns the clipboard chords too, but they do
+        // nothing: copy and paste there are the page's own (Ctrl+C / V, its
+        // context menu), and nothing may be pasted into the page by noriba.
+        if self.browser_has_focus() {
+            return true;
+        }
         match (chord, self.viewer_has_focus()) {
             (ClipboardChord::Copy, true) => {
                 self.viewer_copy_request += 1;
@@ -648,29 +619,6 @@ impl App {
         self.grid_window_focused()
     }
 
-    /// The viewer body was clicked (the real page focus is the platform's).
-    pub(super) fn viewer_focus_body(&mut self) {
-        if self.viewer_focusable() {
-            self.set_viewer_focused(true);
-        }
-    }
-
-    /// The viewer focus shortcut / menu item: moves focus between the
-    /// terminal and a page that can take it.
-    pub(super) fn toggle_viewer_focus(&mut self) {
-        if self.state.viewer.focused {
-            self.set_viewer_focused(false);
-        } else if self.viewer_focusable() {
-            self.set_viewer_focused(true);
-        }
-    }
-
-    /// Record what the frame just presented declared (see
-    /// `viewer_focusable`).
-    pub(super) fn note_viewer_declared(&mut self, surface: Option<&ViewerSurfaceSpec>) {
-        self.viewer_declared = surface.filter(|s| s.visible).map(|s| s.terminal);
-    }
-
     /// The page reported it is ready: forget what was last pushed so the
     /// next declaration resends the document, and declare again.
     pub(crate) fn viewer_page_ready(&mut self) {
@@ -687,7 +635,7 @@ impl App {
 
     /// Whether a modal is drawn over the main window (not in its own
     /// window); the page would cover it, so the surface hides (spec §4.7).
-    fn inline_modal_shown(&self) -> bool {
+    pub(in crate::app) fn inline_modal_shown(&self) -> bool {
         !self.state.modal_stack.is_empty() && !self.modal_is_native()
     }
 
@@ -704,6 +652,10 @@ impl App {
     /// frame, or `None` when it has no viewer or no body rect was drawn.
     pub fn viewer_surface(&self) -> Option<ViewerSurfaceSpec> {
         let tid = self.state.active_terminal?;
+        // #169: only while the file pane is in front.
+        if self.state.effective_front(tid) != Some(crate::browser::pane::PaneFront::File) {
+            return None;
+        }
         let s = self.state.viewer.get(tid)?;
         let body = self.viewer_body_rect(tid)?;
         Some(ViewerSurfaceSpec {

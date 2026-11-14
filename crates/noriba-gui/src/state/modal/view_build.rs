@@ -1,6 +1,6 @@
 //! View builder for the Terminal Settings modal.
 
-use noriba_config::{ThemeConcept, ThemeMode};
+use noriba_config::{OpenLinksIn, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{ModalButtonKind, Rect};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
@@ -274,6 +274,31 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
+    // Web Browser tab (#169)
+    let switch_focused =
+        state.focused_control == terminal_settings::TerminalSettingsFocus::OpenLinksIn;
+    let open_links_in = [
+        (0.0_f32, OpenLinksIn::Noriba, "noriba's browser"),
+        (1.0, OpenLinksIn::System, "System browser"),
+    ]
+    .map(|(i, choice, label)| {
+        let selected = state.open_links_in == choice;
+        (
+            Rect::new(x0 + i * 148.0, rect.y + 102.0, 144.0, 28.0),
+            label.to_string(),
+            selected,
+            selected && switch_focused,
+            WidgetId::TerminalSettingsOpenLinksIn(choice),
+        )
+    });
+    let clear_browser_data = (
+        Rect::new(x0, rect.y + 202.0, 180.0, 28.0),
+        "Clear browser data...".to_string(),
+        false,
+        state.focused_control == terminal_settings::TerminalSettingsFocus::ClearBrowserData,
+        WidgetId::TerminalSettingsClearBrowserData,
+    );
+
     // Appearance tab
     let theme_modes = [
         (ThemeMode::Light, "\u{2600} Light"),
@@ -440,6 +465,8 @@ pub(super) fn terminal_settings_view(
         bell_mode,
         copy_on_select,
         right_click_paste,
+        open_links_in,
+        clear_browser_data,
         os_notifications,
         hide_message,
         hide_message_enabled: state.os_notifications,

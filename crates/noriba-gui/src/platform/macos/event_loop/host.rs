@@ -132,6 +132,11 @@ impl MacHost {
             PendingInput::OsNotifyStatusChanged => self.app.window().invalidate(),
             PendingInput::StatusItem(input) => self.app.on_status_item_input(input),
             PendingInput::OsAppearanceChanged => self.app.on_os_appearance_changed(),
+            PendingInput::Browser {
+                tid,
+                generation,
+                event,
+            } => self.app.on_browser_event(tid, generation, event),
         }
     }
 

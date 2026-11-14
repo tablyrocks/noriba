@@ -111,6 +111,7 @@ fn walks_1_node_per_variant() {
             | WidgetNode::Modal { .. }
             | WidgetNode::ViewerSplitter { .. }
             | WidgetNode::ViewerContainer { .. }
+            | WidgetNode::BrowserContainer { .. }
             | WidgetNode::RemoteInputPanel { .. } => {
                 unreachable!("fixture_tree does not emit Scrim/Modal/Viewer/RemoteInputPanel nodes")
             }

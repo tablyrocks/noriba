@@ -127,6 +127,13 @@ pub trait InputHost {
     fn viewer_page_shown(&self) -> bool {
         false
     }
+    /// #169: the same for the browser page (its press is also the user's
+    /// action that lets the page take keyboard focus).
+    fn forward_browser_mouse(&mut self, _ev: ViewerMouse) {}
+    /// #169: whether a browser page is on screen to receive pointer events.
+    fn browser_page_shown(&self) -> bool {
+        false
+    }
 }
 
 /// Whether `InputRouter::route_key` handled a keydown, or the caller
@@ -278,11 +285,26 @@ impl InputRouter {
     /// there to take forwarded pointer input (Windows visual hosting; the
     /// macOS host never reports one).
     fn over_page(app: &App, host: &impl InputHost, x: i32, y: i32) -> bool {
-        if !host.viewer_page_shown() {
+        if !host.viewer_page_shown() && !host.browser_page_shown() {
             return false;
         }
         let (dx, dy) = Self::physical_to_dip(app, x, y);
-        matches!(app.hit_test_at(dx, dy), Some(WidgetId::ViewerBody(_)))
+        match app.hit_test_at(dx, dy) {
+            Some(WidgetId::ViewerBody(_)) => host.viewer_page_shown(),
+            Some(WidgetId::BrowserBody(_)) => host.browser_page_shown(),
+            _ => false,
+        }
+    }
+
+    /// Hand a pointer event to the page that is shown (the viewer's or the
+    /// browser's: a terminal's front pane shows one of them at a time).
+    fn forward_page_mouse(host: &mut impl InputHost, kind: ViewerMouseKind, x: i32, y: i32) {
+        let ev = ViewerMouse { kind, x, y };
+        if host.browser_page_shown() {
+            host.forward_browser_mouse(ev);
+        } else {
+            host.forward_viewer_mouse(ev);
+        }
     }
 
     /// Drive `App::render` and react to its result. A successful draw
@@ -597,9 +619,13 @@ impl InputRouter {
             } else {
                 ViewerMouseKind::Down(button)
             };
-            host.forward_viewer_mouse(ViewerMouse { kind, x, y });
+            Self::forward_page_mouse(host, kind, x, y);
             self.viewer_pressed[button_idx(button)] = true;
-            app.set_viewer_focused(true);
+            if host.browser_page_shown() {
+                app.browser_focus_body();
+            } else {
+                app.set_viewer_focused(true);
+            }
             return;
         }
 
@@ -730,11 +756,7 @@ impl InputRouter {
             && self.pressed_route.iter().all(Option::is_none)
             && Self::over_page(app, host, x, y);
         if pressed || over {
-            host.forward_viewer_mouse(ViewerMouse {
-                kind: ViewerMouseKind::Move,
-                x,
-                y,
-            });
+            Self::forward_page_mouse(host, ViewerMouseKind::Move, x, y);
             host.set_cursor(CursorShape::Page);
             links::clear_hover(app);
             self.viewer_hover = true;
@@ -746,11 +768,7 @@ impl InputRouter {
             return;
         }
         if std::mem::take(&mut self.viewer_hover) {
-            host.forward_viewer_mouse(ViewerMouse {
-                kind: ViewerMouseKind::Leave,
-                x,
-                y,
-            });
+            Self::forward_page_mouse(host, ViewerMouseKind::Leave, x, y);
         }
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         let hit = app.hit_test_at(dip_x, dip_y);
@@ -796,11 +814,7 @@ impl InputRouter {
     ) {
         // v0.5.0: the release of a press the page took goes to the page.
         if std::mem::take(&mut self.viewer_pressed[button_idx(button)]) {
-            host.forward_viewer_mouse(ViewerMouse {
-                kind: ViewerMouseKind::Up(button),
-                x,
-                y,
-            });
+            Self::forward_page_mouse(host, ViewerMouseKind::Up(button), x, y);
             // A leave held back during the press (`on_mouse_leave`) would
             // never come again for a release outside the window, so a
             // release off the page ends the hover here.
@@ -808,11 +822,7 @@ impl InputRouter {
                 && !Self::over_page(app, host, x, y)
                 && std::mem::take(&mut self.viewer_hover)
             {
-                host.forward_viewer_mouse(ViewerMouse {
-                    kind: ViewerMouseKind::Leave,
-                    x,
-                    y,
-                });
+                Self::forward_page_mouse(host, ViewerMouseKind::Leave, x, y);
             }
             return;
         }
@@ -903,11 +913,7 @@ impl InputRouter {
             return;
         }
         if std::mem::take(&mut self.viewer_hover) {
-            host.forward_viewer_mouse(ViewerMouse {
-                kind: ViewerMouseKind::Leave,
-                x: 0,
-                y: 0,
-            });
+            Self::forward_page_mouse(host, ViewerMouseKind::Leave, 0, 0);
         }
     }
 
@@ -921,11 +927,7 @@ impl InputRouter {
         mods: u32,
     ) {
         if Self::over_page(app, host, x, y) {
-            host.forward_viewer_mouse(ViewerMouse {
-                kind: ViewerMouseKind::Wheel(delta_raw),
-                x,
-                y,
-            });
+            Self::forward_page_mouse(host, ViewerMouseKind::Wheel(delta_raw), x, y);
             return;
         }
         match app.handle_wheel(delta_raw, x, y, mods) {

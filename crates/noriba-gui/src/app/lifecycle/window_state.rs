@@ -58,6 +58,9 @@ impl App {
             return;
         }
         self.state.window_state.focused = focused;
+        if focused {
+            self.restart_download_guards();
+        }
         if !focused {
             self.drop_link_hover_on_focus_loss();
         }
@@ -81,6 +84,7 @@ impl App {
         self.refresh_blink_tick_awake();
         self.refresh_anim_tick_awake();
         if !minimized {
+            self.restart_download_guards();
             self.invalidate();
         }
     }
@@ -96,6 +100,7 @@ impl App {
         self.refresh_blink_tick_awake();
         self.refresh_anim_tick_awake();
         if !occluded {
+            self.restart_download_guards();
             self.invalidate();
         }
     }

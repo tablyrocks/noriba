@@ -115,6 +115,7 @@ fn closing_a_background_terminals_viewer_keeps_the_active_viewers_focus() {
     // `noriba-cli close` run in the background terminal b.
     let resp = app.handle_ipc_request(IpcRequest::Close {
         terminal: b.into_uuid().to_string(),
+        slot: None,
     });
     assert!(resp.ok, "{resp:?}");
     assert!(app.state().viewer.get(b).is_none());
@@ -122,6 +123,7 @@ fn closing_a_background_terminals_viewer_keeps_the_active_viewers_focus() {
     // Closing the active terminal's own viewer does clear it.
     let resp = app.handle_ipc_request(IpcRequest::Close {
         terminal: a.into_uuid().to_string(),
+        slot: None,
     });
     assert!(resp.ok, "{resp:?}");
     assert!(!app.viewer_focused());

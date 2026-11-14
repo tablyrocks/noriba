@@ -53,7 +53,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
 
-### File viewer (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34)
+### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.5.39)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
   terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
@@ -77,6 +77,14 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   open on their own with the same zoom and pan as an image. The diagrams follow the light /
   dark theme, a syntax error shows the message next to the source, and the bundled
   mermaid.js works offline.
+- **Web pages** (v0.5.39): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
+  documentation) in the same pane, with back / forward / reload and an address that always shows the real
+  domain. Links you `Ctrl`/`Cmd`+click in a terminal, and `http(s)` links in Markdown and PDF, open there
+  (`Ctrl`/`Cmd`+`Shift`+click on a terminal link opens your own browser instead; **Settings > Web Browser >
+  Open links in** flips that, and Markdown and PDF links follow that setting). A link
+  whose text and destination differ asks first. The page cannot reach noriba, cannot start other apps and is
+  refused every permission; logins are kept in noriba's own profile and can be wiped with **Clear browser data**.
+  A pane with a file and a page has a 📄 / 🌐 switch.
 - **Jumps and search** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`, `view find <text>`
   (`--next` / `--prev`), `view outline` (headings or PDF bookmarks) and `view status` let an
   agent point you at a place; `view open` also takes `file:12` or a whole copied quote, and
@@ -151,7 +159,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - Drag and drop files from Explorer / Finder to paste their quoted paths (optional WSL
   path translation); Enter is never sent automatically.
 - **Clickable paths and URLs** (v0.5.19): `Ctrl`+click (`Cmd`+click on macOS) a file path (with an optional `:line`) or
-  a URL in the terminal output; files open in the viewer, anything else asks for confirmation first.
+  a URL in the terminal output; files open in the viewer, a URL opens in noriba's browser, and anything else asks for confirmation first
+  (the system browser, via Shift-click or `open_links_in = "system"`, always asks; so does a link whose text and
+  destination differ or whose host is an `xn--` name).
   A link that cannot be opened shows the reason in red in the main terminal's header for a few seconds.
 - Bracketed paste, selection that survives shell output, and VT scroll regions so full-screen
   apps (vim, less, htop, tmux) behave.
@@ -159,7 +169,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 ### Look and desktop integration
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
-- **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications) covering
+- **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications, Web Browser) covering
   font family and size, cursor style and blink, 27 terminal colour schemes, 24 app themes, bell, and clipboard.
   See [Appearance](#appearance).
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
@@ -231,22 +241,29 @@ noriba-cli view open README.md   # open (or replace) this terminal's viewer
 noriba-cli view open spec.pdf    # PDFs open in the same viewer
 noriba-cli view open src/main.rs:40-60   # source code, scrolled to lines 40-60
 noriba-cli view open flow.mmd    # a Mermaid diagram, drawn like an image
+noriba-cli view open https://example.com/docs   # a web page in the browser slot
 noriba-cli view goto p.3         # move to a line, a line range or a PDF page
 noriba-cli view find "TODO"      # jump to the first match (--next / --prev / --list / --nth <n>)
 noriba-cli view outline          # headings (Markdown) or bookmarks (PDF)
-noriba-cli view status           # which file and which line / page is on screen
-noriba-cli view close            # close it
+noriba-cli view status           # which file and which line / page (or web page) is on screen
+noriba-cli view close            # close it (--web / --file picks one when both are open)
 ```
 
 - `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
+- An argument that starts with `http://` or `https://` is a web page; anything else is a file. A page takes no
+  `:line` or `p.N`, and `goto` / `find` / `outline` answer `not available for a web page` while the page is in
+  front. `view status --web` prints `<origin><path> (Web, "<title>")`; `--web` / `--file` on `status` and
+  `close` pick the slot (without a flag, the one in front).
 - Markdown (`.md` / `.markdown`), images, Mermaid (`.mmd` / `.mermaid`) and source code up
   to 10 MB, PDF (`.pdf`) up to 50 MB.
   WSL paths (`/mnt/c/...`, `/home/...`) are translated automatically.
-- Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error or not run
-  inside a noriba terminal.
-- In the viewer: `Esc` returns focus to the terminal, and `Ctrl+Shift+W` / `⌘W` closes the
-  viewer while it has focus. `http(s)` links open in your browser, and relative links to
-  other Markdown or source files in the same folder (or below it) open in the viewer.
+- Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error (also a URL `noriba-cli` itself
+  refuses) or not run inside a noriba terminal.
+- In the document viewer: `Esc` returns focus to the terminal (a web page keeps `Esc`; use `Ctrl+Shift+E` /
+  `⌘E`), and `Ctrl+Shift+W` / `⌘W` closes the
+  viewer while it has focus. `http(s)` links open in noriba's browser (or, when **Settings > Web Browser > Open
+  links in** says so, your own browser after a confirmation; Shift-click is for terminal links only), and relative
+  links to other Markdown or source files in the same folder (or below it) open in the viewer.
 - Full guide: [`docs/guide/en/viewer.md`](docs/guide/en/viewer.md)
   (日本語: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)).
 
@@ -353,6 +370,16 @@ when finished. Install them in your agent's user skills directory (`~/.claude/sk
 | Crash reports | `%APPDATA%\noriba\crash-reports\` | `~/Library/Application Support/noriba/crash-reports/` |
 
 `noriba --crash-reports` lists the crash reports on both OSes.
+
+The in-app browser keeps its logins, cookies and cache apart from the file viewer: in
+`%LOCALAPPDATA%\noriba\browser` on Windows and in a noriba-only website data store on macOS (debug builds use
+separate ones). **Settings** (`Ctrl+,` / `⌘,`) > **Web Browser** has two controls:
+
+- **Open links in**: `noriba's browser` or `System browser`, stored as `[browser] open_links_in = "noriba"` (or
+  `"system"`) in `settings.toml`. `Ctrl`/`Cmd`+`Shift`+click on a terminal link takes the other one (Markdown and
+  PDF links follow this setting).
+- **Clear browser data...**: after a confirmation, deletes every cookie, site data and cache, so you are signed
+  out of every site.
 
 ## Keyboard shortcuts
 

@@ -24,12 +24,14 @@ pub mod workspace;
 pub mod workspace_io;
 
 pub mod appearance;
+pub mod browser;
 pub mod color_scheme;
 pub mod paths;
 pub mod settings;
 pub mod settings_io;
 
 pub use appearance::{AppTheme, AppearanceSettings, ConcreteThemeMode, ThemeConcept, ThemeMode};
+pub use browser::{BrowserSettings, OpenLinksIn};
 pub use cli::CliOverrides;
 pub use color::RgbColor;
 pub use color_scheme::{ColorSchemePreset, builtin_color_schemes, find_color_scheme};

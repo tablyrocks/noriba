@@ -66,6 +66,13 @@ fn tree_has_viewer(tree: &WidgetTree) -> bool {
         .any(|node| matches!(node, WidgetNode::ViewerContainer { .. }))
 }
 
+/// #169: whether `tree` lays out a browser card (the active terminal's).
+fn tree_has_browser(tree: &WidgetTree) -> bool {
+    tree.nodes
+        .iter()
+        .any(|node| matches!(node, WidgetNode::BrowserContainer { .. }))
+}
+
 /// Whether `tree` shows a viewer `✨ Updated` flash. It fades by time
 /// alone, so a frame that drew one forces the next frame full.
 fn tree_has_viewer_flash(tree: &WidgetTree) -> bool {
@@ -393,6 +400,7 @@ impl App {
         self.sync_remote_seen();
         self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();
+        self.sync_browser_events();
         self.sync_viewer_documents();
         self.sync_link_probes();
         self.sync_status_item(Instant::now());
@@ -466,6 +474,7 @@ impl App {
         // A page this frame cannot show must not keep the keys: drop its
         // focus before drawing, so this frame already declares it unfocused.
         self.drop_viewer_focus_if_hidden(tree_has_viewer(&tree));
+        self.drop_browser_focus_if_hidden(tree_has_browser(&tree));
 
         // The `✨ Updated` flash fades by time alone: keep the anim tick
         // awake and frames coming while it shows, and re-evaluate the tick
@@ -542,6 +551,11 @@ impl App {
                 let surface = self.viewer_surface();
                 self.note_viewer_declared(surface.as_ref());
                 self.window().set_viewer_surface(surface);
+                // Both sides are declared every frame; the one not in front
+                // is `None`, which hides its view.
+                let browser = self.browser_surface();
+                self.note_browser_declared(browser.as_ref());
+                self.window().set_browser_surface(browser);
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
                 self.finish_frame_deadlines(now);
                 self.window().end_render();

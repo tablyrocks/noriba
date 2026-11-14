@@ -270,7 +270,7 @@ impl LayoutEngine {
         let main = result[&LayoutSlot::MainTerminalContainer];
         let viewer_open = state
             .active_terminal
-            .is_some_and(|tid| state.viewer.get(tid).is_some());
+            .is_some_and(|tid| state.pane_open(tid));
         if viewer_open
             && let Some(split) =
                 crate::viewer::layout::split_main_area(main, state.viewer.width_ratio)

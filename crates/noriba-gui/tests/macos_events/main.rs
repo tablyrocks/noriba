@@ -6,6 +6,16 @@
 #[cfg(target_os = "macos")]
 mod appearance;
 #[cfg(target_os = "macos")]
+mod browser;
+#[cfg(target_os = "macos")]
+mod browser_data;
+#[cfg(target_os = "macos")]
+mod browser_focus;
+#[cfg(target_os = "macos")]
+mod browser_guards;
+#[cfg(target_os = "macos")]
+mod browser_loads;
+#[cfg(target_os = "macos")]
 mod crash;
 #[cfg(target_os = "macos")]
 mod keys;
@@ -511,6 +521,12 @@ fn main() {
         &tests,
         |f| {
             objc2::rc::autoreleasepool(|_| f());
+            // #169: a test's own WebKit data store goes with it.
+            let kept = noriba_gui::platform::macos::test_synth::remove_used_data_stores();
+            assert!(
+                kept.is_empty(),
+                "browser data stores left on disk: {kept:?}"
+            );
             noriba_gui::platform::macos::test_synth::assert_still_in_background(
                 std::time::Duration::from_millis(100),
             );

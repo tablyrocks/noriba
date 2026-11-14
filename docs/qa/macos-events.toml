@@ -430,7 +430,7 @@ tests = [
 
 [[item]]
 id = "MEV-038"
-title = "userContentController:didReceiveScriptMessage: on the viewer's script message handler (v0.5.0): messages the real page posts reach the App - ready (documents are pushed after it), copy (the Quote text lands on the clipboard), link (an http(s) URL is opened through the side effect without navigating the page) and scroll (the App remembers the ratio)"
+title = "userContentController:didReceiveScriptMessage: on the viewer's script message handler (v0.5.0): messages the real page posts reach the App - ready (documents are pushed after it), copy (the Quote text lands on the clipboard), link (an http(s) URL is routed like any other link: with open_links_in = system the OpenExternal confirmation shows and the page does not navigate) and scroll (the App remembers the ratio)"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"

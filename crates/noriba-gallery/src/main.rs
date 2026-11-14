@@ -15,7 +15,13 @@ fn main() -> Result<()> {
     match args.get(1).map(String::as_str) {
         Some("--snapshot") => {
             let dir = args.get(2).context("--snapshot <out_dir>")?;
-            return noriba_gallery::viewer::snapshot::run_snapshot(std::path::Path::new(dir));
+            let theme = (args.get(3).map(String::as_str) == Some("--theme"))
+                .then(|| args.get(4).map(String::as_str))
+                .flatten();
+            return noriba_gallery::viewer::snapshot::run_snapshot(
+                std::path::Path::new(dir),
+                theme,
+            );
         }
         Some("--compare") => {
             let dir = args.get(2).context("--compare <baseline_dir>")?;
@@ -62,7 +68,13 @@ fn main() -> Result<()> {
             let dir = args
                 .get(2)
                 .ok_or_else(|| anyhow::anyhow!("--snapshot <out_dir>"))?;
-            return noriba_gallery::viewer::snapshot::run_snapshot(std::path::Path::new(dir));
+            let theme = (args.get(3).map(String::as_str) == Some("--theme"))
+                .then(|| args.get(4).map(String::as_str))
+                .flatten();
+            return noriba_gallery::viewer::snapshot::run_snapshot(
+                std::path::Path::new(dir),
+                theme,
+            );
         }
         Some("--compare") => {
             let dir = args

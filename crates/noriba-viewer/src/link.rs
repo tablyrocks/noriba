@@ -45,20 +45,30 @@ pub fn resolve_link_path(
     .then_some(normalized)
 }
 
-/// Whether `s` contains a bidi control or an invisible format character
-/// (U+200B..U+200F, U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF),
-/// which could make the confirmation show something other than what opens.
+/// Whether `c` is a bidi control or an invisible format character that could
+/// make a confirmation show something other than what opens: U+200B..U+200F,
+/// U+2028..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF, the Arabic letter
+/// mark, the Mongolian vowel separator, the interlinear annotation marks and
+/// the tag characters. The one source of truth for the terminal link checks
+/// and the web URL parser (`web::is_hidden_char`).
+pub fn is_hidden_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+/// Whether `s` contains a character `is_hidden_format_char` names.
 pub fn has_hidden_format_char(s: &str) -> bool {
-    s.chars().any(|c| {
-        matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
-    })
+    s.chars().any(is_hidden_format_char)
 }
 
 /// Lexically normalizes `path` by dropping `.` and popping on `..` without
@@ -634,6 +644,20 @@ mod tests {
             assert!(has_hidden_format_char(&text));
         }
         assert!(!has_hidden_format_char("docs/東京.md"));
+    }
+
+    #[test]
+    fn the_hidden_character_set_is_one_source_for_links_and_web_urls() {
+        // The Arabic letter mark and the line / paragraph separators hide
+        // text in both checks; the web check adds only control characters.
+        for c in ['\u{061C}', '\u{2028}', '\u{2029}', '\u{180E}', '\u{E0041}'] {
+            assert!(is_hidden_format_char(c), "{c:?}");
+            assert!(has_hidden_format_char(&format!("a{c}b")), "{c:?}");
+            assert!(crate::web::is_hidden_char(c), "{c:?}");
+        }
+        assert!(crate::web::is_hidden_char('\u{0007}'));
+        assert!(!is_hidden_format_char('\u{0007}'));
+        assert!(!is_hidden_format_char('東'));
     }
 
     #[test]

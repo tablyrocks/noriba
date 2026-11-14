@@ -269,6 +269,7 @@ impl App {
             messaging_sync_start: false,
             viewer_copy_request: 0,
             viewer_declared: None,
+            browser_declared: None,
             viewer_watched: std::collections::HashSet::new(),
             viewer_watch_disabled: false,
             link_probes: Vec::new(),
@@ -393,6 +394,10 @@ impl App {
         #[cfg(target_os = "windows")]
         if let Some(dir) = webview_data_dir {
             app.enable_viewer_webview(dir);
+            // Real app only (tests give `None`): the browser's own profile.
+            if let Some(browser_dir) = crate::browser::browser_data_dir() {
+                app.enable_browser_webview(browser_dir);
+            }
         }
         #[cfg(target_os = "windows")]
         let _ = viewer_webview;

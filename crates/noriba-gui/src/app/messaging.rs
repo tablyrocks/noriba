@@ -160,6 +160,9 @@ impl App {
             | IpcRequest::FindStep { .. }
             | IpcRequest::Outline { .. }
             | IpcRequest::ViewStatus { .. } => self.answer_view_request(req),
+            IpcRequest::OpenUrl { terminal, url } => {
+                IpcStep::Reply(self.answer_browser_ipc(&terminal, &url))
+            }
             other => IpcStep::Reply(self.answer_ipc_request(other)),
         }
     }
@@ -275,6 +278,9 @@ Viewers: {}",
             }
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
                 unreachable!("terminal requests are answered by answer_terminal_request")
+            }
+            IpcRequest::OpenUrl { .. } => {
+                unreachable!("web page requests are answered by dispatch_ipc_request")
             }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }

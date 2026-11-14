@@ -56,6 +56,8 @@ pub enum OpenTarget {
     Url,
     Folder,
     File,
+    /// A page that noriba's own browser pane will open (#169).
+    NoribaBrowser,
 }
 
 /// Title of the OpenExternal confirmation.
@@ -64,6 +66,7 @@ pub fn open_title(target: OpenTarget) -> &'static str {
         OpenTarget::Url => "Open this link?",
         OpenTarget::Folder => "Open this folder?",
         OpenTarget::File => "Open this file?",
+        OpenTarget::NoribaBrowser => "Open this link in noriba?",
     }
 }
 
@@ -74,6 +77,7 @@ pub fn open_intro(target: OpenTarget, is_macos: bool) -> &'static str {
         OpenTarget::Folder if is_macos => "Finder will open:",
         OpenTarget::Folder => "File Explorer will open:",
         OpenTarget::File => "Your default app will open:",
+        OpenTarget::NoribaBrowser => "noriba's browser will open a page on:",
     }
 }
 
@@ -105,9 +109,103 @@ pub fn confirm_height(lines: usize) -> f32 {
     fitted.max(200.0)
 }
 
+/// Height of the noriba-browser link confirmation (#169): the intro, a host
+/// line in the headline style (the registrable domain emphasized), then the
+/// full URL in `url_lines` mono lines, dim. Never below 200 DIP.
+pub fn browser_confirm_height(url_lines: usize) -> f32 {
+    browser_confirm_height_with_host(1, url_lines)
+}
+
+/// Cells of the headline (18 px proportional) host a line holds: the body is
+/// 360 DIP wide, and a wide letter takes about 12 DIP, so 26 always fit.
+pub const HOST_LINE_CELLS: usize = 26;
+
+/// The destination host as the headline lines of the link confirmation: each
+/// line is `(dim, strong)` (the subdomain dim, the registrable domain and
+/// port emphasized). The host is never elided: a long one wraps over as many
+/// lines as it needs (`usize::MAX` lines), so the real app and the gallery
+/// sample show the same thing.
+pub fn wrap_host(subdomain: &str, registrable_and_port: &str) -> Vec<(String, String)> {
+    let full = format!("{subdomain}{registrable_and_port}");
+    let dim_chars = subdomain.chars().count();
+    let mut offset = 0;
+    wrap_target(&full, HOST_LINE_CELLS, usize::MAX)
+        .into_iter()
+        .map(|line| {
+            let n = line.chars().count();
+            let dim_n = dim_chars.saturating_sub(offset).min(n);
+            offset += n;
+            (
+                line.chars().take(dim_n).collect(),
+                line.chars().skip(dim_n).collect(),
+            )
+        })
+        .collect()
+}
+
+/// `browser_confirm_height` for a host wrapped over `host_lines` headline
+/// rows (at least one).
+pub fn browser_confirm_height_with_host(host_lines: usize, url_lines: usize) -> f32 {
+    let intro = TextStyle::BodyMd.line_height_px() + 4.0;
+    let host = TextStyle::HeadlineSm.line_height_px() * host_lines.max(1) as f32 + 8.0;
+    let url = TextStyle::CodeBody.line_height_px() + 4.0;
+    let fitted = ModalFrame::TITLE_HEIGHT_DIP
+        + ModalFrame::BODY_PADDING_DIP * 2.0
+        + intro
+        + host
+        + url_lines as f32 * url
+        + ModalFrame::FOOTER_HEIGHT_DIP;
+    fitted.max(200.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_browser_confirmation_holds_its_rows_and_grows_with_its_url_lines() {
+        // The drawn rows (intro, host line, n URL lines) always fit between
+        // the title and the footer, however many URL lines there are.
+        let body_of = |h: f32| h - ModalFrame::TITLE_HEIGHT_DIP - ModalFrame::FOOTER_HEIGHT_DIP;
+        let rows = |n: usize| {
+            ModalFrame::BODY_PADDING_DIP * 2.0
+                + TextStyle::BodyMd.line_height_px()
+                + TextStyle::HeadlineSm.line_height_px()
+                + n as f32 * TextStyle::CodeBody.line_height_px()
+        };
+        for n in 1..=6 {
+            assert!(body_of(browser_confirm_height(n)) >= rows(n), "{n} lines");
+        }
+        assert!(browser_confirm_height(6) > browser_confirm_height(1));
+        assert!(browser_confirm_height(1) >= 200.0);
+    }
+
+    #[test]
+    fn a_spoofing_host_wraps_whole_with_the_subdomain_dim() {
+        let lines = wrap_host("accounts.google.com.verify-session.", "example.net");
+        assert!(lines.len() > 1, "{lines:?}");
+        // Never elided: the lines put back together are the whole host.
+        let whole: String = lines.iter().map(|(d, s)| format!("{d}{s}")).collect();
+        assert_eq!(whole, "accounts.google.com.verify-session.example.net");
+        assert!(!whole.contains('…'));
+        assert!(
+            lines
+                .iter()
+                .all(|(d, s)| d.chars().count() + s.chars().count() <= HOST_LINE_CELLS)
+        );
+        // The registrable domain is the emphasized tail.
+        assert_eq!(lines.last().unwrap().1, "example.net");
+        // One host line is the plain height, each extra one adds a headline row.
+        assert_eq!(
+            browser_confirm_height_with_host(1, 2),
+            browser_confirm_height(2)
+        );
+        let row = TextStyle::HeadlineSm.line_height_px();
+        assert!(
+            browser_confirm_height_with_host(3, 6) - browser_confirm_height_with_host(1, 6)
+                >= 2.0 * row - 0.01
+        );
+    }
 
     fn cells(s: &str) -> usize {
         s.chars().map(|c| char_cell_width(c) as usize).sum()

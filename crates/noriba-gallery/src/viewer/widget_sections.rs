@@ -10,7 +10,9 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::viewer::{sidebar_v0516_section, status_marks_section, status_popup_section};
+use crate::viewer::{
+    browser_section, sidebar_v0516_section, status_marks_section, status_popup_section,
+};
 use crate::widgets::{
     Badge, HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
     PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
@@ -73,6 +75,7 @@ pub fn calculate_total_height() -> f32 {
         + remote_input_section::MAX_HEIGHT
         + status_popup_section::HEIGHT
         + status_marks_section::HEIGHT
+        + browser_section::HEIGHT
         + buttons
         + sidebar
         + right
@@ -744,6 +747,10 @@ pub fn draw_widgets_page(
     )
     .with_language(Some("PNG 75%".into()))
     .draw(canvas, fonts, palette, glow);
+    y += VIEWER_SAMPLE_H + SECTION_GAP;
+
+    // ── in-app browser (#169) ──
+    browser_section::draw_browser_section(canvas, fonts, palette, glow, y);
 }
 
 #[cfg(test)]

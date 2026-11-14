@@ -12,6 +12,8 @@
 //! backend-neutral `GridPainter`.
 
 pub mod badge;
+pub mod browser_confirm_body;
+pub mod browser_header;
 pub mod icon_button;
 pub mod main_terminal_container;
 pub mod modal_frame;
@@ -35,6 +37,11 @@ pub mod terminal_list_item;
 pub mod viewer_container;
 
 pub use badge::Badge;
+pub use browser_confirm_body::{BrowserConfirmBody, draw_browser_confirm_body};
+pub use browser_header::{
+    BrowserHeader, BrowserTargets, FittedUrl, HeaderSecurity, HeaderUrl, PaneFace,
+    draw_pane_switch, fit_header_url,
+};
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{
     HeaderAction, MainTerminalContainer, MainTerminalContainerHit, PreviewsButton,

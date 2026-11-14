@@ -222,7 +222,8 @@ fn close_removes_the_viewer_and_answers_ok_even_when_none_is_open() {
     let t = tid.into_uuid().to_string();
     assert!(
         app.handle_ipc_request(IpcRequest::Close {
-            terminal: t.clone()
+            terminal: t.clone(),
+            slot: None,
         })
         .ok
     );
@@ -232,7 +233,13 @@ fn close_removes_the_viewer_and_answers_ok_even_when_none_is_open() {
         path: temp_md(&dir, "a.md"),
         at: None,
     });
-    assert!(app.handle_ipc_request(IpcRequest::Close { terminal: t }).ok);
+    assert!(
+        app.handle_ipc_request(IpcRequest::Close {
+            terminal: t,
+            slot: None
+        })
+        .ok
+    );
     assert!(app.state().viewer.get(tid).is_none());
 }
 
@@ -272,6 +279,7 @@ fn image_app() -> (
 fn view_status_text(app: &mut App, t: &str) -> String {
     app.handle_ipc_request(IpcRequest::ViewStatus {
         terminal: t.to_string(),
+        slot: None,
     })
     .data
     .expect("status data")

@@ -7,7 +7,6 @@
 //! ever held across an AppKit / WebKit call.
 
 mod delegates;
-mod flags_monitor;
 mod page_view;
 pub(crate) mod scheme;
 
@@ -19,19 +18,19 @@ use std::time::Instant;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{ClassType, MainThreadOnly, Message};
-use objc2_app_kit::{NSColor, NSResponder, NSView, NSWindowOrderingMode};
+use objc2::{ClassType, MainThreadOnly};
+use objc2_app_kit::{NSColor, NSResponder};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
     NSObjectNSKeyValueCoding, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
     NSURLRequest,
 };
-use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
 
-use noriba_gallery::widgets::ViewerContainer;
-
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
+use crate::platform::macos::webview_common::{
+    FlagsMonitor, focus_view, place_in_container, responder_in,
+};
 use crate::platform::macos::window::Window;
 use crate::viewer::crash::crash_gives_up;
 use crate::viewer::page_sync::PageSync;
@@ -72,7 +71,7 @@ pub(crate) struct Page {
     focus_settled: bool,
     /// Hands flagsChanged to the terminal while the page has focus; removed
     /// with the page (`None`: AppKit gave no monitor).
-    _flags: Option<flags_monitor::FlagsMonitor>,
+    _flags: Option<FlagsMonitor>,
 }
 
 impl Page {
@@ -197,7 +196,7 @@ pub(crate) fn apply_viewer(
     // not to whatever AppKit picks as the next key view.
     let want_focus = visible && spec.as_ref().is_some_and(|s| s.focus);
     if !want_focus && (!visible || (focus_applied != Some(false) && focus_settled)) {
-        if container.page_has_focus() {
+        if container.viewer_page_has_focus() {
             focus_view(container, terminal.as_super());
         }
         set_focus_applied(host, false);
@@ -323,14 +322,6 @@ pub(crate) fn process_terminated(window: &Window) {
     }
 }
 
-/// Make `view` the container window's first responder (no host borrow is
-/// held: the page's responder overrides dispatch to the App).
-fn focus_view(container: &ContainerView, view: &NSView) -> bool {
-    container
-        .window()
-        .is_some_and(|w| w.makeFirstResponder(Some(view)))
-}
-
 fn set_focus_applied(host: &RefCell<ViewerHost>, focus: bool) {
     if let Some(p) = host.borrow_mut().page.as_mut() {
         p.focus_applied = Some(focus);
@@ -339,19 +330,12 @@ fn set_focus_applied(host: &RefCell<ViewerHost>, focus: bool) {
 
 /// Whether `responder` is the viewer page or a view inside it (WebKit may
 /// make an inner view first responder). Reads only the view hierarchy.
-pub(crate) fn responder_in_page(responder: &NSResponder) -> bool {
-    let mut view = responder.downcast_ref::<NSView>().map(Message::retain);
-    while let Some(v) = view {
-        if v.isKindOfClass(page_view::NoribaPageView::class()) {
-            return true;
-        }
-        // SAFETY: AppKit does not retain a superview for its subview; the
-        // chain is in a window's view hierarchy, which keeps it alive
-        // on the main thread, and each superview is retained here before
-        // any other call.
-        view = unsafe { v.superview() };
-    }
-    false
+pub(crate) fn responder_in_page(container: &ContainerView, responder: &NSResponder) -> bool {
+    // The page is a direct subview of the container (`create_page`).
+    container
+        .subviews()
+        .iter()
+        .any(|v| v.isKindOfClass(page_view::NoribaPageView::class()) && responder_in(&v, responder))
 }
 
 /// The body rect in the (flipped) container's points: DIP on macOS.
@@ -425,29 +409,10 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
     // (spec §7.1 / §7.3).
     // SAFETY: main thread; a plain BOOL property of a live web view.
     unsafe { web.setAllowsLinkPreview(false) };
-    web.setHidden(true);
-    let view: &NSView = web.as_super().as_super();
-    let terminal_view: &NSView = terminal.as_super();
-    container.addSubview_positioned_relativeTo(
-        view,
-        NSWindowOrderingMode::Above,
-        Some(terminal_view),
-    );
-    view.setWantsLayer(true);
-    let Some(layer) = view.layer() else {
+    if let Err(e) = place_in_container(container, terminal, web.as_super().as_super()) {
         release_web_view(&web);
-        return Err("the WKWebView has no layer".into());
-    };
-    layer.setCornerRadius(f64::from(ViewerContainer::BODY_RADIUS_PX));
-    layer.setMasksToBounds(true);
-    // The corner mask is in the layer's own coordinates: its MinY edge is
-    // the bottom on screen unless the layer renders flipped.
-    let bottom = if layer.contentsAreFlipped() {
-        CACornerMask::LayerMinXMaxYCorner | CACornerMask::LayerMaxXMaxYCorner
-    } else {
-        CACornerMask::LayerMinXMinYCorner | CACornerMask::LayerMaxXMinYCorner
-    };
-    layer.setMaskedCorners(bottom);
+        return Err(e);
+    }
     // Navigation callbacks this triggers find no page in the host yet (it
     // is stored after this returns), which is fine: `ready` starts false.
     if let Err(e) = load_shell(&web) {
@@ -465,7 +430,7 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         background: None,
         focus_applied: None,
         focus_settled: true,
-        _flags: flags_monitor::FlagsMonitor::install(terminal, container),
+        _flags: FlagsMonitor::install(terminal, container, ContainerView::viewer_page_has_focus),
     })
 }
 
@@ -587,7 +552,10 @@ pub(crate) fn test_eval_result(window: &Window, id: u64) -> Option<String> {
 ///
 /// `result` must be what WebKit returned (an `NSString` / `NSNumber` /
 /// `NSNull` / `NSArray` / `NSDictionary`).
-unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) -> String {
+pub(crate) unsafe fn eval_result_text(
+    result: Option<&AnyObject>,
+    error: Option<&NSError>,
+) -> String {
     if let Some(e) = error {
         return format!("error: {}", e.localizedDescription());
     }

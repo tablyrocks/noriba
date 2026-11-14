@@ -107,7 +107,10 @@ impl NoribaPageDelegate {
             .unwrap_or_default();
         let allow = navigation_allowed(&url);
         if !allow {
-            tracing::debug!(%url, "viewer: navigation away from the shell cancelled");
+            tracing::debug!(
+                url = %crate::viewer::url::redacted_for_log(&url),
+                "viewer: navigation away from the shell cancelled"
+            );
         }
         let policy = if allow {
             WKNavigationActionPolicy::Allow

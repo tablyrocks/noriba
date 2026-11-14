@@ -52,6 +52,19 @@ pub fn right_option() -> NSEventModifierFlags {
     NSEventModifierFlags::from_bits_retain(NSEventModifierFlags::Option.bits() | RIGHT_OPTION_BIT)
 }
 
+/// A timestamp no other synthetic key event has: real events never share
+/// one, and the browser tells WebKit's second pass of a chord by it.
+fn next_timestamp() -> f64 {
+    thread_local! {
+        static LAST: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    }
+    LAST.with(|last| {
+        let next = last.get() + 1.0;
+        last.set(next);
+        next
+    })
+}
+
 fn key(
     kind: NSEventType,
     window: isize,
@@ -64,7 +77,7 @@ fn key(
         kind,
         NSPoint::ZERO,
         flags,
-        0.0,
+        next_timestamp(),
         window,
         None,
         &NSString::from_str(chars),

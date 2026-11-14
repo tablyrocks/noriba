@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use noriba_terminal::LinkTarget;
+use noriba_terminal::{LinkHit, LinkTarget};
 use noriba_viewer::link::{
     ExternalKind, LinkAction, Probed, RefuseReason, classify, probe, resolve_link_path,
 };
@@ -14,6 +14,7 @@ use noriba_viewer::location::Location;
 use noriba_viewer::resolve::document_kind;
 
 use super::App;
+use crate::browser::link_route::LinkOrigin;
 use crate::state::ids::TerminalId;
 use crate::state::modal::{Modal, ModalForm};
 use crate::state::shell_choice::ShellChoice;
@@ -34,15 +35,37 @@ const MAX_LINK_JOBS: usize = 8;
 pub(super) type WslDistros = HashMap<TerminalId, String>;
 
 impl App {
-    /// A URL that passes `validate_link_url` asks first; a path is resolved and
-    /// probed off the UI thread, and `sync_link_probes` acts on the result. A
-    /// second click on a path whose probe is still running adds nothing.
+    /// A click without Shift on `target` (the call the unit tests keep).
+    #[cfg(test)]
     pub(in crate::app) fn activate_link(&mut self, tid: TerminalId, target: LinkTarget) {
+        self.activate_link_hit(
+            tid,
+            LinkHit {
+                target,
+                spans: Vec::new(),
+                shown: None,
+            },
+            false,
+        );
+    }
+
+    /// A click on `hit`. A URL that passes `validate_link_url` goes through
+    /// `route_web_link` (its visible text is the OSC 8 text, when there is
+    /// one); a path is resolved and probed off the UI thread, and
+    /// `sync_link_probes` acts on the result. A second click on a path whose
+    /// probe is still running adds nothing.
+    pub(in crate::app) fn activate_link_hit(&mut self, tid: TerminalId, hit: LinkHit, shift: bool) {
+        let LinkHit { target, shown, .. } = hit;
         match target {
             LinkTarget::Url(url) => {
-                if let Some(url) = crate::viewer::url::validate_link_url(&url) {
-                    self.push_open_external(ExternalKind::Url, url);
-                }
+                let Some(url) = crate::viewer::url::validate_link_web(&url) else {
+                    return;
+                };
+                let origin = match shown {
+                    Some(shown) => LinkOrigin::Osc8 { shown },
+                    None => LinkOrigin::TerminalText,
+                };
+                self.route_web_link(tid, url, origin, shift);
             }
             LinkTarget::Path { text, line } => {
                 let Some(path) = self.resolve_link_target_path(tid, &text) else {
@@ -164,7 +187,7 @@ impl App {
 
     /// Ask before opening `target`, unless the very same confirmation is
     /// already the top modal (a double click opens it once).
-    fn push_open_external(&mut self, kind: ExternalKind, target: String) {
+    pub(in crate::app) fn push_open_external(&mut self, kind: ExternalKind, target: String) {
         let same = self.modal_stack().last().is_some_and(|m| {
             matches!(&m.form, ModalForm::OpenExternal { kind: k, target: t } if *k == kind && *t == target)
         });

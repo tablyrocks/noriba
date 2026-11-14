@@ -351,19 +351,34 @@ pub fn view026_a_page_copy_reaches_the_clipboard_as_a_quote() {
 pub fn view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered() {
     let long: String = (0..400).map(|i| format!("line {i}\n\n")).collect();
     let (h, _, tid) = open_viewer(&format!("[out](https://example.com/)\n\n{long}"));
+    // #169: noriba's own browser is the default destination; this test keeps
+    // the OS-browser route (a click asks through OpenExternal first).
+    h.with_app(|a| a.test_set_open_links_in(noriba_config::browser::OpenLinksIn::System));
     ready(&h);
     until_eval(&h, "document.querySelectorAll('#doc p').length", "401");
     h.page_eval("document.querySelector('a').click(); 1");
-    wait_page(&h, "url opened", |h| {
-        h.main_window_services()
-            .test_opened_urls()
-            .contains(&"https://example.com/".to_string())
+    wait_page(&h, "the OS-browser confirmation", |h| {
+        h.with_app(|a| {
+            a.modal_stack().iter().any(|m| {
+                matches!(&m.form, noriba_gui::state::modal::ModalForm::OpenExternal { target, .. }
+                    if target == "https://example.com/")
+            })
+        })
     });
     assert_eq!(
         h.page_eval("location.href"),
         "\"noriba-viewer://app/index.html\"",
         "the link did not navigate the page"
     );
+    // Nothing reached the OS before the answer; confirming opens it once.
+    assert!(h.with_app(|a| a.window().test_opened_urls().is_empty()));
+    h.with_app(|a| a.dispatch(noriba_gui::dispatch::WidgetAction::ModalDestructive));
+    wait_page(&h, "the confirmed link reaching the OS opener", |h| {
+        h.with_app(|a| {
+            a.modal_stack().is_empty()
+                && a.window().test_opened_urls() == vec!["https://example.com/".to_string()]
+        })
+    });
     h.page_eval("scrollTo(0, document.documentElement.scrollHeight); 1");
     wait_page(&h, "scroll saved", |h| {
         h.with_app(|a| a.test_viewer_scroll(tid))

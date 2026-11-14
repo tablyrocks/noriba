@@ -7,7 +7,7 @@ use noriba_config::settings::{
     ClipboardSettings, CursorSettings, FontSettings, NotificationSettings, OptionAsMeta,
     TerminalSettings,
 };
-use noriba_config::{AppTheme, BellStyle, SerdeCursorStyle};
+use noriba_config::{AppTheme, BellStyle, OpenLinksIn, SerdeCursorStyle};
 use noriba_gallery::primitives::{Rect, TextField};
 
 use crate::shortcut::ShortcutScheme;
@@ -54,6 +54,10 @@ pub enum TerminalSettingsFocus {
     BellMode,
     CopyOnSelect,
     RightClickPaste,
+    /// #169: the Web Browser tab's "Open links in" two-way switch.
+    OpenLinksIn,
+    /// #169: the Web Browser tab's "Clear browser data" button (an action).
+    ClearBrowserData,
     OsNotifications,
     HideMessage,
     /// v0.5.3: the Light / Dark / System mode switch of the Appearance tab.
@@ -112,6 +116,8 @@ pub struct TerminalSettingsState {
     pub hide_message: bool,
     /// v0.5.3: the edited app theme (applied on Save only).
     pub app_theme: AppTheme,
+    /// #169: the edited `[browser] open_links_in` (applied on Save only).
+    pub open_links_in: OpenLinksIn,
     /// v0.5.37: current OS application theme mode (dark vs light).
     pub os_apps_use_dark: bool,
     /// v0.5.2: why OS notifications cannot be shown (spec §7.2).
@@ -192,6 +198,7 @@ impl TerminalSettingsState {
             hide_message: NotificationSettings::default().os_notifications_hide_body,
             os_notify_hint: None,
             app_theme: AppTheme::default(),
+            open_links_in: OpenLinksIn::default(),
             os_apps_use_dark: false,
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
@@ -243,6 +250,11 @@ impl TerminalSettingsState {
         self.app_theme
     }
 
+    /// The `[browser] open_links_in` value to persist on Save (#169).
+    pub fn open_links_in_to_commit(&self) -> OpenLinksIn {
+        self.open_links_in
+    }
+
     pub fn focused_widget_id(&self) -> WidgetId {
         match self.focused_control {
             TerminalSettingsFocus::Tabs => WidgetId::TerminalSettingsTab(self.tab),
@@ -263,6 +275,10 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
             TerminalSettingsFocus::CopyOnSelect => WidgetId::TerminalSettingsCopyOnSelect,
             TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
+            TerminalSettingsFocus::OpenLinksIn => {
+                WidgetId::TerminalSettingsOpenLinksIn(self.open_links_in)
+            }
+            TerminalSettingsFocus::ClearBrowserData => WidgetId::TerminalSettingsClearBrowserData,
             TerminalSettingsFocus::OsNotifications => WidgetId::TerminalSettingsOsNotifications,
             TerminalSettingsFocus::HideMessage => WidgetId::TerminalSettingsHideMessage,
             TerminalSettingsFocus::ThemeMode => {

@@ -126,6 +126,7 @@ mod tests {
                 mode: crate::appearance::ThemeMode::Dark,
             },
             sidebar: crate::settings::SidebarSettings::default(),
+            browser: Default::default(),
         }
     }
 

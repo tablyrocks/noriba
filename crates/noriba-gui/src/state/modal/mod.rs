@@ -17,10 +17,13 @@ use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 mod about;
 pub use about::{ABOUT_UNKNOWN, AboutInfo};
+mod browser;
+pub use browser::{BrowserSlot, DialogRequest, SAVE_GUARD};
 mod confirm;
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
+mod settings_builders;
 mod shell_picker;
 pub mod terminal_settings;
 mod view_build;
@@ -74,6 +77,53 @@ pub enum ModalForm {
         kind: noriba_viewer::link::ExternalKind,
         target: String,
     },
+    /// #169: confirm opening a link in noriba's own browser pane of `tid`.
+    OpenInBrowser {
+        tid: TerminalId,
+        url: String,
+    },
+    /// #169: a page's alert / confirm / prompt / beforeunload, shown for the
+    /// visible front page only. `generation` and `request` say which page
+    /// and which dialog the answer is for. `input` is the prompt's text.
+    BrowserDialog {
+        tid: TerminalId,
+        generation: u64,
+        request: u64,
+        kind: crate::browser::event::DialogKind,
+        domain: String,
+        message: String,
+        /// The prompt answer (an editable field; unused by the other kinds).
+        input: TextField,
+        /// The burst limiter offers to stop this page's dialogs.
+        offer_mute: bool,
+        /// The "Stop dialogs from this page" box is checked.
+        stop_checked: bool,
+        /// The prompt's field takes part in Tab / Shift+Tab. False for a prompt
+        /// that opened while the page did not hold the keyboard: the field is
+        /// reachable by a click only, so keys meant for a terminal (Shift+Tab,
+        /// Tab Tab) can never move into it.
+        field_in_tab: bool,
+        /// The host of the page the dialog was raised on (the top frame), for
+        /// a frame with no usable origin.
+        top_domain: String,
+        /// The document that raised it: "Stop dialogs" mutes this one, and a
+        /// newer committed document answers the dialog for the user.
+        document_seq: u64,
+        /// When it opened: OK / Leave / the prompt answer ignore the user for
+        /// `SAVE_GUARD` after (keys typed for the terminal must not answer).
+        opened_at: Instant,
+    },
+    /// #169: an executable download: save or discard.
+    BrowserDownload {
+        tid: TerminalId,
+        generation: u64,
+        request: u64,
+        file_name: String,
+        /// When it opened: Save ignores the user for `SAVE_GUARD` after.
+        opened_at: Instant,
+    },
+    /// #169: "Clear browser data?" (the settings button).
+    ClearBrowserData,
     /// v0.4.24: About noriba (spec §4). One OK button.
     About {
         info: AboutInfo,
@@ -100,6 +150,10 @@ impl ModalForm {
             ModalForm::CloseTerminal { .. } => "CloseTerminal",
             ModalForm::ExitApp { .. } => "ExitApp",
             ModalForm::OpenExternal { .. } => "OpenExternal",
+            ModalForm::OpenInBrowser { .. } => "OpenInBrowser",
+            ModalForm::BrowserDialog { .. } => "BrowserDialog",
+            ModalForm::BrowserDownload { .. } => "BrowserDownload",
+            ModalForm::ClearBrowserData => "ClearBrowserData",
             ModalForm::About { .. } => "About",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
@@ -174,6 +228,10 @@ impl Modal {
     /// Gap between the last form field and its inline error line.
     pub const FIELD_ERROR_GAP_DIP: f32 = 6.0;
 
+    /// Width of the Settings frame; the Web Browser tab derives its text
+    /// width from it.
+    pub const SETTINGS_FRAME_W_DIP: f32 = 540.0;
+
     /// Task 4 (v0.4.0): Terminal settings modal with the WSL translation
     /// toggle in the bottom-left slot (the Windows layout).
     pub fn terminal_settings(
@@ -213,45 +271,9 @@ impl Modal {
         }
     }
 
-    /// Start the Terminal Settings Clipboard toggles from the stored
-    /// `[clipboard]` values (v0.4.15). No-op for other forms.
-    pub fn with_clipboard(mut self, clipboard: noriba_config::settings::ClipboardSettings) -> Self {
-        if let ModalForm::TerminalSettings(state) = &mut self.form {
-            state.copy_on_select = clipboard.copy_on_select;
-            state.right_click_paste = clipboard.right_click_paste;
-        }
-        self
-    }
-
-    /// Start the Terminal Settings OS notification buttons from the stored
-    /// `[notification]` values and the platform's state (v0.5.2).
-    pub fn with_os_notify(
-        mut self,
-        settings: &noriba_config::settings::NotificationSettings,
-        hint: Option<&'static str>,
-    ) -> Self {
-        if let ModalForm::TerminalSettings(state) = &mut self.form {
-            state.os_notifications = settings.os_notifications;
-            state.hide_message = settings.os_notifications_hide_body;
-            state.os_notify_hint = hint;
-        }
-        self
-    }
-
-    /// Start the Appearance tab from the applied app theme (v0.5.3).
-    pub fn with_appearance(mut self, theme: noriba_config::AppTheme) -> Self {
-        if let ModalForm::TerminalSettings(state) = &mut self.form {
-            state.app_theme = theme;
-        }
-        self
-    }
-
-    /// Supply the OS dark mode state to the Terminal Settings modal (v0.5.37).
-    pub fn with_os_apps_use_dark(mut self, os_apps_use_dark: bool) -> Self {
-        if let ModalForm::TerminalSettings(state) = &mut self.form {
-            state.os_apps_use_dark = os_apps_use_dark;
-        }
-        self
+    /// The control of a browser modal the focus is on.
+    pub fn browser_slot(&self) -> Option<BrowserSlot> {
+        browser::slot_at(&self.form, self.focused_ordinal)
     }
 
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
@@ -272,6 +294,11 @@ impl Modal {
                     Some(text_field)
                 }
             }
+            ModalForm::BrowserDialog {
+                input,
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } if ordinal == 0 => Some(input),
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => {
                     Some(&mut state.font_filter)
@@ -303,6 +330,11 @@ impl Modal {
                     Some(text_field)
                 }
             }
+            ModalForm::BrowserDialog {
+                input,
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } if ordinal == 0 => Some(input),
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => Some(&state.font_filter),
                 terminal_settings::TerminalSettingsFocus::FontSizeField => {
@@ -321,6 +353,19 @@ impl Modal {
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
             ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::BrowserDialog {
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            } => {
+                // A prompt opened while the keyboard was not on the page
+                // starts on Cancel, with its field unfocused.
+                if self.focused_ordinal == 0 {
+                    WidgetId::ModalTextField
+                } else {
+                    WidgetId::ModalSecondaryButton
+                }
+            }
+            form if browser::is_alert(form) => WidgetId::ModalPrimaryButton,
             ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
         }
@@ -333,10 +378,14 @@ impl Modal {
     pub fn focusable_count(&self) -> usize {
         match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
+            form @ ModalForm::BrowserDialog { .. } => browser::slots(form).len(),
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => 2,
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
             ModalForm::About { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
@@ -359,9 +408,16 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
+            form @ ModalForm::BrowserDialog { .. } => browser::slot_at(form, self.focused_ordinal)
+                .map_or(WidgetId::ModalSecondaryButton, |slot| {
+                    browser::slot_widget(form, slot)
+                }),
             ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => match self.focused_ordinal {
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => match self.focused_ordinal {
                 0 => WidgetId::ModalSecondaryButton,
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
@@ -384,6 +440,9 @@ impl Modal {
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + 1) % n;
+                if self.field_skipped_in_tab() {
+                    self.focused_ordinal = (self.focused_ordinal + 1) % n;
+                }
             }
         }
     }
@@ -394,6 +453,9 @@ impl Modal {
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+                if self.field_skipped_in_tab() {
+                    self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+                }
             }
         }
     }
@@ -412,7 +474,7 @@ impl Modal {
     /// the draw walker and the hit-test walker so their child geometry
     /// never disagrees.
     pub fn build_form_view(&mut self, projects: &[Project], viewport: Rect) -> ModalFormView {
-        let title = self.title().to_string();
+        let title = self.title().into_owned();
         let focused_ordinal = self.focused_ordinal;
         let primary_enabled = self.primary_enabled(projects);
         let primary_label = self.primary_label();
@@ -578,11 +640,11 @@ impl Modal {
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
             ModalForm::OpenExternal { .. } => {
                 let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: Some(OPEN_TARGET_FIRST_LINE),
-                    buttons: vec![
+                    Some(OPEN_TARGET_FIRST_LINE),
+                    vec![
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
@@ -600,15 +662,21 @@ impl Modal {
                             widget_id: WidgetId::ModalDestructiveButton,
                         },
                     ],
-                }
+                )
+            }
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => {
+                browser::form_view(form, focused_ordinal, &frame, title, body_lines)
             }
             ModalForm::About { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: None,
-                    buttons: vec![ButtonView {
+                    None,
+                    vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
                         kind: ModalButtonKind::Primary,
@@ -616,15 +684,15 @@ impl Modal {
                         focused: true,
                         widget_id: WidgetId::ModalPrimaryButton,
                     }],
-                }
+                )
             }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::Confirm {
+                ModalFormView::confirm(
                     title,
                     body_lines,
-                    mono_from: None,
-                    buttons: vec![
+                    None,
+                    vec![
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
@@ -642,7 +710,7 @@ impl Modal {
                             widget_id: WidgetId::ModalDestructiveButton,
                         },
                     ],
-                }
+                )
             }
         }
     }
@@ -660,6 +728,13 @@ impl Modal {
                 ModalFrame::DEFAULT_WIDTH_DIP,
                 open_external::desired_height(*kind, target),
             ),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                browser::desired_height(form, cfg!(target_os = "macos")),
+            ),
             ModalForm::About { .. } => {
                 // Title, top padding, four body lines (BodyMd + 4 DIP gap, as
                 // `draw_modal_body_lines` lays them out), bottom padding, footer.
@@ -672,21 +747,25 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 600.0),
+            ModalForm::TerminalSettings(_) => (Self::SETTINGS_FRAME_W_DIP, 600.0),
         }
     }
 
-    fn title(&self) -> &'static str {
+    pub(crate) fn title(&self) -> std::borrow::Cow<'static, str> {
         match &self.form {
-            ModalForm::NewProject { .. } => "New project",
-            ModalForm::RenameProject { .. } => "Rename project",
-            ModalForm::DeleteProject { .. } => "Delete project?",
-            ModalForm::CloseTerminal { .. } => "Close terminal?",
-            ModalForm::ExitApp { .. } => "Quit noriba?",
-            ModalForm::About { .. } => "About noriba",
-            ModalForm::OpenExternal { kind, .. } => open_external::title(*kind),
-            ModalForm::ShellPicker { .. } => "New terminal",
-            ModalForm::TerminalSettings(_) => "Settings",
+            ModalForm::NewProject { .. } => "New project".into(),
+            ModalForm::RenameProject { .. } => "Rename project".into(),
+            ModalForm::DeleteProject { .. } => "Delete project?".into(),
+            ModalForm::CloseTerminal { .. } => "Close terminal?".into(),
+            ModalForm::ExitApp { .. } => "Quit noriba?".into(),
+            ModalForm::About { .. } => "About noriba".into(),
+            ModalForm::OpenExternal { kind, .. } => open_external::title(*kind).into(),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => browser::title(form),
+            ModalForm::ShellPicker { .. } => "New terminal".into(),
+            ModalForm::TerminalSettings(_) => "Settings".into(),
         }
     }
 
@@ -760,6 +839,10 @@ impl Modal {
                 ]
             }
             ModalForm::OpenExternal { kind, target } => open_external::body_lines(*kind, target),
+            form @ (ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData) => browser::body_lines(form, cfg!(target_os = "macos")),
             ModalForm::About { info } => info.body_lines(),
             _ => vec![],
         }
@@ -790,6 +873,8 @@ pub enum ModalKeyAction {
     ShellPickerConfirm(NewTerminalShell),
     /// Task 4 (v0.4.0): Terminal Settings confirmed with updated settings and WSL translation flag.
     TerminalSettingsConfirm(noriba_config::settings::TerminalSettings, bool),
+    /// #169: the Terminal tab's Browser button asks to clear browser data.
+    ClearBrowserData,
     Ignore,
 }
 
@@ -801,6 +886,7 @@ pub enum ModalKeyAction {
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
+const VK_SPACE: u32 = 0x20;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 const VK_HOME: u32 = 0x24;
@@ -848,15 +934,24 @@ pub fn handle_modal_key_with(
         return handle_shell_picker_key(modal, vk, mods);
     }
 
-    let focused_is_text_field = matches!(
+    let focused_is_text_field = (matches!(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
-    ) && (modal.focused_ordinal == 0 || modal.focused_ordinal == 1);
+    ) && (modal.focused_ordinal == 0 || modal.focused_ordinal == 1))
+        || (matches!(
+            modal.form,
+            ModalForm::BrowserDialog {
+                kind: crate::browser::event::DialogKind::Prompt,
+                ..
+            }
+        ) && modal.focused_ordinal == 0);
     let primary = scheme.primary_held(mods);
 
     match vk {
         VK_ESCAPE => ModalKeyAction::Cancel,
         VK_RETURN => ModalKeyAction::Confirm,
+        // Space toggles the Stop box (Confirm acts on the focused control).
+        VK_SPACE if modal.browser_slot() == Some(BrowserSlot::Stop) => ModalKeyAction::Confirm,
         VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
         VK_TAB => ModalKeyAction::FocusNext,
         VK_LEFT if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::Left, mods),

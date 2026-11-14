@@ -81,6 +81,8 @@ pub struct App {
     /// The terminal whose viewer surface the last frame declared visible:
     /// viewer focus is accepted only for it (`App::viewer_focusable`).
     viewer_declared: Option<TerminalId>,
+    /// #169: the same for the browser's surface (`App::browser_focusable`).
+    browser_declared: Option<TerminalId>,
     pub painter: GridPainter,
     /// Wake callback to trigger repaint on PTY activity (used across platforms).
     pub wake_fn: Option<noriba_pty::WakeFn>,
@@ -406,14 +408,18 @@ pub use menu::{
     menu_key_equivalent, one_step_index, windows_accelerator_text,
 };
 
+mod browser;
 mod modal_ops;
 mod native_modal;
+mod widget_dispatch;
 
 mod links;
 mod messaging;
 mod terminal_ipc;
 mod terminal_ops;
 mod viewer;
+#[doc(hidden)]
+pub use browser::BrowserPageView;
 pub use viewer::ClipboardChord;
 mod viewer_nav;
 
@@ -491,6 +497,7 @@ impl App {
             viewer: self.settings.viewer,
             appearance: self.settings.appearance,
             sidebar: self.settings.sidebar,
+            browser: self.settings.browser,
         });
     }
 
