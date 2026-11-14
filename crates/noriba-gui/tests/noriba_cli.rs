@@ -154,10 +154,16 @@ fn child_help_prints_on_stdout_and_exits_zero_outside_noriba() {
 fn group_help_exits_zero_and_a_bare_group_exits_two() {
     let help = cli().args(["view", "--help"]).output().unwrap();
     assert_eq!(help.status.code(), Some(0), "{help:?}");
-    assert!(String::from_utf8_lossy(&help.stdout).contains("goto"));
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.starts_with("noriba-cli view:"), "{text}");
+    assert!(text.contains("goto"), "{text}");
+    assert!(help.stderr.is_empty(), "{help:?}");
     let bare = cli().arg("msg").output().unwrap();
     assert_eq!(bare.status.code(), Some(2), "{bare:?}");
-    assert!(String::from_utf8_lossy(&bare.stderr).contains("send"));
+    let err = String::from_utf8_lossy(&bare.stderr);
+    assert!(err.starts_with("noriba-cli msg:"), "{err}");
+    assert!(err.contains("send"), "{err}");
+    assert!(bare.stdout.is_empty(), "{bare:?}");
 }
 
 /// A path that is not valid UTF-8 cannot be sent as JSON: the CLI reports it

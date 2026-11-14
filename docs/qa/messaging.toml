@@ -911,7 +911,7 @@ tests = [
 
 [[item]]
 id = "MSG-049"
-title = "noriba-cli per-command help (#221): --help / -h on every group and child prints that command's args, flags and examples on stdout and exits 0 outside noriba, wins over other flags and missing arguments, is an argument after --, never steals a flag value, an unknown flag before it stays a usage error, a bare group exits 2 listing its children, help lines fit 80 columns, and a closed stdout never panics"
+title = "noriba-cli per-command help (#221): --help / -h on every child prints that command's args, flags and examples and on every group lists its children, on stdout with exit 0 outside noriba, wins over other flags and missing arguments, is an argument after --, never steals a flag value, an unknown flag before it stays a usage error, a bare group exits 2 listing its children, help lines fit 80 columns, and a closed stdout never panics"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"

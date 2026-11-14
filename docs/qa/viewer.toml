@@ -1461,10 +1461,15 @@ expect = "1: diagram fits container; 2: cursor is zoom-in; 3: diagram expands to
 
 [[item]]
 id = "VIEW-071"
-title = "noriba-cli view --help lists goto / find / outline / status / open / close, and view open --help and -h print the open command help with its location forms"
+title = "noriba-cli view --help lists goto / find / outline / status / open / close on stdout with exit 0, view open --help and -h print the open command help with its location forms, and view open ./--help and the legacy open --help take the word as a path"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::args::help_tests::view_open_help_and_paths",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::group_help_and_bare_group",
+  "noriba-gui[bin:noriba-cli]::usage::tests::group_help_lists_every_child_with_its_summary",
+  "noriba-gui[bin:noriba-cli]::usage::tests::every_command_help_names_its_args_flags_and_examples",
+  "noriba-gui[test:noriba_cli]::group_help_exits_zero_and_a_bare_group_exits_two",
+  "noriba-gui[test:noriba_cli]::child_help_prints_on_stdout_and_exits_zero_outside_noriba",
 ]
