@@ -24,7 +24,11 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             },
         ],
         flags: &[],
-        notes: &["`noriba-cli open <file>` is a shortcut that takes the path as is."],
+        notes: &[
+            "A quote copied from the viewer works as is; p.<n> shows a PDF",
+            "at page <n>.",
+            "`noriba-cli open <file>` is a shortcut that takes the path as is.",
+        ],
         examples: &[
             "noriba-cli view open docs/plan.md:12-20",
             "noriba-cli view open paper.pdf p.3",

@@ -73,7 +73,11 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 help: "open the tab without taking focus",
             },
         ],
-        notes: &["`--` ends the flags; everything after it is the command."],
+        notes: &[
+            "With --role the tab joins the messaging bus synchronously upon",
+            "creation.",
+            "`--` ends the flags; everything after it is the command.",
+        ],
         examples: &[
             "noriba-cli terminal open --background --role worker",
             "noriba-cli terminal open --close-on-exit -- cargo test",

@@ -84,8 +84,11 @@ fn top_level_usage_keeps_every_synopsis_and_points_at_per_command_help() {
         "--version",
         "`--` ends the",
         "noriba-cli <command> <sub> --help",
-        "--raw",
-        "--no-screen",
+        "plain shell that runs",
+        "screen private",
+        "read from stdin",
+        "quote copied from the viewer",
+        "joins the messaging bus synchronously",
         "[noriba msg from <role>@<host> <id>]",
     ] {
         assert!(text.contains(s), "{s}\n{text}");
