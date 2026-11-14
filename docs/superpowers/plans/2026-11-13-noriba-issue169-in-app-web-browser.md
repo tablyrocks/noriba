@@ -1608,7 +1608,7 @@ pub fn clear_data_removes_cookies(h: &mut MacHarness) {}
 
 **Files:** (変更は、見つかった問題の直しだけ)
 
-- [ ] **Step 1: Windows の全体** — Run:
+- [x] **Step 1: Windows の全体** — Run:
 
 ```powershell
 cargo fmt --all --check
@@ -1623,10 +1623,10 @@ cargo xtask qa run --gates lint,build,test,link
 
 Expected: 全部 exit 0、失敗 0 (集計は `project_noriba_cargo_test_workspace_aggregation` の awk の形)。LNK1104 が出たら、テストのプロセス名に一致するものだけを止める (`noriba.exe` には触らない)。
 
-- [ ] **Step 2: macOS の全体 (mac のターミナルに依頼)** — Run: `cargo test --workspace`、`cargo test -p noriba-gui --test macos_events`、`cargo test -p noriba-gui --test viewer_exit_macos`、`cargo xtask qa run --gates lint,build,test,link`。結果を msg で受け取る。
+- [x] **Step 2: macOS の全体 (mac のターミナルに依頼)** — Run: `cargo test --workspace`、`cargo test -p noriba-gui --test macos_events`、`cargo test -p noriba-gui --test viewer_exit_macos`、`cargo xtask qa run --gates lint,build,test,link`。結果を msg で受け取る。
 - [ ] **Step 3: 手元の試運転 (任意、洋一郎さんと)** — `cargo run -p noriba-gui` を `NORIBA_NO_SINGLE_INSTANCE=1` で、`http://localhost:<port>` の開発サーバーと Google Docs を開く。ブラウザの保存先はデバッグ用 (`browser-debug` / debug UUID) なので、ふだんのログイン状態には触れない。
-- [ ] **Step 4: §4 の監査の表を PR に貼る** — spec §4 の 20 行 × (Windows のテスト、macOS のテスト、QA の id) の表を `gh pr comment <PR>` で。Gate 1 / Gate 2 (`noriba-release-gate`) はこのプランの外 (リリースの PR で)。
-- [ ] **Step 5: コミット (直しがあれば)、push、判定をコメント** — `git commit -m "fix(browser): <what> (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 18 review: <verdict> - workspace tests Windows <n>/0, macOS <n>/0; qa run selective gates exit 0; section 4 audit table above."`
+- [x] **Step 4: §4 の監査の表を PR に貼る** — spec §4 の 20 行 × (Windows のテスト、macOS のテスト、QA の id) の表を `gh pr comment <PR>` で。Gate 1 / Gate 2 (`noriba-release-gate`) はこのプランの外 (リリースの PR で)。
+- [x] **Step 5: コミット (直しがあれば)、push、判定をコメント** — `git commit -m "fix(browser): <what> (#169)"` → fetch / merge / push → `gh pr comment <PR> --body "Task 18 review: <verdict> - workspace tests Windows <n>/0, macOS <n>/0; qa run selective gates exit 0; section 4 audit table above."`
 
 **Review Focus:**
 - spec §6 の検証の 6 項目が全部終わっているか。§5.11 のファイルの大きさ: `Get-ChildItem -Recurse crates -Filter *.rs | ForEach-Object { if ((Get-Content $_).Count -gt 1000) { $_.FullName } }` の出力に、このブランチで増えたファイルが無いこと。
