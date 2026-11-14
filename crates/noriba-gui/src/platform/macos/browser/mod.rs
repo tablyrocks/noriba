@@ -42,7 +42,7 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSUR
 
 use crate::browser::download_flood::DownloadFlood;
 use crate::browser::event::{BrowserCommand, BrowserEvent};
-use crate::browser::state::Security;
+use crate::browser::security::page_security;
 use crate::browser::surface::BrowserSurfaceSpec;
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
 use crate::platform::macos::os_state;
@@ -182,19 +182,6 @@ impl BrowserHost {
     }
 }
 
-/// The lock a page gets: only a committed `https` document whose every
-/// resource came over TLS. A URL still loading is not the document's.
-pub(crate) fn page_security(url: &str, only_secure_content: bool, provisional: bool) -> Security {
-    let lower = url.to_ascii_lowercase();
-    if lower.starts_with("https://") && only_secure_content && !provisional {
-        Security::Https
-    } else if lower.starts_with("http://") {
-        Security::Http
-    } else {
-        Security::Other
-    }
-}
-
 /// Queue `ev` for the App as an event of `tid`'s current page (dropped when
 /// the page is gone).
 fn send_event(window: &Window, tid: TerminalId, ev: BrowserEvent) {
@@ -238,6 +225,9 @@ fn report_state(window: &Window, tid: TerminalId) {
     let Some(url) = url.map(|u| u.to_string()) else {
         return;
     };
+    // The lock is the rule both hosts share (`browser::security`): WebKit
+    // says whether every resource came over TLS, and a URL still loading
+    // is not the document's.
     let security = page_security(&url, secure, provisional);
     let ev = BrowserEvent::Navigated {
         url,
@@ -898,7 +888,10 @@ type Evals = Rc<RefCell<HashMap<u64, String>>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::browser::state::Security;
 
+    /// The shared rule as this host feeds it: `hasOnlySecureContent` and
+    /// whether a load is still provisional.
     #[test]
     fn only_a_committed_fully_secure_https_document_gets_the_lock() {
         assert_eq!(
