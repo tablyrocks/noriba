@@ -131,7 +131,7 @@ pub(crate) fn render_usage() -> String;                       // top-level --hel
   - 値フラグは `value.is_some()` のもの、スイッチは `None` のもの、別名は `aliases`。
   - 今は解析の関数ごとに直接書いている `&["--role", "--desc"]` などの一覧を、すべて表に移す。
 - `--help` と `-h` は、すべての子コマンドで受け付ける暗黙のスイッチにする。
-  - `tokenize` がこれを見つけたら、その場で `Help(Command(..))` を返す。ほかのフラグの誤り (未知のフラグ、値の欠け) より先に返す。
+  - `tokenize` は左から読み、これを見つけたら、その場で `Help(Command(..))` を返す。だから、`--help` より後ろにあるフラグの誤り (未知のフラグ、値の欠け) より先に返る。`--help` より前に未知のフラグがあれば、今までどおり使い方の誤りになる (`terminal open --bogus --help`)。
   - 「引数が足りない」「組み合わせが悪い」といった、解析のあとの検査より前に判定するので、`msg send --help` が「宛先がない」で落ちることはない。
 - `--help` / `-h` が、値フラグの値として取られたとき (例: `--desc -h`) は値のまま。`--` のあとは普通の引数のまま (ゴール 5)。今の `tokenize` の順序 (左から読み、`--` で止まる) がそのまま効く。
 - **`view open`**: 今は独自の解析 (`parse_view_open`) で、引数をパスとして扱う。
@@ -217,7 +217,7 @@ Run `noriba-cli msg <command> --help` for the flags of one command.
 ## 6. 検証戦略
 
 - **単体テスト** (`args/tests.rs` と `usage/` のテスト):
-  - すべての子コマンドで、`<group> <child> --help` と `-h` が `Help(Command)` を返す。ほかのフラグや引数が前後にあっても返す。
+  - すべての子コマンドで、`<group> <child> --help` と `-h` が `Help(Command)` を返す。正しいフラグや引数が前後にあっても返す。`--help` より前の未知のフラグは使い方の誤りのまま。
   - `<group> --help` / `-h` が `Help(Group)` を返す (`term` も同じ)。`<group>` だけは、グループのヘルプを持つ `UsageError` になる。
   - `msg send <ID> -- --help` は `--help` という文字列を送る。`terminal open -- cmd --help` はコマンドの引数に `--help` が残る。`--desc -h` の `-h` は値になる。
   - `view open --help` はヘルプになる。`view open ./--help` はパスのまま。`open --help` (短縮形) はパスのまま。
