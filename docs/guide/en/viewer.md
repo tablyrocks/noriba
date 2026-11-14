@@ -1,6 +1,6 @@
 # File viewer guide
 
-How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF, images, Mermaid diagrams and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, jumping and searching in v0.5.14, standalone images in v0.5.26, Mermaid diagrams in v0.5.34, and web pages in v0.5.39 (see "12. Web pages").
+How to use the file viewer (`noriba-cli view`), which shows Markdown, PDF, images, Mermaid diagrams and source code next to a noriba terminal. Markdown arrived in v0.5.0, PDF in v0.5.8, source code in v0.5.13, jumping and searching in v0.5.14, standalone images in v0.5.26, Mermaid diagrams in v0.5.34, and web pages in v0.6.0 (see "12. Web pages").
 
 ## 1. What the file viewer does
 
@@ -319,7 +319,7 @@ The viewer is built so that opening a document does not put your computer at ris
 
 ## 12. Web pages
 
-Since v0.5.39 a terminal can also show a web page, next to the file viewer, in the same pane. It is meant for the pages you read while working: documentation, a dev server, a Google Doc. It is not a general-purpose browser.
+Since v0.6.0 a terminal can also show a web page, next to the file viewer, in the same pane. It is meant for the pages you read while working: documentation, a dev server, a Google Doc. It is not a general-purpose browser.
 
 ### 12.1 Opening a page
 

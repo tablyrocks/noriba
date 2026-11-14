@@ -311,7 +311,7 @@ tests = [
 [[item]]
 id = "LINK-015"
 title = "An OSC 8 link or a Markdown link whose shown text differs from its target (also for a loopback target), that has no text, or whose text is missing, over-long, unparsable or undecodable, asks first with the target's host before it opens in noriba's browser; a PDF link always asks; an OSC 8 or Markdown link whose shown text is its target opens without asking, and a plain scanned terminal URL opens without asking"
-introduced = "v0.5.39"
+introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -330,7 +330,7 @@ tests = [
 [[item]]
 id = "LINK-016"
 title = "A link whose target host has an xn-- (IDN) label always asks first with the host shown as punycode, for every origin (terminal text, OSC 8, Markdown, PDF), also when the shown text is the same"
-introduced = "v0.5.39"
+introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

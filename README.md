@@ -53,7 +53,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
 
-### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.5.39)
+### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.6.0)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
   terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
@@ -77,7 +77,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   open on their own with the same zoom and pan as an image. The diagrams follow the light /
   dark theme, a syntax error shows the message next to the source, and the bundled
   mermaid.js works offline.
-- **Web pages** (v0.5.39): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
+- **Web pages** (v0.6.0): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
   documentation) in the same pane, with back / forward / reload and an address that always shows the real
   domain. Links you `Ctrl`/`Cmd`+click in a terminal, and `http(s)` links in Markdown and PDF, open there
   (`Ctrl`/`Cmd`+`Shift`+click on a terminal link opens your own browser instead; **Settings > Web Browser >

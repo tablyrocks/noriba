@@ -1462,7 +1462,7 @@ expect = "1: diagram fits container; 2: cursor is zoom-in; 3: diagram expands to
 [[item]]
 id = "VIEW-071"
 title = "noriba-cli view --help lists goto / find / outline / status / open / close on stdout with exit 0, view open --help and -h print the open command help with its location forms, and view open ./--help and the legacy open --help take the word as a path"
-introduced = "v0.5.39"
+introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1477,7 +1477,7 @@ tests = [
 [[item]]
 id = "VIEW-072"
 title = "noriba-cli view open --help names the <URL> form with an http:// example, view status --help and view close --help list --web and --file with their notes, the top-level usage keeps open <file> | <URL>, and the parser accepts exactly the flags the table lists"
-introduced = "v0.5.39"
+introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

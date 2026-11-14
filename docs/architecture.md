@@ -155,7 +155,7 @@ Images and Mermaid diagrams are shown fitted, with zoom and pan, and have no lin
 the page loads it only when a document has a ```` ```mermaid ```` block or is a Mermaid file,
 and renders the diagram to inline SVG (a syntax error shows a banner with the source).
 
-## In-app browser (v0.5.39, #169)
+## In-app browser (v0.6.0, #169)
 
 A terminal can show a web page in a second slot (`slot = web`) next to its file viewer. The OS-neutral
 state lives in `noriba-gui/src/browser/` (`BrowserState`, `link_route`, `scheme_policy::navigation_allowed`,

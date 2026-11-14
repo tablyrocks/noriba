@@ -78,7 +78,7 @@ tests = [
 [[item]]
 id = "PERSIST-007"
 title = "Settings, Web Browser tab (#169): Open links in (noriba's browser / System browser) is applied and saved on Save, unchanged on Cancel, and kept after a reload; the Terminal tab has no Browser row; the tab cycle is Terminal, Appearance, Notifications, Web Browser; Clear browser data asks first"
-introduced = "v0.5.39"
+introduced = "v0.6.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
