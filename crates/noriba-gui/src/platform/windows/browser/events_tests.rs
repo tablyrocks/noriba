@@ -7,9 +7,10 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::System::Com::CoTaskMemAlloc;
 use windows::core::{BOOL, PWSTR, implement};
 
-use super::{on_external_uri, on_navigation_starting};
+use super::{on_external_uri, on_navigation_starting, process_kind};
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::FrameKind;
+use crate::platform::windows::browser::ProcessKind;
 
 /// A `PWSTR` the callee frees with `CoTaskMemFree`, as `take_pwstr` does.
 fn co_string(s: &str) -> PWSTR {
@@ -193,4 +194,21 @@ fn an_unreadable_uri_is_cancelled_at_top_level_and_in_a_frame() {
             })
         );
     }
+}
+
+#[test]
+fn only_an_exited_process_is_a_failure_and_a_hung_page_is_not() {
+    assert!(matches!(
+        process_kind(COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED),
+        Some(ProcessKind::Browser)
+    ));
+    assert!(matches!(
+        process_kind(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED),
+        Some(ProcessKind::Render)
+    ));
+    assert!(
+        process_kind(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE).is_none(),
+        "a busy page must not be reloaded (it would lose its state)"
+    );
+    assert!(process_kind(COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED).is_none());
 }

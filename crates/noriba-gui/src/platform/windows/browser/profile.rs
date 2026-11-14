@@ -124,6 +124,49 @@ pub(super) fn clear_plan(
     }
 }
 
+/// Move the profile folder `dir` out of the way at once (a rename, so the
+/// name is free and nothing can open it again) and return where it went.
+/// `Ok(None)`: there was no folder. The slow part, deleting the files of a big
+/// profile, is `delete_tombstone` on a worker thread.
+pub(super) fn tombstone_folder(
+    dir: &std::path::Path,
+) -> std::io::Result<Option<std::path::PathBuf>> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut name = dir.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".deleting-{nanos}"));
+    let tomb = dir.with_file_name(name);
+    match std::fs::rename(dir, &tomb) {
+        Ok(()) => Ok(Some(tomb)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Delete a folder `tombstone_folder` made, off the UI thread (it can take
+/// seconds for a big profile). A failure is told through the same notice as
+/// every other failed clear.
+pub(super) fn delete_tombstone(hwnd: HWND, tomb: std::path::PathBuf) {
+    let raw = hwnd.0 as isize;
+    let spawned = std::thread::Builder::new()
+        .name("noriba-browser-clear".into())
+        .spawn(move || {
+            if let Err(e) = std::fs::remove_dir_all(&tomb) {
+                super::report_clear_failure(
+                    HWND(raw as *mut core::ffi::c_void),
+                    format!("could not delete the browser data folder: {e}"),
+                );
+            }
+        });
+    if let Err(e) = spawned {
+        super::report_clear_failure(
+            hwnd,
+            format!("could not delete the browser data folder: {e}"),
+        );
+    }
+}
+
 /// Start clearing everything the profile of `webview` keeps; the outcome is
 /// queued as `Internal::ClearCompleted(via, ..)`.
 pub(super) fn start_clear(hwnd: HWND, webview: &ICoreWebView2, via: ClearVia) {
@@ -224,6 +267,25 @@ mod tests {
     #[test]
     fn a_ready_view_clears_the_profile_through_itself() {
         assert_eq!(clear_plan(true, true, true), ClearPlan::Profile);
+    }
+
+    #[test]
+    fn the_folder_is_renamed_away_at_once_and_a_missing_one_is_fine() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("browser");
+        assert!(tombstone_folder(&data).unwrap().is_none());
+        std::fs::create_dir_all(data.join("sub")).unwrap();
+        std::fs::write(data.join("sub").join("f"), "x").unwrap();
+        let tomb = tombstone_folder(&data).unwrap().expect("a tombstone");
+        assert!(!data.exists(), "the name is free at once");
+        assert!(tomb.join("sub").join("f").exists());
+        assert_eq!(tomb.parent(), data.parent());
+        assert!(
+            tomb.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("browser.deleting-")
+        );
     }
 
     #[test]

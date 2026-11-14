@@ -225,20 +225,45 @@ fn the_page_has_no_channel_to_noriba() {
     let events = include_str!("../src/platform/windows/browser/events.rs");
     assert!(events.contains("add_LaunchingExternalUriScheme"));
     assert!(events.contains("on_external_uri(&args)"));
-    for file in [
-        include_str!("../src/platform/windows/browser/events.rs"),
-        include_str!("../src/platform/windows/browser/view.rs"),
-        include_str!("../src/platform/windows/browser/host.rs"),
-    ] {
-        for forbidden in [
-            "add_WebMessageReceived",
-            "add_WebResourceRequested",
-            "AddWebResourceRequestedFilter",
-            "AddHostObjectToScript",
-            "PostWebMessage",
-        ] {
-            assert!(!file.contains(forbidden), "{forbidden} is used");
+    // Every source file of the browser host and of what it shares (a future
+    // handler in `guards.rs` or `downloads.rs` must not slip past the scan).
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/platform/windows");
+    let mut scanned = Vec::new();
+    for dir in ["browser", "webview_common"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "rs") {
+                let file = std::fs::read_to_string(&path).unwrap();
+                for forbidden in [
+                    "add_WebMessageReceived",
+                    "add_WebResourceRequested",
+                    "AddWebResourceRequestedFilter",
+                    "AddHostObjectToScript",
+                    "PostWebMessage",
+                ] {
+                    assert!(
+                        !file.contains(forbidden),
+                        "{forbidden} is used in {}",
+                        path.display()
+                    );
+                }
+                scanned.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
         }
+    }
+    // Positive control: the scan really saw the files it is about.
+    for must in [
+        "guards.rs",
+        "downloads.rs",
+        "dialogs.rs",
+        "profile.rs",
+        "host.rs",
+        "visual.rs",
+    ] {
+        assert!(
+            scanned.iter().any(|n| n == must),
+            "{must} was not scanned: {scanned:?}"
+        );
     }
     assert!(
         include_str!("../src/platform/windows/browser/view.rs")
@@ -532,4 +557,19 @@ fn closing_a_page_that_has_focus_hands_focus_back_to_the_window() {
         f.window.hwnd(),
         "focus was left on the closed page"
     );
+}
+
+#[test]
+fn closing_a_page_while_its_view_is_being_made_leaves_no_view() {
+    let mut f = Fixture::open_without_waiting(&[("/p", page("P", "p"))], "/p");
+    let tid = f.tid;
+    f.until("the view is being made", |f| {
+        f.window.test_browser_phase(tid) == "creating"
+    });
+    f.window.browser_command(tid, BrowserCommand::Close);
+    // Long enough for the environment and the controller to arrive.
+    f.settle(4000);
+    assert_eq!(f.window.test_browser_view_count(), 0, "a hidden live page");
+    assert_ne!(f.window.test_browser_phase(tid), "ready");
+    assert!(f.http.hits().is_empty(), "the closed page was loaded");
 }

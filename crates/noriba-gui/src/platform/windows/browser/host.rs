@@ -674,8 +674,18 @@ impl BrowserHost {
                 // The page and its history go away with the view; a pending
                 // dialog or download is answered first (`BrowserView::close`).
                 BrowserCommand::Close => {
-                    if let Some(ViewSlot::Ready(v)) = self.views.get(&tid) {
-                        let g = v.generation.load(std::sync::atomic::Ordering::Acquire);
+                    // A slot still being created counts too: the App has not
+                    // declared its absence yet, so without the mark the next
+                    // `apply` would make the page again and it would live on,
+                    // hidden, with no state in the App to ever close it.
+                    let closing = match self.views.get(&tid) {
+                        Some(ViewSlot::Ready(v)) => {
+                            Some(v.generation.load(std::sync::atomic::Ordering::Acquire))
+                        }
+                        Some(ViewSlot::Creating { generation, .. }) => Some(*generation),
+                        None => None,
+                    };
+                    if let Some(g) = closing {
                         self.suppress(tid, g);
                     }
                     // `remove_view` hands the keyboard focus back when the page
@@ -746,13 +756,16 @@ impl BrowserHost {
             }
             super::profile::ClearPlan::DeleteFolder => {
                 self.clear_pending = false;
-                if let Err(e) = std::fs::remove_dir_all(&self.cfg.data_dir)
-                    && e.kind() != std::io::ErrorKind::NotFound
-                {
-                    super::report_clear_failure(
+                // Renamed away on this thread (the folder is gone for every
+                // later user at once), deleted on a worker: a big profile
+                // must not freeze the window.
+                match super::profile::tombstone_folder(&self.cfg.data_dir) {
+                    Ok(Some(tomb)) => super::profile::delete_tombstone(self.hwnd, tomb),
+                    Ok(None) => {}
+                    Err(e) => super::report_clear_failure(
                         self.hwnd,
                         format!("could not delete the browser data folder: {e}"),
-                    );
+                    ),
                 }
             }
         }

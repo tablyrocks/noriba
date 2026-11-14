@@ -335,6 +335,20 @@ fn clear_data_without_any_browser_deletes_the_profile_folder() {
     // No frame has run: no environment was ever made.
     f.window.request_clear_browser_data();
     assert!(!data.exists(), "the profile folder was not deleted");
+    // The files themselves go on a worker: no tombstone is left behind.
+    let parent = f.dir.path().to_path_buf();
+    let leftovers = move || {
+        std::fs::read_dir(&parent)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".deleting-"))
+            .count()
+    };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while leftovers() > 0 && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(leftovers(), 0, "the tombstone was never deleted");
 }
 
 #[test]

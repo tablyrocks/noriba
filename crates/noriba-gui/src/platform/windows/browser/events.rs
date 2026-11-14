@@ -115,6 +115,21 @@ fn on_external_uri(args: &ICoreWebView2LaunchingExternalUriSchemeEventArgs) -> B
     }
 }
 
+/// Which failure of the WebView2 processes the host acts on. A process that
+/// exited is a crash (reload once). `RENDER_PROCESS_UNRESPONSIVE` is not: a
+/// page that is only busy (Sheets, Docs) would be reloaded and lose its
+/// unsaved state, so it is ignored like the document viewer does and the user
+/// can press Reload (spec §18 Known Limits).
+pub(super) fn process_kind(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> Option<ProcessKind> {
+    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+        Some(ProcessKind::Browser)
+    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+        Some(ProcessKind::Render)
+    } else {
+        None
+    }
+}
+
 /// The `Navigated` event for `sender`'s current state.
 fn navigated(c: &Ctx, sender: &ICoreWebView2) -> windows::core::Result<()> {
     let mut src = PWSTR::null();
@@ -487,16 +502,7 @@ impl BrowserView {
                     let Some(args) = args else { return Ok(()) };
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
-                    let kind = if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
-                        Some(ProcessKind::Browser)
-                    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-                        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
-                    {
-                        Some(ProcessKind::Render)
-                    } else {
-                        None
-                    };
-                    if let Some(kind) = kind {
+                    if let Some(kind) = process_kind(kind) {
                         super::queue_internal(cc.hwnd(), Internal::ProcessFailed(cc.tid, kind));
                     }
                     Ok(())
