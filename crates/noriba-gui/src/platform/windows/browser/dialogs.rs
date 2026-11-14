@@ -144,7 +144,7 @@ pub(super) fn on_dialog(
             },
         )
     });
-    let domain = noriba_viewer::web::WebUrl::parse(&uri)
+    let domain = noriba_viewer::web::WebUrl::parse_reporting(&uri)
         .map(|u| u.host().to_owned())
         .unwrap_or_default();
     Some(BrowserEvent::Dialog {

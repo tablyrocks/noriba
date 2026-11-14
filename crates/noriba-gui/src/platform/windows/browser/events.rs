@@ -377,7 +377,14 @@ impl BrowserView {
 
             let cc = c.clone();
             wv.add_NavigationCompleted(
-                &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                &NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+                    // A navigation that did not commit (cancelled by a
+                    // beforeunload, Stop, a 204, a download) leaves the old
+                    // page: report its real Source so the header stops
+                    // waiting on the target.
+                    if let Some(sender) = sender {
+                        navigated(&cc, &sender)?;
+                    }
                     cc.send(BrowserEvent::LoadingChanged(false));
                     Ok(())
                 })),

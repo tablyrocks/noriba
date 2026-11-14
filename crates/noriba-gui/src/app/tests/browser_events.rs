@@ -262,3 +262,18 @@ fn a_clear_that_could_not_be_done_becomes_an_os_notification() {
     app.test_sync_browser_events_at(Instant::now());
     assert!(app.window().test_os_notify_commands().is_empty());
 }
+
+#[test]
+fn the_browser_process_exiting_shows_the_crashed_body_and_stops_loading() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, tid, g) = app_with_page();
+    assert!(app.state().browser.get(tid).unwrap().loading);
+    app.on_browser_event(tid, g, BrowserEvent::BrowserProcessExited);
+    app.render().expect("render");
+    let s = app.state().browser.get(tid).unwrap();
+    assert!(!s.loading && s.crashed);
+    let view = app.test_browser_header_view(tid).unwrap();
+    assert_eq!(view.body_text.as_deref(), Some("Page crashed"));
+    assert_eq!(view.body_action.as_deref(), Some("Reload"));
+    assert!(!view.loading, "the Stop button must not stay");
+}

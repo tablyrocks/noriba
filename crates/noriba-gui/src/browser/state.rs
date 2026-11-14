@@ -58,7 +58,14 @@ pub struct BrowserNotice {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BrowserState {
+    /// The address the engine last reported for the page that is really on
+    /// screen (reporting parse). Before anything commits it is the target
+    /// itself, shown muted (see `pending`).
     pub url: WebUrl,
+    /// A navigation `open` asked for that has not committed yet. The header
+    /// keeps naming `url` (the real page) and shows no lock meanwhile; the
+    /// host is told to go to this target.
+    pub pending: Option<WebUrl>,
     pub title: String,
     pub can_go_back: bool,
     pub can_go_forward: bool,
@@ -79,6 +86,11 @@ pub struct BrowserState {
 }
 
 impl BrowserState {
+    /// Where the web view is to navigate for this generation.
+    pub fn navigation_url(&self) -> &WebUrl {
+        self.pending.as_ref().unwrap_or(&self.url)
+    }
+
     pub fn url_highlighted(&self, now: Instant) -> bool {
         self.url_highlight_until.is_some_and(|t| now < t)
     }
@@ -103,22 +115,34 @@ impl BrowserHub {
     }
 
     /// Opens (or replaces) the page of `tid`; returns its new generation.
+    /// The target is only pending: the header keeps the real page's address
+    /// (no lock) until the first `Navigated` of this generation, and the
+    /// dialog mute, download count and `document_seq` of the page that is
+    /// still showing survive (they change when a new document commits).
     pub fn open(&mut self, tid: TerminalId, url: WebUrl) -> u64 {
         self.next_generation += 1;
         let generation = self.next_generation;
-        let security = match url.scheme() {
-            noriba_viewer::web::Scheme::Https => Security::Https,
-            noriba_viewer::web::Scheme::Http => Security::Http,
-        };
-        self.states.insert(
-            tid,
-            BrowserState {
-                url,
+        let old = self.states.remove(&tid);
+        let state = match old {
+            Some(o) => BrowserState {
+                pending: Some(url),
+                loading: true,
+                security: Security::Other,
+                notice: None,
+                generation,
+                crashed: false,
+                reloaded_after_crash_at: None,
+                url_highlight_until: None,
+                ..o
+            },
+            None => BrowserState {
+                url: url.clone(),
+                pending: Some(url),
                 title: String::new(),
                 can_go_back: false,
                 can_go_forward: false,
                 loading: true,
-                security,
+                security: Security::Other,
                 notice: None,
                 generation,
                 document_seq: 0,
@@ -128,7 +152,8 @@ impl BrowserHub {
                 downloads: DownloadGate::default(),
                 url_highlight_until: None,
             },
-        );
+        };
+        self.states.insert(tid, state);
         generation
     }
 
@@ -171,13 +196,16 @@ impl BrowserHub {
             } => {
                 // No `document_seq` bump: a same-document change (pushState,
                 // a fragment) reports here too, and a page must not reset
-                // its dialog mute or download count that way. Only
-                // `NavigationStarting` (the commit of a new document) starts
-                // a document.
-                // `about:blank` and the like keep the last real URL.
-                // The page is somewhere the header cannot name, so it must
-                // not keep the last page's lock either (spec §8.4).
-                s.security = match WebUrl::parse(url) {
+                // its dialog mute or download count that way. A document
+                // commit (`NavigationStarting`) starts a document.
+                // The first report of a generation ends the pending state.
+                s.pending = None;
+                // An http(s) address the strict parser refuses (userinfo, a
+                // very long URL) is still the page: show its real host with
+                // the user name dropped, never the previous page's.
+                // `about:blank` and engine error pages keep the last URL and
+                // lose the lock (spec §8.4).
+                s.security = match WebUrl::parse_reporting(url) {
                     Ok(parsed) => {
                         s.url = parsed;
                         *security
@@ -197,6 +225,10 @@ impl BrowserHub {
                 None
             }
             BrowserEvent::Blocked { what } => {
+                if *what == BlockedKind::Certificate {
+                    // Never keep a lock the engine did not vouch for.
+                    s.security = Security::Other;
+                }
                 Some((NoticeKind::Blocked, blocked_text(*what).to_owned(), None))
             }
             BrowserEvent::DownloadSaved { file_name, path } => Some((
@@ -212,11 +244,17 @@ impl BrowserHub {
                 }
                 None
             }
+            // The browser process is gone: nothing loads any more, and the
+            // body shows `Page crashed` + Reload (which remakes the view).
+            BrowserEvent::BrowserProcessExited => {
+                s.loading = false;
+                s.crashed = true;
+                None
+            }
             BrowserEvent::Created
             | BrowserEvent::Unavailable(_)
             | BrowserEvent::DownloadConfirm { .. }
             | BrowserEvent::Dialog { .. }
-            | BrowserEvent::BrowserProcessExited
             | BrowserEvent::Focus(_) => None,
         };
         if let Some((kind, text, action)) = notice {
@@ -301,6 +339,7 @@ impl BrowserHub {
         }
     }
 
+    #[doc(hidden)]
     pub fn terminals(&self) -> impl Iterator<Item = TerminalId> + '_ {
         self.states.keys().copied()
     }

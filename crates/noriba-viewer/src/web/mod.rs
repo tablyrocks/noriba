@@ -54,12 +54,27 @@ fn input_authority(input: &str) -> &str {
 }
 
 impl WebUrl {
+    /// Parses text the user (or a program) typed: capped at
+    /// [`MAX_URL_CHARS`] characters.
     pub fn parse(input: &str) -> Result<WebUrl, WebUrlError> {
-        if input.is_empty() {
-            return Err(WebUrlError::Empty);
-        }
         if input.chars().count() > MAX_URL_CHARS {
             return Err(WebUrlError::TooLong);
+        }
+        Self::parse_uncapped(input)
+    }
+
+    /// The same checks as [`WebUrl::parse`] without the length cap, for a
+    /// URL that is already a serialization this parser made: percent-encoding
+    /// inflates it (one kanji becomes 9 characters), so re-checking it against
+    /// the cap meant for typed text would refuse a link that was accepted a
+    /// moment ago. The cap stays on the first parse of typed text.
+    pub fn parse_serialized(input: &str) -> Result<WebUrl, WebUrlError> {
+        Self::parse_uncapped(input)
+    }
+
+    fn parse_uncapped(input: &str) -> Result<WebUrl, WebUrlError> {
+        if input.is_empty() {
+            return Err(WebUrlError::Empty);
         }
         if input.chars().any(is_hidden_char) {
             return Err(WebUrlError::HiddenCharacter);
@@ -75,6 +90,30 @@ impl WebUrl {
         {
             return Err(WebUrlError::UserInfo);
         }
+        Self::finish(url)
+    }
+
+    /// For showing what the engine reports as the page's address: the same
+    /// WHATWG parse, but a user name and password are dropped instead of
+    /// refused and there is no length cap. A page can commit such a URL
+    /// (`https://docs.google.com@evil.example/`, an OAuth hop of 3,000
+    /// characters), and the header must then name the real host, never the
+    /// previous page's. Not a gate: a navigation is never allowed by it.
+    pub fn parse_reporting(input: &str) -> Result<WebUrl, WebUrlError> {
+        if input.is_empty() {
+            return Err(WebUrlError::Empty);
+        }
+        let mut url = url::Url::parse(input).map_err(|_| WebUrlError::Invalid)?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(WebUrlError::NotHttp);
+        }
+        // Cannot fail for a URL with a host (the only kind finish() keeps).
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        Self::finish(url)
+    }
+
+    fn finish(mut url: url::Url) -> Result<WebUrl, WebUrlError> {
         let host = url.host_str().ok_or(WebUrlError::NoHost)?;
         let trimmed = host.trim_end_matches('.');
         if trimmed.len() != host.len() {

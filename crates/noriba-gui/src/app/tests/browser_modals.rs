@@ -358,7 +358,12 @@ fn the_link_confirmation_and_clear_data_confirmation_act_only_on_confirm() {
     app.dispatch(WidgetAction::ModalDestructive);
     settle(&mut app);
     assert_eq!(
-        app.state().browser.get(b).unwrap().url.as_str(),
+        app.state()
+            .browser
+            .get(b)
+            .unwrap()
+            .navigation_url()
+            .as_str(),
         "https://example.org/x"
     );
     // Opening in a background terminal moves nothing.

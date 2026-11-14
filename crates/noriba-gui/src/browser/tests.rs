@@ -354,9 +354,9 @@ fn the_saved_notice_shows_a_cleaned_file_name() {
 }
 
 #[test]
-fn a_navigation_the_url_type_cannot_hold_keeps_the_url_but_loses_the_lock() {
+fn a_navigation_the_strict_parser_refuses_shows_its_real_host_without_userinfo() {
     let long = format!("https://evil.example/{}", "x".repeat(2100));
-    for bad in ["https://x@evil.example/", long.as_str()] {
+    for bad in ["https://trusted.example@evil.example/", long.as_str()] {
         let mut hub = BrowserHub::default();
         let t = tid();
         let g = hub.open(t, url("https://trusted.example/"));
@@ -365,9 +365,103 @@ fn a_navigation_the_url_type_cannot_hold_keeps_the_url_but_loses_the_lock() {
         assert_eq!(hub.get(t).unwrap().security, Security::Https);
         assert!(hub.apply(t, g, &navigated(bad), now));
         let s = hub.get(t).unwrap();
-        assert_eq!(s.url.host(), "trusted.example");
-        assert_eq!(s.security, Security::Other);
+        assert_eq!(s.url.host(), "evil.example", "never the previous host");
+        assert!(!s.url.as_str().contains('@'));
     }
+}
+
+#[test]
+fn about_blank_and_error_pages_keep_the_last_url_without_a_lock() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://trusted.example/"));
+    let now = Instant::now();
+    hub.apply(t, g, &navigated("https://trusted.example/"), now);
+    hub.apply(t, g, &navigated("chrome-error://chromewebdata/"), now);
+    let s = hub.get(t).unwrap();
+    assert_eq!(s.url.host(), "trusted.example");
+    assert_eq!(s.security, Security::Other);
+}
+
+#[test]
+fn an_open_is_pending_until_the_first_navigated_and_never_shows_the_target_as_the_page() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g1 = hub.open(t, url("https://evil.example/"));
+    let now = Instant::now();
+    hub.apply(t, g1, &navigated("https://evil.example/"), now);
+    hub.apply(t, g1, &BrowserEvent::NavigationStarting, now);
+    let seq = hub.get(t).unwrap().document_seq;
+    // The user opens a Google URL; evil's beforeunload (Stay) cancels it.
+    let g2 = hub.open(t, url("https://accounts.google.com/"));
+    let s = hub.get(t).unwrap();
+    assert_eq!(s.url.host(), "evil.example");
+    assert_eq!(s.security, Security::Other, "no lock while pending");
+    assert_eq!(s.navigation_url().host(), "accounts.google.com");
+    assert_eq!(
+        s.document_seq, seq,
+        "document_seq is monotonic across generations"
+    );
+    // The engine restores the real address after the cancelled navigation.
+    hub.apply(t, g2, &navigated("https://evil.example/"), now);
+    let s = hub.get(t).unwrap();
+    assert!(s.pending.is_none());
+    assert_eq!(s.url.host(), "evil.example");
+    assert_eq!(s.navigation_url().host(), "evil.example");
+}
+
+#[test]
+fn an_uncommitted_open_keeps_the_dialog_mute_and_download_gate_of_the_old_document() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g1 = hub.open(t, url("https://a.example/"));
+    let now = Instant::now();
+    hub.apply(t, g1, &BrowserEvent::NavigationStarting, now);
+    let seq = hub.get(t).unwrap().document_seq;
+    {
+        let s = hub.get_mut(t).unwrap();
+        s.dialogs.mute(seq);
+        for _ in 0..crate::browser::dialog::DOWNLOADS_PER_DOCUMENT {
+            assert!(s.downloads.allow(seq));
+        }
+    }
+    hub.open(t, url("https://b.example/"));
+    let s = hub.get_mut(t).unwrap();
+    assert_eq!(
+        s.dialogs.on_dialog(now, seq),
+        DialogDisposition::AutoDismiss
+    );
+    assert!(!s.downloads.allow(seq));
+}
+
+#[test]
+fn a_blocked_certificate_removes_the_lock() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    let now = Instant::now();
+    hub.apply(t, g, &navigated("https://a.example/"), now);
+    assert_eq!(hub.get(t).unwrap().security, Security::Https);
+    hub.apply(
+        t,
+        g,
+        &BrowserEvent::Blocked {
+            what: BlockedKind::Certificate,
+        },
+        now,
+    );
+    assert_eq!(hub.get(t).unwrap().security, Security::Other);
+}
+
+#[test]
+fn the_browser_process_exiting_stops_loading_and_shows_the_crashed_body() {
+    let mut hub = BrowserHub::default();
+    let t = tid();
+    let g = hub.open(t, url("https://a.example/"));
+    assert!(hub.get(t).unwrap().loading);
+    hub.apply(t, g, &BrowserEvent::BrowserProcessExited, Instant::now());
+    let s = hub.get(t).unwrap();
+    assert!(!s.loading && s.crashed);
 }
 
 #[test]

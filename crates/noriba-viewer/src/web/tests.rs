@@ -209,3 +209,44 @@ fn has_idn_host_detects_any_xn_label() {
         assert!(!WebUrl::parse(plain).unwrap().has_idn_host(), "{plain}");
     }
 }
+
+#[test]
+fn parse_reporting_strips_userinfo_and_has_no_length_cap() {
+    let u = WebUrl::parse_reporting("https://docs.google.com@evil.example/login").unwrap();
+    assert_eq!(u.host(), "evil.example");
+    assert_eq!(u.as_str(), "https://evil.example/login");
+    let long = format!("https://evil.example/{}", "x".repeat(3000));
+    assert_eq!(WebUrl::parse(&long), Err(WebUrlError::TooLong));
+    assert_eq!(
+        WebUrl::parse_reporting(&long).unwrap().host(),
+        "evil.example"
+    );
+    assert_eq!(
+        WebUrl::parse_reporting("about:blank"),
+        Err(WebUrlError::NotHttp)
+    );
+    assert_eq!(
+        WebUrl::parse_reporting("javascript:alert(1)"),
+        Err(WebUrlError::NotHttp)
+    );
+    assert_eq!(WebUrl::parse_reporting(""), Err(WebUrlError::Empty));
+}
+
+#[test]
+fn parse_serialized_accepts_what_parse_serialized_even_past_the_cap() {
+    let typed = format!("https://a.example/{}", "あ".repeat(2000));
+    let first = WebUrl::parse(&typed).unwrap();
+    assert!(first.as_str().chars().count() > MAX_URL_CHARS);
+    assert_eq!(WebUrl::parse(first.as_str()), Err(WebUrlError::TooLong));
+    let again = WebUrl::parse_serialized(first.as_str()).unwrap();
+    assert_eq!(again, first);
+    // Everything else is still refused.
+    assert_eq!(
+        WebUrl::parse_serialized("https://x@evil.example/"),
+        Err(WebUrlError::UserInfo)
+    );
+    assert_eq!(
+        WebUrl::parse_serialized("https://a.example/\u{202E}"),
+        Err(WebUrlError::HiddenCharacter)
+    );
+}

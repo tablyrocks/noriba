@@ -123,6 +123,11 @@ impl App {
                 self.set_browser_focused(false);
             }
             BrowserEvent::Focus(focused) => self.on_browser_platform_focus(tid, focused),
+            BrowserEvent::BrowserProcessExited => {
+                if self.state.active_terminal == Some(tid) {
+                    self.set_browser_focused(false);
+                }
+            }
             // The first crash reloads once; a second one soon after gave up
             // in the hub (the body shows `Page crashed` and a Reload button).
             BrowserEvent::Crashed => {
@@ -235,7 +240,7 @@ impl App {
         Some(BrowserSurfaceSpec {
             terminal: tid,
             generation: s.generation,
-            url: s.url.clone(),
+            url: s.navigation_url().clone(),
             body_rect_dip: body,
             scale: self.present_scale(),
             visible: !self.inline_modal_shown(),

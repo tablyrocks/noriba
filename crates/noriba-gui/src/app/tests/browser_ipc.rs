@@ -239,6 +239,19 @@ fn view_status_of_a_web_front_cleans_the_title() {
     assert!(status(&mut app).ends_with("(Web, \"a b\")"));
     // The query never reaches the reply (the persisted form).
     assert!(open_url(&mut app, a, "https://a.example/p?token=secret#f").ok);
+    // The status names the page that is showing: the target is pending
+    // until the engine reports it committed.
+    let g = app.state().browser.get(a).unwrap().generation;
+    app.on_browser_event(
+        a,
+        g,
+        BrowserEvent::Navigated {
+            url: "https://a.example/p?token=secret#f".into(),
+            can_go_back: false,
+            can_go_forward: false,
+            security: crate::browser::state::Security::Https,
+        },
+    );
     let s = status(&mut app);
     assert!(s.starts_with("https://a.example/p ("), "{s}");
 }
