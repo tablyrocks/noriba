@@ -35,7 +35,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - **ソースコード** (v0.5.13): それ以外のテキストファイル (`src/main.rs`、`Cargo.toml`、`.gitignore` など) は、行番号とシンタックスハイライト付きで開きます。バイナリファイルは開きません。
 - **画像** (v0.5.26): PNG、JPEG、GIF、WebP、SVG を、ビューアの大きさに収めて単独で開きます。ズーム (`Ctrl` / `⌘` + ホイール、ピンチ、`+` / `-` / `0`) とドラッグでの移動ができます。
 - **Mermaid の図** (v0.5.34): Markdown の ```` ```mermaid ```` ブロックを、ページの幅に収まる図として描きます (クリックすると原寸で表示)。`.mmd` / `.mermaid` ファイルは単独で開き、画像と同じようにズームと移動ができます。図の色はライト / ダークのテーマに合わせ、文法の誤りがあればソースと一緒にエラーを表示します。mermaid.js を同梱しているのでオフラインでも描けます。
-- **ウェブページ** (v0.5.39): `noriba-cli view open https://...` で、Google ドキュメントや開発サーバー、ドキュメントなどのウェブページを同じペインに表示します。戻る / 進む / 再読み込みがあり、アドレスは本物のドメインを必ず見える形で出します。ターミナルで `Ctrl` / `Cmd` + クリックしたリンクと、Markdown や PDF の `http(s)` リンクもここで開きます (Shift + クリックなら代わりに OS のブラウザーで開きます。**Settings > Web Browser > Open links in** で入れ替えられます)。表示と行き先が違うリンクは、先に確認を出します。ページから noriba へ届く経路はなく、ほかのアプリを起動することも、権限を得ることもできません。ログイン情報は noriba 専用の保存先に残り、**Clear browser data** で消せます。ファイルとページの両方があるペインには 📄 / 🌐 の切り替えが出ます。
+- **ウェブページ** (v0.5.39): `noriba-cli view open https://...` で、Google ドキュメントや開発サーバー、ドキュメントなどのウェブページを同じペインに表示します。戻る / 進む / 再読み込みがあり、アドレスは本物のドメインを必ず見える形で出します。ターミナルで `Ctrl` / `Cmd` + クリックしたリンクと、Markdown や PDF の `http(s)` リンクもここで開きます (ターミナルのリンクを `Ctrl` / `Cmd` + `Shift` + クリックすると代わりに OS のブラウザーで開きます。**Settings > Web Browser > Open links in** で入れ替えられ、Markdown や PDF のリンクはこの設定に従います)。表示と行き先が違うリンクは、先に確認を出します。ページから noriba へ届く経路はなく、ほかのアプリを起動することも、権限を得ることもできません。ログイン情報は noriba 専用の保存先に残り、**Clear browser data** で消せます。ファイルとページの両方があるペインには 📄 / 🌐 の切り替えが出ます。
 - **ジャンプと検索** (v0.5.14): `noriba-cli view goto 120` / `goto p.3`、`view find <text>` (`--next` / `--prev`)、`view outline` (見出しまたは PDF のしおり)、`view status` で、エージェントが文書の中の場所を示せます。`view open` には `file:12` や、コピーした引用をそのまま渡すこともでき、Markdown の `#` リンクはその見出しへジャンプします。
 - ビューアはターミナルごとに 1 つです。裏にあるターミナルからファイルを開いても画面を奪わず、代わりに文書のアイコンを表示します。
 - `Ctrl+Shift+E` / `⌘E` でターミナルとビューアの間でフォーカスを移します。
@@ -145,8 +145,8 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
 - 引数が `http://` か `https://` で始まるとウェブページ、それ以外はファイルとして扱います。ページには `:行` も `p.N` も付けられず、ページが前に出ている間の `goto` / `find` / `outline` は `not available for a web page` と答えます。`view status --web` は `<origin><path> (Web, "<title>")` を表示します。`status` と `close` の `--web` / `--file` で対象の枠を選べます (付けなければ前に出ているほう)。
 - Markdown (`.md` / `.markdown`)、画像、Mermaid (`.mmd` / `.mermaid`)、ソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
-- 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤りか noriba のターミナルの外で実行した場合です。
-- 文書のビューアの中では、`Esc` でターミナルにフォーカスを戻し (ウェブページは `Esc` をページに渡すので、`Ctrl+Shift+E` / `⌘E` を使います)、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクは noriba のブラウザーで開き (Shift + クリックなら確認のあとで OS のブラウザー)、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
+- 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤り (`noriba-cli` 自身が URL を断った場合も含む) か noriba のターミナルの外で実行した場合です。
+- 文書のビューアの中では、`Esc` でターミナルにフォーカスを戻し (ウェブページは `Esc` をページに渡すので、`Ctrl+Shift+E` / `⌘E` を使います)、フォーカスがある間は `Ctrl+Shift+W` / `⌘W` でビューアを閉じます。`http(s)` のリンクは noriba のブラウザーで開き (**Settings > Web Browser > Open links in** が System browser なら確認のあとで OS のブラウザー。Shift + クリックが効くのはターミナルのリンクだけです)、同じフォルダー (またはその下) にあるほかの Markdown やソースコードへの相対リンクはビューアで開きます。
 - 詳しい使い方: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)
 
 ### ターミナル間メッセージングを使う
@@ -234,7 +234,7 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 
 アプリ内ブラウザーのログイン情報・Cookie・キャッシュは、ファイルビューアとは別の場所に保存されます。Windows は `%LOCALAPPDATA%\noriba\browser`、macOS は noriba 専用のウェブサイトデータストアです (デバッグビルドは別のものを使います)。**Settings** (`Ctrl+,` / `⌘,`) の **Web Browser** タブには 2 つの項目があります。
 
-- **Open links in**: `noriba's browser` か `System browser` を選びます。`settings.toml` の `[browser] open_links_in = "noriba"` (または `"system"`) に保存されます。Shift + クリックは、いつももう一方で開きます。
+- **Open links in**: `noriba's browser` か `System browser` を選びます。`settings.toml` の `[browser] open_links_in = "noriba"` (または `"system"`) に保存されます。ターミナルのリンクを `Ctrl` / `Cmd` + `Shift` + クリックすると、もう一方で開きます (Markdown や PDF のリンクはこの設定に従います)。
 - **Clear browser data...**: 確認のあとで、Cookie・サイトのデータ・キャッシュをすべて消します。すべてのサイトからサインアウトされます。
 
 ## キーボードショートカット

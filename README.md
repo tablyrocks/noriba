@@ -80,7 +80,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Web pages** (v0.5.39): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
   documentation) in the same pane, with back / forward / reload and an address that always shows the real
   domain. Links you `Ctrl`/`Cmd`+click in a terminal, and `http(s)` links in Markdown and PDF, open there
-  (Shift-click opens your own browser instead; **Settings > Web Browser > Open links in** flips that). A link
+  (`Ctrl`/`Cmd`+`Shift`+click on a terminal link opens your own browser instead; **Settings > Web Browser >
+  Open links in** flips that, and Markdown and PDF links follow that setting). A link
   whose text and destination differ asks first. The page cannot reach noriba, cannot start other apps and is
   refused every permission; logins are kept in noriba's own profile and can be wiped with **Clear browser data**.
   A pane with a file and a page has a 📄 / 🌐 switch.
@@ -256,11 +257,11 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 - Markdown (`.md` / `.markdown`), images, Mermaid (`.mmd` / `.mermaid`) and source code up
   to 10 MB, PDF (`.pdf`) up to 50 MB.
   WSL paths (`/mnt/c/...`, `/home/...`) are translated automatically.
-- Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error or not run
-  inside a noriba terminal.
+- Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error (also a URL `noriba-cli` itself
+  refuses) or not run inside a noriba terminal.
 - In the document viewer: `Esc` returns focus to the terminal (a web page keeps `Esc`; use `Ctrl+Shift+E` / `⌘E`), and `Ctrl+Shift+W` / `⌘W` closes the
-  viewer while it has focus. `http(s)` links open in noriba's browser (Shift-click: your own browser,
-  after a confirmation), and relative links to other Markdown or source files in the same folder (or below it)
+  viewer while it has focus. `http(s)` links open in noriba's browser (or, when **Settings > Web Browser > Open
+  links in** says so, your own browser after a confirmation; Shift-click is for terminal links only), and relative links to other Markdown or source files in the same folder (or below it)
   open in the viewer.
 - Full guide: [`docs/guide/en/viewer.md`](docs/guide/en/viewer.md)
   (日本語: [`docs/guide/ja/viewer.md`](docs/guide/ja/viewer.md)).
@@ -374,7 +375,8 @@ The in-app browser keeps its logins, cookies and cache apart from the file viewe
 separate ones). **Settings** (`Ctrl+,` / `⌘,`) > **Web Browser** has two controls:
 
 - **Open links in**: `noriba's browser` or `System browser`, stored as `[browser] open_links_in = "noriba"` (or
-  `"system"`) in `settings.toml`. Shift-click always takes the other one.
+  `"system"`) in `settings.toml`. `Ctrl`/`Cmd`+`Shift`+click on a terminal link takes the other one (Markdown and
+  PDF links follow this setting).
 - **Clear browser data...**: after a confirmation, deletes every cookie, site data and cache, so you are signed
   out of every site.
 
