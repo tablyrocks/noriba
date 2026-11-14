@@ -166,7 +166,7 @@ is the URL's origin and path only (`state/persist.rs`).
 
 Each OS has its own host: `platform/windows/browser/` (WebView2: `host.rs` owns the views, the
 environment and the throwaway controller, `view.rs` one view, `events.rs` / `guards.rs` the navigation and
-permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan and the tombstone sweep; `webview_common/env_scrub.rs` sets the
+permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan and the tombstone sweep; `platform/windows/webview_common/env_scrub.rs` sets the
 `WEBVIEW2_*` variables aside while an environment is made) and `platform/macos/browser/` (WKWebView: `web_view.rs`,
 `navigation.rs`, `loads.rs` the state report and host loads, `download.rs`, `download_delegate.rs`, `place.rs` placing and
 quarantine, `clear.rs`, `ui.rs` for the sheets). Both talk to

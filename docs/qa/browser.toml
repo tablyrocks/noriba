@@ -958,7 +958,7 @@ tests = [
 
 [[item]]
 id = "BROWSER-052"
-title = "A page dialog is shown only when its card is on screen, ignores its answer buttons for the guard time after it appears and whenever the modal above it closes (so keys meant for a terminal never answer it), a prompt opened while the page did not hold the keyboard starts on Cancel with its field unfocused and out of the Tab order until it is clicked, a long host is wrapped in the body and never cut, a dialog of an older document is answered automatically when a new one commits and Stop mutes the document the dialog belongs to; download confirmations restart their Save guard when they come to the top again"
+title = "A page dialog is shown only when its card is on screen, ignores its answer buttons for the guard time after it appears and whenever the modal above it closes (so keys meant for a terminal never answer it), a prompt opened while the page did not hold the keyboard starts on Cancel with its field unfocused and out of the Tab order until it is clicked (a click on the field during the guard time is ignored), a long host is wrapped in the body and never cut, a dialog of an older document is answered automatically when a new one commits and Stop mutes the document the dialog belongs to; download confirmations restart their Save guard when they come to the top again"
 introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
