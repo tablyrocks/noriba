@@ -1024,3 +1024,35 @@ tests = [
   "noriba-gui[lib]::platform::windows::browser::environment::tests::only_webview2_variables_are_picked_whatever_their_case",
   "noriba-gui[lib]::platform::windows::browser::environment::tests::scrubbing_removes_an_inherited_variable_from_the_process",
 ]
+
+[[item]]
+id = "BROWSER-057"
+title = "The automatic-download flood gate (used by the macOS host, where WKWebView has no multiple-downloads permission): a document's first download is allowed, each later one needs a user press within the window, the press is good for that window only and the first download leaves it for the second, a page that is not shown gets its first download only, and a new document starts over without the old press"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::browser::download_flood::tests::the_first_download_of_a_document_is_allowed_and_later_ones_need_a_press",
+  "noriba-gui[lib]::browser::download_flood::tests::a_press_is_good_for_the_window_only",
+  "noriba-gui[lib]::browser::download_flood::tests::a_page_that_is_not_shown_gets_its_first_download_only",
+  "noriba-gui[lib]::browser::download_flood::tests::a_new_document_starts_over_without_the_old_press",
+  "noriba-gui[lib]::browser::download_flood::tests::the_first_download_leaves_the_press_for_the_second",
+]
+
+[[item]]
+id = "BROWSER-058"
+title = "macOS: a page that uses an edit chord (Cmd+A / X / Z) sees it first and WebKit's own action runs only when the page ignored it, a window opens only for a press and never for a frame of another origin, a page cannot flood the download folder, the quarantine origin is read when a download starts, a copied download is marked and numbered without leaving an unmarked or half-named file, the download confirmation names the file as it will be saved, and a data clear reloads the open page"
+introduced = "v0.5.39"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::browser::ui::tests::only_a_frame_of_the_pages_own_web_origin_has_its_origin",
+  "noriba-gui[lib]::platform::macos::browser::download::tests::a_copy_that_cannot_be_marked_or_named_leaves_nothing",
+  "noriba-gui[lib]::platform::macos::browser::download::tests::a_copy_gets_the_next_number_and_works_without_an_exclusive_rename",
+  "noriba-gui[test:macos_events]::browser_focus::a_page_that_uses_an_edit_chord_keeps_it",
+  "noriba-gui[test:macos_events]::browser_guards::a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin",
+  "noriba-gui[test:macos_events]::browser_data::a_page_cannot_flood_the_download_folder",
+  "noriba-gui[test:macos_events]::browser_data::the_quarantine_origin_is_read_when_the_download_starts",
+  "noriba-gui[test:macos_events]::browser_data::the_download_confirmation_names_the_file_as_it_will_be_saved",
+  "noriba-gui[test:macos_events]::browser_data::clear_data_reloads_the_open_page",
+]
