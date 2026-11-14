@@ -59,11 +59,11 @@ define_class!(
             request: &NSURLRequest,
             decision_handler: &DynBlock<dyn Fn(WKDownloadRedirectPolicy)>,
         ) {
-            let web = request
+            let to = request
                 .URL()
                 .and_then(|u| u.absoluteString())
-                .is_some_and(|u| WebUrl::parse(&u.to_string()).is_ok());
-            decision_handler.call((if web {
+                .map(|u| u.to_string());
+            decision_handler.call((if redirect_allowed(to.as_deref()) {
                 WKDownloadRedirectPolicy::Allow
             } else {
                 WKDownloadRedirectPolicy::Cancel
@@ -98,10 +98,43 @@ define_class!(
     }
 );
 
+/// Whether a download may be redirected to `url`: to a web URL only
+/// (never a local file or another app's scheme), and an unreadable one is
+/// refused. It is the engine's own serialization, so it is not held to
+/// the length cap of typed text.
+pub(crate) fn redirect_allowed(url: Option<&str>) -> bool {
+    url.is_some_and(|u| WebUrl::parse_serialized(u).is_ok())
+}
+
 impl DownloadDelegate {
     pub(super) fn new(mtm: MainThreadMarker, ctx: PageCtx) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ctx);
         // SAFETY: `init` is NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_is_redirected_to_web_urls_only() {
+        assert!(redirect_allowed(Some("https://cdn.example.com/a.zip")));
+        assert!(redirect_allowed(Some("http://127.0.0.1:8080/a")));
+        // A signed URL is long: its length is no reason to refuse it.
+        let long = format!("https://cdn.example.com/a.zip?sig={}", "x".repeat(5000));
+        assert!(redirect_allowed(Some(&long)));
+        for refused in [
+            "file:///etc/passwd",
+            "noriba-viewer://app/index.html",
+            "mailto:a@example.com",
+            "data:text/plain,x",
+            "https://user:pw@example.com/a.zip",
+            "",
+        ] {
+            assert!(!redirect_allowed(Some(refused)), "{refused}");
+        }
+        assert!(!redirect_allowed(None));
     }
 }

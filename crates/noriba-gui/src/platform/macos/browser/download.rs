@@ -20,42 +20,24 @@
 //! quarantining or while placing the file cancels the download or deletes
 //! the file, and the user is told (`Blocked{Download}`).
 
-use std::ffi::CString;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use block2::{DynBlock, RcBlock};
 use objc2::Message;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2_foundation::{NSMutableDictionary, NSString, NSURL, NSURLQuarantinePropertiesKey};
+use objc2::runtime::ProtocolObject;
+use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKDownload;
 
-use noriba_viewer::web::WebUrl;
 use noriba_viewer::web::download::{is_executable, sanitize_file_name, unique_path};
 
 pub(super) use super::download_delegate::DownloadDelegate;
+use super::place::{keep, leaf, name_taken, quarantine_origin, rename_new};
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::platform::macos::side_effects;
 use crate::platform::macos::window::Window;
 use crate::state::ids::TerminalId;
-
-/// Attempts to win the race for a numbered name.
-const PLACE_ATTEMPTS: usize = 16;
-/// The longest path (bytes) handed to the file APIs (`PATH_MAX` less the
-/// terminator).
-const MAX_PATH_BYTES: usize = 1023;
-
-#[link(name = "CoreServices", kind = "framework")]
-unsafe extern "C" {
-    // LaunchServices' quarantine property keys (`LSQuarantine.h`); CFString
-    // is toll-free bridged to NSString.
-    static kLSQuarantineAgentNameKey: &'static NSString;
-    static kLSQuarantineTypeKey: &'static NSString;
-    static kLSQuarantineTypeWebDownload: &'static NSString;
-    static kLSQuarantineOriginURLKey: &'static NSString;
-}
 
 /// `decideDestination`'s completion handler: a file URL starts the
 /// download there, `nil` cancels it.
@@ -124,189 +106,6 @@ fn download_dir(window: &Window) -> Option<PathBuf> {
                 .then(dirs::download_dir)
                 .flatten()
         })
-}
-
-fn leaf(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn c_path(path: &Path) -> io::Result<CString> {
-    let bytes = path.as_os_str().as_bytes();
-    if bytes.len() > MAX_PATH_BYTES {
-        return Err(io::Error::other("the path is too long"));
-    }
-    CString::new(bytes).map_err(|_| io::Error::other("the path holds a NUL"))
-}
-
-/// `rename(2)` that fails with `AlreadyExists` instead of replacing `to`.
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (c_path(from)?, c_path(to)?);
-    // SAFETY: both are valid NUL-terminated paths for the call's duration.
-    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Whether a rename failed because the two paths cannot be renamed
-/// exclusively: another volume, or one without `RENAME_EXCL`.
-fn cannot_rename(e: &io::Error) -> bool {
-    matches!(
-        e.raw_os_error(),
-        Some(libc::EXDEV | libc::ENOTSUP | libc::EINVAL)
-    )
-}
-
-/// A copy of `staged` in `dir` under a hidden name of its own, for a
-/// download folder the staged file cannot be renamed into. The file is
-/// created empty (never over another: `create_new`), marked with `mark`
-/// (the quarantine) and only then filled, so the download's bytes are
-/// never in the folder without the mark. Any failure removes it.
-fn marked_copy(
-    dir: &Path,
-    staged: &Path,
-    mark: &impl Fn(&Path) -> Result<(), String>,
-) -> io::Result<PathBuf> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let temp = dir.join(format!(".noriba-{}.download", uuid::Uuid::new_v4()));
-    let mut dst = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)?;
-    let filled = mark(&temp).map_err(io::Error::other).and_then(|()| {
-        let mut src = std::fs::File::open(staged)?;
-        io::copy(&mut src, &mut dst).map(drop)
-    });
-    drop(dst);
-    match filled {
-        Ok(()) => Ok(temp),
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(e)
-        }
-    }
-}
-
-/// Give the file `from` the free name `to` in the same folder without
-/// replacing anything: an exclusive rename, or where the volume has none a
-/// hard link (which fails when `to` exists) and the old name removed.
-fn rename_in_folder(
-    from: &Path,
-    to: &Path,
-    rename: &impl Fn(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
-    match rename(from, to) {
-        Err(e) if cannot_rename(&e) => {
-            std::fs::hard_link(from, to)?;
-            std::fs::remove_file(from)
-        }
-        other => other,
-    }
-}
-
-/// Move the complete, already marked file `staged` into `dir` as `name`,
-/// or as the first free numbered name. Never replaces a file: a name taken
-/// between the look and the move goes on to the next. Where it cannot be
-/// renamed into `dir` it is copied there under a hidden name, marked
-/// before it holds a byte ([`marked_copy`]), and that copy gets the name.
-/// `rename` is `rename_new` (a test gives one that plays another volume).
-fn place_with(
-    dir: &Path,
-    name: &str,
-    staged: &Path,
-    exists: impl Fn(&Path) -> bool,
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
-    mark: impl Fn(&Path) -> Result<(), String>,
-) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    // The marked copy, once the first rename showed it is needed.
-    let mut copy: Option<PathBuf> = None;
-    let placed = (|| {
-        for _ in 0..PLACE_ATTEMPTS {
-            let target = unique_path(dir, name, &exists)
-                .ok_or_else(|| io::Error::other("no free file name"))?;
-            let moved = match &copy {
-                Some(temp) => rename_in_folder(temp, &target, &rename),
-                None => match rename(staged, &target) {
-                    Err(e) if cannot_rename(&e) => {
-                        let temp = marked_copy(dir, staged, &mark)?;
-                        let moved = rename_in_folder(&temp, &target, &rename);
-                        copy = Some(temp);
-                        moved
-                    }
-                    other => other,
-                },
-            };
-            match moved {
-                Ok(()) => return Ok(target),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Err(io::Error::other("lost every race for a file name"))
-    })();
-    // A copy that did not get its name must not stay behind.
-    if let (Err(_), Some(temp)) = (&placed, &copy) {
-        let _ = std::fs::remove_file(temp);
-    }
-    placed
-}
-
-/// Quarantine the complete file `staged` and put it into `dir` (see
-/// [`place_with`]). The staged file is marked first, so a renamed file
-/// arrives marked; a copy is marked before it is filled. Nothing unmarked
-/// is ever in the download folder, and when marking fails nothing is kept
-/// (fail closed).
-fn keep(
-    dir: &Path,
-    name: &str,
-    staged: &Path,
-    origin: Option<&str>,
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> Result<PathBuf, String> {
-    quarantine(staged, origin).map_err(|e| format!("quarantine: {e}"))?;
-    place_with(dir, name, staged, Path::exists, rename, |p| {
-        quarantine(p, origin)
-    })
-    .map_err(|e| format!("place: {e}"))
-}
-
-/// What a quarantine names as the file's origin: scheme and host of the
-/// request it came from, or of the page for content the page made itself
-/// (`blob:` / `data:`). Never more than scheme and host.
-pub(crate) fn quarantine_origin(
-    request_url: Option<&str>,
-    page_url: Option<&str>,
-) -> Option<String> {
-    [request_url, page_url]
-        .into_iter()
-        .flatten()
-        .find_map(|u| WebUrl::parse(u).ok())
-        .map(|u| u.redacted())
-}
-
-/// Mark `path` as downloaded from the web by noriba, so Gatekeeper checks
-/// it before it first runs. `origin` is the page's scheme and host only.
-pub(super) fn quarantine(path: &Path, origin: Option<&str>) -> Result<(), String> {
-    let text = path.to_str().ok_or("the path is not UTF-8")?;
-    let url = NSURL::fileURLWithPath(&NSString::from_str(text));
-    let props = NSMutableDictionary::<NSString, AnyObject>::new();
-    // SAFETY: immutable LaunchServices constants; the values are the
-    // CFString / CFURL types the keys are documented to take.
-    unsafe {
-        props.insert(kLSQuarantineAgentNameKey, &*NSString::from_str("noriba"));
-        props.insert(kLSQuarantineTypeKey, kLSQuarantineTypeWebDownload);
-        if let Some(origin) = origin.and_then(|o| NSURL::URLWithString(&NSString::from_str(o))) {
-            props.insert(kLSQuarantineOriginURLKey, &*origin);
-        }
-        // Only the domain and the code: the description names the file.
-        url.setResourceValue_forKey_error(Some(&props), NSURLQuarantinePropertiesKey)
-            .map_err(|e| format!("{} {}", e.domain(), e.code()))
-    }
 }
 
 /// The quarantine origin of `download` in `tid`'s page as it is now (see
@@ -432,7 +231,7 @@ pub(super) fn decide_destination(
     // What the user is asked about: the name the file would get now (a
     // number when the plain name is taken), as it is shown once saved.
     let shown_name = download_dir(window)
-        .and_then(|dir| unique_path(&dir, &name, Path::exists))
+        .and_then(|dir| unique_path(&dir, &name, name_taken))
         .map_or_else(|| name.clone(), |p| leaf(&p));
     // Recorded (or held) inside the borrow, answered after it.
     let known = window
@@ -613,8 +412,10 @@ pub(super) fn failed(window: &Window, download: &WKDownload) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::place::*;
     use super::*;
     use std::cell::{Cell, RefCell};
+    use std::ffi::CString;
 
     fn staged(dir: &Path, body: &str) -> PathBuf {
         let p = dir.join("staged.bin");
@@ -709,8 +510,8 @@ mod tests {
         // name (with and without an exclusive rename on the volume).
         for attempt in [
             rename_new(&from, &to),
-            rename_in_folder(&from, &to, &rename_new),
-            rename_in_folder(&from, &to, &no_exclusive_rename),
+            rename_in_folder(&from, &to, &rename_new, remove_file),
+            rename_in_folder(&from, &to, &no_exclusive_rename, remove_file),
         ] {
             assert_eq!(attempt.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         }
@@ -718,9 +519,43 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&from).unwrap(), "new");
         // A free name is taken by either, and the old name is gone.
         let free = d.path().join("free");
-        rename_in_folder(&from, &free, &no_exclusive_rename).unwrap();
+        rename_in_folder(&from, &free, &no_exclusive_rename, remove_file).unwrap();
         assert_eq!(std::fs::read_to_string(&free).unwrap(), "new");
         assert!(!from.exists());
+    }
+
+    #[test]
+    fn a_linked_copy_whose_old_name_cannot_be_removed_is_still_saved() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join(".copy"), d.path().join("a.bin"));
+        std::fs::write(&from, "payload").unwrap();
+        // The link is made, the old name stays: the file is saved all the
+        // same (a failure here would send the caller on to "a (1).bin" or
+        // tell the user nothing was saved).
+        rename_in_folder(&from, &to, &no_exclusive_rename, |_| {
+            Err(io::Error::from_raw_os_error(libc::EPERM))
+        })
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "payload");
+        assert!(from.exists(), "the leftover this test made");
+    }
+
+    #[test]
+    fn a_name_held_by_a_dangling_link_is_taken() {
+        let d = tempfile::tempdir().unwrap();
+        let (dl, st) = (d.path().join("dl"), d.path().join("st"));
+        std::fs::create_dir_all(&st).unwrap();
+        std::fs::create_dir_all(&dl).unwrap();
+        // Somebody planted a link under the name the download would get.
+        let link = dl.join("a.txt");
+        std::os::unix::fs::symlink(d.path().join("nowhere"), &link).unwrap();
+        assert!(!link.exists() && name_taken(&link));
+        let kept = keep(&dl, "a.txt", &staged(&st, "payload"), None, rename_new).unwrap();
+        assert_eq!(leaf(&kept), "a (1).txt");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "payload");
+        // The link is as it was, and nothing was written through it.
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!d.path().join("nowhere").exists());
     }
 
     #[test]
@@ -893,6 +728,29 @@ mod tests {
                 "{made}"
             );
         }
+        // Content a frame of another origin made is that origin's, not the
+        // page's.
+        for made in [
+            "blob:https://ads.other.example/1b2c-3d",
+            "BLOB:https://ads.other.example:8443/x",
+        ] {
+            assert_eq!(
+                quarantine_origin(Some(made), Some("https://www.example.com/page")).as_deref(),
+                Some("https://ads.other.example"),
+                "{made}"
+            );
+        }
+        // A `blob:` URL with no web origin inside falls back to the page.
+        assert_eq!(
+            quarantine_origin(Some("blob:null/1234"), Some("https://www.example.com/")).as_deref(),
+            Some("https://www.example.com")
+        );
+        // Long engine URLs are not refused for their length.
+        let long = format!("https://dl.example.com/?t={}", "x".repeat(5000));
+        assert_eq!(
+            quarantine_origin(Some(&long), None).as_deref(),
+            Some("https://dl.example.com")
+        );
         assert_eq!(quarantine_origin(None, None), None);
         assert_eq!(quarantine_origin(Some("blob:x"), Some("about:blank")), None);
     }

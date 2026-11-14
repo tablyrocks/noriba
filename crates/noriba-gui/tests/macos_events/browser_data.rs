@@ -19,7 +19,7 @@ use noriba_viewer::protocol::Slot;
 use objc2::rc::{Weak, autoreleasepool};
 use objc2_web_kit::WKWebView;
 
-fn attachment(disposition: &str, body: &str) -> Route {
+pub fn attachment(disposition: &str, body: &str) -> Route {
     Route {
         status: 200,
         headers: vec![
@@ -31,7 +31,7 @@ fn attachment(disposition: &str, body: &str) -> Route {
 }
 
 /// The names in `dir`, sorted (empty when it does not exist).
-fn names(dir: &Path) -> Vec<String> {
+pub fn names(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .map(|d| {
             d.flatten()
@@ -500,6 +500,15 @@ const FLOOD: &str = "<script>window.__n = 0; setInterval(() => { \
     a.href = URL.createObjectURL(new Blob(['made'], { type: 'text/plain' })); a.download = 'b.txt'; \
     document.body.appendChild(a); a.click(); } }, 150);</script>";
 
+/// Leave a page that keeps starting downloads before the test ends: one
+/// cancelled at the very end would still be known to the network process
+/// when the harness removes the test's data store.
+pub fn stop_the_page(w: &Web) {
+    w.eval("location.href = '/a'; 1");
+    w.until_eval("document.title", "\"A\"");
+    w.settle(500);
+}
+
 /// Wait until the flood page tried `more` further downloads.
 fn flood_tries(w: &Web, more: u32) {
     let from: u32 = w.eval("window.__n").parse().unwrap();
@@ -542,9 +551,14 @@ pub fn a_page_cannot_flood_the_download_folder() {
     });
     flood_tries(&w, 8);
     assert_eq!(names(&w.downloads).len(), 2, "{:?}", names(&w.downloads));
-    // A new document gets a first download of its own, and no more.
+    // A document the page loads by itself does not start over.
     w.eval("location.reload(); 1");
-    w.until("the new document's first download", |w| {
+    w.settle(700);
+    flood_tries(&w, 8);
+    assert_eq!(names(&w.downloads).len(), 2, "{:?}", names(&w.downloads));
+    // The header's Reload is the user's: one download again, and no more.
+    w.command(BrowserCommand::Reload);
+    w.until("the reloaded page's download", |w| {
         names(&w.downloads).len() == 3
     });
     flood_tries(&w, 8);
@@ -574,6 +588,7 @@ pub fn a_page_cannot_flood_the_download_folder() {
     w.services().test_browser_user_pressed(w.tid);
     flood_tries(&w, 8);
     assert_eq!(names(&w.downloads).len(), 4, "{:?}", names(&w.downloads));
+    stop_the_page(&w);
 }
 
 pub fn the_quarantine_origin_is_read_when_the_download_starts() {
@@ -641,7 +656,7 @@ pub fn the_download_confirmation_names_the_file_as_it_will_be_saved() {
     );
 }
 
-fn cookie_routes() -> [(&'static str, Route); 3] {
+pub fn cookie_routes() -> [(&'static str, Route); 3] {
     let mut set = page("Set", "set");
     set.headers
         .push(("Set-Cookie".into(), "sid=abc; Max-Age=3600; Path=/".into()));
@@ -652,7 +667,7 @@ fn cookie_routes() -> [(&'static str, Route); 3] {
     ]
 }
 
-fn wait_for_clear(w: &Web) {
+pub fn wait_for_clear(w: &Web) {
     w.until("the clear ran", |w| {
         let s = w.services();
         s.test_browser_clear_data_requests() == 0 && s.test_browser_clears_running() == 0

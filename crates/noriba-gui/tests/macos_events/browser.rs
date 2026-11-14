@@ -20,6 +20,69 @@ use objc2_app_kit::NSView;
 pub mod http_fixture;
 pub use http_fixture::{HttpFixture, Route};
 
+/// A second origin on `127.0.0.1` whose paths under `/slow` never answer
+/// (the load stays on its way for as long as the test lives); every other
+/// path gets `body` as a page. Tests never reach the network.
+pub struct SlowServer {
+    pub origin: String,
+    hits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl SlowServer {
+    pub fn start(body: &str) -> SlowServer {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let hits: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let (seen, body) = (hits.clone(), body.to_owned());
+        // The thread ends with the process, like the fixture's.
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for mut stream in listener.incoming().flatten() {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 2048];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                seen.lock().unwrap().push(path.clone());
+                if path.starts_with("/slow") {
+                    held.push(stream);
+                } else {
+                    let page = format!("<!doctype html><title>S</title><body>{body}</body>");
+                    let _ = stream.write_all(
+                        format!(
+                            "HTTP/1.1 200 X\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                             Connection: close\r\n\r\n{page}",
+                            page.len()
+                        )
+                        .as_bytes(),
+                    );
+                }
+            }
+        });
+        SlowServer { origin, hits }
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.origin)
+    }
+
+    /// How many requests for `path` arrived.
+    pub fn hits(&self, path: &str) -> usize {
+        self.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|h| *h == path)
+            .count()
+    }
+}
+
 /// How long a page may take to load or answer.
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -157,8 +220,13 @@ impl Web {
     /// Show `path` of the fixture server in this terminal's browser (the
     /// App's own entry point, as the CLI and a clicked link use).
     pub fn open_url(&self, path: &str) {
+        self.open_absolute(&self.http.url(path));
+    }
+
+    /// The same for any URL (another local server's).
+    pub fn open_absolute(&self, url: &str) {
         let tid = self.tid;
-        let url = WebUrl::parse(&self.http.url(path)).unwrap();
+        let url = WebUrl::parse(url).unwrap();
         self.h.with_app(|a| a.open_url_in_browser(tid, url));
     }
 
@@ -270,6 +338,50 @@ pub fn the_app_hears_created_first_and_events_carry_the_generation() {
     );
     assert!(seen.iter().all(|(t, g, _)| *t == tid && *g == generation));
     assert!(seen.contains(&(tid, generation, BrowserEvent::NavigationStarting)));
+}
+
+pub fn a_load_on_its_way_is_not_reported_as_the_page() {
+    let w = Web::open(&[("/a", page("A", "a"))], "/a");
+    w.until_url("/a");
+    let a = w.http.url("/a");
+    let slow = SlowServer::start("s");
+    let b = slow.url("/slow-b");
+    w.take_events();
+    // noriba opens B, which never answers: the page shown is still A.
+    w.open_absolute(&b);
+    w.until("the request for B", |_| slow.hits("/slow-b") == 1);
+    w.settle(500);
+    let navigated: Vec<String> = w
+        .take_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            BrowserEvent::Navigated { url, security, .. } => {
+                assert_ne!(
+                    security,
+                    noriba_gui::browser::state::Security::Https,
+                    "no lock while a load is on its way"
+                );
+                Some(url)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        navigated.iter().all(|u| *u == a),
+        "only the committed page is named: {navigated:?}"
+    );
+    assert!(w.page().loading, "the load is still on its way");
+    assert_eq!(w.eval("document.title"), "\"A\"");
+    // The page itself going somewhere slow is told the same way.
+    let c = slow.url("/slow-c");
+    w.eval(&format!("location.href = '{c}'; 1"));
+    w.until("the request for C", |_| slow.hits("/slow-c") == 1);
+    w.settle(500);
+    for e in w.take_events() {
+        if let BrowserEvent::Navigated { url, .. } = e {
+            assert_eq!(url, a, "a load on its way was named as the page");
+        }
+    }
 }
 
 pub fn a_failed_creation_reports_unavailable_and_makes_no_page() {

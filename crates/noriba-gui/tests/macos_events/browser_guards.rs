@@ -2,7 +2,7 @@
 //! that it has no channel to noriba, what it is refused, its dialogs, its
 //! context menu, its data store and its user agent.
 
-use super::browser::{HttpFixture, Route, Web, page};
+use super::browser::{HttpFixture, Route, SlowServer, Web, page};
 use super::browser_focus::click_page;
 use noriba_gui::browser::event::{BrowserCommand, DialogAnswer};
 use noriba_gui::browser::{BROWSER_STORE_DEBUG, BROWSER_STORE_RELEASE};
@@ -139,6 +139,59 @@ pub fn a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin()
     assert_eq!(w.page().url, w.http.url("/host2"));
     assert_eq!(w.eval("document.title"), "\"H2\"");
     assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
+
+    // A link and a form that ask for a new window, used by a script of a
+    // frame of another origin without any press: the page stays.
+    other.route(
+        "/script-frame",
+        page(
+            "F",
+            &format!(
+                "<a id=l target=_blank href='{c}'>c</a>\
+                 <form id=f target=_blank action='{c}'></form>\
+                 <script>setTimeout(() => {{ document.getElementById('l').click(); \
+                 document.getElementById('f').submit(); parent.postMessage('scripted', '*'); }}, 200);\
+                 </script>"
+            ),
+        ),
+    );
+    w.http.route(
+        "/host4",
+        page("H4", &full_frame(&other.url("/script-frame"))),
+    );
+    w.eval("location.href = '/host4'; 1");
+    w.until_url("/host4");
+    w.until_eval("window.__said", "\"scripted\"");
+    w.settle(500);
+    assert_eq!(w.page().url, w.http.url("/host4"));
+    assert_eq!(w.eval("document.title"), "\"H4\"");
+    assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
+
+    // The origin a frame is compared with is the one of the document
+    // shown, not of a load on its way: while the page is going to the
+    // frame's own origin (and never arrives), a press in that frame still
+    // opens nothing.
+    let slow = SlowServer::start(&format!(
+        "<div style='position:fixed;inset:0' onclick=\"window.open('{c}'); \
+         parent.postMessage('pressed', '*')\"></div>"
+    ));
+    w.http
+        .route("/host5", page("H5", &full_frame(&slow.url("/frame"))));
+    w.eval("location.href = '/host5'; 1");
+    w.until_url("/host5");
+    w.until("the frame is there", |_| slow.hits("/frame") == 1);
+    w.eval(&format!("location.href = '{}'; 1", slow.url("/slow")));
+    w.until("the page is on its way", |_| slow.hits("/slow") == 1);
+    w.settle(300);
+    click_page(&w);
+    w.settle(700);
+    assert_eq!(w.eval("document.title"), "\"H5\"", "the page was replaced");
+    assert!(
+        !w.http.hits().iter().any(|h| h == "/c"),
+        "no frame of another origin got its window: {:?}",
+        w.http.hits()
+    );
+    w.eval("window.stop(); 1");
 
     // A press in a frame of the page's own origin opens in this view.
     w.http.route("/own-frame", opens_on_press(&c));

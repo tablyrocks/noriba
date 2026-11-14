@@ -24,7 +24,9 @@ mod config;
 mod download;
 mod download_delegate;
 mod kvo;
+mod loads;
 mod navigation;
+mod place;
 mod test_seams;
 mod ui;
 mod web_view;
@@ -38,11 +40,10 @@ use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadOnly, Message};
 use objc2_app_kit::{NSColor, NSOpenPanel, NSResponder};
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 use crate::browser::download_flood::DownloadFlood;
 use crate::browser::event::{BrowserCommand, BrowserEvent};
-use crate::browser::security::page_security;
 use crate::browser::surface::BrowserSurfaceSpec;
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
 use crate::platform::macos::os_state;
@@ -51,6 +52,10 @@ use crate::platform::macos::window::Window;
 use crate::state::ids::TerminalId;
 
 pub use config::test_use_data_store;
+use loads::{
+    host_load, host_navigates, host_reload, report_loading, report_state, report_title,
+    set_provisional,
+};
 pub use test_seams::{
     test_data_store, test_probe_menus, test_remove_data_store, test_take_probed_menus,
     test_trim_menu,
@@ -87,6 +92,14 @@ impl PageCtx {
             .and_then(|t| t.window_services_handle())
     }
 
+    /// The URL the document shown committed at (`None`: none committed,
+    /// or the page is gone).
+    fn document_url(&self) -> Option<String> {
+        self.window()?
+            .with_browser_host(|h| h.pages.get(&self.tid).and_then(|p| p.document_url.clone()))
+            .flatten()
+    }
+
     /// Queue `ev` for the App as an event of this page.
     fn send(&self, ev: BrowserEvent) {
         if let Some(window) = self.window() {
@@ -118,9 +131,16 @@ pub(crate) struct BrowserPage {
     focus_settled: bool,
     /// The first load, held while browser data is being cleared.
     held_url: Option<String>,
-    /// A load has started and not committed yet: the URL shown is not the
-    /// document's, so it gets no lock.
+    /// A load has started and not committed yet: the web view's URL is
+    /// not the document's, so `committed_url` is reported, without a lock.
     provisional: bool,
+    /// The URL of the document shown (as of its commit, then following its
+    /// same-document changes); `None` until a first document commits.
+    committed_url: Option<String>,
+    /// The URL the document shown committed at, set by
+    /// `didCommitNavigation` only: its origin is the page's (what a frame
+    /// is compared with), whatever the web view says is loading.
+    document_url: Option<String>,
     /// The last `Navigated` sent (unchanged ones are not repeated).
     last_state: Option<BrowserEvent>,
     /// The downloads of the current document and the user's last press.
@@ -201,95 +221,6 @@ fn web_of(window: &Window, tid: TerminalId) -> Option<Retained<NoribaBrowserView
     window
         .with_browser_host(|h| h.pages.get(&tid).map(|p| p.web.clone()))
         .flatten()
-}
-
-/// The page's URL, history and lock changed (KVO, a commit, a failed
-/// load): tell the App, once per distinct state.
-fn report_state(window: &Window, tid: TerminalId) {
-    let Some((web, provisional)) = window
-        .with_browser_host(|h| h.pages.get(&tid).map(|p| (p.web.clone(), p.provisional)))
-        .flatten()
-    else {
-        return;
-    };
-    // SAFETY: main thread; plain getters of a live web view.
-    let (url, back, forward, secure) = unsafe {
-        (
-            web.URL().and_then(|u| u.absoluteString()),
-            web.canGoBack(),
-            web.canGoForward(),
-            web.hasOnlySecureContent(),
-        )
-    };
-    // No URL yet (nothing loaded, or the process just ended): no news.
-    let Some(url) = url.map(|u| u.to_string()) else {
-        return;
-    };
-    // The lock is the rule both hosts share (`browser::security`): WebKit
-    // says whether every resource came over TLS, and a URL still loading
-    // is not the document's.
-    let security = page_security(&url, secure, provisional);
-    let ev = BrowserEvent::Navigated {
-        url,
-        can_go_back: back,
-        can_go_forward: forward,
-        security,
-    };
-    let fresh = window
-        .with_browser_host(|h| {
-            h.pages.get_mut(&tid).is_some_and(|p| {
-                let fresh = p.last_state.as_ref() != Some(&ev);
-                if fresh {
-                    p.last_state = Some(ev.clone());
-                }
-                fresh
-            })
-        })
-        .unwrap_or(false);
-    if fresh {
-        send_event(window, tid, ev);
-    }
-}
-
-fn report_title(window: &Window, tid: TerminalId) {
-    if let Some(web) = web_of(window, tid) {
-        // SAFETY: main thread; a plain getter of a live web view.
-        let title = unsafe { web.title() }
-            .map(|t| t.to_string())
-            .unwrap_or_default();
-        send_event(window, tid, BrowserEvent::TitleChanged(title));
-    }
-}
-
-fn report_loading(window: &Window, tid: TerminalId) {
-    if let Some(web) = web_of(window, tid) {
-        // SAFETY: main thread; a plain getter of a live web view.
-        let loading = unsafe { web.isLoading() };
-        send_event(window, tid, BrowserEvent::LoadingChanged(loading));
-    }
-}
-
-/// A load started or ended (`provisional`); `committed`: a new document
-/// is shown, which gets a first download of its own.
-fn set_provisional(window: &Window, tid: TerminalId, provisional: bool, committed: bool) {
-    window.with_browser_host(|h| {
-        if let Some(p) = h.pages.get_mut(&tid) {
-            p.provisional = provisional;
-            if committed {
-                p.flood.document_committed();
-            }
-        }
-    });
-}
-
-/// Reload `web`, or load `url` when no document ever committed (nothing to
-/// reload). Reloading a page whose process ended starts a new one.
-fn reload(web: &NoribaBrowserView, url: &str) {
-    // SAFETY: main thread; a live web view.
-    let reloaded = unsafe { web.reload() };
-    if reloaded.is_none() {
-        load(web, url);
-    }
 }
 
 /// Keep `dialog` until the App answers it. `Err`: there is no page to hold
@@ -406,16 +337,6 @@ fn body_frame(spec: &BrowserSurfaceSpec) -> NSRect {
     )
 }
 
-/// Start loading `url` in `web`.
-fn load(web: &NoribaBrowserView, url: &str) {
-    let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-        tracing::warn!("browser: the page URL is not valid for NSURL");
-        return;
-    };
-    // SAFETY: main thread; a live web view and a valid request.
-    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&ns_url)) };
-}
-
 /// Build the page of `spec.terminal`: a `NoribaBrowserView` on the shared
 /// data store, hidden at a zero frame right above the terminal, with its
 /// delegates and observer attached. Nothing is loaded yet.
@@ -472,6 +393,8 @@ fn create_page(
         focus_settled: true,
         held_url: None,
         provisional: false,
+        committed_url: None,
+        document_url: None,
         last_state: None,
         flood: DownloadFlood::default(),
     })
@@ -565,7 +488,7 @@ fn ensure_page(
             drop(unused_flags);
             report(BrowserEvent::Created);
             if !held {
-                load(&web, spec.url.as_str());
+                host_load(window, tid, &web, spec.url.as_str());
             }
         }
         Err(e) => {
@@ -624,12 +547,14 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
         match cmd {
             BrowserCommand::Back => {
                 if let Some(web) = web_of(window, tid) {
+                    host_navigates(window, tid, false);
                     // SAFETY: main thread; a live web view.
                     drop(unsafe { web.goBack() });
                 }
             }
             BrowserCommand::Forward => {
                 if let Some(web) = web_of(window, tid) {
+                    host_navigates(window, tid, false);
                     // SAFETY: main thread; a live web view.
                     drop(unsafe { web.goForward() });
                 }
@@ -653,7 +578,7 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
                     })
                     .flatten();
                 if let Some((web, url)) = page {
-                    reload(&web, &url);
+                    host_reload(window, tid, &web, &url);
                 }
             }
             BrowserCommand::Close => close_page(window, container, terminal, tid),
@@ -729,7 +654,7 @@ fn apply_page(
         download::complete_held(window, Some(tid));
         close_panels(window, Some(tid));
         if !held {
-            load(&web, spec.url.as_str());
+            host_load(window, tid, &web, spec.url.as_str());
         }
     }
     let set_focus_applied = |focus: bool| {
@@ -887,7 +812,7 @@ type Evals = Rc<RefCell<HashMap<u64, String>>>;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::browser::security::page_security;
     use crate::browser::state::Security;
 
     /// The shared rule as this host feeds it: `hasOnlySecureContent` and

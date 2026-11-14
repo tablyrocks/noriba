@@ -14,17 +14,15 @@ use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
 use noriba_viewer::protocol::Slot;
 use noriba_viewer::web::WebUrl;
-use std::cell::Cell;
-use std::ptr::NonNull;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use block2::RcBlock;
-use objc2::ClassType;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{ClassType, sel};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags as F, NSEventType as T, NSMenuItem, NSPasteboard,
-    NSView,
+    NSApplication, NSEvent, NSEventModifierFlags as F, NSEventType as T, NSMenuItem, NSPasteboard,
+    NSView, NSWindow,
 };
 use objc2_foundation::NSPoint;
 
@@ -366,42 +364,103 @@ pub fn copy_and_paste_menu_items_reach_the_focused_page() {
 /// WebKit sends a Command chord the page did not use once more, through
 /// `-[NSApplication sendEvent:]`, which hands a key event to the key
 /// window. The harness window is never key, so while this lives every
-/// keydown AppKit dispatches is handed to the harness window's
+/// keydown given to `sendEvent:` is handed to the harness window's
 /// key-equivalent search instead: WebKit's real second pass, with only the
 /// key-window hop replaced.
+///
+/// `sendEvent:` itself is replaced for that (once per process, passing
+/// everything on while no bridge lives). A local event monitor is not
+/// enough: in some application states AppKit does not call one for an
+/// event given to `sendEvent:` directly, and the resend went unseen.
 struct ResentKeys {
-    monitor: Retained<AnyObject>,
     seen: Rc<Cell<u32>>,
+}
+
+type SendEvent = unsafe extern "C-unwind" fn(&NSApplication, Sel, &NSEvent);
+
+/// The window keydowns are handed to, and how many were.
+type Bridge = (Retained<NSWindow>, Rc<Cell<u32>>);
+
+thread_local! {
+    /// The living bridge.
+    static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
+    /// AppKit's own `sendEvent:`, once replaced.
+    static APPKIT_SEND_EVENT: Cell<Option<SendEvent>> = const { Cell::new(None) };
+}
+
+/// `sendEvent:` while replaced: a keydown goes to the bridge when one
+/// lives, everything else to AppKit.
+unsafe extern "C-unwind" fn send_event(app: &NSApplication, cmd: Sel, event: &NSEvent) {
+    let bridge = BRIDGE.with(|b| b.borrow().clone());
+    match bridge {
+        Some((window, seen)) if event.r#type() == T::KeyDown => {
+            seen.set(seen.get() + 1);
+            window.performKeyEquivalent(event);
+        }
+        _ => {
+            if let Some(original) = APPKIT_SEND_EVENT.with(Cell::get) {
+                // SAFETY: AppKit's own implementation, with the arguments
+                // this method was called with.
+                unsafe { original(app, cmd, event) }
+            }
+        }
+    }
 }
 
 impl ResentKeys {
     fn bridge(h: &MacHarness) -> ResentKeys {
-        let seen = Rc::new(Cell::new(0));
-        let (count, window) = (seen.clone(), h.main.window.clone());
-        let block = RcBlock::new(move |ev: NonNull<NSEvent>| -> *mut NSEvent {
-            count.set(count.get() + 1);
-            // SAFETY: AppKit passes a live event for the block's duration.
-            window.performKeyEquivalent(unsafe { ev.as_ref() });
-            std::ptr::null_mut()
-        });
-        // SAFETY: main thread; AppKit keeps the block until `removeMonitor:`.
-        let monitor = unsafe {
-            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
+        if APPKIT_SEND_EVENT.with(Cell::get).is_none() {
+            let method = h
+                .main
+                .app
+                .class()
+                .instance_method(sel!(sendEvent:))
+                .expect("-[NSApplication sendEvent:]");
+            // SAFETY: main thread; both implementations take the event and
+            // return nothing (`v@:@`), and the old one is kept to be called.
+            unsafe {
+                let original = objc2::ffi::method_setImplementation(
+                    std::ptr::from_ref(method).cast_mut(),
+                    std::mem::transmute::<SendEvent, objc2::runtime::Imp>(send_event),
+                )
+                .expect("the implementation of sendEvent:");
+                APPKIT_SEND_EVENT.with(|o| {
+                    o.set(Some(std::mem::transmute::<objc2::runtime::Imp, SendEvent>(
+                        original,
+                    )));
+                });
+            }
         }
-        .expect("a keydown monitor");
-        ResentKeys { monitor, seen }
+        let seen = Rc::new(Cell::new(0));
+        BRIDGE.with(|b| *b.borrow_mut() = Some((h.main.window.clone(), seen.clone())));
+        ResentKeys { seen }
     }
 
     /// How many keydowns WebKit sent back so far.
     fn count(&self) -> u32 {
         self.seen.get()
     }
+
+    /// Wait until WebKit sent `n` keydowns back; a timeout says what the
+    /// page saw.
+    fn wait_for(&self, w: &Web, n: u32) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while self.count() < n {
+            w.settle(20);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "WebKit sent {} of {n} chords back: page keys {}, selection {}",
+                self.count(),
+                w.eval("window.__k.join()"),
+                w.eval("getSelection().toString()"),
+            );
+        }
+    }
 }
 
 impl Drop for ResentKeys {
     fn drop(&mut self) {
-        // SAFETY: the token `addLocalMonitor...` returned, removed once.
-        unsafe { NSEvent::removeMonitor(&self.monitor) };
+        BRIDGE.with(|b| *b.borrow_mut() = None);
     }
 }
 
@@ -438,7 +497,7 @@ pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
     w.eval("getSelection().removeAllRanges(); 1");
     assert!(send_chord(&w.h, F::Command, "a", kc::A));
     w.until_eval("window.__k.join()", "\"cmd+a\"");
-    w.until("WebKit sends the chord back", |_| resent.count() == 1);
+    resent.wait_for(&w, 1);
     w.until("everything is selected", |w| {
         w.eval("getSelection().toString()").contains("copy me")
     });

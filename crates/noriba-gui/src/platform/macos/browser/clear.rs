@@ -4,13 +4,15 @@
 //! no terminal. A page created while a removal runs holds its first load
 //! until it is done, so no page loads with the old cookies, and every page
 //! already open is reloaded when it is done: a document that stays keeps
-//! its session in memory and would write its cookies back.
+//! its session in memory and would write its cookies back. A page that was
+//! on its way somewhere else is sent there again instead (a reload would
+//! bring back the document it was leaving).
 
 use block2::RcBlock;
 use objc2_foundation::{MainThreadMarker, NSDate};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use super::{config, load, reload};
+use super::{config, host_load, host_reload};
 use crate::platform::macos::window::Window;
 
 /// Tell the App (through the window's slot, on its next frame) why a
@@ -53,7 +55,8 @@ pub(super) fn run(window: &Window, mtm: MainThreadMarker) {
 /// A data removal finished: once none is running, the first loads held for
 /// it start and every other page is reloaded.
 pub(super) fn completed(window: &Window) {
-    // (the page, its URL, whether its first load was held)
+    // (whose page, the page, its URL, whether to load that URL anew: its
+    // first load was held, or a load was on its way)
     let pages = window
         .with_browser_host(|h| {
             if h.seams.hold_clear {
@@ -66,22 +69,22 @@ pub(super) fn completed(window: &Window) {
             }
             Some(
                 h.pages
-                    .values_mut()
-                    .map(|p| match p.held_url.take() {
-                        Some(url) => (p.web.clone(), url, true),
-                        None => (p.web.clone(), p.url.clone(), false),
+                    .iter_mut()
+                    .map(|(tid, p)| match p.held_url.take() {
+                        Some(url) => (*tid, p.web.clone(), url, true),
+                        None => (*tid, p.web.clone(), p.url.clone(), p.provisional),
                     })
                     .collect::<Vec<_>>(),
             )
         })
         .flatten()
         .unwrap_or_default();
-    for (web, url, held) in pages {
-        if held {
-            load(&web, &url);
+    for (tid, web, url, anew) in pages {
+        if anew {
+            host_load(window, tid, &web, &url);
         // SAFETY: main thread; a plain getter of a live web view.
         } else if unsafe { web.URL() }.is_some() {
-            reload(&web, &url);
+            host_reload(window, tid, &web, &url);
         }
         // No URL: nothing was loaded, or the page's process ended (the App
         // decides about a crashed page, not a data clear).

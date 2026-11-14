@@ -14,6 +14,8 @@ mod browser_focus;
 #[cfg(target_os = "macos")]
 mod browser_guards;
 #[cfg(target_os = "macos")]
+mod browser_loads;
+#[cfg(target_os = "macos")]
 mod crash;
 #[cfg(target_os = "macos")]
 mod keys;

@@ -62,6 +62,8 @@ pub(crate) fn decide(answer: &DialogAnswer) -> (bool, Option<String>) {
 /// port 0 for the scheme's default) has the origin of the page at
 /// `page_url`. Only web origins compare equal: a frame with an opaque
 /// origin (sandboxed, `data:`) or a page that is not a web page never does.
+/// Both are what the engine reports, so neither is held to the length cap
+/// of typed text (a long page URL must not turn its own frames away).
 pub(crate) fn frame_has_page_origin(frame: (&str, &str, i64), page_url: &str) -> bool {
     let (protocol, host, port) = frame;
     // An IPv6 host comes without its brackets.
@@ -75,7 +77,10 @@ pub(crate) fn frame_has_page_origin(frame: (&str, &str, i64), page_url: &str) ->
     } else {
         format!("{protocol}://{host}:{port}/")
     };
-    match (WebUrl::parse(&frame_url), WebUrl::parse(page_url)) {
+    match (
+        WebUrl::parse_serialized(&frame_url),
+        WebUrl::parse_reporting(page_url),
+    ) {
         (Ok(frame), Ok(page)) => frame.origin() == page.origin(),
         _ => false,
     }
@@ -85,8 +90,10 @@ pub(crate) fn frame_has_page_origin(frame: (&str, &str, i64), page_url: &str) ->
 /// the page's own view, which replaces the page: the page itself (its main
 /// frame) or a frame of the page's origin. An embedded page of another
 /// origin (an ad, a widget) must not navigate the page it sits in.
-fn may_replace_page(web_view: &WKWebView, action: &WKNavigationAction) -> bool {
-    // SAFETY: WebKit hands a live action and web view; plain getters.
+/// `page_url`: the URL of the document shown, as recorded when it
+/// committed (the web view's own URL already names a load on its way).
+fn may_replace_page(page_url: Option<&str>, action: &WKNavigationAction) -> bool {
+    // SAFETY: WebKit hands a live action; plain getters.
     unsafe {
         // No source frame to read: refused.
         let Some(source) = action.sourceFrame() else {
@@ -96,15 +103,14 @@ fn may_replace_page(web_view: &WKWebView, action: &WKNavigationAction) -> bool {
             return true;
         }
         let origin = source.securityOrigin();
-        let page = web_view.URL().and_then(|u| u.absoluteString());
-        page.is_some_and(|page| {
+        page_url.is_some_and(|page| {
             frame_has_page_origin(
                 (
                     &origin.protocol().to_string(),
                     &origin.host().to_string(),
                     origin.port() as i64,
                 ),
-                &page.to_string(),
+                page,
             )
         })
     }
@@ -158,7 +164,8 @@ define_class!(
             action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            if may_replace_page(web_view, action) {
+            let page_url = self.ivars().document_url();
+            if may_replace_page(page_url.as_deref(), action) {
                 self.open_in_same_view(web_view, action);
             } else {
                 tracing::debug!("browser: a frame of another origin asked for a window");
@@ -427,6 +434,22 @@ mod tests {
         assert!(!frame_has_page_origin(
             ("http", "127.0.0.1", 8081),
             "http://127.0.0.1:8080/"
+        ));
+        // The engine's own URLs are not held to the cap of typed text.
+        let long = format!("https://www.example.com/?q={}", "x".repeat(5000));
+        assert!(frame_has_page_origin(
+            ("https", "www.example.com", 0),
+            &long
+        ));
+        assert!(!frame_has_page_origin(("https", "evil.example", 0), &long));
+        // A user name in the page URL names no other origin.
+        assert!(frame_has_page_origin(
+            ("https", "evil.example", 0),
+            "https://www.example.com@evil.example/"
+        ));
+        assert!(!frame_has_page_origin(
+            ("https", "www.example.com", 0),
+            "https://www.example.com@evil.example/"
         ));
         // A page that is not a web page has no origin to share.
         for not_web in ["about:blank", "", "not a url", "file:///x"] {

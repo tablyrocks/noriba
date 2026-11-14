@@ -5,8 +5,8 @@
 use noriba_gui::test_runner::{self, MainThreadTest};
 
 use super::{
-    browser, browser_data, browser_focus, browser_guards, viewer, viewer_code, viewer_image,
-    viewer_nav, viewer_pdf,
+    browser, browser_data, browser_focus, browser_guards, browser_loads, viewer, viewer_code,
+    viewer_image, viewer_nav, viewer_pdf,
 };
 
 pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
@@ -566,6 +566,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser::the_app_hears_created_first_and_events_carry_the_generation,
     ),
     web(
+        "browser::a_load_on_its_way_is_not_reported_as_the_page",
+        browser::a_load_on_its_way_is_not_reported_as_the_page,
+    ),
+    web(
         "browser::a_failed_creation_reports_unavailable_and_makes_no_page",
         browser::a_failed_creation_reports_unavailable_and_makes_no_page,
     ),
@@ -682,8 +686,20 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_data::clear_data_reloads_the_open_page,
     ),
     web(
+        "browser_loads::a_page_on_its_way_goes_there_again_after_a_clear",
+        browser_loads::a_page_on_its_way_goes_there_again_after_a_clear,
+    ),
+    web(
         "browser_data::a_page_cannot_flood_the_download_folder",
         browser_data::a_page_cannot_flood_the_download_folder,
+    ),
+    web(
+        "browser_loads::a_page_that_reloads_itself_gets_one_download",
+        browser_loads::a_page_that_reloads_itself_gets_one_download,
+    ),
+    web(
+        "browser_loads::urls_noriba_opens_are_asked_for",
+        browser_loads::urls_noriba_opens_are_asked_for,
     ),
     web(
         "browser_data::the_quarantine_origin_is_read_when_the_download_starts",
