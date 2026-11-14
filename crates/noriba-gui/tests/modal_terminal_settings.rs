@@ -1121,6 +1121,28 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
         ("save", view.save_button.rect),
     ]);
     check(&notifications);
+
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.set_tab(SettingsTab::WebBrowser);
+    }
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
+        panic!("TerminalSettings view expected");
+    };
+    let mut web_browser = tabs_rows(&view);
+    web_browser.extend([
+        ("open_links_noriba", view.open_links_in[0].0),
+        ("open_links_system", view.open_links_in[1].0),
+        ("clear_browser_data", view.clear_browser_data.0),
+        ("cancel", view.cancel_button.rect),
+        ("save", view.save_button.rect),
+    ]);
+    check(&web_browser);
+}
+
+fn tabs_rows(
+    view: &noriba_gui::widget_tree::node::TerminalSettingsView,
+) -> Vec<(&'static str, Rect)> {
+    view.tabs.iter().map(|t| (t.1, t.0)).collect()
 }
 
 #[test]

@@ -55,7 +55,10 @@ define_class!(
                 return;
             };
             if let Some(view) = self.view() {
-                view.dispatch_menu_command(cmd);
+                // #169: a focused web page takes Copy / Paste itself.
+                if !super::browser::take_edit(&view, cmd) {
+                    view.dispatch_menu_command(cmd);
+                }
             }
         }
     }
@@ -68,7 +71,10 @@ define_class!(
             // A single expression: `define_class!` converts the body's
             // value to `Bool`, but not an early `return false`.
             MenuCommand::from_tag(item.tag()).is_some_and(|cmd| {
-                self.view().is_some_and(|view| view.menu_item_enabled(cmd))
+                // #169: Copy / Paste stay enabled for a focused web page.
+                self.view().is_some_and(|view| {
+                    super::browser::owns_edit(&view, cmd) || view.menu_item_enabled(cmd)
+                })
             })
         }
     }

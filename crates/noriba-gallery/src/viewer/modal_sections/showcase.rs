@@ -37,6 +37,33 @@ pub(super) enum ModalBody {
         lines: Vec<String>,
         buttons: [ShowcaseButton; 2],
     },
+    /// The noriba-browser link confirmation (#169): the intro, the
+    /// destination host as a headline (subdomain dim, registrable domain
+    /// emphasized, punycode as is), then the full URL dim in mono.
+    OpenBrowser {
+        intro: String,
+        host: Vec<(String, String)>,
+        url_lines: Vec<String>,
+        buttons: [ShowcaseButton; 2],
+    },
+    /// A page's alert / confirm / prompt (#169): the message, an optional
+    /// prompt field, an optional `Stop dialogs from this page` row, and one
+    /// or two footer buttons.
+    Dialog {
+        message: String,
+        field: Option<TextField>,
+        stop_label: Option<&'static str>,
+        buttons: Vec<ShowcaseButton>,
+    },
+}
+
+/// Cancel (Secondary) + a Primary action, Cancel focused: a confirmation
+/// that does something other than delete.
+pub(super) fn primary_buttons(cancel: &str, action: &str) -> [ShowcaseButton; 2] {
+    let mut buttons = confirm_buttons(action, true);
+    buttons[0].label = cancel.into();
+    buttons[1].kind = ModalButtonKind::Primary;
+    buttons
 }
 
 /// Standard Confirm footer: Cancel (Secondary, left) + a destructive
@@ -129,7 +156,11 @@ pub(super) fn draw_modal_showcase(
     .draw(canvas, fonts);
 
     let body_rect = frame.body_rect();
-    let btn_rects = frame.footer_button_rects(2);
+    let button_count = match &body {
+        ModalBody::Dialog { buttons, .. } => buttons.len(),
+        _ => 2,
+    };
+    let btn_rects = frame.footer_button_rects(button_count);
     let body_kind = match &body {
         ModalBody::OpenExternal { .. } => BodyKind::OpenExternal,
         _ => BodyKind::Plain,
@@ -149,6 +180,87 @@ pub(super) fn draw_modal_showcase(
             }
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
+        }
+        ModalBody::OpenBrowser {
+            intro,
+            host,
+            url_lines,
+            buttons,
+        } => {
+            crate::widgets::draw_browser_confirm_body(
+                canvas,
+                fonts,
+                palette,
+                body_rect,
+                &crate::widgets::BrowserConfirmBody {
+                    intro: &intro,
+                    host: &host,
+                    url_lines: &url_lines,
+                },
+                alpha,
+            );
+            draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
+            draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
+        }
+        ModalBody::Dialog {
+            message,
+            field,
+            stop_label,
+            buttons,
+        } => {
+            let line_h = TextStyle::BodyMd.line_height_px();
+            let x = body_rect.x + ModalFrame::BODY_PADDING_DIP;
+            let w = (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0);
+            let mut ly = body_rect.y + ModalFrame::BODY_PADDING_DIP;
+            Text::new(
+                Rect::new(x, ly, w, line_h),
+                message,
+                TextStyle::BodyMd,
+                palette.on_surface,
+            )
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
+            ly += line_h + 8.0;
+            if let Some(mut field) = field {
+                field.rect = Rect::new(x, ly, w, 32.0);
+                let metrics = BodyMdCaretMetrics(fonts);
+                field.draw(canvas, fonts, palette, &metrics);
+                if field.focused {
+                    FocusRing::new(field.rect, Radius::Sm).draw(canvas, palette);
+                }
+            }
+            if let Some(label) = stop_label {
+                let box_px = 16.0;
+                let row_y = body_rect.bottom() - ModalFrame::BODY_PADDING_DIP - box_px;
+                RoundedRect {
+                    rect: Rect::new(x, row_y, box_px, box_px),
+                    radius: Radius::Sm,
+                    fill: None,
+                    stroke: Some(StrokeSpec {
+                        color: palette.outline,
+                        alpha,
+                        width_px: 1.5,
+                    }),
+                }
+                .draw(canvas);
+                let lh = TextStyle::LabelMd.line_height_px();
+                Text::new(
+                    Rect::new(
+                        x + box_px + 8.0,
+                        row_y + (box_px - lh) / 2.0,
+                        w - box_px - 8.0,
+                        lh,
+                    ),
+                    label,
+                    TextStyle::LabelMd,
+                    palette.on_surface_variant,
+                )
+                .with_alpha(alpha)
+                .draw(canvas, fonts);
+            }
+            for (button, rect) in buttons.iter().zip(&btn_rects) {
+                draw_showcase_button(canvas, fonts, palette, button, *rect);
+            }
         }
         ModalBody::Confirm { lines, buttons } | ModalBody::OpenExternal { lines, buttons } => {
             let mono_from = matches!(body_kind, BodyKind::OpenExternal)

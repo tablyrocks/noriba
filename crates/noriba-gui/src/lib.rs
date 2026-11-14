@@ -5,6 +5,7 @@
 //! referenced from tests must go through this file.
 
 pub mod animation;
+pub mod browser; // #169
 // `noriba-gui` only supports Windows and macOS (`window`/`wheel`/`shadows`
 // and `state/modal` (`use crate::app::App`) are ungated, so the crate does
 // not build on any other target anyway). This gate exists because `App`

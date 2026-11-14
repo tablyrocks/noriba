@@ -126,10 +126,16 @@ impl App {
         self.close_top_modal_cancel();
     }
 
-    /// Native modal windows appeared or went away (or one changed DPI)
-    /// after the last dispatch: a creation failure switched the stack to
-    /// inline, and a new window needs its IME anchor.
+    /// Native modal windows appeared or went away (or one changed DPI, or
+    /// a macOS sheet that waited behind another one was shown) after the
+    /// last dispatch: a creation failure switched the stack to inline, and
+    /// a new window needs its IME anchor.
     pub fn on_modal_surfaces_changed(&mut self) {
+        // #169: a download confirmation counts its Save guard from when it
+        // is really in front of the user. A native surface is made (and on
+        // macOS a sheet may be shown) after the modal was pushed, so the
+        // guard starts over here.
+        self.restart_download_guards();
         self.refresh_modal_presentation();
         self.refresh_ime_windows();
         self.invalidate();

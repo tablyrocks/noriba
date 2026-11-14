@@ -107,6 +107,8 @@ pub struct Window {
     inner: Arc<Inner>,
     /// The latest viewer-surface declaration (v0.5.0 stub).
     viewer: Arc<crate::viewer::surface::ViewerSlot>,
+    /// #169: the browser's record (`platform/macos/browser`).
+    pub(super) browser: Arc<crate::browser::surface::BrowserSlot>,
     /// v0.5.10: the pending `request_frame_at` deadline (`deadline.rs`).
     deadline: Arc<Mutex<Option<Instant>>>,
     /// #148: why the next frame was asked for (shared with the `WakeFn`).
@@ -135,6 +137,9 @@ pub(super) enum Inner {
         os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
         /// #144: the menu bar item and its popup panel (`platform/macos/status_item.rs`).
         status_item: MainThreadBound<Box<RefCell<super::status_item::StatusItemHost>>>,
+        /// #169: the browser WKWebViews (`platform/macos/browser`). Never
+        /// borrowed across an AppKit / WebKit call.
+        browser_host: MainThreadBound<Box<RefCell<super::browser::BrowserHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -167,8 +172,10 @@ impl Window {
                 viewer: MainThreadBound::new(Box::default(), mtm),
                 os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
                 status_item: MainThreadBound::new(Box::default(), mtm),
+                browser_host: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
+            browser: Arc::default(),
             deadline: Arc::default(),
             frame_cause: Arc::default(),
         }
@@ -194,6 +201,7 @@ impl Window {
                 wake_requests: AtomicU32::new(0),
             }),
             viewer: Arc::default(),
+            browser: Arc::default(),
             deadline: Arc::default(),
             frame_cause: Arc::default(),
         }
@@ -431,19 +439,6 @@ impl Window {
     #[doc(hidden)]
     pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
         super::viewer::test_eval_result(self, id)
-    }
-
-    /// Test-only: delay every background image read of the viewer scheme.
-    #[doc(hidden)]
-    pub fn test_set_doc_asset_delay(&self, delay: std::time::Duration) {
-        super::viewer::scheme::set_test_read_delay(delay);
-    }
-
-    /// Test-only: image reads (process-wide) whose task WebKit had stopped
-    /// by the time they came back, so they were dropped unanswered.
-    #[doc(hidden)]
-    pub fn test_viewer_dropped_asset_answers(&self) -> u64 {
-        super::viewer::scheme::test_dropped_answers()
     }
 
     /// Test-only: the last declared viewer surface.
@@ -767,7 +762,10 @@ impl Window {
     /// records it (when a test turned record mode on).
     pub fn open_url(&self, url: &str) {
         let Some(url) = crate::viewer::url::validate_web_url(url) else {
-            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "refused to open a URL that is not plain http(s)"
+            );
             return;
         };
         let url = url.as_str();
@@ -779,7 +777,10 @@ impl Window {
             return;
         }
         let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-            tracing::warn!(%url, "not a valid URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "not a valid URL"
+            );
             return;
         };
         let scheme_ok = ns_url.scheme().is_some_and(|s| {
@@ -789,11 +790,17 @@ impl Window {
             )
         });
         if !scheme_ok {
-            tracing::warn!(%url, "NSURL scheme is not http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "NSURL scheme is not http(s)"
+            );
             return;
         }
         if !NSWorkspace::sharedWorkspace().openURL(&ns_url) {
-            tracing::warn!(%url, "NSWorkspace failed to open the URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "NSWorkspace failed to open the URL"
+            );
         }
     }
 

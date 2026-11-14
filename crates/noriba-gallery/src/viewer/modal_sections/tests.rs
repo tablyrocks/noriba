@@ -10,6 +10,15 @@ fn calculate_total_height_includes_terminal_settings() {
     assert!(long > 200.0);
     assert_eq!(
         total,
-        2044.0 + (22.0 + 200.0 + 32.0) + (22.0 + long + 32.0) + (22.0 + 600.0 + 32.0)
+        2044.0
+            + (22.0 + 200.0 + 32.0)
+            + (22.0 + long + 32.0)
+            + (22.0 + 600.0 + 32.0) * 2.0
+            // #169: host-line link confirmations (plain + punycode, spoofing + alert),
+            // download + confirm, prompt + clear, leave.
+            + (22.0 + crate::target_wrap::browser_confirm_height(1) + 32.0)
+            + (22.0 + spoof_height() + 32.0)
+            + (22.0 + 200.0 + 32.0) * 2.0
+            + (22.0 + 260.0 + 32.0)
     );
 }

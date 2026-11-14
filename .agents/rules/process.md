@@ -68,7 +68,7 @@ Before altering or adding to core architecture, review the foundational design d
 Noriba uses declarative, manifest-driven quality assurance to track test coverage, behavioral guarantees, and manual verification requirements across all product areas.
 
 ### 1. Manifest Files Structure
-- Manifests are organized by functional area under `docs/qa/<area>.toml` (27 area manifests as of v0.5.36, such as `app-bundle.toml`, `ime.toml`, `mouse.toml`, `terminal-stream.toml`, `viewer-ipc.toml`, etc.).
+- Manifests are organized by functional area under `docs/qa/<area>.toml` (28 area manifests as of v0.5.39, such as `app-bundle.toml`, `browser.toml`, `ime.toml`, `mouse.toml`, `terminal-stream.toml`, `viewer-ipc.toml`, etc.).
 - Each manifest defines:
   ```toml
   area = "area-name"

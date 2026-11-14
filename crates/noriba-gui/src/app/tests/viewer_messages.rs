@@ -70,14 +70,23 @@ fn links_open_https_in_the_browser_and_md_in_the_viewer_and_nothing_else() {
     std::fs::write(&doc, "x").unwrap();
     std::fs::write(dir.path().join("b.md"), "y").unwrap();
     let (mut app, tid) = app_with_viewer(doc.to_str().unwrap());
-    app.on_viewer_message(r#"{"kind":"link","href":"https://example.com/x"}"#);
+    // #169: an https link whose text is its target opens in noriba's browser
+    // (the default), never through the OS opener.
+    app.on_viewer_message(
+        r#"{"kind":"link","href":"https://example.com/x","text":"https://example.com/x","source":"markdown"}"#,
+    );
     app.on_viewer_message(r#"{"kind":"link","href":"javascript:alert(1)"}"#);
     app.on_viewer_message(r#"{"kind":"link","href":"file:///etc/passwd"}"#);
     app.on_viewer_message(r##"{"kind":"link","href":"#section"}"##);
     assert_eq!(
-        app.window().test_opened_urls(),
-        vec!["https://example.com/x".to_string()]
+        app.state()
+            .browser
+            .get(tid)
+            .map(|b| b.url.as_str().to_owned()),
+        Some("https://example.com/x".to_string())
     );
+    assert!(app.window().test_opened_urls().is_empty());
+    assert!(app.modal_stack().is_empty());
     #[cfg(target_os = "macos")]
     crate::platform::macos::side_effects::record_for_test(false);
     app.on_viewer_message(r#"{"kind":"link","href":"b.md"}"#);

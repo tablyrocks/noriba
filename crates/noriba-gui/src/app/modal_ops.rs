@@ -13,7 +13,6 @@ use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMod
 use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
-use crate::dispatch::{self, WidgetAction};
 use crate::shortcut::ShortcutScheme;
 use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
@@ -24,7 +23,7 @@ use crate::state::shell_choice::{
 };
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
-use super::{App, ClickRoute, dispatch_button_to_gui, mode_for_click_count};
+use super::App;
 
 /// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
 /// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
@@ -109,6 +108,10 @@ impl App {
                 self.confirm_terminal_settings(settings, wsl);
                 return;
             }
+            ModalKeyAction::ClearBrowserData => {
+                self.ask_to_clear_browser_data();
+                return;
+            }
             _ => {}
         }
         let font_metrics = BodyMdCaretMetrics(&self.fonts);
@@ -175,6 +178,7 @@ impl App {
             ModalKeyAction::Cancel
             | ModalKeyAction::Confirm
             | ModalKeyAction::ShellPickerConfirm(_)
+            | ModalKeyAction::ClearBrowserData
             | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
@@ -298,6 +302,7 @@ impl App {
             &self.settings.notification,
             crate::os_notify::hint_for(self.window().os_notify_availability()),
         )
+        .with_open_links_in(self.settings.browser.open_links_in)
         .with_appearance(self.settings.appearance.app_theme())
         .with_os_apps_use_dark(self.os_apps_use_dark());
         self.push_modal(modal);
@@ -349,6 +354,13 @@ impl App {
             ModalForm::TerminalSettings(state) => Some(state.app_theme_to_commit()),
             _ => None,
         });
+        // #169: and the Web Browser tab's "Open links in" switch.
+        if let Some(open_links_in) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.open_links_in_to_commit()),
+            _ => None,
+        }) {
+            self.settings.browser.open_links_in = open_links_in;
+        }
         // v0.5.2: the OS notification buttons live in the modal too.
         if let Some((os, hide)) = self.state.modal_stack.last().and_then(|m| match &m.form {
             ModalForm::TerminalSettings(state) => Some(state.os_notify_to_commit()),
@@ -440,10 +452,42 @@ impl App {
         let popped = self.state.modal_stack.pop();
         self.pop_modal_surface();
         if popped.is_some() {
+            // The modal beneath comes to the front: a click or key aimed at
+            // the one that just closed must not land on its answer button.
+            self.restart_download_guards();
             self.action_history.push(ActionKind::ModalClose);
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         }
         popped
+    }
+
+    /// Removes the modal at `i` of the stack (not necessarily the top) and
+    /// keeps what is kept per modal in step: its native window id, and the
+    /// focus saved before it. The top modal hands focus back as it closes; a
+    /// modal beneath another gives its saved focus up to the one above (that
+    /// one now restores what was focused before the removed modal).
+    pub(in crate::app) fn remove_modal_at(&mut self, i: usize) {
+        if i + 1 == self.state.modal_stack.len() {
+            let _ = self.pop_modal();
+            let restored = self
+                .state
+                .focus_before_modal
+                .pop()
+                .unwrap_or(WidgetId::MainTerminal);
+            self.set_focused_widget(restored);
+            return;
+        }
+        self.state.modal_stack.remove(i);
+        if i < self.modal_surface_ids.len() {
+            self.modal_surface_ids.remove(i);
+        }
+        if i + 1 < self.state.focus_before_modal.len() {
+            self.state.focus_before_modal.remove(i + 1);
+        }
+        self.pop_modal_surface();
+        self.action_history.push(ActionKind::ModalClose);
+        self.refresh_blink_tick_awake();
+        self.invalidate();
     }
 
     /// Dismiss the top modal as a cancellation (Escape, scrim click, the
@@ -451,6 +495,8 @@ impl App {
     /// `on_complete`; `drive_modal_animation` finishes the pop once it's
     /// done.
     pub fn close_top_modal_cancel(&mut self) {
+        // #169: a page waiting on this modal gets the answer that declines.
+        self.decline_top_browser_modal();
         self.close_top_modal_confirm_with(|_app| {});
     }
 
@@ -492,10 +538,24 @@ impl App {
                     self.commit_primary_action();
                 }
             }
+            // Enter on a page dialog does what the focused control does.
+            ModalForm::BrowserDialog { .. } => match modal.browser_slot() {
+                // Enter on the box toggles it; it does not answer.
+                Some(crate::state::modal::BrowserSlot::Stop) => {
+                    self.toggle_stop_checked();
+                }
+                Some(crate::state::modal::BrowserSlot::Secondary) => self.close_top_modal_cancel(),
+                _ => {
+                    self.confirm_top_browser_modal();
+                }
+            },
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. }
-            | ModalForm::OpenExternal { .. } => {
+            | ModalForm::OpenExternal { .. }
+            | ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => {
                 if modal.focused_ordinal == 1 {
                     self.commit_destructive_action();
                 } else {
@@ -529,7 +589,7 @@ impl App {
     /// `primary_enabled` gate alone — defensive because this also runs
     /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just
     /// the Enter key.
-    fn commit_primary_action(&mut self) {
+    pub(super) fn commit_primary_action(&mut self) {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
         };
@@ -593,6 +653,9 @@ impl App {
                 self.confirm_terminal_settings(settings, wsl);
             }
             ModalForm::About { .. } => self.close_top_modal_cancel(),
+            ModalForm::BrowserDialog { .. } => {
+                self.confirm_top_browser_modal();
+            }
             _ => {}
         }
     }
@@ -604,7 +667,7 @@ impl App {
     /// (the same single point of truth as the PreviewCard ✕ button);
     /// `ExitApp` flushes the workspace synchronously, drops every
     /// session (killing its PTY), and posts `WM_QUIT`.
-    fn commit_destructive_action(&mut self) {
+    pub(super) fn commit_destructive_action(&mut self) {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
         };
@@ -614,6 +677,17 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let prev_active = app.state.active_terminal;
                     let watched = app.viewer_watched_generations();
+                    // #169: the project's pages are answered and closed first.
+                    let doomed: Vec<_> = app
+                        .state
+                        .projects
+                        .iter()
+                        .filter(|p| p.id == pid)
+                        .flat_map(|p| p.terminals.iter().map(|t| t.id))
+                        .collect();
+                    for tid in doomed {
+                        app.release_browser(tid);
+                    }
                     let terminal_ids = app.state.delete_project_cascade(pid);
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
@@ -642,6 +716,12 @@ impl App {
                             .open_path(std::path::Path::new(&target), is_dir);
                     }
                 });
+            }
+            ModalForm::OpenInBrowser { .. }
+            | ModalForm::BrowserDialog { .. }
+            | ModalForm::BrowserDownload { .. }
+            | ModalForm::ClearBrowserData => {
+                self.confirm_top_browser_modal();
             }
             ModalForm::ExitApp { .. } => {
                 self.close_top_modal_confirm_with(|app| {
@@ -724,277 +804,5 @@ impl App {
             .last()
             .map(|m| !matches!(m.animation, ModalAnimation::Idle))
             .unwrap_or(false)
-    }
-
-    /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
-    /// Task 14). Returns `Some(ClickRoute)` only for `MainTerminalBody` —
-    /// the one action whose caller (`Runner::on_mouse_down`) still needs
-    /// to know the routing decision to keep its own drag/release
-    /// bookkeeping (`pressed_route`, `dragging`) in sync. Every other
-    /// arm is fully self-contained and returns `None`.
-    pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
-        self.action_history.push(ActionKind::Dispatch {
-            action_variant: format!("{action:?}")
-                .split('{')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string(),
-        });
-        match action {
-            WidgetAction::NewProject => {
-                self.push_modal(Modal::new_project());
-                None
-            }
-            WidgetAction::SelectProject(pid) => {
-                let prev_active = self.state.active_terminal;
-                self.state.set_active_project(pid);
-                self.action_history.push(ActionKind::ProjectSwitch {
-                    pid: format!("{pid:?}"),
-                });
-                self.start_gradient_transition(prev_active, self.state.active_terminal);
-                self.mark_dirty();
-                None
-            }
-            WidgetAction::EditProject(pid) => {
-                // `EditProjectButton` is only ever drawn for non-default
-                // projects (S1); this guard is defensive against a stray
-                // dispatch for one that isn't.
-                let project = self.state.projects.iter().find(|p| p.id == pid)?;
-                if project.is_default {
-                    return None;
-                }
-                let name = project.name.clone();
-                let passcode = project.passcode.as_deref();
-                self.push_modal(Modal::rename_project(pid, &name, passcode));
-                None
-            }
-            WidgetAction::DeleteProject(pid) => {
-                // `DeleteProjectButton` is only ever drawn for non-default
-                // projects (Task 17); this guard is defensive against a
-                // stray dispatch for one that isn't.
-                let project = self.state.projects.iter().find(|p| p.id == pid)?;
-                if project.is_default {
-                    return None;
-                }
-                let name = project.name.clone();
-                let count = project.terminals.len();
-                self.push_modal(Modal::delete_project(pid, name, count));
-                None
-            }
-            WidgetAction::OpenShellPicker => {
-                self.request_new_terminal();
-                None
-            }
-            WidgetAction::SelectTerminal(tid) => {
-                self.set_active_terminal(tid);
-                None
-            }
-            WidgetAction::CloseTerminal(tid) => {
-                self.request_close_terminal(tid);
-                None
-            }
-            WidgetAction::CarouselPrev => {
-                self.state.carousel_prev();
-                None
-            }
-            WidgetAction::CarouselNext => {
-                // The cards are `terminal_rows` (local, then remote), not the
-                // local terminals alone.
-                let card_count = self
-                    .state
-                    .active_project
-                    .map(|pid| self.state.terminal_rows(pid).len())
-                    .unwrap_or(0);
-                self.state.carousel_next(card_count);
-                None
-            }
-            WidgetAction::StartSplitterDrag { at_x } => {
-                self.start_splitter_drag(at_x);
-                None
-            }
-            WidgetAction::StartViewerSplitterDrag { at_x } => {
-                self.start_viewer_splitter_drag(at_x);
-                None
-            }
-            WidgetAction::ViewerSetMode(tid, mode) => {
-                self.viewer_set_mode(tid, mode);
-                None
-            }
-            WidgetAction::ViewerSetCopyFormat(format) => {
-                self.viewer_set_copy_format(format);
-                None
-            }
-            WidgetAction::ViewerClose(tid) => {
-                self.close_viewer(tid);
-                None
-            }
-            WidgetAction::ViewerFocusBody => {
-                self.viewer_focus_body();
-                None
-            }
-            WidgetAction::MainTerminalBody {
-                x_in_body,
-                y_in_body,
-                button,
-                click_count,
-                mods,
-            } => {
-                // No session to select in or forward mouse bytes to.
-                self.state.active_terminal?;
-                // A primary press on the terminal takes keyboard focus back
-                // from the viewer page (cursor solid again, chords and close
-                // target the terminal). The click itself is routed as usual.
-                if matches!(button, dispatch::MouseButton::Left) {
-                    self.set_viewer_focused(false);
-                }
-                // `x_in_body`/`y_in_body` are in DIP, relative to the
-                // body rect's origin (see `dispatch::widget_id_to_action`).
-                // Adding the origin back recovers the hit point in DIP;
-                // multiplying by `present_scale()` recovers the physical
-                // client-pixel coordinate `handle_mouse_click` /
-                // `begin_selection` expect (both feed `pixel_to_cell_math`,
-                // which divides by `present_scale()` internally).
-                let body = self.main_terminal_body_rect()?;
-                let scale = self.present_scale();
-                let x = ((x_in_body + body.x) * scale) as i32;
-                let y = ((y_in_body + body.y) * scale) as i32;
-                let gui_button = dispatch_button_to_gui(button);
-                // v0.4.15: the right button pastes / forwards / does nothing
-                // (spec §3.3.3); it never starts a selection.
-                if matches!(button, dispatch::MouseButton::Right) {
-                    return Some(self.handle_right_press(x, y, mods));
-                }
-                let route = self.handle_mouse_click(gui_button, x, y, mods);
-                if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {
-                    self.begin_selection(x, y, mode_for_click_count(click_count));
-                }
-                Some(route)
-            }
-            WidgetAction::RemoteInput(action) => {
-                self.dispatch_remote_input(action);
-                None
-            }
-            WidgetAction::MainTerminalClose => {
-                if let Some(tid) = self.state.active_terminal {
-                    self.request_close_terminal(tid);
-                }
-                None
-            }
-            WidgetAction::ModalScrimClick => {
-                if let Some(modal) = self.state.modal_stack.last()
-                    && modal.scrim_close_ok
-                {
-                    self.close_top_modal_cancel();
-                }
-                None
-            }
-            WidgetAction::ModalFrameClick => {
-                // Absorb the click; the modal panel itself is not an
-                // interactive control, but we must not fall through to
-                // the scrim (which would close a `scrim_close_ok`
-                // modal for a click that visibly landed on the panel).
-                None
-            }
-            WidgetAction::ModalConfirm => {
-                self.confirm_top_modal();
-                None
-            }
-            WidgetAction::ModalPrimary => {
-                self.commit_primary_action();
-                None
-            }
-            WidgetAction::ModalDestructive => {
-                self.commit_destructive_action();
-                None
-            }
-            WidgetAction::ModalCancel => {
-                self.close_top_modal_cancel();
-                None
-            }
-            WidgetAction::ModalFocusTextField => {
-                if self.state.modal_stack.last_mut().is_some() {
-                    self.set_focused_widget(WidgetId::ModalTextField);
-                    if let Some(modal) = self.state.modal_stack.last_mut() {
-                        modal.focused_ordinal = 0;
-                    }
-                    self.invalidate();
-                }
-                None
-            }
-            WidgetAction::ModalFocusPasscodeField => {
-                if self.state.modal_stack.last_mut().is_some() {
-                    self.set_focused_widget(WidgetId::ModalPasscodeField);
-                    if let Some(modal) = self.state.modal_stack.last_mut() {
-                        modal.focused_ordinal = 1;
-                    }
-                    self.invalidate();
-                }
-                None
-            }
-            WidgetAction::ShellPickerConfirm(shell) => {
-                self.confirm_shell_picker(shell);
-                None
-            }
-            WidgetAction::OpenTerminalSettings => {
-                self.open_terminal_settings_modal();
-                None
-            }
-            WidgetAction::TogglePreviews => {
-                self.toggle_previews();
-                None
-            }
-            WidgetAction::ToggleSidebar => {
-                self.toggle_sidebar();
-                None
-            }
-            WidgetAction::TerminalSettingsClick(widget) => {
-                let new_focus = if let Some(modal) = self.state.modal_stack.last_mut()
-                    && let ModalForm::TerminalSettings(state) = &mut modal.form
-                {
-                    state.handle_click(widget);
-                    Some(state.focused_widget_id())
-                } else {
-                    None
-                };
-                if let Some(focus) = new_focus {
-                    self.set_focused_widget(focus);
-                    self.invalidate();
-                }
-                None
-            }
-            WidgetAction::TerminalSettingsScrollbarDown { at_y } => {
-                if let Some(modal) = self.state.modal_stack.last_mut()
-                    && let ModalForm::TerminalSettings(state) = &mut modal.form
-                {
-                    state.start_scrollbar_drag(at_y);
-                    self.invalidate();
-                }
-                None
-            }
-            WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y } => {
-                if let Some(modal) = self.state.modal_stack.last_mut()
-                    && let ModalForm::TerminalSettings(state) = &mut modal.form
-                {
-                    state.start_scheme_scrollbar_drag(at_y);
-                    self.invalidate();
-                }
-                None
-            }
-            WidgetAction::TerminalReconnect(tid) if self.terminal_is_dead(tid) => {
-                if let Err(err) = self.reconnect_terminal(tid) {
-                    tracing::warn!(?err, ?tid, "failed to reconnect terminal");
-                }
-                self.mark_dirty();
-                None
-            }
-            WidgetAction::TerminalClose(tid) if self.terminal_is_dead(tid) => {
-                self.close_terminal(tid);
-                None
-            }
-            // #213: a stale hit (clicked again before the next paint) on a
-            // terminal that is no longer dead does nothing.
-            WidgetAction::TerminalReconnect(_) | WidgetAction::TerminalClose(_) => None,
-        }
     }
 }

@@ -1,5 +1,7 @@
 use super::modal::{draw_modal_button, draw_modal_text_field};
-use super::settings_tabs::{draw_appearance_tab, draw_notifications_tab, draw_tab_strip};
+use super::settings_tabs::{
+    draw_appearance_tab, draw_notifications_tab, draw_tab_strip, draw_web_browser_tab,
+};
 use super::*;
 use crate::state::modal::terminal_settings::SettingsTab;
 
@@ -18,6 +20,7 @@ pub(super) fn draw_terminal_settings(
         SettingsTab::Terminal => draw_terminal_tab(canvas, fonts, palette, frame.rect, view, alpha),
         SettingsTab::Appearance => draw_appearance_tab(canvas, fonts, palette, view, alpha),
         SettingsTab::Notifications => draw_notifications_tab(canvas, fonts, palette, view, alpha),
+        SettingsTab::WebBrowser => draw_web_browser_tab(canvas, fonts, palette, view, alpha),
     }
     draw_modal_button(canvas, fonts, palette, &view.cancel_button);
     draw_modal_button(canvas, fonts, palette, &view.save_button);

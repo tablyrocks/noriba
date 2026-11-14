@@ -35,8 +35,8 @@ use super::input::{
 };
 use super::timer::{
     WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
-    WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY,
-    WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_BROWSER, WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
+    WM_NORIBA_TRAY, WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -145,11 +145,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 match size_kind {
                     x if x == SIZE_MINIMIZED => {
                         super::viewer::set_minimized(hwnd, true);
+                        super::browser::set_minimized(hwnd, true);
                         call_handler(DispatchOp::Minimize);
                         // Existing behavior: App::resize early-returns on 0x0 so no need to skip the Resize dispatch.
                     }
                     x if x == SIZE_RESTORED || x == SIZE_MAXIMIZED => {
                         super::viewer::set_minimized(hwnd, false);
+                        super::browser::set_minimized(hwnd, false);
                         call_handler(DispatchOp::Restore);
                     }
                     _ => {}
@@ -218,6 +220,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             m if m == WM_NORIBA_VIEWER => {
                 super::viewer::on_viewer_message(hwnd);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_BROWSER => {
+                super::browser::on_browser_message(hwnd);
                 LRESULT(0)
             }
             m if m == WM_NORIBA_OS_NOTIFY => {
@@ -568,6 +574,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             WM_NCDESTROY => {
+                super::browser::shutdown(hwnd);
                 super::viewer::shutdown(hwnd);
                 super::viewer_slots::remove(hwnd);
                 super::frame_flags::remove(hwnd);

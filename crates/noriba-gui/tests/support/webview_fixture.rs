@@ -126,6 +126,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        noriba_gui::window::shutdown_viewers();
+        noriba_gui::window::shutdown_webviews();
     }
 }

@@ -411,7 +411,13 @@ fn view_goto_and_find_send_their_requests_and_print_the_data() {
     let (req, _, _) = run_view(&["view", "outline"], IpcResponse::ok());
     assert_eq!(req, IpcRequest::Outline { terminal: t() });
     let (req, _, _) = run_view(&["view", "status"], IpcResponse::ok());
-    assert_eq!(req, IpcRequest::ViewStatus { terminal: t() });
+    assert_eq!(
+        req,
+        IpcRequest::ViewStatus {
+            terminal: t(),
+            slot: None
+        }
+    );
 }
 
 #[test]
@@ -544,4 +550,121 @@ fn terminal_open_resolves_a_relative_cwd_against_the_cli_cwd() {
 
     let (req, _, _) = run_view(&["terminal", "open"], IpcResponse::ok_with_data("tid-2"));
     assert_eq!(cwd_of(req), None, "no --cwd: noriba picks the caller's cwd");
+}
+
+fn cli_in(server: &IpcServer) -> Command {
+    let mut c = cli();
+    c.env("NORIBA_TERMINAL_ID", "tid-1")
+        .env("NORIBA_IPC", server.endpoint());
+    c
+}
+
+#[test]
+fn view_open_with_a_url_sends_open_url_without_resolving_a_path() {
+    let cases: [&[&str]; 2] = [
+        &["view", "open", "https://a.example/x"],
+        &["open", "https://a.example/x"],
+    ];
+    for args in cases {
+        let (req, out, _) = run_view(args, IpcResponse::ok());
+        assert_eq!(
+            req,
+            IpcRequest::OpenUrl {
+                terminal: "tid-1".into(),
+                url: "https://a.example/x".into(),
+            },
+            "{args:?}"
+        );
+        assert_eq!(out.status.code(), Some(0));
+    }
+}
+
+#[test]
+fn view_open_refuses_a_bad_url_locally() {
+    let server = unique_server();
+    let out = cli_in(&server)
+        .args(["view", "open", "https://user:pw@a.example/"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("userinfo"), "{err}");
+    assert!(!err.contains("pw@"), "{err}");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(server.try_recv().is_none(), "nothing may be sent");
+}
+
+#[test]
+fn view_open_url_with_at_is_a_usage_error() {
+    let server = unique_server();
+    let out = cli_in(&server)
+        .args(["view", "open", "https://a.example/x", "p.3"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("URL"),
+        "{out:?}"
+    );
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(server.try_recv().is_none());
+}
+
+#[test]
+fn a_relative_path_named_like_http_is_still_a_file() {
+    let (req, out, _) = run_view(&["view", "open", "http-notes.md"], IpcResponse::ok());
+    assert!(
+        matches!(&req, IpcRequest::Open { path, at: None, .. } if path.ends_with("http-notes.md")),
+        "{req:?}"
+    );
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn close_and_status_send_the_chosen_slot() {
+    use noriba_viewer::protocol::Slot;
+    let cases: [(&[&str], Option<Slot>, bool); 4] = [
+        (&["view", "close", "--web"], Some(Slot::Web), true),
+        (&["view", "close", "--file"], Some(Slot::File), true),
+        (&["view", "status", "--web"], Some(Slot::Web), false),
+        (&["view", "status"], None, false),
+    ];
+    for (args, slot, is_close) in cases {
+        let (req, out, _) = run_view(args, IpcResponse::ok());
+        let terminal = "tid-1".to_string();
+        let want = if is_close {
+            IpcRequest::Close { terminal, slot }
+        } else {
+            IpcRequest::ViewStatus { terminal, slot }
+        };
+        assert_eq!(req, want, "{args:?}");
+        assert_eq!(out.status.code(), Some(0));
+    }
+}
+
+#[test]
+fn view_status_prints_the_host_answer_as_is() {
+    let (_, out, _) = run_view(
+        &["view", "status", "--web"],
+        IpcResponse::ok_with_data("https://a.example/p (Web, \"T\")"),
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "https://a.example/p (Web, \"T\")\n"
+    );
+}
+
+/// An older noriba knows `view open` for files but not the URL op: the text
+/// must name the URL form, not claim `view open` is unsupported.
+#[test]
+fn an_old_noriba_rejecting_a_url_open_names_the_url_form() {
+    let (req, out, _) = run_view(
+        &["view", "open", "https://a.example/"],
+        IpcResponse::err("bad request: unknown variant `openurl`, expected one of `open`, `close`"),
+    );
+    assert!(matches!(req, IpcRequest::OpenUrl { .. }), "{req:?}");
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("`view open <URL>`"), "{err}");
+    assert!(!err.contains("`view open` ("), "{err}");
 }

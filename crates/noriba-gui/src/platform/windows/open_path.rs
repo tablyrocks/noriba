@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{PCWSTR, w};
 
@@ -20,6 +22,8 @@ struct TestState {
     opened: Vec<PathBuf>,
     /// The `is_dir` flag of each recorded `open_path`.
     opened_is_dir: Vec<bool>,
+    /// Each path `show_in_folder` was asked to reveal.
+    shown: Vec<PathBuf>,
     wsl_default: Option<String>,
 }
 
@@ -74,6 +78,42 @@ impl Window {
         if (result.0 as isize) <= 32 {
             tracing::warn!(path = %path.display(), "ShellExecuteW failed to open the path");
         }
+    }
+
+    /// Reveal `path` in Explorer with the item selected (`SHOpenFolderAndSelectItems`):
+    /// the file itself is never opened or run. Best effort: a failure is only
+    /// logged. Test windows record the path instead.
+    pub fn show_in_folder(&self, path: &Path) {
+        if with_test(self.hwnd, |t| t.shown.push(path.to_path_buf())).is_some() {
+            return;
+        }
+        if let Err(e) = super::webview_common::ensure_com() {
+            tracing::warn!(error = %e, "COM is not available to show a file in its folder");
+            return;
+        }
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let mut pidl = std::ptr::null_mut();
+            if let Err(e) = SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None) {
+                tracing::warn!(error = %e, "the path could not be parsed to show it in its folder");
+                return;
+            }
+            if let Err(e) = SHOpenFolderAndSelectItems(pidl, None, 0) {
+                tracing::warn!(error = %e, "Explorer could not show the file in its folder");
+            }
+            ILFree(Some(pidl));
+        }
+    }
+
+    /// Test-only: the paths `show_in_folder` was asked to reveal on a window
+    /// made by `create_test*`.
+    #[doc(hidden)]
+    pub fn test_shown_in_folder(&self) -> Vec<PathBuf> {
+        with_test(self.hwnd, |t| t.shown.clone()).unwrap_or_default()
     }
 
     /// Test-only: the paths `open_path` was asked to open on a window made by

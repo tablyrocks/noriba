@@ -3,6 +3,7 @@
 use super::{Cli, HelpTopic, UsageError, parse_args};
 use crate::usage::render_usage;
 use noriba_viewer::location::Location;
+use noriba_viewer::protocol::Slot;
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -315,8 +316,8 @@ fn viewer_aliases_parse_like_the_namespaced_form() {
     };
     assert_eq!(ok(&["open", "a.md"]), plain);
     assert_eq!(ok(&["view", "open", "a.md"]), plain);
-    assert_eq!(ok(&["close"]), Cli::Close);
-    assert_eq!(ok(&["view", "close"]), Cli::Close);
+    assert_eq!(ok(&["close"]), Cli::Close { slot: None });
+    assert_eq!(ok(&["view", "close"]), Cli::Close { slot: None });
 }
 
 #[test]
@@ -357,7 +358,7 @@ fn view_subcommands_parse() {
     assert!(parse(&["view", "find", "--nth", "abc", "x"]).is_err());
     assert!(parse(&["view", "find", "--bogus", "x"]).is_err());
     assert_eq!(ok(&["view", "outline"]), Cli::Outline);
-    assert_eq!(ok(&["view", "status"]), Cli::ViewStatus);
+    assert_eq!(ok(&["view", "status"]), Cli::ViewStatus { slot: None });
     assert!(parse(&["view", "outline", "junk"]).is_err());
     assert!(parse(&["view", "status", "junk"]).is_err());
     assert!(parse(&["view", "frob"]).is_err());
@@ -613,4 +614,56 @@ fn usage_mentions_terminal_subcommands() {
     ] {
         assert!(render_usage().contains(s), "{s}");
     }
+}
+
+#[test]
+fn view_close_and_status_take_web_or_file() {
+    assert_eq!(
+        parse(&["view", "close", "--web"]),
+        Ok(Cli::Close {
+            slot: Some(Slot::Web)
+        })
+    );
+    assert_eq!(
+        parse(&["view", "close", "--file"]),
+        Ok(Cli::Close {
+            slot: Some(Slot::File)
+        })
+    );
+    assert_eq!(
+        parse(&["view", "status", "--file"]),
+        Ok(Cli::ViewStatus {
+            slot: Some(Slot::File)
+        })
+    );
+    assert_eq!(
+        parse(&["view", "status", "--web"]),
+        Ok(Cli::ViewStatus {
+            slot: Some(Slot::Web)
+        })
+    );
+    assert_eq!(parse(&["close"]), Ok(Cli::Close { slot: None }));
+    assert!(parse(&["view", "close", "--web", "--file"]).is_err());
+    assert!(parse(&["view", "status", "--file", "--web"]).is_err());
+    assert!(parse(&["view", "close", "--web", "junk"]).is_err());
+}
+
+#[test]
+fn a_url_after_open_is_kept_whole_and_never_split_as_a_quote() {
+    for url in [
+        "https://a.example:8080/x",
+        "http://a.example/x:12",
+        "HTTPS://A.example/",
+    ] {
+        assert_eq!(
+            ok(&["view", "open", url]),
+            Cli::Open {
+                path: OsString::from(url),
+                at: None
+            },
+            "{url}"
+        );
+    }
+    let e = parse(&["view", "open", "https://a.example/x", "p.3"]).unwrap_err();
+    assert!(e.0.contains("URL"), "{e:?}");
 }

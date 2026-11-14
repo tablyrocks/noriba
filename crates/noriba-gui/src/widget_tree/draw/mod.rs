@@ -53,6 +53,10 @@ use preview::draw_preview_carousel;
 mod main_terminal;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
 
+mod browser;
+pub use browser::browser_body_rect;
+use browser::draw_browser_container;
+
 mod remote;
 pub use remote::remote_scale;
 
@@ -69,6 +73,7 @@ mod hover;
 use hover::draw_hover_overlay;
 
 mod modal;
+mod modal_host;
 pub use modal::draw_modal_window;
 use modal::{draw_modal, draw_scrim, push_modal_hits};
 
@@ -181,6 +186,14 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_viewer_container(canvas, fonts, palette, shadows, target, *rect, *tid, view)
+            }
+            WidgetNode::BrowserContainer { rect, tid, view } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_browser_container(canvas, fonts, palette, shadows, target, *rect, *tid, view)
             }
             WidgetNode::ProjectHeaderBar {
                 rect,

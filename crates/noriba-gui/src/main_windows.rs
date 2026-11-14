@@ -291,7 +291,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     run_event_loop(hwnd, &mut runner);
     // spike 2026-10-06: WebView2 objects alive when `main` returns raise an
     // exception at teardown that the SEH filter records as a crash.
-    noriba_gui::window::shutdown_viewers();
+    noriba_gui::window::shutdown_webviews();
     noriba_gui::window::shutdown_os_notifications();
     noriba_gui::window::shutdown_status_item();
     drop(runner);

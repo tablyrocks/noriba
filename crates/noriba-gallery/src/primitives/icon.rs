@@ -53,6 +53,22 @@ pub enum IconName {
     LinkOff,
     /// monitor: a remote host of an unknown OS (#158).
     Computer,
+    /// `<-`: browser back (#169).
+    ArrowBack,
+    /// `->`: browser forward (#169).
+    ArrowForward,
+    /// circular arrow: browser reload (#169).
+    Refresh,
+    /// filled square: stop loading (#169).
+    Stop,
+    /// closed padlock: https without errors (#169).
+    Lock,
+    /// open padlock: plain http (#169).
+    LockOpen,
+    /// arrow out of a box: open in the OS browser (#169).
+    OpenInNew,
+    /// globe: the web pane of a terminal (#169).
+    Language,
 }
 
 impl IconName {
@@ -83,6 +99,14 @@ impl IconName {
             Self::Description => '\u{e873}',
             Self::LinkOff => '\u{e16f}',
             Self::Computer => '\u{e30a}',
+            Self::ArrowBack => '\u{e5c4}',
+            Self::ArrowForward => '\u{e5c8}',
+            Self::Refresh => '\u{e5d5}',
+            Self::Stop => '\u{e047}',
+            Self::Lock => '\u{e897}',
+            Self::LockOpen => '\u{e898}',
+            Self::OpenInNew => '\u{e89e}',
+            Self::Language => '\u{e894}',
         }
     }
 }

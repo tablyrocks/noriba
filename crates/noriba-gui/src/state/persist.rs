@@ -12,19 +12,19 @@ use std::time::{Duration, Instant};
 use noriba_config::settings::SettingsState;
 use noriba_config::settings_io;
 use noriba_config::workspace::{
-    CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedProject, PersistedShellChoice,
+    CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedFront, PersistedProject, PersistedShellChoice,
     PersistedTerminalSpec, WorkspaceState,
 };
 use noriba_config::workspace_io::{self, WorkspacePath};
 use serde::Serialize;
 
+use crate::browser::pane::PaneFront;
 use crate::cwd_sync::is_pathlike_title;
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{HiddenRows, Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::state::window_state::WindowState;
-use crate::viewer::state::ViewerHub;
 use crate::widget_id::NewTerminalShell;
 use crate::widget_id::WidgetId;
 
@@ -44,12 +44,12 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
         projects: state
             .projects
             .iter()
-            .map(|p| persisted_project(p, &state.viewer))
+            .map(|p| persisted_project(p, state))
             .collect(),
     }
 }
 
-fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
+fn persisted_project(p: &Project, state: &AppState) -> PersistedProject {
     PersistedProject {
         id: p.id.into_uuid(),
         name: p.name.clone(),
@@ -59,19 +59,25 @@ fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
         terminals: p
             .terminals
             .iter()
-            .map(|t| persisted_terminal(t, viewer))
+            .map(|t| persisted_terminal(t, state))
             .collect(),
     }
 }
 
-fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminalSpec {
+fn persisted_terminal(t: &TerminalSpec, state: &AppState) -> PersistedTerminalSpec {
     PersistedTerminalSpec {
         id: t.id.into_uuid(),
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
-        viewer: viewer.persisted(t.id),
+        viewer: state.viewer.persisted(t.id),
         messaging: t.messaging.clone(),
+        browser: state.browser.persisted(t.id),
+        front: if state.effective_front(t.id) == Some(PaneFront::Web) {
+            PersistedFront::Web
+        } else {
+            PersistedFront::File
+        },
     }
 }
 
@@ -117,6 +123,8 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            browser: Default::default(),
+            pane_front: HashMap::new(),
             remote: Default::default(), // #87: runtime-only, never persisted
             remote_input: None,
             next_reply_seq: 0,
@@ -133,6 +141,14 @@ impl AppState {
         for t in ws.projects.iter().flat_map(|p| &p.terminals) {
             if let Some(v) = &t.viewer {
                 state.viewer.restore(TerminalId::from_uuid(t.id), v.clone());
+            }
+            // A stored URL that no longer parses is dropped; the terminal
+            // (and its file, if any) restores normally.
+            if let Some(b) = &t.browser
+                && state.browser.restore(TerminalId::from_uuid(t.id), b)
+                && t.front == PersistedFront::Web
+            {
+                state.set_front(TerminalId::from_uuid(t.id), PaneFront::Web);
             }
         }
         state.seed_project_mru();
@@ -801,6 +817,7 @@ mod tests {
             viewer: Default::default(),
             appearance: Default::default(),
             sidebar: Default::default(),
+            browser: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -853,6 +870,7 @@ mod tests {
             viewer: Default::default(),
             appearance: Default::default(),
             sidebar: Default::default(),
+            browser: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

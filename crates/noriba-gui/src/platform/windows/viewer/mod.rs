@@ -11,7 +11,7 @@ mod resources;
 pub mod test_seams;
 mod webview;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
@@ -91,8 +91,6 @@ thread_local! {
     static HOSTS: RefCell<HashMap<isize, ViewerHost>> = RefCell::new(HashMap::new());
     static INTERNAL: RefCell<VecDeque<(isize, Internal)>> = const { RefCell::new(VecDeque::new()) };
     static OUTBOX: RefCell<VecDeque<(isize, ViewerEvent)>> = const { RefCell::new(VecDeque::new()) };
-    /// `CoInitializeEx` succeeded on this thread (balanced in `shutdown_all`).
-    static COM_INITIALIZED: Cell<bool> = const { Cell::new(false) };
     /// What the App and the window said since the host last looked, kept
     /// outside the host: `declare` / `set_minimized` can run while the host
     /// is taken out (a COM call made from `with_host` pumps messages).
@@ -351,8 +349,8 @@ pub(super) fn shutdown(hwnd: HWND) {
     OUTBOX.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
 }
 
-/// Before `main` returns (spike 2): close and release every WebView of
-/// this thread, then balance `CoInitializeEx`. A WebView still being
+/// Before `main` returns (spike 2): close and release every viewer WebView of
+/// this thread (`window::shutdown_webviews` then balances `CoInitializeEx`). A WebView still being
 /// created is first let finish (for at most `SETTLE_LIMIT`), so its
 /// controller can be closed instead of outliving `main`.
 pub fn shutdown_all() {
@@ -370,9 +368,8 @@ pub fn shutdown_all() {
     INBOX.with(|m| m.borrow_mut().clear());
     CONFIGURED.with(|c| c.borrow_mut().clear());
     DEFERRED.with(|d| d.borrow_mut().clear());
-    if COM_INITIALIZED.with(|c| c.replace(false)) {
-        unsafe { windows::Win32::System::Com::CoUninitialize() };
-    }
+    // `CoUninitialize` is not here: `window::shutdown_webviews` runs it once,
+    // after the browser hosts shut down too.
 }
 
 /// How long `shutdown_all` waits for a WebView that is still being created.
@@ -383,7 +380,7 @@ const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 fn close_queued(items: Vec<Internal>) {
     for item in items {
         if let Internal::ControllerCreated(Ok(cc)) = item {
-            webview::close_unattached(&cc);
+            super::webview_common::close_unattached(&cc, "viewer");
         }
     }
 }
@@ -411,57 +408,12 @@ fn settle_creations(limit: std::time::Duration) {
 }
 
 fn settle_creations_now(limit: std::time::Duration) {
-    use windows::Win32::Graphics::Gdi::ValidateRect;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-        TranslateMessage, WM_PAINT,
-    };
-    let deadline = std::time::Instant::now() + limit;
-    while any_creating() && std::time::Instant::now() < deadline {
-        let hosts: Vec<isize> = HOSTS.with(|h| h.borrow().keys().copied().collect());
-        let own = |w: HWND| {
-            hosts
-                .iter()
-                .any(|k| super::modal::is_own_window(HWND(*k as *mut core::ffi::c_void), w))
-        };
-        // Bounded: a message source that never runs dry cannot hold the exit.
-        for _ in 0..256 {
-            let mut msg = MSG::default();
-            if !unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
-                break;
-            }
-            if own(msg.hwnd) {
-                if msg.message == WM_PAINT {
-                    // Otherwise it is generated again at once.
-                    let _ = unsafe { ValidateRect(Some(msg.hwnd), None) };
-                }
-                continue;
-            }
-            unsafe {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-        for k in &hosts {
-            flush(HWND(*k as *mut core::ffi::c_void));
-        }
-        unsafe {
-            MsgWaitForMultipleObjects(None, false, 10, QS_ALLINPUT);
-        }
-    }
-}
-
-/// `CoInitializeEx(COINIT_APARTMENTTHREADED)` once on this thread.
-pub(super) fn ensure_com() -> Result<(), String> {
-    if COM_INITIALIZED.with(Cell::get) {
-        return Ok(());
-    }
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
-        .ok()
-        .map_err(|e| format!("CoInitializeEx: {e}"))?;
-    COM_INITIALIZED.with(|c| c.set(true));
-    Ok(())
+    super::webview_common::settle::settle_until(
+        limit,
+        any_creating,
+        || HOSTS.with(|h| h.borrow().keys().copied().collect()),
+        |k| flush(HWND(k as *mut core::ffi::c_void)),
+    );
 }
 
 /// Minimize / restore: a minimized window hides the WebView (it stops

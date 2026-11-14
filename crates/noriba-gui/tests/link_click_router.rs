@@ -13,7 +13,7 @@ use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::ModalForm;
-use noriba_gui::window::{MOD_CMD, MOD_CTRL, MouseButton};
+use noriba_gui::window::{MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
 struct QuietHost;
@@ -91,6 +91,14 @@ impl Fixture {
         self.router
             .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Left, x, y);
     }
+    /// The URL of the page open in this terminal's browser pane, if any.
+    fn browser_url(&self) -> Option<String> {
+        self.app
+            .state()
+            .browser
+            .get(self.tid)
+            .map(|b| b.url.as_str().to_owned())
+    }
     fn open_external_target(&self) -> Option<String> {
         self.app.modal_stack().iter().find_map(|m| match &m.form {
             ModalForm::OpenExternal { target, .. } => Some(target.clone()),
@@ -106,12 +114,32 @@ fn is_sgr_press_and_release(bytes: &[u8]) -> bool {
 }
 
 #[test]
-fn ctrl_click_on_a_url_asks_and_does_not_select() {
+fn ctrl_click_on_a_url_opens_it_in_noriba_and_does_not_select() {
     for scheme in SCHEMES {
         let mut f = fixture(scheme);
         let at = f.cell(6, 0);
         f.feed(b"see https://a.example/x");
         f.click(at, f.primary);
+        // #169: the default destination is noriba's own browser, no prompt.
+        assert_eq!(
+            f.browser_url().as_deref(),
+            Some("https://a.example/x"),
+            "{scheme:?}"
+        );
+        assert_eq!(f.open_external_target(), None, "{scheme:?}");
+        assert_eq!(f.app.selected_text(), None, "{scheme:?}");
+        assert!(f.outgoing().is_empty(), "{scheme:?}");
+    }
+}
+
+#[test]
+fn shift_ctrl_click_on_a_url_asks_before_the_os_browser_and_does_not_select() {
+    for scheme in SCHEMES {
+        let mut f = fixture(scheme);
+        let at = f.cell(6, 0);
+        f.feed(b"see https://a.example/x");
+        f.click(at, f.primary | MOD_SHIFT);
+        assert_eq!(f.browser_url(), None, "{scheme:?}");
         assert_eq!(
             f.open_external_target().as_deref(),
             Some("https://a.example/x"),
@@ -151,7 +179,7 @@ fn ctrl_click_on_a_link_keeps_an_existing_selection() {
         let before = f.app.selected_text();
         assert!(before.is_some(), "{scheme:?}");
         f.click(url, f.primary);
-        assert!(f.open_external_target().is_some(), "{scheme:?}");
+        assert!(f.browser_url().is_some(), "{scheme:?}");
         assert_eq!(f.app.selected_text(), before, "{scheme:?}");
     }
 }
@@ -267,7 +295,7 @@ fn tracking_mode_click_on_a_url_is_taken_without_a_hover() {
         f.feed(b"\x1b[?1000h\x1b[?1006hsee https://a.example/x");
         f.clear_outgoing();
         f.click(at, f.primary);
-        assert!(f.open_external_target().is_some(), "{scheme:?}");
+        assert!(f.browser_url().is_some(), "{scheme:?}");
         assert!(f.outgoing().is_empty(), "{scheme:?}");
     }
 }

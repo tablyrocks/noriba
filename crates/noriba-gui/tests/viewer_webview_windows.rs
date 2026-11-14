@@ -570,7 +570,7 @@ fn a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly() 
         f.app().test_viewer_platform_error().as_deref(),
         Some("Could not display")
     );
-    noriba_gui::window::shutdown_viewers();
+    noriba_gui::window::shutdown_webviews();
     assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
 }
 
@@ -589,7 +589,7 @@ fn a_given_up_page_shuts_down_cleanly() {
     f.until("reported", |f| {
         f.app().test_viewer_platform_error().as_deref() == Some("Could not display")
     });
-    noriba_gui::window::shutdown_viewers();
+    noriba_gui::window::shutdown_webviews();
     assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
 }
 
@@ -676,7 +676,7 @@ fn a_killed_browser_process_is_reported_without_a_reload() {
         Some("browser process exited"),
         "reported as a browser exit, not a page crash"
     );
-    noriba_gui::window::shutdown_viewers();
+    noriba_gui::window::shutdown_webviews();
     assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
 }
 

@@ -208,7 +208,7 @@ fn shot(
     })
 }
 
-fn render_all() -> Result<Vec<Shot>> {
+fn render_all(theme: noriba_config::AppTheme) -> Result<Vec<Shot>> {
     let mut shots = Vec::new();
 
     for &scale in &SCALES {
@@ -218,7 +218,7 @@ fn render_all() -> Result<Vec<Shot>> {
         // The backend's own 1x1 target is never drawn into.
         let mut backend = new_backend(scale)?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let palette = Palette::for_theme(theme);
         // Built in the same order `Viewer::new` uses (see its doc
         // comment): shadows before the painter.
         let elevation_shadows = [
@@ -444,10 +444,17 @@ fn render_all() -> Result<Vec<Shot>> {
     Ok(shots)
 }
 
-pub fn run_snapshot(out_dir: &Path) -> Result<()> {
+/// `theme` (`sky-dark`) only exists to take screenshots for review: it is a command-line
+/// argument `cargo xtask` never passes, so baselines are always the default theme.
+pub fn run_snapshot(out_dir: &Path, theme: Option<&str>) -> Result<()> {
+    let theme = match theme {
+        Some(id) => noriba_config::AppTheme::parse(id)
+            .ok_or_else(|| anyhow::anyhow!("unknown theme '{id}', e.g. sky-dark"))?,
+        None => noriba_config::AppTheme::default(),
+    };
     std::fs::create_dir_all(out_dir).with_context(|| format!("create {}", out_dir.display()))?;
     let mut timings = String::new();
-    for shot in render_all()? {
+    for shot in render_all(theme)? {
         snapshot::write_bmp(&out_dir.join(&shot.name), &shot.image)
             .with_context(|| format!("write {}", shot.name))?;
         timings.push_str(&format!("{} {}\n", shot.name, shot.median.as_micros()));
@@ -468,7 +475,7 @@ pub fn run_compare(baseline_dir: &Path) -> Result<bool> {
             .and_then(|s| s.to_str())
             .unwrap_or("pixel")
     ));
-    let shots = render_all()?;
+    let shots = render_all(noriba_config::AppTheme::default())?;
     let mut differing = 0usize;
     for shot in &shots {
         let expected = snapshot::read_bmp(&baseline_dir.join(&shot.name))

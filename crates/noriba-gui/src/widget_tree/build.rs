@@ -13,6 +13,7 @@ use noriba_gallery::widgets::{
 };
 
 use crate::attention::Attention;
+use crate::browser::pane::PaneFront;
 use crate::cwd_sync::display_cwd_path;
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
@@ -28,6 +29,8 @@ use crate::widget_tree::node::{
     PreviewCardLayout, RailTileRow, RemoteMark, TerminalRow, ViewerHeaderView, WidgetNode,
 };
 use crate::widget_tree::remote_input::remote_input_panel_node;
+
+pub(crate) mod browser;
 use noriba_messaging::mirror::WireStatus;
 
 /// The viewer card's header data for `tid`, or `None` without a viewer.
@@ -69,6 +72,7 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
                 }
             }),
         pdf_page: s.pdf_view.map(|v| (v.page, v.pages)),
+        pane_switch: browser::both_panes(state, tid),
     })
 }
 
@@ -193,18 +197,35 @@ pub fn build_widget_tree_at(
                     }
                 }),
         });
-        if let (Some(&splitter), Some(&viewer), Some(tid)) = (
+        if let (Some(&splitter), Some(&card), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),
             slots.get(&LayoutSlot::ViewerContainer),
             state.active_terminal,
-        ) && let Some(view) = viewer_header_view(state, tid)
-        {
-            nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
-            nodes.push(WidgetNode::ViewerContainer {
-                rect: viewer,
-                tid,
-                view,
-            });
+        ) {
+            // #169: the pane in front decides the card.
+            match state.effective_front(tid) {
+                Some(PaneFront::File) => {
+                    if let Some(view) = viewer_header_view(state, tid) {
+                        nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
+                        nodes.push(WidgetNode::ViewerContainer {
+                            rect: card,
+                            tid,
+                            view,
+                        });
+                    }
+                }
+                Some(PaneFront::Web) => {
+                    if let Some(view) = browser::browser_header_view(state, tid, now) {
+                        nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
+                        nodes.push(WidgetNode::BrowserContainer {
+                            rect: card,
+                            tid,
+                            view,
+                        });
+                    }
+                }
+                None => {}
+            }
         }
     }
 

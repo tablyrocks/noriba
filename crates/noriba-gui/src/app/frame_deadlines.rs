@@ -58,6 +58,8 @@ pub enum DeadlineKind {
     /// ("Running — Ns", "Question — 3s", "Waiting for input — 2m"), on the
     /// ambient grid (`App::sync_status_label_deadline`).
     StatusLabel,
+    /// #169: a browser notice or the URL field's highlight ends.
+    BrowserNotice,
 }
 
 impl DeadlineKind {
@@ -86,6 +88,7 @@ pub struct FrameDeadlines {
     status_item_age: Option<Instant>,
     ambient_output: Option<Instant>,
     status_label: Option<Instant>,
+    browser_notice: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -111,6 +114,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
+            DeadlineKind::BrowserNotice => &mut self.browser_notice,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -172,6 +176,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
+            DeadlineKind::BrowserNotice => &mut self.browser_notice,
         };
         *slot = None;
     }
@@ -192,6 +197,7 @@ impl FrameDeadlines {
             &mut self.bounce,
             &mut self.status_item_age,
             &mut self.status_label,
+            &mut self.browser_notice,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -237,6 +243,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusItemAge => self.status_item_age,
             DeadlineKind::AmbientOutput => self.ambient_output,
             DeadlineKind::StatusLabel => self.status_label,
+            DeadlineKind::BrowserNotice => self.browser_notice,
         }
     }
 
@@ -253,6 +260,7 @@ impl FrameDeadlines {
             self.status_item_age,
             self.ambient_output,
             self.status_label,
+            self.browser_notice,
         ]
         .into_iter()
         .flatten()

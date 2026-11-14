@@ -18,6 +18,7 @@ use noriba_gallery::widgets::{
     BadgeKind, DotSurface, MainTerminalContainer, PreviewCard, ProjectRail, RailTile, StatusDot,
     StatusLabel, StatusTone, TerminalBadges, TerminalListItem, WaitKind,
 };
+use noriba_gallery::widgets::{BrowserHeader, HeaderSecurity, HeaderUrl, PaneFace};
 use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
 
 const WAITS: [WaitKind; 5] = [
@@ -306,4 +307,151 @@ fn the_guard_catches_an_emoji() {
             "{symbol:?} is a label symbol, not an emoji"
         );
     }
+}
+
+/// #169: the browser header's lock, notices and pane switch are monochrome glyphs and plain text.
+#[test]
+fn browser_header_draws_no_emoji_for_every_state() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: "www.".into(),
+        registrable: "example.com".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    for palette in palettes() {
+        for security in [
+            HeaderSecurity::Secure,
+            HeaderSecurity::NotSecure,
+            HeaderSecurity::Other,
+        ] {
+            for face in [None, Some(PaneFace::File), Some(PaneFace::Web)] {
+                for notice in [None, Some(("Saved report.pdf", Some("Show in folder")))] {
+                    let mut c = RecordingCanvas::new(1.0);
+                    BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 96.0), url.clone())
+                        .with_security(security)
+                        .with_pane_switch(face)
+                        .with_loading(notice.is_none())
+                        .with_status(
+                            notice.map(|(t, _)| t.to_string()),
+                            notice.and_then(|(_, a)| a.map(str::to_string)),
+                        )
+                        .draw_card(&mut c, &fonts, &palette);
+                    assert_no_emoji("browser header", &c);
+                }
+            }
+        }
+    }
+}
+
+/// Round 1 (I1): a notice must never replace the URL; the registrable domain stays drawn.
+#[test]
+fn a_notice_leaves_the_registrable_domain_drawn() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: "accounts.google.com.verify-session.".into(),
+        registrable: "example.net".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    let palette = &palettes()[0];
+    for notice in [
+        "Saved report.pdf",
+        "Blocked a link to another app",
+        "Copied",
+    ] {
+        let mut c = RecordingCanvas::new(1.0);
+        BrowserHeader::new(Rect::new(0.0, 0.0, 640.0, 96.0), url.clone())
+            .with_status(Some(notice.into()), None)
+            .draw_card(&mut c, &fonts, palette);
+        let texts: Vec<&String> = c
+            .cmds
+            .iter()
+            .filter_map(|d| match d {
+                DrawCmd::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.contains("example.net")),
+            "{notice}: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains(notice)),
+            "{notice}: {texts:?}"
+        );
+    }
+}
+
+/// Round 2 (I1): under `NotSecure` the label must give way before the registrable domain is cut.
+#[test]
+fn not_secure_never_clips_the_registrable_domain() {
+    use noriba_gallery::text_layout::TextMeasure;
+    let fonts = fonts();
+    let strong = "intranet-dashboard-staging.com:8080";
+    let url = HeaderUrl {
+        scheme: "http://".into(),
+        subdomain: String::new(),
+        registrable: "intranet-dashboard-staging.com".into(),
+        port: ":8080".into(),
+        rest: "/a/long/path".into(),
+    };
+    let palette = &palettes()[0];
+    let need = fonts.measure(BrowserHeader::URL_STYLE, strong);
+    for width in (470..=900).step_by(10) {
+        for notice in [None, Some("Copied")] {
+            for face in [None, Some(PaneFace::Web)] {
+                let mut c = RecordingCanvas::new(1.0);
+                BrowserHeader::new(Rect::new(0.0, 0.0, width as f32, 96.0), url.clone())
+                    .with_security(HeaderSecurity::NotSecure)
+                    .with_pane_switch(face)
+                    .with_status(notice.map(str::to_string), None)
+                    .draw_card(&mut c, &fonts, palette);
+                let run = c.cmds.iter().find_map(|d| match d {
+                    DrawCmd::Text { text, bounds, .. } if text == strong => Some(*bounds),
+                    _ => None,
+                });
+                let Some(b) = run else {
+                    panic!("{width} {notice:?} {face:?}: the domain run is missing");
+                };
+                assert!(
+                    b.right - b.left + 0.5 >= need,
+                    "{width} {notice:?} {face:?}: clipped to {} of {need}",
+                    b.right - b.left
+                );
+            }
+        }
+    }
+}
+
+/// Round 3: `Copied` is a brief highlight of the URL field, not text.
+#[test]
+fn a_highlighted_url_field_draws_differently_without_adding_text() {
+    let fonts = fonts();
+    let url = HeaderUrl {
+        scheme: "https://".into(),
+        subdomain: String::new(),
+        registrable: "example.com".into(),
+        port: String::new(),
+        rest: "/a".into(),
+    };
+    let palette = &palettes()[0];
+    let draw = |on: bool| {
+        let mut c = RecordingCanvas::new(1.0);
+        BrowserHeader::new(Rect::new(0.0, 0.0, 600.0, 96.0), url.clone())
+            .with_url_highlight(on)
+            .draw_card(&mut c, &fonts, palette);
+        c
+    };
+    let (off, on) = (draw(false), draw(true));
+    assert_ne!(format!("{:?}", off.cmds), format!("{:?}", on.cmds));
+    let texts = |c: &RecordingCanvas| {
+        c.cmds
+            .iter()
+            .filter(|d| matches!(d, DrawCmd::Text { .. }))
+            .count()
+    };
+    assert_eq!(texts(&off), texts(&on));
 }

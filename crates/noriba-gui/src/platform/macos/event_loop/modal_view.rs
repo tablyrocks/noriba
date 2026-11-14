@@ -73,6 +73,10 @@ define_class!(
         /// Spec §3.4: the sheet taking key is focus.
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
+            // #169: a sheet that AppKit kept waiting behind another sheet
+            // (the file panel, say) is in front of the user only from now:
+            // the App restarts what counts from "shown" (the Save guard).
+            self.forward(PendingInput::ModalSurfacesChanged);
             if let Some(focused) = focus_report(KeyNotice::SheetBecameKey, true, true) {
                 self.forward(PendingInput::Focus(focused));
             }

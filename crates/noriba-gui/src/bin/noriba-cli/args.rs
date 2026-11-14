@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::location::{Location, parse_location, split_quote};
+use noriba_viewer::protocol::Slot;
 
 use crate::usage::{
     CommandSpec, Group, command, commands, render_command, render_group, render_usage,
@@ -18,6 +19,7 @@ pub(crate) enum HelpTopic {
     Group(Group),
     Command(Group, &'static str),
 }
+use crate::web::is_url_arg;
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,8 +40,12 @@ pub(crate) enum Cli {
         forward: bool,
     },
     Outline,
-    ViewStatus,
-    Close,
+    ViewStatus {
+        slot: Option<Slot>,
+    },
+    Close {
+        slot: Option<Slot>,
+    },
     MsgJoin {
         role: String,
         desc: Option<String>,
@@ -321,12 +327,34 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     }
 }
 
+/// `--web` / `--file` of `view close` / `view status`: both is an error.
+fn parse_slot(sub: &str, rest: &[String]) -> Result<Option<Slot>, Stop> {
+    let t = tokenize(spec(Group::View, sub), rest)?;
+    no_positionals("view", sub, &t)?;
+    match (t.switch("--web"), t.switch("--file")) {
+        (true, true) => Err(stop_err(format!(
+            "view {sub}: --web and --file exclude each other"
+        ))),
+        (true, false) => Ok(Some(Slot::Web)),
+        (false, true) => Ok(Some(Slot::File)),
+        (false, false) => Ok(None),
+    }
+}
+
 /// `view open`: one argument that may be a quote (`path:12`, `path p.3 "text"`),
 /// or `<file> p.<n>` as two words. A non-UTF-8 argument is a bare path.
 fn parse_view_open(rest: &[OsString]) -> Result<Cli, Stop> {
     match rest {
         [arg] if arg == "--help" || arg == "-h" => {
             Err(Stop::Help(HelpTopic::Command(Group::View, "open")))
+        }
+        // #169: a web URL is never split as a `path:line` quote.
+        [arg] if is_url_arg(arg) => Ok(Cli::Open {
+            path: arg.clone(),
+            at: None,
+        }),
+        [arg, _] if is_url_arg(arg) => {
+            Err(stop_err("view open: a URL takes no page or line number"))
         }
         [arg] => Ok(match arg.to_str().map(split_quote) {
             Some((path, at)) => Cli::Open {
@@ -361,11 +389,9 @@ fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, Stop> {
         return Err(stop_err("view: arguments must be valid UTF-8"));
     };
     match sub {
-        "close" => {
-            let t = tokenize(spec(Group::View, sub), &rest)?;
-            no_positionals("view", sub, &t)?;
-            Ok(Cli::Close)
-        }
+        "close" => Ok(Cli::Close {
+            slot: parse_slot(sub, &rest)?,
+        }),
         "goto" => {
             let t = tokenize(spec(Group::View, sub), &rest)?;
             let [loc] = t.positionals.as_slice() else {
@@ -419,11 +445,9 @@ fn parse_view(sub: &str, rest: &[OsString]) -> Result<Cli, Stop> {
             no_positionals("view", sub, &t)?;
             Ok(Cli::Outline)
         }
-        "status" => {
-            let t = tokenize(spec(Group::View, sub), &rest)?;
-            no_positionals("view", sub, &t)?;
-            Ok(Cli::ViewStatus)
-        }
+        "status" => Ok(Cli::ViewStatus {
+            slot: parse_slot(sub, &rest)?,
+        }),
         other => Err(unknown_sub(Group::View, other)),
     }
 }
@@ -503,7 +527,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
             path: args[1].clone(),
             at: None,
         }),
-        [Some("close")] => Ok(Cli::Close),
+        [Some("close")] => Ok(Cli::Close { slot: None }),
         [Some("view"), Some("--help" | "-h"), ..] => group_help(Group::View),
         [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),

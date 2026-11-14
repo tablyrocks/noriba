@@ -7,12 +7,14 @@
 //! tested; `main` only maps the result onto an `IpcRequest`.
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
-//! (making path arguments absolute) and `ipc` (the round trip to noriba).
+//! (making path arguments absolute), `web` (web URL arguments, #169) and `ipc`
+//! (the round trip to noriba).
 
 mod args;
 mod ipc;
 mod paths;
 mod usage;
+mod web;
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -25,6 +27,7 @@ use args::{Cli, HelpTopic, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
 use usage::{command, render_command, render_group, render_usage};
+use web::{is_url_arg, url_request};
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
 const TIMEOUT_SLACK_SECS: u64 = 5;
@@ -92,12 +95,15 @@ fn main() -> ExitCode {
     // The viewer subcommand as typed, for naming it when an older noriba
     // rejects the op; and whether a location was asked for on `open`.
     let view_sub = match &cli {
+        // A URL open sends its own op: name that form, since an older noriba
+        // still supports `view open` for files.
+        Cli::Open { path, at: None } if is_url_arg(path) => Some("open <URL>"),
         Cli::Open { .. } => Some("open"),
-        Cli::Close => Some("close"),
+        Cli::Close { .. } => Some("close"),
         Cli::Goto(_) => Some("goto"),
         Cli::Find { .. } | Cli::FindStep { .. } => Some("find"),
         Cli::Outline => Some("outline"),
-        Cli::ViewStatus => Some("status"),
+        Cli::ViewStatus { .. } => Some("status"),
         _ => None,
     };
     let terminal_sub = match &cli {
@@ -110,6 +116,15 @@ fn main() -> ExitCode {
 
     let request = match cli {
         Cli::Help(_) | Cli::Version => unreachable!("answered above"),
+        // #169: a URL is checked here, before anything is sent; it is never
+        // resolved as a path (`at` cannot reach this arm, `parse_args` refuses).
+        Cli::Open { path, at: None } if is_url_arg(&path) => match url_request(terminal, &path) {
+            Ok(request) => request,
+            Err(text) => {
+                err(&text);
+                return ExitCode::from(2);
+            }
+        },
         Cli::Open { path, at } => {
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
@@ -128,8 +143,8 @@ fn main() -> ExitCode {
         },
         Cli::FindStep { forward } => IpcRequest::FindStep { terminal, forward },
         Cli::Outline => IpcRequest::Outline { terminal },
-        Cli::ViewStatus => IpcRequest::ViewStatus { terminal },
-        Cli::Close => IpcRequest::Close { terminal },
+        Cli::ViewStatus { slot } => IpcRequest::ViewStatus { terminal, slot },
+        Cli::Close { slot } => IpcRequest::Close { terminal, slot },
         Cli::MsgJoin {
             role,
             desc,

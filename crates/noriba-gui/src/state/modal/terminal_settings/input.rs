@@ -1,7 +1,7 @@
 //! Click and key handling for the Terminal Settings modal.
 
 use noriba_config::settings::OptionAsMeta;
-use noriba_config::{BellStyle, ThemeConcept, ThemeMode};
+use noriba_config::{BellStyle, OpenLinksIn, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{CursorDir, KeyMods};
 
 use super::*;
@@ -26,6 +26,11 @@ impl TerminalSettingsState {
             WidgetId::TerminalSettingsThemeTile(concept) => {
                 self.app_theme.concept = concept;
                 self.focused_control = TerminalSettingsFocus::ThemeTiles;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsOpenLinksIn(choice) => {
+                self.open_links_in = choice;
+                self.focused_control = TerminalSettingsFocus::OpenLinksIn;
                 self.sync_focus();
             }
             WidgetId::TerminalSettingsFontFilter => {
@@ -102,6 +107,12 @@ impl TerminalSettingsState {
             WidgetId::TerminalSettingsRightClickPaste => {
                 self.right_click_paste = !self.right_click_paste;
                 self.focused_control = TerminalSettingsFocus::RightClickPaste;
+                self.sync_focus();
+            }
+            // An action, not a setting: a click only moves the focus here (the
+            // app asks the question, `App::dispatch`).
+            WidgetId::TerminalSettingsClearBrowserData => {
+                self.focused_control = TerminalSettingsFocus::ClearBrowserData;
                 self.sync_focus();
             }
             WidgetId::TerminalSettingsOsNotifications => {
@@ -187,6 +198,16 @@ impl TerminalSettingsState {
                 self.app_theme.concept = ThemeConcept::ALL[row * 4 + col];
                 ModalKeyAction::Ignore
             }
+            // #169: a two-way switch, so every key that moves or activates flips it.
+            VK_LEFT | VK_RIGHT | VK_SPACE | VK_RETURN
+                if self.focused_control == TerminalSettingsFocus::OpenLinksIn =>
+            {
+                self.open_links_in = match self.open_links_in {
+                    OpenLinksIn::Noriba => OpenLinksIn::System,
+                    OpenLinksIn::System => OpenLinksIn::Noriba,
+                };
+                ModalKeyAction::Ignore
+            }
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
             VK_TAB => ModalKeyAction::FocusNext,
@@ -199,6 +220,7 @@ impl TerminalSettingsState {
                 }
                 TerminalSettingsFocus::Cancel => ModalKeyAction::Cancel,
                 TerminalSettingsFocus::Tabs
+                | TerminalSettingsFocus::OpenLinksIn
                 | TerminalSettingsFocus::ThemeMode
                 | TerminalSettingsFocus::ThemeTiles => ModalKeyAction::Ignore,
                 TerminalSettingsFocus::FontList => {
@@ -249,6 +271,7 @@ impl TerminalSettingsState {
                     self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::ClearBrowserData => ModalKeyAction::ClearBrowserData,
                 TerminalSettingsFocus::OsNotifications => {
                     self.os_notifications = !self.os_notifications;
                     ModalKeyAction::Ignore
@@ -309,6 +332,7 @@ impl TerminalSettingsState {
                     self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::ClearBrowserData => ModalKeyAction::ClearBrowserData,
                 TerminalSettingsFocus::OsNotifications => {
                     self.os_notifications = !self.os_notifications;
                     ModalKeyAction::Ignore

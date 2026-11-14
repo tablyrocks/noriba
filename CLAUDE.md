@@ -77,7 +77,7 @@ noriba-gui          (bin: `noriba`, Windows + macOS; shared App + InputRouter, p
   │     └── noriba-render, noriba-terminal, noriba-config
   ├── noriba-render  (Canvas / FontLoader / RenderBackend traits; Direct2D / Metal)
   │     └── noriba-terminal
-  ├── noriba-viewer  (pure Rust: viewer IPC protocol, Markdown resolve / quote)
+  ├── noriba-viewer  (pure Rust: viewer IPC protocol, Markdown resolve / quote, web URL parser)
   ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames)
   ├── noriba-pty     (portable-pty: ConPTY on Windows, openpty on macOS; FakePty)
   ├── noriba-input   (pure Rust: key encoding, mouse decoding, shortcuts)

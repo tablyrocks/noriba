@@ -346,6 +346,7 @@ define_class!(
         fn window_did_miniaturize(&self, _notification: &NSNotification) {
             if let Some(window) = self.window_services_handle() {
                 window.set_viewer_minimized(true);
+                window.set_browser_minimized(true);
             }
             self.dispatch(PendingInput::Minimized(true));
         }
@@ -354,6 +355,7 @@ define_class!(
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
             if let Some(window) = self.window_services_handle() {
                 window.set_viewer_minimized(false);
+                window.set_browser_minimized(false);
             }
             self.dispatch(PendingInput::Minimized(false));
         }

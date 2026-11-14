@@ -55,6 +55,20 @@ pub enum WidgetAction {
     ViewerSetCopyFormat(noriba_viewer::quote::CopyFormat),
     ViewerClose(TerminalId),
     ViewerFocusBody,
+    /// #169: the browser header's buttons and the page area.
+    BrowserBack(TerminalId),
+    BrowserForward(TerminalId),
+    BrowserReloadStop(TerminalId),
+    BrowserCopyUrl(TerminalId),
+    BrowserOpenExternal(TerminalId),
+    BrowserClose(TerminalId),
+    BrowserFocusBody,
+    BrowserNoticeAction(TerminalId),
+    BrowserNoticeClose(TerminalId),
+    /// The `Reload` button of a crashed page.
+    BrowserReload(TerminalId),
+    /// The `[file | web]` switch: bring `front` forward.
+    PaneSwitch(TerminalId, crate::browser::pane::PaneFront),
     MainTerminalBody {
         x_in_body: f32,
         y_in_body: f32,
@@ -91,6 +105,8 @@ pub enum WidgetAction {
     /// The topmost modal's secondary (Cancel) button was clicked (Task
     /// 16).
     ModalCancel,
+    /// #169: stop this page's dialogs (an addition to a dialog's buttons).
+    ModalStop,
     /// The topmost modal's text field was clicked — moves focus onto it
     /// without otherwise mutating the modal (Task 16).
     ModalFocusTextField,
@@ -213,6 +229,17 @@ pub fn widget_id_to_action(
         })),
         WidgetId::ViewerClose(tid) => Some(WidgetAction::ViewerClose(tid)),
         WidgetId::ViewerBody(_) => Some(WidgetAction::ViewerFocusBody),
+        WidgetId::BrowserBack(tid) => Some(WidgetAction::BrowserBack(tid)),
+        WidgetId::BrowserForward(tid) => Some(WidgetAction::BrowserForward(tid)),
+        WidgetId::BrowserReloadStop(tid) => Some(WidgetAction::BrowserReloadStop(tid)),
+        WidgetId::BrowserUrl(tid) => Some(WidgetAction::BrowserCopyUrl(tid)),
+        WidgetId::BrowserOpenExternal(tid) => Some(WidgetAction::BrowserOpenExternal(tid)),
+        WidgetId::BrowserClose(tid) => Some(WidgetAction::BrowserClose(tid)),
+        WidgetId::BrowserBody(_) => Some(WidgetAction::BrowserFocusBody),
+        WidgetId::BrowserNoticeAction(tid) => Some(WidgetAction::BrowserNoticeAction(tid)),
+        WidgetId::BrowserNoticeClose(tid) => Some(WidgetAction::BrowserNoticeClose(tid)),
+        WidgetId::BrowserBodyAction(tid) => Some(WidgetAction::BrowserReload(tid)),
+        WidgetId::PaneSwitch(tid, front) => Some(WidgetAction::PaneSwitch(tid, front)),
         WidgetId::EditProjectButton(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::DeleteProjectButton(pid) => Some(WidgetAction::DeleteProject(pid)),
         WidgetId::NewTerminalButton => Some(WidgetAction::OpenShellPicker),
@@ -241,6 +268,7 @@ pub fn widget_id_to_action(
         }
         WidgetId::ModalDestructiveButton => Some(WidgetAction::ModalDestructive),
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
+        WidgetId::ModalStopButton => Some(WidgetAction::ModalStop),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
         WidgetId::ModalPasscodeField => Some(WidgetAction::ModalFocusPasscodeField),
         WidgetId::ShellPickerButton(idx) => {
@@ -274,6 +302,8 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsBellMode
         | WidgetId::TerminalSettingsCopyOnSelect
         | WidgetId::TerminalSettingsRightClickPaste
+        | WidgetId::TerminalSettingsOpenLinksIn(_)
+        | WidgetId::TerminalSettingsClearBrowserData
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
         | WidgetId::TerminalSettingsOptionAsMeta => {
@@ -454,6 +484,8 @@ mod tests {
         for widget in [
             WidgetId::TerminalSettingsCopyOnSelect,
             WidgetId::TerminalSettingsRightClickPaste,
+            WidgetId::TerminalSettingsClearBrowserData,
+            WidgetId::TerminalSettingsOpenLinksIn(noriba_config::OpenLinksIn::System),
             WidgetId::TerminalSettingsOsNotifications,
             WidgetId::TerminalSettingsHideMessage,
         ] {

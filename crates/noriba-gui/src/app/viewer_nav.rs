@@ -11,12 +11,14 @@ mod replies;
 use replies::*;
 
 use noriba_viewer::location::Location;
-use noriba_viewer::protocol::{IpcRequest, IpcResponse, JumpTarget, OutlineItem, PdfMatch};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, JumpTarget, OutlineItem, PdfMatch, Slot};
 use noriba_viewer::resolve::{DocumentKind, document_kind};
 
+use super::browser::WEB_NO_PLACE;
 use super::messaging::{IpcStep, ParkedTicket};
 use super::viewer::tid_of;
 use super::{App, DeadlineKind};
+use crate::browser::pane::PaneFront;
 use crate::state::ids::TerminalId;
 use crate::viewer::ipc::PendingRequest;
 use crate::viewer::state::{DocContent, DocStatus, FindSession, FoundMatch, PageRequestKind};
@@ -52,12 +54,29 @@ impl App {
             | IpcRequest::Find { terminal, .. }
             | IpcRequest::FindStep { terminal, .. }
             | IpcRequest::Outline { terminal }
-            | IpcRequest::ViewStatus { terminal } => terminal,
+            | IpcRequest::ViewStatus { terminal, .. } => terminal,
             _ => unreachable!("only view navigation requests are answered here"),
         };
         let Some(tid) = tid_of(terminal, &self.state) else {
             return IpcStep::Reply(IpcResponse::err("unknown terminal"));
         };
+        // #169: a page in front is never searched or scrolled by line; its
+        // status is asked for by slot, else by the pane in front.
+        let web_front = self.state.effective_front(tid) == Some(PaneFront::Web);
+        match &req {
+            IpcRequest::ViewStatus { slot, .. } => {
+                let web = match slot {
+                    Some(Slot::Web) => true,
+                    Some(Slot::File) => false,
+                    None => web_front,
+                };
+                if web {
+                    return IpcStep::Reply(self.web_status(tid));
+                }
+            }
+            _ if web_front => return IpcStep::Reply(IpcResponse::err(WEB_NO_PLACE)),
+            _ => {}
+        }
         if self.state.viewer.get(tid).is_none() {
             return IpcStep::Reply(IpcResponse::err(NO_FILE));
         }

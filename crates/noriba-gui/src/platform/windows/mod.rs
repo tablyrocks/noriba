@@ -241,6 +241,14 @@ pub trait WindowHandler {
     fn on_modal_surfaces_changed(&mut self) {}
     /// v0.5.0: the viewer WebView2 was created or cannot be shown.
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
+    /// #169: a browser WebView2 reported something about `tid`'s page.
+    fn on_browser_event(
+        &mut self,
+        _tid: crate::state::ids::TerminalId,
+        _generation: u64,
+        _ev: crate::browser::event::BrowserEvent,
+    ) {
+    }
     /// v0.5.2: an OS notification was clicked.
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
     /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
@@ -779,7 +787,10 @@ impl Window {
         use windows::Win32::UI::Shell::ShellExecuteW;
 
         let Some(url) = crate::viewer::url::validate_web_url(url) else {
-            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "refused to open a URL that is not plain http(s)"
+            );
             return;
         };
         let url = url.as_str();
@@ -798,7 +809,10 @@ impl Window {
             )
         };
         if result.0 as isize <= 32 {
-            tracing::warn!(%url, "ShellExecuteW failed to open the URL");
+            tracing::warn!(
+                url = %crate::viewer::url::redacted_for_log(url),
+                "ShellExecuteW failed to open the URL"
+            );
         }
     }
 
@@ -1204,58 +1218,6 @@ mod test_folders {
     }
 }
 
-/// The latest viewer-surface declaration per window (v0.5.0 stub: the
-/// WebView is driven from it later). `Window` is a bare `HWND`, so the slot
-/// lives here.
-mod viewer_slots {
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex, PoisonError};
-
-    use windows::Win32::Foundation::HWND;
-
-    use crate::viewer::surface::ViewerSlot;
-
-    static SLOTS: Mutex<Option<HashMap<isize, Arc<ViewerSlot>>>> = Mutex::new(None);
-
-    /// Give a new window an empty slot (the OS reuses HWND values).
-    pub(super) fn reset(hwnd: HWND) {
-        SLOTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(HashMap::new)
-            .insert(hwnd.0 as isize, Arc::default());
-    }
-
-    /// Drop a destroyed window's slot.
-    pub(super) fn remove(hwnd: HWND) {
-        if let Some(m) = SLOTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-        {
-            m.remove(&(hwnd.0 as isize));
-        }
-    }
-
-    pub(super) fn exists(hwnd: HWND) -> bool {
-        SLOTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .is_some_and(|m| m.contains_key(&(hwnd.0 as isize)))
-    }
-
-    pub(super) fn of(hwnd: HWND) -> Arc<ViewerSlot> {
-        SLOTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(HashMap::new)
-            .entry(hwnd.0 as isize)
-            .or_default()
-            .clone()
-    }
-}
-
 /// Test-only record of `open_url` calls on test windows, which must never
 /// start a real browser (same registration rule as `test_folders`).
 mod test_urls {
@@ -1633,8 +1595,30 @@ pub use input::{
 
 pub mod single_instance;
 
+mod browser;
 pub mod viewer;
-pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
+mod viewer_slots;
+
+mod webview_common;
+/// Test-only: the normal exit goes through `shutdown_webviews`, which closes
+/// the browser first and balances COM once; calling this alone skips that.
+#[doc(hidden)]
+pub use browser::shutdown_all as shutdown_browsers;
+pub use browser::{
+    BrowserHostConfig, REQUIRED_INTERFACES as BROWSER_REQUIRED_INTERFACES,
+    UPDATE_RUNTIME as BROWSER_UPDATE_RUNTIME,
+};
+pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig};
+
+/// Before `main` returns (spike 2): close every browser WebView, then every
+/// viewer WebView, then balance `CoInitializeEx` once. The single exit
+/// point for WebView2: a host shut down on its own would leave the other
+/// one without COM.
+pub fn shutdown_webviews() {
+    browser::shutdown_all();
+    viewer::shutdown_all();
+    webview_common::release_com();
+}
 
 #[cfg(test)]
 mod tests;

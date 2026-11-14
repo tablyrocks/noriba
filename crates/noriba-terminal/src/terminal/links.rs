@@ -8,6 +8,7 @@
 use super::Terminal;
 use super::vt::osc::percent_decode;
 use super::width::{char_cell_width, cluster_cell_width};
+use crate::cell::Cell;
 use std::ops::Range;
 
 /// How many rows above / below the probed row a logical line is followed.
@@ -30,6 +31,10 @@ pub struct LinkHit {
     /// `(screen_row, start_col, end_col_inclusive)`; parts of the link
     /// outside the viewport are omitted.
     pub spans: Vec<(u16, u16, u16)>,
+    /// The visible text of an OSC 8 hyperlink (what the user sees, which can
+    /// differ from `target`); `None` for a path / URL found by the scanner.
+    /// It never reaches the mirror: OSC 8 stays out of `WireCell`.
+    pub shown: Option<String>,
 }
 
 fn is_delimiter(c: char) -> bool {
@@ -221,6 +226,16 @@ fn target_of_uri(uri: &str) -> Option<LinkTarget> {
     Some(LinkTarget::Url(uri.to_string()))
 }
 
+/// The columns a cell's text takes (at least 1). Both the scanner's walk and
+/// the OSC 8 text walk use it, so their wide-glyph skipping cannot drift.
+fn cell_width(cell: &Cell) -> u16 {
+    cell.text
+        .as_deref()
+        .map(cluster_cell_width)
+        .unwrap_or_else(|| char_cell_width(cell.ch))
+        .max(1)
+}
+
 /// One char of a logical line's text and the cells it occupies.
 struct Slot {
     abs_row: usize,
@@ -253,12 +268,7 @@ impl Terminal {
             let mut i = 0;
             while i < cells.len() {
                 let cell = &cells[i];
-                let width = cell
-                    .text
-                    .as_deref()
-                    .map(cluster_cell_width)
-                    .unwrap_or_else(|| char_cell_width(cell.ch))
-                    .max(1);
+                let width = cell_width(cell);
                 let mut push = |c: char| {
                     text.push(c);
                     slots.push(Slot {
@@ -285,7 +295,11 @@ impl Terminal {
                 .iter()
                 .map(|s| (s.abs_row, s.col, s.col + s.width - 1)),
         );
-        Some(LinkHit { target, spans })
+        Some(LinkHit {
+            target,
+            spans,
+            shown: None,
+        })
     }
 
     fn osc8_hit(
@@ -316,9 +330,29 @@ impl Terminal {
             hi += 1;
         }
         let spans = self.spans_of(cells[lo..=hi].iter().map(|&(r, c, _)| (r, c, c)));
+        // The text of the run; the continuation cells of a wide glyph add
+        // nothing, like the scanner's walk in `link_at`.
+        let mut shown = String::new();
+        let mut skip = 0u16;
+        let mut skip_row = usize::MAX;
+        for &(r, c, _) in &cells[lo..=hi] {
+            if skip > 0 && r == skip_row {
+                skip -= 1;
+                continue;
+            }
+            let cell = &screen.buffer[r].cells[c as usize];
+            let width = cell_width(cell);
+            match cell.text.as_deref() {
+                Some(t) => shown.push_str(t),
+                None => shown.push(cell.ch),
+            }
+            skip = width - 1;
+            skip_row = r;
+        }
         Some(LinkHit {
             target: target_of_uri(uri)?,
             spans,
+            shown: Some(shown),
         })
     }
 

@@ -209,6 +209,13 @@ pub enum PendingInput {
     StatusItem(crate::status_item::StatusItemInput),
     /// OS light / dark appearance changed (Issue #50).
     OsAppearanceChanged,
+    /// #169: an event of `tid`'s browser page (`platform/macos/browser`),
+    /// for `App::on_browser_event`. Never logged: it carries URLs and titles.
+    Browser {
+        tid: crate::state::ids::TerminalId,
+        generation: u64,
+        event: crate::browser::event::BrowserEvent,
+    },
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or

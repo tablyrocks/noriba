@@ -111,6 +111,9 @@ fn scene_settings_appearance(app: &mut App) {
 fn scene_settings_notifications(app: &mut App) {
     scene_settings_tab(app, SettingsTab::Notifications)
 }
+fn scene_settings_web_browser(app: &mut App) {
+    scene_settings_tab(app, SettingsTab::WebBrowser)
+}
 fn scene_badges(app: &mut App) {
     scene_base(app);
     let tid = app.test_state_mut().active_terminal.expect("active");
@@ -274,6 +277,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("terminal-settings", scene_terminal_settings, None),
     ("settings-appearance", scene_settings_appearance, None),
     ("settings-notifications", scene_settings_notifications, None),
+    ("settings-web-browser", scene_settings_web_browser, None),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
     ("badges", scene_badges, None),

@@ -58,7 +58,7 @@ impl LinkHoverState {
 }
 
 /// Left press on the terminal body: when the scheme's primary modifier is
-/// held over a link, open it (`App::activate_link`) and report the press as
+/// held over a link, open it (`App::activate_link_hit`) and report the press as
 /// taken, so neither it nor its release reach the selection or the PTY.
 pub(super) fn try_take_click(
     app: &mut App,
@@ -76,7 +76,9 @@ pub(super) fn try_take_click(
     let Some(hit) = app.link_under_pointer(x, y) else {
         return false;
     };
-    app.activate_link(tid, hit.target);
+    // Shift flips the destination (noriba's browser <-> the OS browser).
+    let shift = key_mods_from_bits(mods).shift;
+    app.activate_link_hit(tid, hit, shift);
     app.invalidate();
     true
 }
@@ -195,6 +197,7 @@ impl App {
             LinkHit {
                 target: LinkTarget::Url(String::new()),
                 spans,
+                shown: None,
             },
         ));
     }

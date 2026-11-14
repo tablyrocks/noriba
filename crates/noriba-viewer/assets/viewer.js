@@ -341,6 +341,14 @@
   addEventListener('copy', (e) => { if (sendCopy()) e.preventDefault(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ kind: 'focus-terminal' }); });
   addEventListener('click', (e) => {
+    // #169: an external link annotation of a PDF (pdf-view.js keeps its URL in
+    // a data attribute instead of an href, so the page never navigates).
+    const pa = e.target.closest && e.target.closest('a[data-noriba-url]');
+    if (pa) {
+      e.preventDefault();
+      post({ kind: 'link', href: pa.dataset.noribaUrl, source: 'pdf' });
+      return;
+    }
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     const href = a.getAttribute('href');
@@ -356,7 +364,12 @@
       if (el) { scrollTo(0, scrollY + el.getBoundingClientRect().top); postScroll(); }
       return;
     }
-    post({ kind: 'link', href });
+    // #169: the link's visible text (trimmed, whitespace folded, at most 2,048
+    // characters); an image-only link has none and sends no `text`.
+    // Cut by code points, never inside a surrogate pair (a lone surrogate would
+    // make the message undecodable).
+    const text = Array.from(a.textContent.replace(/\s+/g, ' ').trim()).slice(0, 2048).join('');
+    post(text ? { kind: 'link', href, text, source: 'markdown' } : { kind: 'link', href, source: 'markdown' });
   });
   addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('dragover', (e) => e.preventDefault());

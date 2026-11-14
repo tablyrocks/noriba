@@ -5,6 +5,7 @@
 //! canvas bg and (in Task 12) renders every primitive in captioned
 //! sections that scroll vertically.
 
+mod browser_section;
 pub mod modal_sections;
 mod remote_input_section;
 pub mod sections;

@@ -154,6 +154,13 @@ pub(super) enum DispatchOp {
     MenuItemEnabled(isize),
     /// v0.5.0: an App-facing result of the viewer WebView2.
     Viewer(super::viewer::ViewerEvent),
+    /// #169: an App-facing result of a browser WebView2 (`tid`, the page's
+    /// generation, what happened).
+    Browser(
+        crate::state::ids::TerminalId,
+        u64,
+        crate::browser::event::BrowserEvent,
+    ),
     /// v0.5.2: a toast of this terminal was clicked.
     OsNotificationClicked(crate::state::ids::TerminalId),
     /// #144: the tray icon or its popup reported an input.
@@ -353,6 +360,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_viewer_event(ev);
                 None
             }
+            DispatchOp::Browser(tid, generation, ev) => {
+                h.on_browser_event(tid, generation, ev);
+                None
+            }
             DispatchOp::OsNotificationClicked(tid) => {
                 h.on_os_notification_clicked(tid);
                 None
@@ -447,6 +458,7 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
         super::appearance::flush();
         super::modal::flush_all(true);
         super::viewer::flush_all();
+        super::browser::flush_all();
         // v0.5.2: WinRT toast calls can pump messages and re-enter App, so
         // they run here, outside any `&mut App`.
         super::os_notify::flush();

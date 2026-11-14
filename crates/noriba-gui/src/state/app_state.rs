@@ -98,6 +98,12 @@ pub struct AppState {
     pub window_state: WindowState,
     /// v0.5.0: per-terminal file viewer state.
     pub viewer: crate::viewer::state::ViewerHub,
+    /// #169: per-terminal in-app browser state (runtime; the URL is persisted
+    /// through `persist`, never stored in `TerminalSpec`).
+    pub browser: crate::browser::state::BrowserHub,
+    /// #169: which pane is in front for terminals that hold a file and a
+    /// page. Read through `effective_front`.
+    pub pane_front: HashMap<TerminalId, crate::browser::pane::PaneFront>,
     /// #87: terminals of other noriba processes in the same projects.
     pub remote: crate::state::remote::RemoteHub,
     /// v0.5.17: the reply panel of the active remote terminal, when open.
@@ -155,6 +161,8 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            browser: Default::default(),
+            pane_front: HashMap::new(),
             remote: Default::default(),
             remote_input: None,
             next_reply_seq: 0,
@@ -195,6 +203,8 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            browser: Default::default(),
+            pane_front: HashMap::new(),
             remote: Default::default(),
             remote_input: None,
             next_reply_seq: 0,
@@ -312,6 +322,8 @@ impl AppState {
         self.unread_failures.remove(&tid);
         self.attention.remove(&tid);
         self.viewer.forget(tid);
+        self.browser.forget(tid);
+        self.pane_front.remove(&tid);
     }
 
     /// Remove `tid` from its owning project and hand back the terminal

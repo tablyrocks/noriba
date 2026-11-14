@@ -1,6 +1,8 @@
 //! The one gate every URL passes before it is handed to the OS browser
 //! launcher (`ShellExecuteW` / `NSWorkspace`).
 
+use noriba_viewer::web::WebUrl;
+
 /// Characters that must never reach a shell-level URL launcher.
 const FORBIDDEN: &[char] = &['\\', '"', '\'', '<', '>', '`', '^', '|', '{', '}'];
 
@@ -26,27 +28,64 @@ pub fn validate_web_url(url: &str) -> Option<String> {
     Some(format!("{scheme}://{rest}"))
 }
 
+/// `url` (a WHATWG serialization) with every character the launcher gate
+/// refuses percent-encoded outside the host. The serialization keeps some of
+/// them (`| { } ^`, a backtick or `'` in a query), which would make
+/// [`validate_web_url`] refuse a URL the user just confirmed and nothing would
+/// open. The page means the same: they are encoded the way a browser sends
+/// them on the wire.
+pub fn encode_for_launcher(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (host, tail) = rest.split_at(host_end);
+    let mut out = format!("{scheme}://{host}");
+    for c in tail.chars() {
+        if FORBIDDEN.contains(&c) {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// What a log may say about `url`: its scheme and host only (the path, query
+/// and fragment can hold tokens), or `"<invalid url>"` when it does not parse.
+pub fn redacted_for_log(url: &str) -> String {
+    WebUrl::parse(url).map_or_else(|_| "<invalid url>".to_owned(), |u| u.redacted())
+}
+
 /// The stricter gate for a URL clicked in the terminal (#3), so the
-/// confirmation shows exactly where it goes: [`validate_web_url`], plus no
-/// userinfo (`user@` before the host), no bidi / invisible format character,
-/// and `scheme://host[:port]` short enough to stay inside the head of the
-/// target that the confirmation never elides.
+/// confirmation shows exactly where it goes: [`validate_web_url`] (the
+/// shell-launcher character gate), then [`WebUrl::parse`] (the one parser:
+/// no userinfo, no control / bidi / invisible format character, normalized
+/// host), then `scheme://host[:port]` short enough to stay inside the head of
+/// the target that the confirmation never elides. Returns the parser's
+/// serialization.
 pub fn validate_link_url(url: &str) -> Option<String> {
-    let url = validate_web_url(url)?;
-    if noriba_viewer::link::has_hidden_format_char(&url) {
-        return None;
-    }
-    let after_scheme = url.find("://")? + 3;
-    let rest = &url[after_scheme..];
-    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    if authority.contains('@') {
-        return None;
-    }
-    let head_cells: usize = url[..after_scheme + authority.len()]
+    validate_link_web(url).map(|w| w.as_str().to_owned())
+}
+
+/// [`validate_link_url`] returning the parsed value, so a caller that goes on
+/// to open the link carries it instead of parsing the serialization again
+/// (which percent-encoding can inflate past the typed-text cap).
+pub fn validate_link_web(url: &str) -> Option<WebUrl> {
+    let web = WebUrl::parse(&validate_web_url(url)?).ok()?;
+    // The host parser percent-decodes the host, so the serialization can hold
+    // a character the launcher gate refuses (`%22` -> `"`): gate the value
+    // that is actually returned.
+    validate_web_url(web.as_str())?;
+    let head_cells: usize = web
+        .origin()
         .chars()
         .map(|c| noriba_terminal::char_cell_width(c) as usize)
         .sum();
-    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then_some(url)
+    (head_cells <= noriba_gallery::target_wrap::TARGET_HEAD_CELLS).then_some(web)
 }
 
 #[cfg(test)]
@@ -92,15 +131,36 @@ mod tests {
     }
 
     #[test]
+    fn encode_for_launcher_makes_a_serialization_pass_the_gate() {
+        use super::encode_for_launcher as e;
+        let raw = "https://x.example/p{a}?q=a|b^c`d'e#f|g";
+        assert_eq!(v(raw), None, "the raw serialization is refused");
+        let enc = e(raw);
+        assert_eq!(enc, "https://x.example/p%7Ba%7D?q=a%7Cb%5Ec%60d%27e#f%7Cg");
+        assert_eq!(v(&enc).as_deref(), Some(enc.as_str()));
+        // The host is left alone; a clean URL is unchanged.
+        assert_eq!(
+            e("https://x.example:8080/a?b=1"),
+            "https://x.example:8080/a?b=1"
+        );
+    }
+
+    #[test]
     fn link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts() {
         use super::validate_link_url as l;
-        for ok in [
-            "https://a.example/x@y",
-            "https://a.example?q=a@b",
-            "https://a.example#a@b",
-            "https://ja.wikipedia.org/wiki/東京",
+        // The parser's serialization is returned (bare host gets a `/`,
+        // non-ASCII path bytes are percent-encoded, numeric hosts are canonical).
+        for (input, expected) in [
+            ("https://a.example/x@y", "https://a.example/x@y"),
+            ("https://a.example?q=a@b", "https://a.example/?q=a@b"),
+            ("https://a.example#a@b", "https://a.example/#a@b"),
+            ("http://0x7f.1/", "http://127.0.0.1/"),
+            (
+                "https://ja.wikipedia.org/wiki/東京",
+                "https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC",
+            ),
         ] {
-            assert_eq!(l(ok).as_deref(), Some(ok), "{ok:?}");
+            assert_eq!(l(input).as_deref(), Some(expected), "{input:?}");
         }
         let padded = format!(
             "https://www.google.com%2F{}@evil.example/x",
@@ -117,6 +177,12 @@ mod tests {
             "https://a.example/\u{FEFF}",
             "https://a.example/\u{2066}x",
             "javascript:alert(1)",
+            // The host parser percent-decodes these into launcher-forbidden
+            // characters, so the returned serialization must be re-gated.
+            "https://a%22b.example/",
+            "https://a%27b.example/",
+            "https://a%60b.example/",
+            "https://a%7Bb.example/",
         ] {
             assert_eq!(l(bad), None, "{bad:?}");
         }

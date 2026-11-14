@@ -268,7 +268,7 @@ impl TerminalView {
     }
 }
 
-/// v0.5.0 plan 3: the pointer over the viewer page.
+/// v0.5.0 plan 3: the pointer over the viewer page (#169: or a browser page).
 impl TerminalView {
     /// `mouseMoved:`. Over the viewer page the WKWebView owns the pointer
     /// and its cursor (spec §5.2): the terminal side gets one `MouseLeave`
@@ -283,6 +283,7 @@ impl TerminalView {
             (Some(container), Some(services)) => {
                 let p = container.convertPoint_fromView(event.locationInWindow(), None);
                 services.viewer_body_contains((p.x, p.y))
+                    || services.browser_body_contains((p.x, p.y))
             }
             _ => false,
         };
