@@ -116,7 +116,6 @@ pub(super) fn parked_stays_live(hwnd: HWND) -> bool {
     KEEP_PARKED_LIVE.with(|s| s.borrow().contains(&key(hwnd)))
 }
 
-/// Hold every clear completion of this window until `release_clear`.
 /// Hold every `flush_outside_handler` of `hwnd` back (as a running handler
 /// does) until `release_flushes`: what is declared and queued meanwhile
 /// reaches one `apply`.
@@ -124,6 +123,7 @@ pub fn hold_flushes(hwnd: HWND) {
     HOLD_FLUSH.with(|s| s.borrow_mut().insert(key(hwnd)));
 }
 
+/// Stop holding flushes back and run the one that was held.
 pub fn release_flushes(hwnd: HWND) {
     HOLD_FLUSH.with(|s| s.borrow_mut().remove(&key(hwnd)));
     super::flush(hwnd);
@@ -133,6 +133,7 @@ pub(super) fn flushes_held(hwnd: HWND) -> bool {
     HOLD_FLUSH.with(|s| s.borrow().contains(&key(hwnd)))
 }
 
+/// Hold every clear completion of this window until `release_clear`.
 pub fn hold_clear(hwnd: HWND) {
     HOLD_CLEAR.with(|m| {
         m.borrow_mut().entry(key(hwnd)).or_default();

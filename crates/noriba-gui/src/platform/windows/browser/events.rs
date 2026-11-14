@@ -216,7 +216,7 @@ pub(super) fn completion_is_current(completed: u64, log: &NavLog) -> bool {
     // By position in the order they started, not by the numbers.
     !log.seen
         .iter()
-        .position(|&id| id == completed)
+        .rposition(|&id| id == completed)
         .is_some_and(|at| at + 1 < log.seen.len())
 }
 

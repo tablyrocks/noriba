@@ -202,12 +202,11 @@ define_class!(
         fn action_became_download(
             &self,
             _web_view: &WKWebView,
-            action: &WKNavigationAction,
+            _action: &WKNavigationAction,
             download: &WKDownload,
         ) {
             // A navigation turned into a download before any response
             // (a `download` link): never what a URL noriba opened became.
-            let _ = action;
             self.on_download(download, false);
         }
 

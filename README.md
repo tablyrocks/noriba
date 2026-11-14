@@ -259,7 +259,8 @@ noriba-cli view close            # close it (--web / --file picks one when both 
   WSL paths (`/mnt/c/...`, `/home/...`) are translated automatically.
 - Exit codes: `0` success, `1` refused / no answer from noriba, `2` usage error (also a URL `noriba-cli` itself
   refuses) or not run inside a noriba terminal.
-- In the document viewer: `Esc` returns focus to the terminal (a web page keeps `Esc`; use `Ctrl+Shift+E` / `⌘E`), and `Ctrl+Shift+W` / `⌘W` closes the
+- In the document viewer: `Esc` returns focus to the terminal (a web page keeps `Esc`; use `Ctrl+Shift+E` /
+  `⌘E`), and `Ctrl+Shift+W` / `⌘W` closes the
   viewer while it has focus. `http(s)` links open in noriba's browser (or, when **Settings > Web Browser > Open
   links in** says so, your own browser after a confirmation; Shift-click is for terminal links only), and relative
   links to other Markdown or source files in the same folder (or below it) open in the viewer.
