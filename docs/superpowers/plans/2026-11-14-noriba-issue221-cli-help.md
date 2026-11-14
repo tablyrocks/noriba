@@ -246,7 +246,7 @@ Added on 2026-11-14 after the whole-branch review; the human chose to fix it in 
 ### Task 6: Final verification and Ready for Review
 
 - Steps:
-- [ ] **Step 1:** Windows: `cargo test --workspace`, `cargo xtask qa run --gates lint,build,test,link`, check-win / check-mac, clippy and fmt.
-- [ ] **Step 2:** macOS (Mac terminal via `noriba-cli msg`): `cargo test --workspace`, `cargo xtask qa run --gates lint,build,test,link`, check-mac.
-- [ ] **Step 3:** By hand: run `noriba-cli msg send --help` from WSL (Windows `noriba-cli.exe`) and from a plain shell outside noriba, and check that the output is identical.
-- [ ] **Step 4:** Whole-branch review, then `noriba-doc-sync`, then `gh pr ready`. The human merges.
+- [x] **Step 1:** Windows: `cargo test --workspace`, `cargo xtask qa run --gates lint,build,test,link`, check-win / check-mac, clippy and fmt.
+- [x] **Step 2:** macOS (Mac terminal via `noriba-cli msg`): `cargo test --workspace`, `cargo xtask qa run --gates lint,build,test,link`, check-mac.
+- [x] **Step 3:** By hand: run `noriba-cli msg send --help` from WSL (Windows `noriba-cli.exe`) and from a plain shell outside noriba, and check that the output is identical.
+- [x] **Step 4:** Whole-branch review, then `noriba-doc-sync`, then `gh pr ready`. The human merges.
