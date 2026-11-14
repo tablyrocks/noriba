@@ -3493,4 +3493,23 @@ Plans: the matching files under `docs/superpowers/plans/` (same dates and slugs)
 - Gate 2: `docs/superpowers/reviews/2026-11-13-v0.5.38-review.md` (two Important release-hygiene findings fixed: a QA reference to a renamed test and stale README text; PASS after resolution). Minor m3 was also fixed in this release: the theme guide's terminal swatches are regenerated from `BUILTIN_SCHEMES` for all 27 schemes, and the 12 new schemes' palettes are repaired to the 2.0:1 floor the swatches showed they missed.
 
 
+## v0.6.0 in-app web browser (issue #169) and per-command noriba-cli help (issue #221) (2026-11-14)
+
+Specs: `docs/superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md`, `docs/superpowers/specs/2026-11-14-noriba-issue221-cli-help-design.md`.
+Plans: the matching files under `docs/superpowers/plans/` (same dates and slugs). Range: `5e0d9b27..` the release merge (PR #218, PR #222, release branch `chore/release-v0.6.0`).
+
+- Viewer: in-app web browser (#169):
+  - `noriba-cli view open <URL>` (and Ctrl / Cmd + click on a terminal URL, Markdown and PDF `http(s)` links) shows a web page in a second slot of the viewer pane, next to the file viewer; a pane holding both shows the 📄 / 🌐 switch. One WebView2 (Windows) / WKWebView (macOS) per terminal, parked while hidden and released on close.
+  - The header has back / forward / reload / open-in-OS-browser / close and always shows the real host (punycode and look-alike hosts are spelled out); links whose text and target differ, `xn--` hosts and PDF links ask first.
+  - Page guards: no channel from the page to noriba, no external app launches, no permissions, downloads go through a save dialog with a flood guard, pop-ups open in the same page, a crashed page reloads once (a hung page is never reloaded by itself), certificate errors cannot be clicked through.
+  - Login data lives in noriba's own browser profile (separate for release and debug builds, never touched by tests). Settings gain a fourth tab, Web Browser, with "Open links in" (noriba's browser / System browser) and "Clear browser data".
+  - `view status --web` / `--file` and `view close --web` / `--file` pick the slot; without a flag they act on the one in front. Invariants §18; QA in `docs/qa/browser.toml` (BROWSER-001..059) plus LINK / VIEW / PERSIST items.
+- CLI: per-command help (#221):
+  - Every child command of `view`, `msg` and `terminal` (`term`) answers `--help` / `-h` with its usage, arguments, flags, notes, examples and exit codes; `noriba-cli <group> --help` lists the commands; a bare group prints that list on stderr with exit 2. Help is answered before env / stdin, so it works outside noriba and from WSL.
+  - One command table (`src/bin/noriba-cli/usage/`) drives the child, group and top-level help and the parser itself: a flag exists only through its row (`table_and_parser_agree`). Child help never repeats its ARGUMENTS / FLAGS rows in NOTES (`usage_notes` are top-level only). `--` passthrough is unchanged.
+  - The `close` shortcut takes `--web` / `--file` like `view close`. The skills (viewer, messaging, terminal) allow the `--help` / `-h` forms. QA MSG-049 / MSG-050, VIEW-071 / VIEW-072; invariants §7.
+- Gate 1: Windows and macOS (through msg) at `733f3e99`: Windows gates 11/11, items 395 pass / 0 fail / 0 broken / 0 skipped, tests 4454 passed / 0 failed / 10 ignored; macOS gates 11/11, items 470 pass / 0 fail / 0 broken / 0 skipped, tests 4348 passed / 0 failed / 5 ignored; no pixel difference from the baselines blessed for #169 at `57d1aea7`. Recorded as `docs/qa/results/v0.6.0-{windows,macos}.json`; `qa merge` / `qa status v0.6.0`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-14-v0.6.0-review.md` (three Important findings fixed: a Windows QA override that dropped the shared proofs, three browser QA titles narrowed to what their tests prove, and the README / CLAUDE.md version lines; PASS after resolution). Follow-ups: #223 (terminal-close WebView test), #224 (gallery update-notice text), #225 (test-only helpers), #77 (oversized files).
+
+
 ## Unreleased / Next Release
