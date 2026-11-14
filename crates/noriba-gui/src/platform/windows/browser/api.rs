@@ -213,6 +213,13 @@ impl Window {
         super::test_seams::phase(self.hwnd, tid)
     }
 
+    /// Test-only: `Some((locked_down, guards))` while the throwaway clear
+    /// controller is alive.
+    #[doc(hidden)]
+    pub fn test_browser_throwaway_probe(&self) -> Option<(bool, usize)> {
+        super::test_seams::throwaway_probe(self.hwnd)
+    }
+
     /// Test-only: how many web views this window holds (creating or ready).
     #[doc(hidden)]
     pub fn test_browser_view_count(&self) -> usize {

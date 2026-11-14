@@ -256,3 +256,39 @@ fn a_held_dialog_is_completed_when_the_browser_process_exits_or_the_app_shuts_do
         assert!(!dl.exists() || std::fs::read_dir(&dl).unwrap().next().is_none());
     }
 }
+
+/// A frame with one link that wants a new window, on the origin of the page.
+fn open_same_origin_frame(f: &mut Fixture) {
+    f.eval(
+        "const fr = document.createElement('iframe'); fr.id = 'fr';          fr.src = location.origin + '/frame'; document.body.appendChild(fr); 1",
+    );
+    f.until("the frame loaded", |f| {
+        f.http.hits().iter().any(|p| p == "/frame")
+    });
+    f.settle(500);
+}
+
+/// The policy itself (user gesture and the page's own origin) is unit-tested
+/// in `events_tests.rs`; this proves the handler reads the asking frame's
+/// source correctly in the real runtime: a same-origin frame is accepted. A
+/// cross-origin frame cannot be driven here (a script cannot reach into it
+/// and a forwarded click did not reach an iframe in this harness).
+#[test]
+fn a_popup_asked_by_a_same_origin_frame_still_opens_in_the_page() {
+    let mut f = Fixture::open(
+        &[
+            ("/top", page("Top", "top")),
+            (
+                "/frame",
+                Route::html("<!doctype html><a id=l target=_blank href='/dest'>go</a>"),
+            ),
+            ("/dest", page("Dest", "dest")),
+        ],
+        "/top",
+    );
+    f.until("title Top", |f| f.page().title == "Top");
+    f.until("loaded", |f| !f.page().loading);
+    open_same_origin_frame(&mut f);
+    f.eval("document.getElementById('fr').contentDocument.getElementById('l').click(); 1");
+    f.until_url("/dest");
+}

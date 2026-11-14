@@ -194,44 +194,7 @@ impl BrowserView {
     /// channel, no browser shortcuts, no autofill or password saving, no
     /// swipe / pinch / zoom, no external drops, reputation checks on.
     fn configure(&self) -> Result<(), String> {
-        fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
-            move |err| format!("{what}: {err}")
-        }
-        unsafe {
-            let s = self.webview.Settings().map_err(e("Settings"))?;
-            s.SetAreHostObjectsAllowed(false)
-                .map_err(e("HostObjects"))?;
-            // The page has no channel to noriba at all: no web-message
-            // object is injected, and no host-side handler exists either.
-            s.SetIsWebMessageEnabled(false).map_err(e("WebMessage"))?;
-            s.SetAreDevToolsEnabled(cfg!(debug_assertions))
-                .map_err(e("DevTools"))?;
-            s.SetIsStatusBarEnabled(false).map_err(e("StatusBar"))?;
-            s.SetIsZoomControlEnabled(false).map_err(e("Zoom"))?;
-            s.SetAreDefaultScriptDialogsEnabled(false)
-                .map_err(e("ScriptDialogs"))?;
-            s.SetAreDefaultContextMenusEnabled(true)
-                .map_err(e("ContextMenus"))?;
-            let s3: ICoreWebView2Settings3 = s.cast().map_err(e("Settings3"))?;
-            s3.SetAreBrowserAcceleratorKeysEnabled(false)
-                .map_err(e("AcceleratorKeys"))?;
-            let s4: ICoreWebView2Settings4 = s.cast().map_err(e("Settings4"))?;
-            s4.SetIsGeneralAutofillEnabled(false)
-                .map_err(e("Autofill"))?;
-            s4.SetIsPasswordAutosaveEnabled(false)
-                .map_err(e("PasswordAutosave"))?;
-            let s5: ICoreWebView2Settings5 = s.cast().map_err(e("Settings5"))?;
-            s5.SetIsPinchZoomEnabled(false).map_err(e("PinchZoom"))?;
-            let s6: ICoreWebView2Settings6 = s.cast().map_err(e("Settings6"))?;
-            s6.SetIsSwipeNavigationEnabled(false)
-                .map_err(e("SwipeNavigation"))?;
-            let s8: ICoreWebView2Settings8 = s.cast().map_err(e("Settings8"))?;
-            s8.SetIsReputationCheckingRequired(true)
-                .map_err(e("Reputation"))?;
-            let c4: ICoreWebView2Controller4 = self.controller.cast().map_err(e("Controller4"))?;
-            c4.SetAllowExternalDrop(false).map_err(e("ExternalDrop"))?;
-        }
-        Ok(())
+        configure_webview(&self.webview, &self.controller)
     }
 
     pub(super) fn navigate(&self, url: &str) {
@@ -401,6 +364,54 @@ impl Drop for BrowserView {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// The lock-down of spec §4 for any controller of the browser environment,
+/// also the never-shown throwaway one: no host objects, no web-message
+/// channel, no browser shortcuts, no autofill or password saving, no swipe /
+/// pinch / zoom, no external drops, reputation checks on.
+pub(super) fn configure_webview(
+    webview: &ICoreWebView2,
+    controller: &ICoreWebView2Controller,
+) -> Result<(), String> {
+    fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+        move |err| format!("{what}: {err}")
+    }
+    unsafe {
+        let s = webview.Settings().map_err(e("Settings"))?;
+        s.SetAreHostObjectsAllowed(false)
+            .map_err(e("HostObjects"))?;
+        // The page has no channel to noriba at all: no web-message
+        // object is injected, and no host-side handler exists either.
+        s.SetIsWebMessageEnabled(false).map_err(e("WebMessage"))?;
+        s.SetAreDevToolsEnabled(cfg!(debug_assertions))
+            .map_err(e("DevTools"))?;
+        s.SetIsStatusBarEnabled(false).map_err(e("StatusBar"))?;
+        s.SetIsZoomControlEnabled(false).map_err(e("Zoom"))?;
+        s.SetAreDefaultScriptDialogsEnabled(false)
+            .map_err(e("ScriptDialogs"))?;
+        s.SetAreDefaultContextMenusEnabled(true)
+            .map_err(e("ContextMenus"))?;
+        let s3: ICoreWebView2Settings3 = s.cast().map_err(e("Settings3"))?;
+        s3.SetAreBrowserAcceleratorKeysEnabled(false)
+            .map_err(e("AcceleratorKeys"))?;
+        let s4: ICoreWebView2Settings4 = s.cast().map_err(e("Settings4"))?;
+        s4.SetIsGeneralAutofillEnabled(false)
+            .map_err(e("Autofill"))?;
+        s4.SetIsPasswordAutosaveEnabled(false)
+            .map_err(e("PasswordAutosave"))?;
+        let s5: ICoreWebView2Settings5 = s.cast().map_err(e("Settings5"))?;
+        s5.SetIsPinchZoomEnabled(false).map_err(e("PinchZoom"))?;
+        let s6: ICoreWebView2Settings6 = s.cast().map_err(e("Settings6"))?;
+        s6.SetIsSwipeNavigationEnabled(false)
+            .map_err(e("SwipeNavigation"))?;
+        let s8: ICoreWebView2Settings8 = s.cast().map_err(e("Settings8"))?;
+        s8.SetIsReputationCheckingRequired(true)
+            .map_err(e("Reputation"))?;
+        let c4: ICoreWebView2Controller4 = controller.cast().map_err(e("Controller4"))?;
+        c4.SetAllowExternalDrop(false).map_err(e("ExternalDrop"))?;
+    }
+    Ok(())
 }
 
 /// Every entry of `REQUIRED` must be reachable (or the test seam says it is

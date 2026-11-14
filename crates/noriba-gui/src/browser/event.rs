@@ -28,6 +28,8 @@ pub enum BlockedKind {
     Permission,
     Certificate,
     Download,
+    /// A pop-up without a user gesture, or from a cross-origin frame.
+    Popup,
 }
 
 #[derive(Debug, Clone, PartialEq)]

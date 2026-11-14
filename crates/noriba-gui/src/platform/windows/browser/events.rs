@@ -45,6 +45,19 @@ pub(super) struct Ctx {
 }
 
 impl Ctx {
+    /// A context for a controller no page is shown through (the throwaway
+    /// that clears the profile): parked from the start, so every guard only
+    /// denies and reports nothing.
+    pub(super) fn deny_only(hwnd: HWND, tid: TerminalId) -> Self {
+        Ctx {
+            raw: hwnd.0 as isize,
+            tid,
+            generation: Arc::new(AtomicU64::new(0)),
+            cert_error: Arc::new(AtomicBool::new(false)),
+            parked: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
     pub(super) fn hwnd(&self) -> HWND {
         HWND(self.raw as *mut core::ffi::c_void)
     }
@@ -113,6 +126,57 @@ fn on_external_uri(args: &ICoreWebView2LaunchingExternalUriSchemeEventArgs) -> B
     BrowserEvent::Blocked {
         what: BlockedKind::ExternalApp,
     }
+}
+
+/// A new window (`window.open`, `target=_blank`) is honoured only when the
+/// user asked for it (`is_user_initiated`) and the frame that asked is the
+/// page's own origin. A cross-origin frame (an ad, an embed) or a sandboxed /
+/// `data:` one could otherwise replace the whole page with a click the user
+/// aimed at the frame's own content.
+pub(super) fn popup_allowed(is_user_initiated: bool, frame_source: &str, top_source: &str) -> bool {
+    if !is_user_initiated {
+        return false;
+    }
+    match (
+        noriba_viewer::web::WebUrl::parse_reporting(frame_source),
+        noriba_viewer::web::WebUrl::parse_reporting(top_source),
+    ) {
+        (Ok(frame), Ok(top)) => frame.origin() == top.origin(),
+        // An opaque frame (`data:`, `about:srcdoc`, a blob) or an unreadable
+        // source cannot be told to be the page's own.
+        _ => false,
+    }
+}
+
+/// Reads what `popup_allowed` needs from the event and the view. Anything
+/// unreadable is a refusal.
+fn popup_requested_by_the_user(
+    args: &ICoreWebView2NewWindowRequestedEventArgs,
+    sender: Option<&ICoreWebView2>,
+) -> bool {
+    use windows::core::Interface;
+    let read = || -> windows::core::Result<bool> {
+        let mut user = BOOL::default();
+        unsafe { args.IsUserInitiated(&mut user)? };
+        let frame = unsafe {
+            args.cast::<ICoreWebView2NewWindowRequestedEventArgs3>()?
+                .OriginalSourceFrameInfo()?
+        };
+        let mut raw = PWSTR::null();
+        unsafe { frame.Source(&mut raw)? };
+        let frame_source = webview2_com::take_pwstr(raw);
+        let Some(sender) = sender else {
+            return Ok(false);
+        };
+        let mut raw = PWSTR::null();
+        unsafe { sender.Source(&mut raw)? };
+        let top_source = webview2_com::take_pwstr(raw);
+        Ok(popup_allowed(user.as_bool(), &frame_source, &top_source))
+    };
+    read().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "browser: could not tell who asked for a new window");
+        false
+    })
 }
 
 /// Which failure of the WebView2 processes the host acts on. A process that
@@ -277,7 +341,12 @@ impl BrowserView {
             wv.add_NewWindowRequested(
                 &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                     let Some(args) = args else { return Ok(()) };
-                    args.SetHandled(true)?;
+                    // Fail closed: when the window cannot be claimed there is
+                    // nothing more to do than not navigate (no `?` here: the
+                    // refusal below must still run and tell the user).
+                    if let Err(e) = args.SetHandled(true) {
+                        tracing::warn!(error = %e, "browser: SetHandled failed on a new window");
+                    }
                     if cc.is_parked() {
                         // Handled, no window, no navigation.
                         return Ok(());
@@ -291,7 +360,11 @@ impl BrowserView {
                             String::new()
                         }
                     };
-                    if !navigation_allowed(&uri, FrameKind::TopLevel) {
+                    if !popup_requested_by_the_user(&args, sender.as_ref()) {
+                        cc.send(BrowserEvent::Blocked {
+                            what: BlockedKind::Popup,
+                        });
+                    } else if !navigation_allowed(&uri, FrameKind::TopLevel) {
                         cc.send(BrowserEvent::Blocked {
                             what: BlockedKind::Scheme,
                         });

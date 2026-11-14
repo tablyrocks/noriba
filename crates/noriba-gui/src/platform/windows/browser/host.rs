@@ -36,12 +36,20 @@ enum Throwaway {
     Idle,
     /// Asked for, not made yet.
     Creating,
-    Clearing(webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController),
+    /// The controller and the removers of its deny-only guards.
+    Clearing(
+        webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController,
+        Vec<Box<dyn FnOnce()>>,
+    ),
 }
 
 impl Drop for Throwaway {
     fn drop(&mut self) {
-        if let Throwaway::Clearing(cc) = self {
+        if let Throwaway::Clearing(cc, guards) = self {
+            // Guards come off before the controller closes (as for a view).
+            for remove in std::mem::take(guards) {
+                remove();
+            }
             crate::platform::windows::webview_common::close_unattached(cc, "browser");
         }
     }
@@ -412,6 +420,27 @@ impl BrowserHost {
     }
 
     /// The throwaway controller arrived: clear the profile through it.
+    /// Test-only: whether the throwaway controller (if one is alive) was
+    /// locked down like a page's view, and how many guards it has.
+    pub(super) fn throwaway_probe(&self) -> Option<(bool, usize)> {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+        use windows::core::{BOOL, Interface};
+        let Throwaway::Clearing(cc, guards) = &self.throwaway else {
+            return None;
+        };
+        let controller = cc.cast::<ICoreWebView2Controller>().ok()?;
+        let settings = unsafe { controller.CoreWebView2().ok()?.Settings().ok()? };
+        let (mut host_objects, mut web_message) = (BOOL(1), BOOL(1));
+        unsafe {
+            settings.AreHostObjectsAllowed(&mut host_objects).ok()?;
+            settings.IsWebMessageEnabled(&mut web_message).ok()?;
+        }
+        Some((
+            !host_objects.as_bool() && !web_message.as_bool(),
+            guards.len(),
+        ))
+    }
+
     fn on_throwaway(
         &mut self,
         cc: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CompositionController,
@@ -421,13 +450,24 @@ impl BrowserHost {
         if !matches!(self.throwaway, Throwaway::Creating) {
             return crate::platform::windows::webview_common::close_unattached(&cc, "browser");
         }
-        let webview = cc
-            .cast::<ICoreWebView2Controller>()
-            .and_then(|c| unsafe { c.CoreWebView2() });
-        match webview {
-            Ok(wv) => {
+        // The same lock-down and guards as a page's view: it is never
+        // navigated, but a controller of this profile should not be a
+        // softer one.
+        let made = (|| -> Result<_, String> {
+            let controller = cc
+                .cast::<ICoreWebView2Controller>()
+                .map_err(|e| e.to_string())?;
+            let wv = unsafe { controller.CoreWebView2() }.map_err(|e| e.to_string())?;
+            super::view::configure_webview(&wv, &controller)?;
+            let mut guards = Vec::new();
+            let ctx = super::events::Ctx::deny_only(self.hwnd, super::THROWAWAY_TID);
+            super::guards::register_guard_handlers(&wv, &ctx, &mut guards)?;
+            Ok((wv, guards))
+        })();
+        match made {
+            Ok((wv, guards)) => {
                 self.begin_clear(&wv, super::profile::ClearVia::Throwaway);
-                self.throwaway = Throwaway::Clearing(cc);
+                self.throwaway = Throwaway::Clearing(cc, guards);
             }
             Err(e) => {
                 crate::platform::windows::webview_common::close_unattached(&cc, "browser");

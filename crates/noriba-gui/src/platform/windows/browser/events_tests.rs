@@ -7,7 +7,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::System::Com::CoTaskMemAlloc;
 use windows::core::{BOOL, PWSTR, implement};
 
-use super::{on_external_uri, on_navigation_starting, process_kind};
+use super::{on_external_uri, on_navigation_starting, popup_allowed, process_kind};
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::FrameKind;
 use crate::platform::windows::browser::ProcessKind;
@@ -211,4 +211,22 @@ fn only_an_exited_process_is_a_failure_and_a_hung_page_is_not() {
         "a busy page must not be reloaded (it would lose its state)"
     );
     assert!(process_kind(COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED).is_none());
+}
+
+#[test]
+fn a_popup_needs_a_user_gesture_and_the_pages_own_origin() {
+    let top = "https://site.example/page";
+    assert!(popup_allowed(true, top, top));
+    assert!(popup_allowed(true, "https://site.example/frame?x=1", top));
+    // No gesture: refused even for the page's own frame.
+    assert!(!popup_allowed(false, top, top));
+    // A cross-origin frame (ad, embed), a sibling host, another scheme or port.
+    assert!(!popup_allowed(true, "https://ads.example/x", top));
+    assert!(!popup_allowed(true, "https://sub.site.example/x", top));
+    assert!(!popup_allowed(true, "http://site.example/x", top));
+    assert!(!popup_allowed(true, "https://site.example:8443/x", top));
+    // Opaque and unreadable frames are not the page's own.
+    assert!(!popup_allowed(true, "data:text/html,x", top));
+    assert!(!popup_allowed(true, "about:srcdoc", top));
+    assert!(!popup_allowed(true, "", top));
 }

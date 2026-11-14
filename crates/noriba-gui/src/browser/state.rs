@@ -366,5 +366,6 @@ fn blocked_text(what: BlockedKind) -> &'static str {
         BlockedKind::Permission => "Blocked a permission request",
         BlockedKind::Certificate => "Blocked: the site's certificate is not valid",
         BlockedKind::Download => "Blocked a download",
+        BlockedKind::Popup => "Blocked a pop-up window",
     }
 }

@@ -134,8 +134,24 @@ pub(super) fn on_context_menu(args: &ICoreWebView2ContextMenuRequestedEventArgs)
         }
     };
     if suppress && let Err(e) = unsafe { args.SetHandled(true) } {
+        // Fail closed: the default menu would offer every command, so empty
+        // the one that was going to show.
         tracing::warn!(error = %e, "browser: SetHandled failed on a context menu");
+        if let Err(e) = empty_menu(args) {
+            tracing::warn!(error = %e, "browser: emptying a context menu failed too");
+        }
     }
+}
+
+/// Remove every item of the menu that is about to show.
+fn empty_menu(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> windows::core::Result<()> {
+    let items = unsafe { args.MenuItems()? };
+    let mut count = 0u32;
+    unsafe { items.Count(&mut count)? };
+    for i in (0..count).rev() {
+        unsafe { items.RemoveValueAtIndex(i)? };
+    }
+    Ok(())
 }
 
 #[cfg(test)]

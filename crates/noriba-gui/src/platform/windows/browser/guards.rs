@@ -58,10 +58,24 @@ pub(super) fn on_basic_auth(args: &ICoreWebView2BasicAuthenticationRequestedEven
 
 impl super::view::BrowserView {
     pub(super) fn register_guards(&mut self, c: &Ctx) -> Result<(), String> {
+        register_guard_handlers(&self.webview, c, &mut self.guard_removers)
+    }
+}
+
+/// The permission, screen-capture, certificate, auth and context-menu guards
+/// of one WebView, with their removers appended to `removers`. Shared by a
+/// page's view and the never-shown throwaway controller (whose `Ctx` is
+/// deny-only, so these only refuse and say nothing).
+pub(super) fn register_guard_handlers(
+    webview: &ICoreWebView2,
+    c: &Ctx,
+    removers: &mut Vec<Box<dyn FnOnce()>>,
+) -> Result<(), String> {
+    {
         fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
             move |err| format!("{what}: {err}")
         }
-        let wv = self.webview.clone();
+        let wv = webview.clone();
         let mut tok = 0i64;
         unsafe {
             let cc = c.clone();
@@ -76,8 +90,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("PermissionRequested"))?;
             let (w, t) = (wv.clone(), tok);
-            self.guard_removers
-                .push(Box::new(move || drop(w.remove_PermissionRequested(t))));
+            removers.push(Box::new(move || drop(w.remove_PermissionRequested(t))));
 
             let cc = c.clone();
             let wv27: ICoreWebView2_27 = wv.cast().map_err(e("WebView2_27"))?;
@@ -94,8 +107,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ScreenCaptureStarting"))?;
             let t = tok;
-            self.guard_removers
-                .push(Box::new(move || drop(wv27.remove_ScreenCaptureStarting(t))));
+            removers.push(Box::new(move || drop(wv27.remove_ScreenCaptureStarting(t))));
 
             let wv5: ICoreWebView2_5 = wv.cast().map_err(e("WebView2_5"))?;
             wv5.add_ClientCertificateRequested(
@@ -111,7 +123,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ClientCertificateRequested"))?;
             let t = tok;
-            self.guard_removers.push(Box::new(move || {
+            removers.push(Box::new(move || {
                 drop(wv5.remove_ClientCertificateRequested(t))
             }));
 
@@ -129,7 +141,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("BasicAuthenticationRequested"))?;
             let t = tok;
-            self.guard_removers.push(Box::new(move || {
+            removers.push(Box::new(move || {
                 drop(wv10.remove_BasicAuthenticationRequested(t))
             }));
 
@@ -147,8 +159,7 @@ impl super::view::BrowserView {
             )
             .map_err(e("ContextMenuRequested"))?;
             let t = tok;
-            self.guard_removers
-                .push(Box::new(move || drop(wv11.remove_ContextMenuRequested(t))));
+            removers.push(Box::new(move || drop(wv11.remove_ContextMenuRequested(t))));
         }
         Ok(())
     }

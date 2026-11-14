@@ -18,6 +18,10 @@ pub fn phase(hwnd: HWND, tid: TerminalId) -> &'static str {
     .unwrap_or("idle")
 }
 
+pub fn throwaway_probe(hwnd: HWND) -> Option<(bool, usize)> {
+    super::with_host(hwnd, |h| h.throwaway_probe()).flatten()
+}
+
 pub fn view_count(hwnd: HWND) -> usize {
     super::with_host(hwnd, |h| h.views.len()).unwrap_or(0)
 }

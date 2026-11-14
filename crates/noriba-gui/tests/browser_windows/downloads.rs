@@ -820,3 +820,26 @@ fn a_clear_reloads_every_page_that_is_open() {
     // The reloaded document starts from the empty profile.
     f.until_eval("document.cookie", "\"\"");
 }
+
+#[test]
+fn the_throwaway_clear_controller_is_locked_down_and_guarded_like_a_page() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    close_the_pane(&mut f);
+    // Keep the throwaway alive: its clear completion is held back.
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("the throwaway exists", |f| {
+        f.window.test_browser_throwaway_probe().is_some()
+    });
+    let (locked, guards) = f.window.test_browser_throwaway_probe().unwrap();
+    assert!(locked, "no host objects, no web-message channel");
+    assert!(
+        guards >= 5,
+        "permissions, screen capture, certificate, auth, menu: {guards}"
+    );
+    f.window.test_browser_release_clear_completions();
+    f.until("the clear finished", |f| {
+        f.window.test_browser_throwaway_probe().is_none()
+    });
+}
