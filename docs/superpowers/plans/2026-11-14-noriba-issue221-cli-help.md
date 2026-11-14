@@ -201,13 +201,13 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
 - Sync: `~/.dotfiles/claude/skills/<name>/SKILL.md` (copy, check with `diff`; commit the skill files only, never push without the user's word)
 
 - Steps:
-- [ ] **Step 1:** In each skill, add one line near the command table: "`noriba-cli <group> <command> --help` prints that command's flags and examples (no noriba needed)". Check that the `allowed-tools` patterns already cover the `--help` forms (`Bash(noriba-cli terminal open *)` does). Add a pattern only where a form is not covered (for example a bare group `noriba-cli msg --help`).
-- [ ] **Step 2:** Guide en/ja: one sentence in the CLI section of `viewer.md` and in §4 Commands of `messaging.md`, with the same wording in both languages.
-- [ ] **Step 3:** Show the diff to the human for the spot-review and wait for the answer.
-- [ ] **Step 4:** After approval, commit and push.
+- [x] **Step 1:** In each skill, add one line near the command table: "`noriba-cli <group> <command> --help` prints that command's flags and examples (no noriba needed)". Check that the `allowed-tools` patterns already cover the `--help` forms (`Bash(noriba-cli terminal open *)` does). Add a pattern only where a form is not covered (for example a bare group `noriba-cli msg --help`).
+- [x] **Step 2:** Guide en/ja: one sentence in the CLI section of `viewer.md` and in §4 Commands of `messaging.md`, with the same wording in both languages.
+- [x] **Step 3:** Show the diff to the human for the spot-review and wait for the answer.
+- [x] **Step 4:** After approval, commit and push.
   - Commit: `docs: mention per-command noriba-cli --help in the skills and guide (#221)`
   - Sync the dotfiles copies and commit them there (no push).
-- [ ] **Step 5:** Post a PR comment.
+- [x] **Step 5:** Post a PR comment.
 
 ---
 
