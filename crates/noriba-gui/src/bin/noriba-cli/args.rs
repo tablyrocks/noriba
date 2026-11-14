@@ -92,7 +92,7 @@ fn usage_err(text: impl AsRef<str>) -> UsageError {
     UsageError(format!("noriba-cli: {}\n", text.as_ref()))
 }
 
-/// The flags and positionals of one `msg` / `view` subcommand.
+/// The flags and positionals of one `view` / `msg` / `terminal` subcommand.
 #[derive(Default)]
 struct Tokens {
     values: Vec<(String, String)>,
@@ -527,7 +527,8 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
             path: args[1].clone(),
             at: None,
         }),
-        [Some("close")] => Ok(Cli::Close { slot: None }),
+        // The `close` shortcut takes the same flags as `view close`.
+        [Some("close"), ..] => parse_view("close", &args[1..]),
         [Some("view"), Some("--help" | "-h"), ..] => group_help(Group::View),
         [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),

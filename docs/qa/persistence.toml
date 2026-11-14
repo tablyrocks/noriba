@@ -91,5 +91,12 @@ tests = [
   "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
 ]
 tests_windows = [
+  "noriba-gui[test:settings_persistence]::open_links_in_chosen_in_settings_is_saved_and_reloaded",
+  "noriba-gui[test:settings_persistence]::cancelling_settings_keeps_open_links_in",
+  "noriba-gui[test:settings_persistence]::opening_settings_shows_the_stored_open_links_in_and_save_keeps_it",
+  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
+  "noriba-gui[test:modal_terminal_settings_browser]::the_terminal_tab_has_no_browser_row",
+  "noriba-gui[test:modal_terminal_settings_browser]::arrows_enter_and_space_flip_the_switch",
+  "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
   "noriba-gui[test:modal_terminal_settings_browser]::clear_browser_data_asks_then_sends_clear_data",
 ]

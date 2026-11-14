@@ -1,4 +1,5 @@
-//! `noriba-cli`: console front end for file viewer and cross-machine messaging.
+//! `noriba-cli`: console front end for the viewer (files and web pages),
+//! terminal tabs and cross-machine messaging.
 //! A console-subsystem program so PowerShell and cmd wait for it and see
 //! its output and exit code (the GUI `noriba.exe` is GUI-subsystem).
 //!
