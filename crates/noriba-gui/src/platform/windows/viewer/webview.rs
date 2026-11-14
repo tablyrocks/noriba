@@ -66,6 +66,9 @@ impl WebView {
                 Ok(())
             }));
         let dir = HSTRING::from(data_dir.as_os_str());
+        // The same protection as the browser's environment: no inherited
+        // `WEBVIEW2_*` variable changes how this one is made.
+        crate::platform::windows::browser::scrub_inherited_environment();
         unsafe {
             CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, &options, &handler)
         }

@@ -292,3 +292,22 @@ fn a_popup_asked_by_a_same_origin_frame_still_opens_in_the_page() {
     f.eval("document.getElementById('fr').contentDocument.getElementById('l').click(); 1");
     f.until_url("/dest");
 }
+
+/// Probe (spec §4 [downloads]): the File System Access pickers would let a
+/// page write a file wherever the user points a Save dialog, outside the
+/// download rules. They must not exist (the environment switches the API
+/// off). The other route, a drag-out of `DownloadURL` data, needs the OS drag
+/// loop and cannot be driven from a test; it stays covered by the external
+/// drop being off and by the downloads going through the download guards.
+#[test]
+fn the_file_system_access_pickers_do_not_exist() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    assert_eq!(
+        f.eval(
+            "[typeof window.showSaveFilePicker, typeof window.showOpenFilePicker,              typeof window.showDirectoryPicker, window.isSecureContext].join()"
+        ),
+        "\"undefined,undefined,undefined,true\"",
+        "a secure context, yet no picker"
+    );
+}

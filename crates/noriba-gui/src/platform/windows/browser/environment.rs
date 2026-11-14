@@ -1,6 +1,7 @@
 //! The browser's WebView2 environment and controllers. One environment per
 //! window (one profile folder), always created with the same options: the
-//! default `CoreWebView2EnvironmentOptions`, no extra browser arguments.
+//! same `CoreWebView2EnvironmentOptions` and the one fixed browser argument
+//! below, so the profile folder is never opened with conflicting options.
 
 use std::path::Path;
 
@@ -14,6 +15,13 @@ use windows::core::{HSTRING, Interface, PCWSTR};
 
 use super::Internal;
 use crate::state::ids::TerminalId;
+
+/// The one browser argument, always the same. The File System Access API
+/// (`showSaveFilePicker`, `showOpenFilePicker`, `showDirectoryPicker`) is
+/// switched off: a page could otherwise write a file wherever the user points
+/// its Save dialog, with no executable-type question, no Mark of the Web
+/// check and none of the download rules of spec §4 [downloads].
+pub(super) const BROWSER_ARGUMENTS: &str = "--disable-features=FileSystemAccessAPI --disable-blink-features=FileSystemAccess,FileSystemAccessLocal";
 
 /// Names of the environment variables WebView2 itself reads
 /// (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`,
@@ -37,7 +45,7 @@ fn webview2_variable_names(
 /// open that profile to every program of the user, and the options noriba
 /// creates the environment with (spec §4) are meant to be the only ones. The
 /// document viewer's environment is made the same way and is protected too.
-pub(super) fn scrub_inherited_environment() {
+pub(in crate::platform::windows) fn scrub_inherited_environment() {
     for name in webview2_variable_names(std::env::vars_os()) {
         tracing::debug!(name = %name.to_string_lossy(), "browser: dropping an inherited WebView2 variable");
         // SAFETY: called on the UI thread before the environment is made;
@@ -51,8 +59,10 @@ pub(super) fn scrub_inherited_environment() {
 pub(super) fn create(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(data_dir).map_err(|e| format!("data folder: {e}"))?;
     scrub_inherited_environment();
-    let options: ICoreWebView2EnvironmentOptions =
-        webview2_com::CoreWebView2EnvironmentOptions::default().into();
+    let options = webview2_com::CoreWebView2EnvironmentOptions::default();
+    // SAFETY: `options` is not shared yet.
+    unsafe { options.set_additional_browser_arguments(BROWSER_ARGUMENTS.to_owned()) };
+    let options: ICoreWebView2EnvironmentOptions = options.into();
     let hwnd_raw = hwnd.0 as isize;
     let handler =
         CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
