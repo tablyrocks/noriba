@@ -7,7 +7,10 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::System::Com::CoTaskMemAlloc;
 use windows::core::{BOOL, PWSTR, implement};
 
-use super::{on_external_uri, on_navigation_starting, popup_allowed, process_kind};
+use super::{
+    on_external_uri, on_navigation_starting, popup_allowed, process_kind,
+    reset_cert_error_on_commit,
+};
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::FrameKind;
 use crate::platform::windows::browser::ProcessKind;
@@ -229,4 +232,17 @@ fn a_popup_needs_a_user_gesture_and_the_pages_own_origin() {
     assert!(!popup_allowed(true, "data:text/html,x", top));
     assert!(!popup_allowed(true, "about:srcdoc", top));
     assert!(!popup_allowed(true, "", top));
+}
+
+#[test]
+fn a_certificate_error_survives_a_navigation_that_does_not_commit() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let flag = AtomicBool::new(true);
+    reset_cert_error_on_commit(&flag, false);
+    assert!(flag.load(Ordering::Acquire), "a 204 / Stay / Stop keeps it");
+    reset_cert_error_on_commit(&flag, true);
+    assert!(
+        !flag.load(Ordering::Acquire),
+        "a committed document starts clean"
+    );
 }

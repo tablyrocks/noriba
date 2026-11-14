@@ -251,6 +251,8 @@ impl App {
                     self.set_focused_widget(WidgetId::ModalTextField);
                     if let Some(modal) = self.state.modal_stack.last_mut() {
                         modal.focused_ordinal = 0;
+                        // A click is the user's own choice of the field.
+                        modal.unlock_prompt_field();
                     }
                     self.invalidate();
                 }

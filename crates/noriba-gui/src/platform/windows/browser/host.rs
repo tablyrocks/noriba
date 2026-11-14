@@ -728,6 +728,14 @@ impl BrowserHost {
                     if let Some(g) = closing {
                         self.suppress(tid, g);
                     }
+                    // The newest declaration that names `tid` may be newer than
+                    // the slot (an `OpenUrl` right after the first open): it
+                    // must not be turned into a view by the next `apply`.
+                    if let Some(spec) = super::api::of(self.hwnd).last()
+                        && spec.terminal == tid
+                    {
+                        self.suppress(tid, spec.generation);
+                    }
                     // `remove_view` hands the keyboard focus back when the page
                     // had it (once, whether the view is closed or parked).
                     self.remove_view(tid);
@@ -840,6 +848,18 @@ impl BrowserHost {
                     requested: false,
                 },
             );
+        }
+        // A slot still being created follows a newer declaration (an `OpenUrl`
+        // while the controller is on its way): the page that arrives is the
+        // newest one, not the first.
+        if let Some(spec) = declared.as_ref().filter(|_| want)
+            && let Some(ViewSlot::Creating {
+                generation, url, ..
+            }) = self.views.get_mut(&spec.terminal)
+            && spec.generation > *generation
+        {
+            *generation = spec.generation;
+            *url = spec.url.as_str().to_owned();
         }
         self.progress_creation();
         let app_saw_focus = !super::focus_report_pending(self.hwnd);

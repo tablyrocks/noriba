@@ -86,6 +86,7 @@ pub(super) struct BrowserView {
     pub(super) generation: Arc<AtomicU64>,
     /// A certificate error was seen for the current navigation.
     pub(super) cert_error: Arc<AtomicBool>,
+    pub(super) latest_nav: Arc<AtomicU64>,
     /// What `SetIsVisible` last received.
     pub(super) visible: Option<bool>,
     /// The client-pixel rect `SetBounds` last received.
@@ -170,6 +171,7 @@ impl BrowserView {
             closed: false,
             generation: Arc::new(AtomicU64::new(generation)),
             cert_error: Arc::new(AtomicBool::new(false)),
+            latest_nav: Arc::new(AtomicU64::new(0)),
             visible: None,
             bounds: None,
             background: None,

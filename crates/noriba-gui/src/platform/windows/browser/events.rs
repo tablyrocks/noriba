@@ -39,6 +39,10 @@ pub(super) struct Ctx {
     pub(super) tid: TerminalId,
     generation: Arc<AtomicU64>,
     cert_error: Arc<AtomicBool>,
+    /// The id of the newest allowed top-level navigation that started: a
+    /// `NavigationCompleted` of an older one (superseded by an `OpenUrl`)
+    /// says nothing about the page now loading.
+    latest_nav: Arc<AtomicU64>,
     /// The view was parked (closed for the App, controller kept until its
     /// profile clears completed): the guards only deny and say nothing.
     parked: Arc<AtomicBool>,
@@ -54,6 +58,7 @@ impl Ctx {
             tid,
             generation: Arc::new(AtomicU64::new(0)),
             cert_error: Arc::new(AtomicBool::new(false)),
+            latest_nav: Arc::new(AtomicU64::new(0)),
             parked: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -179,6 +184,15 @@ fn popup_requested_by_the_user(
     })
 }
 
+/// A committed document starts its certificate state clean; a navigation
+/// that does not commit (a download link, a 204, Stay, Stop) keeps the page
+/// and so the certificate error it already had (the lock must not come back).
+pub(super) fn reset_cert_error_on_commit(flag: &AtomicBool, committed: bool) {
+    if committed {
+        flag.store(false, Ordering::Release);
+    }
+}
+
 /// Which failure of the WebView2 processes the host acts on. A process that
 /// exited is a crash (reload once). `RENDER_PROCESS_UNRESPONSIVE` is not: a
 /// page that is only busy (Sheets, Docs) would be reloaded and lose its
@@ -255,6 +269,7 @@ impl BrowserView {
             tid: self.tid,
             generation: self.generation.clone(),
             cert_error: self.cert_error.clone(),
+            latest_nav: self.latest_nav.clone(),
             parked: self.parked.clone(),
         }
     }
@@ -277,13 +292,15 @@ impl BrowserView {
                     if let Some(ev) =
                         on_navigation_starting(&args, FrameKind::TopLevel, cc.is_parked())
                     {
-                        // An allowed navigation: the next document's
-                        // certificate state starts clean. The document
-                        // itself starts at its commit (`ContentLoading`),
-                        // not here: a download, a 204 or an aborted
-                        // navigation keeps the page and its script.
+                        // An allowed navigation. The document itself starts
+                        // at its commit (`ContentLoading`), not here: a
+                        // download, a 204 or an aborted navigation keeps the
+                        // page and its script, and so its certificate state.
                         if ev == BrowserEvent::NavigationStarting {
-                            cc.cert_error.store(false, Ordering::Release);
+                            let mut id = 0u64;
+                            if args.NavigationId(&mut id).is_ok() {
+                                cc.latest_nav.store(id, Ordering::Release);
+                            }
                         } else {
                             cc.send(ev);
                         }
@@ -345,7 +362,16 @@ impl BrowserView {
                     // nothing more to do than not navigate (no `?` here: the
                     // refusal below must still run and tell the user).
                     if let Err(e) = args.SetHandled(true) {
+                        // The window was not claimed: WebView2 may open its
+                        // own, which no guard sees. Say so and do not
+                        // navigate this page either.
                         tracing::warn!(error = %e, "browser: SetHandled failed on a new window");
+                        if !cc.is_parked() {
+                            cc.send(BrowserEvent::Blocked {
+                                what: BlockedKind::Popup,
+                            });
+                        }
+                        return Ok(());
                     }
                     if cc.is_parked() {
                         // Handled, no window, no navigation.
@@ -444,6 +470,7 @@ impl BrowserView {
                         .as_ref()
                         .is_some_and(|a| a.IsErrorPage(&mut error_page).is_ok())
                         && !error_page.as_bool();
+                    reset_cert_error_on_commit(&cc.cert_error, committed);
                     if committed {
                         cc.send(BrowserEvent::NavigationStarting);
                     }
@@ -459,13 +486,27 @@ impl BrowserView {
 
             let cc = c.clone();
             wv.add_NavigationCompleted(
-                &NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+                &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+                    // The end of a navigation that a newer one superseded
+                    // (an `OpenUrl` while it was loading) says nothing about
+                    // the page now loading.
+                    if let Some(args) = args {
+                        let mut id = 0u64;
+                        if args.NavigationId(&mut id).is_ok()
+                            && id != cc.latest_nav.load(Ordering::Acquire)
+                        {
+                            return Ok(());
+                        }
+                    }
                     // A navigation that did not commit (cancelled by a
                     // beforeunload, Stop, a 204, a download) leaves the old
                     // page: report its real Source so the header stops
-                    // waiting on the target.
-                    if let Some(sender) = sender {
-                        navigated(&cc, &sender)?;
+                    // waiting on the target. An unreadable Source must not
+                    // keep the spinner on.
+                    if let Some(sender) = sender
+                        && let Err(e) = navigated(&cc, &sender)
+                    {
+                        tracing::warn!(error = %e, "browser: reading the Source failed");
                     }
                     cc.send(BrowserEvent::LoadingChanged(false));
                     Ok(())

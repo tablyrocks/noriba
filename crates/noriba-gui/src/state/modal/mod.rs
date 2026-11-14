@@ -98,6 +98,11 @@ pub enum ModalForm {
         offer_mute: bool,
         /// The "Stop dialogs from this page" box is checked.
         stop_checked: bool,
+        /// The prompt's field takes part in Tab / Shift+Tab. False for a prompt
+        /// that opened while the page did not hold the keyboard: the field is
+        /// reachable by a click only, so keys meant for a terminal (Shift+Tab,
+        /// Tab Tab) can never move into it.
+        field_in_tab: bool,
         /// The host of the page the dialog was raised on (the top frame), for
         /// a frame with no usable origin.
         top_domain: String,
@@ -435,6 +440,9 @@ impl Modal {
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + 1) % n;
+                if self.field_skipped_in_tab() {
+                    self.focused_ordinal = (self.focused_ordinal + 1) % n;
+                }
             }
         }
     }
@@ -445,7 +453,30 @@ impl Modal {
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+                if self.field_skipped_in_tab() {
+                    self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+                }
             }
+        }
+    }
+
+    /// The focus just landed on a prompt field that is out of the Tab order.
+    fn field_skipped_in_tab(&self) -> bool {
+        self.focused_ordinal == 0
+            && matches!(
+                &self.form,
+                ModalForm::BrowserDialog {
+                    kind: crate::browser::event::DialogKind::Prompt,
+                    field_in_tab: false,
+                    ..
+                }
+            )
+    }
+
+    /// A click on the prompt's field: it joins the Tab order from now on.
+    pub fn unlock_prompt_field(&mut self) {
+        if let ModalForm::BrowserDialog { field_in_tab, .. } = &mut self.form {
+            *field_in_tab = true;
         }
     }
 

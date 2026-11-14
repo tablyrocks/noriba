@@ -611,3 +611,22 @@ fn a_navigation_that_does_not_commit_restores_the_real_address() {
     assert_eq!(s.url.as_str(), here);
     assert_eq!(s.security, Security::Http, "the old page's own lock state");
 }
+
+#[test]
+fn opening_twice_and_closing_while_the_view_is_being_made_leaves_no_view() {
+    let mut f =
+        Fixture::open_without_waiting(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    let tid = f.tid;
+    f.until("the view is being made", |f| {
+        f.window.test_browser_phase(tid) == "creating"
+    });
+    // A second open is declared before the first controller arrives, then
+    // the pane is closed in the same breath.
+    f.open_url("/q");
+    f.settle(100);
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.settle(4000);
+    assert_eq!(f.window.test_browser_view_count(), 0, "a hidden live page");
+    assert!(f.http.hits().is_empty(), "a closed page was loaded");
+}

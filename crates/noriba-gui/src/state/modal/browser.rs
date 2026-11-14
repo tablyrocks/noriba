@@ -80,6 +80,7 @@ impl Modal {
             input: prompt_field(default_text),
             offer_mute,
             stop_checked: false,
+            field_in_tab: true,
             top_domain: String::new(),
             document_seq: 0,
             opened_at: Instant::now(),
@@ -103,12 +104,14 @@ impl Modal {
             kind,
             top_domain,
             document_seq: seq,
+            field_in_tab,
             ..
         } = &mut self.form
         {
             *top_domain = clean_host(top_host);
             *seq = document_seq;
             if *kind == DialogKind::Prompt && !page_held_keyboard {
+                *field_in_tab = false;
                 self.focused_ordinal = 1;
             }
         }

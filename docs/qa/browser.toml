@@ -463,7 +463,7 @@ tests = [
   "noriba-gui[lib]::app::tests::browser_modals::the_stop_box_is_a_row_under_the_message_that_enter_and_space_toggle",
   "noriba-gui[lib]::app::tests::browser_modals::a_prompt_answers_the_text_typed_into_its_field",
   "noriba-gui[lib]::app::tests::browser_modals::confirming_answers_ok_and_cancelling_answers_the_harmless_answer",
-  "noriba-gui[lib]::app::tests::browser_modals::the_dialog_title_names_the_registrable_domain_and_never_says_nothing",
+  "noriba-gui[lib]::app::tests::browser_dialog_guards::the_dialog_title_names_the_registrable_domain_and_never_says_nothing",
 ]
 
 [[item]]
@@ -963,10 +963,10 @@ introduced = "v0.5.39"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::tests::browser_modals::keys_right_after_a_prompt_appears_do_not_answer_it_and_it_starts_on_cancel",
-  "noriba-gui[lib]::app::tests::browser_modals::a_dialog_of_a_page_that_is_not_laid_out_is_answered_at_once",
-  "noriba-gui[lib]::app::tests::browser_modals::a_dialog_of_an_older_document_is_answered_when_a_new_one_commits_and_stop_mutes_its_own",
-  "noriba-gui[lib]::app::tests::browser_modals::a_modal_that_comes_to_the_top_again_restarts_the_answer_guards",
+  "noriba-gui[lib]::app::tests::browser_dialog_guards::keys_right_after_a_prompt_appears_do_not_answer_it_and_it_starts_on_cancel",
+  "noriba-gui[lib]::app::tests::browser_dialog_guards::a_dialog_of_a_page_that_is_not_laid_out_is_answered_at_once",
+  "noriba-gui[lib]::app::tests::browser_dialog_guards::a_dialog_of_an_older_document_is_answered_when_a_new_one_commits_and_stop_mutes_its_own",
+  "noriba-gui[lib]::app::tests::browser_dialog_guards::a_modal_that_comes_to_the_top_again_restarts_the_answer_guards",
 ]
 
 [[item]]

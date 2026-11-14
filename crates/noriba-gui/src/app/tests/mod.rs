@@ -1,5 +1,6 @@
 //! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
 mod ambient_frames;
+mod browser_dialog_guards;
 mod browser_events;
 mod browser_focus;
 mod browser_ipc;
