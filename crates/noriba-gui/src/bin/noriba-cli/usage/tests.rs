@@ -208,3 +208,44 @@ fn web_page_forms_of_view_are_in_the_table() {
     let usage = render_usage();
     assert!(usage.contains("noriba-cli open <file> | <URL>"), "{usage}");
 }
+
+#[test]
+fn usage_notes_appear_only_in_the_top_level_help() {
+    let usage = render_usage();
+    let mut moved = 0;
+    for spec in all_commands() {
+        let child = render_command(spec);
+        for line in spec.usage_notes {
+            assert!(usage.contains(line), "top level lost {line:?}\n{usage}");
+            assert!(
+                !child.contains(line),
+                "child help repeats {line:?}\n{child}"
+            );
+            moved += 1;
+        }
+    }
+    assert!(moved > 0, "no usage-only notes in the table");
+    // The restating lines left the child help of the rows #221 trimmed.
+    let join = render_command(command(Group::Msg, "join").unwrap());
+    assert!(!join.contains("--raw pastes the text as is"), "{join}");
+    let send = render_command(command(Group::Msg, "send").unwrap());
+    assert!(
+        !send.contains("Without <MSG> the text is read from stdin"),
+        "{send}"
+    );
+    assert!(
+        send.contains("Put `--` before a message that starts with `-`."),
+        "{send}"
+    );
+    let open = render_command(command(Group::View, "open").unwrap());
+    assert!(
+        !open.contains("A quote copied from the viewer works as is;"),
+        "{open}"
+    );
+    let term = render_command(command(Group::Terminal, "open").unwrap());
+    assert!(
+        !term.contains("joins the messaging bus synchronously"),
+        "{term}"
+    );
+    assert!(!term.contains("NOTES:"), "{term}");
+}

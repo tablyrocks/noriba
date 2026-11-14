@@ -73,7 +73,8 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 help: "open the tab without taking focus",
             },
         ],
-        notes: &[
+        notes: &[],
+        usage_notes: &[
             "With --role the tab joins the messaging bus synchronously upon",
             "creation.",
             "`--` ends the flags; everything after it is the command.",
@@ -95,6 +96,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         }],
         flags: &[],
         notes: &[],
+        usage_notes: &[],
         examples: &["noriba-cli terminal close 4c5ce1f8"],
         exit: "0 closed, 1 refused or no answer, 2 usage error",
     },

@@ -65,7 +65,11 @@ pub(crate) struct CommandSpec {
     pub(crate) synopsis: &'static [&'static str],
     pub(crate) args: &'static [ArgSpec],
     pub(crate) flags: &'static [FlagSpec],
+    /// Lines under NOTES in the child help and under the row in the top-level help.
     pub(crate) notes: &'static [&'static str],
+    /// Lines shown only under the row in the top-level help: the child help
+    /// already says them in its ARGUMENTS / FLAGS rows.
+    pub(crate) usage_notes: &'static [&'static str],
     pub(crate) examples: &'static [&'static str],
     pub(crate) exit: &'static str,
 }
@@ -176,8 +180,8 @@ pub(crate) fn render_group(group: Group) -> String {
     out
 }
 
-/// One section of the top-level help: every row of the group, its summary
-/// and notes under the usage lines.
+/// One section of the top-level help: every row of the group, its summary,
+/// usage-only notes and notes under the usage lines.
 fn push_section(out: &mut String, title: &str, group: Group, shortcuts: &[&str]) {
     let _ = writeln!(out, "  {title}:");
     for spec in commands(group) {
@@ -185,7 +189,7 @@ fn push_section(out: &mut String, title: &str, group: Group, shortcuts: &[&str])
             let _ = writeln!(out, "    {line}");
         }
         let _ = writeln!(out, "        {}", spec.summary);
-        for note in spec.notes {
+        for note in spec.usage_notes.iter().chain(spec.notes) {
             let _ = writeln!(out, "        {note}");
         }
     }

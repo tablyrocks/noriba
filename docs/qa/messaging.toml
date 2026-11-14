@@ -937,3 +937,14 @@ tests = [
   "noriba-gui[test:noriba_cli]::group_help_exits_zero_and_a_bare_group_exits_two",
   "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking",
 ]
+
+[[item]]
+id = "MSG-050"
+title = "noriba-cli child help does not repeat in NOTES what its ARGUMENTS / FLAGS rows say (msg join --raw / --no-screen, msg send stdin, view open quote and p.<n>, terminal open --role and --), terminal open --help has no NOTES section, msg send --help keeps the `--` advice, and the top-level --help still prints every moved line"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::usage::tests::usage_notes_appear_only_in_the_top_level_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
+]

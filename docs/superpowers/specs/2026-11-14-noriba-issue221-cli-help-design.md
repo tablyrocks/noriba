@@ -106,6 +106,7 @@ pub(crate) struct CommandSpec {
     pub args: &'static [ArgSpec],
     pub flags: &'static [FlagSpec],
     pub notes: &'static [&'static str], // extra lines, e.g. the sender header of msg join
+    pub usage_notes: &'static [&'static str], // top-level --help only (the child help says it in ARGUMENTS / FLAGS)
     pub examples: &'static [&'static str],
     pub exit: &'static str,             // "0 delivered, 1 not delivered, 2 usage error"
 }
@@ -194,6 +195,7 @@ Run `noriba-cli msg <command> --help` for the flags of one command.
 
 - 今と同じ節立て (File viewer / Terminal management / Cross-machine terminal messaging / General) で、書き方と説明の一覧を表から作る。
 - 今の文面が持つ情報 (送り手の見出し、`--raw`、`--no-screen`、`--` の説明など) は、`notes` などに移して残す。
+- そのうち、子コマンドのヘルプでは ARGUMENTS / FLAGS の行がすでに言っている文 (`--raw` / `--no-screen`、stdin、引用と `p.<n>`、`--role` で参加、`--` の後はコマンド) は `usage_notes` に置き、全体の `--help` にだけ出す。子コマンドのヘルプに同じ内容を二度書かない (全体レビュー M1、2026-11-14 に洋一郎さんが #221 に含めると決定)。
 - 最後に `Run noriba-cli <command> <sub> --help for one command's flags and examples.` を足す。
 
 ### 5.4 #169 (PR #218) との関係

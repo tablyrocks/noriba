@@ -234,6 +234,15 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
   - Commit: `feat(cli): describe the web-page forms of view open, status and close in the command table (#221)`
   - Post a PR comment.
 
+### Task 5b: Do not repeat ARGUMENTS / FLAGS in the child NOTES (whole-branch review M1)
+
+Added on 2026-11-14 after the whole-branch review; the human chose to fix it in this PR.
+
+- [x] **Step 1:** Failing test `usage::tests::usage_notes_appear_only_in_the_top_level_help`.
+- [x] **Step 2:** Add `CommandSpec::usage_notes` (top-level `--help` only, printed before `notes`); move the restating lines of `msg join`, `msg send`, `view open` and `terminal open` there.
+- [x] **Step 3:** QA item MSG-050; bin tests, `--test noriba_cli`, qa lint, check-win / check-mac, clippy, fmt.
+- [ ] **Step 4:** Commit, push, spec + quality review, PR comment.
+
 ### Task 6: Final verification and Ready for Review
 
 - Steps:

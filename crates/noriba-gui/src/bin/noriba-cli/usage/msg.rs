@@ -49,6 +49,8 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "  [noriba msg from <role>@<host> <id>]",
             "Only a joined terminal receives messages, so join before",
             "expecting a reply.",
+        ],
+        usage_notes: &[
             "--raw pastes the text as is (for a plain shell that runs",
             "delivered commands); --no-screen keeps this terminal's",
             "screen private (state only).",
@@ -64,6 +66,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         args: &[],
         flags: &[],
         notes: &[],
+        usage_notes: &[],
         examples: &["noriba-cli msg leave"],
         exit: EXIT,
     },
@@ -75,6 +78,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         args: &[],
         flags: &[],
         notes: &[],
+        usage_notes: &[],
         examples: &["noriba-cli msg status"],
         exit: EXIT,
     },
@@ -91,6 +95,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             help: "only the terminals of that role",
         }],
         notes: &[],
+        usage_notes: &[],
         examples: &["noriba-cli msg list", "noriba-cli msg list --role mac"],
         exit: EXIT,
     },
@@ -138,11 +143,11 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 help: "paste without pressing Enter",
             },
         ],
-        notes: &[
+        notes: &["Put `--` before a message that starts with `-`."],
+        usage_notes: &[
             "Without <MSG> the text is read from stdin (one trailing newline",
             "is dropped). --all waits the whole discovery window (1-3 s)",
             "before delivering.",
-            "Put `--` before a message that starts with `-`.",
         ],
         examples: &[
             "noriba-cli msg send --role mac \"run the tests\"",
