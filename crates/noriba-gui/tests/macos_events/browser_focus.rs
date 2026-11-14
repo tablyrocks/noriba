@@ -14,11 +14,17 @@ use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
 use noriba_viewer::protocol::Slot;
 use noriba_viewer::web::WebUrl;
+use std::cell::Cell;
+use std::ptr::NonNull;
+use std::rc::Rc;
+
+use block2::RcBlock;
 use objc2::ClassType;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSEventModifierFlags as F, NSEventType as T, NSMenuItem, NSPasteboard, NSView,
+    NSEvent, NSEventMask, NSEventModifierFlags as F, NSEventType as T, NSMenuItem, NSPasteboard,
+    NSView,
 };
 use objc2_foundation::NSPoint;
 
@@ -47,7 +53,7 @@ fn body_center(w: &Web) -> NSPoint {
 /// AppKit's hit test finds there, as `-[NSWindow sendEvent:]` does for a
 /// key window (the harness window is never key, where AppKit would spend
 /// the press on activating it).
-fn click_page(w: &Web) {
+pub fn click_page(w: &Web) {
     w.settle(100);
     let at = body_center(w);
     let hit = w.h.container_hit_test(at).expect("a view under the press");
@@ -357,6 +363,54 @@ pub fn copy_and_paste_menu_items_reach_the_focused_page() {
     );
 }
 
+/// WebKit sends a Command chord the page did not use once more, through
+/// `-[NSApplication sendEvent:]`, which hands a key event to the key
+/// window. The harness window is never key, so while this lives every
+/// keydown AppKit dispatches is handed to the harness window's
+/// key-equivalent search instead: WebKit's real second pass, with only the
+/// key-window hop replaced.
+struct ResentKeys {
+    monitor: Retained<AnyObject>,
+    seen: Rc<Cell<u32>>,
+}
+
+impl ResentKeys {
+    fn bridge(h: &MacHarness) -> ResentKeys {
+        let seen = Rc::new(Cell::new(0));
+        let (count, window) = (seen.clone(), h.main.window.clone());
+        let block = RcBlock::new(move |ev: NonNull<NSEvent>| -> *mut NSEvent {
+            count.set(count.get() + 1);
+            // SAFETY: AppKit passes a live event for the block's duration.
+            window.performKeyEquivalent(unsafe { ev.as_ref() });
+            std::ptr::null_mut()
+        });
+        // SAFETY: main thread; AppKit keeps the block until `removeMonitor:`.
+        let monitor = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
+        }
+        .expect("a keydown monitor");
+        ResentKeys { monitor, seen }
+    }
+
+    /// How many keydowns WebKit sent back so far.
+    fn count(&self) -> u32 {
+        self.seen.get()
+    }
+}
+
+impl Drop for ResentKeys {
+    fn drop(&mut self) {
+        // SAFETY: the token `addLocalMonitor...` returned, removed once.
+        unsafe { NSEvent::removeMonitor(&self.monitor) };
+    }
+}
+
+/// The page records every keydown it gets (`__k`) next to the clipboard
+/// events of [`EDIT_PAGE`].
+const KEY_LOG: &str = "<script>window.__k = []; document.addEventListener('keydown', e => \
+    window.__k.push((e.metaKey ? 'cmd+' : '') + (e.shiftKey ? 'shift+' : '') + e.key.toLowerCase()));\
+    </script>";
+
 /// A Command chord through AppKit's key-equivalent search: the window's
 /// (content view first), then the main menu's.
 fn send_chord(h: &MacHarness, flags: F, chars: &str, code: u16) -> bool {
@@ -366,7 +420,8 @@ fn send_chord(h: &MacHarness, flags: F, chars: &str, code: u16) -> bool {
 }
 
 pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
-    let w = Web::open(&[("/a", page("A", EDIT_PAGE))], "/a");
+    let body = format!("{EDIT_PAGE}{KEY_LOG}");
+    let w = Web::open(&[("/a", page("A", &body))], "/a");
     w.until_url("/a");
     let pasteboard = NSPasteboard::generalPasteboard();
     let changes = pasteboard.changeCount();
@@ -375,13 +430,18 @@ pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
         w.h.main.container.browser_page_has_focus() && app_focused(w)
     });
     w.h.take_key_routed();
+    let resent = ResentKeys::bridge(&w.h);
 
-    // Cmd+A selects everything in the page.
+    // Cmd+A selects everything in the page: the page's script sees the
+    // key first, and the native action runs when WebKit sends the chord
+    // back unused.
     w.eval("getSelection().removeAllRanges(); 1");
     assert!(send_chord(&w.h, F::Command, "a", kc::A));
     w.until("everything is selected", |w| {
         w.eval("getSelection().toString()").contains("copy me")
     });
+    assert_eq!(w.eval("window.__k.join()"), "\"cmd+a\"");
+    assert_eq!(resent.count(), 1, "WebKit sent the chord back once");
     // Cmd+X cuts (the page sees the event).
     assert!(send_chord(&w.h, F::Command, "x", kc::X));
     w.until("the cut event", |w| {
@@ -397,6 +457,12 @@ pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
     w.until_eval("document.getElementById('i').value", "\"abc\"");
     assert!(send_chord(&w.h, F::Command | F::Shift, "Z", kc::Z));
     w.until_eval("document.getElementById('i').value", "\"abcxyz\"");
+    assert_eq!(
+        w.eval("window.__k.join()"),
+        "\"cmd+a,cmd+x,cmd+z,cmd+shift+z\"",
+        "the page saw every chord"
+    );
+    assert_eq!(resent.count(), 4, "each came back once");
     // None of them went to noriba's router.
     assert_eq!(
         w.h.take_key_routed(),
@@ -407,6 +473,53 @@ pub fn cut_select_all_undo_and_redo_chords_reach_the_focused_page() {
         pasteboard.changeCount(),
         changes,
         "the test left the user's pasteboard alone"
+    );
+}
+
+pub fn a_page_that_uses_an_edit_chord_keeps_it() {
+    // An editor of its own: the page takes Cmd+A / Cmd+X / Cmd+Z /
+    // Shift+Cmd+Z in its script and cancels the default.
+    let body = format!(
+        "{EDIT_PAGE}{KEY_LOG}<script>document.addEventListener('keydown', e => \
+         {{ if (e.metaKey) e.preventDefault(); }});</script>"
+    );
+    let w = Web::open(&[("/a", page("A", &body))], "/a");
+    w.until_url("/a");
+    click_page(&w);
+    w.until("the page has the keyboard", |w| {
+        w.h.main.container.browser_page_has_focus() && app_focused(w)
+    });
+    w.h.take_key_routed();
+    let resent = ResentKeys::bridge(&w.h);
+    w.eval(
+        "{ const i = document.getElementById('i'); i.focus(); i.setSelectionRange(3, 3); \
+         document.execCommand('insertText', false, 'xyz'); getSelection().removeAllRanges(); \
+         i.blur(); } 1",
+    );
+    for (flags, chars, code, want) in [
+        (F::Command, "a", kc::A, "\"cmd+a\""),
+        (F::Command, "x", kc::X, "\"cmd+a,cmd+x\""),
+        (F::Command, "z", kc::Z, "\"cmd+a,cmd+x,cmd+z\""),
+        (
+            F::Command | F::Shift,
+            "Z",
+            kc::Z,
+            "\"cmd+a,cmd+x,cmd+z,cmd+shift+z\"",
+        ),
+    ] {
+        assert!(send_chord(&w.h, flags, chars, code), "{chars} was taken");
+        w.until_eval("window.__k.join()", want);
+    }
+    w.settle(500);
+    // No native action ran: nothing selected, nothing cut, nothing undone.
+    assert_eq!(w.eval("getSelection().toString()"), "\"\"");
+    assert_eq!(w.eval("window.__ev.join()"), "\"\"");
+    assert_eq!(w.eval("document.getElementById('i').value"), "\"abcxyz\"");
+    assert_eq!(resent.count(), 0, "WebKit sent nothing back");
+    assert_eq!(
+        w.h.take_key_routed(),
+        Vec::new(),
+        "the router was not asked"
     );
 }
 

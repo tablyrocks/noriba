@@ -8,10 +8,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use super::browser::{Route, Web, page};
+use super::browser_focus::click_page;
 use noriba_gui::browser::event::{BrowserCommand, BrowserEvent};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::side_effects::{self, SideEffect};
+use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::state::modal::ModalForm;
 use noriba_viewer::protocol::Slot;
 use objc2::rc::{Weak, autoreleasepool};
@@ -123,7 +125,9 @@ pub fn a_download_is_saved_quarantined_under_a_sanitized_name_and_never_opened()
     assert_eq!(w.services().test_browser_active_downloads(), 0);
 
     // The same name again gets a number; the first file is not touched.
+    // (Beyond a document's first download each one needs the user's press.)
     std::fs::write(&saved, "mine now").unwrap();
+    click_page(&w);
     w.eval("location.href = '/f'; 1");
     w.until_notice("Saved _.._evil (1).txt");
     assert_eq!(
@@ -135,9 +139,11 @@ pub fn a_download_is_saved_quarantined_under_a_sanitized_name_and_never_opened()
 
     // A name WebKit passes on as it is (a right-to-left override hidden in
     // it) is cleaned by noriba before anything is written.
+    click_page(&w);
     w.eval("location.href = '/bidi'; 1");
     w.until_notice("Saved reportfdp.txt");
     assert!(names(&w.downloads).contains(&"reportfdp.txt".to_string()));
+    click_page(&w);
     w.eval("location.href = '/f'; 1");
     w.until_notice("Saved _.._evil (2).txt");
 
@@ -240,6 +246,7 @@ pub fn an_executable_download_asks_and_discard_leaves_nothing() {
     assert!(names(&w.downloads).is_empty());
 
     // Save: the file arrives, quarantined.
+    click_page(&w);
     w.eval("location.href = '/setup'; 1");
     w.until("the download asks again", download_modal);
     let request = services.test_browser_held_downloads()[0];
@@ -374,6 +381,8 @@ const DOWNLOAD_LINK: &str = "{ const a = document.createElement('a'); \
 /// the user (answered here with Discard); `false`: it discarded it unasked.
 fn asks_after(w: &Web, js: &str) -> bool {
     w.take_events();
+    // The user's press: without one only a document's first download runs.
+    click_page(w);
     w.eval(js);
     let mut confirmed = false;
     w.until("the download reaches the App", |w| {
@@ -482,6 +491,156 @@ pub fn a_download_link_to_an_executable_type_asks_and_counts_toward_the_gate() {
     assert_eq!(services.test_browser_active_downloads(), 0);
 }
 
+/// A page that starts a download every 150 ms by itself, in turn an
+/// attachment in a hidden frame and a click on a `download` link to
+/// content it made, and counts them in `__n`.
+const FLOOD: &str = "<script>window.__n = 0; setInterval(() => { \
+    if (window.__n++ % 2) { const f = document.createElement('iframe'); f.style.display = 'none'; \
+    f.src = '/f'; document.body.appendChild(f); } else { const a = document.createElement('a'); \
+    a.href = URL.createObjectURL(new Blob(['made'], { type: 'text/plain' })); a.download = 'b.txt'; \
+    document.body.appendChild(a); a.click(); } }, 150);</script>";
+
+/// Wait until the flood page tried `more` further downloads.
+fn flood_tries(w: &Web, more: u32) {
+    let from: u32 = w.eval("window.__n").parse().unwrap();
+    w.until("the page tried again", |w| {
+        w.eval("window.__n").parse::<u32>().unwrap() >= from + more
+    });
+    w.settle(300);
+}
+
+pub fn a_page_cannot_flood_the_download_folder() {
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            ("/flood", page("Flood", FLOOD)),
+            (
+                "/f",
+                attachment("attachment; filename=\"f.txt\"", "payload"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    let staged = staging_folders();
+    w.eval("location.href = '/flood'; 1");
+    w.until_url("/flood");
+    // The document's first download runs; the timer gets nothing more.
+    flood_tries(&w, 12);
+    assert_eq!(names(&w.downloads).len(), 1, "{:?}", names(&w.downloads));
+    assert_eq!(w.page().notice.as_deref(), Some("Blocked a download"));
+    assert_eq!(w.services().test_browser_active_downloads(), 0);
+    assert_eq!(
+        staging_folders(),
+        staged,
+        "a cancelled download staged nothing"
+    );
+    // A press of the user pays for exactly one more.
+    click_page(&w);
+    w.until("the download the user asked for", |w| {
+        names(&w.downloads).len() == 2
+    });
+    flood_tries(&w, 8);
+    assert_eq!(names(&w.downloads).len(), 2, "{:?}", names(&w.downloads));
+    // A new document gets a first download of its own, and no more.
+    w.eval("location.reload(); 1");
+    w.until("the new document's first download", |w| {
+        names(&w.downloads).len() == 3
+    });
+    flood_tries(&w, 8);
+    assert_eq!(names(&w.downloads).len(), 3, "{:?}", names(&w.downloads));
+    // A key pressed in the page is the user's action as well.
+    let view = w.services().test_browser_page(w.tid).unwrap();
+    view.keyDown(&events::key_down(
+        w.h.window_number(),
+        objc2_app_kit::NSEventModifierFlags::empty(),
+        "a",
+        "a",
+        kc::A,
+    ));
+    w.until("the download the key asked for", |w| {
+        names(&w.downloads).len() == 4
+    });
+    flood_tries(&w, 8);
+    assert_eq!(names(&w.downloads).len(), 4, "{:?}", names(&w.downloads));
+    // A page that is not shown gets nothing, even for a press.
+    // SAFETY: an immutable AppKit notification name.
+    w.h.notify_window(unsafe { objc2_app_kit::NSWindowDidMiniaturizeNotification });
+    w.until("the page hides", |w| {
+        w.services()
+            .test_browser_page(w.tid)
+            .is_some_and(|p| p.isHidden())
+    });
+    w.services().test_browser_user_pressed(w.tid);
+    flood_tries(&w, 8);
+    assert_eq!(names(&w.downloads).len(), 4, "{:?}", names(&w.downloads));
+}
+
+pub fn the_quarantine_origin_is_read_when_the_download_starts() {
+    let w = Web::open(&[("/a", page("A", "a")), ("/b", page("B", "b"))], "/a");
+    w.until_url("/a");
+    let services = w.services();
+    // Content the page made itself has no web URL: its origin is the
+    // page's, as it is when the download starts.
+    w.eval(DOWNLOAD_LINK);
+    w.until("the download is held", |w| {
+        !w.services().test_browser_held_downloads().is_empty()
+    });
+    let origin = w
+        .http
+        .origin
+        .rsplit_once(':')
+        .map(|(host, _port)| host.to_owned())
+        .unwrap();
+    assert_eq!(
+        services.test_browser_download_origins(),
+        vec![Some(origin)],
+        "scheme and host only"
+    );
+}
+
+pub fn the_download_confirmation_names_the_file_as_it_will_be_saved() {
+    let w = Web::open(
+        &[
+            ("/a", page("A", "a")),
+            (
+                "/setup",
+                attachment("attachment; filename=\"setup.dmg\"", "app"),
+            ),
+        ],
+        "/a",
+    );
+    w.until_url("/a");
+    // A file of that name is already in the folder.
+    std::fs::create_dir_all(&w.downloads).unwrap();
+    std::fs::write(w.downloads.join("setup.dmg"), "mine").unwrap();
+    w.take_events();
+    w.eval("location.href = '/setup'; 1");
+    let mut asked = None;
+    w.until("the download asks", |w| {
+        asked = asked.take().or_else(|| {
+            w.take_events().into_iter().find_map(|e| match e {
+                BrowserEvent::DownloadConfirm { file_name, .. } => Some(file_name),
+                _ => None,
+            })
+        });
+        asked.is_some() && download_modal(w)
+    });
+    assert_eq!(asked.as_deref(), Some("setup (1).dmg"));
+    let request = w.services().test_browser_held_downloads()[0];
+    w.command(BrowserCommand::ResolveDownload {
+        request,
+        keep: true,
+    });
+    w.h.with_app(|a| a.test_pop_modal());
+    w.until_notice("Saved setup (1).dmg");
+    assert_eq!(names(&w.downloads), vec!["setup (1).dmg", "setup.dmg"]);
+    assert_eq!(
+        std::fs::read_to_string(w.downloads.join("setup.dmg")).unwrap(),
+        "mine"
+    );
+}
+
 fn cookie_routes() -> [(&'static str, Route); 3] {
     let mut set = page("Set", "set");
     set.headers
@@ -521,6 +680,36 @@ pub fn clear_data_removes_cookies() {
         "a cookie survived the clear: {hits:?}"
     );
     assert_eq!(w.eval("document.cookie"), "\"\"");
+}
+
+pub fn clear_data_reloads_the_open_page() {
+    let w = Web::open(&cookie_routes(), "/set");
+    w.until_url("/set");
+    w.eval("location.href = '/a'; 1");
+    w.until_url("/a");
+    // The open document keeps what it knows in memory.
+    w.eval("window.__session = document.cookie; 1");
+    assert_eq!(w.eval("window.__session"), "\"sid=abc\"");
+    let seq = w.page().document_seq;
+    let loads = |w: &Web, what: &str| w.http.hits().iter().filter(|h| *h == what).count();
+    let (pages, with_cookie) = (loads(&w, "/a"), loads(&w, "cookie /a sid=abc"));
+    w.services().request_clear_browser_data();
+    wait_for_clear(&w);
+    assert_eq!(w.services().take_browser_clear_failure(), None);
+    // The page is loaded again, without the cookie and without its memory.
+    w.until("the page is reloaded", |w| {
+        let p = w.page();
+        p.document_seq > seq && !p.loading
+    });
+    assert_eq!(w.page().url, w.http.url("/a"));
+    assert_eq!(w.eval("typeof window.__session"), "\"undefined\"");
+    assert_eq!(w.eval("document.cookie"), "\"\"");
+    assert_eq!(loads(&w, "/a"), pages + 1, "loaded once more");
+    assert_eq!(
+        loads(&w, "cookie /a sid=abc"),
+        with_cookie,
+        "the reload carried no cookie"
+    );
 }
 
 pub fn clear_data_works_with_no_page_open() {
@@ -577,6 +766,15 @@ pub fn a_new_page_holds_its_first_load_until_the_clear_completes() {
     assert!(
         !w.http.hits().iter().any(|h| h == "/a"),
         "the old URL loaded"
+    );
+    // A held first load starts once: it is not reloaded on top, as the
+    // pages that were already open are.
+    w.settle(400);
+    assert_eq!(
+        w.http.hits().iter().filter(|h| *h == "/b").count(),
+        1,
+        "{:?}",
+        w.http.hits()
     );
     assert_eq!(w.services().test_browser_clears_running(), 0);
 }

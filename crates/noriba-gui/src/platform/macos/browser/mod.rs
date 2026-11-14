@@ -22,6 +22,7 @@
 mod clear;
 mod config;
 mod download;
+mod download_delegate;
 mod kvo;
 mod navigation;
 mod test_seams;
@@ -39,6 +40,7 @@ use objc2::{ClassType, MainThreadOnly, Message};
 use objc2_app_kit::{NSColor, NSOpenPanel, NSResponder};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
 
+use crate::browser::download_flood::DownloadFlood;
 use crate::browser::event::{BrowserCommand, BrowserEvent};
 use crate::browser::state::Security;
 use crate::browser::surface::BrowserSurfaceSpec;
@@ -121,6 +123,8 @@ pub(crate) struct BrowserPage {
     provisional: bool,
     /// The last `Navigated` sent (unchanged ones are not repeated).
     last_state: Option<BrowserEvent>,
+    /// The downloads of the current document and the user's last press.
+    flood: DownloadFlood,
 }
 
 /// The browser pages of one main window (`Window`'s AppKit backing).
@@ -275,12 +279,27 @@ fn report_loading(window: &Window, tid: TerminalId) {
     }
 }
 
-fn set_provisional(window: &Window, tid: TerminalId, provisional: bool) {
+/// A load started or ended (`provisional`); `committed`: a new document
+/// is shown, which gets a first download of its own.
+fn set_provisional(window: &Window, tid: TerminalId, provisional: bool, committed: bool) {
     window.with_browser_host(|h| {
         if let Some(p) = h.pages.get_mut(&tid) {
             p.provisional = provisional;
+            if committed {
+                p.flood.document_committed();
+            }
         }
     });
+}
+
+/// Reload `web`, or load `url` when no document ever committed (nothing to
+/// reload). Reloading a page whose process ended starts a new one.
+fn reload(web: &NoribaBrowserView, url: &str) {
+    // SAFETY: main thread; a live web view.
+    let reloaded = unsafe { web.reload() };
+    if reloaded.is_none() {
+        load(web, url);
+    }
 }
 
 /// Keep `dialog` until the App answers it. `Err`: there is no page to hold
@@ -464,6 +483,7 @@ fn create_page(
         held_url: None,
         provisional: false,
         last_state: None,
+        flood: DownloadFlood::default(),
     })
 }
 
@@ -643,13 +663,7 @@ fn run_commands(window: &Window, container: &ContainerView, terminal: &TerminalV
                     })
                     .flatten();
                 if let Some((web, url)) = page {
-                    // SAFETY: main thread; a live web view. Reloading one
-                    // whose process ended starts a new one.
-                    let reloaded = unsafe { web.reload() };
-                    // Nothing to reload when no document ever committed.
-                    if reloaded.is_none() {
-                        load(&web, &url);
-                    }
+                    reload(&web, &url);
                 }
             }
             BrowserCommand::Close => close_page(window, container, terminal, tid),
