@@ -1,7 +1,7 @@
 //! Unit tests for `parse_args`.
 
 use super::{Cli, UsageError, parse_args};
-use crate::usage::USAGE;
+use crate::usage::render_usage;
 use noriba_viewer::location::Location;
 use std::ffi::OsString;
 use std::path::Path;
@@ -415,7 +415,7 @@ fn usage_mentions_every_view_subcommand() {
         "view open <file>[:<line>[-<line>]]",
         "view open <file> p.<n>",
     ] {
-        assert!(USAGE.contains(s), "{s}");
+        assert!(render_usage().contains(s), "{s}");
     }
 }
 
@@ -611,6 +611,6 @@ fn usage_mentions_terminal_subcommands() {
         "term open",
         "term close",
     ] {
-        assert!(USAGE.contains(s), "{s}");
+        assert!(render_usage().contains(s), "{s}");
     }
 }

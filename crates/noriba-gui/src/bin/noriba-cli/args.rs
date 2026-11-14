@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::location::{Location, parse_location, split_quote};
 
-use crate::usage::USAGE;
+use crate::usage::{Group, command, render_command, render_group, render_usage};
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -311,7 +311,9 @@ fn parse_view_open(rest: &[OsString]) -> Result<Cli, UsageError> {
             }),
             _ => Err(usage_err("view open: expected <file> or <file> p.<n>")),
         },
-        _ => Err(UsageError(USAGE.into())),
+        _ => Err(UsageError(render_command(
+            command(Group::View, "open").expect("view open is in the table"),
+        ))),
     }
 }
 
@@ -465,7 +467,7 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, UsageError> {
 pub(crate) fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
     let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
     match words.as_slice() {
-        [] => Err(UsageError(USAGE.into())),
+        [] => Err(UsageError(render_usage())),
         [Some("--help"), ..] | [Some("-h"), ..] => Ok(Cli::Help),
         [Some("--version"), ..] => Ok(Cli::Version),
         // Viewer shortcuts and namespaced forms (the path stays an OsString).
@@ -491,7 +493,11 @@ pub(crate) fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
             };
             parse_msg(sub, &rest)
         }
-        _ => Err(UsageError(USAGE.into())),
+        // A bare group names its children on stderr (exit 2).
+        [Some("view")] => Err(UsageError(render_group(Group::View))),
+        [Some("msg")] => Err(UsageError(render_group(Group::Msg))),
+        [Some("terminal")] | [Some("term")] => Err(UsageError(render_group(Group::Terminal))),
+        _ => Err(UsageError(render_usage())),
     }
 }
 

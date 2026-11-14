@@ -24,7 +24,7 @@ use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 use args::{Cli, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
-use usage::USAGE;
+use usage::render_usage;
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
 const TIMEOUT_SLACK_SECS: u64 = 5;
@@ -63,7 +63,7 @@ fn main() -> ExitCode {
     };
     match cli {
         Cli::Help => {
-            out(USAGE);
+            out(&render_usage());
             return ExitCode::SUCCESS;
         }
         Cli::Version => {
