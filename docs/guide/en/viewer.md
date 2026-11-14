@@ -109,7 +109,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 | Link target | What happens |
 |---|---|
 | An anchor in the same document (`#...`), such as a footnote or a heading | Scrolls there. A link to a heading (such as `[Overview](#overview)`) scrolls the heading to the top of the pane (v0.5.14) |
-| `http://` / `https://` | Opens in noriba's browser in this terminal (see "12. Web pages"). Shift + click opens your usual browser instead, after a confirmation (Settings > Web Browser > Open links in swaps the two). If the text you clicked and the real destination differ (for example the link says `docs.google.com` but goes to another site), or the destination is an internationalised (`xn--`) host name, noriba first shows the destination host name and asks |
+| `http://` / `https://` | Opens in noriba's browser in this terminal (see "12. Web pages"). Which browser it opens in follows Settings > Web Browser > Open links in (with `System browser` it asks first and then opens your usual browser). Shift + click does not change that for a link in a document; it applies to terminal links only (`Ctrl` / `⌘` + `Shift` + click). If the text you clicked and the real destination differ (for example the link says `docs.google.com` but goes to another site), or the destination is an internationalised (`xn--`) host name, noriba first shows the destination host name and asks |
 | A Markdown, PDF, image or source file in the same folder or below it | Opens in this viewer (a source file as code, v0.5.13; an image on its own, v0.5.26) |
 | Anything else (files outside the folder, `file:` and so on) | Nothing happens |
 
@@ -283,11 +283,15 @@ The viewer is built so that opening a document does not put your computer at ris
 | `the PDF is not on screen (...)` | A PDF can be searched only while it is shown. Switch to this terminal and show the noriba window |
 | `the viewer page did not answer` | The viewer did not answer in time (a very large PDF). Run it once more |
 | ``this noriba does not support `view goto` (update noriba)`` / `this noriba ignored the location (update noriba)` | The running noriba is older than `noriba-cli`. Update noriba |
+| `not available for a web page (the web pane is in front)` | `goto` / `find` / `outline` work on a document, and the web page is in front. Switch to the file with the `📄 \| 🌐` button, or close the page with `view close --web` |
+| `no web page is open in the viewer` | `view status --web` found no page. Open one with `view open <URL>` |
+| `cannot open the URL: ...` | noriba refused the URL it received (for example not http / https, userinfo, no host, or over the very generous length cap). The reason follows the colon |
+| `noriba-cli: view open: <reason>` | `noriba-cli` itself refused the URL before asking noriba (not http / https, userinfo, no host, too long, ...). Exit code 2. Fix the URL |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
 | `cannot encode the request (is the path valid UTF-8?): ...` | The path contains characters that cannot be handled |
 
-`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer.
+`noriba-cli` exits with 0 on success, 2 on a usage error, when run outside noriba, or when it refuses a URL itself (before asking noriba), and 1 when noriba refused or did not answer.
 
 ### 11.2 Messages in the viewer
 
@@ -303,6 +307,7 @@ The viewer is built so that opening a document does not put your computer at ris
 | `WebView2 Runtime is required` | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with was not found. Install the WebView2 runtime |
 | `Viewer unavailable (could not create WebView2)` | On Windows, the Microsoft Edge WebView2 runtime the viewer draws with is not available. Install (or repair) the WebView2 runtime |
 | `Viewer unavailable (could not create the WebView)` | On macOS, the WebView the viewer draws with could not be created. Restart noriba |
+| `Update the WebView2 Runtime to use the browser` | On Windows, the web page browser needs a newer Microsoft Edge WebView2 runtime than the one installed. Update the WebView2 runtime |
 | `Showing PDFs needs a newer WebKit (Safari 17.4 or later)` | The part that shows PDFs could not be loaded, usually because WebKit is too old. Update macOS or Safari |
 
 ### 11.3 Other problems
@@ -319,7 +324,7 @@ Since v0.5.39 a terminal can also show a web page, next to the file viewer, in t
 
 - `noriba-cli view open https://example.com/docs` shows the page. Opening a link from the terminal (`Ctrl` + click, `⌘` + click on a Mac) or from Markdown or a PDF does the same, unless you changed Settings > Web Browser > Open links in to `System browser`.
 - When the terminal has both a file and a page, switch with the `📄 | 🌐` button in the header. The page is restored when noriba starts again (its address without the query and fragment).
-- The header has back, forward and reload (which becomes stop while loading), the address, `↗` (open this page in your usual browser, after a confirmation), the `📄 | 🌐` switch and ✕. A small strip below the header tells you about a saved download or a blocked link. If the page's browser process crashes, noriba reloads it once by itself; after a second crash within 30 seconds the page area shows "Page crashed" with a Reload button.
+- The header has back, forward and reload (which becomes stop while loading), the address, `↗` (open this page in your usual browser, after a confirmation), the `📄 | 🌐` switch and ✕. A small strip below the header tells you about a saved download or a blocked link. If the page's render process crashes, noriba reloads it once by itself; after a second crash within 30 seconds the page area shows "Page crashed" with a Reload button. If the whole browser process exits, the page area shows "Page crashed" at once (nothing is reloaded by itself): press Reload. A page that is only hung is not reloaded by itself either, because a busy page would lose its unsaved state.
 - The address always shows the real domain in full (`accounts.google.com.verify-session.example.net` shows `example.net` in the normal colour; the rest is dimmed and may be shortened). Non-ASCII host names are shown in their `xn--` form. The lock appears only for `https` pages without a certificate error; `http` pages are marked Not secure. Click the address to copy it.
 
 ### 12.2 What works
@@ -350,8 +355,12 @@ The same tab has **Open links in** (`noriba's browser` or `System browser`), sav
 ### 12.5 Known limits
 
 - **Sign-in popups**: sites that rely on `window.opener` (for example some "Sign in with Google" popups on other sites) open the popup in the same page, which can break them. Use `↗` to continue in your usual browser.
+- **A hung page**: noriba does not reload a page that stops answering (Windows reports it as unresponsive): a busy Docs or Sheets page would lose its unsaved state. Wait for it, or press Reload.
+- **Downloads from a page**: on Windows the browser's own rule applies: a page gets one download and is refused further ones until you go to another page ("Blocked a permission request"). On macOS a page's first download is saved; each further one needs a click or key press of yours in the page within a few seconds, and a page you are not looking at gets only its first. The rest are refused with a notice, and a page that reloads itself does not get a new first download; opening a page from noriba, or Reload / Back / Forward in the header, starts the count over.
+- **Pop-ups**: a new window opens (in the same page) only for a click of yours and only from the page's own origin (the same scheme, host and port: `sub.site.example` is another origin). On Windows a script's pop-up is blocked by the browser itself, and a click inside a frame of another origin (an ad) is blocked with a notice; on macOS such pop-ups are refused without a message.
 - `w = window.open('about:blank'); w.location = ...` does nothing, because a new window is opened in the same page.
 - **Printing**: if a page calls `window.print()` the system's print screen can appear; you choose whether to print.
+- **Clear browser data and open pages**: the open pages are reloaded right after the data is cleared. For a moment a page that is still running can write a cookie again (a timer or a background request); reload or close it if you need certainty.
 - **Hidden pages**: a page in a terminal you switched away from keeps playing sound, running timers and using CPU. There is no indicator yet.
 - **Where logins are stored, and who can read them**: when you sign in to a site in noriba's browser, the signed-in state (cookies) is saved on disk. Any program that runs under your user account can read those files, and that includes AI agents running in noriba's terminals. A program that reads them could use the site as you, signed in.
   - Windows encrypts the files (DPAPI), but any program running as the same user can decrypt them.
