@@ -16,7 +16,7 @@ use crate::browser::dialog::{DialogDisposition, auto_answer, dialog_shown};
 use crate::browser::event::{BrowserCommand, DialogAnswer, DialogKind};
 use crate::browser::pane::PaneFront;
 use crate::state::ids::TerminalId;
-use crate::state::modal::{DialogRequest, Modal, ModalAnimation, ModalForm, SAVE_GUARD};
+use crate::state::modal::{DialogRequest, Modal, ModalAnimation, ModalForm};
 
 /// What the user's "no" (Esc, Cancel, the scrim) answers: the dialog is
 /// declined, which for `beforeunload` is "stay".
@@ -273,6 +273,15 @@ impl App {
         }
     }
 
+    /// The top modal is a page dialog or download confirmation raised less
+    /// than `SAVE_GUARD` before `now` (the same check the field click uses).
+    fn top_modal_guard_active(&self, now: Instant) -> bool {
+        self.state
+            .modal_stack
+            .last()
+            .is_some_and(|m| m.answer_guard_active(now))
+    }
+
     /// The action button (or Enter on it) of a browser modal. Returns
     /// whether the top modal was one.
     pub(in crate::app) fn confirm_top_browser_modal(&mut self) -> bool {
@@ -293,11 +302,11 @@ impl App {
                 input,
                 stop,
                 document_seq,
-                opened_at,
+                ..
             }) => {
                 // A key or click aimed at the terminal or the page must not
                 // answer a dialog the page raised a moment ago.
-                if now.saturating_duration_since(opened_at) < SAVE_GUARD {
+                if self.top_modal_guard_active(now) {
                     return true;
                 }
                 if self.modal_page_is_current(tid, generation) {
@@ -318,10 +327,10 @@ impl App {
                 tid,
                 generation,
                 request,
-                opened_at,
+                ..
             }) => {
                 // A click aimed at the page must not save a file.
-                if now.saturating_duration_since(opened_at) < SAVE_GUARD {
+                if self.top_modal_guard_active(now) {
                     return true;
                 }
                 if self.modal_page_is_current(tid, generation) {
@@ -427,13 +436,11 @@ enum BrowserModal {
         input: String,
         stop: bool,
         document_seq: u64,
-        opened_at: Instant,
     },
     Download {
         tid: TerminalId,
         generation: u64,
         request: u64,
-        opened_at: Instant,
     },
     OpenInBrowser {
         tid: TerminalId,
@@ -453,7 +460,6 @@ impl ModalForm {
                 input,
                 stop_checked,
                 document_seq,
-                opened_at,
                 ..
             } => BrowserModal::Dialog {
                 tid: *tid,
@@ -463,19 +469,16 @@ impl ModalForm {
                 input: input.text.clone(),
                 stop: *stop_checked,
                 document_seq: *document_seq,
-                opened_at: *opened_at,
             },
             ModalForm::BrowserDownload {
                 tid,
                 generation,
                 request,
-                opened_at,
                 ..
             } => BrowserModal::Download {
                 tid: *tid,
                 generation: *generation,
                 request: *request,
-                opened_at: *opened_at,
             },
             ModalForm::OpenInBrowser { tid, url } => BrowserModal::OpenInBrowser {
                 tid: *tid,

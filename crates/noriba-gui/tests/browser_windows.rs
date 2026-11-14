@@ -613,6 +613,30 @@ fn a_navigation_that_does_not_commit_restores_the_real_address() {
 }
 
 #[test]
+fn a_close_and_a_reopen_that_reach_one_apply_leave_the_new_page_alive() {
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    let tid = f.tid;
+    // A running handler defers the host's `apply`: the Close and the re-open
+    // that follows it reach the same one.
+    f.window.test_browser_hold_flushes();
+    f.app()
+        .close_pane(tid, Some(noriba_viewer::protocol::Slot::Web));
+    f.open_url("/q");
+    // A frame declares the re-open (a newer generation) before the apply.
+    f.settle(300);
+    f.window.test_browser_release_flushes();
+    f.until("the re-opened page loads", |f| {
+        f.http.hits().iter().any(|p| p == "/q")
+    });
+    assert_eq!(
+        f.window.test_browser_view_count(),
+        1,
+        "no view for the re-open"
+    );
+}
+
+#[test]
 fn opening_twice_and_closing_while_the_view_is_being_made_leaves_no_view() {
     let mut f =
         Fixture::open_without_waiting(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");

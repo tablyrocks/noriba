@@ -704,7 +704,7 @@ impl BrowserHost {
     }
 
     fn run_commands(&mut self) {
-        for (tid, cmd) in super::api::of(self.hwnd).take_commands() {
+        for (tid, cmd, declared) in super::api::of(self.hwnd).take_commands_declared() {
             match cmd {
                 BrowserCommand::Back => self.ready(tid).iter().for_each(|v| v.go_back()),
                 BrowserCommand::Forward => self.ready(tid).iter().for_each(|v| v.go_forward()),
@@ -736,7 +736,7 @@ impl BrowserHost {
                     // first open): it must not be turned into a view by the
                     // next `apply`. One declared after the Close is a re-open
                     // and stays allowed.
-                    if let Some(g) = super::api::of(self.hwnd).take_close_generation(tid) {
+                    if let Some(g) = declared {
                         self.suppress(tid, g);
                     }
                     // `remove_view` hands the keyboard focus back when the page

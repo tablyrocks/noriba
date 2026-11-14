@@ -160,7 +160,7 @@ pub(super) fn configure(hwnd: HWND, cfg: BrowserHostConfig) {
 /// running (tests, after `flush_all`), else after the outermost one.
 pub(super) fn flush_outside_handler(hwnd: HWND) {
     DIRTY.with(|d| d.borrow_mut().insert(key(hwnd)));
-    if super::wnd_proc::dispatch_depth() == 0 {
+    if super::wnd_proc::dispatch_depth() == 0 && !test_seams::flushes_held(hwnd) {
         flush(hwnd);
     }
 }

@@ -170,6 +170,20 @@ impl Window {
         super::test_seams::clears_in_flight(self.hwnd)
     }
 
+    /// Test-only: hold the host's flushes back (as a running handler does)
+    /// until `test_browser_release_flushes`.
+    #[doc(hidden)]
+    pub fn test_browser_hold_flushes(&self) {
+        super::test_seams::hold_flushes(self.hwnd);
+    }
+
+    /// Test-only: run the held flush: everything declared and queued since
+    /// reaches one `apply`.
+    #[doc(hidden)]
+    pub fn test_browser_release_flushes(&self) {
+        super::test_seams::release_flushes(self.hwnd);
+    }
+
     /// Test-only: hold every clear completion back until released.
     #[doc(hidden)]
     pub fn test_browser_hold_clear_completions(&self) {

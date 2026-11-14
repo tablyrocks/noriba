@@ -263,3 +263,22 @@ fn only_the_newest_navigations_completion_is_reported() {
         "an id never seen starting (refused, or a Stay) still ends the spinner"
     );
 }
+
+#[test]
+fn superseded_is_decided_by_start_order_and_a_repeat_pushes_nothing_out() {
+    let mut log = NavLog::default();
+    log.started(9);
+    log.started(3);
+    assert!(
+        !completion_is_current(9, &log),
+        "9 started before 3, whatever the numbers"
+    );
+    assert!(completion_is_current(3, &log));
+    // A long redirect chain repeating the newest id cannot push an older one out.
+    let mut log = NavLog::default();
+    log.started(1);
+    for _ in 0..100 {
+        log.started(2);
+    }
+    assert!(!completion_is_current(1, &log), "1 is still remembered");
+}

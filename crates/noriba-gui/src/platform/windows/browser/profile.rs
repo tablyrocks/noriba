@@ -158,6 +158,12 @@ fn remove_tombstone(path: &std::path::Path) -> std::io::Result<()> {
 /// failure left behind (they still hold the old logins). Returns the first
 /// error after trying them all.
 pub(super) fn sweep_tombstones(data_dir: &std::path::Path) -> std::io::Result<()> {
+    // One sweep at a time: two inside the same tombstone could fail with
+    // something other than NotFound (a directory that is not empty yet).
+    static ONE_SWEEP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_SWEEP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (Some(parent), Some(name)) = (data_dir.parent(), data_dir.file_name()) else {
         return Ok(());
     };
@@ -351,6 +357,30 @@ mod tests {
         // Nothing to sweep, or no folder at all, is fine.
         sweep_tombstones(&data).unwrap();
         sweep_tombstones(&dir.path().join("missing").join("browser")).unwrap();
+    }
+
+    #[test]
+    fn two_sweeps_at_once_both_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("browser");
+        for i in 0..20 {
+            let t = dir
+                .path()
+                .join(format!("browser.deleting-{i}"))
+                .join("a")
+                .join("b");
+            std::fs::create_dir_all(&t).unwrap();
+            std::fs::write(t.join("f"), "x").unwrap();
+        }
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let d = data.clone();
+                std::thread::spawn(move || sweep_tombstones(&d))
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
     }
 
     #[test]

@@ -195,6 +195,11 @@ impl NavLog {
     const KEPT: usize = 32;
 
     pub(super) fn started(&mut self, id: u64) {
+        // A repeat of the newest id adds nothing (and must not push an older
+        // one out).
+        if self.seen.last() == Some(&id) {
+            return;
+        }
         self.seen.push(id);
         if self.seen.len() > Self::KEPT {
             self.seen.remove(0);
@@ -208,7 +213,11 @@ impl NavLog {
 /// guard refused, or one whose start was not raised) is current, so its end
 /// still stops the spinner.
 pub(super) fn completion_is_current(completed: u64, log: &NavLog) -> bool {
-    !(log.seen.contains(&completed) && log.seen.last().is_some_and(|&latest| latest > completed))
+    // By position in the order they started, not by the numbers.
+    !log.seen
+        .iter()
+        .position(|&id| id == completed)
+        .is_some_and(|at| at + 1 < log.seen.len())
 }
 
 /// A committed document starts its certificate state clean; a navigation

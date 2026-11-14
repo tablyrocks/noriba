@@ -50,6 +50,8 @@ thread_local! {
     /// Windows whose parked pages are not stopped and blanked (so a test can
     /// prove the guards alone hold a page that keeps running).
     static KEEP_PARKED_LIVE: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    /// Windows whose outside-handler flushes are held back.
+    static HOLD_FLUSH: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     /// Windows whose clear completions are held back; what was held.
     static HOLD_CLEAR: RefCell<HashMap<isize, Vec<HeldClear>>> = RefCell::new(HashMap::new());
 }
@@ -115,6 +117,22 @@ pub(super) fn parked_stays_live(hwnd: HWND) -> bool {
 }
 
 /// Hold every clear completion of this window until `release_clear`.
+/// Hold every `flush_outside_handler` of `hwnd` back (as a running handler
+/// does) until `release_flushes`: what is declared and queued meanwhile
+/// reaches one `apply`.
+pub fn hold_flushes(hwnd: HWND) {
+    HOLD_FLUSH.with(|s| s.borrow_mut().insert(key(hwnd)));
+}
+
+pub fn release_flushes(hwnd: HWND) {
+    HOLD_FLUSH.with(|s| s.borrow_mut().remove(&key(hwnd)));
+    super::flush(hwnd);
+}
+
+pub(super) fn flushes_held(hwnd: HWND) -> bool {
+    HOLD_FLUSH.with(|s| s.borrow().contains(&key(hwnd)))
+}
+
 pub fn hold_clear(hwnd: HWND) {
     HOLD_CLEAR.with(|m| {
         m.borrow_mut().entry(key(hwnd)).or_default();

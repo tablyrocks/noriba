@@ -76,7 +76,7 @@ fn release() {
     st.depth = st.depth.saturating_sub(1);
     if st.depth == 0 {
         for (name, value) in std::mem::take(&mut st.saved) {
-            // SAFETY: as in `begin`.
+            // SAFETY: as in `set_aside`.
             unsafe { std::env::set_var(name, value) };
         }
     }
