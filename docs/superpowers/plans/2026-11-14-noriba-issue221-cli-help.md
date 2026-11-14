@@ -221,16 +221,16 @@ fn tokenize(spec: &CommandSpec, args: &[String]) -> Result<Tokens, Parsed>;
 - Modify: `usage/view.rs`, `args.rs` (and `web.rs`, which arrives with #169), `args/help_tests.rs`, `usage/tests.rs`, `docs/qa/viewer.toml`
 
 - Steps:
-- [ ] **Step 1:** Fetch, then `git merge origin/main` (no rebase of pushed history).
+- [x] **Step 1:** Fetch, then `git merge origin/main` (no rebase of pushed history).
   - Resolve the conflicts in `args.rs` / `usage*` by moving #169's flag lists into the table: `--web` / `--file` on `view status` and `view close`.
   - Add the `view open <URL>` synopsis, argument help and URL refusals note, and its example.
-- [ ] **Step 2: Write failing tests:**
+- [x] **Step 2: Write failing tests:**
   - `view status --help` / `view close --help` name `--web` and `--file`, and `view open --help` names `<URL>`.
   - `table_and_parser_agree` covers the new flags.
   - #169's existing parse tests (`--web` and `--file` exclude each other; a URL takes no page) still pass.
-- [ ] **Step 3: Implement** the table rows. Re-check the 80-column rule.
-- [ ] **Step 4:** Run the bin tests, `--test noriba_cli`, `cargo xtask qa lint`, check-win / check-mac, clippy and fmt. Update the Task 4 docs if #169 changed the wording there.
-- [ ] **Step 5:** Commit and push.
+- [x] **Step 3: Implement** the table rows. Re-check the 80-column rule.
+- [x] **Step 4:** Run the bin tests, `--test noriba_cli`, `cargo xtask qa lint`, check-win / check-mac, clippy and fmt. Update the Task 4 docs if #169 changed the wording there.
+- [x] **Step 5:** Commit and push.
   - Commit: `feat(cli): describe the web-page forms of view open, status and close in the command table (#221)`
   - Post a PR comment.
 
