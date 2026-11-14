@@ -84,6 +84,8 @@ echo hello from windows
 
 A flag takes its value as the next word (`--role mac`) or as `--role=mac`. Nothing after `--` is read as a flag, so send a message that starts with `-` like this: `noriba-cli msg send --role mac -- -v`.
 
+`noriba-cli msg <command> --help` (or `-h`) prints the flags and examples of one command, and `noriba-cli msg --help` lists the commands. Help works anywhere, also outside noriba.
+
 ### 4.1 join
 
 ```sh

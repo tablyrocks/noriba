@@ -2,7 +2,7 @@
 name: noriba-viewer
 description: Open a Markdown, PDF, image or source / text file in the noriba terminal's built-in file viewer (`noriba-cli view open <file>`), move it to a line, page or text match (`noriba-cli view goto` / `find` / `outline` / `status`), or close that viewer (`noriba-cli view close`). Use this skill whenever the user explicitly asks to show / open / display a Markdown, PDF, image or source code file IN THE VIEWER or IN NORIBA, or asks to close the viewer - e.g. "ビューアで開いて", "設計書をビューアに表示して", "noriba で README 見せて", "この PDF をビューアで開いて", "main.rs をビューアで見せて", "この画像をビューアで開いて", "さっきのファイル、ビューアで見たい", "ビューア閉じて", "open the plan in the viewer". Also use it when the user wants the viewer to jump somewhere in the file it shows - e.g. "○○の章にジャンプして", "△△と書いてあるところを見せて", "次のやつ", "3 ページ目に飛んで", "今どこ見てる？", "jump to the section about X", "show me where it says Y". Also use it to read a quote the user copied from the viewer (`docs/plan.md:12 "…"`, `paper.pdf p.3 "…"`, `src/main.rs:12-20 "…"`). Do not use it when the user just wants to read or see a file's contents in the chat without mentioning the viewer or noriba.
 argument-hint: "[file(.md/.pdf/image/source)[:line] | goto <loc> | find <text> | outline | status | close]"
-allowed-tools: Bash(noriba-cli view open *), Bash(noriba-cli view goto *), Bash(noriba-cli view find *), Bash(noriba-cli view outline), Bash(noriba-cli view status), Bash(noriba-cli view close)
+allowed-tools: Bash(noriba-cli view open *), Bash(noriba-cli view goto *), Bash(noriba-cli view find *), Bash(noriba-cli view outline), Bash(noriba-cli view status), Bash(noriba-cli view close), Bash(noriba-cli view --help), Bash(noriba-cli view outline --help), Bash(noriba-cli view status --help), Bash(noriba-cli view close --help)
 ---
 
 # noriba file viewer
@@ -23,6 +23,7 @@ already on PATH inside noriba (Windows, macOS and WSL alike).
 | List the headings (Markdown) or bookmarks (PDF) | `noriba-cli view outline` |
 | Ask which file and place is on screen | `noriba-cli view status` |
 | Close the viewer | `noriba-cli view close` |
+| Flags and examples of one command | `noriba-cli view <command> --help` (or `-h`; `noriba-cli view --help` lists the commands) |
 
 The viewer shows one document per terminal: opening another file replaces the
 current one, and it reloads by itself when the file changes on disk, so there is

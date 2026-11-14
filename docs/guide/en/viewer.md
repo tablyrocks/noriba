@@ -33,6 +33,7 @@ noriba-cli view close              # close the viewer
 ```
 
 - `noriba-cli open <file>` and `noriba-cli close` are shortcuts for `view open` and `view close`.
+- `noriba-cli view <command> --help` (or `-h`) prints the flags and examples of one command, and `noriba-cli view --help` lists the commands. Help works anywhere, also outside noriba.
 - A place after the file (`:12`, `:12-20`, or ` p.3` for a PDF) opens the file there, as `view goto` does (see "6. Jumping and searching"). A whole quote copied from the viewer works too, passed as one argument: `noriba-cli view open 'docs/plan.md:12 "## Overview"'` (the quoted text is ignored).
 - A relative path is resolved against the shell's current directory.
 - In WSL you can pass `/mnt/c/...` paths as well as paths inside WSL such as `/home/...`. noriba translates them to Windows paths.

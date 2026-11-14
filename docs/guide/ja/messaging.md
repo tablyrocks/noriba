@@ -84,6 +84,8 @@ echo hello from windows
 
 フラグの値は `--role mac` のように次の語で渡すか、`--role=mac` の形で渡します。`--` 以降はフラグとして扱われないので、`-` で始まるメッセージは `noriba-cli msg send --role mac -- -v` のように送ります。
 
+`noriba-cli msg <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli msg --help` はコマンドの一覧です。ヘルプは noriba の外でも表示できます。
+
 ### 4.1 join (参加する)
 
 ```sh
