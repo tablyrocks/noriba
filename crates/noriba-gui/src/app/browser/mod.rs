@@ -54,6 +54,11 @@ impl App {
         tracing::debug!(url = %url.redacted(), "browser: open");
         // A page that is replaced answers (and so unblocks) its dialogs.
         self.drop_browser_modals(tid);
+        // Text typed for the page that held the keyboard must not land in the
+        // page that replaces it: the keyboard goes back to the terminal.
+        if self.state.active_terminal == Some(tid) && self.state.browser.get(tid).is_some() {
+            self.set_browser_focused(false);
+        }
         self.state.open_web(tid, url);
         self.mark_dirty();
         self.invalidate();

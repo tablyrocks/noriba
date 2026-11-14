@@ -16,8 +16,8 @@ use super::Internal;
 use crate::platform::windows::webview_common::visual;
 use crate::state::ids::TerminalId;
 
-/// Every interface the browser needs (the later tasks use them for downloads,
-/// dialogs, permissions, certificates, the context menu and clearing data).
+/// Every interface the browser needs (downloads, dialogs, permissions,
+/// certificates, the context menu and clearing data).
 /// A Runtime missing any one of them is too old: no browser is created at all
 /// (fail closed, spec §4 [WebView2 version]).
 pub(super) const REQUIRED: &[&str] = &[

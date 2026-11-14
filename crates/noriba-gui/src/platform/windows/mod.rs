@@ -1600,9 +1600,13 @@ pub mod viewer;
 mod viewer_slots;
 
 mod webview_common;
+/// Test-only: the normal exit goes through `shutdown_webviews`, which closes
+/// the browser first and balances COM once; calling this alone skips that.
+#[doc(hidden)]
+pub use browser::shutdown_all as shutdown_browsers;
 pub use browser::{
     BrowserHostConfig, REQUIRED_INTERFACES as BROWSER_REQUIRED_INTERFACES,
-    UPDATE_RUNTIME as BROWSER_UPDATE_RUNTIME, shutdown_all as shutdown_browsers,
+    UPDATE_RUNTIME as BROWSER_UPDATE_RUNTIME,
 };
 pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig};
 

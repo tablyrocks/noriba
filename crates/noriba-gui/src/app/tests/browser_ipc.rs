@@ -316,3 +316,20 @@ fn open_url_accepts_a_serialization_longer_than_the_typed_text_cap() {
     assert!(resp.ok, "{resp:?}");
     assert!(app.state().browser.get(a).is_some());
 }
+
+#[test]
+fn opening_a_url_over_a_page_that_holds_the_keyboard_hands_it_back_to_the_terminal() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, a, _) = app_with_two();
+    app.resize(1600, 900);
+    app.render().expect("render");
+    assert!(open_url(&mut app, a, URL).ok);
+    app.render().expect("render");
+    app.set_browser_focused(true);
+    assert!(app.browser_focused());
+    assert!(open_url(&mut app, a, "https://other.example/").ok);
+    assert!(
+        !app.browser_focused(),
+        "page A's typing must not reach page B"
+    );
+}

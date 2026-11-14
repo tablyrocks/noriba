@@ -70,8 +70,9 @@ impl Window {
         flush_outside_handler(self.hwnd);
     }
 
-    /// "Clear browser data" was confirmed: the host deletes the shared
-    /// profile folder (no terminal or page needed).
+    /// "Clear browser data" was confirmed: the host clears the shared profile
+    /// through a ready view or a throwaway controller, and deletes the folder
+    /// only when no environment exists (no terminal or page needed).
     pub fn request_clear_browser_data(&self) {
         of(self.hwnd).request_clear_data();
         flush_outside_handler(self.hwnd);

@@ -7,6 +7,7 @@ pub mod focus;
 pub mod link_route;
 pub mod pane;
 pub mod scheme_policy;
+pub mod security;
 pub mod state;
 pub mod surface;
 pub mod ua;

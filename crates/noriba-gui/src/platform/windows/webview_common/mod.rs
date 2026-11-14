@@ -1,7 +1,7 @@
 //! WebView2 parts shared by every visually hosted page of this window: COM
 //! setup, the visual under the window's root visual, mouse and key decisions
 //! and the focus decision. They hold no per-page state and queue nothing, so
-//! the viewer (and later the browser) keep their own hosts and callbacks.
+//! the viewer and the browser keep their own hosts and callbacks.
 
 pub(in crate::platform::windows) mod focus;
 pub(in crate::platform::windows) mod input;

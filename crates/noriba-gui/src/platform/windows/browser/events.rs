@@ -25,7 +25,6 @@ use super::view::BrowserView;
 use super::{Internal, ProcessKind};
 use crate::browser::event::{BlockedKind, BrowserEvent};
 use crate::browser::scheme_policy::{FrameKind, navigation_allowed};
-use crate::browser::state::Security;
 use crate::platform::windows::viewer::ViewerEvent;
 use crate::platform::windows::webview_common::input::{
     Accelerator, KeyFromPage, accelerator_decision,
@@ -126,14 +125,9 @@ fn navigated(c: &Ctx, sender: &ICoreWebView2) -> windows::core::Result<()> {
         sender.CanGoBack(&mut back)?;
         sender.CanGoForward(&mut forward)?;
     }
-    let lower = url.to_ascii_lowercase();
-    let security = if lower.starts_with("https://") && !c.cert_error.load(Ordering::Acquire) {
-        Security::Https
-    } else if lower.starts_with("http://") {
-        Security::Http
-    } else {
-        Security::Other
-    };
+    // A certificate error seen for this page removes the lock.
+    let security =
+        crate::browser::security::page_security(&url, !c.cert_error.load(Ordering::Acquire), false);
     c.send(BrowserEvent::Navigated {
         url,
         can_go_back: back.as_bool(),

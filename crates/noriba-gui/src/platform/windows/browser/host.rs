@@ -455,8 +455,23 @@ impl BrowserHost {
         }
         // A parked controller whose clears all arrived is closed for real.
         self.parked.retain(|p| !p.waiting.is_empty());
+        let cleared = result.is_ok();
         if let Err(e) = result {
             super::report_clear_failure(self.hwnd, e);
+        }
+        // The user expects to be signed out: a page that is still running keeps
+        // its document, script state and in-memory tokens, and could write its
+        // cookies back at once. Reload every page that already loaded (one
+        // that still waits for its first load loads after the clear anyway).
+        if cleared && !matches!(via, super::profile::ClearVia::FirstLoad { .. }) {
+            for slot in self.views.values() {
+                if let ViewSlot::Ready(v) = slot
+                    && v.pending_url.is_none()
+                    && v.clears.is_empty()
+                {
+                    v.reload();
+                }
+            }
         }
         if via.ends_throwaway() {
             self.throwaway = Throwaway::Idle;

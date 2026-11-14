@@ -791,3 +791,18 @@ fn a_view_closed_right_after_a_clear_started_finishes_it_without_the_hold_seam()
     assert_eq!(f.window.test_browser_held_clears(), 0, "an extra clear ran");
     f.window.test_browser_release_clear_completions();
 }
+
+#[test]
+fn a_clear_reloads_every_page_that_is_open() {
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.eval("document.cookie = 'k=v; max-age=3600; path=/'; 1");
+    f.until_eval("document.cookie", "\"k=v\"");
+    let before = f.http.hits().iter().filter(|p| *p == "/p").count();
+    f.window.request_clear_browser_data();
+    f.until("the page was fetched again", |f| {
+        f.http.hits().iter().filter(|p| *p == "/p").count() > before
+    });
+    // The reloaded document starts from the empty profile.
+    f.until_eval("document.cookie", "\"\"");
+}
