@@ -192,12 +192,18 @@ fn web_page_forms_of_view_are_in_the_table() {
     assert!(open.contains("noriba-cli view open <URL>"), "{open}");
     assert!(open.contains("  <URL>"), "{open}");
     assert!(open.contains("noriba-cli view open http://"), "{open}");
+    assert!(open.contains("A <URL> takes no page or line."), "{open}");
     for name in ["status", "close"] {
         let text = render_command(command(Group::View, name).unwrap());
         let synopsis = format!("noriba-cli view {name} [--web | --file]");
         assert!(text.contains(&synopsis), "{text}");
         assert!(text.contains("  --web"), "{text}");
         assert!(text.contains("  --file"), "{text}");
+        assert!(text.contains("Without a flag, it"), "{text}");
+        assert!(
+            text.contains("--web and --file exclude each other."),
+            "{text}"
+        );
     }
     let usage = render_usage();
     assert!(usage.contains("noriba-cli open <file> | <URL>"), "{usage}");

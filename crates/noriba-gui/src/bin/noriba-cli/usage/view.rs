@@ -23,8 +23,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             },
             ArgSpec {
                 name: "<URL>",
-                help: "a web page (an http:// or https:// address), shown in
-this terminal's browser",
+                help: "a web page (an http:// or https:// address), shown in\nthis terminal's browser",
             },
         ],
         flags: &[],

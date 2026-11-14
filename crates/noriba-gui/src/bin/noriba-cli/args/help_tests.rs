@@ -205,7 +205,7 @@ fn table_and_parser_agree() {
                     }
                 }
             }
-            // `view open` has no flags: a lone word is a path, whatever it looks like.
+            // `view open` has no flags: a lone word is a path or a URL, whatever it looks like.
             if (g, c.name) == (Group::View, "open") {
                 continue;
             }

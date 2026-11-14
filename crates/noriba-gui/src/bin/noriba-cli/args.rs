@@ -11,6 +11,7 @@ use noriba_viewer::protocol::Slot;
 use crate::usage::{
     CommandSpec, Group, command, commands, render_command, render_group, render_usage,
 };
+use crate::web::is_url_arg;
 
 /// Which help text was asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,7 +20,6 @@ pub(crate) enum HelpTopic {
     Group(Group),
     Command(Group, &'static str),
 }
-use crate::web::is_url_arg;
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]

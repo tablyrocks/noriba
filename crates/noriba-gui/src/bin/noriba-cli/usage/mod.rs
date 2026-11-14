@@ -29,7 +29,7 @@ impl Group {
     /// One line for the group help.
     pub(crate) fn summary(self) -> &'static str {
         match self {
-            Group::View => "show and navigate files in this terminal's viewer",
+            Group::View => "show and navigate files and web pages in this terminal's viewer",
             Group::Msg => "cross-machine terminal messaging",
             Group::Terminal => "open and close terminal tabs of this project",
         }
