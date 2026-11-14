@@ -12,7 +12,7 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.38**: OS notifications and inline header recovery instead of in-app toasts (#213), 27 terminal colour schemes with repaired contrast (#207), reflow fixes for coloured rows and redrawn Ink output (#79, #81), WSL cwd shown with `~` (#93), `noriba-cli terminal open --background` (#210), OS Light/Dark theme following (#50), CLI terminal lifecycle (`noriba-cli terminal open`/`close`, #178), remote scrollback and join persistence (#174, #65), Mermaid diagram rendering in Markdown and standalone `.mmd` files (#138), unified status marks with theme-tuned colors and bouncing motion (#158, #92), system tray (Windows) and menu bar (macOS) status item with interactive popup (#144), standalone image viewer (#47), remote wait kinds (#129), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), bundled ConPTY console host (#124), 24 GUI themes (including 1980s retro concepts), 27 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
+Currently at **v0.6.0**: an in-app web browser in the viewer pane for dev servers, documentation and Google Docs (#169), per-command `noriba-cli <group> <command> --help` (#221), OS notifications and inline header recovery instead of in-app toasts (#213), 27 terminal colour schemes with repaired contrast (#207), reflow fixes for coloured rows and redrawn Ink output (#79, #81), WSL cwd shown with `~` (#93), `noriba-cli terminal open --background` (#210), OS Light/Dark theme following (#50), CLI terminal lifecycle (`noriba-cli terminal open`/`close`, #178), remote scrollback and join persistence (#174, #65), Mermaid diagram rendering in Markdown and standalone `.mmd` files (#138), unified status marks with theme-tuned colors and bouncing motion (#158, #92), system tray (Windows) and menu bar (macOS) status item with interactive popup (#144), standalone image viewer (#47), remote wait kinds (#129), zero-config real-time AI agent status via OSC 7501 Program Status Protocol (#112), bundled ConPTY console host (#124), 24 GUI themes (including 1980s retro concepts), 27 terminal schemes, visual theme guides, and LAN terminal messaging. Windows and macOS (Apple Silicon) are both supported. The AI agent launch profiles of v0.5.22 were removed in v0.5.24 (#127): start an agent from a plain shell in the directory it should own.
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -53,7 +53,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
 
-### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.5.39)
+### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.6.0)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
   terminal it was run from; `noriba-cli view close` closes it. It works from PowerShell, WSL
   (including the non-interactive shells agents use) and macOS login shells.
@@ -77,7 +77,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   open on their own with the same zoom and pan as an image. The diagrams follow the light /
   dark theme, a syntax error shows the message next to the source, and the bundled
   mermaid.js works offline.
-- **Web pages** (v0.5.39): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
+- **Web pages** (v0.6.0): `noriba-cli view open https://...` shows a web page (Google Docs, a dev server,
   documentation) in the same pane, with back / forward / reload and an address that always shows the real
   domain. Links you `Ctrl`/`Cmd`+click in a terminal, and `http(s)` links in Markdown and PDF, open there
   (`Ctrl`/`Cmd`+`Shift`+click on a terminal link opens your own browser instead; **Settings > Web Browser >
@@ -250,6 +250,8 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 ```
 
 - `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
+- `noriba-cli view <command> --help` (or `-h`) prints one command's flags and examples, and
+  `noriba-cli view --help` lists the commands (the same for `msg` and `terminal`). Help works outside noriba.
 - An argument that starts with `http://` or `https://` is a web page; anything else is a file. A page takes no
   `:line` or `p.N`, and `goto` / `find` / `outline` answer `not available for a web page` while the page is in
   front. `view status --web` prints `<origin><path> (Web, "<title>")`; `--web` / `--file` on `status` and

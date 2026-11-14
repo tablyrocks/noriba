@@ -92,7 +92,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         synopsis: &["noriba-cli terminal close <ID>"],
         args: &[ArgSpec {
             name: "<ID>",
-            help: "terminal ID or a unique prefix",
+            help: "terminal ID or a unique prefix (8+ chars)",
         }],
         flags: &[],
         notes: &[],

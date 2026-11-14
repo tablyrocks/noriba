@@ -4,7 +4,7 @@ Guidance for Claude Code (`claude.ai/code`) when working with code in this repos
 
 ## Project Overview
 
-**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.5.38** (in-app toasts replaced by OS notifications and inline dead-terminal header state, #213; 27 terminal color schemes, #207; reflow fixes for coloured rows and erased wrap links, #79 / #81; WSL cwd shown with ~, #93; noriba-cli terminal open --background, #210; previous v0.5.37: OS Light/Dark theme auto-following via system theme mode, #50; previous v0.5.36: CLI terminal lifecycle via noriba-cli terminal open and close, #178).
+**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.6.0** (in-app web browser in the viewer pane, #169; per-command noriba-cli --help generated from one command table, #221; previous v0.5.38: in-app toasts replaced by OS notifications and inline dead-terminal header state, #213; 27 terminal color schemes, #207; reflow fixes for coloured rows and erased wrap links, #79 / #81; WSL cwd shown with ~, #93; noriba-cli terminal open --background, #210).
 - Historical release notes: `docs/history.md`.
 - Authoritative rules: `.agents/rules/`. Always consult these rules before modifying code or architecture.
 
@@ -29,7 +29,7 @@ Consult the modular rule files under `.agents/rules/` for authoritative guidelin
 | **Process & Quality Gates** | [`.agents/rules/process.md`](.agents/rules/process.md) | Spec & Plan First, Issue tracking on the project board (ToDo at outline, In Progress at branch), QA manifests (`docs/qa/*.toml`), Dual-Gate release (Gate 1 & Gate 2), history in `docs/history.md`. |
 | **Crate Architecture & Concurrency** | [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 9 product crates hierarchy, downward-only dependency, UI thread `WakeFn`, geometry single source of truth, 1,000-line rule. |
 | **Cross-Platform & Toolchains** | [`.agents/rules/cross-platform.md`](.agents/rules/cross-platform.md) | Target OS (Win/Mac), pinned toolchain (Rust 1.98.1, `windows =0.62.2`), cross-target verification, hermetic test conventions. |
-| **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 16 subsystems: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, PDF, Sidebar, Notifications, Themes, Messaging, Remote view, Links, Crash diagnostics, Shell backends. |
+| **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 18 sections: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, Viewer navigation, PDF, Sidebar, Notifications, Themes, Messaging & Remote view, Links, Crash diagnostics, Shell backends, CLI terminal lifecycle, In-app browser. |
 
 ---
 

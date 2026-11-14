@@ -58,7 +58,7 @@ Win32 message loop (platform/windows/wnd_proc.rs)
 
 ## `noriba-cli` requests (v0.5.0, `msg` since v0.5.4, `terminal` since v0.5.36)
 
-`noriba-cli` (`crates/noriba-gui/src/bin/noriba-cli.rs`) is a separate console binary. It
+`noriba-cli` (`crates/noriba-gui/src/bin/noriba-cli/`) is a separate console binary. It
 finds the hosting noriba through the `NORIBA_IPC` / `NORIBA_TERMINAL_ID` environment of the
 terminal it runs in, sends one `IpcRequest` (`noriba_viewer::protocol`) per connection over the
 current-user-only endpoint (named pipe on Windows, unix socket on macOS), and prints the reply.
@@ -155,7 +155,7 @@ Images and Mermaid diagrams are shown fitted, with zoom and pan, and have no lin
 the page loads it only when a document has a ```` ```mermaid ```` block or is a Mermaid file,
 and renders the diagram to inline SVG (a syntax error shows a banner with the source).
 
-## In-app browser (v0.5.39, #169)
+## In-app browser (v0.6.0, #169)
 
 A terminal can show a web page in a second slot (`slot = web`) next to its file viewer. The OS-neutral
 state lives in `noriba-gui/src/browser/` (`BrowserState`, `link_route`, `scheme_policy::navigation_allowed`,
