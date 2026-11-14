@@ -23,10 +23,10 @@ use std::time::Duration;
 
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
-use args::{Cli, UsageError, parse_args};
+use args::{Cli, HelpTopic, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
-use usage::USAGE;
+use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
@@ -65,8 +65,14 @@ fn main() -> ExitCode {
         }
     };
     match cli {
-        Cli::Help => {
-            out(USAGE);
+        Cli::Help(topic) => {
+            out(&match topic {
+                HelpTopic::All => render_usage(),
+                HelpTopic::Group(g) => render_group(g),
+                HelpTopic::Command(g, n) => {
+                    render_command(command(g, n).expect("help topics name table rows"))
+                }
+            });
             return ExitCode::SUCCESS;
         }
         Cli::Version => {
@@ -109,7 +115,7 @@ fn main() -> ExitCode {
     let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
 
     let request = match cli {
-        Cli::Help | Cli::Version => unreachable!("answered above"),
+        Cli::Help(_) | Cli::Version => unreachable!("answered above"),
         // #169: a URL is checked here, before anything is sent; it is never
         // resolved as a path (`at` cannot reach this arm, `parse_args` refuses).
         Cli::Open { path, at: None } if is_url_arg(&path) => match url_request(terminal, &path) {

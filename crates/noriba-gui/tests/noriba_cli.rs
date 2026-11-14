@@ -131,6 +131,41 @@ fn usage_errors_exit_two_and_help_exits_zero() {
     assert!(String::from_utf8_lossy(&help.stdout).contains("noriba-cli open"));
 }
 
+/// Per-command help is a pure local answer: stdout only, exit 0, and no
+/// noriba (no terminal id, no endpoint) is needed to read it.
+#[test]
+fn child_help_prints_on_stdout_and_exits_zero_outside_noriba() {
+    for (args, head) in [
+        (["msg", "send", "--help"], "noriba-cli msg send:"),
+        (["view", "open", "-h"], "noriba-cli view open:"),
+        (["terminal", "open", "--help"], "noriba-cli terminal open:"),
+    ] {
+        let out = cli().args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        assert!(out.stderr.is_empty(), "{args:?}: {out:?}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.starts_with(head), "{args:?}: {text}");
+    }
+}
+
+/// A group's help exits 0 on stdout and lists its children; a bare group is a
+/// usage error (exit 2) that lists them on stderr.
+#[test]
+fn group_help_exits_zero_and_a_bare_group_exits_two() {
+    let help = cli().args(["view", "--help"]).output().unwrap();
+    assert_eq!(help.status.code(), Some(0), "{help:?}");
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.starts_with("noriba-cli view:"), "{text}");
+    assert!(text.contains("goto"), "{text}");
+    assert!(help.stderr.is_empty(), "{help:?}");
+    let bare = cli().arg("msg").output().unwrap();
+    assert_eq!(bare.status.code(), Some(2), "{bare:?}");
+    let err = String::from_utf8_lossy(&bare.stderr);
+    assert!(err.starts_with("noriba-cli msg:"), "{err}");
+    assert!(err.contains("send"), "{err}");
+    assert!(bare.stdout.is_empty(), "{bare:?}");
+}
+
 /// A path that is not valid UTF-8 cannot be sent as JSON: the CLI reports it
 /// and exits 1 without reaching the endpoint.
 #[test]
@@ -163,20 +198,22 @@ fn a_non_utf8_path_is_reported_and_exits_one() {
 /// fails; if the child wins the race the run is still valid, only weaker.
 #[test]
 fn help_with_a_closed_stdout_still_exits_zero_without_panicking() {
-    for _ in 0..5 {
-        let mut child = cli()
-            .arg("--help")
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        drop(child.stdout.take());
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.code(), Some(0), "{out:?}");
-        assert!(
-            !String::from_utf8_lossy(&out.stderr).contains("panicked"),
-            "{out:?}"
-        );
+    for args in [&["--help"][..], &["msg", "send", "--help"][..]] {
+        for _ in 0..5 {
+            let mut child = cli()
+                .args(args)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            drop(child.stdout.take());
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.status.code(), Some(0), "{out:?}");
+            assert!(
+                !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+                "{out:?}"
+            );
+        }
     }
 }
 

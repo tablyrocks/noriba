@@ -1,7 +1,7 @@
 //! Unit tests for `parse_args`.
 
-use super::{Cli, UsageError, parse_args};
-use crate::usage::USAGE;
+use super::{Cli, HelpTopic, UsageError, parse_args};
+use crate::usage::render_usage;
 use noriba_viewer::location::Location;
 use noriba_viewer::protocol::Slot;
 use std::ffi::OsString;
@@ -416,14 +416,14 @@ fn usage_mentions_every_view_subcommand() {
         "view open <file>[:<line>[-<line>]]",
         "view open <file> p.<n>",
     ] {
-        assert!(USAGE.contains(s), "{s}");
+        assert!(render_usage().contains(s), "{s}");
     }
 }
 
 #[test]
 fn help_and_version_parse_first() {
-    assert_eq!(ok(&["--help"]), Cli::Help);
-    assert_eq!(ok(&["-h"]), Cli::Help);
+    assert_eq!(ok(&["--help"]), Cli::Help(HelpTopic::All));
+    assert_eq!(ok(&["-h"]), Cli::Help(HelpTopic::All));
     assert_eq!(ok(&["--version"]), Cli::Version);
 }
 
@@ -612,7 +612,7 @@ fn usage_mentions_terminal_subcommands() {
         "term open",
         "term close",
     ] {
-        assert!(USAGE.contains(s), "{s}");
+        assert!(render_usage().contains(s), "{s}");
     }
 }
 

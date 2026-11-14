@@ -35,6 +35,7 @@ noriba-cli view close              # ビューアを閉じる (ブラウザを�
 ```
 
 - `noriba-cli open <ファイル>` / `noriba-cli close` は、それぞれ `view open` / `view close` の短縮形です。
+- `noriba-cli view <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli view --help` はコマンドの一覧です。ヘルプは noriba の外でも表示できます。
 - ファイルの後ろに場所 (`:12`、`:12-20`、PDF なら ` p.3`) を付けると、`view goto` と同じようにその場所を表示して開きます (「6. ジャンプと検索」)。ビューアからコピーした引用を、まるごと 1 つの引数として渡すこともできます: `noriba-cli view open 'docs/plan.md:12 "## 概要"'` (引用の文章の部分は使われません)。
 - 相対パスは、そのシェルのカレントディレクトリから解決します。
 - WSL では、`/mnt/c/...` のパスも `/home/...` のような WSL 内のパスも、そのまま渡せます。noriba が Windows のパスに変換します。

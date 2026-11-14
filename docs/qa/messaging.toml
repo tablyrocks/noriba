@@ -908,3 +908,43 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_hosts::msg_join_with_an_invalid_role_returns_an_error_response",
   "noriba-gui[lib]::app::tests::messaging_hosts::terminal_open_with_an_invalid_role_returns_an_error_response_and_spawns_no_terminal",
 ]
+
+[[item]]
+id = "MSG-049"
+title = "noriba-cli per-command help (#221): --help / -h on every child prints that command's args, flags and examples and on every group lists its children, on stdout with exit 0 outside noriba, wins over other flags and missing arguments, is an argument after --, never steals a flag value, an unknown flag before it stays a usage error, a bare group exits 2 listing its children, help lines fit 80 columns, and a closed stdout never panics"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::usage::tests::every_command_help_names_its_args_flags_and_examples",
+  "noriba-gui[bin:noriba-cli]::usage::tests::help_lines_fit_in_80_columns",
+  "noriba-gui[bin:noriba-cli]::usage::tests::group_help_lists_every_child_with_its_summary",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::command_lookup_finds_every_row_and_nothing_else",
+  "noriba-gui[bin:noriba-cli]::usage::tests::no_flag_is_listed_twice_in_a_command",
+  "noriba-gui[bin:noriba-cli]::usage::tests::child_help_layout_follows_the_spec",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::every_child_answers_help_and_h",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::help_wins_over_other_flags_and_missing_arguments",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::an_unknown_flag_before_help_is_still_a_usage_error",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::help_after_double_dash_is_an_argument",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::a_flag_value_that_looks_like_help_stays_a_value",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::group_help_and_bare_group",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::table_and_parser_agree",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::unknown_subcommand_lists_come_from_the_table",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::help_with_a_value_is_an_error",
+  "noriba-gui[bin:noriba-cli]::args::help_tests::a_flag_value_equal_to_an_alias_stays_a_value",
+  "noriba-gui[test:noriba_cli]::child_help_prints_on_stdout_and_exits_zero_outside_noriba",
+  "noriba-gui[test:noriba_cli]::group_help_exits_zero_and_a_bare_group_exits_two",
+  "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking",
+]
+
+[[item]]
+id = "MSG-050"
+title = "noriba-cli child help does not repeat in NOTES what its ARGUMENTS / FLAGS rows say (msg join --raw / --no-screen, msg send stdin, view open quote and p.<n>, terminal open --role and --), terminal open --help has no NOTES section, msg send --help keeps the `--` advice, and the top-level --help still prints every moved line"
+introduced = "v0.5.39"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::usage::tests::usage_notes_appear_only_in_the_top_level_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
+]
