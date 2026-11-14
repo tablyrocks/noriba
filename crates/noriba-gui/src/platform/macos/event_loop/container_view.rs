@@ -5,9 +5,12 @@
 //! them has focus. While a sheet is attached the sheet's `ModalView` asks
 //! instead (v0.4.20).
 
+use std::cell::Cell;
+
 use objc2::rc::{Retained, Weak};
+use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSEventType, NSView};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSEventType, NSResponder, NSView};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
 use crate::app::key_mods_from_bits;
@@ -25,6 +28,10 @@ pub struct ContainerViewIvars {
     /// The terminal subview. Weak: the window's view hierarchy (and
     /// `MainWindow`) own it.
     terminal: Weak<TerminalView>,
+    /// #169: the edit chord last left to the focused browser page (its
+    /// event's timestamp and key code), to know it again when WebKit sends
+    /// it back unused (`browser_edit_pass`).
+    page_chord: Cell<Option<(f64, u16)>>,
 }
 
 define_class!(
@@ -55,18 +62,7 @@ define_class!(
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            let consumed = self.browser_edit_sent(event)
-                || (self.asks_router(event)
-                    && self
-                        .terminal()
-                        .is_some_and(|t| t.key_equivalent_consumed(event)));
-            if consumed {
-                true
-            } else {
-                // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
-                // AppKit's key-equivalent search (subviews, then the menu bar).
-                unsafe { msg_send![super(self), performKeyEquivalent: event] }
-            }
+            self.key_equivalent(event)
         }
     }
 );
@@ -81,6 +77,7 @@ impl ContainerView {
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ContainerViewIvars {
             terminal: Weak::new(terminal),
+            page_chord: Cell::new(None),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -115,25 +112,63 @@ impl ContainerView {
         })
     }
 
+    /// `performKeyEquivalent:` (see the method's comment).
+    fn key_equivalent(&self, event: &NSEvent) -> bool {
+        if let Some((first, sel)) = self.browser_edit_chord(event) {
+            return self.browser_edit_pass(event, &first, sel);
+        }
+        let consumed = self.asks_router(event)
+            && self
+                .terminal()
+                .is_some_and(|t| t.key_equivalent_consumed(event));
+        consumed || self.super_key_equivalent(event)
+    }
+
+    /// NSView's `performKeyEquivalent:`: AppKit's key-equivalent search
+    /// goes on (the subviews, then the menu bar).
+    fn super_key_equivalent(&self, event: &NSEvent) -> bool {
+        // SAFETY: forwarding to NSView's performKeyEquivalent:.
+        unsafe { msg_send![super(self), performKeyEquivalent: event] }
+    }
+
     /// #169: while a browser page has focus, Cmd+X / Cmd+A / Cmd+Z /
     /// Shift+Cmd+Z have no menu item to carry them, so the matching edit
-    /// action is sent down the page's responder chain here. `true`: sent
-    /// (the event is consumed). Never for the viewer page, which handles
-    /// its own keys, never while a modal is in front of the page
-    /// (`browser::edit_target`), and decided before (and apart from)
-    /// `asks_router`.
-    fn browser_edit_sent(&self, event: &NSEvent) -> bool {
+    /// action is sent down the page's responder chain from here: the first
+    /// responder and the action when `event` is such a chord. Never for the
+    /// viewer page, which handles its own keys, and never while a modal is
+    /// in front of the page (`browser::edit_target`). Side-effect free.
+    fn browser_edit_chord(&self, event: &NSEvent) -> Option<(Retained<NSResponder>, Sel)> {
         if event.r#type() != NSEventType::KeyDown {
-            return false;
+            return None;
         }
-        let Some(first) = self.terminal().and_then(|t| edit_target(&t)) else {
-            return false;
-        };
+        let first = self.terminal().and_then(|t| edit_target(&t))?;
         let flags = event.modifierFlags();
         let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
-        key_down_input(event.keyCode(), chars.as_deref(), flags)
-            .and_then(|input| key_edit_selector(input.vk?, key_mods_from_bits(input.mods)))
-            .is_some_and(|sel| send_edit_action(&first, sel))
+        let input = key_down_input(event.keyCode(), chars.as_deref(), flags)?;
+        let sel = key_edit_selector(input.vk?, key_mods_from_bits(input.mods))?;
+        Some((first, sel))
+    }
+
+    /// One pass of an edit chord of the focused browser page. The page's
+    /// own script comes first: WKWebView hands a Command chord to the page
+    /// as a `keydown` and sends the same event again only when the page did
+    /// not use it. So the first pass only remembers the event and leaves it
+    /// to the page; the native action is sent on WebKit's second pass (the
+    /// same timestamp and key code), or at once when WebKit did not take
+    /// the chord for the page at all. The router is never asked for it.
+    fn browser_edit_pass(&self, event: &NSEvent, first: &NSResponder, sel: Sel) -> bool {
+        let chord = (event.timestamp(), event.keyCode());
+        if self.ivars().page_chord.take() == Some(chord) {
+            // Back from the page unused.
+            return send_edit_action(first, sel) || self.super_key_equivalent(event);
+        }
+        self.ivars().page_chord.set(Some(chord));
+        if self.super_key_equivalent(event) {
+            return true;
+        }
+        // Nobody took it, so nothing comes back: act now.
+        self.ivars().page_chord.set(None);
+        send_edit_action(first, sel)
     }
 
     /// Whether a page (the viewer's or a browser's, or a view inside one)

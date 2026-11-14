@@ -2,6 +2,7 @@
 //! lives in `platform::{windows,macos}`; everything here is plain Rust.
 
 pub mod dialog;
+pub mod download_flood;
 pub mod event;
 pub mod focus;
 pub mod link_route;

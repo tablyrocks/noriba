@@ -160,6 +160,21 @@ impl Window {
             .unwrap_or(0)
     }
 
+    /// Test-only: a press of the user in `tid`'s page, as its view reports
+    /// one (for a page no press can reach: a hidden one).
+    #[doc(hidden)]
+    pub fn test_browser_user_pressed(&self, tid: TerminalId) {
+        self.browser_user_pressed(tid);
+    }
+
+    /// Test-only: the quarantine origin recorded for each download handed
+    /// over and not finished yet.
+    #[doc(hidden)]
+    pub fn test_browser_download_origins(&self) -> Vec<Option<String>> {
+        self.with_browser_host(|h| h.downloads.origins())
+            .unwrap_or_default()
+    }
+
     /// Test-only: hold (`true`) the completion of data removals until
     /// [`Self::test_release_browser_clear`].
     #[doc(hidden)]

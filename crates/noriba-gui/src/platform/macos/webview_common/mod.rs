@@ -1,9 +1,9 @@
 //! WKWebView parts shared by every web view hosted in the main window's
 //! `ContainerView`: placing the view above the terminal with the body's
 //! bottom corners rounded, and the first-responder helpers. They hold no
-//! per-page state and never touch a host, so the viewer (and later the
-//! browser) keep their own hosts and delegates, and no host borrow is held
-//! across the AppKit calls made here.
+//! per-page state and never touch a host, so the viewer and the browser
+//! keep their own hosts and delegates, and no host borrow is held across
+//! the AppKit calls made here.
 
 pub(crate) mod edit;
 mod flags_monitor;

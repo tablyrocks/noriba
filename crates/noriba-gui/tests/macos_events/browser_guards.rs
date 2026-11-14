@@ -2,7 +2,8 @@
 //! that it has no channel to noriba, what it is refused, its dialogs, its
 //! context menu, its data store and its user agent.
 
-use super::browser::{Route, Web, page};
+use super::browser::{HttpFixture, Route, Web, page};
+use super::browser_focus::click_page;
 use noriba_gui::browser::event::{BrowserCommand, DialogAnswer};
 use noriba_gui::browser::{BROWSER_STORE_DEBUG, BROWSER_STORE_RELEASE};
 use noriba_gui::platform::macos::browser as host;
@@ -57,6 +58,97 @@ pub fn target_blank_and_window_open_open_in_the_same_webview() {
     w.eval("window.open('file:///etc/passwd'); 1");
     w.until_notice(NOT_A_PAGE);
     assert_eq!(w.eval("document.title"), "\"C\"");
+}
+
+/// A frame that fills the page, so a press in the page lands in it.
+fn full_frame(src: &str) -> String {
+    format!(
+        "<iframe style='position:fixed;inset:0;width:100%;height:100%;border:0' \
+         src='{src}'></iframe>\
+         <script>addEventListener('message', e => {{ window.__said = e.data; }});</script>"
+    )
+}
+
+/// A page that asks for a window showing `target` when it is pressed, and
+/// tells its parent that it did.
+fn opens_on_press(target: &str) -> Route {
+    page(
+        "F",
+        &format!(
+            "<div style='position:fixed;inset:0' onclick=\"window.open('{target}'); \
+             parent.postMessage('pressed', '*')\"></div>"
+        ),
+    )
+}
+
+pub fn a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin() {
+    let w = Web::open(&[("/a", page("A", "a")), ("/c", page("C", "c"))], "/a");
+    w.until_url("/a");
+    let c = w.http.url("/c");
+    // Another origin: the same address on another port.
+    let other = HttpFixture::start();
+
+    // A timer of the page itself: no press, no window.
+    w.http.route(
+        "/timer",
+        page(
+            "T",
+            &format!(
+                "<script>setTimeout(() => {{ window.__opened = String(window.open('{c}')); }}, 200);\
+                 </script>"
+            ),
+        ),
+    );
+    w.eval("location.href = '/timer'; 1");
+    w.until_url("/timer");
+    w.until_eval("window.__opened", "\"null\"");
+    w.settle(300);
+    assert_eq!(w.page().url, w.http.url("/timer"));
+
+    // A timer in a frame of another origin: the page stays as well.
+    other.route(
+        "/timer-frame",
+        page(
+            "F",
+            &format!(
+                "<script>setTimeout(() => {{ window.open('{c}'); \
+                 parent.postMessage('asked', '*'); }}, 200);</script>"
+            ),
+        ),
+    );
+    w.http
+        .route("/host", page("H", &full_frame(&other.url("/timer-frame"))));
+    w.eval("location.href = '/host'; 1");
+    w.until_url("/host");
+    w.until_eval("window.__said", "\"asked\"");
+    w.settle(300);
+    assert_eq!(w.page().url, w.http.url("/host"));
+    assert_eq!(w.eval("document.title"), "\"H\"");
+
+    // Even a press inside a frame of another origin opens nothing.
+    other.route("/press-frame", opens_on_press(&c));
+    w.http.route(
+        "/host2",
+        page("H2", &full_frame(&other.url("/press-frame"))),
+    );
+    w.eval("location.href = '/host2'; 1");
+    w.until_url("/host2");
+    click_page(&w);
+    w.until_eval("window.__said", "\"pressed\"");
+    w.settle(300);
+    assert_eq!(w.page().url, w.http.url("/host2"));
+    assert_eq!(w.eval("document.title"), "\"H2\"");
+    assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
+
+    // A press in a frame of the page's own origin opens in this view.
+    w.http.route("/own-frame", opens_on_press(&c));
+    w.http
+        .route("/host3", page("H3", &full_frame(&w.http.url("/own-frame"))));
+    w.eval("location.href = '/host3'; 1");
+    w.until_url("/host3");
+    click_page(&w);
+    w.until_url("/c");
+    assert_eq!(w.h.main.container.subviews().count(), 2, "no second view");
 }
 
 pub fn file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe() {

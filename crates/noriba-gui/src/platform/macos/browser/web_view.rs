@@ -192,6 +192,15 @@ define_class!(
             resigned
         }
 
+        /// A key pressed in the page: the user's action (the download flood
+        /// gate), then WKWebView's own handling.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            self.user_pressed();
+            // SAFETY: forwarding to WKWebView's keyDown:.
+            unsafe { msg_send![super(self), keyDown: event] }
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.focus_for_press();
@@ -294,6 +303,7 @@ impl NoribaBrowserView {
     /// mark is set yet, and is refused), and the mark never outlives the
     /// press.
     fn focus_for_press(&self) {
+        self.user_pressed();
         let Some(window) = self.window() else {
             return;
         };
@@ -302,6 +312,19 @@ impl NoribaBrowserView {
             self.ivars().user_action.set(true);
             window.makeFirstResponder(Some(self.as_view()));
             self.ivars().user_action.set(false);
+        }
+    }
+
+    /// The user pressed a mouse button or a key in the page: the host
+    /// records it for the page's download flood gate.
+    fn user_pressed(&self) {
+        if let Some(window) = self
+            .ivars()
+            .terminal
+            .load()
+            .and_then(|t| t.window_services_handle())
+        {
+            window.browser_user_pressed(self.ivars().tid);
         }
     }
 

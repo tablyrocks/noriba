@@ -574,6 +574,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_guards::target_blank_and_window_open_open_in_the_same_webview,
     ),
     web(
+        "browser_guards::a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin",
+        browser_guards::a_window_opens_only_for_a_press_and_never_for_a_frame_of_another_origin,
+    ),
+    web(
         "browser_guards::file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe",
         browser_guards::file_and_custom_schemes_are_cancelled_at_top_level_redirect_and_iframe,
     ),
@@ -646,6 +650,10 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_focus::cut_select_all_undo_and_redo_chords_reach_the_focused_page,
     ),
     web(
+        "browser_focus::a_page_that_uses_an_edit_chord_keeps_it",
+        browser_focus::a_page_that_uses_an_edit_chord_keeps_it,
+    ),
+    web(
         "browser_focus::exactly_one_of_the_viewer_page_and_the_browser_page_is_shown",
         browser_focus::exactly_one_of_the_viewer_page_and_the_browser_page_is_shown,
     ),
@@ -668,6 +676,22 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
     web(
         "browser_data::clear_data_removes_cookies",
         browser_data::clear_data_removes_cookies,
+    ),
+    web(
+        "browser_data::clear_data_reloads_the_open_page",
+        browser_data::clear_data_reloads_the_open_page,
+    ),
+    web(
+        "browser_data::a_page_cannot_flood_the_download_folder",
+        browser_data::a_page_cannot_flood_the_download_folder,
+    ),
+    web(
+        "browser_data::the_quarantine_origin_is_read_when_the_download_starts",
+        browser_data::the_quarantine_origin_is_read_when_the_download_starts,
+    ),
+    web(
+        "browser_data::the_download_confirmation_names_the_file_as_it_will_be_saved",
+        browser_data::the_download_confirmation_names_the_file_as_it_will_be_saved,
     ),
     web(
         "browser_data::clear_data_works_with_no_page_open",

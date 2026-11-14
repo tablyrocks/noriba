@@ -1,7 +1,8 @@
 //! The browser's `WKWebViewConfiguration` (spec §4, §5.7): the persistent
 //! data store of this build (`dataStoreForIdentifier:`, shared by every
-//! browser page and by nothing else), the Safari tail of the user agent and
-//! the fraud warning. On purpose it registers no script message handler and
+//! browser page and by nothing else), the Safari tail of the user agent,
+//! the fraud warning and no window opened without the user's press. On
+//! purpose it registers no script message handler and
 //! no URL scheme handler: a web page has no channel to noriba and cannot
 //! reach the viewer's `noriba-viewer://` resources.
 
@@ -82,9 +83,12 @@ pub(super) fn configuration(
         if let Some(suffix) = suffix {
             config.setApplicationNameForUserAgent(Some(&NSString::from_str(&suffix)));
         }
-        config
-            .preferences()
-            .setFraudulentWebsiteWarningEnabled(true);
+        let preferences = config.preferences();
+        preferences.setFraudulentWebsiteWarningEnabled(true);
+        // The default on macOS lets script open windows by itself, and a
+        // window opens in the page's own view here: a timer in any frame
+        // could replace the page. Only the user's press may.
+        preferences.setJavaScriptCanOpenWindowsAutomatically(false);
         Ok(config)
     }
 }

@@ -1,6 +1,7 @@
 //! The browser page's `WKUIDelegate` (spec §4 [dialogs, uploads,
 //! permissions], §5.7): `target=_blank` / `window.open` open in the same
-//! view, `alert` / `confirm` / `prompt` are held until the App answers,
+//! view (for the page itself and frames of its origin only),
+//! `alert` / `confirm` / `prompt` are held until the App answers,
 //! a file input opens the OS file panel, and camera / microphone are
 //! refused.
 //!
@@ -21,6 +22,8 @@ use objc2_web_kit::{
     WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration,
     WKWindowFeatures,
 };
+
+use noriba_viewer::web::WebUrl;
 
 use super::PageCtx;
 use super::navigation::{ActionDecision, action_url, decide_action};
@@ -52,6 +55,58 @@ pub(crate) fn decide(answer: &DialogAnswer) -> (bool, Option<String>) {
         DialogAnswer::Ok | DialogAnswer::Leave => (true, Some(String::new())),
         DialogAnswer::Text(t) => (true, Some(t.clone())),
         DialogAnswer::Cancel | DialogAnswer::Stay => (false, None),
+    }
+}
+
+/// Whether a frame of origin `frame` (protocol, host, port; WebKit gives
+/// port 0 for the scheme's default) has the origin of the page at
+/// `page_url`. Only web origins compare equal: a frame with an opaque
+/// origin (sandboxed, `data:`) or a page that is not a web page never does.
+pub(crate) fn frame_has_page_origin(frame: (&str, &str, i64), page_url: &str) -> bool {
+    let (protocol, host, port) = frame;
+    // An IPv6 host comes without its brackets.
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let frame_url = if port == 0 {
+        format!("{protocol}://{host}/")
+    } else {
+        format!("{protocol}://{host}:{port}/")
+    };
+    match (WebUrl::parse(&frame_url), WebUrl::parse(page_url)) {
+        (Ok(frame), Ok(page)) => frame.origin() == page.origin(),
+        _ => false,
+    }
+}
+
+/// Whether the frame that asked for a new window may have it opened in
+/// the page's own view, which replaces the page: the page itself (its main
+/// frame) or a frame of the page's origin. An embedded page of another
+/// origin (an ad, a widget) must not navigate the page it sits in.
+fn may_replace_page(web_view: &WKWebView, action: &WKNavigationAction) -> bool {
+    // SAFETY: WebKit hands a live action and web view; plain getters.
+    unsafe {
+        // No source frame to read: refused.
+        let Some(source) = action.sourceFrame() else {
+            return false;
+        };
+        if source.isMainFrame() {
+            return true;
+        }
+        let origin = source.securityOrigin();
+        let page = web_view.URL().and_then(|u| u.absoluteString());
+        page.is_some_and(|page| {
+            frame_has_page_origin(
+                (
+                    &origin.protocol().to_string(),
+                    &origin.host().to_string(),
+                    origin.port() as i64,
+                ),
+                &page.to_string(),
+            )
+        })
     }
 }
 
@@ -103,7 +158,11 @@ define_class!(
             action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            self.open_in_same_view(web_view, action);
+            if may_replace_page(web_view, action) {
+                self.open_in_same_view(web_view, action);
+            } else {
+                tracing::debug!("browser: a frame of another origin asked for a window");
+            }
             None
         }
 
@@ -327,5 +386,54 @@ mod tests {
         );
         assert_eq!(decide(&DialogAnswer::Cancel), (false, None));
         assert_eq!(decide(&DialogAnswer::Stay), (false, None));
+    }
+
+    #[test]
+    fn only_a_frame_of_the_pages_own_web_origin_has_its_origin() {
+        let page = "https://www.example.com/a/b?q=1#f";
+        // WebKit's port 0 is the scheme's default; an explicit one is equal.
+        assert!(frame_has_page_origin(("https", "www.example.com", 0), page));
+        assert!(frame_has_page_origin(
+            ("https", "www.example.com", 443),
+            page
+        ));
+        assert!(frame_has_page_origin(("HTTPS", "WWW.Example.com", 0), page));
+        assert!(frame_has_page_origin(
+            ("http", "127.0.0.1", 8080),
+            "http://127.0.0.1:8080/x"
+        ));
+        assert!(frame_has_page_origin(
+            ("http", "example.com", 0),
+            "http://example.com:80/"
+        ));
+        assert!(frame_has_page_origin(
+            ("http", "::1", 8080),
+            "http://[::1]:8080/"
+        ));
+        for other in [
+            ("http", "www.example.com", 0),
+            ("https", "example.com", 0),
+            ("https", "evil.example", 0),
+            ("https", "www.example.com", 8443),
+            ("https", "www.example.com.evil.example", 0),
+            // Opaque origins (a sandboxed or `data:` frame).
+            ("", "", 0),
+            ("data", "", 0),
+            ("https", "", 0),
+            ("file", "www.example.com", 0),
+        ] {
+            assert!(!frame_has_page_origin(other, page), "{other:?}");
+        }
+        assert!(!frame_has_page_origin(
+            ("http", "127.0.0.1", 8081),
+            "http://127.0.0.1:8080/"
+        ));
+        // A page that is not a web page has no origin to share.
+        for not_web in ["about:blank", "", "not a url", "file:///x"] {
+            assert!(
+                !frame_has_page_origin(("https", "www.example.com", 0), not_web),
+                "{not_web}"
+            );
+        }
     }
 }

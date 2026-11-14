@@ -104,6 +104,17 @@ impl Window {
         }
     }
 
+    /// The user pressed a mouse button or a key in `tid`'s page (its view
+    /// says so): one later download of its document may run for it.
+    pub(crate) fn browser_user_pressed(&self, tid: TerminalId) {
+        let now = std::time::Instant::now();
+        self.with_browser_host(|h| {
+            if let Some(p) = h.pages.get_mut(&tid) {
+                p.flood.user_pressed(now);
+            }
+        });
+    }
+
     /// Whether `point` (the container's flipped points) is over the shown
     /// browser page. Reads only what was last applied.
     pub(crate) fn browser_body_contains(&self, (x, y): (f64, f64)) -> bool {

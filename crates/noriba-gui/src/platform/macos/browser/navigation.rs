@@ -323,7 +323,7 @@ impl NavDelegate {
     fn provisional(&self, provisional: bool, committed: bool) {
         let ctx = self.ivars();
         if let Some(window) = ctx.window() {
-            super::set_provisional(&window, ctx.tid, provisional);
+            super::set_provisional(&window, ctx.tid, provisional, committed);
             if committed {
                 ctx.send(BrowserEvent::NavigationStarting);
             }
