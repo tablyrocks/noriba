@@ -116,7 +116,7 @@ noriba のビューアは、ローカルのファイル (Markdown / PDF / 画像
 | 開く URL の確認 | 入り口 (CLI、IPC、ターミナル、Markdown、PDF、復元) は全部、`noriba-viewer` の 1 つの WHATWG パーサー (`WebUrl::parse`) を通す。クリックされたリンクの `validate_link_url` は、`WebUrl::parse` にホスト名の長さの上限を足したものにする (パーサーは 1 つ、関門は 2 つ)。http / https だけ、パースしたあとで userinfo が無いこと、2,048 文字まで、制御文字と bidi 文字なし。ホストは IDNA で正規化し、数字だけのホスト (`0x7f.1` など) と末尾の点も正規化してから判断する |
 | リンクの確認 (§14) | 表示と行き先が違うリンク (OSC 8、Markdown、PDF、表示の文字が無いリンク) は、行き先が loopback でも、noriba のブラウザに開く前に、行き先のホスト名を見せる確認を出す。Markdown / PDF のリンクは、出どころと表示の文字をページから受け取り (§5.1)、受け取れないときは「違う」として扱う。OS のブラウザへ出すときは、今までどおり `OpenExternal` の確認を通す |
 | フォーカス | ページにキーボードのフォーカスが移るのは、ユーザーのクリックか、noriba のフォーカス切り替えの操作のときだけ。`OpenUrl`、ページの移動、ページのスクリプトではフォーカスを動かさない。仕組みは「ユーザーの操作」の一回限りの印で、ページへ渡したマウスの押し下げか、フォーカス切り替えの操作が立て、次の `GotFocus` が消費する。印の無い `GotFocus` はターミナルに返す。テストで確かめる |
-| ダイアログ | alert / confirm / prompt は、表示中で前に出ているウェブの枠 (そのターミナルが選ばれていて、ウェブの枠が前で、窓が最小化されていない) のものだけを出す。隠れているページのものは自動で閉じる (alert は OK、confirm は false、prompt は null、beforeunload は離れる)。題名にはページのドメインを出す (「docs.google.com says」)。同じページが 10 秒の間に 3 回目を出したら、ダイアログに「このページのダイアログを止める」の選択を足す。止めたら、次の移動まで自動で閉じる。WebView を閉じる前に、待っているダイアログを終わらせる |
+| ダイアログ | alert / confirm / prompt は、表示中で前に出ているウェブの枠 (そのターミナルが選ばれていて、ウェブの枠が前で、窓が最小化されていない) のものだけを出す。隠れているページのものは自動で閉じる (alert は OK、confirm は false、prompt は null、beforeunload は離れる)。題名にはページの登録可能ドメインを省略せずに出す (「google.com says」。長すぎるときは「This page says」と、本文にホストを折り返して出す。オリジンのないフレームは「An embedded page on <トップのドメイン> says」)。同じページが 10 秒の間に 3 回目を出したら、ダイアログに「このページのダイアログを止める」の選択を足す。止めたら、次に新しいドキュメントがコミットされるまで、そのダイアログを出した文書について自動で閉じる。ダイアログは表示直後と、上のモーダルが閉じて前に出たときに、答えのボタンを一定時間無視する。WebView を閉じる前に、待っているダイアログを終わらせる |
 | 右クリックのメニュー・ドラッグ | 右クリックのメニューは、カット・コピー・貼り付け・すべて選択・リンクのコピー・画像のコピー・戻る・進む・再読み込みだけに絞る (「名前を付けて保存」「印刷」「新しい窓で開く」「検証」などは出さない)。ファイルをページへドラッグして渡すことはできない |
 | URL の表示 | 本当のドメイン (eTLD+1、Public Suffix List の private の節も含めて決める。IP アドレス、`localhost`、1 語だけのホストはホスト全体) は省略しない。ホストは左から、パスは右から省略する。ASCII 以外のホストは punycode で出す。bidi 文字は取り除く。鍵の印は、証明書のエラーが無い https のときだけ |
 | ログイン情報の保存先 | リリースビルドは Windows が `%LOCALAPPDATA%\noriba\browser`、macOS が固定 UUID の `dataStoreForIdentifier:`。デバッグビルドは別のフォルダと別の UUID を使う (DevTools が有効なビルドで、ふだんのログイン状態に触れないため)。設定画面の「ブラウザのデータを消す」で全部消せる。テストは一時フォルダを使い、macOS は `removeDataStoreForIdentifier` で消す |
@@ -288,7 +288,7 @@ pub enum PaneFront { File, Web }
     - `NavigationStarting`: 一番外側の移動とリダイレクトのスキームを確かめる。
     - `FrameNavigationStarting`: iframe のスキームを確かめる。
     - `LaunchingExternalUriScheme`: 必ず取り消して、知らせる。
-    - `NewWindowRequested`: URI を確かめてから、同じ WebView で開く。
+    - `NewWindowRequested`: ユーザーの操作 (`IsUserInitiated`) で、頼んだフレームがページ自身のオリジンのときだけ、URI を確かめてから同じ WebView で開く。それ以外は通知を出して断る。
   - 表示の更新
     - `SourceChanged` / `HistoryChanged`: URL、戻る／進むを更新する (`document_seq` は新しいドキュメントのコミットでだけ増える。§5.14)。
     - `DocumentTitleChanged`、`ContentLoading`、`NavigationCompleted`: タイトルと読み込み中の表示を更新する。
@@ -326,7 +326,7 @@ pub enum PaneFront { File, Web }
   - 実行できる種類は確かめる。
   - 保存したら `NSURLQuarantinePropertiesKey` で quarantine の属性を付ける。
 - **`WKUIDelegate`**
-  - `createWebViewWithConfiguration`: URL を確かめてから、同じ WKWebView で開き、`nil` を返す。
+  - `createWebViewWithConfiguration`: クリックで頼まれ、メインフレームかページ自身のオリジンのフレームのときだけ、URL を確かめてから同じ WKWebView で開き、`nil` を返す (`javaScriptCanOpenWindowsAutomatically` は切る)。
   - `runJavaScriptAlert` / `Confirm` / `TextInputPanel`: §4 のダイアログの基準で、noriba のシートを出す。
   - `runOpenPanel`: `NSOpenPanel`。
   - `requestMediaCapturePermission`: 断る。

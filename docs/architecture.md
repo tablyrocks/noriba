@@ -169,7 +169,7 @@ environment and the throwaway controller, `view.rs` one view, `events.rs` / `gua
 permission guards, `dialogs.rs`, `downloads.rs`, `profile.rs` the clear plan) and `platform/macos/browser/`
 (WKWebView: `web_view.rs`, `navigation.rs`, `download.rs`, `clear.rs`, `ui.rs` for the sheets). Both talk to
 the App through the window's browser slot (`api.rs` / `window_api.rs`): the App declares a
-`BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back (Windows queues them and posts `WM_NORIBA_BROWSER`; macOS delivers them on the main thread with `send_event`). Neither host registers a page-to-host channel, and neither shares an environment, data store or
+`BrowserSurfaceSpec` each frame and queues `BrowserCommand`s; the host sends `BrowserEvent`s back (Windows queues them and posts `WM_NORIBA_BROWSER`; macOS delivers them on the main thread with `send_event`). The OS-neutral half is `browser/` (state hub, dialogs, `security.rs` for the one lock rule, `download_flood.rs` for the macOS automatic-download gate, link routing) and `noriba_viewer::web` (the one `WebUrl` parser on the `url` and `psl` crates, display split, file-name rules). Neither host registers a page-to-host channel, and neither shares an environment, data store or
 resource handler with the document viewer. On Windows both hosts initialise COM through `ensure_com`, and
 `shutdown_webviews()` closes the browser, then the viewer, then COM.
 
