@@ -746,8 +746,16 @@ pub const WEBVIEW_TESTS: &[MainThreadTest] = &[
         browser_data::a_new_page_holds_its_first_load_until_the_clear_completes,
     ),
     web(
+        "browser_data::closing_the_web_pane_releases_the_webview",
+        browser_data::closing_the_web_pane_releases_the_webview,
+    ),
+    web(
         "browser_data::closing_the_terminal_releases_the_webview",
         browser_data::closing_the_terminal_releases_the_webview,
+    ),
+    web(
+        "browser_data::closing_one_terminal_leaves_another_terminals_webview_intact",
+        browser_data::closing_one_terminal_leaves_another_terminals_webview_intact,
     ),
     web(
         "browser_data::shutdown_releases_every_page_and_a_queued_turn_recreates_none",
