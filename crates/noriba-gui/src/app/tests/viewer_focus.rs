@@ -20,15 +20,15 @@ fn toggle_moves_focus_only_when_a_viewer_is_open() {
     app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     assert!(app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus));
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
     app.test_state_mut()
         .viewer
         .open(tid, PathBuf::from("/w/a.md"), true);
     app.render().unwrap();
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
-    assert!(app.viewer_focused());
+    assert!(app.test_viewer_focused());
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise
         app.state().modal_stack.is_empty(),
         "no CloseTerminal confirm"
     );
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
     app.dispatch_shortcut(ShortcutAction::CloseActiveTerminal);
     assert!(
         !app.state().modal_stack.is_empty(),
@@ -81,7 +81,7 @@ fn closing_the_viewer_clears_viewer_focus() {
     let (mut app, tid) = app_with_viewer();
     app.set_viewer_focused(true);
     app.close_viewer(tid);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn platform_focus_is_accepted_only_for_the_active_terminals_viewer() {
     app.test_disable_viewer_watch();
     let tid = app.test_seed_active_terminal();
     app.on_viewer_platform_focus(true);
-    assert!(!app.viewer_focused(), "no viewer: refused");
+    assert!(!app.test_viewer_focused(), "no viewer: refused");
     // Open a viewer on the active terminal, then the page reports focus.
     let tmp = tempfile::tempdir().unwrap();
     let doc = tmp.path().join("a.md");
@@ -250,9 +250,9 @@ fn platform_focus_is_accepted_only_for_the_active_terminals_viewer() {
     app.open_viewer(tid, doc);
     app.render().unwrap();
     app.on_viewer_platform_focus(true);
-    assert!(app.viewer_focused());
+    assert!(app.test_viewer_focused());
     app.on_viewer_platform_focus(false);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn platform_focus_for_a_background_terminals_viewer_is_refused() {
         .viewer
         .open(bg, PathBuf::from("/w/a.md"), false);
     app.on_viewer_platform_focus(true);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 // ---- Gate 2 A-I2: focus only for a page that is on screen ----
@@ -276,13 +276,13 @@ use crate::dispatch::WidgetAction;
 /// Every way in: the shortcut, the menu item and a body click.
 fn try_every_focus_path(app: &mut App) -> bool {
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
-    let by_shortcut = app.viewer_focused();
+    let by_shortcut = app.test_viewer_focused();
     app.set_viewer_focused(false);
     app.dispatch(WidgetAction::ViewerFocusBody);
-    let by_click = app.viewer_focused();
+    let by_click = app.test_viewer_focused();
     app.set_viewer_focused(false);
     app.on_viewer_platform_focus(true);
-    let by_platform = app.viewer_focused();
+    let by_platform = app.test_viewer_focused();
     app.set_viewer_focused(false);
     by_shortcut || by_click || by_platform
 }
@@ -299,7 +299,7 @@ fn a_viewer_whose_surface_was_never_declared_cannot_take_focus() {
     app.render().unwrap();
     assert!(app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
     app.dispatch(WidgetAction::ViewerFocusBody);
-    assert!(app.viewer_focused(), "declared visible: accepted");
+    assert!(app.test_viewer_focused(), "declared visible: accepted");
 }
 
 #[test]
@@ -323,10 +323,10 @@ fn an_inline_modal_over_the_page_drops_and_refuses_viewer_focus() {
     app.test_force_inline_modals();
     app.render().unwrap();
     app.dispatch(WidgetAction::ViewerFocusBody);
-    assert!(app.viewer_focused());
+    assert!(app.test_viewer_focused());
     app.dispatch(WidgetAction::NewProject);
     app.render().unwrap();
-    assert!(!app.viewer_focused(), "hidden page lost focus");
+    assert!(!app.test_viewer_focused(), "hidden page lost focus");
     let s = app.window().test_viewer_surface().unwrap();
     assert!(!s.visible && !s.focus, "declared hidden and unfocused");
     assert!(app.test_grid_window_focused() == app.state().window_state.focused);
@@ -341,10 +341,10 @@ fn the_toggle_always_returns_focus_to_the_terminal() {
     let (mut app, _tid) = app_with_viewer();
     app.render().unwrap();
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
-    assert!(app.viewer_focused());
+    assert!(app.test_viewer_focused());
     assert!(app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
-    assert!(!app.viewer_focused());
+    assert!(!app.test_viewer_focused());
 }
 
 #[test]

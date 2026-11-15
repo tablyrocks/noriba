@@ -716,7 +716,7 @@ pub fn mev030_page_focus_follows_the_first_responder_both_ways() {
     ready(&h);
     focus_page(&h);
     h.pump_until("app sees page focus", |h| {
-        h.with_app(|a| a.viewer_focused())
+        h.with_app(|a| a.test_viewer_focused())
     });
     assert!(
         h.main
@@ -724,7 +724,7 @@ pub fn mev030_page_focus_follows_the_first_responder_both_ways() {
             .makeFirstResponder(Some(h.main.view.as_super()))
     );
     h.pump_until("app sees terminal focus", |h| {
-        !h.with_app(|a| a.viewer_focused())
+        !h.with_app(|a| a.test_viewer_focused())
     });
 }
 
@@ -737,13 +737,13 @@ pub fn mev030_declared_focus_moves_the_first_responder() {
     h.pump_until("page is first responder", |h| {
         h.main.container.page_has_focus()
     });
-    assert!(h.with_app(|a| a.viewer_focused()));
+    assert!(h.with_app(|a| a.test_viewer_focused()));
     h.with_app(|a| a.set_viewer_focused(false));
     h.render();
     h.pump_until("terminal is first responder", |h| {
         is_terminal_first_responder(h)
     });
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
 }
 
 /// MEV-030: hiding the page while it has focus hands focus to the terminal
@@ -754,7 +754,7 @@ pub fn mev030_hiding_the_focused_page_hands_focus_to_the_terminal() {
     ready(&h);
     focus_page(&h);
     h.pump_until("app sees page focus", |h| {
-        h.with_app(|a| a.viewer_focused())
+        h.with_app(|a| a.test_viewer_focused())
     });
     h.with_app(|a| a.close_viewer(tid));
     h.render();
@@ -762,7 +762,7 @@ pub fn mev030_hiding_the_focused_page_hands_focus_to_the_terminal() {
         h.main_window_services().test_viewer_hidden() == Some(true)
     });
     assert!(is_terminal_first_responder(&h), "the terminal has focus");
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
     // A focus declared while the page is hidden is not applied.
     h.with_app(|a| a.set_viewer_focused(true));
     h.render();
@@ -928,7 +928,7 @@ pub fn view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal() {
     ready(&h);
     focus_page(&h);
     h.pump_until("app sees page focus", |h| {
-        h.with_app(|a| a.viewer_focused())
+        h.with_app(|a| a.test_viewer_focused())
     });
     let services = h.main_window_services();
     services.test_viewer_process_terminated();
@@ -939,7 +939,7 @@ pub fn view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal() {
     h.pump_until("terminal is first responder", |h| {
         is_terminal_first_responder(h)
     });
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
     assert_eq!(services.test_viewer_hidden(), Some(true));
 }
 
@@ -1058,14 +1058,14 @@ pub fn mev030_switching_terminal_returns_focus_to_the_terminal() {
     let other = second_viewer_terminal(&h, &doc, tid);
     focus_page(&h);
     h.pump_until("app sees page focus", |h| {
-        h.with_app(|a| a.viewer_focused())
+        h.with_app(|a| a.test_viewer_focused())
     });
     h.with_app(|a| a.set_active_terminal(other));
     h.render();
     h.pump_until("terminal is first responder", |h| {
         is_terminal_first_responder(h)
     });
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
     let spec = h.main_window_services().test_viewer_surface().unwrap();
     assert!(spec.visible && !spec.focus && spec.terminal == other);
 }
@@ -1081,7 +1081,10 @@ pub fn mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus() {
         h.pump();
     }
     focus_page(&h);
-    assert!(h.with_app(|a| a.viewer_focused()), "the report was applied");
+    assert!(
+        h.with_app(|a| a.test_viewer_focused()),
+        "the report was applied"
+    );
     // Declares focus: true, then (no turn in between) focus: false.
     h.render();
     h.with_app(|a| a.set_active_terminal(other));
@@ -1089,7 +1092,7 @@ pub fn mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus() {
     h.pump_until("terminal is first responder", |h| {
         is_terminal_first_responder(h)
     });
-    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert!(!h.with_app(|a| a.test_viewer_focused()));
 }
 
 /// MEV-035: `applicationWillTerminate:` releases the viewer page while it

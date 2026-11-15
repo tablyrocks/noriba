@@ -398,35 +398,42 @@ impl BrowserHeader {
         }
     }
 
-    pub fn back_button(&self) -> IconButton {
+    #[cfg(test)]
+    fn back_button(&self) -> IconButton {
         self.plan(0.0).back
     }
 
-    pub fn forward_button(&self) -> IconButton {
+    #[cfg(test)]
+    fn forward_button(&self) -> IconButton {
         self.plan(0.0).forward
     }
 
     /// The stop glyph while loading, the reload arrow otherwise.
-    pub fn reload_button(&self) -> IconButton {
+    #[cfg(test)]
+    fn reload_button(&self) -> IconButton {
         self.plan(0.0).reload
     }
 
     /// Zero-width when the header is too narrow to show it.
-    pub fn open_external_button(&self, m: &dyn TextMeasure) -> IconButton {
+    #[cfg(test)]
+    fn open_external_button(&self, m: &dyn TextMeasure) -> IconButton {
         self.plan_for(m).open
     }
 
-    pub fn close_button(&self) -> IconButton {
+    #[cfg(test)]
+    fn close_button(&self) -> IconButton {
         self.plan(0.0).close
     }
 
     /// The URL field (also the click target that copies the URL).
-    pub fn url_rect(&self, m: &dyn TextMeasure) -> Rect {
+    #[cfg(test)]
+    fn url_rect(&self, m: &dyn TextMeasure) -> Rect {
         self.plan_for(m).url
     }
 
     /// `None` unless both panes exist; zero-width rects when too narrow.
-    pub fn pane_segments(&self, m: &dyn TextMeasure) -> Option<[Rect; 2]> {
+    #[cfg(test)]
+    fn pane_segments(&self, m: &dyn TextMeasure) -> Option<[Rect; 2]> {
         self.plan_for(m).pane
     }
 

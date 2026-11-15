@@ -299,14 +299,17 @@ fn open_url_and_page_focus_calls_do_not_move_focus() {
     let before = unsafe { GetFocus() };
     f.until("title P", |f| f.page().title == "P");
     f.settle(800);
-    assert!(!f.app().browser_focused(), "the page took the keyboard");
+    assert!(
+        !f.app().test_browser_focused(),
+        "the page took the keyboard"
+    );
     assert_eq!(unsafe { GetFocus() }, before, "Win32 focus moved");
     // Opening another URL while the terminal has focus moves nothing either.
     f.http.route("/q", page("Q", "q"));
     f.open_url("/q");
     f.until_url("/q");
     f.settle(300);
-    assert!(!f.app().browser_focused());
+    assert!(!f.app().test_browser_focused());
     assert_eq!(unsafe { GetFocus() }, before);
 }
 
@@ -326,7 +329,7 @@ fn an_unmarked_got_focus_is_handed_back_and_never_reaches_the_app() {
     });
     f.settle(600);
     assert!(
-        !f.app().browser_focused(),
+        !f.app().test_browser_focused(),
         "an unmarked GotFocus was reported"
     );
     assert!(
@@ -358,7 +361,9 @@ fn a_click_into_the_page_gives_it_focus_once() {
     let (x, y) = ((l + r) / 2, (t + b) / 2);
     f.h.mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON);
     f.h.mouse(WM_LBUTTONUP, x, y, 0);
-    f.until("the click focused the page", |f| f.app().browser_focused());
+    f.until("the click focused the page", |f| {
+        f.app().test_browser_focused()
+    });
     // The press's mark went with the focus it was for (once, not forever).
     assert!(
         !f.window.test_browser_user_action_pending(tid),
@@ -494,7 +499,7 @@ fn a_marked_got_focus_is_reported_and_uses_up_its_mark() {
     // report is noted whenever it is seen.
     let mut reported = false;
     f.until("the marked focus reached the App", |f| {
-        reported |= f.app().browser_focused();
+        reported |= f.app().test_browser_focused();
         f.window.test_browser_got_focus_count(tid) > seen && reported
     });
     // The mark is used up by the focus it was for.
@@ -539,7 +544,7 @@ fn closing_a_page_that_has_focus_hands_focus_back_to_the_window() {
     f.h.mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON);
     f.h.mouse(WM_LBUTTONUP, x, y, 0);
     f.until("the page holds focus", |f| {
-        f.app().browser_focused() && f.window.test_browser_page_has_focus(tid)
+        f.app().test_browser_focused() && f.window.test_browser_page_has_focus(tid)
     });
     let handbacks = f.window.test_browser_focus_handbacks();
     f.app()

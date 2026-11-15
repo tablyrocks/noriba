@@ -99,7 +99,7 @@ fn presses_moves_and_releases_over_the_body_go_to_the_page() {
     );
     assert_eq!(host.cursor, Some(CursorShape::Page));
     assert!(
-        app.viewer_focused(),
+        app.test_viewer_focused(),
         "a press on the page focuses the viewer"
     );
 }

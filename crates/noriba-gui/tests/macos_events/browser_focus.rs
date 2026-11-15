@@ -35,7 +35,7 @@ fn terminal_is_first_responder(h: &MacHarness) -> bool {
 }
 
 fn app_focused(w: &Web) -> bool {
-    w.h.with_app(|a| a.browser_focused())
+    w.h.with_app(|a| a.test_browser_focused())
 }
 
 /// The centre of the page body, in the container's points.

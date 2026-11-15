@@ -18,7 +18,7 @@ fn keys_right_after_a_prompt_appears_do_not_answer_it_and_it_starts_on_cancel() 
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
     // The page did not hold the keyboard: the user is typing in a terminal.
-    assert!(!app.browser_focused());
+    assert!(!app.test_browser_focused());
     app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
     assert_eq!(
         app.state().focused_widget,
@@ -179,7 +179,7 @@ fn an_unfocused_prompts_field_stays_out_of_the_tab_order_until_it_is_clicked() {
     let _guard = super::viewer_test_guard();
     let (mut app, a, _) = two_terminals();
     let g = generation(&app, a);
-    assert!(!app.browser_focused());
+    assert!(!app.test_browser_focused());
     app.on_browser_event(a, g, dialog(1, DialogKind::Prompt));
     // Shift+Tab (and Tab, Tab) from Cancel never reach the field.
     for _ in 0..3 {
