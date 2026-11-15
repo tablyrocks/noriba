@@ -22,9 +22,6 @@ const ROWS: usize = 7;
 /// The height of the section (the page height is hand-maintained from it).
 pub const HEIGHT: f32 = CAPTION_HEIGHT + (LABEL_H + CARD_H + ROW_GAP) * ROWS as f32 + SECTION_GAP;
 
-/// The page text of a missing WebView2 Runtime, shown in the body.
-const RUNTIME_MISSING: &str = "Update the WebView2 Runtime to open web pages";
-
 fn url(scheme: &str, subdomain: &str, registrable: &str, port: &str, rest: &str) -> HeaderUrl {
     HeaderUrl {
         scheme: scheme.into(),
@@ -171,7 +168,7 @@ fn samples() -> Vec<Sample> {
         sample(
             "WebView2 Runtime missing: body text",
             CARD_W,
-            card(CARD_W, docs()).with_body_text(Some(RUNTIME_MISSING.into())),
+            card(CARD_W, docs()).with_body_text(Some(BrowserHeader::UPDATE_RUNTIME_TEXT.into())),
         ),
     ]
 }
