@@ -213,6 +213,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn horizontal_wheel_maps_to_the_webview2_horizontal_kind() {
+        assert_eq!(
+            kind_and_data(&ViewerMouseKind::HWheel(-120)),
+            (COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, 0xFF88)
+        );
+        assert_eq!(
+            kind_and_data(&ViewerMouseKind::HWheel(240)),
+            (COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, 240)
+        );
+    }
+
     /// `AcceleratorKeyPressed`'s decision with the Windows scheme: noriba's
     /// chords are taken (Handled) with the held modifiers, a system key keeps
     /// its `sys` flag, the page's own keys and key-ups stay the page's, and a
