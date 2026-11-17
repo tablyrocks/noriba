@@ -89,6 +89,10 @@ pub trait WindowHandler {
     /// Precision Touchpads into whole notches over time. `mods` uses
     /// the same `MOD_*` bitfield as `on_key_down`.
     fn on_wheel(&mut self, _delta_raw: i32, _x: i32, _y: i32, _mods: u32) {}
+    /// #230: horizontal wheel (`WM_MOUSEHWHEEL`, a touchpad's sideways
+    /// swipe or a tilt wheel) at client-area pixel `(x, y)`. `delta_raw` is
+    /// the raw signed 16-bit delta, positive to the right. Default no-op.
+    fn on_hwheel(&mut self, _delta_raw: i32, _x: i32, _y: i32) {}
     /// A mouse button went down at client-area pixel `(x, y)`. `mods` is
     /// the same `MOD_CTRL` / `MOD_ALT` / `MOD_SHIFT` bitfield that
     /// `on_key_down` receives. Default no-op keeps handlers that ignore

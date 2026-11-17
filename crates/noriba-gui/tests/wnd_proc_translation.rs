@@ -529,6 +529,35 @@ fn zero_wheel_delta_sends_nothing() {
     assert_eq!(h.handler_mut().take(), vec![]);
 }
 
+#[test]
+fn hwheel_converts_screen_to_client_and_keeps_small_deltas() {
+    let mut h = harness();
+    h.hwheel(15, 100, 60);
+    h.hwheel(-120, 3, 4);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::HWheel {
+                delta_raw: 15,
+                x: 100,
+                y: 60,
+            },
+            RecordedOp::HWheel {
+                delta_raw: -120,
+                x: 3,
+                y: 4,
+            },
+        ]
+    );
+}
+
+#[test]
+fn zero_hwheel_delta_sends_nothing() {
+    let mut h = harness();
+    h.hwheel(0, 1, 1);
+    assert_eq!(h.handler_mut().take(), vec![]);
+}
+
 // ---- WEV-005: file drop -------------------------------------------------------
 
 #[test]

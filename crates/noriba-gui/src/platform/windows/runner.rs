@@ -231,6 +231,10 @@ impl WindowHandler for Runner {
         self.router
             .on_wheel(&mut self.app, &mut self.host, delta_raw, x, y, mods);
     }
+    fn on_hwheel(&mut self, delta_raw: i32, x: i32, y: i32) {
+        self.router
+            .on_hwheel(&mut self.app, &mut self.host, delta_raw, x, y);
+    }
     fn on_settings_wheel_changed(&mut self) {
         // The user changed "Roll the mouse wheel to scroll" in Settings;
         // refresh App's cached lines-per-notch so the next wheel event

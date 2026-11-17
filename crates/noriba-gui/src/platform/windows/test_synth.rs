@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::DROPFILES;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
     SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SendMessageW, ShowWindow, TranslateMessage, WM_CHAR,
-    WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSCHAR, WM_SYSKEYDOWN,
+    WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_SYSCHAR, WM_SYSKEYDOWN,
 };
 
 use super::ime_reader::{ImeReader, ImeStringKind};
@@ -332,6 +332,25 @@ impl<H: WindowHandler> HandlerHarness<H> {
         self.send_to(hwnd, WM_MOUSEWHEEL, wparam, make_lparam(pt.x, pt.y));
     }
 
+    /// #230: `WM_MOUSEHWHEEL` at client `(x, y)`: lParam carries screen
+    /// coordinates, like `WM_MOUSEWHEEL`.
+    pub fn hwheel(&mut self, delta: i16, client_x: i32, client_y: i32) {
+        self.hwheel_to(self.hwnd(), delta, client_x, client_y);
+    }
+
+    /// `hwheel` at client `(x, y)` of `hwnd`.
+    pub fn hwheel_to(&mut self, hwnd: HWND, delta: i16, client_x: i32, client_y: i32) {
+        let mut pt = POINT {
+            x: client_x,
+            y: client_y,
+        };
+        unsafe {
+            let _ = ClientToScreen(hwnd, &mut pt);
+        }
+        let wparam = (delta as u16 as usize) << 16;
+        self.send_to(hwnd, WM_MOUSEHWHEEL, wparam, make_lparam(pt.x, pt.y));
+    }
+
     /// Build an HDROP (`DROPFILES` + NUL-separated UTF-16 paths) and send
     /// `WM_DROPFILES`. Ownership passes to `wnd_proc`, whose `DragFinish`
     /// frees it, so the handle is never returned.
@@ -384,6 +403,11 @@ pub enum RecordedOp {
         x: i32,
         y: i32,
         mods: u32,
+    },
+    HWheel {
+        delta_raw: i32,
+        x: i32,
+        y: i32,
     },
     MouseDown {
         button: MouseButton,
@@ -506,6 +530,9 @@ impl WindowHandler for RecordingHandler {
             y,
             mods,
         });
+    }
+    fn on_hwheel(&mut self, delta_raw: i32, x: i32, y: i32) {
+        self.ops.push(RecordedOp::HWheel { delta_raw, x, y });
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
         self.ops.push(RecordedOp::MouseDown { button, x, y, mods });
