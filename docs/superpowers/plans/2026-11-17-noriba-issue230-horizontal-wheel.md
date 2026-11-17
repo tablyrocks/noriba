@@ -38,12 +38,12 @@
 - Produces: `impl InputRouter { pub fn on_wheel(&mut self, app: &mut App, host: &mut impl InputHost, delta_raw: i32, x: i32, y: i32, mods: u32) }` in `router_wheel.rs`, same signature and body as today.
 - `InputRouter::over_page` and `InputRouter::forward_page_mouse` become `pub(super)` (they are private `fn`s in `router.rs`) so the sibling module can call them.
 
-- [ ] **Step 1: Confirm the existing wheel tests pass before the move**
+- [x] **Step 1: Confirm the existing wheel tests pass before the move**
 
 Run: `cargo test -p noriba-gui --lib -- wheel_noop sidebar_scroll viewer_mouse browser_mouse remote_input`
 Expected: all PASS (baseline).
 
-- [ ] **Step 2: Create `router_wheel.rs` with the moved method**
+- [x] **Step 2: Create `router_wheel.rs` with the moved method**
 
 ```rust
 //! Wheel input of the shared `InputRouter`: the vertical wheel (pages,
@@ -90,14 +90,14 @@ impl InputRouter {
 
 Copy the body from `router.rs` verbatim (the block above is today's code); delete it from `router.rs`; drop `WheelOutcome` from `router.rs`'s `use super::super::{...}` only if nothing else there uses it (clippy will say). Add `mod router_wheel;` to `app/input/mod.rs` after `pub(in crate::app) mod router;`. Change `fn over_page` and `fn forward_page_mouse` in `router.rs` to `pub(super) fn`.
 
-- [ ] **Step 3: Run the same tests and both cross-target checks**
+- [x] **Step 3: Run the same tests and both cross-target checks**
 
 Run: `cargo test -p noriba-gui --lib -- wheel_noop sidebar_scroll viewer_mouse browser_mouse remote_input`
 Expected: all PASS, same count as Step 1.
 Run: `cargo check-win` and `cargo check-mac` — Expected: no warnings.
 Run: `cargo fmt --all --check` — Expected: clean.
 
-- [ ] **Step 4: Commit, push and create the draft PR**
+- [x] **Step 4: Commit, push and create the draft PR**
 
 ```bash
 git add crates/noriba-gui/src/app/input/router.rs crates/noriba-gui/src/app/input/router_wheel.rs crates/noriba-gui/src/app/input/mod.rs
@@ -126,7 +126,7 @@ EOF
 - Consumes: `router_wheel.rs` (Task 1).
 - Produces: `ViewerMouseKind::HWheel(i32)`; `InputRouter::on_hwheel(&mut self, app: &mut App, host: &mut impl InputHost, delta_raw: i32, x: i32, y: i32)`.
 
-- [ ] **Step 1: Write the failing viewer test** (append to `viewer_mouse.rs`)
+- [x] **Step 1: Write the failing viewer test** (append to `viewer_mouse.rs`)
 
 ```rust
 /// #230: a horizontal wheel over the body goes to the page; over the
@@ -156,7 +156,7 @@ fn the_horizontal_wheel_goes_to_the_page_and_nothing_else() {
 }
 ```
 
-- [ ] **Step 2: Write the failing browser test** (append to `browser_mouse.rs`)
+- [x] **Step 2: Write the failing browser test** (append to `browser_mouse.rs`)
 
 ```rust
 /// #230: a horizontal wheel over the browser body goes to the browser page,
@@ -189,12 +189,12 @@ fn the_horizontal_wheel_over_the_browser_goes_to_the_browser_page() {
 }
 ```
 
-- [ ] **Step 3: Run to verify failure**
+- [x] **Step 3: Run to verify failure**
 
 Run: `cargo test -p noriba-gui --lib -- horizontal_wheel`
 Expected: compile error — no variant `HWheel`, no method `on_hwheel`.
 
-- [ ] **Step 4: Implement**
+- [x] **Step 4: Implement**
 
 In `viewer/mouse.rs`, after `Wheel(i32),`:
 
@@ -233,13 +233,13 @@ In `router_wheel.rs`, after `on_wheel`:
         ),
 ```
 
-- [ ] **Step 5: Run tests and checks**
+- [x] **Step 5: Run tests and checks**
 
 Run: `cargo test -p noriba-gui --lib -- viewer_mouse browser_mouse`
 Expected: all PASS, including the two new tests.
 Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` — Expected: clean.
 
-- [ ] **Step 6: Commit, push, post review verdict to the PR**
+- [x] **Step 6: Commit, push, post review verdict to the PR**
 
 ```bash
 git add crates/noriba-gui/src/viewer/mouse.rs crates/noriba-gui/src/app/input/router_wheel.rs crates/noriba-gui/src/app/tests/viewer_mouse.rs crates/noriba-gui/src/app/tests/browser_mouse.rs crates/noriba-gui/src/platform/windows/webview_common/input.rs
@@ -261,7 +261,7 @@ gh pr comment <PR> --body "<Task 2 review verdict>"
 - Consumes: `ViewerMouseKind::HWheel` and the `kind_and_data` arm (Task 2).
 - Produces: a pinned mapping `HWheel(d)` → `(COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, d as signed low word)`.
 
-- [ ] **Step 1: Write the test** (in `mod tests`, next to `wheel_and_double_click_map_to_webview2_kinds`)
+- [x] **Step 1: Write the test** (in `mod tests`, next to `wheel_and_double_click_map_to_webview2_kinds`)
 
 ```rust
     #[test]
@@ -277,16 +277,16 @@ gh pr comment <PR> --body "<Task 2 review verdict>"
     }
 ```
 
-- [ ] **Step 2: Verify it fails without the arm**
+- [x] **Step 2: Verify it fails without the arm**
 
 Temporarily change the Task 2 arm's kind to `COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL`, run `cargo test -p noriba-gui --lib -- horizontal_wheel_maps`, Expected: FAIL (kind mismatch). Restore `HORIZONTAL_WHEEL`.
 
-- [ ] **Step 3: Run to verify it passes**
+- [x] **Step 3: Run to verify it passes**
 
 Run: `cargo test -p noriba-gui --lib -- horizontal_wheel_maps wheel_and_double_click`
 Expected: PASS.
 
-- [ ] **Step 4: Commit, push, post review verdict**
+- [x] **Step 4: Commit, push, post review verdict**
 
 ```bash
 git add crates/noriba-gui/src/platform/windows/webview_common/input.rs
@@ -311,7 +311,7 @@ gh pr comment <PR> --body "<Task 3 review verdict>"
 - Consumes: `InputRouter::on_hwheel` (Task 2).
 - Produces: `DispatchOp::HWheel { delta_raw: i32, x: i32, y: i32 }`; `WindowHandler::on_hwheel(&mut self, _delta_raw: i32, _x: i32, _y: i32) {}`; `HandlerHarness::hwheel(delta: i16, client_x: i32, client_y: i32)` / `hwheel_to(hwnd, ...)`; `RecordedOp::HWheel { delta_raw: i32, x: i32, y: i32 }`.
 
-- [ ] **Step 1: Write the failing translation tests** (after `zero_wheel_delta_sends_nothing`)
+- [x] **Step 1: Write the failing translation tests** (after `zero_wheel_delta_sends_nothing`)
 
 ```rust
 #[test]
@@ -344,7 +344,7 @@ fn zero_hwheel_delta_sends_nothing() {
 }
 ```
 
-- [ ] **Step 2: Add the synth helpers and recorder, then verify the tests fail**
+- [x] **Step 2: Add the synth helpers and recorder, then verify the tests fail**
 
 In `test_synth.rs`: import `WM_MOUSEHWHEEL`; add next to `wheel` / `wheel_to`:
 
@@ -389,7 +389,7 @@ Add `HWheel { delta_raw: i32, x: i32, y: i32 },` to `RecordedOp` after `Wheel`, 
 Run: `cargo test -p noriba-gui --test wnd_proc_translation -- hwheel`
 Expected: FAIL — `hwheel_converts_…` records nothing (`wnd_proc` still drops the message); `zero_hwheel_…` passes.
 
-- [ ] **Step 3: Implement the `wnd_proc` arm and the dispatch**
+- [x] **Step 3: Implement the `wnd_proc` arm and the dispatch**
 
 `dispatcher.rs`: add after `Wheel { .. },`
 
@@ -445,14 +445,14 @@ and in the dispatch `match`, after the `DispatchOp::Wheel` arm:
     }
 ```
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
 Run: `cargo test -p noriba-gui --test wnd_proc_translation`
 Expected: all PASS, including the two new tests and WEV-004's.
 Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` — Expected: clean.
 Run: `wc -l` on every touched file — Expected: each under ~1,000 lines.
 
-- [ ] **Step 5: Commit, push, post review verdict**
+- [x] **Step 5: Commit, push, post review verdict**
 
 ```bash
 git add crates/noriba-gui/src/platform/windows/wnd_proc.rs crates/noriba-gui/src/platform/windows/dispatcher.rs crates/noriba-gui/src/platform/windows/mod.rs crates/noriba-gui/src/platform/windows/runner.rs crates/noriba-gui/src/platform/windows/test_synth.rs crates/noriba-gui/tests/wnd_proc_translation.rs
