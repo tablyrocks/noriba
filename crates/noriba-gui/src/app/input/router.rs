@@ -33,8 +33,7 @@ use crate::window::{
 };
 
 use super::super::{
-    App, AppError, ClickRoute, ClipboardChord, WheelOutcome, mode_for_click_count,
-    pty_pressed_buttons,
+    App, AppError, ClickRoute, ClipboardChord, mode_for_click_count, pty_pressed_buttons,
 };
 use super::links;
 use super::mouse_clipboard::should_copy_on_release;
@@ -284,7 +283,7 @@ impl InputRouter {
     /// `(x, y)` (physical px) is over the viewer body and a page is shown
     /// there to take forwarded pointer input (Windows visual hosting; the
     /// macOS host never reports one).
-    fn over_page(app: &App, host: &impl InputHost, x: i32, y: i32) -> bool {
+    pub(super) fn over_page(app: &App, host: &impl InputHost, x: i32, y: i32) -> bool {
         if !host.viewer_page_shown() && !host.browser_page_shown() {
             return false;
         }
@@ -298,7 +297,12 @@ impl InputRouter {
 
     /// Hand a pointer event to the page that is shown (the viewer's or the
     /// browser's: a terminal's front pane shows one of them at a time).
-    fn forward_page_mouse(host: &mut impl InputHost, kind: ViewerMouseKind, x: i32, y: i32) {
+    pub(super) fn forward_page_mouse(
+        host: &mut impl InputHost,
+        kind: ViewerMouseKind,
+        x: i32,
+        y: i32,
+    ) {
         let ev = ViewerMouse { kind, x, y };
         if host.browser_page_shown() {
             host.forward_browser_mouse(ev);
@@ -914,36 +918,6 @@ impl InputRouter {
         }
         if std::mem::take(&mut self.viewer_hover) {
             Self::forward_page_mouse(host, ViewerMouseKind::Leave, 0, 0);
-        }
-    }
-
-    pub fn on_wheel(
-        &mut self,
-        app: &mut App,
-        host: &mut impl InputHost,
-        delta_raw: i32,
-        x: i32,
-        y: i32,
-        mods: u32,
-    ) {
-        if Self::over_page(app, host, x, y) {
-            Self::forward_page_mouse(host, ViewerMouseKind::Wheel(delta_raw), x, y);
-            return;
-        }
-        match app.handle_wheel(delta_raw, x, y, mods) {
-            WheelOutcome::NoOp => {
-                // Nothing changed on-screen: the accumulator is not yet at
-                // a full notch (Precision Touchpad), or the notch could not
-                // move the viewport (already at the live edge / oldest row).
-            }
-            WheelOutcome::LocalScrolled => {
-                // Visible viewport changed; repaint via the normal path.
-                app.invalidate();
-            }
-            WheelOutcome::PtyForwarded => {
-                // Child will drive the next repaint via its wake, so no
-                // invalidate here (avoids a redundant paint sandwich).
-            }
         }
     }
 
