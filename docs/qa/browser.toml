@@ -1106,3 +1106,13 @@ tests = [
   "noriba-gui[test:macos_events]::browser_loads::a_clear_reloads_the_page_shown_not_where_a_link_was_going",
   "noriba-gui[test:macos_events]::browser_data::content_without_a_web_address_is_quarantined_as_the_document_shown",
 ]
+
+[[item]]
+id = "BROWSER-060"
+title = "Windows: a horizontal wheel over the in-app browser body goes to the browser page with its signed delta, not to the viewer"
+introduced = "v0.6.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::browser_mouse::the_horizontal_wheel_over_the_browser_goes_to_the_browser_page",
+]

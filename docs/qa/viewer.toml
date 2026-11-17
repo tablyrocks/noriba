@@ -1485,3 +1485,36 @@ tests = [
   "noriba-gui[bin:noriba-cli]::args::help_tests::table_and_parser_agree",
   "noriba-gui[bin:noriba-cli]::args::tests::view_close_and_status_take_web_or_file",
 ]
+
+[[item]]
+id = "VIEW-073"
+title = "Windows: a horizontal wheel over the viewer body reaches the page with its signed delta as a WebView2 HORIZONTAL_WHEEL event, and is dropped over the terminal and when no page is shown"
+introduced = "v0.6.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_mouse::the_horizontal_wheel_goes_to_the_page_and_nothing_else",
+  "noriba-gui[lib]::platform::windows::webview_common::input::tests::horizontal_wheel_maps_to_the_webview2_horizontal_kind",
+]
+
+[[item]]
+id = "VIEW-074"
+title = "Windows: a two-finger sideways swipe on a Precision Touchpad scrolls a zoomed PDF, a zoomed image and a wide page in the in-app browser horizontally, and does nothing over the terminal"
+introduced = "v0.6.1"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/app/input/router_wheel.rs",
+  "crates/noriba-gui/src/platform/windows/webview_common/input.rs",
+]
+steps = """
+1. On a Windows laptop with a Precision Touchpad, run `cargo run -p noriba-gui`
+2. Open a PDF in the viewer, zoom it wider than the pane, and swipe two fingers left and right
+3. Repeat step 2 with an image
+4. Open a wide page in the in-app browser and swipe two fingers left and right
+5. Swipe two fingers left and right over the terminal, then up and down
+"""
+expect = "2-4: the page scrolls sideways with the swipe; 5: the sideways swipe does nothing and vertical scrolling works as before"
