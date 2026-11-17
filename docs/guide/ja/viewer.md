@@ -55,7 +55,7 @@ noriba-cli view close              # ビューアを閉じる (ブラウザを�
 | ソースコードなどのテキスト | 画像と Mermaid の図以外のすべて、または拡張子なし (`.rs`、`.toml`、`.yml`、`Makefile`、`.gitignore` など) | 10 MB |
 
 - 拡張子の大文字小文字は区別しません (`README.MD` も開けます)。
-- 画像 (`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`。10 MB まで) は、ビューアの大きさに収めて単独で開きます。`Ctrl` / `⌘` + ホイール、ピンチ、`Ctrl` / `⌘` + `+` / `-` / `0` でズームし、ドラッグで動かせます。画像には行もページもないので、`x.png:12`、`goto`、`find` は断られ (`an image has no lines or pages to address`)、`outline` は `no outline (image)` と表示します。
+- 画像 (`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`。10 MB まで) は、ビューアの大きさに収めて単独で開きます。`Ctrl` / `⌘` + ホイール、ピンチ、`Ctrl` / `⌘` + `+` / `-` / `0` でズームし、ドラッグやトラックパッドの 2 本指の横スワイプで動かせます。画像には行もページもないので、`x.png:12`、`goto`、`find` は断られ (`an image has no lines or pages to address`)、`outline` は `no outline (image)` と表示します。
 - Mermaid の図 (`.mmd`、`.mermaid`、v0.5.34) は、図に描いてから画像と同じように表示します。ビューアの大きさに収め、ズームと移動も画像と同じです。`x.mmd:12`、`goto`、`find` も同じように断られます (`outline` は `no outline (Mermaid diagram)` と表示)。文法に誤りがあるときは、図の代わりに `Mermaid syntax error: …` とソースを表示します。
 - 上限を超えるファイルも開くことはできますが、ビューアには `Too large (max 10 MB)` (PDF は `Too large (PDFs max 50 MB)`) と表示されます。
 - バイナリに見えるソースファイルやテキストファイル (先頭 8 KiB に NUL バイトがあるもの。UTF-16 のテキストも含みます) は、中身の代わりに `Not a text file` と表示されます。
@@ -141,6 +141,7 @@ noriba-cli view close              # ビューアを閉じる (ブラウザを�
 | `Ctrl` + `0` (Mac は `⌘` + `0`) | ビューアの幅に合わせた倍率に戻す |
 
 - 倍率は 0.25 倍から 5 倍までです。
+- 拡大した PDF がビューアより幅広いときは、トラックパッドを 2 本指で横にスワイプすると横にスクロールします (Windows では v0.6.1 から)。
 - `Ctrl` / `⌘` を押さずに `+` や `-` だけを押しても、拡大・縮小はしません。
 - これらのキーは、ビューアにフォーカスがあるとき (「8. キーボードとフォーカス」) に効きます。
 

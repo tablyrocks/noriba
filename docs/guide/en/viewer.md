@@ -55,7 +55,7 @@ noriba-cli view close              # close the viewer (or the browser: see below
 | Source code and other text | anything else that is not an image or a Mermaid diagram, or no extension (`.rs`, `.toml`, `.yml`, `Makefile`, `.gitignore`, …) | 10 MB |
 
 - The extension is matched in any letter case (`README.MD` opens too).
-- Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, up to 10 MB) open on their own, fitted to the viewer; zoom with `Ctrl` / `⌘` + wheel, pinch or `Ctrl` / `⌘` + `+` / `-` / `0`, and drag to pan. An image has no lines or pages, so `x.png:12`, `goto` and `find` are refused (`an image has no lines or pages to address`) and `outline` prints `no outline (image)`.
+- Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, up to 10 MB) open on their own, fitted to the viewer; zoom with `Ctrl` / `⌘` + wheel, pinch or `Ctrl` / `⌘` + `+` / `-` / `0`, and drag or swipe sideways with two fingers on a trackpad to pan. An image has no lines or pages, so `x.png:12`, `goto` and `find` are refused (`an image has no lines or pages to address`) and `outline` prints `no outline (image)`.
 - A Mermaid diagram (`.mmd`, `.mermaid`, v0.5.34) is drawn and then shown like an image: fitted to the viewer, with the same zoom and pan, and `x.mmd:12`, `goto` and `find` are refused the same way (`outline` prints `no outline (Mermaid diagram)`). A syntax error shows `Mermaid syntax error: …` above the source instead.
 - A file over its limit still opens, but the viewer shows `Too large (max 10 MB)` (for a PDF, `Too large (PDFs max 50 MB)`) instead of the document.
 - A source or text file that looks binary (a NUL byte in its first 8 KiB, which includes UTF-16 text) opens with `Not a text file` instead of the content.
@@ -141,6 +141,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 | `Ctrl` + `0` (`⌘` + `0` on a Mac) | Back to the zoom that fits the viewer's width |
 
 - The zoom ranges from 0.25x to 5x.
+- When the zoomed PDF is wider than the viewer, swipe sideways with two fingers on a trackpad to scroll horizontally (on Windows since v0.6.1).
 - `+` or `-` without `Ctrl` / `⌘` does not zoom.
 - These keys work while the viewer has the focus (see "8. Keyboard and focus").
 
