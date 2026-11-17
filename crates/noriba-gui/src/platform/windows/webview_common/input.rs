@@ -85,6 +85,11 @@ pub(in crate::platform::windows) fn kind_and_data(
             COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL,
             (*d as i16) as u16 as u32,
         ),
+        // WHEEL_DELTA units, positive = right, as WM_MOUSEHWHEEL delivers.
+        K::HWheel(d) => (
+            COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL,
+            (*d as i16) as u16 as u32,
+        ),
         K::Leave => (COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0),
     }
 }

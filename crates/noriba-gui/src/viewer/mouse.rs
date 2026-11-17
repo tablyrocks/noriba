@@ -10,6 +10,8 @@ pub enum ViewerMouseKind {
     Up(MouseButton),
     Move,
     Wheel(i32),
+    /// #230: raw `WM_MOUSEHWHEEL` delta (WHEEL_DELTA units, positive = right).
+    HWheel(i32),
     Leave,
 }
 

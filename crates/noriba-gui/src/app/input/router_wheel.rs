@@ -37,4 +37,20 @@ impl InputRouter {
             }
         }
     }
+
+    /// #230: a horizontal wheel (`WM_MOUSEHWHEEL`) scrolls only a page; the
+    /// terminal and the sidebar have no horizontal scroll, so it is dropped
+    /// there without a repaint.
+    pub fn on_hwheel(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        delta_raw: i32,
+        x: i32,
+        y: i32,
+    ) {
+        if Self::over_page(app, host, x, y) {
+            Self::forward_page_mouse(host, ViewerMouseKind::HWheel(delta_raw), x, y);
+        }
+    }
 }
