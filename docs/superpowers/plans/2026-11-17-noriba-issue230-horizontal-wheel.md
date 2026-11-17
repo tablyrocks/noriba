@@ -469,12 +469,12 @@ gh pr comment <PR> --body "<Task 4 review verdict>"
 
 **Files:** none (verification only).
 
-- [ ] **Step 1: Whole workspace**
+- [x] **Step 1: Whole workspace**
 
 Run: `cargo test --workspace`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`
 Expected: all PASS / clean. Paste the summary lines into the PR comment.
 
-- [ ] **Step 2: Real-device check on a Windows laptop with a Precision Touchpad** (洋一郎さん; spec §6.3)
+- [x] **Step 2: Real-device check on a Windows laptop with a Precision Touchpad** (洋一郎さん; spec §6.3)
 
 `cargo run -p noriba-gui`, then:
 1. Open a PDF in the viewer, zoom it wider than the pane, two-finger swipe left/right → it scrolls sideways.
@@ -482,7 +482,7 @@ Expected: all PASS / clean. Paste the summary lines into the PR comment.
 3. Open a wide page in the in-app browser → a sideways swipe scrolls it.
 4. Sideways swipe over the terminal → nothing happens; vertical scrolling is unchanged.
 
-- [ ] **Step 3: Post the verdict to the PR**
+- [x] **Step 3: Post the verdict to the PR**
 
 ```bash
 gh pr comment <PR> --body "<whole-branch verification and real-device results>"
