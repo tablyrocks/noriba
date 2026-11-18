@@ -115,9 +115,11 @@ impl Tooltip {
         Some(Tooltip { rect, lines })
     }
 
-    /// Draw the shadow, the box, its border and the lines. `shadow` must be
-    /// an `Elevation::Level1` shadow baked at `Radius::Xs`, the corner
-    /// radius the box is drawn with.
+    /// Draw the shadow, the box, its border and the lines. `shadow` is the
+    /// shared `Elevation::Level1` shadow (baked once at `Radius::Default`
+    /// for the whole UI, `PhaseShadows.level1` in noriba-gui); its stretched
+    /// blit is soft enough at 5 and 4 percent alpha that the corner radius
+    /// differing from the box's `Radius::Xs` is not visible (#238).
     pub fn draw(
         &self,
         canvas: &mut dyn Canvas,
