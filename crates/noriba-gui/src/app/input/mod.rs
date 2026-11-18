@@ -14,3 +14,4 @@ mod remote_input_keys;
 pub(in crate::app) mod remote_scroll;
 pub(in crate::app) mod router;
 mod router_wheel;
+mod tooltip;

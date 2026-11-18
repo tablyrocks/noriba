@@ -770,6 +770,7 @@ impl App {
         if let Err(e) = self.backend.resize(width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
+        self.clear_tooltip();
         self.mark_settings_dirty();
     }
 

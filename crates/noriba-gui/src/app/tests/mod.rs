@@ -42,6 +42,7 @@ mod status_item;
 mod sync_gate;
 #[allow(clippy::module_inception)]
 mod tests;
+mod tooltip;
 mod viewer_badge;
 mod viewer_documents;
 mod viewer_focus;

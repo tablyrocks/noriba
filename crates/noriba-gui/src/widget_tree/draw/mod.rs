@@ -51,6 +51,7 @@ mod preview;
 use preview::draw_preview_carousel;
 
 mod main_terminal;
+pub(crate) use main_terminal::previews_label;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
 
 mod browser;

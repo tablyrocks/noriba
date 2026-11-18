@@ -565,7 +565,8 @@ impl App {
         if let Some(n) = next.clone() {
             self.animations.start_hover_in(n, now);
         }
-        self.state.hover_widget = next;
+        self.state.hover_widget = next.clone();
+        self.sync_tooltip_hover(&next, now);
         self.refresh_anim_tick_awake();
     }
 

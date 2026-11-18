@@ -367,6 +367,7 @@ impl InputRouter {
         is_syskey: bool,
         repeat: u16,
     ) -> KeyRouted {
+        app.dismiss_tooltip();
         // v0.4.8: record every keydown into the crash-diagnostics action
         // history before any modal/shortcut/PTY branching below — this is
         // the single choke point both WM_KEYDOWN and WM_SYSKEYDOWN pass
@@ -572,6 +573,7 @@ impl InputRouter {
         y: i32,
         mods: u32,
     ) {
+        app.dismiss_tooltip();
         // Consecutive clicks within the OS's double-click interval AND
         // within its spatial slop count up (1 → single, 2 → word, 3+ →
         // line). A miss on either resets to 1. Recomputed up front (P3
