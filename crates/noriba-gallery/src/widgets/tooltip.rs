@@ -2,8 +2,8 @@
 //!
 //! The box is filled with `palette.terminal_header` and its text drawn in
 //! `palette.terminal_fg`: that pair is contrast-checked in every theme
-//! (`tokens/themes/mod.rs`), so the tooltip reads as a dark label with
-//! light text whichever theme is active, with no tooltip-specific colours.
+//! (`tokens/themes/mod.rs`), and every theme defines it as a dark header
+//! with light text, so the tooltip needs no tooltip-specific colours.
 //!
 //! Wrapping is done here by `wrap_graphemes` and each line is drawn as its
 //! own single-line `Text`. `TextRun { wrap: true }` is not used: it cannot
@@ -145,7 +145,7 @@ impl Tooltip {
                 lh,
             );
             // Lines are already fitted by `wrap_graphemes`; eliding again
-            // here could only replace its own `…` marker.
+            // here could cut the line again or add a second `…` marker.
             Text::new(row, line.as_str(), Self::STYLE, palette.terminal_fg)
                 .with_truncate(TruncateMode::None)
                 .draw(canvas, fonts);
