@@ -69,10 +69,21 @@
 ### 5.1 状態（`AppState`）
 
 ```rust
+/// #238: what the tooltip points at, captured when the pointer arrives.
+pub struct TooltipTarget {
+    pub id: WidgetId,
+    /// The widget's rect in the hit map the pointer was tested against.
+    pub anchor: Rect,
+    /// `Right` for rail tiles and rail buttons, `Below` for header buttons.
+    pub side: TooltipSide,
+    /// The full project name or the button's `IconButton::label`.
+    pub text: String,
+}
+
 /// #238: the tooltip of the hovered rail tile or labelled icon button.
 pub struct TooltipState {
     /// The widget the pointer rests on, while it has a tooltip text.
-    pub target: Option<WidgetId>,
+    pub target: Option<TooltipTarget>,
     /// When the tooltip becomes visible; `None` until the target is set.
     pub show_at: Option<Instant>,
     /// When the last visible tooltip went away; drives the "warm" window.
@@ -105,10 +116,12 @@ pub struct TooltipState {
 
 ### 5.3 ツリーとテキストの取得
 
-- `build_widget_tree_at(state, viewport, cell, now, home)` の最後（モーダルの Scrim / Modal よりあと）に、見えているときだけ `WidgetNode::Tooltip { rect, lines: Vec<String> }` を 1 つ足す。
-- 対象の矩形とテキストは、同じ関数の中ですでに作ったノードから取る。
-  - タイル：`WidgetNode::Sidebar.tiles` の `RailTileRow { pid, rect, name }`。レールの list の矩形でクリップしたあとの矩形を使う。スクロールではみ出したタイルには出さない。
-  - ボタン：ボタンを作っている gallery の widget（`ProjectRail::button`、`ProjectHeader::new_terminal_button`、`MainTerminalContainer` の Previews ボタン）の `label` と矩形。ここで取り出せるように、小さな関数を gallery 側に足す。
+- 対象の矩形とテキストは、**ホバーした瞬間**に `App::on_hover_change` で取り、`TooltipTarget` として `TooltipState` に保存する（plan で変更。ボタンの矩形は描画のときにしか計算されないため、ツリーを作るときに取ろうとすると、ボタンのレイアウトを二重に書くことになる）。
+  - 矩形：ポインターの当たり判定に使った、直前のフレームのヒットマップ（`HitTestMap::rect_of`）から取る。タイルのヒット矩形は、もともとレールの list の矩形でクリップ済み。
+  - テキスト：タイルは `AppState` のプロジェクト名。ボタンは gallery に定数として置いたラベル（`ProjectRail` / `ProjectHeader`）と、Previews ボタンの `previews_label`。
+  - 矩形が動く操作（レールのスクロール、クリック、キー入力、リサイズ）では、どれもツールチップを消すので、古い位置に出ることはない。
+- `build_widget_tree_at(state, viewport, cell, now, home)` の最後（モーダルの Scrim / Modal よりあと）に、見えているときだけ `WidgetNode::Tooltip { target, avoid }` を 1 つ足す。`avoid` は、そのフレームのビューア / ブラウザのカードの矩形。
+- `build_widget_tree_at` はフォントを受け取らないので、折り返しと配置（§5.4 / §5.5）は描画のときに `UiFonts` で行う。
 - `WidgetNode::Tooltip` は当たり判定を登録しない。クリックは下のウィジェットにそのまま届く（届いたクリックで、ツールチップは §5.2 のとおり消える）。
 
 ### 5.4 Gallery の widget（`noriba-gallery/src/widgets/tooltip.rs`）

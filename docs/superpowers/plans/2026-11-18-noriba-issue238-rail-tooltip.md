@@ -51,8 +51,8 @@ Spec §5.3 says the anchor rect and the text are taken from the nodes inside `bu
 **Files:**
 - Modify: `docs/superpowers/specs/2026-11-18-noriba-issue238-rail-tooltip-design.md` (§5.1 struct, §5.3)
 
-- [ ] **Step 1:** In §5.1 add `anchor: Rect`, `side: TooltipSide` and `text: String` to `TooltipState`. In §5.3 replace "taken from the nodes" with the hit-map approach described in "Deviation from the spec" above, in Japanese.
-- [ ] **Step 2: Commit** `docs: take the tooltip anchor from the hit map in the #238 spec (#238)`
+- [x] **Step 1:** In §5.1 add `anchor: Rect`, `side: TooltipSide` and `text: String` to `TooltipState`. In §5.3 replace "taken from the nodes" with the hit-map approach described in "Deviation from the spec" above, in Japanese.
+- [x] **Step 2: Commit** `docs: take the tooltip anchor from the hit map in the #238 spec (#238)`
 
 ---
 
