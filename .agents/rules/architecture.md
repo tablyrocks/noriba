@@ -85,7 +85,7 @@ The application core (`App` in `crates/noriba-gui/src/app/mod.rs`) wires all sub
 - When adding window events, extend `DispatchOp` (in `platform/windows/dispatcher.rs`) and the `dispatch<H>` shim in `platform/windows/wnd_proc.rs` together.
 
 ### 8. Centralized Input Routing
-- Input routing resides exclusively in `app/input/router.rs` (`InputRouter` + `InputHost` trait).
+- Input routing resides exclusively in `app/input/router.rs` (`InputRouter` + `InputHost` trait) and its sibling `app/input/router_wheel.rs` (the vertical and horizontal wheel).
 - Platform backends only translate raw OS events (virtual key code + `MOD_*` bitflags + physical pixel coordinates) into semantic events.
 - Platform layers must **never** re-implement routing logic, modal focus traps, or shortcut tables.
 - `NSMenu` key equivalents derive from the same central table via `shortcut::key_equivalent_for` (never hand-write shortcut strings).

@@ -294,3 +294,32 @@ fn a_page_press_whose_release_was_lost_stops_owning_the_moves() {
     r.on_mouse_up(&mut app, &mut host, MouseButton::Left, term.0, term.1);
     assert_eq!(host.sent.len(), 1, "{:?}", host.sent);
 }
+
+/// #230: a horizontal wheel over the body goes to the page; over the
+/// terminal, or with the page hidden, it is dropped.
+#[test]
+fn the_horizontal_wheel_goes_to_the_page_and_nothing_else() {
+    let _guard = super::viewer_test_guard();
+    let (mut app, body, term) = setup();
+    let mut host = Rec {
+        shown: true,
+        ..Rec::default()
+    };
+    let mut r = router();
+    r.on_hwheel(&mut app, &mut host, 120, body.0, body.1);
+    r.on_hwheel(&mut app, &mut host, -30, body.0, body.1);
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![ViewerMouseKind::HWheel(120), ViewerMouseKind::HWheel(-30)]
+    );
+    host.sent.clear();
+    r.on_hwheel(&mut app, &mut host, 120, term.0, term.1);
+    assert!(
+        host.sent.is_empty(),
+        "the terminal has no horizontal scroll"
+    );
+    let mut hidden = Rec::default();
+    r.on_hwheel(&mut app, &mut hidden, 120, body.0, body.1);
+    assert!(hidden.sent.is_empty());
+}

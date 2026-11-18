@@ -70,6 +70,12 @@ pub(super) enum DispatchOp {
         y: i32,
         mods: u32,
     },
+    /// #230: `WM_MOUSEHWHEEL`, client coordinates.
+    HWheel {
+        delta_raw: i32,
+        x: i32,
+        y: i32,
+    },
     MouseDown(MouseButton, i32, i32, u32),
     MouseMove {
         x: i32,
@@ -233,6 +239,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 mods,
             } => {
                 h.on_wheel(delta_raw, x, y, mods);
+                None
+            }
+            DispatchOp::HWheel { delta_raw, x, y } => {
+                h.on_hwheel(delta_raw, x, y);
                 None
             }
             DispatchOp::MouseDown(button, x, y, mods) => {

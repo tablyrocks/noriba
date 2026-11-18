@@ -85,6 +85,11 @@ pub(in crate::platform::windows) fn kind_and_data(
             COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL,
             (*d as i16) as u16 as u32,
         ),
+        // WHEEL_DELTA units, positive = right, as WM_MOUSEHWHEEL delivers.
+        K::HWheel(d) => (
+            COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL,
+            (*d as i16) as u16 as u32,
+        ),
         K::Leave => (COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0),
     }
 }
@@ -205,6 +210,18 @@ mod tests {
         assert_eq!(
             kind_and_data(&ViewerMouseKind::Leave),
             (COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0)
+        );
+    }
+
+    #[test]
+    fn horizontal_wheel_maps_to_the_webview2_horizontal_kind() {
+        assert_eq!(
+            kind_and_data(&ViewerMouseKind::HWheel(-120)),
+            (COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, 0xFF88)
+        );
+        assert_eq!(
+            kind_and_data(&ViewerMouseKind::HWheel(240)),
+            (COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, 240)
         );
     }
 

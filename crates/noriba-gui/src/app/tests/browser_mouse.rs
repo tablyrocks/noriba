@@ -90,3 +90,32 @@ fn a_press_on_the_browser_body_goes_to_the_browser_page_and_asks_for_focus() {
     r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
     assert!(host.browser_sent.is_empty());
 }
+
+/// #230: a horizontal wheel over the browser body goes to the browser page,
+/// never through the viewer's path.
+#[test]
+fn the_horizontal_wheel_over_the_browser_goes_to_the_browser_page() {
+    let _guard = super::viewer_test_guard();
+    let mut app = crate::app::App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .open_web(tid, WebUrl::parse("https://docs.example.org/").unwrap());
+    app.resize(1600, 900);
+    app.render().expect("render");
+    let spec = app.browser_surface().expect("a surface");
+    app.note_browser_declared_for_test(Some(&spec));
+    let body = centre(
+        app.test_widget_rect_px(&WidgetId::BrowserBody(tid))
+            .expect("browser body drawn"),
+    );
+    let mut host = Rec {
+        browser_shown: true,
+        ..Rec::default()
+    };
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    r.on_hwheel(&mut app, &mut host, -120, body.0, body.1);
+    let kinds: Vec<_> = host.browser_sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(kinds, vec![ViewerMouseKind::HWheel(-120)]);
+    assert!(host.viewer_sent.is_empty(), "the viewer's path was used");
+}

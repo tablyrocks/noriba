@@ -299,3 +299,14 @@ tests = [
   "noriba-gui[test:windows_frame_requests]::a_cursor_hide_chunk_wake_does_not_paint_before_the_echo",
   "noriba-gui[test:windows_frame_requests]::a_cursor_hide_chunk_without_echo_paints_at_the_deadline",
 ]
+
+[[item]]
+id = "WEV-022"
+title = "WM_MOUSEHWHEEL converts screen to client coordinates, keeps small touchpad deltas and drops a zero delta"
+introduced = "v0.6.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::hwheel_converts_screen_to_client_and_keeps_small_deltas",
+  "noriba-gui[test:wnd_proc_translation]::zero_hwheel_delta_sends_nothing",
+]

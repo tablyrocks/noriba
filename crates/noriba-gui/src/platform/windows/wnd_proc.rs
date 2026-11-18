@@ -22,9 +22,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, TranslateMessage, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
     WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
     WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_PAINT,
-    WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR,
-    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE,
+    WM_NCDESTROY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 use super::WindowHandler;
@@ -289,6 +289,26 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         x: pt.x,
                         y: pt.y,
                         mods,
+                    });
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEHWHEEL => {
+                // #230: a touchpad's sideways swipe. Same layout as
+                // WM_MOUSEWHEEL (raw signed delta in the high word, screen
+                // coordinates in lparam), positive to the right. Only a page
+                // uses it, so the MK_ flags are not read.
+                let delta_raw = ((wparam.0 >> 16) as u16) as i16 as i32;
+                let mut pt = POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                let _ = ScreenToClient(hwnd, &mut pt);
+                if delta_raw != 0 {
+                    call_handler(DispatchOp::HWheel {
+                        delta_raw,
+                        x: pt.x,
+                        y: pt.y,
                     });
                 }
                 LRESULT(0)
