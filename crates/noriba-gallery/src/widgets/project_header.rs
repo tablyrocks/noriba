@@ -28,6 +28,8 @@ pub struct ProjectHeader {
 }
 
 impl ProjectHeader {
+    /// Label of the New Terminal button; also its tooltip text (#238).
+    pub const NEW_TERMINAL_LABEL: &str = "New Terminal (Ctrl+Shift+T)";
     pub const HEIGHT_PX: f32 = 50.0;
     pub const PAD_X: f32 = 16.0;
     pub const GAP_PX: f32 = 8.0;
@@ -131,7 +133,7 @@ impl ProjectHeader {
                 .with_size(IconButtonSize::Md)
                 .with_variant(IconButtonVariant::Filled)
                 .with_state(self.new_terminal_state)
-                .with_label("New Terminal (Ctrl+Shift+T)"),
+                .with_label(Self::NEW_TERMINAL_LABEL),
         )
     }
 
@@ -212,6 +214,20 @@ mod tests {
 
         let hit_outside = h.hit_test((840.0, 20.0), &m);
         assert_ne!(hit_outside, Some(ProjectHeaderHit::NewTerminal));
+    }
+
+    #[test]
+    fn new_terminal_label_comes_from_the_named_constant() {
+        let btn = header().new_terminal_button().unwrap();
+        assert_eq!(
+            btn.label.as_deref(),
+            Some(ProjectHeader::NEW_TERMINAL_LABEL)
+        );
+        // The constant holds the exact string the button showed before #238.
+        assert_eq!(
+            ProjectHeader::NEW_TERMINAL_LABEL,
+            "New Terminal (Ctrl+Shift+T)"
+        );
     }
 
     #[test]
