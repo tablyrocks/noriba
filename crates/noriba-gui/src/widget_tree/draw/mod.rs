@@ -63,6 +63,9 @@ pub use remote::remote_scale;
 mod remote_input;
 use remote_input::draw_remote_input_panel;
 
+mod tooltip;
+use tooltip::draw_tooltip;
+
 mod viewer;
 use viewer::draw_viewer_container;
 
@@ -345,6 +348,15 @@ pub fn walk_and_draw(
                     caret_visible,
                 )
             }
+            WidgetNode::Tooltip { target, avoid } => draw_tooltip(
+                canvas,
+                fonts,
+                palette,
+                shadows,
+                tree.root_rect,
+                target,
+                avoid,
+            ),
         }
     }
 }

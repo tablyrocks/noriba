@@ -13,7 +13,7 @@ use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::MainTerminalContainer;
 
 use super::PlatformBackend;
-use super::badges::{apply_session_badges, tree_has_status_label};
+use super::badges::{apply_session_badges, tree_has_status_label, tree_has_tooltip};
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
@@ -539,6 +539,7 @@ impl App {
             || self.animations.is_active_at(now)
             || self.is_modal_animating()
             || tree_has_status_label(&tree)
+            || tree_has_tooltip(&tree)
             || viewer_flash;
         if let Some(at) = self.plan_preview_cards(&tree, now) {
             self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);

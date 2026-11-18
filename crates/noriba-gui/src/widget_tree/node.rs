@@ -14,6 +14,7 @@ use noriba_gallery::widgets::{
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::terminal_settings::SettingsTab;
+use crate::state::tooltip::TooltipTarget;
 use crate::widget_id::WidgetId;
 
 /// One project tile of the sidebar rail (v0.5.16), already positioned on
@@ -334,9 +335,17 @@ pub enum WidgetNode {
         animation_scale: f32,
     },
     /// v0.5.17: the reply panel floating under the reply button. Always the
-    /// last node, so it is drawn and hit-tested above everything else.
+    /// last node but the tooltip, so it is drawn and hit-tested above
+    /// everything else.
     RemoteInputPanel {
         view: Box<RemoteInputPanelView>,
+    },
+    /// #238: the rail / icon button tooltip. Always the last node, so it is
+    /// drawn above everything; it pushes no hit, so the widget under it keeps
+    /// its hover and clicks.
+    Tooltip {
+        target: TooltipTarget,
+        avoid: Vec<Rect>,
     },
 }
 
