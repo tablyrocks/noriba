@@ -10,7 +10,7 @@ use crate::app::{App, DeadlineKind};
 use crate::shortcut::ShortcutScheme;
 use crate::state::modal::Modal;
 use crate::widget_id::WidgetId;
-use crate::widget_tree::draw::previews_label;
+use crate::widget_tree::draw::{new_terminal_label, previews_label};
 use crate::window::MouseButton;
 
 #[derive(Default)]
@@ -101,7 +101,7 @@ fn header_and_previews_buttons_show_below_and_rail_buttons_to_the_right() {
     assert_eq!(
         f.shown(),
         Some((
-            ProjectHeader::NEW_TERMINAL_LABEL.to_string(),
+            new_terminal_label(ShortcutScheme::current()).to_string(),
             TooltipSide::Below
         ))
     );
@@ -379,4 +379,19 @@ fn losing_focus_clears_the_target_and_an_unfocused_hover_records_none() {
             .deadline_of(DeadlineKind::Tooltip)
             .is_none()
     );
+}
+
+#[test]
+fn new_terminal_label_names_the_platform_shortcut() {
+    // #241: macOS opens a terminal with ⌘T, so its tooltip must not name
+    // the Windows chord.
+    assert_eq!(
+        new_terminal_label(ShortcutScheme::Windows),
+        ProjectHeader::NEW_TERMINAL_LABEL
+    );
+    assert_eq!(
+        new_terminal_label(ShortcutScheme::Windows),
+        "New Terminal (Ctrl+Shift+T)"
+    );
+    assert_eq!(new_terminal_label(ShortcutScheme::Mac), "New Terminal (⌘T)");
 }
