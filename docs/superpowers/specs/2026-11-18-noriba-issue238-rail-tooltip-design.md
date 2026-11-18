@@ -106,7 +106,7 @@ pub struct TooltipState {
 |---|---|
 | 対象に入った（ウォームでない） | `target` を設定し、`show_at = now + 500ms`。`DeadlineKind::Tooltip` をその時刻で予約する |
 | 対象に入った（ウォーム：今ツールチップが見えている、または `now - hidden_at < 500ms`） | `show_at = now` にして、すぐ再描画する |
-| 対象から離れた（別の対象に移った場合も含む） | 見えていたら `hidden_at = now`。`target` と `suppressed` をリセットする |
+| 対象から離れた（別の対象に移った場合も含む） | 見えていたら `hidden_at = now`。`target` と `suppressed` をリセットする。ただし、クリックで同じ位置の Collapse Sidebar と Expand Sidebar が入れ替わった場合は、`suppressed` を引き継ぐ |
 | クリック、スクロール、キー入力 | 見えていたら `hidden_at = now`。`suppressed = true` |
 | フォーカスが外れた、最小化、モーダルを開いた | `target = None`（`set_window_focus` の `drop_link_hover_on_focus_loss` と同じ場所） |
 | `DeadlineKind::Tooltip` の期限が来た | 全体を再描画する。ツリーを作るときに `show_at <= now` で見えるようになる |

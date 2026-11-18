@@ -249,6 +249,18 @@ fn a_click_that_swaps_the_button_under_the_pointer_keeps_the_tooltip_hidden() {
         .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
     f.router.render_frame(&mut f.app, &mut f.host);
     // One pixel inside the same spot: the hover is now the Expand button.
+    assert!(
+        f.app.test_state_mut().sidebar_collapsed,
+        "the click toggled"
+    );
+    let (l, t, r, b) = f
+        .app
+        .test_widget_rect_px(&WidgetId::SidebarExpandButton)
+        .expect("the Expand button is laid out");
+    assert!(
+        (l..r).contains(&(x + 1)) && (t..b).contains(&y),
+        "Expand sits under the moved pointer"
+    );
     f.router
         .on_mouse_move(&mut f.app, &mut f.host, x + 1, y, 0, 0);
     let now = Instant::now();
@@ -260,6 +272,27 @@ fn a_click_that_swaps_the_button_under_the_pointer_keeps_the_tooltip_hidden() {
             .is_none(),
         "hidden after the delay"
     );
+}
+
+#[test]
+fn a_wheel_notch_that_puts_another_tile_under_the_pointer_shows_its_tooltip() {
+    let mut f = fx();
+    for i in 0..30 {
+        f.app.test_state_mut().add_project(format!("project {i}"));
+    }
+    f.router.render_frame(&mut f.app, &mut f.host);
+    let first = f.app.test_state_mut().projects[0].id;
+    let tile = WidgetId::SidebarProject(first);
+    visible_then(&mut f, &tile);
+    let (x, y) = f.center(&tile);
+    f.router.on_wheel(&mut f.app, &mut f.host, -120, x, y, 0);
+    f.router.render_frame(&mut f.app, &mut f.host);
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 1, y, 0, 0);
+    let later = Instant::now() + Duration::from_millis(600);
+    let shown = f.app.test_state_mut().tooltip.visible_at(later).cloned();
+    let shown = shown.expect("the tile now under the pointer shows its name");
+    assert_ne!(shown.id, tile, "a different tile is under the pointer");
 }
 
 #[test]

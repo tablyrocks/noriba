@@ -591,14 +591,17 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-031"
-title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame (counted on Windows); a dismissal keeps its target hidden until the pointer leaves while clear forgets it; a click that swaps the button under the pointer keeps it hidden, and a same-size resize keeps a visible one"
+title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame (counted on Windows); a dismissal keeps its target hidden until the pointer leaves while clear forgets it; a click that swaps Collapse and Expand Sidebar under the pointer keeps it hidden while a different tile after a wheel notch shows, and a same-size resize keeps a visible one"
 introduced = "v0.6.1"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::tooltip::a_click_that_swaps_the_button_under_the_pointer_keeps_the_tooltip_hidden",
   "noriba-gui[lib]::app::tests::tooltip::a_same_size_resize_keeps_a_visible_tooltip",
+  "noriba-gui[lib]::app::tests::tooltip::a_wheel_notch_that_puts_another_tile_under_the_pointer_shows_its_tooltip",
   "noriba-gui[lib]::state::tooltip::tests::after_a_dismiss_a_different_id_at_the_same_anchor_stays_hidden",
+  "noriba-gui[lib]::state::tooltip::tests::after_a_dismiss_the_expand_button_at_the_same_anchor_as_collapse_stays_hidden_both_ways",
+  "noriba-gui[lib]::state::tooltip::tests::after_a_dismiss_a_different_project_tile_at_the_same_anchor_shows_after_the_delay",
   "noriba-gui[lib]::state::tooltip::tests::after_a_dismiss_a_different_id_at_a_different_anchor_shows_after_the_delay",
   "noriba-gui[lib]::state::tooltip::tests::leaving_and_re_entering_a_swapped_anchor_after_a_dismiss_shows_again",
   "noriba-gui[lib]::app::tests::tooltip::every_hide_of_a_visible_tooltip_hides_it_and_invalidates",

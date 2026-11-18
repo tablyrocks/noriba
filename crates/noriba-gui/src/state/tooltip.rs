@@ -7,9 +7,11 @@
 //! `dismiss` keeps the target on purpose: after a click the pointer is still
 //! over the same widget, and forgetting it would make the next pointer move
 //! show the tooltip again straight over the thing the user just pressed.
-//! A click can also swap the widget under the pointer (#238: Collapse Sidebar
-//! becomes Expand Sidebar in the same slot), so while dismissed a new target
-//! at exactly the same anchor takes over the dismissal instead of showing.
+//! A click on the sidebar toggle swaps the one control in that slot (#238:
+//! Collapse Sidebar becomes Expand Sidebar and back; the previews button keeps
+//! its id), so while dismissed the other half of that pair at exactly the same
+//! anchor takes over the dismissal instead of showing. Any other new target,
+//! even a different rail tile at the same rect after a wheel notch, shows.
 //!
 //! Pure logic with explicit `Instant`s; `App` wiring lives elsewhere.
 
@@ -34,6 +36,20 @@ pub struct TooltipTarget {
     pub text: String,
 }
 
+/// Collapse and Expand Sidebar, either way round: one slot, one control.
+fn is_sidebar_toggle_pair(a: &WidgetId, b: &WidgetId) -> bool {
+    matches!(
+        (a, b),
+        (
+            WidgetId::SidebarCollapseButton,
+            WidgetId::SidebarExpandButton
+        ) | (
+            WidgetId::SidebarExpandButton,
+            WidgetId::SidebarCollapseButton
+        )
+    )
+}
+
 /// #238: delay, warm hand-off and dismiss state of the rail and header tooltip.
 #[derive(Clone, Debug, Default)]
 pub struct TooltipState {
@@ -45,9 +61,9 @@ pub struct TooltipState {
 
 impl TooltipState {
     /// The pointer moved onto `target` (or off every target with `None`).
-    /// Returns the instant a frame is needed at, if any. While dismissed, a
-    /// new target at the same anchor keeps the dismissal (#238: a click can
-    /// swap the widget under the pointer, e.g. Collapse -> Expand).
+    /// Returns the instant a frame is needed at, if any. While dismissed, the
+    /// Collapse / Expand Sidebar counterpart at the same anchor keeps the
+    /// dismissal (#238: a click toggles the one control in that slot).
     pub fn hover(&mut self, target: Option<TooltipTarget>, now: Instant) -> Option<Instant> {
         let Some(target) = target else {
             if self.visible_at(now).is_some() {
@@ -62,10 +78,9 @@ impl TooltipState {
             return None;
         }
         if self.suppressed
-            && self
-                .target
-                .as_ref()
-                .is_some_and(|t| t.anchor == target.anchor)
+            && self.target.as_ref().is_some_and(|t| {
+                t.anchor == target.anchor && is_sidebar_toggle_pair(&t.id, &target.id)
+            })
         {
             self.target = Some(target);
             return None;
@@ -219,6 +234,37 @@ mod tests {
         let swapped = target(WidgetId::SidebarExpandButton, "Expand");
         assert_eq!(s.hover(Some(swapped), now + ms(10)), None);
         assert!(s.visible_at(now + ms(610)).is_none());
+    }
+
+    #[test]
+    fn after_a_dismiss_the_expand_button_at_the_same_anchor_as_collapse_stays_hidden_both_ways() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        s.hover(Some(target(WidgetId::SidebarExpandButton, "Expand")), t0);
+        let now = t0 + ms(700);
+        s.dismiss(now);
+        let back = target(WidgetId::SidebarCollapseButton, "Collapse");
+        assert_eq!(s.hover(Some(back), now + ms(10)), None);
+        assert!(s.visible_at(now + ms(610)).is_none());
+    }
+
+    #[test]
+    fn after_a_dismiss_a_different_project_tile_at_the_same_anchor_shows_after_the_delay() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        let a = WidgetId::SidebarProject(ProjectId::new());
+        let b = WidgetId::SidebarProject(ProjectId::new());
+        s.hover(Some(target(a, "alpha")), t0);
+        let dismissed = t0 + ms(700);
+        s.dismiss(dismissed);
+        let now = dismissed + TOOLTIP_WARM;
+        let at = s.hover(Some(target(b, "beta")), now);
+        assert_eq!(at, Some(now + TOOLTIP_DELAY));
+        assert!(s.visible_at(now + ms(499)).is_none());
+        assert_eq!(
+            s.visible_at(now + ms(500)).map(|t| t.text.as_str()),
+            Some("beta")
+        );
     }
 
     #[test]
