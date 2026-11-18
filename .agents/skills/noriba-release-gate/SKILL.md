@@ -59,6 +59,7 @@ allowed-tools: Bash(cargo *), Bash(cargo xtask qa *), Bash(git *), Bash(gh *)
 ## 2. Release Execution Protocol
 
 ### Phase 1: Workspace Version Bumping
+0. Pick the version by the `vA.B.C` rule in `.agents/rules/process.md` ("Version Numbers"): C for fixes with no functional change, B for functional changes, A for large releases. Confirm the choice with the developer.
 1. Create release branch:
    ```bash
    git checkout -b release/v<version>

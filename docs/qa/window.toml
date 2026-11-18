@@ -256,7 +256,7 @@ expect = "The row count grows when the previews are hidden and returns to the fi
 [[item]]
 id = "WIN-017"
 title = "The New Terminal and hide / show previews header buttons show their labels in a tooltip below them, the rail's New Project, Settings and Expand / Collapse buttons to the right, and an unlabelled button such as the terminal close button shows none"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

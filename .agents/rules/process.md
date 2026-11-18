@@ -147,6 +147,13 @@ A release branch is complete and ready to merge into `main` **only** when both G
 [ Merge to main & Tag Release ]
 ```
 
+### Version Numbers (`vA.B.C`, from v0.7.0)
+- **C** (patch): bug fixes and other changes with no functional change.
+- **B** (minor): any release that changes or adds functionality; reset C to 0.
+- **A** (major): large releases; reset B and C to 0.
+- Pick the part from everything merged since the last tag: one functional change makes the release a B bump.
+- Bump the versioned crates (`noriba-gui`, `noriba-messaging`, `noriba-viewer`) together, and retarget every provisional `introduced` / "since" note to the chosen version.
+
 ### Gate 1: Mechanical QA Gate
 1. **Automated Suite Execution**:
    - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~4,000 tests, 0 failures; v0.5.36: 3,991 on Windows, 3,887 on macOS).

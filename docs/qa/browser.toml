@@ -1110,7 +1110,7 @@ tests = [
 [[item]]
 id = "BROWSER-060"
 title = "Windows: a horizontal wheel over the in-app browser body goes to the browser page with its signed delta, not to the viewer"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows"]
 kind = "auto"
 tests = [

@@ -303,7 +303,7 @@ tests = [
 [[item]]
 id = "WEV-022"
 title = "WM_MOUSEHWHEEL converts screen to client coordinates, keeps small touchpad deltas and drops a zero delta"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows"]
 kind = "auto"
 tests = [

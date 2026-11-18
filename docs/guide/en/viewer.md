@@ -141,7 +141,7 @@ The `Preview | Raw` switch in the header toggles between the formatted view (`Pr
 | `Ctrl` + `0` (`⌘` + `0` on a Mac) | Back to the zoom that fits the viewer's width |
 
 - The zoom ranges from 0.25x to 5x.
-- When the zoomed PDF is wider than the viewer, swipe sideways with two fingers on a trackpad to scroll horizontally (on Windows since v0.6.1).
+- When the zoomed PDF is wider than the viewer, swipe sideways with two fingers on a trackpad to scroll horizontally (on Windows since v0.7.0).
 - `+` or `-` without `Ctrl` / `⌘` does not zoom.
 - These keys work while the viewer has the focus (see "8. Keyboard and focus").
 

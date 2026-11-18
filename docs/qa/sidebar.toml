@@ -570,7 +570,7 @@ expect = "The server's row and its project tile show a grey dot that does not mo
 [[item]]
 id = "SIDEBAR-030"
 title = "Hovering a rail tile shows the project's full name in a tooltip after 500 ms; moving to a neighbour while one shows (or within 500 ms of one hiding) shows the next at once, a second cold target gets its own 500 ms deadline, the tooltip is the last tree node and pushes no hit, and its deadline stays off the ambient grid"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -592,7 +592,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-031"
 title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame (counted on Windows); a dismissal keeps its target hidden until the pointer leaves while clear forgets it; a click that swaps Collapse and Expand Sidebar under the pointer keeps it hidden while a different tile after a wheel notch shows, and a same-size resize keeps a visible one"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -620,7 +620,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-032"
 title = "A long project name wraps to at most 320 DIP wide and 3 lines with the last ending in an ellipsis, CJK names break between graphemes, and the tooltip clamps into the window, keeps off viewer and browser cards and gives up when it cannot clear them"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
