@@ -114,7 +114,9 @@ fn walks_1_node_per_variant() {
             | WidgetNode::BrowserContainer { .. }
             | WidgetNode::RemoteInputPanel { .. }
             | WidgetNode::Tooltip { .. } => {
-                unreachable!("fixture_tree does not emit Scrim/Modal/Viewer/RemoteInputPanel nodes")
+                unreachable!(
+                    "fixture_tree does not emit Scrim/Modal/Viewer/Browser/RemoteInputPanel/Tooltip nodes"
+                )
             }
         };
         assert!(!seen[idx], "variant at index {idx} appeared twice");

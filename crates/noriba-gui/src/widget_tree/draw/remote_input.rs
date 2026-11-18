@@ -1,5 +1,6 @@
 //! v0.5.17: draws the reply panel node and pushes its hit targets. The node
-//! is the tree's last, so these hits sit above the terminal body's.
+//! is the tree's last but the tooltip, so these hits sit above the terminal
+//! body's.
 
 use noriba_gallery::widgets::RemoteInputPopover;
 use noriba_messaging::mirror::InputKey;

@@ -72,8 +72,8 @@ fn the_tooltip_node_carries_the_full_project_name() {
     assert_eq!(target.text, name);
 }
 
-#[test]
-fn the_tooltip_avoids_a_shown_viewer_card() {
+/// A state whose active terminal exists, with a tooltip hovered at `t0`.
+fn state_with_active_terminal(t0: Instant) -> (AppState, TerminalId) {
     let (mut state, _) = AppState::seeded();
     let tid = TerminalId::new();
     state.projects[0]
@@ -89,11 +89,17 @@ fn the_tooltip_avoids_a_shown_viewer_card() {
         });
     state.active_project = Some(state.projects[0].id);
     state.active_terminal = Some(tid);
-    state.open_file(tid, PathBuf::from("README.md"), true);
-    let t0 = Instant::now();
     state
         .tooltip
         .hover(Some(target(WidgetId::NewProjectButton, "New project")), t0);
+    (state, tid)
+}
+
+#[test]
+fn the_tooltip_avoids_a_shown_viewer_card() {
+    let t0 = Instant::now();
+    let (mut state, tid) = state_with_active_terminal(t0);
+    state.open_file(tid, PathBuf::from("README.md"), true);
     let tree = build(&mut state, t0 + Duration::from_millis(500));
     let card = tree
         .nodes
@@ -103,6 +109,27 @@ fn the_tooltip_avoids_a_shown_viewer_card() {
             _ => None,
         })
         .expect("a viewer card is in the tree");
+    let Some(WidgetNode::Tooltip { avoid, .. }) = tree.nodes.last() else {
+        panic!("the last node is not a Tooltip");
+    };
+    assert!(avoid.contains(&card));
+}
+
+#[test]
+fn the_tooltip_avoids_a_shown_browser_card() {
+    let t0 = Instant::now();
+    let (mut state, tid) = state_with_active_terminal(t0);
+    let url = noriba_viewer::web::WebUrl::parse("https://a.example/").unwrap();
+    state.open_web(tid, url);
+    let tree = build(&mut state, t0 + Duration::from_millis(500));
+    let card = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::BrowserContainer { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("a browser card is in the tree");
     let Some(WidgetNode::Tooltip { avoid, .. }) = tree.nodes.last() else {
         panic!("the last node is not a Tooltip");
     };

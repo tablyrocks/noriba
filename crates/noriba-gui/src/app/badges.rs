@@ -217,8 +217,9 @@ pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
     })
 }
 
-/// Whether `tree` shows the #238 tooltip. It appears because time passed
-/// (its delay), so the frame that drew it is full (invariants §10).
+/// Whether `tree` shows the #238 tooltip. It appears by time alone (its
+/// delay), so a frame that drew one forces the next frame full and the box is
+/// cleared when it goes away (invariants §3 / §10).
 pub(super) fn tree_has_tooltip(tree: &WidgetTree) -> bool {
     tree.nodes
         .iter()
