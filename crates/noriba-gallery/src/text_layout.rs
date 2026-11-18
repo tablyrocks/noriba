@@ -174,6 +174,49 @@ pub fn end_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> St
     compose_head(lo)
 }
 
+/// Fold `text` into at most `max_lines` lines of at most `max_w` each, breaking
+/// between graphemes, and end the last line with `…` when text remains (#238,
+/// the rail and icon button tooltip's long project names).
+///
+/// Graphemes rather than words because CJK project names have no spaces to
+/// break at. Not `TextRun { wrap: true }` because that cannot report how many
+/// lines it made, so a line cap with `…` is impossible there. Spaces are kept
+/// verbatim. Every line takes at least one grapheme, even one that does not
+/// fit, so the fold always progresses. Same contract as `end_truncate`:
+/// `measure` must be monotonic in the grapheme count.
+pub fn wrap_graphemes(
+    text: &str,
+    max_w: f32,
+    max_lines: usize,
+    measure: impl Fn(&str) -> f32,
+) -> Vec<String> {
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    let mut lines = Vec::new();
+    let mut start = 0usize;
+    while start < graphemes.len() && lines.len() < max_lines {
+        if lines.len() + 1 == max_lines {
+            // The last line takes everything left, shortened if it is too long.
+            lines.push(end_truncate(&graphemes[start..].concat(), max_w, &measure));
+            break;
+        }
+        let rest = graphemes.len() - start;
+        // Invariant: `lo` graphemes are taken (one is forced), `hi` never fit.
+        let mut lo = 1usize;
+        let mut hi = rest + 1;
+        while lo + 1 < hi {
+            let mid = (lo + hi) / 2;
+            if fits(measure(&graphemes[start..start + mid].concat()), max_w) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lines.push(graphemes[start..start + lo].concat());
+        start += lo;
+    }
+    lines
+}
+
 /// Keep `k` graphemes, `ceil(k/2)` from the front and the rest from the
 /// back, with the ellipsis between them.
 fn compose(graphemes: &[&str], k: usize) -> String {
@@ -238,6 +281,48 @@ mod tests {
         assert_eq!(end_truncate("abcdef", 1.0, fake), "…");
         assert_eq!(end_truncate("abcdef", 0.5, fake), "");
         assert_eq!(end_truncate("", 4.0, fake), "");
+    }
+
+    #[test]
+    fn wrap_graphemes_keeps_a_fitting_text_on_one_line() {
+        assert_eq!(wrap_graphemes("abc", 5.0, 3, fake), vec!["abc"]);
+    }
+
+    #[test]
+    fn wrap_graphemes_breaks_cjk_names_between_graphemes() {
+        assert_eq!(
+            wrap_graphemes("PM反省会の議事録", 4.0, 3, fake),
+            vec!["PM反省", "会の議事", "録"]
+        );
+    }
+
+    #[test]
+    fn wrap_graphemes_ends_the_last_line_with_the_marker_when_text_remains() {
+        assert_eq!(
+            wrap_graphemes("abcdefghijkl", 3.0, 3, fake),
+            vec!["abc", "def", "gh…"]
+        );
+    }
+
+    #[test]
+    fn wrap_graphemes_takes_one_grapheme_per_line_when_none_fits() {
+        assert_eq!(wrap_graphemes("ab", 0.5, 3, fake), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn wrap_graphemes_of_nothing_is_no_line() {
+        assert!(wrap_graphemes("", 4.0, 3, fake).is_empty());
+        assert!(wrap_graphemes("abc", 4.0, 0, fake).is_empty());
+    }
+
+    #[test]
+    fn wrap_graphemes_exact_fit_across_lines_has_no_marker() {
+        assert_eq!(wrap_graphemes("abcdef", 3.0, 3, fake), vec!["abc", "def"]);
+    }
+
+    #[test]
+    fn wrap_graphemes_does_not_panic_when_nothing_fits_at_the_last_line() {
+        assert_eq!(wrap_graphemes("abcd", 0.5, 2, fake).len(), 2);
     }
 
     #[test]
