@@ -767,10 +767,14 @@ impl App {
         if width == 0 || height == 0 {
             return;
         }
+        let changed = self.backend.size() != (width, height);
         if let Err(e) = self.backend.resize(width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
-        self.clear_tooltip();
+        // #238: a same-size WM_SIZE must not hide a visible tooltip.
+        if changed {
+            self.clear_tooltip();
+        }
         self.mark_settings_dirty();
     }
 

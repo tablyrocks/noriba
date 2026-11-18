@@ -238,6 +238,47 @@ fn every_hide_of_a_visible_tooltip_hides_it_and_invalidates() {
 }
 
 #[test]
+fn a_click_that_swaps_the_button_under_the_pointer_keeps_the_tooltip_hidden() {
+    let mut f = fx();
+    let collapse = WidgetId::SidebarCollapseButton;
+    visible_then(&mut f, &collapse);
+    let (x, y) = f.center(&collapse);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
+    f.router.render_frame(&mut f.app, &mut f.host);
+    // One pixel inside the same spot: the hover is now the Expand button.
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 1, y, 0, 0);
+    let now = Instant::now();
+    let tooltip = &f.app.test_state_mut().tooltip;
+    assert!(tooltip.visible_at(now).is_none(), "hidden now");
+    assert!(
+        tooltip
+            .visible_at(now + Duration::from_millis(600))
+            .is_none(),
+        "hidden after the delay"
+    );
+}
+
+#[test]
+fn a_same_size_resize_keeps_a_visible_tooltip() {
+    let id = WidgetId::NewProjectButton;
+    let mut f = fx();
+    visible_then(&mut f, &id);
+    let (w, h) = f.app.backend.size();
+    f.app.resize(w, h);
+    assert!(
+        f.app
+            .test_state_mut()
+            .tooltip
+            .visible_at(Instant::now())
+            .is_some()
+    );
+}
+
+#[test]
 fn a_warm_show_invalidates() {
     let mut f = fx();
     visible_then(&mut f, &WidgetId::NewProjectButton);

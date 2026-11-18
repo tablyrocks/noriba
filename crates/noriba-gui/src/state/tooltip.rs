@@ -7,6 +7,9 @@
 //! `dismiss` keeps the target on purpose: after a click the pointer is still
 //! over the same widget, and forgetting it would make the next pointer move
 //! show the tooltip again straight over the thing the user just pressed.
+//! A click can also swap the widget under the pointer (#238: Collapse Sidebar
+//! becomes Expand Sidebar in the same slot), so while dismissed a new target
+//! at exactly the same anchor takes over the dismissal instead of showing.
 //!
 //! Pure logic with explicit `Instant`s; `App` wiring lives elsewhere.
 
@@ -42,7 +45,9 @@ pub struct TooltipState {
 
 impl TooltipState {
     /// The pointer moved onto `target` (or off every target with `None`).
-    /// Returns the instant a frame is needed at, if any.
+    /// Returns the instant a frame is needed at, if any. While dismissed, a
+    /// new target at the same anchor keeps the dismissal (#238: a click can
+    /// swap the widget under the pointer, e.g. Collapse -> Expand).
     pub fn hover(&mut self, target: Option<TooltipTarget>, now: Instant) -> Option<Instant> {
         let Some(target) = target else {
             if self.visible_at(now).is_some() {
@@ -54,6 +59,15 @@ impl TooltipState {
             return None;
         };
         if self.target.as_ref().is_some_and(|t| t.id == target.id) {
+            return None;
+        }
+        if self.suppressed
+            && self
+                .target
+                .as_ref()
+                .is_some_and(|t| t.anchor == target.anchor)
+        {
+            self.target = Some(target);
             return None;
         }
         let warm = self.visible_at(now).is_some()
@@ -190,6 +204,60 @@ mod tests {
         assert!(s.visible_at(now).is_none());
         assert_eq!(s.hover(Some(t), now + ms(10)), None);
         assert!(s.visible_at(now + ms(2000)).is_none());
+    }
+
+    #[test]
+    fn after_a_dismiss_a_different_id_at_the_same_anchor_stays_hidden() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        s.hover(
+            Some(target(WidgetId::SidebarCollapseButton, "Collapse")),
+            t0,
+        );
+        let now = t0 + ms(700);
+        s.dismiss(now);
+        let swapped = target(WidgetId::SidebarExpandButton, "Expand");
+        assert_eq!(s.hover(Some(swapped), now + ms(10)), None);
+        assert!(s.visible_at(now + ms(610)).is_none());
+    }
+
+    #[test]
+    fn after_a_dismiss_a_different_id_at_a_different_anchor_shows_after_the_delay() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        s.hover(
+            Some(target(WidgetId::SidebarCollapseButton, "Collapse")),
+            t0,
+        );
+        let dismissed = t0 + ms(700);
+        s.dismiss(dismissed);
+        let mut other = target(WidgetId::SidebarSettingsButton, "Settings");
+        other.anchor = Rect::new(20.0, 0.0, 10.0, 10.0);
+        let now = dismissed + TOOLTIP_WARM;
+        assert_eq!(s.hover(Some(other), now), Some(now + TOOLTIP_DELAY));
+        assert!(s.visible_at(now + ms(499)).is_none());
+        assert!(s.visible_at(now + ms(500)).is_some());
+    }
+
+    #[test]
+    fn leaving_and_re_entering_a_swapped_anchor_after_a_dismiss_shows_again() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        s.hover(
+            Some(target(WidgetId::SidebarCollapseButton, "Collapse")),
+            t0,
+        );
+        let dismissed = t0 + ms(700);
+        s.dismiss(dismissed);
+        s.hover(
+            Some(target(WidgetId::SidebarExpandButton, "Expand")),
+            dismissed + ms(10),
+        );
+        s.hover(None, dismissed + ms(20));
+        let now = dismissed + TOOLTIP_WARM;
+        let at = s.hover(Some(target(WidgetId::SidebarExpandButton, "Expand")), now);
+        assert_eq!(at, Some(now + TOOLTIP_DELAY));
+        assert!(s.visible_at(now + ms(500)).is_some());
     }
 
     #[test]
