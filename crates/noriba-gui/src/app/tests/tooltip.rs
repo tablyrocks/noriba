@@ -212,6 +212,7 @@ fn every_hide_of_a_visible_tooltip_hides_it_and_invalidates() {
     });
     assert_hides("focus loss", |f, _| f.app.set_window_focus(false));
     assert_hides("minimise", |f, _| f.app.set_window_minimized(true));
+    assert_hides("resize", |f, _| f.app.resize(1500, 800));
     assert_hides("modal", |f, _| f.app.push_modal(Modal::exit_app(0)));
     assert_hides("leave", |f, _| {
         f.router.on_mouse_leave(&mut f.app, &mut f.host);

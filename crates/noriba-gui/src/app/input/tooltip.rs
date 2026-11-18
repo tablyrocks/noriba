@@ -76,15 +76,16 @@ impl App {
             next.as_ref().and_then(|id| self.tooltip_target(id))
         };
         let was_visible = self.state.tooltip.visible_at(now).is_some();
-        // `FrameDeadlines::arm` keeps the earlier deadline of a kind, so a
-        // previous target's pending deadline is dropped first; the new
-        // target's delay starts from this hover, not from the old one.
+        // No target left: nothing is pending any more.
         if target.is_none() {
             self.frame_deadlines.disarm(DeadlineKind::Tooltip);
         }
         match self.state.tooltip.hover(target, now) {
             Some(at) if at <= now => self.invalidate(),
             Some(at) => {
+                // `FrameDeadlines::arm` keeps the earlier deadline of a kind,
+                // so a previous target's pending deadline is dropped first;
+                // the new target's delay starts from this hover, not the old.
                 self.frame_deadlines.disarm(DeadlineKind::Tooltip);
                 self.arm_frame_deadline(DeadlineKind::Tooltip, at);
             }
