@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn after_a_dismiss_a_different_id_at_the_same_anchor_stays_hidden() {
+    fn after_a_dismiss_the_expand_button_at_the_same_anchor_as_collapse_stays_hidden() {
         let t0 = Instant::now();
         let mut s = TooltipState::default();
         s.hover(

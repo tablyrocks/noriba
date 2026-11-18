@@ -285,6 +285,7 @@ fn a_wheel_notch_that_puts_another_tile_under_the_pointer_shows_its_tooltip() {
     let tile = WidgetId::SidebarProject(first);
     visible_then(&mut f, &tile);
     let (x, y) = f.center(&tile);
+    let before = f.app.test_widget_rect_px(&tile);
     f.router.on_wheel(&mut f.app, &mut f.host, -120, x, y, 0);
     f.router.render_frame(&mut f.app, &mut f.host);
     f.router
@@ -293,6 +294,9 @@ fn a_wheel_notch_that_puts_another_tile_under_the_pointer_shows_its_tooltip() {
     let shown = f.app.test_state_mut().tooltip.visible_at(later).cloned();
     let shown = shown.expect("the tile now under the pointer shows its name");
     assert_ne!(shown.id, tile, "a different tile is under the pointer");
+    // One notch lands the new tile on exactly the old tile's rect, so this
+    // exercises the same-anchor path that must not carry the dismissal over.
+    assert_eq!(f.app.test_widget_rect_px(&shown.id), before);
 }
 
 #[test]
