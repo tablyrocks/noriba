@@ -591,7 +591,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-031"
-title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame; a dismissal keeps its target hidden until the pointer leaves while clear forgets it"
+title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame (counted on Windows); a dismissal keeps its target hidden until the pointer leaves while clear forgets it"
 introduced = "v0.6.1"
 os = ["windows", "macos"]
 kind = "auto"

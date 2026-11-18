@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::widgets::{ProjectHeader, ProjectRail, TooltipSide};
+use noriba_gallery::widgets::{PreviewsButton, ProjectHeader, ProjectRail, TooltipSide};
 
 use crate::app::input::router::{CursorShape, InputHost, InputRouter};
 use crate::app::{App, DeadlineKind};
@@ -108,12 +108,15 @@ fn header_and_previews_buttons_show_below_and_rail_buttons_to_the_right() {
     f.hover(&WidgetId::MainTerminalPreviews);
     let shown = f.shown().expect("previews tooltip");
     assert_eq!(shown.1, TooltipSide::Below);
-    // The button reads Show or Hide; the label must be one of the two.
-    let labels = [
-        previews_label(Some(noriba_gallery::widgets::PreviewsButton::Show)),
-        previews_label(Some(noriba_gallery::widgets::PreviewsButton::Hide)),
-    ];
-    assert!(labels.contains(&shown.0.as_str()), "{}", shown.0);
+    // Two terminals with the carousel shown: the button offers Hide.
+    assert_eq!(shown.0, previews_label(Some(PreviewsButton::Hide)));
+    f.app.toggle_previews();
+    f.router.render_frame(&mut f.app, &mut f.host);
+    f.hover(&WidgetId::NewTerminalButton);
+    f.hover(&WidgetId::MainTerminalPreviews);
+    let shown = f.shown().expect("previews tooltip after the toggle");
+    assert_eq!(shown.1, TooltipSide::Below);
+    assert_eq!(shown.0, previews_label(Some(PreviewsButton::Show)));
     for (id, label) in [
         (WidgetId::NewProjectButton, ProjectRail::NEW_PROJECT_LABEL),
         (WidgetId::SidebarSettingsButton, ProjectRail::SETTINGS_LABEL),
@@ -126,6 +129,18 @@ fn header_and_previews_buttons_show_below_and_rail_buttons_to_the_right() {
             "{id:?}"
         );
     }
+}
+
+#[test]
+fn the_collapsed_rail_expand_button_shows_its_label_to_the_right() {
+    let mut f = fx();
+    f.app.toggle_sidebar();
+    f.router.render_frame(&mut f.app, &mut f.host);
+    f.hover(&WidgetId::SidebarExpandButton);
+    assert_eq!(
+        f.shown(),
+        Some((ProjectRail::EXPAND_LABEL.to_string(), TooltipSide::Right))
+    );
 }
 
 #[test]
