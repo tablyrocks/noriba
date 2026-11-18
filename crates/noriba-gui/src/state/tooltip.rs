@@ -31,6 +31,7 @@ pub struct TooltipTarget {
     pub text: String,
 }
 
+/// #238: delay, warm hand-off and dismiss state of the rail and header tooltip.
 #[derive(Clone, Debug, Default)]
 pub struct TooltipState {
     target: Option<TooltipTarget>,
@@ -49,6 +50,7 @@ impl TooltipState {
             }
             self.target = None;
             self.show_at = None;
+            self.suppressed = false;
             return None;
         };
         if self.target.as_ref().is_some_and(|t| t.id == target.id) {
@@ -264,5 +266,20 @@ mod tests {
             s.visible_at(t0 + ms(500))
                 .is_some_and(|t| t.text == "alpha")
         );
+    }
+
+    #[test]
+    fn sweeping_past_a_target_that_never_showed_waits_the_full_delay_on_the_next() {
+        let t0 = Instant::now();
+        let mut s = TooltipState::default();
+        s.hover(Some(target(WidgetId::NewProjectButton, "New")), t0);
+        let entered = t0 + ms(200);
+        let at = s.hover(
+            Some(target(WidgetId::SidebarSettingsButton, "Settings")),
+            entered,
+        );
+        assert_eq!(at, Some(entered + TOOLTIP_DELAY));
+        assert!(s.visible_at(entered + ms(499)).is_none());
+        assert!(s.visible_at(entered + ms(500)).is_some());
     }
 }
