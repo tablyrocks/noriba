@@ -217,6 +217,15 @@ pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
     })
 }
 
+/// Whether `tree` shows the #238 tooltip. It appears by time alone (its
+/// delay), so a frame that drew one forces the next frame full and the box is
+/// cleared when it goes away (invariants §3 / §10).
+pub(super) fn tree_has_tooltip(tree: &WidgetTree) -> bool {
+    tree.nodes
+        .iter()
+        .any(|node| matches!(node, WidgetNode::Tooltip { .. }))
+}
+
 #[cfg(test)]
 #[path = "badges_tests.rs"]
 mod tests;

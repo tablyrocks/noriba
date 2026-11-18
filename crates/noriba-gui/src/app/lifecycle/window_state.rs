@@ -63,6 +63,7 @@ impl App {
         }
         if !focused {
             self.drop_link_hover_on_focus_loss();
+            self.clear_tooltip();
         }
         self.refresh_blink_tick_awake();
         // Cursor visual (filled ↔ hollow) changes with focus, so redraw.
@@ -81,6 +82,9 @@ impl App {
             return;
         }
         self.state.window_state.minimized = minimized;
+        if minimized {
+            self.clear_tooltip();
+        }
         self.refresh_blink_tick_awake();
         self.refresh_anim_tick_awake();
         if !minimized {

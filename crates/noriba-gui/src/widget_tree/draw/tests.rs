@@ -112,8 +112,11 @@ fn walks_1_node_per_variant() {
             | WidgetNode::ViewerSplitter { .. }
             | WidgetNode::ViewerContainer { .. }
             | WidgetNode::BrowserContainer { .. }
-            | WidgetNode::RemoteInputPanel { .. } => {
-                unreachable!("fixture_tree does not emit Scrim/Modal/Viewer/RemoteInputPanel nodes")
+            | WidgetNode::RemoteInputPanel { .. }
+            | WidgetNode::Tooltip { .. } => {
+                unreachable!(
+                    "fixture_tree does not emit Scrim/Modal/Viewer/Browser/RemoteInputPanel/Tooltip nodes"
+                )
             }
         };
         assert!(!seen[idx], "variant at index {idx} appeared twice");
@@ -193,4 +196,76 @@ fn draw_preview_carousel_clip_expands_horizontally_by_nav_gap() {
     );
     assert_eq!(clip_cmd.top, viewport.y - 24.0);
     assert_eq!(clip_cmd.bottom, viewport.bottom() + 24.0);
+}
+
+#[test]
+fn the_tooltip_pushes_no_hit_and_draws_its_text() {
+    use crate::state::tooltip::TooltipTarget;
+    use noriba_gallery::widgets::{Tooltip, TooltipSide};
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas, RenderError, ShadowFactory};
+    use noriba_render::{ShadowId, ShadowSpec};
+    use std::rc::Rc;
+    struct DummyShadowFactory;
+    impl ShadowFactory for DummyShadowFactory {
+        fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+            Ok(ShadowId(1))
+        }
+    }
+    let palette = Palette::cool_dark();
+    let shadows = crate::shadows::bake_all(&mut DummyShadowFactory, &palette).expect("shadows");
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let window = Rect::new(0.0, 0.0, 1200.0, 800.0);
+    // A hit-testable splitter that the tooltip box lies entirely over.
+    let under = Rect::new(100.0, 0.0, 600.0, 600.0);
+    let target = TooltipTarget {
+        id: WidgetId::NewProjectButton,
+        anchor: Rect::new(110.0, 100.0, 32.0, 32.0),
+        side: TooltipSide::Right,
+        text: "New project".to_string(),
+    };
+    let tip = Tooltip::build(
+        &target.text,
+        target.anchor,
+        target.side,
+        window,
+        &[],
+        &fonts,
+    )
+    .expect("the tooltip fits");
+    let centre = (
+        tip.rect.x + tip.rect.width / 2.0,
+        tip.rect.y + tip.rect.height / 2.0,
+    );
+    let tree = WidgetTree {
+        root_rect: window,
+        nodes: vec![
+            WidgetNode::Splitter { rect: under },
+            WidgetNode::Tooltip {
+                target,
+                avoid: Vec::new(),
+            },
+        ],
+    };
+    let mut hits = HitTestMap::default();
+    let mut canvas = RecordingCanvas::new(1.0);
+    walk_and_draw(
+        &tree,
+        &mut canvas,
+        Instant::now(),
+        &palette,
+        &fonts,
+        &shadows,
+        &AnimationState::default(),
+        None,
+        &mut hits,
+        false,
+        None,
+    );
+    assert_eq!(hits.query(centre.0, centre.1), Some(WidgetId::Splitter));
+    assert!(
+        canvas
+            .cmds
+            .iter()
+            .any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "New project"))
+    );
 }

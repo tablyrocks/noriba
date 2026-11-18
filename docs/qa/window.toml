@@ -252,3 +252,17 @@ steps = """
 4. Run Claude Code in the active terminal and repeat steps 2 and 3 while it shows its screen
 """
 expect = "The row count grows when the previews are hidden and returns to the first value when they are shown, and Claude Code redraws to the new height each time with nothing garbled or left behind"
+
+[[item]]
+id = "WIN-017"
+title = "The New Terminal and hide / show previews header buttons show their labels in a tooltip below them, the rail's New Project, Settings and Expand / Collapse buttons to the right, and an unlabelled button such as the terminal close button shows none"
+introduced = "v0.6.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::tooltip::header_and_previews_buttons_show_below_and_rail_buttons_to_the_right",
+  "noriba-gui[lib]::app::tests::tooltip::the_collapsed_rail_expand_button_shows_its_label_to_the_right",
+  "noriba-gui[lib]::app::tests::tooltip::an_unlabelled_button_records_no_target",
+  "noriba-gallery[lib]::widgets::project_rail::tests::labels_come_from_the_named_constants",
+  "noriba-gallery[lib]::widgets::project_header::tests::new_terminal_label_comes_from_the_named_constant",
+]

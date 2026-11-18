@@ -138,7 +138,7 @@ pub(super) fn draw_main_terminal_container(
 }
 
 /// #139: the previews button's tooltip, naming the platform's shortcut.
-fn previews_label(button: Option<PreviewsButton>) -> &'static str {
+pub(crate) fn previews_label(button: Option<PreviewsButton>) -> &'static str {
     let mac = ShortcutScheme::current() == ShortcutScheme::Mac;
     match (button, mac) {
         (Some(PreviewsButton::Show), true) => "Show previews (⌘P)",

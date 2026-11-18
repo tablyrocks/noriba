@@ -112,6 +112,33 @@ fn toggle_button_icon_follows_collapsed() {
 }
 
 #[test]
+fn labels_come_from_the_named_constants() {
+    let expanded = rail(1, 600.0);
+    let collapsed = rail(1, 600.0).with_collapsed(true);
+    assert_eq!(
+        expanded.new_project_button().label.as_deref(),
+        Some(ProjectRail::NEW_PROJECT_LABEL)
+    );
+    assert_eq!(
+        expanded.settings_button().label.as_deref(),
+        Some(ProjectRail::SETTINGS_LABEL)
+    );
+    assert_eq!(
+        collapsed.toggle_button().label.as_deref(),
+        Some(ProjectRail::EXPAND_LABEL)
+    );
+    assert_eq!(
+        expanded.toggle_button().label.as_deref(),
+        Some(ProjectRail::COLLAPSE_LABEL)
+    );
+    // The constants hold the exact strings the buttons showed before #238.
+    assert_eq!(ProjectRail::NEW_PROJECT_LABEL, "New Project");
+    assert_eq!(ProjectRail::SETTINGS_LABEL, "Settings");
+    assert_eq!(ProjectRail::EXPAND_LABEL, "Expand Sidebar");
+    assert_eq!(ProjectRail::COLLAPSE_LABEL, "Collapse Sidebar");
+}
+
+#[test]
 fn max_scroll_is_zero_while_tiles_fit_and_the_overflow_otherwise() {
     assert_eq!(rail(3, 600.0).max_scroll(), 0.0);
     let r = rail(20, 400.0);

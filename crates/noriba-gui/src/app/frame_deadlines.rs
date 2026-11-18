@@ -60,6 +60,8 @@ pub enum DeadlineKind {
     StatusLabel,
     /// #169: a browser notice or the URL field's highlight ends.
     BrowserNotice,
+    /// #238: the tooltip's show delay ends; off the ambient grid so it shows at 500 ms.
+    Tooltip,
 }
 
 impl DeadlineKind {
@@ -89,6 +91,7 @@ pub struct FrameDeadlines {
     ambient_output: Option<Instant>,
     status_label: Option<Instant>,
     browser_notice: Option<Instant>,
+    tooltip: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -115,6 +118,7 @@ impl FrameDeadlines {
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
+            DeadlineKind::Tooltip => &mut self.tooltip,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -177,6 +181,7 @@ impl FrameDeadlines {
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
+            DeadlineKind::Tooltip => &mut self.tooltip,
         };
         *slot = None;
     }
@@ -198,6 +203,7 @@ impl FrameDeadlines {
             &mut self.status_item_age,
             &mut self.status_label,
             &mut self.browser_notice,
+            &mut self.tooltip,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -244,6 +250,7 @@ impl FrameDeadlines {
             DeadlineKind::AmbientOutput => self.ambient_output,
             DeadlineKind::StatusLabel => self.status_label,
             DeadlineKind::BrowserNotice => self.browser_notice,
+            DeadlineKind::Tooltip => self.tooltip,
         }
     }
 
@@ -261,6 +268,7 @@ impl FrameDeadlines {
             self.ambient_output,
             self.status_label,
             self.browser_notice,
+            self.tooltip,
         ]
         .into_iter()
         .flatten()
@@ -598,8 +606,34 @@ mod tests {
             SidebarAge,
             Bounce,
             StatusItemAge,
+            Tooltip,
         ] {
             assert!(!k.is_ambient());
         }
+    }
+
+    #[test]
+    fn tooltip_is_off_the_ambient_grid() {
+        assert!(!DeadlineKind::Tooltip.is_ambient());
+    }
+
+    #[test]
+    fn tooltip_deadline_is_reported_by_deadline_of() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::Tooltip, t0 + ms(500), t0);
+        assert_eq!(d.deadline_of(DeadlineKind::Tooltip), Some(t0 + ms(500)));
+        assert_eq!(d.earliest(), Some(t0 + ms(500)));
+    }
+
+    #[test]
+    fn tooltip_deadline_is_cleared_by_a_frame_at_or_after_it_and_kept_before() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::Tooltip, t0 + ms(500), t0);
+        d.rendered(t0 + ms(499));
+        assert_eq!(d.deadline_of(DeadlineKind::Tooltip), Some(t0 + ms(500)));
+        d.rendered(t0 + ms(500));
+        assert_eq!(d.deadline_of(DeadlineKind::Tooltip), None);
     }
 }

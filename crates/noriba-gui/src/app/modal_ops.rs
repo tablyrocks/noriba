@@ -419,6 +419,7 @@ impl App {
     }
 
     pub fn push_modal(&mut self, modal: Modal) {
+        self.clear_tooltip();
         self.action_history.push(ActionKind::ModalOpen {
             modal_kind: modal.form.kind_name().to_string(),
         });

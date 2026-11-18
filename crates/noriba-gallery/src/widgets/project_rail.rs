@@ -146,6 +146,14 @@ impl ProjectRail {
     pub const RUN_DOT_PX: f32 = 8.0;
     /// Backing disc under the running dot, so it reads on any tile.
     const RUN_HALO_PX: f32 = 12.0;
+    /// Label of the New Project button; also its tooltip text (#238).
+    pub const NEW_PROJECT_LABEL: &str = "New Project";
+    /// Label of the Settings button; also its tooltip text (#238).
+    pub const SETTINGS_LABEL: &str = "Settings";
+    /// Label of the sidebar toggle while collapsed; also its tooltip text (#238).
+    pub const EXPAND_LABEL: &str = "Expand Sidebar";
+    /// Label of the sidebar toggle while expanded; also its tooltip text (#238).
+    pub const COLLAPSE_LABEL: &str = "Collapse Sidebar";
 
     pub fn new(rect: Rect) -> Self {
         Self {
@@ -230,18 +238,18 @@ impl ProjectRail {
     }
 
     pub fn new_project_button(&self) -> IconButton {
-        self.button(0, IconName::Add, "New Project")
+        self.button(0, IconName::Add, Self::NEW_PROJECT_LABEL)
     }
 
     pub fn settings_button(&self) -> IconButton {
-        self.button(1, IconName::Settings, "Settings")
+        self.button(1, IconName::Settings, Self::SETTINGS_LABEL)
     }
 
     pub fn toggle_button(&self) -> IconButton {
         if self.collapsed {
-            self.button(2, IconName::DoubleArrowRight, "Expand Sidebar")
+            self.button(2, IconName::DoubleArrowRight, Self::EXPAND_LABEL)
         } else {
-            self.button(2, IconName::DoubleArrowLeft, "Collapse Sidebar")
+            self.button(2, IconName::DoubleArrowLeft, Self::COLLAPSE_LABEL)
         }
     }
 

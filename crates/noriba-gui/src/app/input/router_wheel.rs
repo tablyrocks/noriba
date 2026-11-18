@@ -17,6 +17,7 @@ impl InputRouter {
         y: i32,
         mods: u32,
     ) {
+        app.dismiss_tooltip();
         if Self::over_page(app, host, x, y) {
             Self::forward_page_mouse(host, ViewerMouseKind::Wheel(delta_raw), x, y);
             return;

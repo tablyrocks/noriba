@@ -254,17 +254,38 @@ pub fn build_widget_tree_at(
         });
     }
 
-    // v0.5.17: last, so it is drawn and hit-tested above the body.
+    // v0.5.17: last but the tooltip, so it is drawn and hit-tested above the body.
     if let Some(card) = reply_card
         && let Some(panel) = remote_input_panel_node(state, card)
     {
         nodes.push(panel);
     }
 
+    // #238: the very last node, drawn above everything and hit by nothing.
+    if let Some(tip) = tooltip_node(state, &nodes, now) {
+        nodes.push(tip);
+    }
+
     WidgetTree {
         root_rect: viewport,
         nodes,
     }
+}
+
+/// #238: the tooltip node once its delay has passed. `avoid` holds the whole
+/// card of every shown viewer / browser: the native web view covers the body
+/// and would hide a canvas tooltip.
+fn tooltip_node(state: &AppState, nodes: &[WidgetNode], now: Instant) -> Option<WidgetNode> {
+    let target = state.tooltip.visible_at(now)?.clone();
+    let avoid = nodes
+        .iter()
+        .filter_map(|n| match n {
+            WidgetNode::ViewerContainer { rect, .. }
+            | WidgetNode::BrowserContainer { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    Some(WidgetNode::Tooltip { target, avoid })
 }
 
 /// #213: `(exit_code, signal)` of the active terminal when its shell died.
@@ -682,3 +703,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
 #[cfg(test)]
 #[path = "build_sidebar_tests.rs"]
 mod sidebar_tests;
+
+#[cfg(test)]
+#[path = "build_tooltip_tests.rs"]
+mod tooltip_tests;

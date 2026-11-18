@@ -16,6 +16,7 @@ pub mod remote_input;
 pub mod run_kind;
 pub mod session_status;
 pub mod shell_choice;
+pub mod tooltip;
 pub mod window_state;
 pub use session_status::{CommandRecord, ExitInfo, RunBy, SessionStatus};
 #[cfg(target_os = "windows")]
