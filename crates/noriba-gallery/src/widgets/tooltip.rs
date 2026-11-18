@@ -115,7 +115,9 @@ impl Tooltip {
         Some(Tooltip { rect, lines })
     }
 
-    /// Draw the shadow, the box, its border and the lines.
+    /// Draw the shadow, the box, its border and the lines. `shadow` must be
+    /// an `Elevation::Level1` shadow baked at `Radius::Xs`, the corner
+    /// radius the box is drawn with.
     pub fn draw(
         &self,
         canvas: &mut dyn Canvas,
@@ -162,7 +164,7 @@ mod tests {
         Rect::new(0.0, 0.0, 800.0, 600.0)
     }
 
-    // One line of BodySm plus the vertical padding.
+    // `lines` lines of BodySm plus the vertical padding.
     fn box_h(lines: usize) -> f32 {
         lines as f32 * Tooltip::STYLE.line_height_px() + 2.0 * Tooltip::PAD_Y_PX
     }
@@ -182,7 +184,10 @@ mod tests {
         let text = "あ".repeat(100);
         let (lines, w, h) = Tooltip::layout(&text, &m).expect("layout");
         assert_eq!(lines.len(), 3);
+        // Budget 304 / 10 per grapheme = 30 graphemes per line.
+        assert_eq!(lines[0], "あ".repeat(30));
         assert!(lines[2].ends_with('…'));
+        assert_eq!(w, 316.0);
         assert!(w <= Tooltip::MAX_WIDTH_PX);
         assert_eq!(h, box_h(3));
     }
@@ -301,6 +306,17 @@ mod tests {
             ))
         );
         assert_eq!(canvas.cmds.len(), 4);
+    }
+
+    #[test]
+    fn place_pins_to_the_top_left_edge_when_the_window_is_smaller_than_the_box() {
+        let small = Rect::new(0.0, 0.0, 100.0, 20.0);
+        let anchor = Rect::new(10.0, 0.0, 40.0, 20.0);
+        let r = Tooltip::place(anchor, 316.0, 26.0, TooltipSide::Right, small, &[]).unwrap();
+        assert_eq!(
+            r,
+            Rect::new(Tooltip::EDGE_PX, Tooltip::EDGE_PX, 316.0, 26.0)
+        );
     }
 
     #[test]
