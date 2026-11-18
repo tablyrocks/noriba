@@ -112,6 +112,7 @@ fn header_and_previews_buttons_show_below_and_rail_buttons_to_the_right() {
     assert_eq!(shown.0, previews_label(Some(PreviewsButton::Hide)));
     f.app.toggle_previews();
     f.router.render_frame(&mut f.app, &mut f.host);
+    // A same-id hover is a no-op, so hover another target first.
     f.hover(&WidgetId::NewTerminalButton);
     f.hover(&WidgetId::MainTerminalPreviews);
     let shown = f.shown().expect("previews tooltip after the toggle");

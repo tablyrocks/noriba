@@ -25,7 +25,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Sidebar** (v0.5.16): a rail with one tile per project next to the active project's
   terminals. Below them, **ELSEWHERE** lists the other projects' terminals that need you
   (waiting, failed, exited, bell, disconnected), waits showing their age. The rail and
-  the list scroll on their own, and a tile opens the terminal you last used in that project. Hovering a tile shows the project's full name, and the icon buttons show their names, in a tooltip.
+  the list scroll on their own, and a tile opens the terminal you last used in that project.
+  Hovering a tile shows the project's full name, and the icon buttons show their names, in a
+  tooltip.
 - **Status marks** (v0.5.32): every surface shows a terminal's status as one colored dot —
   amber waiting, green done, red error or failed, blue agent working, grey plain process — in
   colors tuned per theme, and everything else (messaging, exited, bell, viewer, disconnected,
