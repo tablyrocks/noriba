@@ -194,11 +194,6 @@ pub fn wrap_graphemes(
     let mut lines = Vec::new();
     let mut start = 0usize;
     while start < graphemes.len() && lines.len() < max_lines {
-        if lines.len() + 1 == max_lines {
-            // The last line takes everything left, shortened if it is too long.
-            lines.push(end_truncate(&graphemes[start..].concat(), max_w, &measure));
-            break;
-        }
         let rest = graphemes.len() - start;
         // Invariant: `lo` graphemes are taken (one is forced), `hi` never fit.
         let mut lo = 1usize;
@@ -210,6 +205,11 @@ pub fn wrap_graphemes(
             } else {
                 hi = mid;
             }
+        }
+        if lines.len() + 1 == max_lines && start + lo < graphemes.len() {
+            // Text remains after the last line: it takes all of it, shortened.
+            lines.push(end_truncate(&graphemes[start..].concat(), max_w, &measure));
+            break;
         }
         lines.push(graphemes[start..start + lo].concat());
         start += lo;
@@ -318,6 +318,12 @@ mod tests {
     #[test]
     fn wrap_graphemes_exact_fit_across_lines_has_no_marker() {
         assert_eq!(wrap_graphemes("abcdef", 3.0, 3, fake), vec!["abc", "def"]);
+    }
+
+    #[test]
+    fn wrap_graphemes_keeps_a_lone_grapheme_on_the_last_line() {
+        assert_eq!(wrap_graphemes("ab", 0.5, 2, fake), vec!["a", "b"]);
+        assert_eq!(wrap_graphemes("a", 0.5, 1, fake), vec!["a"]);
     }
 
     #[test]
