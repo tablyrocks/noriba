@@ -550,6 +550,7 @@ impl InputRouter {
         mods_bits: u32,
     ) -> KeyRouted {
         const VK_LEFT: u32 = 0x25;
+        app.dismiss_tooltip();
         if !app.modal_stack().is_empty() || app.remote_input_has_focus() {
             return self.route_key(app, host, vk, mods_bits, false, 1);
         }

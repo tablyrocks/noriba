@@ -141,34 +141,133 @@ fn an_unlabelled_button_records_no_target() {
     );
 }
 
-fn visible_then(f: &mut Fx, id: &WidgetId) {
-    f.hover(id);
-    // The pointer has rested past the delay: ask for the state a second on.
-    assert!(f.shown().is_some(), "{id:?} should be showing");
+/// Full-window invalidations so far (Windows test windows count them).
+#[cfg(target_os = "windows")]
+fn invalidations(app: &App) -> Option<u32> {
+    Some(app.window().test_invalidation_counts().0)
 }
 
-#[test]
-fn a_mouse_down_a_key_and_a_wheel_event_each_hide_it() {
+#[cfg(not(target_os = "windows"))]
+fn invalidations(_app: &App) -> Option<u32> {
+    None
+}
+
+/// Hover `id` for real, then make its tooltip really visible by seeding the
+/// state with a hover that began 600 ms ago.
+fn visible_then(f: &mut Fx, id: &WidgetId) {
+    f.hover(id);
+    f.app.test_state_mut().tooltip = Default::default();
+    f.app.sync_tooltip_hover(
+        &Some(id.clone()),
+        Instant::now() - Duration::from_millis(600),
+    );
+    assert!(
+        f.app
+            .test_state_mut()
+            .tooltip
+            .visible_at(Instant::now())
+            .is_some(),
+        "{id:?} should be showing"
+    );
+}
+
+/// Run `act` on a visible tooltip: it must be gone afterwards and, where the
+/// window counts them, a full-window invalidation must have been requested.
+fn assert_hides(what: &str, act: impl FnOnce(&mut Fx, (i32, i32))) {
     let id = WidgetId::NewProjectButton;
     let mut f = fx();
     visible_then(&mut f, &id);
-    let (x, y) = f.center(&id);
-    f.router
-        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
-    assert_eq!(f.shown(), None, "mouse down");
+    let pos = f.center(&id);
+    let before = invalidations(&f.app);
+    act(&mut f, pos);
+    assert!(
+        f.app
+            .test_state_mut()
+            .tooltip
+            .visible_at(Instant::now())
+            .is_none(),
+        "{what}: hidden"
+    );
+    if let (Some(b), Some(a)) = (before, invalidations(&f.app)) {
+        assert!(a > b, "{what}: full-window invalidation");
+    }
+}
 
-    let mut f = fx();
-    visible_then(&mut f, &id);
-    let _ = f
-        .router
-        .route_key(&mut f.app, &mut f.host, 0x41, 0, false, 1);
-    assert_eq!(f.shown(), None, "key");
+#[test]
+fn every_hide_of_a_visible_tooltip_hides_it_and_invalidates() {
+    assert_hides("mouse down", |f, (x, y)| {
+        f.router
+            .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    });
+    assert_hides("key", |f, _| {
+        let _ = f
+            .router
+            .route_key(&mut f.app, &mut f.host, 0x41, 0, false, 1);
+    });
+    assert_hides("word motion", |f, _| {
+        let _ = f.router.route_word_motion(&mut f.app, &mut f.host, 0x25, 0);
+    });
+    assert_hides("wheel", |f, (x, y)| {
+        f.router.on_wheel(&mut f.app, &mut f.host, 120, x, y, 0);
+    });
+    assert_hides("focus loss", |f, _| f.app.set_window_focus(false));
+    assert_hides("minimise", |f, _| f.app.set_window_minimized(true));
+    assert_hides("modal", |f, _| f.app.push_modal(Modal::exit_app(0)));
+    assert_hides("leave", |f, _| {
+        f.router.on_mouse_leave(&mut f.app, &mut f.host);
+    });
+    assert_hides("dismiss", |f, _| f.app.dismiss_tooltip());
+    assert_hides("clear", |f, _| f.app.clear_tooltip());
+}
 
+#[test]
+fn a_warm_show_invalidates() {
     let mut f = fx();
-    visible_then(&mut f, &id);
-    let (x, y) = f.center(&id);
-    f.router.on_wheel(&mut f.app, &mut f.host, 120, x, y, 0);
-    assert_eq!(f.shown(), None, "wheel");
+    visible_then(&mut f, &WidgetId::NewProjectButton);
+    f.hover(&WidgetId::SidebarSettingsButton);
+    let before = invalidations(&f.app);
+    f.app
+        .sync_tooltip_hover(&Some(WidgetId::SidebarCollapseButton), Instant::now());
+    assert!(f.shown().is_some());
+    if let (Some(b), Some(a)) = (before, invalidations(&f.app)) {
+        assert!(a > b, "warm show: full-window invalidation");
+    }
+}
+
+#[test]
+fn a_second_cold_target_gets_its_own_deadline() {
+    let mut f = fx();
+    let t0 = Instant::now();
+    f.app
+        .sync_tooltip_hover(&Some(WidgetId::NewProjectButton), t0);
+    f.app.sync_tooltip_hover(
+        &Some(WidgetId::SidebarSettingsButton),
+        t0 + Duration::from_millis(300),
+    );
+    assert_eq!(
+        f.app.frame_deadlines.deadline_of(DeadlineKind::Tooltip),
+        Some(t0 + Duration::from_millis(800))
+    );
+}
+
+#[test]
+fn leaving_every_target_drops_the_pending_deadline() {
+    let mut f = fx();
+    f.app
+        .sync_tooltip_hover(&Some(WidgetId::NewProjectButton), Instant::now());
+    assert!(
+        f.app
+            .frame_deadlines
+            .deadline_of(DeadlineKind::Tooltip)
+            .is_some()
+    );
+    f.app.sync_tooltip_hover(&None, Instant::now());
+    assert!(
+        f.app
+            .frame_deadlines
+            .deadline_of(DeadlineKind::Tooltip)
+            .is_none()
+    );
 }
 
 #[test]
@@ -185,30 +284,4 @@ fn losing_focus_clears_the_target_and_an_unfocused_hover_records_none() {
             .deadline_of(DeadlineKind::Tooltip)
             .is_none()
     );
-}
-
-#[test]
-fn minimising_clears_the_target() {
-    let mut f = fx();
-    visible_then(&mut f, &WidgetId::NewProjectButton);
-    f.app.set_window_minimized(true);
-    assert_eq!(f.shown(), None);
-}
-
-#[test]
-fn leaving_the_window_clears_the_target() {
-    let mut f = fx();
-    visible_then(&mut f, &WidgetId::NewProjectButton);
-    f.router.on_mouse_leave(&mut f.app, &mut f.host);
-    assert_eq!(f.shown(), None);
-}
-
-#[test]
-fn a_modal_pushed_while_it_shows_clears_it() {
-    let mut f = fx();
-    visible_then(&mut f, &WidgetId::NewProjectButton);
-    f.app.push_modal(Modal::exit_app(0));
-    assert_eq!(f.shown(), None);
-    // The full-frame request cannot be read back from the headless window,
-    // so only the cleared state is asserted here.
 }
