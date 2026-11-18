@@ -11,6 +11,7 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalPresentation};
 use crate::state::project::{Project, TerminalSpec};
 use crate::state::session_status::ExitInfo;
+use crate::state::tooltip::TooltipState;
 use crate::state::window_state::WindowState;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
@@ -60,6 +61,8 @@ pub struct AppState {
     /// `render` refreshes it before the frame after that is drawn.
     pub preview_visible_count: usize,
     pub hover_widget: Option<WidgetId>,
+    /// #238: hover-delay state of the rail / header tooltip.
+    pub tooltip: TooltipState,
     pub focused_widget: WidgetId,
     /// Stack of open modals (spec §3.5) — the top entry gates all
     /// foreground input; empty means no modal is showing.
@@ -150,6 +153,7 @@ impl AppState {
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,
+            tooltip: TooltipState::default(),
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
             modal_presentation: ModalPresentation::Inline,
@@ -192,6 +196,7 @@ impl AppState {
             preview_scroll_offset: 0,
             preview_visible_count: 0,
             hover_widget: None,
+            tooltip: TooltipState::default(),
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
             modal_presentation: ModalPresentation::Inline,

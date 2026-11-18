@@ -112,6 +112,7 @@ impl AppState {
             preview_scroll_offset: 0, // ensure_preview_visible derives this from active_terminal
             preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
             hover_widget: None,
+            tooltip: Default::default(), // #238: runtime-only, never persisted
             focused_widget: WidgetId::MainTerminal, // spec §5.4 fixed on restore
             modal_stack: Vec::new(),
             modal_presentation: Default::default(),
