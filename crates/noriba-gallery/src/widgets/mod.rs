@@ -34,6 +34,7 @@ pub mod status_popup;
 pub mod terminal_backdrop;
 pub mod terminal_badges;
 pub mod terminal_list_item;
+pub mod tooltip;
 pub mod viewer_container;
 
 pub use badge::Badge;
@@ -70,6 +71,7 @@ pub use status_motion::*;
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
 pub use terminal_list_item::TerminalListItem;
+pub use tooltip::{Tooltip, TooltipSide};
 pub use viewer_container::ViewerContainer;
 
 /// Shared "clip to the header strip, paint the whole card" idiom used by
