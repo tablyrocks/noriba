@@ -566,3 +566,71 @@ steps = """
 3. Look at the sidebar rows and the project tiles; try `[sidebar] motion = false` too
 """
 expect = "The server's row and its project tile show a grey dot that does not move, in either motion setting; Claude Code's row shows a still blue dot while it works; neither confuses the other"
+
+[[item]]
+id = "SIDEBAR-030"
+title = "Hovering a rail tile shows the project's full name in a tooltip after 500 ms; moving to a neighbour while one shows (or within 500 ms of one hiding) shows the next at once, a second cold target gets its own 500 ms deadline, the tooltip is the last tree node and pushes no hit, and its deadline stays off the ambient grid"
+introduced = "v0.6.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::tooltip::tests::first_hover_waits_the_delay_before_showing",
+  "noriba-gui[lib]::state::tooltip::tests::first_hover_asks_for_a_frame_at_the_end_of_the_delay",
+  "noriba-gui[lib]::state::tooltip::tests::moving_to_another_target_while_visible_shows_it_at_once",
+  "noriba-gui[lib]::state::tooltip::tests::moving_within_the_warm_window_after_hiding_shows_at_once",
+  "noriba-gui[lib]::state::tooltip::tests::moving_at_the_end_of_the_warm_window_waits_again",
+  "noriba-gui[lib]::state::tooltip::tests::sweeping_past_a_target_that_never_showed_waits_the_full_delay_on_the_next",
+  "noriba-gui[lib]::app::tests::tooltip::hovering_a_rail_tile_arms_the_delay_and_records_the_full_name",
+  "noriba-gui[lib]::app::tests::tooltip::a_second_cold_target_gets_its_own_deadline",
+  "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_node_appears_after_the_delay_and_is_the_last_node",
+  "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_node_carries_the_full_project_name",
+  "noriba-gui[lib]::widget_tree::draw::tests::the_tooltip_pushes_no_hit_and_draws_its_text",
+  "noriba-gui[lib]::app::frame_deadlines::tests::tooltip_is_off_the_ambient_grid",
+  "noriba-gui[lib]::app::frame_deadlines::tests::tooltip_deadline_is_reported_by_deadline_of",
+]
+
+[[item]]
+id = "SIDEBAR-031"
+title = "A click, key (including macOS Option+arrow), wheel, focus loss, minimise, modal, resize or the pointer leaving hides the tooltip, an unfocused window records no target, and every hide of a visible tooltip requests a full frame; a dismissal keeps its target hidden until the pointer leaves while clear forgets it"
+introduced = "v0.6.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::tooltip::every_hide_of_a_visible_tooltip_hides_it_and_invalidates",
+  "noriba-gui[lib]::app::tests::tooltip::a_warm_show_invalidates",
+  "noriba-gui[lib]::app::tests::tooltip::leaving_every_target_drops_the_pending_deadline",
+  "noriba-gui[lib]::app::tests::tooltip::losing_focus_clears_the_target_and_an_unfocused_hover_records_none",
+  "noriba-gui[lib]::state::tooltip::tests::dismiss_hides_and_the_same_target_stays_hidden",
+  "noriba-gui[lib]::state::tooltip::tests::dismiss_reports_false_when_nothing_was_visible",
+  "noriba-gui[lib]::state::tooltip::tests::leaving_and_re_entering_after_a_dismiss_waits_again_once_the_warm_window_is_over",
+  "noriba-gui[lib]::state::tooltip::tests::leaving_and_re_entering_within_the_warm_window_after_a_dismiss_shows_at_once",
+  "noriba-gui[lib]::state::tooltip::tests::clear_forgets_the_target",
+  "noriba-gui[lib]::state::tooltip::tests::clear_forgets_a_dismissal_too",
+  "noriba-gui[lib]::state::tooltip::tests::hovering_the_same_id_again_is_a_no_op",
+]
+
+[[item]]
+id = "SIDEBAR-032"
+title = "A long project name wraps to at most 320 DIP wide and 3 lines with the last ending in an ellipsis, CJK names break between graphemes, and the tooltip clamps into the window, keeps off viewer and browser cards and gives up when it cannot clear them"
+introduced = "v0.6.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_keeps_a_fitting_text_on_one_line",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_breaks_cjk_names_between_graphemes",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_ends_the_last_line_with_the_marker_when_text_remains",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_takes_one_grapheme_per_line_when_none_fits",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_of_nothing_is_no_line",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_exact_fit_across_lines_has_no_marker",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_keeps_a_lone_grapheme_on_the_last_line",
+  "noriba-gallery[lib]::text_layout::tests::wrap_graphemes_does_not_panic_when_nothing_fits_at_the_last_line",
+  "noriba-gallery[lib]::widgets::tooltip::tests::layout_of_a_short_name_is_one_line_sized_to_the_text",
+  "noriba-gallery[lib]::widgets::tooltip::tests::layout_wraps_a_long_name_into_three_lines_with_the_marker",
+  "noriba-gallery[lib]::widgets::tooltip::tests::layout_of_an_empty_text_is_none",
+  "noriba-gallery[lib]::widgets::tooltip::tests::place_clamps_into_the_window_edges",
+  "noriba-gallery[lib]::widgets::tooltip::tests::place_moves_left_off_an_avoided_rect",
+  "noriba-gallery[lib]::widgets::tooltip::tests::place_pins_to_the_top_left_edge_when_the_window_is_smaller_than_the_box",
+  "noriba-gallery[lib]::widgets::tooltip::tests::place_gives_up_when_the_avoided_rect_cannot_be_cleared",
+  "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_avoids_a_shown_viewer_card",
+  "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_avoids_a_shown_browser_card",
+]
