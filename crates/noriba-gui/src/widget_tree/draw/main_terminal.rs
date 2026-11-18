@@ -1,6 +1,6 @@
 use super::*;
 use crate::shortcut::ShortcutScheme;
-use noriba_gallery::widgets::PreviewsButton;
+use noriba_gallery::widgets::{PreviewsButton, ProjectHeader};
 use noriba_render::grid::CompositionView;
 
 #[allow(clippy::too_many_arguments)]
@@ -134,6 +134,15 @@ pub(super) fn draw_main_terminal_container(
             Radius::Full,
             animations.hover_value(WidgetId::MainTerminalPreviews, now),
         );
+    }
+}
+
+/// #241: the New Terminal button's tooltip, naming the platform's shortcut
+/// (`ProjectHeader::NEW_TERMINAL_LABEL` is the Windows one).
+pub(crate) fn new_terminal_label(scheme: ShortcutScheme) -> &'static str {
+    match scheme {
+        ShortcutScheme::Mac => "New Terminal (⌘T)",
+        ShortcutScheme::Windows => ProjectHeader::NEW_TERMINAL_LABEL,
     }
 }
 

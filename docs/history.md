@@ -3511,5 +3511,20 @@ Plans: the matching files under `docs/superpowers/plans/` (same dates and slugs)
 - Gate 1: Windows and macOS (through msg) at `733f3e99`: Windows gates 11/11, items 395 pass / 0 fail / 0 broken / 0 skipped, tests 4454 passed / 0 failed / 10 ignored; macOS gates 11/11, items 470 pass / 0 fail / 0 broken / 0 skipped, tests 4348 passed / 0 failed / 5 ignored; no pixel difference from the baselines blessed for #169 at `57d1aea7`. Recorded as `docs/qa/results/v0.6.0-{windows,macos}.json`; `qa merge` / `qa status v0.6.0`: 0 automated problems.
 - Gate 2: `docs/superpowers/reviews/2026-11-14-v0.6.0-review.md` (three Important findings fixed: a Windows QA override that dropped the shared proofs, three browser QA titles narrowed to what their tests prove, and the README / CLAUDE.md version lines; PASS after resolution). Follow-ups: #223 (terminal-close WebView test), #224 (gallery update-notice text), #225 (test-only helpers), #77 (oversized files).
 
+## v0.7.0 rail / icon button tooltips (issue #238) and Windows horizontal wheel (issue #230) (2026-11-19)
+
+Spec: `docs/superpowers/specs/2026-11-18-noriba-issue238-rail-tooltip-design.md`.
+Plan: `docs/superpowers/plans/2026-11-18-noriba-issue238-rail-tooltip.md`. Range: `21437489..` the release merge (PR #227, PR #228, PR #229, PR #233, PR #240, release branch `chore/release-v0.7.0`).
+
+- Versioning: from this release the version is `vA.B.C` with C for fixes with no functional change, B for functional changes and A for large releases (`.agents/rules/process.md` "Version Numbers"). This release is a B bump, so the provisional v0.6.1 notes were retargeted to v0.7.0.
+- Sidebar / UI: tooltips (#238):
+  - Resting the pointer on a rail tile for 500 ms shows the project's full name (wrapped to at most three lines, then `…`); the icon-only buttons (New Project, Settings, Expand / Collapse Sidebar, New Terminal, Show / Hide previews) show their names. Moving to the next target switches at once (warm hand-off).
+  - A click, key, wheel, focus loss, minimize, modal, resize or leaving the window hides it; it never appears over an unfocused window, a modal or a WebView card. The tooltip is the last widget node, takes no clicks, uses its own `DeadlineKind::Tooltip` off the ambient grid, and every hide of a visible tooltip repaints the full frame.
+  - The New Terminal tooltip names the platform's shortcut (`⌘T` on macOS, `Ctrl+Shift+T` on Windows; #241, found in Gate 2). Invariants §10; QA SIDEBAR-030..032, WIN-017. Gallery: Tooltip section.
+- Viewer: horizontal scrolling with a Windows touchpad (#230): `WM_MOUSEHWHEEL` goes through `InputRouter::on_hwheel` (`router_wheel.rs`) to the page as a WebView2 horizontal wheel, so a zoomed PDF or wide page scrolls sideways. QA VIEW-073 / VIEW-074 (manual), WEV-022.
+- Tests and tooling: closing a terminal is proven to release its live WebView on both OSes (#223, BROWSER-011 / BROWSER-012); the gallery shares the WebView2 update text with the app (#224); browser test helpers are test-only (#225).
+- Gate 1: Windows and macOS (through msg) at `b1151372`: Windows gates 11/11, items 402 pass / 0 fail / 0 broken / 0 skipped, tests 4521 passed / 0 failed / 10 ignored; macOS gates 11/11, items 474 pass / 0 fail / 0 broken / 0 skipped, tests 4412 passed / 0 failed / 5 ignored. The macOS gallery Widgets baseline was re-blessed for the tooltip section (no other drift). Recorded as `docs/qa/results/v0.7.0-{windows,macos}.json`; `qa merge` / `qa status v0.7.0`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-19-v0.7.0-review.md` (two blocking findings fixed: the macOS New Terminal tooltip shortcut, #241, and the README / CLAUDE.md version lines; PASS after resolution). Follow-ups: #242 (stale tooltip anchor), #243 (shared app test support), #244 (router.rs split), #245 (SDD skill auto permission mode), #77 (oversized files).
+
 
 ## Unreleased / Next Release

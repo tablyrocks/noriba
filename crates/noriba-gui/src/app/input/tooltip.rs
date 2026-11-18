@@ -4,12 +4,13 @@
 
 use std::time::Instant;
 
-use noriba_gallery::widgets::{ProjectHeader, ProjectRail, TooltipSide};
+use noriba_gallery::widgets::{ProjectRail, TooltipSide};
 
+use crate::shortcut::ShortcutScheme;
 use crate::state::tooltip::TooltipTarget;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
-use crate::widget_tree::draw::previews_label;
+use crate::widget_tree::draw::{new_terminal_label, previews_label};
 
 use super::super::{App, DeadlineKind};
 
@@ -38,7 +39,7 @@ impl App {
                 (ProjectRail::COLLAPSE_LABEL.to_string(), TooltipSide::Right)
             }
             WidgetId::NewTerminalButton => (
-                ProjectHeader::NEW_TERMINAL_LABEL.to_string(),
+                new_terminal_label(ShortcutScheme::current()).to_string(),
                 TooltipSide::Below,
             ),
             WidgetId::MainTerminalPreviews => {

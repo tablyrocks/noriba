@@ -4,7 +4,7 @@ Guidance for Claude Code (`claude.ai/code`) when working with code in this repos
 
 ## Project Overview
 
-**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.6.0** (in-app web browser in the viewer pane, #169; per-command noriba-cli --help generated from one command table, #221; previous v0.5.38: in-app toasts replaced by OS notifications and inline dead-terminal header state, #213; 27 terminal color schemes, #207; reflow fixes for coloured rows and erased wrap links, #79 / #81; WSL cwd shown with ~, #93; noriba-cli terminal open --background, #210).
+**noriba** — a native Windows & macOS terminal in Rust + `windows-rs` / `objc2`. Currently at **v0.7.0** (tooltips on the sidebar rail tiles and icon-only buttons, #238; horizontal scrolling in the viewer with a Windows touchpad (WM_MOUSEHWHEEL), #230; previous v0.6.0: in-app web browser in the viewer pane, #169; per-command noriba-cli --help generated from one command table, #221; v0.5.38: in-app toasts replaced by OS notifications and inline dead-terminal header state, #213; 27 terminal color schemes, #207; reflow fixes for coloured rows and erased wrap links, #79 / #81; WSL cwd shown with ~, #93; noriba-cli terminal open --background, #210).
 - Historical release notes: `docs/history.md`.
 - Authoritative rules: `.agents/rules/`. Always consult these rules before modifying code or architecture.
 

@@ -1489,7 +1489,7 @@ tests = [
 [[item]]
 id = "VIEW-073"
 title = "Windows: a horizontal wheel over the viewer body reaches the page with its signed delta as a WebView2 HORIZONTAL_WHEEL event, and is dropped over the terminal and when no page is shown"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -1500,7 +1500,7 @@ tests = [
 [[item]]
 id = "VIEW-074"
 title = "Windows: a two-finger sideways swipe on a Precision Touchpad scrolls a zoomed PDF, a zoomed image and a wide page in the in-app browser horizontally, and does nothing over the terminal"
-introduced = "v0.6.1"
+introduced = "v0.7.0"
 os = ["windows"]
 kind = "manual"
 reason = "os-event"

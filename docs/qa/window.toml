@@ -255,8 +255,8 @@ expect = "The row count grows when the previews are hidden and returns to the fi
 
 [[item]]
 id = "WIN-017"
-title = "The New Terminal and hide / show previews header buttons show their labels in a tooltip below them, the rail's New Project, Settings and Expand / Collapse buttons to the right, and an unlabelled button such as the terminal close button shows none"
-introduced = "v0.6.1"
+title = "The New Terminal and hide / show previews header buttons show their labels, naming the platform's shortcut, in a tooltip below them, the rail's New Project, Settings and Expand / Collapse buttons to the right, and an unlabelled button such as the terminal close button shows none"
+introduced = "v0.7.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -265,4 +265,5 @@ tests = [
   "noriba-gui[lib]::app::tests::tooltip::an_unlabelled_button_records_no_target",
   "noriba-gallery[lib]::widgets::project_rail::tests::labels_come_from_the_named_constants",
   "noriba-gallery[lib]::widgets::project_header::tests::new_terminal_label_comes_from_the_named_constant",
+  "noriba-gui[lib]::app::tests::tooltip::new_terminal_label_names_the_platform_shortcut",
 ]
