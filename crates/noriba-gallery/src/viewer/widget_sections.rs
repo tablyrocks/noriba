@@ -12,6 +12,7 @@ use crate::viewer::remote_input_section;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::viewer::{
     browser_section, sidebar_v0516_section, status_marks_section, status_popup_section,
+    tooltip_section,
 };
 use crate::widgets::{
     Badge, HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
@@ -76,6 +77,7 @@ pub fn calculate_total_height() -> f32 {
         + status_popup_section::HEIGHT
         + status_marks_section::HEIGHT
         + browser_section::HEIGHT
+        + tooltip_section::HEIGHT
         + buttons
         + sidebar
         + right
@@ -124,6 +126,9 @@ pub fn draw_widgets_page(
         canvas_width,
         y,
     );
+
+    // ── #238 tooltip ──
+    y += tooltip_section::draw_tooltip_section(canvas, fonts, palette, level1, canvas_width, y);
 
     // ── v0.5.17 remote reply panel ──
     y += remote_input_section::draw_remote_input_section(

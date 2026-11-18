@@ -14,6 +14,7 @@ mod sidebar_v0516_section;
 pub mod snapshot;
 mod status_marks_section;
 mod status_popup_section;
+mod tooltip_section;
 pub mod widget_sections;
 
 #[cfg(target_os = "windows")]
