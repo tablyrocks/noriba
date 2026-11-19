@@ -948,3 +948,49 @@ tests = [
   "noriba-gui[bin:noriba-cli]::usage::tests::usage_notes_appear_only_in_the_top_level_help",
   "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
 ]
+
+[[item]]
+id = "MSG-051"
+title = "mDNS registration never renames itself (#237): a terminal registers without probing under a random noriba-<hex8>.local. SRV host (TXT host keeps the display name), so a second answer for its instance, like its own packet echoed after a Wi-Fi reconnect, changes neither the instance nor the host name"
+introduced = "v0.7.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::discovery::tests::the_registered_service_skips_probing_and_uses_a_noriba_host_label",
+  "noriba-messaging[lib]::discovery::tests::a_second_daemon_registering_the_same_instance_is_not_renamed",
+  "noriba-messaging[lib]::discovery::tests::the_registered_service_carries_the_subtype_under_the_base_type",
+]
+
+[[item]]
+id = "MSG-052"
+title = "mDNS browse re-query (#237): the continuous browse re-issues its query every 5 minutes and at once after a wall-clock jump of 30 s or more (wake from sleep), not when the clock is set back, keeps receiving peers afterwards, and applies a removal still queued on the retired receiver"
+introduced = "v0.7.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::discovery::tests::requery_reason_prefers_a_wake_and_ignores_a_clock_going_back",
+  "noriba-messaging[lib]::discovery::tests::a_continuous_browse_requeries_after_the_interval_and_keeps_receiving",
+  "noriba-messaging[lib]::discovery::tests::a_wall_clock_jump_requeries_at_once_and_a_step_back_does_not",
+  "noriba-messaging[lib]::discovery::tests::draining_a_retired_receiver_applies_its_queued_removal",
+  "noriba-messaging[lib]::discovery::tests::a_continuous_browse_survives_a_stop_browse_on_the_same_daemon",
+]
+
+[[item]]
+id = "MSG-053"
+title = "Two real machines (#237): turning a Mac's Wi-Fi off and on keeps its noriba mDNS instance and host names, and the Windows side lists it once and keeps it"
+introduced = "v0.7.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/discovery.rs",
+]
+steps = """
+1. On a Mac on Wi-Fi and a Windows PC in the same project, join one terminal on each (noriba-cli msg join --role mac / --role win).
+2. On Windows, run noriba-cli msg list: the Mac terminal is listed once.
+3. On the Mac, turn Wi-Fi off and on again (a few seconds), twice.
+4. On Windows, send a PTR query for _noriba._tcp.local. (for example with a legacy-query script) and check the Mac's answer: the instance name has no ' (2)' suffix and the SRV host is still the same noriba-<hex8>.local. as before.
+5. On Windows, run noriba-cli msg list again over the next 3 minutes: the Mac terminal stays listed and is never listed twice.
+"""
+expect = "The Mac's mDNS instance and SRV host names are the same before and after each reconnect, and the Windows side keeps listing the Mac terminal exactly once"

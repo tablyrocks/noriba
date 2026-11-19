@@ -249,7 +249,7 @@ fn drain_events(
 /// Re-issues the browse: the receiver being retired is kept in `old` rather
 /// than dropped, because events the daemon addressed to it (above all a
 /// `ServiceRemoved`, which no cache replay brings back) may still be queued or
-/// still on their way. A `old` still held from an earlier re-issue is drained
+/// still on their way. An `old` still held from an earlier re-issue is drained
 /// first. On error nothing changes.
 fn swap_browse(
     daemon: &ServiceDaemon,
@@ -306,7 +306,8 @@ pub struct DiscoveryService {
     /// (tests, or a host that must stay off the LAN).
     daemon: Option<ServiceDaemon>,
     /// The SRV host every terminal of this daemon registers under (see
-    /// [`new_host_label`]); one process, one host name.
+    /// [`new_host_label`]); one daemon, one host name (a process runs one
+    /// daemon per passcoded project).
     host_label: String,
 }
 

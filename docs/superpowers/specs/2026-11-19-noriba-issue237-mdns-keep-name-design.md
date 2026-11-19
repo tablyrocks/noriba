@@ -99,7 +99,7 @@ probe をやめても、LAN 上の誰かが偽のレコードを流せること�
 - `DiscoveryService` に、デーモンを作るときに決める SRV 用のホスト名 `host_label: String` を持たせる。形は `noriba-<16 進 8 文字>.local.`（`rand` で作る）。`disabled()` でも同じ形で作る（登録しないので使われない）。
 - `terminal_service_info` は、SRV のホスト名に引数の `host_name` ではなく `host_label` を使う。TXT の `host` には今まで通り `host_name` を入れる。
 - `terminal_service_info` は `ServiceInfo` に `set_requires_probe(false)` を付ける。
-- 同じデーモンで登録する端末は、すべて同じ `host_label` を使う（1 プロセス = 1 ホスト名。A / AAAA レコードは mdns-sd が `enable_addr_auto` で付ける）。
+- 同じデーモンで登録する端末は、すべて同じ `host_label` を使う（1 デーモン = 1 ホスト名。デーモンはパスコードのあるプロジェクトごとに 1 つ。A / AAAA レコードは mdns-sd が `enable_addr_auto` で付ける）。
 
 既存の相手（このリリースより前の noriba）との互換: 相手は SRV のホスト名を A / AAAA で引くだけで、名前の形には依存しない。表示とリモート端末の接続先のまとめ方は TXT の `host` を使っている（`mirror_watch.rs` の `endpoints`）ので変わらない。
 

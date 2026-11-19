@@ -403,13 +403,13 @@ Post review: `gh pr comment <PR> --body "### Task 2 Review Complete: ..."`
 **Interfaces:**
 - Consumes: the test names from Tasks 1 and 2.
 
-- [ ] **Step 1: Update the invariant**
+- [x] **Step 1: Update the invariant**
 
 Append to the `Discovery Registration & Browsing` bullet in §13:
 
 > A terminal registers with `set_requires_probe(false)` under its daemon's SRV host `noriba-<hex8>.local.` (random per daemon; TXT `host` is the display name), because a probing registration renames itself on its own echoed packets after a network change (#237). The browse thread re-issues `browse` every `REQUERY_EVERY` (5 min) and after a wall-clock step of `CLOCK_JUMP` (30 s) between two turns, by replacing its own receiver (still one browse per daemon, never `stop_browse`).
 
-- [ ] **Step 2: Add QA items after MSG-050**
+- [x] **Step 2: Add QA items after MSG-050**
 
 ```toml
 [[item]]
@@ -457,11 +457,11 @@ steps = """
 """
 ```
 
-- [ ] **Step 3: Validate**
+- [x] **Step 3: Validate**
 
 Run: `cargo xtask qa lint` → PASS.
 
-- [ ] **Step 4: Commit, push and post the review verdict**
+- [x] **Step 4: Commit, push and post the review verdict**
 
 Commit: `docs(qa): add MSG-051..053 and the discovery invariant for the mDNS rename fix and re-query (#237)`
 Push: `git fetch && git push origin feature/issue-237-mdns-keep-name`
