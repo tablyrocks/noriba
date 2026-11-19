@@ -428,9 +428,12 @@ mod routed {
     #[test]
     fn esc_cancels_a_started_drag_and_never_reaches_the_pty() {
         let mut f = fx();
-        let (pb, pc) = (f.centre(f.b), f.centre(f.c));
-        f.down(MouseButton::Left, pb);
-        f.drag_to(pb, (pc.0, pc.1 + 30));
+        // A owns the fake session and stays active, so a leaked Esc would
+        // reach the PTY.
+        let (pa, pc) = (f.centre(f.a), f.centre(f.c));
+        f.down(MouseButton::Left, pa);
+        f.drag_to(pa, (pc.0, pc.1 + 30));
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
         let routed = f
             .router
             .route_key(&mut f.app, &mut f.host, 0x1B, 0, false, 1);
@@ -506,6 +509,7 @@ mod routed {
         f.router.render_frame(&mut f.app, &mut f.host);
         assert!(f.app.rail_drag().is_some_and(|d| d.started()));
         f.up(body);
+        assert_eq!(f.order(), vec![f.a, f.c, f.b], "the release reorders");
         assert!(
             f.host.sent.is_empty(),
             "no page events: {}",
