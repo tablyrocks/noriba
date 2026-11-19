@@ -197,6 +197,45 @@ fn a_sidebar_toggle_cancels_a_started_drag_and_a_release_moves_nothing() {
     assert_eq!(order(&mut app), vec![a, b, c]);
 }
 
+/// Full-window invalidations so far (Windows test windows count them).
+#[cfg(target_os = "windows")]
+fn invalidations(app: &App) -> Option<u32> {
+    Some(app.window().test_invalidation_counts().0)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn invalidations(_app: &App) -> Option<u32> {
+    None
+}
+
+#[test]
+fn a_cancel_drops_any_press_and_repaints_only_a_started_drag() {
+    let (mut app, _a, b, _c) = fx();
+    let p = centre(&app, b);
+
+    // No drag: nothing to drop, nothing to repaint.
+    let before = invalidations(&app);
+    app.cancel_rail_drag();
+    assert!(!app.is_rail_dragging());
+    assert_eq!(invalidations(&app), before);
+
+    // A press that never passed the threshold is dropped too, silently.
+    app.rail_drag_press(b, p);
+    assert!(app.is_rail_dragging());
+    let before = invalidations(&app);
+    app.cancel_rail_drag();
+    assert!(!app.is_rail_dragging(), "an unstarted press is dropped");
+    assert_eq!(invalidations(&app), before);
+
+    // A started drag has a floating tile: exactly one repaint removes it.
+    app.rail_drag_press(b, p);
+    assert!(app.rail_drag_move((p.0, p.1 + 40.0)));
+    let before = invalidations(&app);
+    app.cancel_rail_drag();
+    assert!(!app.is_rail_dragging());
+    assert_eq!(invalidations(&app), before.map(|n| n + 1));
+}
+
 #[test]
 fn the_cancelling_calls_without_a_drag_change_nothing() {
     let (mut app, a, b, c) = fx();

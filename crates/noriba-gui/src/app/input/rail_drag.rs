@@ -14,7 +14,7 @@ use crate::widget_tree::draw::gallery_sidebar_from_node;
 
 /// The pointer must move this far (DIP, either axis) from the press before a
 /// click on a tile turns into a drag.
-pub(super) const DRAG_THRESHOLD_DIP: f32 = 4.0;
+const DRAG_THRESHOLD_DIP: f32 = 4.0;
 
 /// #239: a press on a rail tile that may become a reorder drag.
 pub(in crate::app) struct RailDrag {

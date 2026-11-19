@@ -68,8 +68,9 @@ impl App {
 
     /// #238: the pointer now rests on `next`. No target is ever recorded in
     /// an unfocused window (Windows delivers hover to inactive windows) or
-    /// under a modal, nor while a rail tile is dragged (#239). Every path that hides a visible tooltip asks for a
-    /// full frame, or a macOS partial frame would leave a ghost box.
+    /// under a modal, nor while a rail tile is dragged (#239). Every path that
+    /// hides a visible tooltip asks for a full frame, or a macOS partial frame
+    /// would leave a ghost box.
     pub(crate) fn sync_tooltip_hover(&mut self, next: &Option<WidgetId>, now: Instant) {
         let target = if !self.state.window_state.focused
             || !self.state.modal_stack.is_empty()
