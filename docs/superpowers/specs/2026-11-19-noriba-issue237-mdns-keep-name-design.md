@@ -1,7 +1,7 @@
 # 設計仕様書: mDNS 名の維持と定期的な再問い合わせ
 
 - **Issue**: #237: Messaging: keep a peer's mDNS name across network changes and re-query periodically so a joined peer is not lost
-- **ステータス**: ドラフト（レビュー中）
+- **ステータス**: 承認済み（2026-11-19）。§5.2 は実装中のレビューを受けて改訂
 - **日付**: 2026-11-19
 - **作成者**: Claude & Yoichiro
 - **対象エリア**: area:messaging
@@ -111,8 +111,8 @@ probe をやめても、LAN 上の誰かが偽のレコードを流せること�
 - テストから短い値を渡せるように、`browse_peers_continuous` の中身を `browse_with(project_hash, table, BrowseTiming)` に分ける。`BrowseTiming { requery_every, clock_jump, now_wall: fn() -> SystemTime }` の既定値は上の定数と `SystemTime::now`。公開 API の `browse_peers_continuous` は既定値で呼ぶだけにする。
 - browse スレッドのループの各周で:
   1. 前回の出し直しから `requery_every` 経った（`Instant` で測る）、または前の周から壁時計が `clock_jump` 以上進んだ（壁時計が戻った場合は何もしない）なら、`daemon.browse(SERVICE_TYPE)` を出し直し、受信口を新しいものに差し替える。理由（`interval` / `wake`）を `tracing::debug!` に出す。
-  2. 出し直しに失敗したら、`SearchStopped` のときと同じく `warn!` を出してループを抜ける。
-- 差し替えた古い受信口は捨てる。mdns-sd は古い受信口への `SearchStarted` の送信に失敗した時点で、その問い合わせの繰り返しを止める（`exec_command_browse`、`service_daemon.rs:3970-3981`）。
+  2. 出し直しに失敗したとき、ループを抜けるのは `mdns_sd::Error::DaemonShutdown`（デーモンが終わっている）のときだけ。それ以外（`Again` = コマンドのキューが一時的に満杯など）は `warn!` を出し、今の受信口を使い続け、`last_browse` を今にして 1 間隔後にやり直す。一時的なエラー 1 回で発見が止まらないようにするため（実装中のレビューで変更）。
+- 差し替えた古い受信口はすぐには捨てない（実装中のレビューで変更）。デーモンが新しい受信口に切り替える前に古い受信口宛てに送ったイベント、特に `ServiceRemoved`（キャッシュの再送では戻ってこない）を落とすと、消えた相手が表に残り続けるため。古い受信口は毎周 `try_recv` で空にする（mdns-sd は受信口へ容量 10 の待ちありの送信をするので、読まずに置くとデーモン全体が止まる、`call_service_listener`）。新しい受信口に `SearchStarted` が届いたら、デーモンは同じ処理の中で受信口を切り替え済みなので、古い受信口を最後にもう一度空にして捨てる。捨てたあと、mdns-sd は古い受信口への `SearchStarted` の送信に失敗した時点で、その問い合わせの繰り返しを止める（`exec_command_browse`、`service_daemon.rs:3970-3981`）。
 - 出し直すと mdns-sd はキャッシュにある相手を `ServiceResolved` でもう一度送ってくる。`PeerTable::apply` は同じ fullname ならアドレスをまとめるだけなので、表は変わらない（世代は進み、待っている側が起きるが害はない）。
 - `stop_browse` は呼ばない。browse はデーモンごとに 1 つのまま（同じスレッドが受信口を差し替えるだけ）。UI スレッドは関わらない。
 - テスト用に、出し直した回数を `BrowseHandle::requery_count() -> u64`（`Arc<AtomicU64>`）で読めるようにする。
@@ -137,8 +137,9 @@ probe をやめても、LAN 上の誰かが偽のレコードを流せること�
 |---|---|---|
 | `the_registered_service_skips_probing_and_uses_a_noriba_host_label` | `terminal_service_info` の `requires_probe()` が false、SRV のホスト名が `noriba-` + 16 進 8 文字 + `.local.`、TXT `host` は渡した名前 | 失敗 |
 | `a_second_daemon_registering_the_same_instance_is_not_renamed` | 2 つのデーモンで同じインスタンスを登録し、2 つ目のデーモンの `monitor()` に `DaemonEvent::NameChange` が来ないこと（probe があると 2 つ目が `(2)` に改名される） | 失敗 |
-| `a_continuous_browse_requeries_after_the_interval` | `requery_every` を短くして browse し、`requery_count()` が増えること、その間も相手を受け取り続けること | 失敗（API がない） |
-| `a_wall_clock_jump_requeries_at_once` | `now_wall` を差し替えて壁時計を 1 時間進め、すぐに `requery_count()` が増えること。壁時計が戻ったときは増えないこと | 失敗 |
+| `a_continuous_browse_requeries_after_the_interval_and_keeps_receiving` | `requery_every` を短くして browse し、`requery_count()` が増えること、その間も相手を受け取り続けること | 失敗（API がない） |
+| `a_wall_clock_jump_requeries_at_once_and_a_step_back_does_not` | `now_wall` を差し替えて壁時計を 1 時間進め、すぐに `requery_count()` が増えること。壁時計が戻ったときは増えないこと | 失敗 |
+| `draining_a_retired_receiver_applies_its_queued_removal` | 古い受信口に残っていた `ServiceRemoved` を空にする処理で、表から相手が消えること | 失敗（処理がない） |
 | 既存の `a_continuous_browse_survives_a_stop_browse_on_the_same_daemon` | 変更後も通ること | 通る |
 
 `a_second_daemon...` は、実装前に失敗することを確認してから実装する（TDD）。

@@ -473,9 +473,9 @@ impl DiscoveryService {
                         // type and restarts its query backoff; once the retired
                         // receiver is dropped its re-query chain ends. The cache
                         // is kept (no `stop_browse`).
-                        tracing::debug!("mDNS browse re-issued ({reason})");
                         match swap_browse(&daemon, &mut receiver, &mut old, &project_hash, &table) {
                             Ok(()) => {
+                                tracing::debug!("mDNS browse re-issued ({reason})");
                                 last_browse = Instant::now();
                                 counter.fetch_add(1, Ordering::Relaxed);
                             }
@@ -493,10 +493,12 @@ impl DiscoveryService {
                         Ok(ServiceEvent::SearchStarted(_)) => {
                             // The daemon sends `SearchStarted` to a new listener
                             // and installs it in the same call on its single
-                            // thread, so once it shows up here nothing more is
-                            // addressed to the retired receiver and everything
-                            // meant for it is already queued: drain it once
-                            // more and drop it.
+                            // thread, so once it shows up here no more peer
+                            // events are addressed to the retired receiver
+                            // (its old re-query chain may still send it one
+                            // `SearchStarted`, which is ignored) and every
+                            // peer event meant for it is already queued: drain
+                            // it once more and drop it.
                             if let Some(retired) = old.take() {
                                 drain_events(|| retired.try_recv().ok(), &project_hash, &table);
                             }
