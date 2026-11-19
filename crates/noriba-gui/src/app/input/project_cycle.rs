@@ -17,8 +17,12 @@ pub(super) enum CycleDirection {
 pub(super) struct ProjectCycle {
     /// Display order (`App::project_cycle_order`) captured at cycle start
     /// and frozen for its duration, so successive presses index into a
-    /// stable list.
+    /// stable list. Frozen unless the display order changes mid-cycle
+    /// (`display_order_rev`, #239), which restarts the cycle.
     snapshot: Vec<ProjectId>,
+    /// `AppState::display_order_rev` when this cycle was created; a
+    /// differing value means `snapshot` is stale.
+    rev: u64,
     /// Index into `snapshot` of the project the cycle is currently
     /// previewing. Advances by +/-1 with wraparound per press.
     current: usize,
@@ -30,13 +34,26 @@ impl ProjectCycle {
     /// progress yet. No-ops when fewer than 2 projects exist (nothing to
     /// cycle to).
     pub(super) fn step(state: &mut Option<Self>, app: &mut App, dir: CycleDirection) {
+        // A reorder since the cycle started makes the snapshot stale:
+        // commit it (as a Ctrl release would) and start a new one below.
+        if state
+            .as_ref()
+            .is_some_and(|c| c.rev != app.state().display_order_rev)
+        {
+            *state = None;
+            app.commit_cycle_mru();
+        }
         let cycle = state.get_or_insert_with(|| {
             let snapshot = app.project_cycle_order();
             let active = app.state().active_project;
             let current = active
                 .and_then(|pid| snapshot.iter().position(|p| *p == pid))
                 .unwrap_or(0);
-            ProjectCycle { snapshot, current }
+            ProjectCycle {
+                snapshot,
+                rev: app.state().display_order_rev,
+                current,
+            }
         });
         let n = cycle.snapshot.len();
         if n < 2 {
