@@ -154,14 +154,14 @@ impl InputRouter {
         }
     }
 
-    /// Esc while a rail drag is started cancels it; its `WM_CHAR` is swallowed.
+    /// Esc while a rail drag is started cancels it. Esc's `WM_CHAR` never reaches
+    /// the PTY (`char_to_key_event` drops 0x1B), so nothing is armed for it.
     pub(super) fn cancel_rail_drag_on_esc(&mut self, app: &mut App, vk: u32) -> bool {
         if vk != 0x1B || !app.rail_drag().is_some_and(RailDrag::started) {
             return false;
         }
         app.cancel_rail_drag();
         app.invalidate();
-        self.expect_control_char(vk);
         true
     }
 }

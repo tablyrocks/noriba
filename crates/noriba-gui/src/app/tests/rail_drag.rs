@@ -426,6 +426,28 @@ mod routed {
     }
 
     #[test]
+    fn a_press_off_the_rail_after_a_lost_release_ends_the_stale_drag() {
+        let mut f = fx();
+        let (pa, pc) = (f.centre(f.a), f.centre(f.c));
+        f.down(MouseButton::Left, pa);
+        f.drag_to(pa, (pc.0, pc.1 + 30));
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
+        // The release was lost; the next press lands on the terminal body.
+        let r = f
+            .app
+            .main_terminal_body_rect()
+            .expect("terminal body drawn");
+        let s = f.app.present_scale();
+        let body = (
+            ((r.x + r.width / 2.0) * s) as i32,
+            ((r.y + r.height / 2.0) * s) as i32,
+        );
+        f.down(MouseButton::Left, body);
+        assert!(!f.app.is_rail_dragging(), "the stale drag is gone");
+        assert_eq!(f.order(), vec![f.a, f.b, f.c]);
+    }
+
+    #[test]
     fn esc_cancels_a_started_drag_and_never_reaches_the_pty() {
         let mut f = fx();
         // A owns the fake session and stays active, so a leaked Esc would
@@ -450,7 +472,7 @@ mod routed {
         let _ = f
             .router
             .route_key(&mut f.app, &mut f.host, 0x1B, 0, false, 1);
-        assert_eq!(f.fake.lock().unwrap().outgoing(), b"");
+        assert_eq!(f.fake.lock().unwrap().outgoing(), b"\x1b");
     }
 
     #[test]
@@ -502,14 +524,21 @@ mod routed {
                 .expect("viewer body drawn");
             ((l + r) / 2, (t + b) / 2)
         };
-        let pb = f.centre(f.b);
-        f.down(MouseButton::Left, pb);
-        f.mv((pb.0, pb.1 + 20));
+        // A (the active project, which owns the page) is dragged across it.
+        let (pa, pc) = (f.centre(f.a), f.centre(f.c));
+        f.down(MouseButton::Left, pa);
+        f.router.render_frame(&mut f.app, &mut f.host);
+        f.mv((pa.0, pa.1 + 20));
         f.mv(body);
         f.router.render_frame(&mut f.app, &mut f.host);
         assert!(f.app.rail_drag().is_some_and(|d| d.started()));
-        f.up(body);
-        assert_eq!(f.order(), vec![f.a, f.c, f.b], "the release reorders");
+        // A right press over the page during the drag goes nowhere.
+        f.down(MouseButton::Right, body);
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
+        let below_c = (pc.0, pc.1 + 30);
+        f.mv(below_c);
+        f.up(below_c);
+        assert_eq!(f.order(), vec![f.b, f.c, f.a], "the release reorders");
         assert!(
             f.host.sent.is_empty(),
             "no page events: {}",

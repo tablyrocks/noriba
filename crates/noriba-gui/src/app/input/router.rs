@@ -245,7 +245,7 @@ impl InputRouter {
     /// some digits do (Ctrl+Shift+6 gives 0x1E on US and JIS layouts) and
     /// still reach the shell: a known leak tracked in roadmap §5.3. The
     /// macOS scheme has no `TranslateMessage`.
-    pub(super) fn expect_control_char(&mut self, vk: u32) {
+    fn expect_control_char(&mut self, vk: u32) {
         if self.scheme == ShortcutScheme::Windows && (0x41..=0x5A).contains(&vk) {
             self.swallow_char = Some((vk - 0x40) as u16);
         }
@@ -678,7 +678,9 @@ impl InputRouter {
                 let route = app.dispatch(action);
                 app.invalidate();
                 // #239: a single left press on a rail tile may become a drag.
-                if let Some(pid) = rail_pid.filter(|_| self.click_count == 1) {
+                if let Some(pid) =
+                    rail_pid.filter(|_| button == MouseButton::Left && self.click_count == 1)
+                {
                     app.rail_drag_press(pid, (dip_x, dip_y));
                 }
                 if is_main_terminal_body {
