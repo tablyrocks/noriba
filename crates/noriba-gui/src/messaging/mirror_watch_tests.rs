@@ -155,3 +155,90 @@ fn a_changed_wants_goes_out_before_a_queued_seen() {
         Some(MirrorFrame::Heartbeat)
     );
 }
+
+fn test_shared() -> Shared {
+    Shared {
+        inbox: Arc::new(Mutex::new(RemoteInbox::default())),
+        desired: Mutex::new(HashMap::new()),
+        last_heard: Mutex::new(HashMap::new()),
+        outbox: Outbox::default(),
+        wake: Arc::new(|| {}),
+    }
+}
+
+fn screen() -> ScreenUpdate {
+    ScreenUpdate {
+        rows: Vec::new(),
+        cols: 1,
+        lines: 1,
+        cursor: noriba_messaging::mirror::WireCursor {
+            col: 0,
+            row: 0,
+            visible: true,
+            style: 0,
+        },
+        generation: 1,
+    }
+}
+
+fn peer_lost_or_gone(shared: &Shared) -> Vec<String> {
+    lock(&shared.inbox)
+        .events
+        .iter()
+        .filter(|e| matches!(e, InboxEvent::PeerLost { .. } | InboxEvent::PeerGone { .. }))
+        .map(|e| format!("{e:?}"))
+        .collect()
+}
+
+/// #249: the same peer process re-reached at a second endpoint (its TXT host
+/// changed) says `Hello` there, and that `open` shuts the first session. The
+/// first session ending must not take the peer's screens, receipt time or
+/// link from the live second one; the second one ending still does.
+#[test]
+fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
+    let shared = test_shared();
+    let p = PeerKey { instance: [7; 16] };
+    let old = shared.outbox.open(&p, true, true);
+    let new = shared.outbox.open(&p, true, true);
+    shared.heard(&p);
+    shared.put_screen(&p, [1; 16], screen());
+
+    end_session(&shared, p.clone(), &old);
+    assert!(
+        peer_lost_or_gone(&shared).is_empty(),
+        "{:?}",
+        peer_lost_or_gone(&shared)
+    );
+    assert!(lock(&shared.last_heard).contains_key(&p));
+    assert!(
+        lock(&shared.inbox)
+            .screens
+            .contains_key(&(p.clone(), [1; 16]))
+    );
+
+    end_session(&shared, p.clone(), &new);
+    assert_eq!(
+        peer_lost_or_gone(&shared).len(),
+        1,
+        "the live session ending is a loss"
+    );
+    assert!(!lock(&shared.last_heard).contains_key(&p));
+    assert!(lock(&shared.inbox).screens.is_empty());
+}
+
+/// #249: an endpoint that left the table reports its peer gone only when no
+/// other connection holds that peer.
+#[test]
+fn a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection() {
+    let shared = test_shared();
+    let p = PeerKey { instance: [8; 16] };
+    let conn = shared.outbox.open(&p, true, true);
+    report_peer_gone(&shared, p.clone());
+    assert!(
+        peer_lost_or_gone(&shared).is_empty(),
+        "a live connection holds it"
+    );
+    shared.outbox.close(&p, &conn);
+    report_peer_gone(&shared, p.clone());
+    assert_eq!(peer_lost_or_gone(&shared).len(), 1);
+}

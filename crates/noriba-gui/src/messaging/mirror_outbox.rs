@@ -164,15 +164,26 @@ impl Outbox {
         conn.is_some_and(|c| c.push_seen(terminal, epoch))
     }
 
-    /// The connection ended: forgets it and returns the seqs that never went out.
-    pub(crate) fn close(&self, peer: &PeerKey, conn: &Arc<Conn>) -> Vec<u64> {
-        {
+    /// The connection ended: forgets it and returns the seqs that never went
+    /// out, and whether `conn` was still the registered connection to `peer`
+    /// (false once a later `open` replaced it, #249). The check and the
+    /// removal share one lock, so no `open` slips in between.
+    pub(crate) fn close(&self, peer: &PeerKey, conn: &Arc<Conn>) -> (Vec<u64>, bool) {
+        let was_current = {
             let mut conns = lock(&self.conns);
-            if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+            let current = conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn));
+            if current {
                 conns.remove(peer);
             }
-        }
-        conn.drain()
+            current
+        };
+        (conn.drain(), was_current)
+    }
+
+    /// True while some connection to `peer` is registered, i.e. it said
+    /// `Hello` on a session that has not ended (#249).
+    pub(crate) fn has_live(&self, peer: &PeerKey) -> bool {
+        lock(&self.conns).contains_key(peer)
     }
 
     pub(crate) fn hold_writers(&self, hold: bool) {
@@ -203,7 +214,7 @@ mod tests {
         assert!(!outbox.send(&peer, input(999)));
         assert_eq!(conn.pop().unwrap().seq, 0);
         conn.mark_lost(0);
-        let left = outbox.close(&peer, &conn);
+        let left = outbox.close(&peer, &conn).0;
         assert_eq!(left.len(), MAX_QUEUED_INPUTS);
         assert_eq!(left[0], 0);
         assert!(!outbox.send(&peer, input(1)), "closed: nothing is queued");
@@ -215,7 +226,7 @@ mod tests {
         let peer = PeerKey { instance: [1; 16] };
         let conn = outbox.open(&peer, false, false);
         assert!(!outbox.send(&peer, input(1)));
-        assert!(outbox.close(&peer, &conn).is_empty());
+        assert!(outbox.close(&peer, &conn).0.is_empty());
     }
 
     #[test]
@@ -227,7 +238,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop().is_none());
         // Closing the stale connection leaves the new one registered.
-        assert_eq!(outbox.close(&peer, &old), vec![1]);
+        assert_eq!(outbox.close(&peer, &old).0, vec![1]);
         assert!(outbox.send(&peer, input(2)));
     }
 
@@ -240,6 +251,26 @@ mod tests {
         assert!(conn.pop_seen().is_none());
     }
 
+    /// #249: a peer re-reached at another endpoint gets a new connection whose
+    /// `open` replaces the old one; closing the old one must say it was no
+    /// longer current and leave the peer live.
+    #[test]
+    fn closing_a_replaced_connection_reports_it_and_keeps_the_peer_live() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true, true);
+        let new = outbox.open(&peer, true, true);
+        let (_, was_current) = outbox.close(&peer, &old);
+        assert!(!was_current, "the old connection had been replaced");
+        assert!(
+            outbox.has_live(&peer),
+            "the new connection still holds the peer"
+        );
+        let (_, was_current) = outbox.close(&peer, &new);
+        assert!(was_current);
+        assert!(!outbox.has_live(&peer));
+    }
+
     #[test]
     fn seen_is_not_carried_to_a_new_connection() {
         let outbox = Outbox::default();
@@ -249,7 +280,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop_seen().is_none());
         assert!(
-            outbox.close(&peer, &old).is_empty(),
+            outbox.close(&peer, &old).0.is_empty(),
             "a seen is no input seq"
         );
         assert!(outbox.send_seen(&peer, [2; 16], 4));
