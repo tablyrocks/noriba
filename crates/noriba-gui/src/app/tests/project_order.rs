@@ -29,10 +29,13 @@ fn move_active_project_reorders_the_display_and_the_cycle_order() {
 
 #[test]
 fn a_move_leaves_the_mru_alone() {
-    let (mut app, _a, _b, _c) = fx();
-    let before = app.project_mru();
+    let (mut app, a, b, c) = fx();
+    assert_eq!(app.project_mru(), vec![b, a, c]);
+    assert!(app.move_project(c, 0));
+    assert_eq!(app.project_cycle_order(), vec![c, a, b]);
+    assert_eq!(app.project_mru(), vec![b, a, c]);
     assert!(app.move_active_project(true));
-    assert_eq!(app.project_mru(), before);
+    assert_eq!(app.project_mru(), vec![b, a, c]);
 }
 
 #[test]

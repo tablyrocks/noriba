@@ -12,7 +12,10 @@ impl App {
             return false;
         }
         let moved = self.state.move_project(pid, to);
-        self.after_project_move(moved)
+        if moved {
+            self.after_project_move();
+        }
+        moved
     }
 
     /// #239: the active project one place up (`up`) or down (View menu).
@@ -25,15 +28,15 @@ impl App {
             return false;
         };
         let moved = self.state.move_project_by(active, if up { -1 } else { 1 });
-        self.after_project_move(moved)
-    }
-
-    /// Save the new order and repaint when a move happened.
-    fn after_project_move(&self, moved: bool) -> bool {
         if moved {
-            self.mark_dirty();
-            self.invalidate();
+            self.after_project_move();
         }
         moved
+    }
+
+    /// Save the new order and repaint after a move happened.
+    fn after_project_move(&self) {
+        self.mark_dirty();
+        self.invalidate();
     }
 }
