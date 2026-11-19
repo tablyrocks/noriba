@@ -600,7 +600,7 @@ fn mouse_wheel_scrolls_scheme_list() {
     assert_eq!(state.scheme_list_selected_row, 0);
     assert_eq!(state.selected_scheme_id, "noriba-dark");
 
-    // 27 schemes - 4 visible = 23 max scroll.
+    // 29 schemes - 4 visible = 25 max scroll.
     state.scroll_scheme_list(20);
     assert_eq!(state.scheme_list_scroll_top, 21);
 
@@ -608,9 +608,9 @@ fn mouse_wheel_scrolls_scheme_list() {
     state.scroll_scheme_list(-2);
     assert_eq!(state.scheme_list_scroll_top, 19);
 
-    // Scrolling past bottom clamps at 23.
+    // Scrolling past bottom clamps at 25.
     state.scroll_scheme_list(10);
-    assert_eq!(state.scheme_list_scroll_top, 23);
+    assert_eq!(state.scheme_list_scroll_top, 25);
 
     // Scrolling past top clamps at 0.
     state.scroll_scheme_list(-30);
@@ -633,7 +633,7 @@ fn scheme_scrollbar_drag_updates_scroll_top() {
 
     // Drag to bottom of usable track
     state.drag_scheme_scrollbar_to(270.0);
-    assert_eq!(state.scheme_list_scroll_top, 23);
+    assert_eq!(state.scheme_list_scroll_top, 25);
 
     // Drag back to top.
     state.drag_scheme_scrollbar_to(200.0);

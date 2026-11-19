@@ -1,5 +1,5 @@
 area = "appearance"
-title = "App themes (v0.5.3 / #110): 12 concepts x Light / Dark (24 themes), Appearance tab, dark window chrome"
+title = "App themes (v0.5.3 / #110): 13 concepts x Light / Dark (26 themes), Appearance tab, dark window chrome"
 
 [[item]]
 id = "APPEAR-001"
@@ -22,7 +22,7 @@ tests = [
 
 [[item]]
 id = "APPEAR-002"
-title = "24 theme palettes: contrast rules (WCAG 4.5:1 text, 3:1 accents, active sidebar states), all distinct, finish follows fixed rules, danger in red family, 8-Bit uses only pure 00/FF digital RGB"
+title = "26 theme palettes: contrast rules (WCAG 4.5:1 text, 3:1 accents, active sidebar states), all distinct, finish follows fixed rules, danger in red family, 8-Bit uses only pure 00/FF digital RGB"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"
@@ -80,6 +80,7 @@ tests = [
   "noriba-gui[test:settings_tabs]::appearance_tab_starts_from_the_applied_theme",
   "noriba-gui[test:settings_tabs]::appearance_focus_order_and_mode_toggle",
   "noriba-gui[test:settings_tabs]::arrows_move_inside_the_4x2_tiles_without_wrapping",
+  "noriba-gui[test:settings_tabs]::arrows_reach_partial_fourth_row_christmas_tile_without_overflow",
   "noriba-gui[test:settings_tabs]::tiles_show_each_concept_in_the_selected_mode",
   "noriba-gui[test:settings_tabs]::reopening_settings_shows_the_applied_theme_selected",
   "noriba-gui[test:settings_tabs]::appearance_controls_take_clicks_only_on_their_tab",

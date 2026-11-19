@@ -26,7 +26,7 @@ impl ColorSchemePreset {
     }
 }
 
-pub static BUILTIN_SCHEMES: [ColorSchemePreset; 27] = [
+pub static BUILTIN_SCHEMES: [ColorSchemePreset; 29] = [
     // 1. noriba-dark: default dark theme
     ColorSchemePreset {
         id: "noriba-dark",
@@ -864,6 +864,68 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 27] = [
             RgbColor(3, 237, 249),
         ],
     },
+    // 28. christmas-dark: cozy evergreen & holly red dark theme
+    ColorSchemePreset {
+        id: "christmas-dark",
+        display_name: "Christmas Dark",
+        default_fg: RgbColor(234, 230, 223),
+        default_bg: RgbColor(15, 26, 20),
+        selection_bg: RgbColor(99, 34, 41),
+        palette: [
+            RgbColor(67, 87, 75),
+            RgbColor(235, 91, 99),
+            RgbColor(74, 194, 125),
+            RgbColor(232, 185, 72),
+            RgbColor(92, 156, 230),
+            RgbColor(201, 109, 216),
+            RgbColor(72, 191, 194),
+            RgbColor(212, 207, 199),
+            RgbColor(106, 127, 114),
+            RgbColor(255, 125, 133),
+            RgbColor(114, 224, 158),
+            RgbColor(255, 214, 110),
+            RgbColor(130, 183, 255),
+            RgbColor(224, 142, 235),
+            RgbColor(115, 220, 224),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(15, 26, 20),
+            RgbColor(235, 91, 99),
+            RgbColor(74, 194, 125),
+        ],
+    },
+    // 29. christmas-light: warm snow & holly red light theme
+    ColorSchemePreset {
+        id: "christmas-light",
+        display_name: "Christmas Light",
+        default_fg: RgbColor(31, 38, 33),
+        default_bg: RgbColor(250, 246, 240),
+        selection_bg: RgbColor(245, 213, 216),
+        palette: [
+            RgbColor(42, 51, 45),
+            RgbColor(191, 36, 46),
+            RgbColor(25, 117, 66),
+            RgbColor(154, 103, 0),
+            RgbColor(29, 95, 168),
+            RgbColor(140, 48, 156),
+            RgbColor(15, 122, 125),
+            RgbColor(94, 88, 79),
+            RgbColor(90, 102, 94),
+            RgbColor(222, 53, 64),
+            RgbColor(34, 145, 84),
+            RgbColor(184, 125, 0),
+            RgbColor(43, 118, 201),
+            RgbColor(171, 62, 189),
+            RgbColor(21, 150, 153),
+            RgbColor(133, 125, 113),
+        ],
+        preview_dots: [
+            RgbColor(250, 246, 240),
+            RgbColor(191, 36, 46),
+            RgbColor(25, 117, 66),
+        ],
+    },
 ];
 
 /// Returns all built-in color scheme presets.
@@ -885,7 +947,7 @@ mod tests {
     #[test]
     fn builtin_color_schemes_count() {
         let schemes = builtin_color_schemes();
-        assert_eq!(schemes.len(), 27);
+        assert_eq!(schemes.len(), 29);
     }
 
     #[test]
@@ -918,6 +980,8 @@ mod tests {
             "tokyo-night",
             "kanagawa-wave",
             "synthwave-84",
+            "christmas-dark",
+            "christmas-light",
         ];
 
         for id in expected_ids {
@@ -955,6 +1019,8 @@ mod tests {
             "tokyo-night",
             "kanagawa-wave",
             "synthwave-84",
+            "christmas-dark",
+            "christmas-light",
         ];
 
         for id in new_ids {

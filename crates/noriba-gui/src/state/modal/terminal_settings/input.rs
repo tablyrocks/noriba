@@ -190,9 +190,9 @@ impl TerminalSettingsState {
                 let (row, col) = (i / 4, i % 4);
                 let (row, col) = match vk {
                     VK_LEFT if col > 0 => (row, col - 1),
-                    VK_RIGHT if col < 3 => (row, col + 1),
+                    VK_RIGHT if col < 3 && i + 1 < ThemeConcept::ALL.len() => (row, col + 1),
                     VK_UP if row > 0 => (row - 1, col),
-                    VK_DOWN if row + 1 < ThemeConcept::ALL.len() / 4 => (row + 1, col),
+                    VK_DOWN if (row + 1) * 4 + col < ThemeConcept::ALL.len() => (row + 1, col),
                     _ => (row, col),
                 };
                 self.app_theme.concept = ThemeConcept::ALL[row * 4 + col];

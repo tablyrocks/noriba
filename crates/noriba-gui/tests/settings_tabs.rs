@@ -686,6 +686,35 @@ fn arrows_move_inside_the_4x2_tiles_without_wrapping() {
 }
 
 #[test]
+fn arrows_reach_partial_fourth_row_christmas_tile_without_overflow() {
+    use ThemeConcept as C;
+    let mut s = appearance_state(AppTheme {
+        concept: C::EightBit,
+        mode: ThemeMode::Light,
+    });
+    s.focused_control = TerminalSettingsFocus::ThemeTiles;
+    let key = |s: &mut TerminalSettingsState, vk| {
+        s.handle_key(vk, KeyMods::default(), None);
+    };
+    key(&mut s, VK_DOWN);
+    assert_eq!(
+        s.app_theme.concept,
+        C::Christmas,
+        "EightBit (2,0) -> Christmas (3,0)"
+    );
+    key(&mut s, VK_RIGHT);
+    assert_eq!(s.app_theme.concept, C::Christmas, "no cell at (3,1)");
+    key(&mut s, VK_DOWN);
+    assert_eq!(s.app_theme.concept, C::Christmas, "bottom edge on row 3");
+    key(&mut s, VK_UP);
+    assert_eq!(
+        s.app_theme.concept,
+        C::EightBit,
+        "Christmas (3,0) -> EightBit (2,0)"
+    );
+}
+
+#[test]
 fn tiles_show_each_concept_in_the_selected_mode() {
     let mut modal = settings_modal().with_appearance(AppTheme {
         concept: ThemeConcept::Meadow,
@@ -697,7 +726,7 @@ fn tiles_show_each_concept_in_the_selected_mode() {
     else {
         panic!("terminal settings view");
     };
-    assert_eq!(view.theme_tiles.len(), 12);
+    assert_eq!(view.theme_tiles.len(), 13);
     let names: Vec<&str> = view.theme_tiles.iter().map(|t| t.name).collect();
     assert_eq!(
         names,
@@ -713,7 +742,8 @@ fn tiles_show_each_concept_in_the_selected_mode() {
             "8-Bit",
             "Green CRT",
             "Amber CRT",
-            "Mono CRT"
+            "Mono CRT",
+            "Christmas"
         ]
     );
     let dark_ocean = Palette::for_theme(AppTheme {

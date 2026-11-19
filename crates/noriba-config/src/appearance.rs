@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The 12 theme concepts, in tile order (spec D1 + 1980s retro concepts).
+/// The 13 theme concepts, in tile order (spec D1 + 1980s retro concepts + Christmas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemeConcept {
     #[default]
@@ -18,10 +18,11 @@ pub enum ThemeConcept {
     GreenCrt,
     AmberCrt,
     MonoCrt,
+    Christmas,
 }
 
 impl ThemeConcept {
-    pub const ALL: [ThemeConcept; 12] = [
+    pub const ALL: [ThemeConcept; 13] = [
         ThemeConcept::Sky,
         ThemeConcept::Ocean,
         ThemeConcept::Mountain,
@@ -34,6 +35,7 @@ impl ThemeConcept {
         ThemeConcept::GreenCrt,
         ThemeConcept::AmberCrt,
         ThemeConcept::MonoCrt,
+        ThemeConcept::Christmas,
     ];
 
     /// The value stored in `settings.toml`.
@@ -51,6 +53,7 @@ impl ThemeConcept {
             ThemeConcept::GreenCrt => "green-crt",
             ThemeConcept::AmberCrt => "amber-crt",
             ThemeConcept::MonoCrt => "mono-crt",
+            ThemeConcept::Christmas => "christmas",
         }
     }
 
@@ -69,6 +72,7 @@ impl ThemeConcept {
             ThemeConcept::GreenCrt => "Green CRT",
             ThemeConcept::AmberCrt => "Amber CRT",
             ThemeConcept::MonoCrt => "Mono CRT",
+            ThemeConcept::Christmas => "Christmas",
         }
     }
 
@@ -122,7 +126,7 @@ impl ThemeMode {
     }
 }
 
-/// One of the 24 app themes.
+/// One of the 26 app themes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct AppTheme {
     pub concept: ThemeConcept,
@@ -246,7 +250,8 @@ mod tests {
                 "eightbit",
                 "green-crt",
                 "amber-crt",
-                "mono-crt"
+                "mono-crt",
+                "christmas"
             ]
         );
         for c in ThemeConcept::ALL {

@@ -238,5 +238,25 @@
     "status_running_on_header": "#3B82F6",
     "status_success_on_header": "#22C55E",
     "status_failed_on_header": "#EF4444"
+  },
+  "christmas-light": {
+    "attention": "#9E5600",
+    "attention_on_header": "#9E5600",
+    "status_running": "#276BF4",
+    "status_success": "#198639",
+    "status_failed": "#E41B14",
+    "status_running_on_header": "#5C9BFF",
+    "status_success_on_header": "#38B860",
+    "status_failed_on_header": "#E41B14"
+  },
+  "christmas-dark": {
+    "attention": "#FBBF24",
+    "attention_on_header": "#FBBF24",
+    "status_running": "#3D93F5",
+    "status_success": "#22C55E",
+    "status_failed": "#F1625D",
+    "status_running_on_header": "#3D93F5",
+    "status_success_on_header": "#22C55E",
+    "status_failed_on_header": "#F1625D"
   }
 }

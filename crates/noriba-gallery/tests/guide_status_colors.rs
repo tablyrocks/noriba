@@ -1,5 +1,5 @@
 //! #158: `docs/guide/tools/status_colors.json` feeds the theme guide's status
-//! swatches; it must equal `Palette::for_theme` for all 24 themes, so a palette
+//! swatches; it must equal `Palette::for_theme` for all 26 themes, so a palette
 //! tweak cannot leave the guide stale. Regenerate the JSON from the palette
 //! (and the guide swatches) when this fails.
 
@@ -77,7 +77,7 @@ fn guide_status_colors_match_the_palette_for_every_theme() {
     let text = std::fs::read_to_string(path).expect("status_colors.json");
     let json = from_json(&text);
     let palette = from_palette();
-    assert_eq!(json.len(), 24, "one entry per theme");
+    assert_eq!(json.len(), 26, "one entry per theme");
     assert_eq!(
         json, palette,
         "status_colors.json is stale: regenerate it from Palette::for_theme"
