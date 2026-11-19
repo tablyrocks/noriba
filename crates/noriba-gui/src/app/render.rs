@@ -461,6 +461,7 @@ impl App {
             now,
             self.home_dir.as_deref(),
         );
+        tree.set_rail_drag(self.rail_drag_view());
         apply_session_badges(
             &mut tree,
             &self.state,

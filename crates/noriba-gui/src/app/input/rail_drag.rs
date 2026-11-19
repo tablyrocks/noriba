@@ -79,14 +79,12 @@ impl App {
         let (pid, press_y) = (drag.pid, drag.press.1);
         // The tile rect in `last_tree` already carries the press-time reveal
         // scroll; without it the grip falls back to the tile's middle.
-        let tile_top = self.last_tree.as_ref().and_then(|tree| {
-            tree.nodes.iter().find_map(|n| match n {
-                WidgetNode::Sidebar { tiles, .. } => {
-                    tiles.iter().find(|t| t.pid == pid).map(|t| t.rect.y)
-                }
-                _ => None,
-            })
-        });
+        let tile_top = match self.last_sidebar_node() {
+            Some(WidgetNode::Sidebar { tiles, .. }) => {
+                tiles.iter().find(|t| t.pid == pid).map(|t| t.rect.y)
+            }
+            _ => None,
+        };
         let grab_dy = tile_top.map_or(ProjectRail::CELL_PX / 2.0, |top| press_y - top);
         if let Some(drag) = self.rail_drag.as_mut() {
             drag.grab_dy = grab_dy;
@@ -104,19 +102,18 @@ impl App {
         if !drag.started {
             return;
         }
-        let Some(source) = self.state.projects.iter().position(|p| p.id == drag.pid) else {
+        // The source index and the slots both come from the same Sidebar
+        // node, so a project removed since the last frame cannot skew them.
+        let Some(node) = self.last_sidebar_node() else {
             return;
         };
-        let Some(rail) = self
-            .last_tree
-            .as_ref()
-            .and_then(|tree| {
-                tree.nodes
-                    .iter()
-                    .find_map(|n| gallery_sidebar_from_node(n, None))
-            })
-            .map(|sidebar| sidebar.rail)
-        else {
+        let WidgetNode::Sidebar { tiles, .. } = node else {
+            return;
+        };
+        let Some(source) = tiles.iter().position(|t| t.pid == drag.pid) else {
+            return;
+        };
+        let Some(rail) = gallery_sidebar_from_node(node, None).map(|sidebar| sidebar.rail) else {
             return;
         };
         let view = RailDragView {

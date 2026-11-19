@@ -51,6 +51,7 @@ fn fixture_tree() -> WidgetTree {
                 panel_scroll_y: 0.0,
                 current_heading: Some("GENERAL · 1".into()),
                 elsewhere_heading: None,
+                drag: None,
             },
             WidgetNode::Splitter {
                 rect: Rect::new(288.0, 0.0, 6.0, 800.0),
@@ -123,6 +124,22 @@ fn walks_1_node_per_variant() {
         seen[idx] = true;
     }
     assert!(seen.iter().all(|&s| s), "not every variant was visited");
+}
+
+/// #239: the node's drag reaches the gallery rail, so `draw_sidebar` draws it.
+#[test]
+fn the_node_drag_reaches_the_gallery_rail() {
+    let mut tree = fixture_tree();
+    let plain = gallery_sidebar_from_node(&tree.nodes[0], None).expect("a sidebar");
+    assert_eq!(plain.rail.drag, None);
+    let view = noriba_gallery::widgets::RailDragView {
+        source: 0,
+        pointer_y: 60.0,
+        grab_dy: 10.0,
+    };
+    tree.set_rail_drag(Some(view));
+    let dragged = gallery_sidebar_from_node(&tree.nodes[0], None).expect("a sidebar");
+    assert_eq!(dragged.rail.drag, Some(view));
 }
 
 #[test]

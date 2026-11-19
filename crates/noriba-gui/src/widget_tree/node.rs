@@ -253,6 +253,9 @@ pub enum WidgetNode {
         current_heading: Option<String>,
         /// `None` while collapsed or when ELSEWHERE is empty.
         elsewhere_heading: Option<String>,
+        /// #239: the reorder drag to draw, set by `App` after the build;
+        /// `None` otherwise.
+        drag: Option<noriba_gallery::widgets::RailDragView>,
     },
     Splitter {
         rect: Rect,

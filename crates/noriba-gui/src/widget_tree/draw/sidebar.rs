@@ -149,6 +149,7 @@ pub(crate) fn gallery_sidebar_from_node(
         panel_scroll_y,
         current_heading,
         elsewhere_heading,
+        drag,
     } = node
     else {
         return None;
@@ -160,7 +161,8 @@ pub(crate) fn gallery_sidebar_from_node(
     let rail = ProjectRail::new(Rect::default())
         .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
         .with_scroll_y(*rail_scroll_y)
-        .with_motion(rail_motion);
+        .with_motion(rail_motion)
+        .with_drag(*drag);
     let mut panel = SidebarPanel::new(Rect::default());
     if let Some(heading) = current_heading {
         panel = panel.with_current(section(heading, current, bounce));
