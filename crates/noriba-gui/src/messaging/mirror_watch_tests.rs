@@ -242,3 +242,30 @@ fn a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection() {
     report_peer_gone(&shared, p.clone());
     assert_eq!(peer_lost_or_gone(&shared).len(), 1);
 }
+
+fn stale_events(shared: &Shared) -> usize {
+    lock(&shared.inbox)
+        .events
+        .iter()
+        .filter(|e| matches!(e, InboxEvent::PeerStale { stale: true, .. }))
+        .count()
+}
+
+/// #249 review: a replaced session whose old path went silent times out
+/// after the peer said `Hello` on a new endpoint; it must not mark the live
+/// peer stale. The current session timing out still does.
+#[test]
+fn only_the_current_session_timing_out_marks_the_peer_stale() {
+    let shared = test_shared();
+    let p = PeerKey { instance: [9; 16] };
+    let old = shared.outbox.open(&p, true, true);
+    let new = shared.outbox.open(&p, true, true);
+    report_stale(&shared, &p, &old);
+    assert_eq!(
+        stale_events(&shared),
+        0,
+        "the replaced session is not the peer's link"
+    );
+    report_stale(&shared, &p, &new);
+    assert_eq!(stale_events(&shared), 1);
+}

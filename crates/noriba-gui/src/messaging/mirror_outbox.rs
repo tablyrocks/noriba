@@ -89,11 +89,15 @@ impl Conn {
     }
 
     /// Sleeps until an input is queued, the connection is shut down or `turn`
-    /// passes, whichever comes first.
+    /// passes, whichever comes first; on a connection already shut it sleeps
+    /// the whole `turn` (unless woken), since nothing more will be queued.
     pub(crate) fn wait(&self, turn: Duration) {
         let st = lock(&self.state);
         let idle = st.queue.is_empty() || self.hold.load(Ordering::Acquire);
-        if st.open && idle && st.seen.is_empty() {
+        // A shut connection (replaced by a newer `open`, #249) has nothing
+        // more to send: take the turn too, so its writer does not spin until
+        // the session's reader ends.
+        if !st.open || (idle && st.seen.is_empty()) {
             let _ = self.wake.wait_timeout(st, turn);
         }
     }
@@ -180,10 +184,24 @@ impl Outbox {
         (conn.drain(), was_current)
     }
 
-    /// True while some connection to `peer` is registered, i.e. it said
-    /// `Hello` on a session that has not ended (#249).
-    pub(crate) fn has_live(&self, peer: &PeerKey) -> bool {
-        lock(&self.conns).contains_key(peer)
+    /// Runs `f` only while `conn` is the registered connection to `peer`
+    /// (#249). `f` runs under the registry lock, so no `open` of a newer
+    /// connection lands between the check and what `f` reports.
+    pub(crate) fn if_current(&self, peer: &PeerKey, conn: &Arc<Conn>, f: impl FnOnce()) {
+        let conns = lock(&self.conns);
+        if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+            f();
+        }
+    }
+
+    /// Runs `f` only while no connection to `peer` is registered, i.e. no
+    /// session to it said `Hello` and is still going (#249). Same lock rule as
+    /// `if_current`.
+    pub(crate) fn if_none(&self, peer: &PeerKey, f: impl FnOnce()) {
+        let conns = lock(&self.conns);
+        if !conns.contains_key(peer) {
+            f();
+        }
     }
 
     pub(crate) fn hold_writers(&self, hold: bool) {
@@ -260,15 +278,34 @@ mod tests {
         let peer = PeerKey { instance: [1; 16] };
         let old = outbox.open(&peer, true, true);
         let new = outbox.open(&peer, true, true);
+        let mut ran = Vec::new();
+        outbox.if_current(&peer, &old, || ran.push("old current"));
+        outbox.if_current(&peer, &new, || ran.push("new current"));
+        assert_eq!(ran, vec!["new current"]);
         let (_, was_current) = outbox.close(&peer, &old);
         assert!(!was_current, "the old connection had been replaced");
-        assert!(
-            outbox.has_live(&peer),
-            "the new connection still holds the peer"
-        );
+        outbox.if_none(&peer, || ran.push("none while new is live"));
         let (_, was_current) = outbox.close(&peer, &new);
         assert!(was_current);
-        assert!(!outbox.has_live(&peer));
+        outbox.if_none(&peer, || ran.push("none"));
+        assert_eq!(ran, vec!["new current", "none"]);
+    }
+
+    /// #249 review: a shut connection's writer must not spin; `wait` still
+    /// takes its turn.
+    #[test]
+    fn waiting_on_a_shut_connection_still_takes_the_turn() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true, true);
+        let _new = outbox.open(&peer, true, true);
+        let start = std::time::Instant::now();
+        old.wait(Duration::from_millis(50));
+        assert!(
+            start.elapsed() >= Duration::from_millis(40),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

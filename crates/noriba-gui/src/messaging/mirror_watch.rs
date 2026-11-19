@@ -387,7 +387,7 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
         }
     };
 
-    read_loop(&mut reader, &mut read_stream, &ctx, &peer);
+    read_loop(&mut reader, &mut read_stream, &ctx, &peer, &conn);
 
     ended.store(true, Ordering::Release);
     let _ = ctl.shutdown(Shutdown::Both);
@@ -402,9 +402,22 @@ fn run_client(ctx: ClientCtx) -> ClientEnd {
 /// peer process now (#249: its TXT host changed while its instance and port
 /// stayed, so it shows up under a new endpoint key).
 fn report_peer_gone(shared: &Shared, peer: PeerKey) {
-    if !shared.outbox.has_live(&peer) {
-        shared.push(InboxEvent::PeerGone { peer });
-    }
+    shared.outbox.if_none(&peer, || {
+        shared.push(InboxEvent::PeerGone { peer: peer.clone() })
+    });
+}
+
+/// A session's read timed out: the UI marks the peer stale, but only while
+/// this session's connection is still the peer's (#249 review). A replaced
+/// session on a dead old path times out up to `MIRROR_STALE` after the peer
+/// said `Hello` on its new endpoint, and the peer is live there.
+fn report_stale(shared: &Shared, peer: &PeerKey, conn: &Arc<Conn>) {
+    shared.outbox.if_current(peer, conn, || {
+        shared.push(InboxEvent::PeerStale {
+            peer: peer.clone(),
+            stale: true,
+        });
+    });
 }
 
 /// A session that had said `Hello` ended: its screens and receipt time go,
@@ -412,9 +425,11 @@ fn report_peer_gone(shared: &Shared, peer: PeerKey) {
 /// Inputs that never went out are dropped with the connection and reported.
 ///
 /// #249: when the same peer process said `Hello` on another endpoint, that
-/// connection's `open` replaced and shut this one, so this session ends while
-/// the peer is live elsewhere. Then only this connection's own inputs are
-/// ours: the screens, receipt time and link belong to the newer session.
+/// connection's `open` replaced this one (the publisher then closes this
+/// subscriber, or this endpoint is closed when it leaves the table), so this
+/// session ends while the peer is live elsewhere. Then only this connection's
+/// own inputs are ours: the screens, receipt time and link belong to the
+/// newer session.
 fn end_session(shared: &Shared, peer: PeerKey, conn: &Arc<Conn>) {
     let (seqs, was_current) = shared.outbox.close(&peer, conn);
     if !seqs.is_empty() {
@@ -458,17 +473,20 @@ fn apply_terminal_list(
 /// A `Screen` is applied only for a terminal the peer listed (`Terminals`,
 /// minus `Gone`), so a passcode holder cannot make this side build grids for
 /// made-up ids.
-fn read_loop(reader: &mut FrameReader, stream: &mut TcpStream, ctx: &ClientCtx, peer: &PeerKey) {
+fn read_loop(
+    reader: &mut FrameReader,
+    stream: &mut TcpStream,
+    ctx: &ClientCtx,
+    peer: &PeerKey,
+    conn: &Arc<Conn>,
+) {
     let mut current: HashMap<TerminalUuid, Vec<Row>> = HashMap::new();
     let mut known: HashSet<TerminalUuid> = HashSet::new();
     while !ctx.flags.raised() {
         let frame = match read_frame(reader, stream) {
             Ok(f) => f,
             Err(ReadFail::Timeout) => {
-                ctx.shared.push(InboxEvent::PeerStale {
-                    peer: peer.clone(),
-                    stale: true,
-                });
+                report_stale(&ctx.shared, peer, conn);
                 return;
             }
             Err(_) => return,
