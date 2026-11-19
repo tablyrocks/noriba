@@ -440,6 +440,7 @@ mod frame_policy;
 mod frame_stats;
 mod preview_cache;
 mod previews;
+mod project_order;
 mod remote;
 mod render;
 mod sidebar;
