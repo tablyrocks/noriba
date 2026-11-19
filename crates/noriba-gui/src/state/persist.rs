@@ -129,6 +129,7 @@ impl AppState {
             remote: Default::default(), // #87: runtime-only, never persisted
             remote_input: None,
             next_reply_seq: 0,
+            display_order_rev: 0, // #239: runtime-only, never persisted
         };
         // #87: a remote active terminal is saved as `None`; select the
         // active project's first local terminal instead of nothing.
