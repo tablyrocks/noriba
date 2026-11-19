@@ -183,6 +183,9 @@ fn a_modal_cancels_a_started_drag_and_a_release_moves_nothing() {
     started_drag_below_c(&mut app, b, c);
     app.push_modal(Modal::exit_app(0));
     assert!(!app.is_rail_dragging());
+    // Release after the modal closes: `move_project` refuses under an open
+    // modal, so only a drag that survived the push could reorder now.
+    let _ = app.pop_modal();
     app.rail_drag_release();
     assert_eq!(order(&mut app), vec![a, b, c]);
 }

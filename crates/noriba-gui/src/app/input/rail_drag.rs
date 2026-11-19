@@ -170,7 +170,6 @@ impl InputRouter {
             return false;
         }
         app.cancel_rail_drag();
-        app.invalidate();
         true
     }
 }
