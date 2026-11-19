@@ -613,25 +613,61 @@ fn a_nan_pointer_gives_the_last_slot_without_panicking() {
 }
 
 #[test]
-fn the_insertion_line_stays_in_the_list_when_the_pointer_is_outside_it() {
-    let r = scrolled_overflowing_rail();
-    let list = r.list_rect();
-    for y in [list.y - 40.0, list.bottom() + 40.0] {
-        let d = RailDragView {
-            pointer_y: y,
-            ..drag(10)
-        };
-        assert!(r.drop_moves(&d));
-        let lines = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
-        assert_eq!(lines.len(), 1);
-        let mid = (lines[0].0.top + lines[0].0.bottom) / 2.0;
-        assert!(
-            mid >= list.y && mid <= list.bottom(),
-            "line at {mid} outside the list {}..{}",
+fn the_insertion_line_stays_in_the_list_at_every_scroll_offset() {
+    let base = rail(20, 300.0);
+    let list = base.list_rect();
+    let max = base.max_scroll();
+    let mut moving = 0;
+    let mut step = 0.0_f32;
+    while step <= max {
+        let r = base.clone().with_scroll_y(step);
+        for y in [
+            list.y - 40.0,
             list.y,
-            list.bottom()
-        );
+            list.y + 2.0,
+            list.bottom() - 2.0,
+            list.bottom(),
+            list.bottom() + 40.0,
+        ] {
+            let d = RailDragView {
+                pointer_y: y,
+                ..drag(10)
+            };
+            if !r.drop_moves(&d) {
+                continue;
+            }
+            moving += 1;
+            let lines = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
+            assert_eq!(lines.len(), 1);
+            let (top, bottom) = (lines[0].0.top, lines[0].0.bottom);
+            assert!(
+                top >= list.y && bottom <= list.bottom(),
+                "scroll {step}, pointer {y}: line {top}..{bottom} outside the list {}..{}",
+                list.y,
+                list.bottom()
+            );
+        }
+        step += 0.5;
     }
+    assert!(moving > 1000, "the sweep covered {moving} moving drops");
+}
+
+#[test]
+fn every_slot_stays_reachable_over_the_scroll_range() {
+    let base = rail(20, 300.0);
+    let list = base.list_rect();
+    let mut seen = [false; 21];
+    let mut step = 0.0_f32;
+    while step <= base.max_scroll() {
+        let r = base.clone().with_scroll_y(step);
+        let mut y = list.y - 10.0;
+        while y <= list.bottom() + 10.0 {
+            seen[r.drop_slot(y)] = true;
+            y += 1.0;
+        }
+        step += 0.5;
+    }
+    assert!(seen.iter().all(|s| *s), "unreachable slots: {seen:?}");
 }
 
 #[test]
