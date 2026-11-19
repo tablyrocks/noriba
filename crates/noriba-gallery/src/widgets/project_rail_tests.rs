@@ -569,6 +569,71 @@ fn drop_slot_clamps_outside_the_list() {
     assert_eq!(rail(0, 600.0).drop_slot(50.0), 0);
 }
 
+/// A scrolled, overflowing rail: the end slots are scrolled out, so only a clamped pointer
+/// keeps the slot at the visible edge.
+fn scrolled_overflowing_rail() -> ProjectRail {
+    let r = rail(20, 300.0);
+    let mid = r.max_scroll() / 2.0;
+    assert!(mid > 0.0);
+    r.with_scroll_y(mid)
+}
+
+#[test]
+fn drop_slot_outside_an_overflowing_scrolled_list_is_the_slot_at_the_edge() {
+    let r = scrolled_overflowing_rail();
+    let list = r.list_rect();
+    assert_eq!(r.drop_slot(list.y - 20.0), r.drop_slot(list.y));
+    assert_eq!(r.drop_slot(list.y - 5000.0), r.drop_slot(list.y));
+    assert_eq!(
+        r.drop_slot(list.bottom() + 20.0),
+        r.drop_slot(list.bottom())
+    );
+    assert_eq!(
+        r.drop_slot(list.bottom() + 5000.0),
+        r.drop_slot(list.bottom())
+    );
+    // Mid-scroll the edge slots are neither end of the order.
+    assert!(r.drop_slot(list.y) > 0);
+    assert!(r.drop_slot(list.bottom()) < 20);
+}
+
+#[test]
+fn the_end_slots_stay_reachable_at_the_scroll_limits() {
+    let top = rail(20, 300.0);
+    let list = top.list_rect();
+    assert_eq!(top.drop_slot(list.y - 50.0), 0);
+    let bottom = rail(20, 300.0).with_scroll_y(top.max_scroll());
+    assert_eq!(bottom.drop_slot(list.bottom() + 50.0), 20);
+}
+
+#[test]
+fn a_nan_pointer_gives_the_last_slot_without_panicking() {
+    let r = scrolled_overflowing_rail();
+    assert_eq!(r.drop_slot(f32::NAN), 20);
+}
+
+#[test]
+fn the_insertion_line_stays_in_the_list_when_the_pointer_is_outside_it() {
+    let r = scrolled_overflowing_rail();
+    let list = r.list_rect();
+    for y in [list.y - 40.0, list.bottom() + 40.0] {
+        let d = RailDragView {
+            pointer_y: y,
+            ..drag(10)
+        };
+        assert!(r.drop_moves(&d));
+        let lines = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
+        assert_eq!(lines.len(), 1);
+        let mid = (lines[0].0.top + lines[0].0.bottom) / 2.0;
+        assert!(
+            mid >= list.y && mid <= list.bottom(),
+            "line at {mid} outside the list {}..{}",
+            list.y,
+            list.bottom()
+        );
+    }
+}
+
 #[test]
 fn drop_index_removes_the_source() {
     let r = rail(4, 600.0);

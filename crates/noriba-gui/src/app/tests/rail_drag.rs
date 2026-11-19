@@ -694,7 +694,8 @@ mod autoscroll {
     }
 
     fn deadline(app: &App) -> Option<Instant> {
-        app.test_deadline_of(DeadlineKind::RailAutoScroll)
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::RailAutoScroll)
     }
 
     fn last_step(app: &App) -> Option<Instant> {
@@ -783,6 +784,33 @@ mod autoscroll {
         assert!(deadline(&app).is_some());
         app.rail_drag_release();
         assert_eq!(deadline(&app), None);
+    }
+
+    #[test]
+    fn a_release_below_a_mid_scrolled_list_lands_at_the_visible_bottom_edge() {
+        let (mut app, a, list, max) = overflow();
+        app.test_state_mut().rail_scroll_y = max / 2.0;
+        frame(&mut app);
+        let expected = {
+            let rail = gallery_sidebar_from_node(sidebar_node(&app), None)
+                .expect("a sidebar")
+                .rail;
+            let slot = rail.drop_slot(list.bottom());
+            assert!(
+                slot < app.state().projects.len(),
+                "not the end of the order"
+            );
+            slot - 1 // the source (index 0) is above the slot
+        };
+        start_at(&mut app, a, list.y + 20.0);
+        let x = x_of(&app, a);
+        assert!(app.rail_drag_move((x, list.bottom() + 40.0)));
+        app.rail_drag_release();
+        let at = super::order(&mut app)
+            .iter()
+            .position(|p| *p == a)
+            .expect("the project is still there");
+        assert_eq!(at, expected);
     }
 
     #[test]

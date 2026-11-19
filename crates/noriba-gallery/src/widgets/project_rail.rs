@@ -218,9 +218,14 @@ impl ProjectRail {
     }
 
     /// #239: the slot `0..=n` (source still present) a drop at `pointer_y` lands in: the
-    /// index of the first tile whose centre is below the pointer, `n` when none is.
+    /// index of the first tile whose centre is below the pointer, `n` when none is. The
+    /// pointer is first clamped to the list, so a drag outside it (while the rail scrolls)
+    /// lands in the slot at the visible edge, whose insertion line is on screen. A NaN
+    /// pointer passes through the clamp and matches no tile, giving `n`.
     pub fn drop_slot(&self, pointer_y: f32) -> usize {
         let half = Self::CELL_PX / 2.0;
+        let list = self.list_rect();
+        let pointer_y = pointer_y.clamp(list.y, list.bottom().max(list.y));
         let rects = self.tile_rects();
         rects
             .iter()

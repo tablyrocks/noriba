@@ -781,15 +781,6 @@ impl App {
             .deadline_of(crate::app::frame_deadlines::DeadlineKind::Bounce)
     }
 
-    /// Test-only (#239): the deadline armed for `kind`, if any.
-    #[doc(hidden)]
-    pub fn test_deadline_of(
-        &self,
-        kind: crate::app::frame_deadlines::DeadlineKind,
-    ) -> Option<Instant> {
-        self.frame_deadlines.deadline_of(kind)
-    }
-
     /// Test-only (#148): make the deadline of `kind` due now, as if its time had come.
     #[doc(hidden)]
     pub fn test_force_deadline_due(&mut self, kind: crate::app::frame_deadlines::DeadlineKind) {
