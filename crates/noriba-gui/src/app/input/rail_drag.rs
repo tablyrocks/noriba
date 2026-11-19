@@ -173,6 +173,11 @@ impl App {
         if let Some(t) = last {
             self.state.rail_scroll_y =
                 (scroll + v * now.saturating_duration_since(t).as_secs_f32()).clamp(0.0, max);
+            if self.state.rail_scroll_y != scroll {
+                // A scroll by time alone: the next frame may be a partial one
+                // that would not redraw the rail.
+                self.frame_policy.note_external_change();
+            }
         }
         if let Some(drag) = self.rail_drag.as_mut() {
             drag.last_step = Some(now);

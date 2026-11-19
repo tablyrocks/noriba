@@ -804,4 +804,48 @@ mod autoscroll {
         assert_eq!(app.state().rail_scroll_y, 0.0);
         assert_eq!(deadline(&app), None);
     }
+
+    #[test]
+    fn at_the_top_of_the_range_there_is_no_scroll_and_no_deadline() {
+        let (mut app, a, list, _max) = overflow();
+        assert_eq!(app.state().rail_scroll_y, 0.0);
+        start_at(&mut app, a, list.y + 12.0);
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        app.step_rail_autoscroll(Instant::now());
+        assert_eq!(app.state().rail_scroll_y, 0.0);
+        assert_eq!(deadline(&app), None);
+        assert_eq!(last_step(&app), None);
+    }
+
+    #[test]
+    fn a_due_deadline_frame_advances_the_scroll_and_rearms_ahead() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        let before = Instant::now();
+        app.test_set_rail_last_step(Some(before - Duration::from_millis(100)));
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        frame(&mut app);
+        assert!(
+            app.state().rail_scroll_y >= 24.0,
+            "scrolled by the frame: {}",
+            app.state().rail_scroll_y
+        );
+        let at = deadline(&app).expect("the next step is armed");
+        // Ahead of the moment the frame started, so the presented frame did
+        // not clear the next step.
+        assert!(at > before, "armed ahead of the frame, not cleared");
+    }
+
+    #[test]
+    fn a_step_that_scrolls_notes_the_change_to_the_frame_policy() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        frame(&mut app);
+        assert!(!app.test_frame_policy_must_be_full(), "reachable: clean");
+        let now = Instant::now();
+        app.test_set_rail_last_step(Some(now - Duration::from_millis(100)));
+        app.step_rail_autoscroll(now);
+        assert!(app.state().rail_scroll_y > 0.0);
+        assert!(app.test_frame_policy_must_be_full());
+    }
 }
