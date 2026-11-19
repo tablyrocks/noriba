@@ -89,11 +89,15 @@ impl Conn {
     }
 
     /// Sleeps until an input is queued, the connection is shut down or `turn`
-    /// passes, whichever comes first.
+    /// passes, whichever comes first; on a connection already shut it sleeps
+    /// the whole `turn` (unless woken), since nothing more will be queued.
     pub(crate) fn wait(&self, turn: Duration) {
         let st = lock(&self.state);
         let idle = st.queue.is_empty() || self.hold.load(Ordering::Acquire);
-        if st.open && idle && st.seen.is_empty() {
+        // A shut connection (replaced by a newer `open`, #249) has nothing
+        // more to send: take the turn too, so its writer does not spin until
+        // the session's reader ends.
+        if !st.open || (idle && st.seen.is_empty()) {
             let _ = self.wake.wait_timeout(st, turn);
         }
     }
@@ -164,15 +168,45 @@ impl Outbox {
         conn.is_some_and(|c| c.push_seen(terminal, epoch))
     }
 
-    /// The connection ended: forgets it and returns the seqs that never went out.
-    pub(crate) fn close(&self, peer: &PeerKey, conn: &Arc<Conn>) -> Vec<u64> {
+    /// The connection ended: forgets it and returns the seqs that never went
+    /// out. `on_current` runs only when `conn` was still the registered
+    /// connection to `peer` (not once a later `open` replaced it, #249), under
+    /// the registry lock together with the check and the removal, so no newer
+    /// connection's `open` (and its `Hello`) slips in before what it reports.
+    pub(crate) fn close(
+        &self,
+        peer: &PeerKey,
+        conn: &Arc<Conn>,
+        on_current: impl FnOnce(),
+    ) -> Vec<u64> {
         {
             let mut conns = lock(&self.conns);
             if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
                 conns.remove(peer);
+                on_current();
             }
         }
         conn.drain()
+    }
+
+    /// Runs `f` only while `conn` is the registered connection to `peer`
+    /// (#249). `f` runs under the registry lock, so no `open` of a newer
+    /// connection lands between the check and what `f` reports.
+    pub(crate) fn if_current(&self, peer: &PeerKey, conn: &Arc<Conn>, f: impl FnOnce()) {
+        let conns = lock(&self.conns);
+        if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+            f();
+        }
+    }
+
+    /// Runs `f` only while no connection to `peer` is registered, i.e. no
+    /// session to it said `Hello` and is still going (#249). Same lock rule as
+    /// `if_current`.
+    pub(crate) fn if_none(&self, peer: &PeerKey, f: impl FnOnce()) {
+        let conns = lock(&self.conns);
+        if !conns.contains_key(peer) {
+            f();
+        }
     }
 
     pub(crate) fn hold_writers(&self, hold: bool) {
@@ -203,7 +237,7 @@ mod tests {
         assert!(!outbox.send(&peer, input(999)));
         assert_eq!(conn.pop().unwrap().seq, 0);
         conn.mark_lost(0);
-        let left = outbox.close(&peer, &conn);
+        let left = outbox.close(&peer, &conn, || {});
         assert_eq!(left.len(), MAX_QUEUED_INPUTS);
         assert_eq!(left[0], 0);
         assert!(!outbox.send(&peer, input(1)), "closed: nothing is queued");
@@ -215,7 +249,7 @@ mod tests {
         let peer = PeerKey { instance: [1; 16] };
         let conn = outbox.open(&peer, false, false);
         assert!(!outbox.send(&peer, input(1)));
-        assert!(outbox.close(&peer, &conn).is_empty());
+        assert!(outbox.close(&peer, &conn, || {}).is_empty());
     }
 
     #[test]
@@ -227,7 +261,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop().is_none());
         // Closing the stale connection leaves the new one registered.
-        assert_eq!(outbox.close(&peer, &old), vec![1]);
+        assert_eq!(outbox.close(&peer, &old, || {}), vec![1]);
         assert!(outbox.send(&peer, input(2)));
     }
 
@@ -240,6 +274,46 @@ mod tests {
         assert!(conn.pop_seen().is_none());
     }
 
+    /// #249: a peer re-reached at another endpoint gets a new connection whose
+    /// `open` replaces the old one; closing the old one must say it was no
+    /// longer current and leave the peer live.
+    #[test]
+    fn closing_a_replaced_connection_reports_it_and_keeps_the_peer_live() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true, true);
+        let new = outbox.open(&peer, true, true);
+        let mut ran = Vec::new();
+        outbox.if_current(&peer, &old, || ran.push("old current"));
+        outbox.if_current(&peer, &new, || ran.push("new current"));
+        assert_eq!(ran, vec!["new current"]);
+        outbox.close(&peer, &old, || ran.push("old closed as current"));
+        outbox.if_none(&peer, || ran.push("none while new is live"));
+        outbox.close(&peer, &new, || ran.push("new closed as current"));
+        outbox.if_none(&peer, || ran.push("none"));
+        assert_eq!(ran, vec!["new current", "new closed as current", "none"]);
+    }
+
+    /// #249 review: a shut connection's writer must not spin; `wait` still
+    /// takes its turn.
+    #[test]
+    fn waiting_on_a_shut_connection_still_takes_the_turn() {
+        let outbox = Outbox::default();
+        let peer = PeerKey { instance: [1; 16] };
+        let old = outbox.open(&peer, true, true);
+        let _new = outbox.open(&peer, true, true);
+        // Five turns: a spurious condvar wakeup can cut one short, not all.
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            old.wait(Duration::from_millis(20));
+        }
+        assert!(
+            start.elapsed() >= Duration::from_millis(50),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
     #[test]
     fn seen_is_not_carried_to_a_new_connection() {
         let outbox = Outbox::default();
@@ -249,7 +323,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop_seen().is_none());
         assert!(
-            outbox.close(&peer, &old).is_empty(),
+            outbox.close(&peer, &old, || {}).is_empty(),
             "a seen is no input seq"
         );
         assert!(outbox.send_seen(&peer, [2; 16], 4));

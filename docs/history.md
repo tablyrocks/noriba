@@ -3527,4 +3527,19 @@ Plan: `docs/superpowers/plans/2026-11-18-noriba-issue238-rail-tooltip.md`. Range
 - Gate 2: `docs/superpowers/reviews/2026-11-19-v0.7.0-review.md` (two blocking findings fixed: the macOS New Terminal tooltip shortcut, #241, and the README / CLAUDE.md version lines; PASS after resolution). Follow-ups: #242 (stale tooltip anchor), #243 (shared app test support), #244 (router.rs split), #245 (SDD skill auto permission mode), #77 (oversized files).
 
 
+## v0.7.1 mDNS name keeping and re-query (issue #237), remote peer kept across an endpoint change (issue #249) and SDD skill fixes (issues #245, #231) (2026-11-19)
+
+Spec: `docs/superpowers/specs/2026-11-19-noriba-issue237-mdns-keep-name-design.md`.
+Plan: `docs/superpowers/plans/2026-11-19-noriba-issue237-mdns-keep-name.md`. Range: `29dd3e16..` the release merge (PR #247, PR #248, release branch `chore/release-v0.7.1` with the #249 fix).
+
+- Versioning: a C bump (fixes, no functional change).
+- Messaging: a joined terminal no longer vanishes from other PCs (#237):
+  - Root cause (reproduced by toggling a Mac's Wi-Fi): mdns-sd 0.21.5 re-probed after a network change, heard its own echoed announcement as a conflict and renamed the service (`<id>_<port> (2)`, host `-6931`); browsers dropped the old name when its SRV expired (120 s), and the new name was only announced twice while the browse re-query had backed off to 3600 s.
+  - Terminals now register without probing under a per-daemon SRV host `noriba-<hex8>.local.` (TXT `host` stays the display name), and the browse thread re-issues its browse every 5 minutes and right after a wake (a wall-clock jump of 30 s or more). The retired browse receiver is drained until `SearchStarted` arrives on the new one, so no `ServiceRemoved` is lost; only `Error::DaemonShutdown` ends the thread. Invariants §13; QA MSG-051..053.
+- Remote terminal view: a peer whose endpoint changes stays live (#249). When the same peer process was re-reached at a new endpoint (its TXT host changed, same instance and port), the old session's end sent `PeerLost` / `PeerGone` / `PeerStale` for the live peer, so its terminals disappeared or showed as disconnected and were forgotten after 150 s. A replaced `Outbox` connection now ends without touching the peer, an endpoint leaving the table reports `PeerGone` only when no connection holds the peer, both decided under the `Outbox` registry lock, and a shut connection's writer no longer spins. Invariants §13; QA MSG-054.
+- SDD skill (#245, #231): Claude Code subagents launch with `--permission-mode auto`; the controller keeps a terminal registry (`.superpowers/sdd/<plan>/terminals.txt`) instead of the nonexistent `noriba-cli terminal list`.
+- Gate 1: Windows and macOS (through msg) at `9a7d3fa9`: Windows gates 11/11, items 405 pass / 0 fail / 0 broken / 0 skipped, tests 4532 passed / 0 failed / 10 ignored (a first run had one focus-dependent WebView test, BROWSER-030, fail while the desktop was in use; it passed alone three times and in the recorded run); macOS gates 11/11, items 477 pass / 0 fail / 0 broken / 0 skipped, tests 4423 passed / 0 failed / 5 ignored. Recorded as `docs/qa/results/v0.7.1-{windows,macos}.json`; `qa merge` / `qa status v0.7.1`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-19-v0.7.1-review.md` (no blocking finding for #237 / #245 / #231; the #249 fix passed an independent review after one round of changes). Follow-ups: macOS renaming its own hostname (`penkichi-6930` -> `-7033`) is suspected to come from noriba < 0.7.1 announcing A records under the OS hostname; check after both machines run v0.7.1 (#249 item 3).
+
+
 ## Unreleased / Next Release

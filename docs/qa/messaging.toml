@@ -994,3 +994,17 @@ steps = """
 5. On Windows, run noriba-cli msg list again over the next 3 minutes: the Mac terminal stays listed and is never listed twice.
 """
 expect = "The Mac's mDNS instance and SRV host names are the same before and after each reconnect, and the Windows side keeps listing the Mac terminal exactly once"
+
+[[item]]
+id = "MSG-054"
+title = "Remote terminal view (#249): when the same peer process is reached at a new endpoint (its host name changed, same instance and port), the old session ending neither marks the peer lost nor drops its screens, its read timing out does not mark the live peer stale, its writer does not spin, and the old endpoint leaving the table does not report the peer gone while the new connection is live"
+introduced = "v0.7.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_watch::tests::ending_a_replaced_session_leaves_the_peer_to_its_new_connection",
+  "noriba-gui[lib]::messaging::mirror_watch::tests::a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection",
+  "noriba-gui[lib]::messaging::mirror_outbox::tests::closing_a_replaced_connection_reports_it_and_keeps_the_peer_live",
+  "noriba-gui[lib]::messaging::mirror_watch::tests::only_the_current_session_timing_out_marks_the_peer_stale",
+  "noriba-gui[lib]::messaging::mirror_outbox::tests::waiting_on_a_shut_connection_still_takes_the_turn",
+]
