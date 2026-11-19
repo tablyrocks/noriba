@@ -848,4 +848,16 @@ mod autoscroll {
         assert!(app.state().rail_scroll_y > 0.0);
         assert!(app.test_frame_policy_must_be_full());
     }
+
+    #[test]
+    fn a_held_unstarted_press_in_the_bottom_band_does_not_scroll() {
+        let (mut app, a, list, _max) = overflow();
+        let x = x_of(&app, a);
+        app.rail_drag_press(a, (x, list.bottom() - 12.0));
+        let now = Instant::now();
+        app.test_set_rail_last_step(Some(now - Duration::from_millis(100)));
+        app.step_rail_autoscroll(now);
+        assert_eq!(app.state().rail_scroll_y, 0.0);
+        assert_eq!(deadline(&app), None);
+    }
 }

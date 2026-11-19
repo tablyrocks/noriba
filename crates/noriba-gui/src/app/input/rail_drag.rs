@@ -33,15 +33,20 @@ const AUTOSCROLL_STEP: Duration = Duration::from_millis(16);
 /// Signed auto-scroll speed (DIP per second) for a pointer at `pointer_y`:
 /// 0 outside both edge bands, negative in the top band, positive in the
 /// bottom band; linear from 0 at a band's inner edge to the maximum at the
-/// list's edge (and clamped to it beyond).
+/// list's edge (and clamped to it beyond). The bands are split at the list's
+/// middle, so a list shorter than two bands still scrolls towards the nearer
+/// edge.
 fn autoscroll_velocity(pointer_y: f32, list: Rect) -> f32 {
-    let into_top = list.y + AUTOSCROLL_EDGE_DIP - pointer_y;
-    if into_top > 0.0 {
-        return -AUTOSCROLL_MAX_DIP_PER_S * (into_top / AUTOSCROLL_EDGE_DIP).min(1.0);
-    }
-    let into_bottom = pointer_y - (list.bottom() - AUTOSCROLL_EDGE_DIP);
-    if into_bottom > 0.0 {
-        return AUTOSCROLL_MAX_DIP_PER_S * (into_bottom / AUTOSCROLL_EDGE_DIP).min(1.0);
+    if pointer_y < list.y + list.height / 2.0 {
+        let into_top = list.y + AUTOSCROLL_EDGE_DIP - pointer_y;
+        if into_top > 0.0 {
+            return -AUTOSCROLL_MAX_DIP_PER_S * (into_top / AUTOSCROLL_EDGE_DIP).min(1.0);
+        }
+    } else {
+        let into_bottom = pointer_y - (list.bottom() - AUTOSCROLL_EDGE_DIP);
+        if into_bottom > 0.0 {
+            return AUTOSCROLL_MAX_DIP_PER_S * (into_bottom / AUTOSCROLL_EDGE_DIP).min(1.0);
+        }
     }
     0.0
 }
@@ -287,6 +292,21 @@ mod tests {
         assert_eq!(autoscroll_velocity(40.0, l), -AUTOSCROLL_MAX_DIP_PER_S);
         assert_eq!(autoscroll_velocity(500.0, l), AUTOSCROLL_MAX_DIP_PER_S);
         assert_eq!(autoscroll_velocity(900.0, l), AUTOSCROLL_MAX_DIP_PER_S);
+    }
+
+    #[test]
+    fn a_list_shorter_than_two_bands_scrolls_towards_the_nearer_edge() {
+        let short = Rect::new(0.0, 100.0, 60.0, 20.0);
+        assert!(autoscroll_velocity(119.0, short) > 0.0);
+        assert!(autoscroll_velocity(101.0, short) < 0.0);
+        let flat = Rect::new(0.0, 100.0, 60.0, 0.0);
+        assert!(autoscroll_velocity(110.0, flat) > 0.0);
+        assert!(autoscroll_velocity(90.0, flat) < 0.0);
+    }
+
+    #[test]
+    fn a_nan_pointer_does_not_scroll() {
+        assert_eq!(autoscroll_velocity(f32::NAN, list()), 0.0);
     }
 
     #[test]
