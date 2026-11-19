@@ -120,3 +120,54 @@ fn a_reorder_mid_cycle_restarts_the_cycle_from_the_new_order() {
     r.on_key_up(&mut app, 0x11 /* VK_CONTROL */);
     assert_eq!(app.project_mru().first().copied(), Some(a));
 }
+
+fn order(app: &mut App) -> Vec<ProjectId> {
+    app.test_state_mut().projects.iter().map(|p| p.id).collect()
+}
+
+#[test]
+fn move_project_menu_items_follow_the_active_projects_position() {
+    use crate::app::menu::MenuCommand::{MoveProjectDown, MoveProjectUp};
+    let (mut app, a, b, c) = fx();
+    // Middle: both enabled.
+    assert!(app.menu_item_enabled(MoveProjectUp));
+    assert!(app.menu_item_enabled(MoveProjectDown));
+    // First: only Down.
+    app.test_state_mut().set_active_project(a);
+    assert!(!app.menu_item_enabled(MoveProjectUp));
+    assert!(app.menu_item_enabled(MoveProjectDown));
+    // Last: only Up.
+    app.test_state_mut().set_active_project(c);
+    assert!(app.menu_item_enabled(MoveProjectUp));
+    assert!(!app.menu_item_enabled(MoveProjectDown));
+    // Under a modal: neither.
+    app.test_state_mut().set_active_project(b);
+    app.push_modal(Modal::exit_app(0));
+    assert!(!app.menu_item_enabled(MoveProjectUp));
+    assert!(!app.menu_item_enabled(MoveProjectDown));
+}
+
+#[test]
+fn move_project_menu_items_are_disabled_with_a_single_project() {
+    use crate::app::menu::MenuCommand::{MoveProjectDown, MoveProjectUp};
+    let app = App::new_test_app().unwrap();
+    assert!(!app.menu_item_enabled(MoveProjectUp));
+    assert!(!app.menu_item_enabled(MoveProjectDown));
+}
+
+#[test]
+fn dispatch_menu_moves_the_active_project_and_ignores_disabled_commands() {
+    use crate::app::menu::MenuCommand::{MoveProjectDown, MoveProjectUp};
+    let (mut app, a, b, c) = fx();
+    app.dispatch_menu(MoveProjectDown);
+    assert_eq!(order(&mut app), vec![a, c, b]);
+    // `b` is now last: Down is disabled and does nothing.
+    app.dispatch_menu(MoveProjectDown);
+    assert_eq!(order(&mut app), vec![a, c, b]);
+    app.dispatch_menu(MoveProjectUp);
+    app.dispatch_menu(MoveProjectUp);
+    assert_eq!(order(&mut app), vec![b, a, c]);
+    // First now: Up is disabled and does nothing.
+    app.dispatch_menu(MoveProjectUp);
+    assert_eq!(order(&mut app), vec![b, a, c]);
+}

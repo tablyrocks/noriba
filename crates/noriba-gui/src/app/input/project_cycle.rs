@@ -35,7 +35,7 @@ impl ProjectCycle {
     /// cycle to).
     pub(super) fn step(state: &mut Option<Self>, app: &mut App, dir: CycleDirection) {
         // A reorder since the cycle started makes the snapshot stale:
-        // commit it (as a Ctrl release would) and start a new one below.
+        // commit it (as a primary-modifier release would) and start a new one below.
         if state
             .as_ref()
             .is_some_and(|c| c.rev != app.state().display_order_rev)

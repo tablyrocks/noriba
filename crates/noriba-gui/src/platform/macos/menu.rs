@@ -195,6 +195,9 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
     ] {
         view_menu.addItem(&command_item(mtm, &target, MenuCommand::Shortcut(action)));
     }
+    // #239: menu-only, no key equivalent.
+    view_menu.addItem(&command_item(mtm, &target, MenuCommand::MoveProjectUp));
+    view_menu.addItem(&command_item(mtm, &target, MenuCommand::MoveProjectDown));
     view_menu.addItem(&NSMenuItem::separatorItem(mtm));
     view_menu.addItem(&command_item(
         mtm,
