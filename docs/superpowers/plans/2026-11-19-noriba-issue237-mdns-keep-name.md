@@ -186,7 +186,7 @@ Draft PR:
   - `BrowseHandle::requery_count(&self) -> u64`
   - `browse_peers_continuous` keeps its signature and calls `browse_with(.., BrowseTiming::default())`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
     fn timing(requery_every: Duration, offset: Arc<std::sync::atomic::AtomicI64>) -> BrowseTiming {
@@ -275,12 +275,12 @@ Draft PR:
     }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p noriba-messaging --lib discovery::tests`
 Expected: compile errors (`BrowseTiming`, `browse_with`, `requery_count`, `requery_reason`, `CLOCK_JUMP` missing).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add the imports `std::sync::atomic::AtomicU64` and `std::time::{Instant, SystemTime}`, then:
 
@@ -377,14 +377,14 @@ Move the body of `browse_peers_continuous` into `browse_with(&self, project_hash
 
 Extend the doc comment of `browse_peers_continuous` with one paragraph: the thread re-issues the browse every `REQUERY_EVERY` and after a `CLOCK_JUMP`, by replacing its own receiver, so the one-browse-per-daemon rule still holds.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `cargo test -p noriba-messaging --lib discovery::tests` → all PASS; run it 3 times to check for flakes.
 Run: `cargo test -p noriba-messaging` and `cargo test -p noriba-gui --test messaging_loopback --test messaging_host` → PASS.
 Run: `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac` → clean.
 Check: `wc -l crates/noriba-messaging/src/discovery.rs` stays under ~1,000.
 
-- [ ] **Step 5: Commit, push and post the review verdict**
+- [x] **Step 5: Commit, push and post the review verdict**
 
 Commit: `feat(messaging): re-issue the mDNS browse every 5 minutes and after a wake from sleep (#237)`
 Push: `git fetch && git push origin feature/issue-237-mdns-keep-name`
