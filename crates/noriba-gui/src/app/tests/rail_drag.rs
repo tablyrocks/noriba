@@ -255,3 +255,262 @@ fn the_helper_rail_tile_rects_equal_the_trees() {
     let from_tree: Vec<Rect> = tiles.iter().map(|t| t.rect).collect();
     assert_eq!(sidebar.rail.tile_rects(), from_tree);
 }
+
+// ---- Router level (Task 9): presses, moves, releases and Esc ----
+
+mod routed {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use crate::app::App;
+    use crate::app::input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
+    use crate::shortcut::ShortcutScheme;
+    use crate::state::ids::{ProjectId, TerminalId};
+    use crate::viewer::mouse::ViewerMouse;
+    use crate::widget_id::WidgetId;
+    use crate::window::{MB_LEFT, MouseButton};
+
+    #[derive(Default)]
+    struct Rec {
+        page: bool,
+        sent: Vec<ViewerMouse>,
+    }
+
+    impl InputHost for Rec {
+        fn set_cursor(&mut self, _shape: CursorShape) {}
+        fn double_click_interval(&self) -> Duration {
+            Duration::from_millis(500)
+        }
+        fn double_click_slop(&self) -> (i32, i32) {
+            (4, 4)
+        }
+        fn live_modifiers(&self) -> u32 {
+            0
+        }
+        fn arm_sync_watchdog(&mut self) {}
+        fn cancel_sync_watchdog(&mut self) {}
+        fn forward_viewer_mouse(&mut self, ev: ViewerMouse) {
+            self.sent.push(ev);
+        }
+        fn viewer_page_shown(&self) -> bool {
+            self.page
+        }
+    }
+
+    type Fake = std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>;
+
+    struct Fx {
+        app: App,
+        router: InputRouter,
+        host: Rec,
+        fake: Fake,
+        tid: TerminalId,
+        a: ProjectId,
+        b: ProjectId,
+        c: ProjectId,
+    }
+
+    /// Display order [a, b, c], a active (its terminal has the fake PTY).
+    fn fx() -> Fx {
+        let mut app = App::new_test_app().unwrap();
+        app.test_disable_viewer_watch();
+        let (tid, fake) = app.test_seed_fake_session();
+        let a = app.test_state_mut().projects[0].id;
+        let b = app.test_state_mut().add_project("b".into());
+        let c = app.test_state_mut().add_project("c".into());
+        app.test_state_mut().set_active_project(a);
+        let mut host = Rec::default();
+        let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
+        router.render_frame(&mut app, &mut host);
+        Fx {
+            app,
+            router,
+            host,
+            fake,
+            tid,
+            a,
+            b,
+            c,
+        }
+    }
+
+    impl Fx {
+        fn centre(&self, pid: ProjectId) -> (i32, i32) {
+            let (l, t, r, b) = self
+                .app
+                .test_widget_rect_px(&WidgetId::SidebarProject(pid))
+                .expect("tile laid out");
+            ((l + r) / 2, (t + b) / 2)
+        }
+        fn down(&mut self, button: MouseButton, p: (i32, i32)) {
+            self.router
+                .on_mouse_down(&mut self.app, &mut self.host, button, p.0, p.1, 0);
+        }
+        fn mv(&mut self, p: (i32, i32)) {
+            self.router
+                .on_mouse_move(&mut self.app, &mut self.host, p.0, p.1, MB_LEFT, 0);
+        }
+        fn up(&mut self, p: (i32, i32)) {
+            self.router
+                .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Left, p.0, p.1);
+        }
+        /// Moves in steps from `from` to `to`, rendering a frame at the end.
+        fn drag_to(&mut self, from: (i32, i32), to: (i32, i32)) {
+            for i in 1..=6 {
+                let f = i as f32 / 6.0;
+                self.mv((
+                    from.0 + ((to.0 - from.0) as f32 * f) as i32,
+                    from.1 + ((to.1 - from.1) as f32 * f) as i32,
+                ));
+            }
+            self.router.render_frame(&mut self.app, &mut self.host);
+        }
+        fn order(&mut self) -> Vec<ProjectId> {
+            self.app
+                .test_state_mut()
+                .projects
+                .iter()
+                .map(|p| p.id)
+                .collect()
+        }
+        fn active(&mut self) -> Option<ProjectId> {
+            self.app.test_state_mut().active_project
+        }
+    }
+
+    #[test]
+    fn a_press_activates_at_once_and_a_release_without_moving_keeps_the_order() {
+        let mut f = fx();
+        let pb = f.centre(f.b);
+        f.down(MouseButton::Left, pb);
+        assert_eq!(f.active(), Some(f.b), "activates on press");
+        f.up(pb);
+        assert_eq!(f.order(), vec![f.a, f.b, f.c]);
+        assert!(!f.app.is_rail_dragging());
+    }
+
+    #[test]
+    fn dragging_b_below_c_reorders_and_keeps_b_active_and_the_mru() {
+        let mut f = fx();
+        let (pb, pc) = (f.centre(f.b), f.centre(f.c));
+        f.down(MouseButton::Left, pb);
+        let mru = f.app.project_mru();
+        assert_eq!(mru[0], f.b);
+        f.drag_to(pb, (pc.0, pc.1 + 30));
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
+        f.up((pc.0, pc.1 + 30));
+        assert_eq!(f.order(), vec![f.a, f.c, f.b]);
+        assert_eq!(f.active(), Some(f.b));
+        assert_eq!(
+            f.app.project_mru(),
+            mru,
+            "the reorder did not reseed the MRU"
+        );
+        assert!(!f.app.is_rail_dragging());
+    }
+
+    #[test]
+    fn a_press_after_a_lost_release_drops_the_stale_drag() {
+        let mut f = fx();
+        let (pa, pb, pc) = (f.centre(f.a), f.centre(f.b), f.centre(f.c));
+        f.down(MouseButton::Left, pb);
+        f.drag_to(pb, (pc.0, pc.1 + 30));
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
+        f.down(MouseButton::Left, pa);
+        assert_eq!(f.order(), vec![f.a, f.b, f.c]);
+        assert_eq!(f.active(), Some(f.a));
+        assert!(
+            f.app.rail_drag().is_some_and(|d| !d.started()),
+            "only the new press"
+        );
+    }
+
+    #[test]
+    fn esc_cancels_a_started_drag_and_never_reaches_the_pty() {
+        let mut f = fx();
+        let (pb, pc) = (f.centre(f.b), f.centre(f.c));
+        f.down(MouseButton::Left, pb);
+        f.drag_to(pb, (pc.0, pc.1 + 30));
+        let routed = f
+            .router
+            .route_key(&mut f.app, &mut f.host, 0x1B, 0, false, 1);
+        assert_eq!(routed, KeyRouted::Consumed);
+        assert!(!f.app.is_rail_dragging());
+        f.up((pc.0, pc.1 + 30));
+        assert_eq!(f.order(), vec![f.a, f.b, f.c]);
+        assert!(f.fake.lock().unwrap().outgoing().is_empty());
+    }
+
+    #[test]
+    fn esc_without_a_started_drag_is_untouched() {
+        let mut f = fx();
+        let _ = f
+            .router
+            .route_key(&mut f.app, &mut f.host, 0x1B, 0, false, 1);
+        assert_eq!(f.fake.lock().unwrap().outgoing(), b"");
+    }
+
+    #[test]
+    fn a_double_click_on_a_tile_creates_no_drag() {
+        let mut f = fx();
+        let pb = f.centre(f.b);
+        f.down(MouseButton::Left, pb);
+        f.up(pb);
+        f.down(MouseButton::Left, pb);
+        assert!(!f.app.is_rail_dragging());
+    }
+
+    #[test]
+    fn a_right_press_during_a_drag_does_nothing() {
+        let mut f = fx();
+        let (pb, pc) = (f.centre(f.b), f.centre(f.c));
+        f.down(MouseButton::Left, pb);
+        f.drag_to(pb, (pc.0, pc.1 + 30));
+        f.down(MouseButton::Right, pc);
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()), "no cancel");
+        assert_eq!(f.active(), Some(f.b), "no dispatch");
+    }
+
+    #[test]
+    fn a_move_with_the_button_up_does_not_cancel() {
+        let mut f = fx();
+        let pb = f.centre(f.b);
+        f.down(MouseButton::Left, pb);
+        f.router
+            .on_mouse_move(&mut f.app, &mut f.host, pb.0 + 20, pb.1 + 20, 0, 0);
+        assert!(f.app.is_rail_dragging());
+    }
+
+    #[test]
+    fn a_drag_over_the_viewer_page_keeps_going_and_sends_it_nothing() {
+        let _guard = super::super::viewer_test_guard();
+        let mut f = fx();
+        let tid = f.tid;
+        f.app
+            .test_state_mut()
+            .viewer
+            .open(tid, PathBuf::from("/w/a.md"), true);
+        f.host.page = true;
+        f.app.render().unwrap();
+        let body = {
+            let (l, t, r, b) = f
+                .app
+                .test_widget_rect_px(&WidgetId::ViewerBody(tid))
+                .expect("viewer body drawn");
+            ((l + r) / 2, (t + b) / 2)
+        };
+        let pb = f.centre(f.b);
+        f.down(MouseButton::Left, pb);
+        f.mv((pb.0, pb.1 + 20));
+        f.mv(body);
+        f.router.render_frame(&mut f.app, &mut f.host);
+        assert!(f.app.rail_drag().is_some_and(|d| d.started()));
+        f.up(body);
+        assert!(
+            f.host.sent.is_empty(),
+            "no page events: {}",
+            f.host.sent.len()
+        );
+        assert!(!f.app.is_rail_dragging());
+    }
+}

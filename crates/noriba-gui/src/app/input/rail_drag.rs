@@ -6,7 +6,9 @@
 use noriba_gallery::widgets::{ProjectRail, RailDragView};
 
 use crate::app::App;
+use crate::app::input::router::InputRouter;
 use crate::state::ids::ProjectId;
+use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
 use crate::widget_tree::draw::gallery_sidebar_from_node;
 
@@ -140,5 +142,26 @@ impl App {
             pointer_y: drag.pointer.1,
             grab_dy: drag.grab_dy,
         })
+    }
+}
+
+impl InputRouter {
+    /// The project of a rail tile hit, `None` for any other widget.
+    pub(super) fn rail_tile_pid(widget: &WidgetId) -> Option<ProjectId> {
+        match widget {
+            WidgetId::SidebarProject(pid) => Some(*pid),
+            _ => None,
+        }
+    }
+
+    /// Esc while a rail drag is started cancels it; its `WM_CHAR` is swallowed.
+    pub(super) fn cancel_rail_drag_on_esc(&mut self, app: &mut App, vk: u32) -> bool {
+        if vk != 0x1B || !app.rail_drag().is_some_and(RailDrag::started) {
+            return false;
+        }
+        app.cancel_rail_drag();
+        app.invalidate();
+        self.expect_control_char(vk);
+        true
     }
 }
