@@ -72,7 +72,8 @@ impl Sidebar {
             .with_collapsed(self.rail.collapsed)
             .with_tiles(rail.tiles)
             .with_scroll_y(rail.scroll_y)
-            .with_motion(rail.motion);
+            .with_motion(rail.motion)
+            .with_drag(rail.drag);
         self
     }
 
@@ -180,6 +181,18 @@ mod tests {
         assert_eq!(s.divider(), None);
         assert!(s.rail.collapsed);
         assert_eq!(s.rail_rect(), Rect::new(0.0, 0.0, 48.0, 600.0));
+    }
+
+    #[test]
+    fn with_rail_keeps_the_reorder_drag() {
+        let d = crate::widgets::RailDragView {
+            source: 0,
+            pointer_y: 12.0,
+            grab_dy: 3.0,
+        };
+        let rail = ProjectRail::new(Rect::default()).with_drag(Some(d));
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_rail(rail);
+        assert_eq!(s.rail.drag, Some(d));
     }
 
     #[test]

@@ -531,3 +531,392 @@ fn the_tile_dot_is_the_shared_status_dot_with_half_the_hop() {
     );
     assert_eq!(hop, expected);
 }
+
+fn drag(source: usize) -> RailDragView {
+    RailDragView {
+        source,
+        pointer_y: 0.0,
+        grab_dy: 0.0,
+    }
+}
+
+#[test]
+fn drop_slot_is_before_the_first_tile_whose_centre_is_below_the_pointer() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    let centre = |i: usize| rects[i].y + ProjectRail::CELL_PX / 2.0;
+    assert_eq!(r.drop_slot(centre(0) - 1.0), 0);
+    assert_eq!(r.drop_slot(centre(0) + 1.0), 1);
+    assert_eq!(r.drop_slot(centre(2) - 1.0), 2);
+    assert_eq!(r.drop_slot(centre(2) + 1.0), 3);
+    assert_eq!(r.drop_slot(centre(3) + 1.0), 4);
+}
+
+#[test]
+fn drop_slot_follows_the_scroll() {
+    let plain = rail(10, 200.0);
+    assert!(plain.max_scroll() > 40.0);
+    let scrolled = rail(10, 200.0).with_scroll_y(40.0);
+    let y = 100.0;
+    assert!(scrolled.drop_slot(y) > plain.drop_slot(y));
+}
+
+#[test]
+fn drop_slot_clamps_outside_the_list() {
+    let r = rail(4, 600.0);
+    assert_eq!(r.drop_slot(-1000.0), 0);
+    assert_eq!(r.drop_slot(10_000.0), 4);
+    assert_eq!(rail(0, 600.0).drop_slot(50.0), 0);
+}
+
+/// A scrolled, overflowing rail: the end slots are scrolled out, so only a clamped pointer
+/// keeps the slot at the visible edge.
+fn scrolled_overflowing_rail() -> ProjectRail {
+    let r = rail(20, 300.0);
+    let mid = r.max_scroll() / 2.0;
+    assert!(mid > 0.0);
+    r.with_scroll_y(mid)
+}
+
+#[test]
+fn drop_slot_outside_an_overflowing_scrolled_list_is_the_slot_at_the_edge() {
+    let r = scrolled_overflowing_rail();
+    let list = r.list_rect();
+    assert_eq!(r.drop_slot(list.y - 20.0), r.drop_slot(list.y));
+    assert_eq!(r.drop_slot(list.y - 5000.0), r.drop_slot(list.y));
+    assert_eq!(
+        r.drop_slot(list.bottom() + 20.0),
+        r.drop_slot(list.bottom())
+    );
+    assert_eq!(
+        r.drop_slot(list.bottom() + 5000.0),
+        r.drop_slot(list.bottom())
+    );
+    // Mid-scroll the edge slots are neither end of the order.
+    assert!(r.drop_slot(list.y) > 0);
+    assert!(r.drop_slot(list.bottom()) < 20);
+}
+
+#[test]
+fn the_end_slots_stay_reachable_at_the_scroll_limits() {
+    let top = rail(20, 300.0);
+    let list = top.list_rect();
+    assert_eq!(top.drop_slot(list.y - 50.0), 0);
+    let bottom = rail(20, 300.0).with_scroll_y(top.max_scroll());
+    assert_eq!(bottom.drop_slot(list.bottom() + 50.0), 20);
+}
+
+#[test]
+fn a_nan_pointer_gives_the_last_slot_without_panicking() {
+    let r = scrolled_overflowing_rail();
+    assert_eq!(r.drop_slot(f32::NAN), 20);
+}
+
+#[test]
+fn the_insertion_line_stays_in_the_list_at_every_scroll_offset() {
+    let base = rail(20, 300.0);
+    let list = base.list_rect();
+    let max = base.max_scroll();
+    let mut moving = 0;
+    let mut step = 0.0_f32;
+    while step <= max {
+        let r = base.clone().with_scroll_y(step);
+        for y in [
+            list.y - 40.0,
+            list.y,
+            list.y + 2.0,
+            list.bottom() - 2.0,
+            list.bottom(),
+            list.bottom() + 40.0,
+        ] {
+            let d = RailDragView {
+                pointer_y: y,
+                ..drag(10)
+            };
+            if !r.drop_moves(&d) {
+                continue;
+            }
+            moving += 1;
+            let lines = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
+            assert_eq!(lines.len(), 1);
+            let (top, bottom) = (lines[0].0.top, lines[0].0.bottom);
+            assert!(
+                top >= list.y && bottom <= list.bottom(),
+                "scroll {step}, pointer {y}: line {top}..{bottom} outside the list {}..{}",
+                list.y,
+                list.bottom()
+            );
+        }
+        step += 0.5;
+    }
+    assert!(moving > 1000, "the sweep covered {moving} moving drops");
+}
+
+#[test]
+fn every_slot_stays_reachable_over_the_scroll_range() {
+    let base = rail(20, 300.0);
+    let list = base.list_rect();
+    let mut seen = [false; 21];
+    let mut step = 0.0_f32;
+    while step <= base.max_scroll() {
+        let r = base.clone().with_scroll_y(step);
+        let mut y = list.y - 10.0;
+        while y <= list.bottom() + 10.0 {
+            seen[r.drop_slot(y)] = true;
+            y += 1.0;
+        }
+        step += 0.5;
+    }
+    assert!(seen.iter().all(|s| *s), "unreachable slots: {seen:?}");
+}
+
+#[test]
+fn drop_index_removes_the_source() {
+    let r = rail(4, 600.0);
+    let at = |source: usize, slot: usize| {
+        let rects = r.tile_rects();
+        let y = if slot == 0 {
+            -1000.0
+        } else if slot >= 4 {
+            10_000.0
+        } else {
+            rects[slot].y + ProjectRail::CELL_PX / 2.0 - 1.0
+        };
+        r.drop_index(&RailDragView {
+            pointer_y: y,
+            ..drag(source)
+        })
+    };
+    assert_eq!(at(1, 3), 2);
+    assert_eq!(at(3, 0), 0);
+    assert_eq!(at(0, 4), 3);
+    assert_eq!(rail(0, 600.0).drop_index(&drag(0)), 0);
+}
+
+#[test]
+fn slots_next_to_the_source_do_not_move() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    let before = |i: usize| rects[i].y + ProjectRail::CELL_PX / 2.0 - 1.0;
+    let d = |y: f32| RailDragView {
+        pointer_y: y,
+        ..drag(1)
+    };
+    assert!(!r.drop_moves(&d(before(1)))); // slot 1 = source
+    assert!(!r.drop_moves(&d(before(2)))); // slot 2 = source + 1
+    assert!(r.drop_moves(&d(before(0)))); // slot 0
+    assert!(r.drop_moves(&d(before(3)))); // slot 3
+}
+
+/// Bounds and paint of the filled rounded rects that are `DROP_LINE_PX` tall.
+fn lines_of(cmds: &[DrawCmd]) -> Vec<(Bounds, noriba_render::Paint)> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            DrawCmd::FillRoundedRect { bounds, paint, .. }
+                if ((bounds.bottom - bounds.top) - ProjectRail::DROP_LINE_PX).abs() < 0.01 =>
+            {
+                Some((*bounds, paint.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Bounds of every tile-sized (32 px square) stroked rounded rect.
+fn tile_strokes(cmds: &[DrawCmd]) -> Vec<Bounds> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            DrawCmd::StrokeRoundedRect { bounds, .. }
+                if (bounds.right - bounds.left - ProjectRail::CELL_PX).abs() < 0.01
+                    && (bounds.bottom - bounds.top - ProjectRail::CELL_PX).abs() < 0.01 =>
+            {
+                Some(*bounds)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_drag_draws_an_insertion_line_in_the_gap_of_the_slot() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    // Source 0, pointer just above tile 2's centre: slot 2, between tiles 1 and 2.
+    let d = RailDragView {
+        pointer_y: rects[2].y + ProjectRail::CELL_PX / 2.0 - 1.0,
+        ..drag(0)
+    };
+    let cmds = draw_rail(&r.clone().with_drag(Some(d)));
+    let lines = lines_of(&cmds);
+    assert_eq!(lines.len(), 1);
+    let (b, paint) = &lines[0];
+    let gap_mid = (rects[1].bottom() + rects[2].y) / 2.0;
+    assert!(((b.top + b.bottom) / 2.0 - gap_mid).abs() < 0.01);
+    assert_eq!(b.left, rects[0].x);
+    assert_eq!(b.right - b.left, ProjectRail::CELL_PX);
+    assert_eq!(
+        *paint,
+        noriba_render::Paint::Solid(Palette::cool_dark().primary.with_alpha(1.0))
+    );
+}
+
+#[test]
+fn the_insertion_line_sits_in_the_pads_at_both_ends() {
+    let r = rail(3, 600.0);
+    let rects = r.tile_rects();
+    let line_at = |source: usize, y: f32| {
+        let d = RailDragView {
+            pointer_y: y,
+            ..drag(source)
+        };
+        let l = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
+        assert_eq!(l.len(), 1);
+        (l[0].0.top + l[0].0.bottom) / 2.0
+    };
+    let top = line_at(2, -1000.0);
+    assert!((top - (rects[0].y - ProjectRail::LIST_TOP_PAD_PX / 2.0)).abs() < 0.01);
+    let bottom = line_at(0, 10_000.0);
+    assert!((bottom - (rects[2].bottom() + ProjectRail::LIST_TOP_PAD_PX / 2.0)).abs() < 0.01);
+}
+
+#[test]
+fn no_insertion_line_when_the_drop_does_not_move() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    // Source 1, pointer over its own slot.
+    let d = RailDragView {
+        pointer_y: rects[1].y + 4.0,
+        ..drag(1)
+    };
+    assert!(!r.drop_moves(&d));
+    assert!(lines_of(&draw_rail(&r.with_drag(Some(d)))).is_empty());
+}
+
+#[test]
+fn the_floating_tile_follows_the_pointer_and_stays_in_the_list() {
+    let r = rail(4, 600.0);
+    let base = tile_strokes(&draw_rail(&r)).len();
+    let rects = r.tile_rects();
+    let list = r.list_rect();
+    let floating = |pointer_y: f32, grab_dy: f32| {
+        let d = RailDragView {
+            source: 0,
+            pointer_y,
+            grab_dy,
+        };
+        let strokes = tile_strokes(&draw_rail(&r.clone().with_drag(Some(d))));
+        assert_eq!(strokes.len(), base + 1);
+        *strokes.last().unwrap()
+    };
+    let b = floating(200.0, 10.0);
+    assert_eq!(b.top, 190.0);
+    assert_eq!(b.left, rects[0].x);
+    // Clamped at the list top and bottom, never over the buttons.
+    let o = ProjectRail::DRAG_BADGE_OVERHANG_PX;
+    assert_eq!(floating(-500.0, 0.0).top, list.y + o);
+    assert_eq!(floating(10_000.0, 0.0).bottom, list.bottom() - o);
+}
+
+#[test]
+fn without_a_drag_the_commands_are_unchanged() {
+    let r = rail(4, 600.0);
+    assert_eq!(draw_rail(&r), draw_rail(&r.clone().with_drag(None)));
+}
+
+#[test]
+fn the_source_veil_dims_the_tile_and_the_badges_that_overhang_it() {
+    let mut r = rail(3, 600.0);
+    r.tiles[1].waiting = 2;
+    r.tiles[1].running = true;
+    let palette = Palette::cool_dark();
+    let veils = |cmds: &[DrawCmd]| -> Vec<Bounds> {
+        cmds.iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect { bounds, paint, .. }
+                    if *paint
+                        == noriba_render::Paint::Solid(
+                            palette.surface.with_alpha(ProjectRail::DRAG_SOURCE_VEIL),
+                        ) =>
+                {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(veils(&draw_rail(&r)).is_empty());
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(1)
+    };
+    let found = veils(&draw_rail(&r.clone().with_drag(Some(d))));
+    assert_eq!(found.len(), 1);
+    let v = found[0];
+    let tile = r.tile_rect(1).unwrap();
+    for dot in [
+        ProjectRail::wait_dot_rect(tile),
+        ProjectRail::run_dot_rect(tile),
+    ] {
+        assert!(v.left <= dot.x && v.top <= dot.y);
+        assert!(v.right >= dot.right() && v.bottom >= dot.bottom());
+    }
+}
+
+#[test]
+fn a_stale_drag_source_draws_nothing_extra() {
+    let r = rail(3, 600.0);
+    let d = RailDragView {
+        source: 99,
+        ..drag(0)
+    };
+    assert_eq!(draw_rail(&r.clone().with_drag(Some(d))), draw_rail(&r));
+}
+
+fn index_of_fill(cmds: &[DrawCmd], pred: impl Fn(&Bounds) -> bool) -> usize {
+    cmds.iter()
+        .position(|c| matches!(c, DrawCmd::FillRoundedRect { bounds, .. } if pred(bounds)))
+        .expect("a fill")
+}
+
+#[test]
+fn a_waiting_neighbour_paints_over_the_veil_overhang() {
+    let mut r = rail(3, 600.0);
+    r.tiles[2].waiting = 1;
+    let palette = Palette::cool_dark();
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(1)
+    };
+    let cmds = draw_rail(&r.clone().with_drag(Some(d)));
+    let veil = cmds
+        .iter()
+        .position(|c| {
+            matches!(c, DrawCmd::FillRoundedRect { paint, .. }
+                if *paint == noriba_render::Paint::Solid(
+                    palette.surface.with_alpha(ProjectRail::DRAG_SOURCE_VEIL)))
+        })
+        .expect("veil");
+    let dot = ProjectRail::wait_dot_rect(r.tile_rect(2).unwrap());
+    let disc = index_of_fill(&cmds, |b| {
+        (b.left - dot.x).abs() < 0.01 && (b.top - dot.y).abs() < 0.01
+    });
+    assert!(disc > veil);
+}
+
+#[test]
+fn the_drag_source_does_not_hop() {
+    let mut r = rail(2, 600.0);
+    r.tiles[0].waiting = 1;
+    r.tiles[0].appeal = true;
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(0)
+    };
+    let rest = ProjectRail::wait_dot_rect(r.tile_rect(0).unwrap());
+    let cmds = draw_rail(&r.with_motion(bouncing()).with_drag(Some(d)));
+    // The source's count disc (the first 14 px fill) sits at rest.
+    let at_rest = index_of_fill(&cmds, |b| {
+        (b.left - rest.x).abs() < 0.01 && (b.top - rest.y).abs() < 0.01
+    });
+    assert!(at_rest < cmds.len());
+}

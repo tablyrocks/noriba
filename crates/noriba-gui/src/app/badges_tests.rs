@@ -104,6 +104,7 @@ fn make_test_tree(
                 panel_scroll_y: 0.0,
                 current_heading: None,
                 elsewhere_heading: None,
+                drag: None,
             },
             WidgetNode::PreviewCarousel {
                 rect: Rect::default(),

@@ -53,7 +53,8 @@ pub use preview_card::{PreviewCard, PreviewCardHit, StatusTone};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit};
 pub use project_rail::{
-    ProjectRail, ProjectRailHit, RailStatusIndicator, RailTile, tile_label, wait_dot_text,
+    ProjectRail, ProjectRailHit, RailDragView, RailStatusIndicator, RailTile, tile_label,
+    wait_dot_text,
 };
 pub use remote_input_panel::{
     REMOTE_INPUT_KEY_LABELS, REMOTE_INPUT_SEND_LABEL, RemoteInputPanelLayout, RemoteInputPopover,

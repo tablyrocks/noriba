@@ -25,6 +25,8 @@ mod open_external;
 mod pixel_to_cell;
 mod preview_refresh;
 mod previews_remote;
+mod project_order;
+mod rail_drag;
 mod remote_input;
 mod remote_input_apply;
 mod remote_input_panel;

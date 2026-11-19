@@ -113,6 +113,10 @@ pub struct AppState {
     pub remote_input: Option<crate::state::remote_input::RemoteInputPanel>,
     /// The last seq given to a reply (the viewer numbers its sends; never reused).
     pub next_reply_seq: u64,
+    /// #239: bumped by every display order change through `move_project`;
+    /// a keyboard project cycle compares it to restart from the new order.
+    /// Not saved.
+    pub display_order_rev: u64,
 }
 
 impl Default for AppState {
@@ -170,6 +174,7 @@ impl AppState {
             remote: Default::default(),
             remote_input: None,
             next_reply_seq: 0,
+            display_order_rev: 0,
         }
     }
 
@@ -213,6 +218,7 @@ impl AppState {
             remote: Default::default(),
             remote_input: None,
             next_reply_seq: 0,
+            display_order_rev: 0,
         };
         (state, pid)
     }

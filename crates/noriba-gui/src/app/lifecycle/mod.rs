@@ -289,6 +289,7 @@ impl App {
             os_apps_use_dark,
             fonts,
             last_tree: None,
+            rail_drag: None,
             hits: HitTestMap::new(),
             window,
             terminal_defaults: defaults,

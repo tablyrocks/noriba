@@ -62,6 +62,9 @@ pub enum DeadlineKind {
     BrowserNotice,
     /// #238: the tooltip's show delay ends; off the ambient grid so it shows at 500 ms.
     Tooltip,
+    /// #239: the next auto-scroll step of a rail drag held near the rail's
+    /// edge; never ambient.
+    RailAutoScroll,
 }
 
 impl DeadlineKind {
@@ -92,6 +95,7 @@ pub struct FrameDeadlines {
     status_label: Option<Instant>,
     browser_notice: Option<Instant>,
     tooltip: Option<Instant>,
+    rail_auto_scroll: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -119,6 +123,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusLabel => &mut self.status_label,
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
+            DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -182,6 +187,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusLabel => &mut self.status_label,
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
+            DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
         };
         *slot = None;
     }
@@ -204,6 +210,7 @@ impl FrameDeadlines {
             &mut self.status_label,
             &mut self.browser_notice,
             &mut self.tooltip,
+            &mut self.rail_auto_scroll,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -251,6 +258,7 @@ impl FrameDeadlines {
             DeadlineKind::StatusLabel => self.status_label,
             DeadlineKind::BrowserNotice => self.browser_notice,
             DeadlineKind::Tooltip => self.tooltip,
+            DeadlineKind::RailAutoScroll => self.rail_auto_scroll,
         }
     }
 
@@ -269,6 +277,7 @@ impl FrameDeadlines {
             self.status_label,
             self.browser_notice,
             self.tooltip,
+            self.rail_auto_scroll,
         ]
         .into_iter()
         .flatten()
@@ -607,9 +616,27 @@ mod tests {
             Bounce,
             StatusItemAge,
             Tooltip,
+            RailAutoScroll,
         ] {
             assert!(!k.is_ambient());
         }
+    }
+
+    #[test]
+    fn rail_auto_scroll_deadline_is_armed_reported_and_disarmed() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::RailAutoScroll, t0 + ms(16), t0);
+        assert_eq!(
+            d.deadline_of(DeadlineKind::RailAutoScroll),
+            Some(t0 + ms(16))
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(16)));
+        d.rendered(t0 + ms(16));
+        assert_eq!(d.deadline_of(DeadlineKind::RailAutoScroll), None);
+        d.arm(DeadlineKind::RailAutoScroll, t0 + ms(32), t0);
+        d.disarm(DeadlineKind::RailAutoScroll);
+        assert_eq!(d.deadline_of(DeadlineKind::RailAutoScroll), None);
     }
 
     #[test]

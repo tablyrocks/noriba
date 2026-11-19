@@ -19,6 +19,7 @@ impl App {
     /// the PTYs and moves the viewer like a splitter drag does.
     pub fn toggle_sidebar(&mut self) {
         self.end_splitter_drag();
+        self.cancel_rail_drag();
         self.state.sidebar_collapsed = !self.state.sidebar_collapsed;
         // Bring the active row into view in the panel that just opened.
         self.state.sidebar_reveal_pending = true;
@@ -33,6 +34,15 @@ impl App {
     /// One wheel notch scrolls the panel by three rows.
     pub const PANEL_WHEEL_PX: f32 = 3.0 * (TerminalListItem::HEIGHT_PX + SidebarPanel::ROW_GAP_PX);
 
+    /// The `WidgetNode::Sidebar` of the last rendered frame, if any.
+    pub(in crate::app) fn last_sidebar_node(&self) -> Option<&WidgetNode> {
+        self.last_tree
+            .as_ref()?
+            .nodes
+            .iter()
+            .find(|n| matches!(n, WidgetNode::Sidebar { .. }))
+    }
+
     /// Wheel over the sidebar: `Some(outcome)` when the pointer (DIP) is
     /// inside the last tree's sidebar rect, `None` otherwise. The next
     /// build clamps the top; this clamps below at 0. Offsets are not
@@ -43,15 +53,10 @@ impl App {
         dip_x: f32,
         dip_y: f32,
     ) -> Option<WheelOutcome> {
-        let rect = self
-            .last_tree
-            .as_ref()?
-            .nodes
-            .iter()
-            .find_map(|n| match n {
-                WidgetNode::Sidebar { rect, .. } => Some(*rect),
-                _ => None,
-            })?;
+        let rect = match self.last_sidebar_node()? {
+            WidgetNode::Sidebar { rect, .. } => *rect,
+            _ => return None,
+        };
         if dip_x < rect.x
             || dip_x >= rect.x + rect.width
             || dip_y < rect.y

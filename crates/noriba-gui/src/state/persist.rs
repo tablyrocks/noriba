@@ -129,6 +129,7 @@ impl AppState {
             remote: Default::default(), // #87: runtime-only, never persisted
             remote_input: None,
             next_reply_seq: 0,
+            display_order_rev: 0, // #239: runtime-only, never persisted
         };
         // #87: a remote active terminal is saved as `None`; select the
         // active project's first local terminal instead of nothing.
@@ -527,6 +528,21 @@ mod tests {
         assert_eq!(round.preview_scroll_offset, 0);
         assert_eq!(round.preview_visible_count, 0);
         assert!(round.hover_widget.is_none());
+    }
+
+    #[test]
+    fn a_reordered_rail_survives_snapshot_and_restore() {
+        let (mut orig, a) = AppState::seeded();
+        let b = orig.add_project("b".into());
+        let c = orig.add_project("c".into());
+        assert!(orig.move_project(c, 0));
+        let ws = snapshot(&orig);
+        let round = AppState::from_workspace(&ws);
+        let ids: Vec<_> = round.projects.iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![c, a, b]);
+        let names: Vec<_> = round.projects.iter().map(|p| p.name.clone()).collect();
+        let want: Vec<_> = orig.projects.iter().map(|p| p.name.clone()).collect();
+        assert_eq!(names, want);
     }
 
     #[test]

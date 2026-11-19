@@ -19,3 +19,14 @@ pub struct WidgetTree {
     pub root_rect: Rect,
     pub nodes: Vec<WidgetNode>,
 }
+
+impl WidgetTree {
+    /// #239: puts the reorder drag into the Sidebar node (`None` clears it).
+    pub fn set_rail_drag(&mut self, drag: Option<noriba_gallery::widgets::RailDragView>) {
+        for node in &mut self.nodes {
+            if let WidgetNode::Sidebar { drag: slot, .. } = node {
+                *slot = drag;
+            }
+        }
+    }
+}

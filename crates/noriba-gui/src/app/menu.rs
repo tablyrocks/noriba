@@ -29,11 +29,17 @@ pub enum MenuCommand {
     /// Quit through the same path as the window's close button (v0.4.24,
     /// Windows File menu). No shortcut of noriba's; Alt+F4 is the OS's.
     Exit,
+    /// Move the active project one place up in the rail (#239, View menu).
+    /// Menu-only: no shortcut.
+    MoveProjectUp,
+    /// Move the active project one place down in the rail (#239, View
+    /// menu). Menu-only: no shortcut.
+    MoveProjectDown,
 }
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
 /// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
-pub const MENU_COMMANDS: [MenuCommand; 15] = [
+pub const MENU_COMMANDS: [MenuCommand; 17] = [
     MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
     MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
     MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
@@ -47,6 +53,8 @@ pub const MENU_COMMANDS: [MenuCommand; 15] = [
     MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
+    MenuCommand::MoveProjectUp,
+    MenuCommand::MoveProjectDown,
     MenuCommand::Shortcut(ShortcutAction::ToggleSidebar),
     MenuCommand::Shortcut(ShortcutAction::TogglePreviews),
 ];
@@ -77,6 +85,8 @@ impl MenuCommand {
             MenuCommand::Paste => 21,
             MenuCommand::About => 30,
             MenuCommand::Exit => 31,
+            MenuCommand::MoveProjectUp => 15,
+            MenuCommand::MoveProjectDown => 16,
         }
     }
 
@@ -101,6 +111,8 @@ impl MenuCommand {
             21 => return Some(MenuCommand::Paste),
             30 => return Some(MenuCommand::About),
             31 => return Some(MenuCommand::Exit),
+            15 => return Some(MenuCommand::MoveProjectUp),
+            16 => return Some(MenuCommand::MoveProjectDown),
             101..=109 => ShortcutAction::SelectTerminalByIndex((tag - 100) as u8),
             _ => return None,
         };
@@ -131,6 +143,8 @@ impl MenuCommand {
             MenuCommand::Paste => "Paste",
             MenuCommand::About => "About noriba",
             MenuCommand::Exit => "Exit",
+            MenuCommand::MoveProjectUp => "Move Project Up",
+            MenuCommand::MoveProjectDown => "Move Project Down",
         }
     }
 }
@@ -142,7 +156,10 @@ pub fn menu_key_equivalent(cmd: MenuCommand, scheme: ShortcutScheme) -> Option<K
         MenuCommand::Shortcut(action) => key_equivalent_for(action, scheme),
         MenuCommand::Copy => Some(copy_key_equivalent(scheme)),
         MenuCommand::Paste => Some(paste_key_equivalent(scheme)),
-        MenuCommand::About | MenuCommand::Exit => None,
+        MenuCommand::About
+        | MenuCommand::Exit
+        | MenuCommand::MoveProjectUp
+        | MenuCommand::MoveProjectDown => None,
     }
 }
 
@@ -199,6 +216,8 @@ pub const WINDOWS_MENU: &[MenuSection] = &[
             MenuEntry::Separator,
             sc(ShortcutAction::CycleProjectPrev),
             sc(ShortcutAction::CycleProjectNext),
+            MenuEntry::Command(MenuCommand::MoveProjectUp),
+            MenuEntry::Command(MenuCommand::MoveProjectDown),
             MenuEntry::Separator,
             sc(ShortcutAction::ToggleSidebar),
             sc(ShortcutAction::TogglePreviews),
@@ -329,6 +348,14 @@ impl App {
             }
             MenuCommand::Paste => !self.viewer_has_focus() && active_alive,
             MenuCommand::About | MenuCommand::Exit => true,
+            // #239: enabled while the active project has a neighbour on
+            // that side (a single project disables both).
+            MenuCommand::MoveProjectUp => {
+                active_project.is_some_and(|p| self.state.can_move_project_by(p.id, -1))
+            }
+            MenuCommand::MoveProjectDown => {
+                active_project.is_some_and(|p| self.state.can_move_project_by(p.id, 1))
+            }
         }
     }
 
@@ -359,6 +386,12 @@ impl App {
             }
             MenuCommand::About => self.open_about(),
             MenuCommand::Exit => self.on_close_request(),
+            MenuCommand::MoveProjectUp => {
+                self.move_active_project(true);
+            }
+            MenuCommand::MoveProjectDown => {
+                self.move_active_project(false);
+            }
         }
         self.invalidate();
     }
@@ -398,6 +431,14 @@ mod tests {
     const VK_W: u32 = 0x57;
     const VK_OEM_COMMA: u32 = 0xBC;
 
+    /// Menu-only commands (#239): no shortcut, so no key equivalent.
+    fn is_keyless(cmd: MenuCommand) -> bool {
+        matches!(
+            cmd,
+            MenuCommand::MoveProjectUp | MenuCommand::MoveProjectDown
+        )
+    }
+
     fn cmd_only(m: KeyMods) -> bool {
         m.cmd && !m.ctrl && !m.alt && !m.shift
     }
@@ -428,49 +469,63 @@ mod tests {
     #[test]
     fn mac_menu_key_equivalents_match_the_spec_table() {
         // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
-        let expected: [(MenuCommand, u32); 15] = [
+        let expected: [(MenuCommand, Option<u32>); 17] = [
             (
                 MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
-                VK_OEM_COMMA,
+                Some(VK_OEM_COMMA),
             ),
-            (MenuCommand::Shortcut(ShortcutAction::OpenShellPicker), VK_T),
+            (
+                MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
+                Some(VK_T),
+            ),
             (
                 MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
-                VK_W,
+                Some(VK_W),
             ),
-            (MenuCommand::Shortcut(ShortcutAction::OpenNewProject), VK_N),
+            (
+                MenuCommand::Shortcut(ShortcutAction::OpenNewProject),
+                Some(VK_N),
+            ),
             (
                 MenuCommand::Shortcut(ShortcutAction::RenameActiveProject),
-                VK_R,
+                Some(VK_R),
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::DeleteActiveProject),
-                VK_D,
+                Some(VK_D),
             ),
-            (MenuCommand::Copy, 0x43),
-            (MenuCommand::Paste, 0x56),
+            (MenuCommand::Copy, Some(0x43)),
+            (MenuCommand::Paste, Some(0x56)),
             (
                 MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
-                VK_LEFT,
+                Some(VK_LEFT),
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
-                VK_RIGHT,
+                Some(VK_RIGHT),
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
-                0x4A,
+                Some(0x4A),
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
-                VK_UP,
+                Some(VK_UP),
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
-                VK_DOWN,
+                Some(VK_DOWN),
             ),
-            (MenuCommand::Shortcut(ShortcutAction::ToggleSidebar), 0x42),
-            (MenuCommand::Shortcut(ShortcutAction::TogglePreviews), 0x50),
+            (MenuCommand::MoveProjectUp, None),
+            (MenuCommand::MoveProjectDown, None),
+            (
+                MenuCommand::Shortcut(ShortcutAction::ToggleSidebar),
+                Some(0x42),
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::TogglePreviews),
+                Some(0x50),
+            ),
         ];
         assert_eq!(
             expected.map(|(cmd, _)| cmd),
@@ -478,8 +533,18 @@ mod tests {
             "MENU_COMMANDS order must follow spec §2-1"
         );
         for (cmd, vk) in expected {
-            let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac)
-                .unwrap_or_else(|| panic!("{cmd:?} has no Mac key equivalent"));
+            let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac);
+            let Some(vk) = vk else {
+                // Menu-only commands (#239) have no key on either scheme.
+                assert_eq!(eq, None, "{cmd:?} must have no Mac key equivalent");
+                assert_eq!(
+                    menu_key_equivalent(cmd, ShortcutScheme::Windows),
+                    None,
+                    "{cmd:?} must have no Windows key equivalent"
+                );
+                continue;
+            };
+            let eq = eq.unwrap_or_else(|| panic!("{cmd:?} has no Mac key equivalent"));
             assert_eq!(eq.vk, vk, "{cmd:?}");
             assert!(cmd_only(eq.mods), "{cmd:?} must be Cmd-only");
         }
@@ -491,6 +556,9 @@ mod tests {
         // that same item's action (the router consumes it before AppKit's
         // menu would), so the displayed key can never lie.
         for cmd in MENU_COMMANDS {
+            if is_keyless(cmd) {
+                continue;
+            }
             let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac)
                 .unwrap_or_else(|| panic!("{cmd:?} has no Mac key equivalent"));
             let resolved = key_to_shortcut(eq.vk, eq.mods, ShortcutScheme::Mac);
@@ -512,8 +580,11 @@ mod tests {
                         "Cmd+V is a router chord, not a ShortcutAction"
                     );
                 }
-                MenuCommand::About | MenuCommand::Exit => {
-                    unreachable!("About / Exit are not in MENU_COMMANDS")
+                MenuCommand::About
+                | MenuCommand::Exit
+                | MenuCommand::MoveProjectUp
+                | MenuCommand::MoveProjectDown => {
+                    unreachable!("key-less commands are skipped above")
                 }
             }
             assert!(
@@ -529,6 +600,9 @@ mod tests {
         // Not displayed anywhere today, but keeps `menu_key_equivalent`
         // honest for both schemes.
         for cmd in MENU_COMMANDS {
+            if is_keyless(cmd) {
+                continue;
+            }
             let eq = menu_key_equivalent(cmd, ShortcutScheme::Windows)
                 .unwrap_or_else(|| panic!("{cmd:?} has no Windows key equivalent"));
             match cmd {
@@ -543,8 +617,11 @@ mod tests {
                 MenuCommand::Paste => {
                     assert!(is_paste_chord(eq.vk, eq.mods, ShortcutScheme::Windows))
                 }
-                MenuCommand::About | MenuCommand::Exit => {
-                    unreachable!("About / Exit are not in MENU_COMMANDS")
+                MenuCommand::About
+                | MenuCommand::Exit
+                | MenuCommand::MoveProjectUp
+                | MenuCommand::MoveProjectDown => {
+                    unreachable!("key-less commands are skipped above")
                 }
             }
         }
@@ -749,8 +826,8 @@ mod tests {
     #[test]
     fn every_windows_accelerator_text_resolves_to_its_command_in_the_router() {
         for cmd in all_windows_commands() {
-            if matches!(cmd, MenuCommand::About | MenuCommand::Exit) {
-                continue; // About has none; Alt+F4 is the OS's WM_CLOSE path
+            if matches!(cmd, MenuCommand::About | MenuCommand::Exit) || is_keyless(cmd) {
+                continue; // About / Move Project have none; Alt+F4 is the OS path
             }
             let text = windows_accelerator_text(cmd)
                 .unwrap_or_else(|| panic!("{cmd:?} shows no shortcut"));
@@ -763,8 +840,50 @@ mod tests {
                 ),
                 MenuCommand::Copy => assert!(is_copy_chord(vk, mods, ShortcutScheme::Windows)),
                 MenuCommand::Paste => assert!(is_paste_chord(vk, mods, ShortcutScheme::Windows)),
-                MenuCommand::About | MenuCommand::Exit => unreachable!(),
+                MenuCommand::About
+                | MenuCommand::Exit
+                | MenuCommand::MoveProjectUp
+                | MenuCommand::MoveProjectDown => unreachable!(),
             }
         }
+    }
+
+    #[test]
+    fn move_project_commands_are_tags_15_16_with_titles_and_no_key() {
+        for (cmd, tag, title) in [
+            (MenuCommand::MoveProjectUp, 15, "Move Project Up"),
+            (MenuCommand::MoveProjectDown, 16, "Move Project Down"),
+        ] {
+            assert_eq!(cmd.tag(), tag);
+            assert_eq!(MenuCommand::from_tag(tag), Some(cmd));
+            assert_eq!(cmd.title(), title);
+            assert_eq!(menu_key_equivalent(cmd, ShortcutScheme::Windows), None);
+            assert_eq!(menu_key_equivalent(cmd, ShortcutScheme::Mac), None);
+            assert_eq!(windows_accelerator_text(cmd), None);
+        }
+    }
+
+    #[test]
+    fn view_menu_lists_move_project_right_after_cycle_project_next() {
+        let view = WINDOWS_MENU
+            .iter()
+            .find(|s| s.title == "View")
+            .expect("View menu");
+        assert_eq!(
+            view.entries,
+            &[
+                sc(ShortcutAction::FocusPrevTerminal),
+                sc(ShortcutAction::FocusNextTerminal),
+                sc(ShortcutAction::JumpToNextWaiting),
+                MenuEntry::Separator,
+                sc(ShortcutAction::CycleProjectPrev),
+                sc(ShortcutAction::CycleProjectNext),
+                MenuEntry::Command(MenuCommand::MoveProjectUp),
+                MenuEntry::Command(MenuCommand::MoveProjectDown),
+                MenuEntry::Separator,
+                sc(ShortcutAction::ToggleSidebar),
+                sc(ShortcutAction::TogglePreviews),
+            ]
+        );
     }
 }

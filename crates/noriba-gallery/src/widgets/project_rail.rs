@@ -122,6 +122,17 @@ pub enum ProjectRailHit {
     Project(usize),
 }
 
+/// A reorder drag shown by the rail (#239).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailDragView {
+    /// Index of the dragged tile in `tiles`.
+    pub source: usize,
+    /// Pointer y in window DIP.
+    pub pointer_y: f32,
+    /// Press offset inside the tile, so the floating tile keeps its grip.
+    pub grab_dy: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectRail {
     pub rect: Rect,
@@ -130,6 +141,8 @@ pub struct ProjectRail {
     pub collapsed: bool,
     /// #158: the bounce phase to draw this frame.
     pub motion: Option<RailMotion>,
+    /// #239: the reorder drag in progress, if any.
+    pub drag: Option<RailDragView>,
 }
 
 impl ProjectRail {
@@ -142,6 +155,13 @@ impl ProjectRail {
     pub const BUTTON_GAP_PX: f32 = 4.0;
     pub const BUTTON_PAD_PX: f32 = 8.0;
     pub const TILE_RADIUS: Radius = Radius::Xs;
+    /// #239: height of the insertion line shown at the drop slot.
+    pub const DROP_LINE_PX: f32 = 2.0;
+    /// #239: how much of the panel colour is laid over the dragged tile's origin.
+    const DRAG_SOURCE_VEIL: f32 = 0.6;
+    /// #239: how far the veil and the floating tile's clamp reach past the tile, so the status
+    /// dots that overhang it (up to 4 px) are dimmed and not clipped.
+    const DRAG_BADGE_OVERHANG_PX: f32 = 4.0;
     pub const WAIT_DOT_PX: f32 = 14.0;
     pub const RUN_DOT_PX: f32 = 8.0;
     /// Backing disc under the running dot, so it reads on any tile.
@@ -162,6 +182,7 @@ impl ProjectRail {
             scroll_y: 0.0,
             collapsed: false,
             motion: None,
+            drag: None,
         }
     }
 
@@ -190,8 +211,128 @@ impl ProjectRail {
         self
     }
 
+    /// #239: the reorder drag to show.
+    pub fn with_drag(mut self, drag: Option<RailDragView>) -> Self {
+        self.drag = drag;
+        self
+    }
+
+    /// #239: the slot `0..=n` (source still present) a drop at `pointer_y` lands in: the
+    /// index of the first tile whose centre is below the pointer, `n` when none is. The
+    /// pointer is first clamped to the list inset by half a cell, half the end pad and half
+    /// the line, so whatever the scroll offset the slot's insertion line lies fully inside the
+    /// list (a drag outside it, while the rail scrolls, lands in the slot at the visible edge).
+    /// The end slots stay reachable at the scroll limits. A NaN pointer passes through the
+    /// clamp and matches no tile, giving `n`.
+    pub fn drop_slot(&self, pointer_y: f32) -> usize {
+        let half = Self::CELL_PX / 2.0;
+        let list = self.list_rect();
+        let inset = half + Self::LIST_TOP_PAD_PX / 2.0 + Self::DROP_LINE_PX / 2.0;
+        let lo = list.y + inset;
+        let pointer_y = pointer_y.clamp(lo, (list.bottom() - inset).max(lo));
+        let rects = self.tile_rects();
+        rects
+            .iter()
+            .position(|r| r.y + half > pointer_y)
+            .unwrap_or(rects.len())
+    }
+
+    /// #239: the drop slot as an index in the order without the source.
+    pub fn drop_index(&self, drag: &RailDragView) -> usize {
+        let slot = self.drop_slot(drag.pointer_y);
+        let index = if slot <= drag.source { slot } else { slot - 1 };
+        index.min(self.tiles.len().saturating_sub(1))
+    }
+
+    /// #239: whether dropping here changes the order (not the source's own slots).
+    pub fn drop_moves(&self, drag: &RailDragView) -> bool {
+        let slot = self.drop_slot(drag.pointer_y);
+        slot != drag.source && slot != drag.source + 1
+    }
+
     fn button_dim() -> f32 {
         IconButtonSize::Md.dim_px()
+    }
+
+    /// #239: dims the source tile with a translucent veil of the panel colour (the canvas has
+    /// no group opacity). It is outset by the badge overhang so the count disc and the run
+    /// dot, which stick out of the tile, are dimmed too. Drawn right after the source tile,
+    /// so later tiles (and their badges) paint over the veil's overhang.
+    fn draw_source_veil(canvas: &mut dyn Canvas, palette: &Palette, tile: Rect) {
+        let o = Self::DRAG_BADGE_OVERHANG_PX;
+        RoundedRect {
+            rect: Rect::new(
+                tile.x - o,
+                tile.y - o,
+                tile.width + 2.0 * o,
+                tile.height + 2.0 * o,
+            ),
+            radius: Self::TILE_RADIUS,
+            fill: Some((palette.surface, Self::DRAG_SOURCE_VEIL)),
+            stroke: None,
+        }
+        .draw(canvas);
+    }
+
+    /// #239: the drag's insertion line and floating tile, the floating tile on top. The
+    /// source's veil is drawn by `draw`, right after the source tile. Called inside the list clip.
+    fn draw_drag(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        d: &RailDragView,
+    ) {
+        let list = self.list_rect();
+        let rects = self.tile_rects();
+
+        let o = Self::DRAG_BADGE_OVERHANG_PX;
+
+        if self.drop_moves(d) {
+            let slot = self.drop_slot(d.pointer_y);
+            let centre = if slot == 0 {
+                rects[0].y - Self::LIST_TOP_PAD_PX / 2.0
+            } else if slot < rects.len() {
+                rects[slot].y - Self::TILE_GAP_PX / 2.0
+            } else {
+                rects[slot - 1].bottom() + Self::LIST_TOP_PAD_PX / 2.0 // the bottom pad equals the top one
+            };
+            RoundedRect {
+                rect: Rect::new(
+                    rects[0].x, // the tile column
+                    centre - Self::DROP_LINE_PX / 2.0,
+                    Self::CELL_PX,
+                    Self::DROP_LINE_PX,
+                ),
+                radius: Radius::Full,
+                fill: Some((palette.primary, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+
+        // The floating tile keeps its grip, stays inside the list and never bounces. An
+        // opaque backing keeps it readable over the tiles it passes.
+        // The clamp keeps the badges that overhang the tile (4 px) inside the list clip.
+        let min_y = list.y + o;
+        let max_y = (list.bottom() - Self::CELL_PX - o).max(min_y);
+        let y = (d.pointer_y - d.grab_dy).clamp(min_y, max_y);
+        let floating = Rect::new(rects[0].x, y, Self::CELL_PX, Self::CELL_PX);
+        RoundedRect {
+            rect: floating,
+            radius: Self::TILE_RADIUS,
+            fill: Some((palette.surface, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+        draw_tile(
+            canvas,
+            fonts,
+            palette,
+            floating,
+            &self.tiles[d.source],
+            None,
+        );
     }
 
     /// The bottom band: three buttons, the gaps between them and the pads.
@@ -360,11 +501,20 @@ impl ProjectRail {
             bounds: Bounds::from(list),
             antialiased: true,
         });
-        for (tile, rect) in self.tiles.iter().zip(self.tile_rects()) {
+        for (i, (tile, rect)) in self.tiles.iter().zip(self.tile_rects()).enumerate() {
             if rect.bottom() <= list.y || rect.y >= list.bottom() {
                 continue;
             }
-            draw_tile(canvas, fonts, palette, rect, tile, self.motion);
+            let source = self.drag.is_some_and(|d| d.source == i);
+            // The dragged tile's origin is dimmed and does not hop.
+            let motion = if source { None } else { self.motion };
+            draw_tile(canvas, fonts, palette, rect, tile, motion);
+            if source {
+                Self::draw_source_veil(canvas, palette, rect);
+            }
+        }
+        if let Some(d) = self.drag.filter(|d| d.source < self.tiles.len()) {
+            self.draw_drag(canvas, fonts, palette, &d);
         }
         canvas.pop_clip();
 

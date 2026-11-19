@@ -90,6 +90,42 @@ fn sidebar(tree: &WidgetTree) -> SidebarView<'_> {
         .expect("a sidebar node")
 }
 
+/// #239: the `drag` field of the tree's Sidebar node.
+fn tree_drag(tree: &WidgetTree) -> Option<noriba_gallery::widgets::RailDragView> {
+    tree.nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::Sidebar { drag, .. } => Some(*drag),
+            _ => None,
+        })
+        .expect("a sidebar node")
+}
+
+fn drag_view() -> noriba_gallery::widgets::RailDragView {
+    noriba_gallery::widgets::RailDragView {
+        source: 1,
+        pointer_y: 90.0,
+        grab_dy: 12.0,
+    }
+}
+
+#[test]
+fn the_build_leaves_the_rail_drag_empty() {
+    let (mut state, _) = state();
+    let tree = build(&mut state, Instant::now());
+    assert_eq!(tree_drag(&tree), None);
+}
+
+#[test]
+fn set_rail_drag_writes_and_clears_the_sidebar_drag() {
+    let (mut state, _) = state();
+    let mut tree = build(&mut state, Instant::now());
+    tree.set_rail_drag(Some(drag_view()));
+    assert_eq!(tree_drag(&tree), Some(drag_view()));
+    tree.set_rail_drag(None);
+    assert_eq!(tree_drag(&tree), None);
+}
+
 fn has_splitter(tree: &WidgetTree) -> bool {
     tree.nodes
         .iter()

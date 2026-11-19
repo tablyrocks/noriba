@@ -471,6 +471,7 @@ fn build_sidebar_node(
         panel_scroll_y: sidebar.panel.as_ref().map_or(0.0, |p| p.scroll_y),
         current_heading,
         elsewhere_heading,
+        drag: None,
     }
 }
 

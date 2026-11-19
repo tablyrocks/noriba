@@ -273,6 +273,7 @@ impl InputRouter {
             || app.is_viewer_splitter_dragging()
             || app.is_font_scrollbar_dragging()
             || app.is_scheme_scrollbar_dragging()
+            || app.is_rail_dragging()
     }
 
     /// #3: a press or noriba drag is in flight, so no link hover.
@@ -390,6 +391,9 @@ impl InputRouter {
             } else {
                 KeyRouted::Consumed
             };
+        }
+        if self.cancel_rail_drag_on_esc(app, vk) {
+            return KeyRouted::Consumed;
         }
         // v0.5.17: the reply field (its Ctrl chords' WM_CHAR is dropped too).
         if app.remote_input_key(vk, key_mods, self.scheme) {
@@ -598,6 +602,10 @@ impl InputRouter {
             self.last_click_xy = (x, y);
             // A new left press means a link press's release was lost.
             self.link_pressed = false;
+            // #239: a new left press means a rail drag's release was lost.
+            if app.is_rail_dragging() {
+                app.cancel_rail_drag();
+            }
         }
 
         // v0.4.15 (spec §4.1): a non-left button never acts while a
@@ -637,6 +645,7 @@ impl InputRouter {
         }
 
         if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
+            let rail_pid = Self::rail_tile_pid(&widget);
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),
                 click_count: self.click_count,
@@ -668,6 +677,12 @@ impl InputRouter {
                 }
                 let route = app.dispatch(action);
                 app.invalidate();
+                // #239: a single left press on a rail tile may become a drag.
+                if let Some(pid) =
+                    rail_pid.filter(|_| button == MouseButton::Left && self.click_count == 1)
+                {
+                    app.rail_drag_press(pid, (dip_x, dip_y));
+                }
                 if is_main_terminal_body {
                     // `App::dispatch` already routed the click (PTY bytes
                     // sent, or `begin_selection` called) — mirror its
@@ -715,6 +730,14 @@ impl InputRouter {
         buttons: u32,
         mods: u32,
     ) {
+        // #239: a move never cancels the rail drag, even with the button up.
+        if app.is_rail_dragging() {
+            let dip = Self::physical_to_dip(app, x, y);
+            if app.rail_drag_move(dip) {
+                app.invalidate();
+            }
+            return;
+        }
         if app.is_splitter_dragging() {
             host.set_cursor(CursorShape::ResizeLeftRight);
             let (dip_x, _dip_y) = Self::physical_to_dip(app, x, y);
@@ -845,6 +868,11 @@ impl InputRouter {
                 let mods = host.live_modifiers();
                 app.handle_mouse_release(button, x, y, mods, ClickRoute::Pty);
             }
+            return;
+        }
+        if app.is_rail_dragging() {
+            app.rail_drag_release();
+            app.invalidate();
             return;
         }
         if app.is_splitter_dragging() {
