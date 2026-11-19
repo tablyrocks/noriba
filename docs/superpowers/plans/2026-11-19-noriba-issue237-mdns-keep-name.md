@@ -37,7 +37,7 @@
 **Interfaces:**
 - Produces: `fn new_host_label() -> String` (private), `DiscoveryService { daemon, host_label: String }`, `terminal_service_info(project_hash, terminal_id, role, host_name, host_label, desc, port)` (private, gains `host_label: &str` after `host_name`). Public API unchanged.
 
-- [ ] **Step 1: Write the rename regression test (runs against today's code)**
+- [x] **Step 1: Write the rename regression test (runs against today's code)**
 
 Add to `mod tests`:
 
@@ -79,13 +79,13 @@ Add to `mod tests`:
     }
 ```
 
-- [ ] **Step 2: Run it and verify it fails today**
+- [x] **Step 2: Run it and verify it fails today**
 
 Run: `cargo test -p noriba-messaging --lib discovery::tests::a_second_daemon_registering_the_same_instance_is_not_renamed`
 Expected: FAIL with `the second registration was renamed: [DnsNameChange { ... }]`.
 If it passes on today's code, STOP: the test does not reproduce the rename; report to the controller / human instead of going on.
 
-- [ ] **Step 3: Write the registration shape test and update the existing shape test**
+- [x] **Step 3: Write the registration shape test and update the existing shape test**
 
 Add:
 
@@ -111,12 +111,12 @@ In `the_registered_service_carries_the_subtype_under_the_base_type`, call
 `terminal_service_info(HASH, "term-1", "dev", "my host", "noriba-0000abcd.local.", None, 4000)`
 and change the hostname assertion to `assert_eq!(info.get_hostname(), "noriba-0000abcd.local.");`.
 
-- [ ] **Step 4: Run and verify the new test fails to compile**
+- [x] **Step 4: Run and verify the new test fails to compile**
 
 Run: `cargo test -p noriba-messaging --lib discovery::tests`
 Expected: compile error, `new_host_label` not found and `terminal_service_info` takes 6 arguments.
 
-- [ ] **Step 5: Implement**
+- [x] **Step 5: Implement**
 
 Add near `instance_name`:
 
@@ -153,13 +153,13 @@ Change `terminal_service_info` to take `host_label: &str` after `host_name`, pas
 
 Add `host_label: String` to `DiscoveryService`, set it to `new_host_label()` in both `new()` and `disabled()`, and pass `&self.host_label` from `register_terminal`. Update the `DiscoveryService` doc / the `terminal_service_info` doc line to say the SRV host is the daemon's label.
 
-- [ ] **Step 6: Run the tests and the cross-target checks**
+- [x] **Step 6: Run the tests and the cross-target checks**
 
 Run: `cargo test -p noriba-messaging` → all PASS (the two new tests, the existing stop_browse test, and the integration tests in `crates/noriba-messaging/tests/discovery.rs`).
 Run: `cargo test -p noriba-gui --test messaging_loopback --test messaging_host` → PASS (discovery still works end to end; `messaging_host.rs:521` uses a real daemon).
 Run: `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac` → clean.
 
-- [ ] **Step 7: Commit, push and create the draft PR**
+- [x] **Step 7: Commit, push and create the draft PR**
 
 Commit: `fix(messaging): register mDNS services without probing under a noriba-only host label (#237)`
 Push: `git fetch && git push -u origin feature/issue-237-mdns-keep-name`
