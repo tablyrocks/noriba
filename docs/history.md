@@ -3542,4 +3542,32 @@ Plan: `docs/superpowers/plans/2026-11-19-noriba-issue237-mdns-keep-name.md`. Ran
 - Gate 2: `docs/superpowers/reviews/2026-11-19-v0.7.1-review.md` (no blocking finding for #237 / #245 / #231; the #249 fix passed an independent review after one round of changes). Follow-ups: macOS renaming its own hostname (`penkichi-6930` -> `-7033`) is suspected to come from noriba < 0.7.1 announcing A records under the OS hostname; check after both machines run v0.7.1 (#249 item 3).
 
 
+## v0.8.0 reorder projects in the sidebar rail (issue #239) (2026-11-19)
+
+Spec: `docs/superpowers/specs/2026-11-19-noriba-issue239-rail-reorder-design.md`.
+Plan: `docs/superpowers/plans/2026-11-19-noriba-issue239-rail-reorder.md`. Range: `c0c67a37..` the release merge (PR #251, release branch `chore/release-v0.8.0`).
+
+- Versioning: a B bump (a new function).
+- Sidebar: the projects in the rail can be reordered (#239):
+  - **Drag a rail tile.** The source tile is dimmed by a veil that also covers its overhanging badges. A floating copy follows the pointer and stays inside the list, and an insertion line marks the drop slot. A press still activates the project at once. A single left press becomes a drag only after the pointer moves 4 DIP; a double click never does.
+  - **The drop.** Nothing saved changes until the drop. Only the gallery `ProjectRail` computes the drop slot, through `gallery_sidebar_from_node`, the same rail the draw walk uses. The pointer is clamped to the list inset by 21 px, so the insertion line stays visible at every scroll offset.
+  - **Cancels.** The drag is cancelled by Esc (a started drag only), by focus loss, by opening a modal, by toggling the sidebar and, for a lost release, by the next left press. A mouse move never cancels it (§4). While a drag exists, no press or move reaches a page, and no tooltip target is recorded.
+  - **Auto-scroll.** A started drag held in a 24 DIP edge band scrolls the rail at up to 480 DIP/s; the bands split at the middle of a list shorter than two bands. The steps are woken by `DeadlineKind::RailAutoScroll` 16 ms ahead (not ambient) and run in render Phase A, which notes `FramePolicy`.
+  - **Menu.** View ▸ Move Project Up / Move Project Down (tags 15 / 16) move the active project one place. They have no shortcut, because Alt / Option belongs to the shell.
+  - **Order and MRU.** The new order is saved (`AppState::move_project` is the only writer) and is followed by Previous / Next Project. A reorder never touches the MRU; a keyboard cycle in progress restarts from the new order (`display_order_rev`).
+  - Invariants §4 / §10. QA: SIDEBAR-033..037, MENU-016, PERSIST-008.
+- Development: SDD with per-task spec and quality reviews. Reviewers ran mutation probes, which caught several tests that could never fail, and two seam bugs were found and fixed before merge:
+  - In a rail shorter than two bands, the bands overlapped, so a tile held at the bottom scrolled the rail up.
+  - On an overflowing rail, a drop outside the list landed in a slot whose line was off screen.
+- Gate 1: Windows and macOS (through msg), both at `1e385c8b` / `590f902f`.
+  - Windows: gates 11/11; items 412 pass / 0 fail / 0 broken / 0 skipped; tests 4625 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 484 pass / 0 fail / 0 broken / 0 skipped; tests 4516 passed / 0 failed / 5 ignored. This includes `macos_events menu::` 4/4, which runs the updated MENU-001 test with Move Project Up / Down.
+  - On both OSes the first run failed only the pixel-gallery scene `widgets-t0`. It now shows the new rail drag sample. The diff was checked, the baselines were blessed, and the recorded runs are clean.
+  - Recorded as `docs/qa/results/v0.8.0-{windows,macos}.json`. `qa merge` / `qa status v0.8.0`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-19-v0.8.0-review.md`, PASS with no Blocking or Important finding.
+  - One QA title, SIDEBAR-035, was narrowed to what its test proves.
+  - `router.rs` is at 988 lines, so the next change to it should split it first (#77).
+  - Follow-up: #252 (list StatusLabel among the ambient deadlines and pin every `DeadlineKind` in the `is_ambient` test).
+
+
 ## Unreleased / Next Release

@@ -699,7 +699,7 @@ tests = [
 
 [[item]]
 id = "SIDEBAR-035"
-title = "Rail drag cancels (#239): Esc cancels a started drag and never reaches the PTY (Esc without a started drag still does); focus loss, opening a modal and toggling the sidebar each cancel a started drag so a later release (after the modal closes) moves nothing; a stale drag from a lost release is dropped by the next left press on a tile or the terminal body; a cancel drops an unstarted press too; a move with the button up and a right press never cancel; during a drag no press or move reaches a shown viewer page and no tooltip target is recorded"
+title = "Rail drag cancels (#239): Esc cancels a started drag and never reaches the PTY (Esc with no drag still does); focus loss, opening a modal and toggling the sidebar each cancel a started drag so a later release (after the modal closes) moves nothing; a stale drag from a lost release is dropped by the next left press on a tile or the terminal body; a cancel drops an unstarted press too; a move with the button up and a right press never cancel; during a drag no press or move reaches a shown viewer page and no tooltip target is recorded"
 introduced = "v0.8.0"
 os = ["windows", "macos"]
 kind = "auto"
