@@ -72,7 +72,8 @@ impl Sidebar {
             .with_collapsed(self.rail.collapsed)
             .with_tiles(rail.tiles)
             .with_scroll_y(rail.scroll_y)
-            .with_motion(rail.motion);
+            .with_motion(rail.motion)
+            .with_drag(rail.drag);
         self
     }
 

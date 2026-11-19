@@ -606,3 +606,117 @@ fn slots_next_to_the_source_do_not_move() {
     assert!(r.drop_moves(&d(before(0)))); // slot 0
     assert!(r.drop_moves(&d(before(3)))); // slot 3
 }
+
+/// Heights of the filled rounded rects that are `DROP_LINE_PX` tall, with their colour.
+fn lines_of(cmds: &[DrawCmd]) -> Vec<(Bounds, noriba_render::Paint)> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            DrawCmd::FillRoundedRect { bounds, paint, .. }
+                if ((bounds.bottom - bounds.top) - ProjectRail::DROP_LINE_PX).abs() < 0.01 =>
+            {
+                Some((*bounds, paint.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Bounds of every tile-sized (32 px square) stroked rounded rect.
+fn tile_strokes(cmds: &[DrawCmd]) -> Vec<Bounds> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            DrawCmd::StrokeRoundedRect { bounds, .. }
+                if (bounds.right - bounds.left - ProjectRail::CELL_PX).abs() < 0.01
+                    && (bounds.bottom - bounds.top - ProjectRail::CELL_PX).abs() < 0.01 =>
+            {
+                Some(*bounds)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_drag_draws_an_insertion_line_in_the_gap_of_the_slot() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    // Source 0, pointer just above tile 2's centre: slot 2, between tiles 1 and 2.
+    let d = RailDragView {
+        pointer_y: rects[2].y + ProjectRail::CELL_PX / 2.0 - 1.0,
+        ..drag(0)
+    };
+    let cmds = draw_rail(&r.clone().with_drag(Some(d)));
+    let lines = lines_of(&cmds);
+    assert_eq!(lines.len(), 1);
+    let (b, paint) = &lines[0];
+    let gap_mid = (rects[1].bottom() + rects[2].y) / 2.0;
+    assert!(((b.top + b.bottom) / 2.0 - gap_mid).abs() < 0.01);
+    assert_eq!(b.left, rects[0].x);
+    assert_eq!(b.right - b.left, ProjectRail::CELL_PX);
+    assert_eq!(
+        *paint,
+        noriba_render::Paint::Solid(Palette::cool_dark().primary.with_alpha(1.0))
+    );
+}
+
+#[test]
+fn the_insertion_line_sits_in_the_pads_at_both_ends() {
+    let r = rail(3, 600.0);
+    let rects = r.tile_rects();
+    let line_at = |source: usize, y: f32| {
+        let d = RailDragView {
+            pointer_y: y,
+            ..drag(source)
+        };
+        let l = lines_of(&draw_rail(&r.clone().with_drag(Some(d))));
+        assert_eq!(l.len(), 1);
+        (l[0].0.top + l[0].0.bottom) / 2.0
+    };
+    let top = line_at(2, -1000.0);
+    assert!((top - (rects[0].y - ProjectRail::LIST_TOP_PAD_PX / 2.0)).abs() < 0.01);
+    let bottom = line_at(0, 10_000.0);
+    assert!((bottom - (rects[2].bottom() + ProjectRail::LIST_TOP_PAD_PX / 2.0)).abs() < 0.01);
+}
+
+#[test]
+fn no_insertion_line_when_the_drop_does_not_move() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    // Source 1, pointer over its own slot.
+    let d = RailDragView {
+        pointer_y: rects[1].y + 4.0,
+        ..drag(1)
+    };
+    assert!(!r.drop_moves(&d));
+    assert!(lines_of(&draw_rail(&r.with_drag(Some(d)))).is_empty());
+}
+
+#[test]
+fn the_floating_tile_follows_the_pointer_and_stays_in_the_list() {
+    let r = rail(4, 600.0);
+    let base = tile_strokes(&draw_rail(&r)).len();
+    let rects = r.tile_rects();
+    let list = r.list_rect();
+    let floating = |pointer_y: f32, grab_dy: f32| {
+        let d = RailDragView {
+            source: 0,
+            pointer_y,
+            grab_dy,
+        };
+        let strokes = tile_strokes(&draw_rail(&r.clone().with_drag(Some(d))));
+        assert_eq!(strokes.len(), base + 1);
+        *strokes.last().unwrap()
+    };
+    let b = floating(200.0, 10.0);
+    assert_eq!(b.top, 190.0);
+    assert_eq!(b.left, rects[0].x);
+    // Clamped at the list top and bottom, never over the buttons.
+    assert_eq!(floating(-500.0, 0.0).top, list.y);
+    assert_eq!(floating(10_000.0, 0.0).bottom, list.bottom());
+}
+
+#[test]
+fn without_a_drag_the_commands_are_unchanged() {
+    let r = rail(4, 600.0);
+    assert_eq!(draw_rail(&r), draw_rail(&r.clone().with_drag(None)));
+}

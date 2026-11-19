@@ -7,8 +7,8 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
-    BadgeKind, PanelSection, ProjectRail, RailTile, Sidebar, SidebarPanel, TerminalBadges,
-    TerminalListItem, WaitKind, heading_text,
+    BadgeKind, PanelSection, ProjectRail, RailDragView, RailTile, Sidebar, SidebarPanel,
+    TerminalBadges, TerminalListItem, WaitKind, heading_text,
 };
 use noriba_render::Canvas;
 
@@ -220,13 +220,42 @@ pub(super) fn draw_sidebar_v0516_section(
         .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
         .draw(canvas, fonts, palette, level1);
 
+    // Rail drag (#239): (a) a drag whose slot moves the tile (insertion line), (b) a drag over
+    // a no-op slot (no line). Both drag the second tile; the pointer is relative to the card.
+    let mut drag_card = |x: f32, pointer_dy: f32| {
+        let rect = Rect::new(x, y, rail_w, V0516_CARD_H);
+        let base = Sidebar::new(rect, true)
+            .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()));
+        let source = 1;
+        let tile = base.rail.tile_rect(source).expect("tile");
+        let drag = RailDragView {
+            source,
+            pointer_y: tile.y + pointer_dy,
+            grab_dy: ProjectRail::CELL_PX / 2.0,
+        };
+        let rail = base.rail.clone().with_drag(Some(drag));
+        base.with_rail(rail).draw(canvas, fonts, palette, level1);
+    };
+    let drag_a_x = collapsed.right() + 40.0;
+    drag_card(drag_a_x, 150.0);
+    let drag_b_x = drag_a_x + rail_w + 24.0;
+    drag_card(drag_b_x, 20.0);
+    let drags_right = drag_b_x + rail_w;
+    Text::new(
+        Rect::new(drag_a_x, y + V0516_CARD_H + 4.0, 160.0, 16.0),
+        "Rail drag (#239): moves | no-op",
+        TextStyle::BodySm,
+        palette.on_surface_variant,
+    )
+    .draw(canvas, fonts);
+
     // Row variants, one column of width 239 (the panel's width).
     let col_w = sidebar.panel_rect().map_or(0.0, |r| r.width);
-    let wraps = collapsed.right() + 40.0 + col_w + CANVAS_PAD_X > canvas_width;
+    let wraps = drags_right + 40.0 + col_w + CANVAS_PAD_X > canvas_width;
     let (col_x, mut col_y) = if wraps {
-        (CANVAS_PAD_X, y + V0516_CARD_H + 16.0)
+        (CANVAS_PAD_X, y + V0516_CARD_H + 24.0)
     } else {
-        (collapsed.right() + 40.0, y)
+        (drags_right + 40.0, y)
     };
     let variants = [
         v0516_item(

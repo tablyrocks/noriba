@@ -155,6 +155,10 @@ impl ProjectRail {
     pub const BUTTON_GAP_PX: f32 = 4.0;
     pub const BUTTON_PAD_PX: f32 = 8.0;
     pub const TILE_RADIUS: Radius = Radius::Xs;
+    /// #239: height of the insertion line shown at the drop slot.
+    pub const DROP_LINE_PX: f32 = 2.0;
+    /// #239: how much of the panel colour is laid over the dragged tile's origin.
+    const DRAG_SOURCE_VEIL: f32 = 0.6;
     pub const WAIT_DOT_PX: f32 = 14.0;
     pub const RUN_DOT_PX: f32 = 8.0;
     /// Backing disc under the running dot, so it reads on any tile.
@@ -236,6 +240,73 @@ impl ProjectRail {
 
     fn button_dim() -> f32 {
         IconButtonSize::Md.dim_px()
+    }
+
+    /// #239: the drag's source veil, insertion line and floating tile, in that order so
+    /// the floating tile is on top. Called inside the list clip.
+    fn draw_drag(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        d: &RailDragView,
+    ) {
+        let list = self.list_rect();
+        let rects = self.tile_rects();
+
+        // The source stays in place, dimmed by a translucent veil of the panel colour (the
+        // canvas has no group opacity, and a veil dims the tile and its dot alike).
+        RoundedRect {
+            rect: rects[d.source],
+            radius: Self::TILE_RADIUS,
+            fill: Some((palette.surface, Self::DRAG_SOURCE_VEIL)),
+            stroke: None,
+        }
+        .draw(canvas);
+
+        if self.drop_moves(d) {
+            let slot = self.drop_slot(d.pointer_y);
+            let centre = if slot == 0 {
+                rects[0].y - Self::LIST_TOP_PAD_PX / 2.0
+            } else if slot < rects.len() {
+                rects[slot].y - Self::TILE_GAP_PX / 2.0
+            } else {
+                rects[slot - 1].bottom() + Self::LIST_TOP_PAD_PX / 2.0
+            };
+            RoundedRect {
+                rect: Rect::new(
+                    rects[d.source].x,
+                    centre - Self::DROP_LINE_PX / 2.0,
+                    Self::CELL_PX,
+                    Self::DROP_LINE_PX,
+                ),
+                radius: Radius::Full,
+                fill: Some((palette.primary, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+
+        // The floating tile keeps its grip, stays inside the list and never bounces. An
+        // opaque backing keeps it readable over the tiles it passes.
+        let max_y = (list.bottom() - Self::CELL_PX).max(list.y);
+        let y = (d.pointer_y - d.grab_dy).clamp(list.y, max_y);
+        let floating = Rect::new(rects[d.source].x, y, Self::CELL_PX, Self::CELL_PX);
+        RoundedRect {
+            rect: floating,
+            radius: Self::TILE_RADIUS,
+            fill: Some((palette.surface, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+        draw_tile(
+            canvas,
+            fonts,
+            palette,
+            floating,
+            &self.tiles[d.source],
+            None,
+        );
     }
 
     /// The bottom band: three buttons, the gaps between them and the pads.
@@ -409,6 +480,9 @@ impl ProjectRail {
                 continue;
             }
             draw_tile(canvas, fonts, palette, rect, tile, self.motion);
+        }
+        if let Some(d) = self.drag.filter(|d| d.source < self.tiles.len()) {
+            self.draw_drag(canvas, fonts, palette, &d);
         }
         canvas.pop_clip();
 
