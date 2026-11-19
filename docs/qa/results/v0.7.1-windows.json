@@ -3,9 +3,9 @@
   "release": "v0.7.1",
   "os": "windows",
   "os_version": "10.0.26300.9974",
-  "commit": "cad02cfb2abd89fd8e27863a30222a29b1c9b6d1",
+  "commit": "9a7d3fa9c550ea199720e8c419203479ec035720",
   "dirty": false,
-  "started_at": "2026-11-19T01:06:59Z",
+  "started_at": "2026-11-19T02:46:03Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2973,6 +2973,16 @@
       "status": "manual",
       "tests": {}
     },
+    "MSG-054": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::messaging::mirror_outbox::tests::closing_a_replaced_connection_reports_it_and_keeps_the_peer_live": "ok",
+        "noriba-gui[lib]::messaging::mirror_outbox::tests::waiting_on_a_shut_connection_still_takes_the_turn": "ok",
+        "noriba-gui[lib]::messaging::mirror_watch::tests::a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection": "ok",
+        "noriba-gui[lib]::messaging::mirror_watch::tests::ending_a_replaced_session_leaves_the_peer_to_its_new_connection": "ok",
+        "noriba-gui[lib]::messaging::mirror_watch::tests::only_the_current_session_timing_out_marks_the_peer_stale": "ok"
+      }
+    },
     "NOTIF-001": {
       "status": "pass",
       "tests": {
@@ -5706,7 +5716,7 @@
     }
   },
   "test_totals": {
-    "passed": 4527,
+    "passed": 4532,
     "failed": 0,
     "ignored": 10
   }
