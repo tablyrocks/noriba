@@ -169,19 +169,24 @@ impl Outbox {
     }
 
     /// The connection ended: forgets it and returns the seqs that never went
-    /// out, and whether `conn` was still the registered connection to `peer`
-    /// (false once a later `open` replaced it, #249). The check and the
-    /// removal share one lock, so no `open` slips in between.
-    pub(crate) fn close(&self, peer: &PeerKey, conn: &Arc<Conn>) -> (Vec<u64>, bool) {
-        let was_current = {
+    /// out. `on_current` runs only when `conn` was still the registered
+    /// connection to `peer` (not once a later `open` replaced it, #249), under
+    /// the registry lock together with the check and the removal, so no newer
+    /// connection's `open` (and its `Hello`) slips in before what it reports.
+    pub(crate) fn close(
+        &self,
+        peer: &PeerKey,
+        conn: &Arc<Conn>,
+        on_current: impl FnOnce(),
+    ) -> Vec<u64> {
+        {
             let mut conns = lock(&self.conns);
-            let current = conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn));
-            if current {
+            if conns.get(peer).is_some_and(|c| Arc::ptr_eq(c, conn)) {
                 conns.remove(peer);
+                on_current();
             }
-            current
-        };
-        (conn.drain(), was_current)
+        }
+        conn.drain()
     }
 
     /// Runs `f` only while `conn` is the registered connection to `peer`
@@ -232,7 +237,7 @@ mod tests {
         assert!(!outbox.send(&peer, input(999)));
         assert_eq!(conn.pop().unwrap().seq, 0);
         conn.mark_lost(0);
-        let left = outbox.close(&peer, &conn).0;
+        let left = outbox.close(&peer, &conn, || {});
         assert_eq!(left.len(), MAX_QUEUED_INPUTS);
         assert_eq!(left[0], 0);
         assert!(!outbox.send(&peer, input(1)), "closed: nothing is queued");
@@ -244,7 +249,7 @@ mod tests {
         let peer = PeerKey { instance: [1; 16] };
         let conn = outbox.open(&peer, false, false);
         assert!(!outbox.send(&peer, input(1)));
-        assert!(outbox.close(&peer, &conn).0.is_empty());
+        assert!(outbox.close(&peer, &conn, || {}).is_empty());
     }
 
     #[test]
@@ -256,7 +261,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop().is_none());
         // Closing the stale connection leaves the new one registered.
-        assert_eq!(outbox.close(&peer, &old).0, vec![1]);
+        assert_eq!(outbox.close(&peer, &old, || {}), vec![1]);
         assert!(outbox.send(&peer, input(2)));
     }
 
@@ -282,13 +287,11 @@ mod tests {
         outbox.if_current(&peer, &old, || ran.push("old current"));
         outbox.if_current(&peer, &new, || ran.push("new current"));
         assert_eq!(ran, vec!["new current"]);
-        let (_, was_current) = outbox.close(&peer, &old);
-        assert!(!was_current, "the old connection had been replaced");
+        outbox.close(&peer, &old, || ran.push("old closed as current"));
         outbox.if_none(&peer, || ran.push("none while new is live"));
-        let (_, was_current) = outbox.close(&peer, &new);
-        assert!(was_current);
+        outbox.close(&peer, &new, || ran.push("new closed as current"));
         outbox.if_none(&peer, || ran.push("none"));
-        assert_eq!(ran, vec!["new current", "none"]);
+        assert_eq!(ran, vec!["new current", "new closed as current", "none"]);
     }
 
     /// #249 review: a shut connection's writer must not spin; `wait` still
@@ -299,10 +302,13 @@ mod tests {
         let peer = PeerKey { instance: [1; 16] };
         let old = outbox.open(&peer, true, true);
         let _new = outbox.open(&peer, true, true);
+        // Five turns: a spurious condvar wakeup can cut one short, not all.
         let start = std::time::Instant::now();
-        old.wait(Duration::from_millis(50));
+        for _ in 0..5 {
+            old.wait(Duration::from_millis(20));
+        }
         assert!(
-            start.elapsed() >= Duration::from_millis(40),
+            start.elapsed() >= Duration::from_millis(50),
             "{:?}",
             start.elapsed()
         );
@@ -317,7 +323,7 @@ mod tests {
         let new = outbox.open(&peer, true, true);
         assert!(new.pop_seen().is_none());
         assert!(
-            outbox.close(&peer, &old).0.is_empty(),
+            outbox.close(&peer, &old, || {}).is_empty(),
             "a seen is no input seq"
         );
         assert!(outbox.send_seen(&peer, [2; 16], 4));

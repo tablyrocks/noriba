@@ -431,19 +431,14 @@ fn report_stale(shared: &Shared, peer: &PeerKey, conn: &Arc<Conn>) {
 /// own inputs are ours: the screens, receipt time and link belong to the
 /// newer session.
 fn end_session(shared: &Shared, peer: PeerKey, conn: &Arc<Conn>) {
-    let (seqs, was_current) = shared.outbox.close(&peer, conn);
+    let seqs = shared.outbox.close(&peer, conn, || {
+        shared.drop_screens(&peer, None);
+        lock(&shared.last_heard).remove(&peer);
+        shared.push(InboxEvent::PeerLost { peer: peer.clone() });
+    });
     if !seqs.is_empty() {
-        shared.push(InboxEvent::InputDropped {
-            peer: peer.clone(),
-            seqs,
-        });
+        shared.push(InboxEvent::InputDropped { peer, seqs });
     }
-    if !was_current {
-        return;
-    }
-    shared.drop_screens(&peer, None);
-    lock(&shared.last_heard).remove(&peer);
-    shared.push(InboxEvent::PeerLost { peer });
 }
 
 /// A peer's whole terminal list (with the kinds of its OSC 7501 waits): the

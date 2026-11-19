@@ -238,7 +238,7 @@ fn a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection() {
         peer_lost_or_gone(&shared).is_empty(),
         "a live connection holds it"
     );
-    shared.outbox.close(&p, &conn);
+    shared.outbox.close(&p, &conn, || {});
     report_peer_gone(&shared, p.clone());
     assert_eq!(peer_lost_or_gone(&shared).len(), 1);
 }
