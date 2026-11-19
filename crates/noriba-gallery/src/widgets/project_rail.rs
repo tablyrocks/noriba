@@ -122,6 +122,17 @@ pub enum ProjectRailHit {
     Project(usize),
 }
 
+/// A reorder drag shown by the rail (#239).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailDragView {
+    /// Index of the dragged tile in `tiles`.
+    pub source: usize,
+    /// Pointer y in window DIP.
+    pub pointer_y: f32,
+    /// Press offset inside the tile, so the floating tile keeps its grip.
+    pub grab_dy: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectRail {
     pub rect: Rect,
@@ -130,6 +141,8 @@ pub struct ProjectRail {
     pub collapsed: bool,
     /// #158: the bounce phase to draw this frame.
     pub motion: Option<RailMotion>,
+    /// #239: the reorder drag in progress, if any.
+    pub drag: Option<RailDragView>,
 }
 
 impl ProjectRail {
@@ -162,6 +175,7 @@ impl ProjectRail {
             scroll_y: 0.0,
             collapsed: false,
             motion: None,
+            drag: None,
         }
     }
 
@@ -188,6 +202,36 @@ impl ProjectRail {
     pub fn with_motion(mut self, motion: Option<RailMotion>) -> Self {
         self.motion = motion;
         self
+    }
+
+    /// #239: the reorder drag to show.
+    pub fn with_drag(mut self, drag: Option<RailDragView>) -> Self {
+        self.drag = drag;
+        self
+    }
+
+    /// #239: the slot `0..=n` (source still present) a drop at `pointer_y` lands in: the
+    /// index of the first tile whose centre is below the pointer, `n` when none is.
+    pub fn drop_slot(&self, pointer_y: f32) -> usize {
+        let half = Self::CELL_PX / 2.0;
+        let rects = self.tile_rects();
+        rects
+            .iter()
+            .position(|r| r.y + half > pointer_y)
+            .unwrap_or(rects.len())
+    }
+
+    /// #239: the drop slot as an index in the order without the source.
+    pub fn drop_index(&self, drag: &RailDragView) -> usize {
+        let slot = self.drop_slot(drag.pointer_y);
+        let index = if slot <= drag.source { slot } else { slot - 1 };
+        index.min(self.tiles.len().saturating_sub(1))
+    }
+
+    /// #239: whether dropping here changes the order (not the source's own slots).
+    pub fn drop_moves(&self, drag: &RailDragView) -> bool {
+        let slot = self.drop_slot(drag.pointer_y);
+        slot != drag.source && slot != drag.source + 1
     }
 
     fn button_dim() -> f32 {

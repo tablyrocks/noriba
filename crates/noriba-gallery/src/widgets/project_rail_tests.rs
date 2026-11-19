@@ -531,3 +531,78 @@ fn the_tile_dot_is_the_shared_status_dot_with_half_the_hop() {
     );
     assert_eq!(hop, expected);
 }
+
+fn drag(source: usize) -> RailDragView {
+    RailDragView {
+        source,
+        pointer_y: 0.0,
+        grab_dy: 0.0,
+    }
+}
+
+#[test]
+fn drop_slot_is_before_the_first_tile_whose_centre_is_below_the_pointer() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    let centre = |i: usize| rects[i].y + ProjectRail::CELL_PX / 2.0;
+    assert_eq!(r.drop_slot(centre(0) - 1.0), 0);
+    assert_eq!(r.drop_slot(centre(0) + 1.0), 1);
+    assert_eq!(r.drop_slot(centre(2) - 1.0), 2);
+    assert_eq!(r.drop_slot(centre(2) + 1.0), 3);
+    assert_eq!(r.drop_slot(centre(3) + 1.0), 4);
+}
+
+#[test]
+fn drop_slot_follows_the_scroll() {
+    let plain = rail(10, 200.0);
+    assert!(plain.max_scroll() > 40.0);
+    let scrolled = rail(10, 200.0).with_scroll_y(40.0);
+    let y = 100.0;
+    assert!(scrolled.drop_slot(y) > plain.drop_slot(y));
+}
+
+#[test]
+fn drop_slot_clamps_outside_the_list() {
+    let r = rail(4, 600.0);
+    assert_eq!(r.drop_slot(-1000.0), 0);
+    assert_eq!(r.drop_slot(10_000.0), 4);
+    assert_eq!(rail(0, 600.0).drop_slot(50.0), 0);
+}
+
+#[test]
+fn drop_index_removes_the_source() {
+    let r = rail(4, 600.0);
+    let at = |source: usize, slot: usize| {
+        let rects = r.tile_rects();
+        let y = if slot == 0 {
+            -1000.0
+        } else if slot >= 4 {
+            10_000.0
+        } else {
+            rects[slot].y + ProjectRail::CELL_PX / 2.0 - 1.0
+        };
+        r.drop_index(&RailDragView {
+            pointer_y: y,
+            ..drag(source)
+        })
+    };
+    assert_eq!(at(1, 3), 2);
+    assert_eq!(at(3, 0), 0);
+    assert_eq!(at(0, 4), 3);
+    assert_eq!(rail(0, 600.0).drop_index(&drag(0)), 0);
+}
+
+#[test]
+fn slots_next_to_the_source_do_not_move() {
+    let r = rail(4, 600.0);
+    let rects = r.tile_rects();
+    let before = |i: usize| rects[i].y + ProjectRail::CELL_PX / 2.0 - 1.0;
+    let d = |y: f32| RailDragView {
+        pointer_y: y,
+        ..drag(1)
+    };
+    assert!(!r.drop_moves(&d(before(1)))); // slot 1 = source
+    assert!(!r.drop_moves(&d(before(2)))); // slot 2 = source + 1
+    assert!(r.drop_moves(&d(before(0)))); // slot 0
+    assert!(r.drop_moves(&d(before(3)))); // slot 3
+}
