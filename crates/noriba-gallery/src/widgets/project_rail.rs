@@ -159,6 +159,9 @@ impl ProjectRail {
     pub const DROP_LINE_PX: f32 = 2.0;
     /// #239: how much of the panel colour is laid over the dragged tile's origin.
     const DRAG_SOURCE_VEIL: f32 = 0.6;
+    /// #239: how far the veil and the floating tile's clamp reach past the tile, so the status
+    /// dots that overhang it (up to 4 px) are dimmed and not clipped.
+    const DRAG_BADGE_OVERHANG_PX: f32 = 4.0;
     pub const WAIT_DOT_PX: f32 = 14.0;
     pub const RUN_DOT_PX: f32 = 8.0;
     /// Backing disc under the running dot, so it reads on any tile.
@@ -255,9 +258,17 @@ impl ProjectRail {
         let rects = self.tile_rects();
 
         // The source stays in place, dimmed by a translucent veil of the panel colour (the
-        // canvas has no group opacity, and a veil dims the tile and its dot alike).
+        // canvas has no group opacity). It is outset by the badge overhang so the count disc and
+        // the run dot, which stick out of the tile, are dimmed with it.
+        let o = Self::DRAG_BADGE_OVERHANG_PX;
+        let src = rects[d.source];
         RoundedRect {
-            rect: rects[d.source],
+            rect: Rect::new(
+                src.x - o,
+                src.y - o,
+                src.width + 2.0 * o,
+                src.height + 2.0 * o,
+            ),
             radius: Self::TILE_RADIUS,
             fill: Some((palette.surface, Self::DRAG_SOURCE_VEIL)),
             stroke: None,
@@ -271,11 +282,11 @@ impl ProjectRail {
             } else if slot < rects.len() {
                 rects[slot].y - Self::TILE_GAP_PX / 2.0
             } else {
-                rects[slot - 1].bottom() + Self::LIST_TOP_PAD_PX / 2.0
+                rects[slot - 1].bottom() + Self::LIST_TOP_PAD_PX / 2.0 // the bottom pad equals the top one
             };
             RoundedRect {
                 rect: Rect::new(
-                    rects[d.source].x,
+                    rects[0].x, // the tile column
                     centre - Self::DROP_LINE_PX / 2.0,
                     Self::CELL_PX,
                     Self::DROP_LINE_PX,
@@ -289,9 +300,11 @@ impl ProjectRail {
 
         // The floating tile keeps its grip, stays inside the list and never bounces. An
         // opaque backing keeps it readable over the tiles it passes.
-        let max_y = (list.bottom() - Self::CELL_PX).max(list.y);
-        let y = (d.pointer_y - d.grab_dy).clamp(list.y, max_y);
-        let floating = Rect::new(rects[d.source].x, y, Self::CELL_PX, Self::CELL_PX);
+        // The clamp keeps the badges that overhang the tile (4 px) inside the list clip.
+        let min_y = list.y + o;
+        let max_y = (list.bottom() - Self::CELL_PX - o).max(min_y);
+        let y = (d.pointer_y - d.grab_dy).clamp(min_y, max_y);
+        let floating = Rect::new(rects[0].x, y, Self::CELL_PX, Self::CELL_PX);
         RoundedRect {
             rect: floating,
             radius: Self::TILE_RADIUS,

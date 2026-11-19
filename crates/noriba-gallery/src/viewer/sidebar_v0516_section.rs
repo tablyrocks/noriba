@@ -1,5 +1,5 @@
 //! The v0.5.16 sidebar (#90) on the Widgets page: the expanded and collapsed
-//! `Sidebar` and three row variants. Kept apart from `widget_sections` to keep
+//! `Sidebar`, two rail-drag samples (#239) and three row variants. Kept apart from `widget_sections` to keep
 //! that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text, TruncateMode};
@@ -48,8 +48,8 @@ fn v0516_item(
 }
 
 /// The v0.5.16 sidebar (#90): the expanded `Sidebar` (rail + panel), the
-/// collapsed one (rail alone), two rail-drag samples (#239) and three row variants. Returns the height
-/// used: the row column adds height only when it wraps below the cards.
+/// collapsed one (rail alone), two rail-drag samples (#239) and three row variants.
+/// Returns the height used: the row column adds height only when it wraps below the cards.
 pub(super) fn draw_sidebar_v0516_section(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -221,7 +221,9 @@ pub(super) fn draw_sidebar_v0516_section(
         .draw(canvas, fonts, palette, level1);
 
     // Rail drag (#239): (a) a drag whose slot moves the tile (insertion line), (b) a drag over
-    // a no-op slot (no line). Both drag the second tile; the pointer is relative to the card.
+    // a no-op slot (no line). Both drag the second tile; `pointer_dy` is the pointer's offset
+    // from that tile's top: 150 lands in slot 5 (between `tably-site` and `infra`), 20 in the
+    // source's own slot (no line).
     let mut drag_card = |x: f32, pointer_dy: f32| {
         let rect = Rect::new(x, y, rail_w, V0516_CARD_H);
         let base = Sidebar::new(rect, true)

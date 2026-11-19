@@ -607,7 +607,7 @@ fn slots_next_to_the_source_do_not_move() {
     assert!(r.drop_moves(&d(before(3)))); // slot 3
 }
 
-/// Heights of the filled rounded rects that are `DROP_LINE_PX` tall, with their colour.
+/// Bounds and paint of the filled rounded rects that are `DROP_LINE_PX` tall.
 fn lines_of(cmds: &[DrawCmd]) -> Vec<(Bounds, noriba_render::Paint)> {
     cmds.iter()
         .filter_map(|c| match c {
@@ -711,12 +711,59 @@ fn the_floating_tile_follows_the_pointer_and_stays_in_the_list() {
     assert_eq!(b.top, 190.0);
     assert_eq!(b.left, rects[0].x);
     // Clamped at the list top and bottom, never over the buttons.
-    assert_eq!(floating(-500.0, 0.0).top, list.y);
-    assert_eq!(floating(10_000.0, 0.0).bottom, list.bottom());
+    let o = ProjectRail::DRAG_BADGE_OVERHANG_PX;
+    assert_eq!(floating(-500.0, 0.0).top, list.y + o);
+    assert_eq!(floating(10_000.0, 0.0).bottom, list.bottom() - o);
 }
 
 #[test]
 fn without_a_drag_the_commands_are_unchanged() {
     let r = rail(4, 600.0);
     assert_eq!(draw_rail(&r), draw_rail(&r.clone().with_drag(None)));
+}
+
+#[test]
+fn the_source_veil_dims_the_tile_and_the_badges_that_overhang_it() {
+    let mut r = rail(3, 600.0);
+    r.tiles[1].waiting = 2;
+    r.tiles[1].running = true;
+    let palette = Palette::cool_dark();
+    let veils = |cmds: &[DrawCmd]| -> Vec<Bounds> {
+        cmds.iter()
+            .filter_map(|c| match c {
+                DrawCmd::FillRoundedRect { bounds, paint, .. }
+                    if *paint == noriba_render::Paint::Solid(palette.surface.with_alpha(0.6)) =>
+                {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(veils(&draw_rail(&r)).is_empty());
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(1)
+    };
+    let found = veils(&draw_rail(&r.clone().with_drag(Some(d))));
+    assert_eq!(found.len(), 1);
+    let v = found[0];
+    let tile = r.tile_rect(1).unwrap();
+    for dot in [
+        ProjectRail::wait_dot_rect(tile),
+        ProjectRail::run_dot_rect(tile),
+    ] {
+        assert!(v.left <= dot.x && v.top <= dot.y);
+        assert!(v.right >= dot.right() && v.bottom >= dot.bottom());
+    }
+}
+
+#[test]
+fn a_stale_drag_source_draws_nothing_extra() {
+    let r = rail(3, 600.0);
+    let d = RailDragView {
+        source: 99,
+        ..drag(0)
+    };
+    assert_eq!(draw_rail(&r.clone().with_drag(Some(d))), draw_rail(&r));
 }
