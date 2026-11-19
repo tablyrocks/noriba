@@ -14,10 +14,10 @@ use crate::widget_tree::draw::gallery_sidebar_from_node;
 
 /// The pointer must move this far (DIP, either axis) from the press before a
 /// click on a tile turns into a drag.
-pub const DRAG_THRESHOLD_DIP: f32 = 4.0;
+pub(super) const DRAG_THRESHOLD_DIP: f32 = 4.0;
 
 /// #239: a press on a rail tile that may become a reorder drag.
-pub struct RailDrag {
+pub(in crate::app) struct RailDrag {
     pid: ProjectId,
     /// The press point in DIP.
     press: (f32, f32),
@@ -30,31 +30,34 @@ pub struct RailDrag {
 }
 
 impl RailDrag {
-    pub fn pid(&self) -> ProjectId {
+    #[cfg(test)]
+    pub(in crate::app) fn pid(&self) -> ProjectId {
         self.pid
     }
-    pub fn started(&self) -> bool {
+    pub(in crate::app) fn started(&self) -> bool {
         self.started
     }
-    pub fn pointer(&self) -> (f32, f32) {
+    #[cfg(test)]
+    pub(in crate::app) fn pointer(&self) -> (f32, f32) {
         self.pointer
     }
-    pub fn grab_dy(&self) -> f32 {
+    #[cfg(test)]
+    pub(in crate::app) fn grab_dy(&self) -> f32 {
         self.grab_dy
     }
 }
 
 impl App {
-    pub fn rail_drag(&self) -> Option<&RailDrag> {
+    pub(in crate::app) fn rail_drag(&self) -> Option<&RailDrag> {
         self.rail_drag.as_ref()
     }
 
     /// A `RailDrag` exists, started or not.
-    pub fn is_rail_dragging(&self) -> bool {
+    pub(in crate::app) fn is_rail_dragging(&self) -> bool {
         self.rail_drag.is_some()
     }
 
-    pub fn rail_drag_press(&mut self, pid: ProjectId, at: (f32, f32)) {
+    pub(in crate::app) fn rail_drag_press(&mut self, pid: ProjectId, at: (f32, f32)) {
         self.rail_drag = Some(RailDrag {
             pid,
             press: at,
@@ -65,7 +68,7 @@ impl App {
     }
 
     /// Updates the pointer; returns true when the drag is (now) started.
-    pub fn rail_drag_move(&mut self, at: (f32, f32)) -> bool {
+    pub(in crate::app) fn rail_drag_move(&mut self, at: (f32, f32)) -> bool {
         let Some(drag) = self.rail_drag.as_mut() else {
             return false;
         };
@@ -97,7 +100,7 @@ impl App {
 
     /// Started: reorder through `move_project` at the drop index; else nothing.
     /// The drag is gone afterwards in both cases.
-    pub fn rail_drag_release(&mut self) {
+    pub(in crate::app) fn rail_drag_release(&mut self) {
         let Some(drag) = self.rail_drag.take() else {
             return;
         };
@@ -128,13 +131,19 @@ impl App {
         }
     }
 
-    pub fn cancel_rail_drag(&mut self) {
-        self.rail_drag = None;
+    /// Drops the drag; a no-op without one. Only a started drag has a floating
+    /// tile to remove, so only it asks for a frame.
+    pub(in crate::app) fn cancel_rail_drag(&mut self) {
+        if let Some(drag) = self.rail_drag.take()
+            && drag.started
+        {
+            self.invalidate();
+        }
     }
 
     /// The `RailDragView` for the current frame, `None` unless started and
     /// `pid` is still a project (its index is looked up by pid each time).
-    pub fn rail_drag_view(&self) -> Option<RailDragView> {
+    pub(in crate::app) fn rail_drag_view(&self) -> Option<RailDragView> {
         let drag = self.rail_drag.as_ref().filter(|d| d.started)?;
         let source = self.state.projects.iter().position(|p| p.id == drag.pid)?;
         Some(RailDragView {

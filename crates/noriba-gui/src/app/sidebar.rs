@@ -19,6 +19,7 @@ impl App {
     /// the PTYs and moves the viewer like a splitter drag does.
     pub fn toggle_sidebar(&mut self) {
         self.end_splitter_drag();
+        self.cancel_rail_drag();
         self.state.sidebar_collapsed = !self.state.sidebar_collapsed;
         // Bring the active row into view in the panel that just opened.
         self.state.sidebar_reveal_pending = true;

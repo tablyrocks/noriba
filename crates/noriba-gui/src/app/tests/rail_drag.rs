@@ -7,9 +7,11 @@ use noriba_gallery::primitives::Rect;
 use noriba_gallery::widgets::{ProjectRail, RailDragView};
 
 use crate::app::App;
+use crate::app::input::rail_drag::RailDrag;
 use crate::app::input::router::{CursorShape, InputHost, InputRouter};
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::ProjectId;
+use crate::state::modal::Modal;
 use crate::widget_tree::WidgetNode;
 use crate::widget_tree::draw::gallery_sidebar_from_node;
 
@@ -152,6 +154,57 @@ fn cancel_after_a_start_leaves_the_order_and_ends_the_drag() {
     app.rail_drag_press(b, p);
     assert!(app.rail_drag_move((p.0, p.1 + 40.0)));
     app.cancel_rail_drag();
+    assert!(!app.is_rail_dragging());
+    assert_eq!(order(&mut app), vec![a, b, c]);
+}
+
+/// A started drag of `b` whose release would move it below `c`.
+fn started_drag_below_c(app: &mut App, b: ProjectId, c: ProjectId) {
+    let p = centre(app, b);
+    app.rail_drag_press(b, p);
+    let below_c = centre(app, c);
+    assert!(app.rail_drag_move((p.0, below_c.1 + 2.0)));
+    assert!(app.rail_drag().is_some_and(RailDrag::started));
+}
+
+#[test]
+fn focus_loss_cancels_a_started_drag_and_a_release_moves_nothing() {
+    let (mut app, a, b, c) = fx();
+    started_drag_below_c(&mut app, b, c);
+    app.set_window_focus(false);
+    assert!(!app.is_rail_dragging());
+    app.rail_drag_release();
+    assert_eq!(order(&mut app), vec![a, b, c]);
+}
+
+#[test]
+fn a_modal_cancels_a_started_drag_and_a_release_moves_nothing() {
+    let (mut app, a, b, c) = fx();
+    started_drag_below_c(&mut app, b, c);
+    app.push_modal(Modal::exit_app(0));
+    assert!(!app.is_rail_dragging());
+    app.rail_drag_release();
+    assert_eq!(order(&mut app), vec![a, b, c]);
+}
+
+#[test]
+fn a_sidebar_toggle_cancels_a_started_drag_and_a_release_moves_nothing() {
+    let (mut app, a, b, c) = fx();
+    started_drag_below_c(&mut app, b, c);
+    app.toggle_sidebar();
+    assert!(!app.is_rail_dragging());
+    app.rail_drag_release();
+    assert_eq!(order(&mut app), vec![a, b, c]);
+}
+
+#[test]
+fn the_cancelling_calls_without_a_drag_change_nothing() {
+    let (mut app, a, b, c) = fx();
+    app.set_window_focus(false);
+    app.set_window_focus(true);
+    app.toggle_sidebar();
+    app.toggle_sidebar();
+    app.push_modal(Modal::exit_app(0));
     assert!(!app.is_rail_dragging());
     assert_eq!(order(&mut app), vec![a, b, c]);
 }

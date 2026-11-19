@@ -382,6 +382,27 @@ fn losing_focus_clears_the_target_and_an_unfocused_hover_records_none() {
 }
 
 #[test]
+fn no_tooltip_target_while_a_rail_tile_is_dragged() {
+    let mut f = fx();
+    let pid = f.app.test_state_mut().projects[0].id;
+    // Control: the same hover arms the delay when nothing is dragged.
+    f.hover(&WidgetId::SidebarProject(pid));
+    assert!(f.shown().is_some());
+    f.app.clear_tooltip();
+    f.app.rail_drag_press(pid, (20.0, 20.0));
+    assert!(f.app.rail_drag_move((20.0, 40.0)));
+    f.app
+        .sync_tooltip_hover(&Some(WidgetId::SidebarProject(pid)), Instant::now());
+    assert_eq!(f.shown(), None);
+    assert!(
+        f.app
+            .frame_deadlines
+            .deadline_of(DeadlineKind::Tooltip)
+            .is_none()
+    );
+}
+
+#[test]
 fn new_terminal_label_names_the_platform_shortcut() {
     // #241: macOS opens a terminal with ⌘T, so its tooltip must not name
     // the Windows chord.
