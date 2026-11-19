@@ -642,3 +642,132 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_avoids_a_shown_viewer_card",
   "noriba-gui[lib]::widget_tree::build::tooltip_tests::the_tooltip_avoids_a_shown_browser_card",
 ]
+
+[[item]]
+id = "SIDEBAR-033"
+title = "Rail reorder drag (#239): a press on a rail tile activates it at once and a release without moving keeps the order; a single left press becomes a drag only after the pointer moves 4 DIP and a double click never does; releasing a started drag below or above another tile moves the dragged project there (released at its own slot nothing changes), keeps it active and leaves the MRU alone; a project added mid-drag does not change which project moves"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_press_activates_at_once_and_a_release_without_moving_keeps_the_order",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::dragging_b_below_c_reorders_and_keeps_b_active_and_the_mru",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_double_click_on_a_tile_creates_no_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::a_press_and_a_small_move_is_not_a_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::a_drag_released_at_its_own_slot_changes_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::dragging_b_below_c_moves_it_last_and_keeps_the_mru",
+  "noriba-gui[lib]::app::tests::rail_drag::dragging_c_above_a_moves_it_first",
+  "noriba-gui[lib]::app::tests::rail_drag::a_project_added_mid_drag_does_not_derail_the_drop",
+  "noriba-gui[lib]::app::tests::rail_drag::the_release_takes_the_source_from_the_tree_not_the_state",
+  "noriba-gui[lib]::app::tests::rail_drag::a_release_without_a_tree_moves_nothing",
+]
+
+[[item]]
+id = "SIDEBAR-034"
+title = "Rail drop slot and drag drawing (#239): the slot is the boundary before the first tile whose centre is below the pointer, follows the rail scroll, and takes the pointer clamped to the list inset by half a cell so its insertion line lies inside the list at every scroll offset while every slot (both ends included) stays reachable over the scroll range; a NaN pointer gives the last slot; the slots next to the source do not move and draw no line, a moving slot draws a line in its gap (in the pads at both ends); the floating tile follows the pointer and stays in the list; the source tile is dimmed by a veil that covers its overhanging badges, a waiting neighbour paints over the veil, and the source does not hop; the widget tree carries the drag only while it is started"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::project_rail::tests::drop_slot_is_before_the_first_tile_whose_centre_is_below_the_pointer",
+  "noriba-gallery[lib]::widgets::project_rail::tests::drop_slot_follows_the_scroll",
+  "noriba-gallery[lib]::widgets::project_rail::tests::drop_slot_clamps_outside_the_list",
+  "noriba-gallery[lib]::widgets::project_rail::tests::drop_slot_outside_an_overflowing_scrolled_list_is_the_slot_at_the_edge",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_insertion_line_stays_in_the_list_at_every_scroll_offset",
+  "noriba-gallery[lib]::widgets::project_rail::tests::every_slot_stays_reachable_over_the_scroll_range",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_end_slots_stay_reachable_at_the_scroll_limits",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_nan_pointer_gives_the_last_slot_without_panicking",
+  "noriba-gallery[lib]::widgets::project_rail::tests::drop_index_removes_the_source",
+  "noriba-gallery[lib]::widgets::project_rail::tests::slots_next_to_the_source_do_not_move",
+  "noriba-gallery[lib]::widgets::project_rail::tests::no_insertion_line_when_the_drop_does_not_move",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_drag_draws_an_insertion_line_in_the_gap_of_the_slot",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_insertion_line_sits_in_the_pads_at_both_ends",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_floating_tile_follows_the_pointer_and_stays_in_the_list",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_source_veil_dims_the_tile_and_the_badges_that_overhang_it",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_waiting_neighbour_paints_over_the_veil_overhang",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_drag_source_does_not_hop",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_stale_drag_source_draws_nothing_extra",
+  "noriba-gallery[lib]::widgets::project_rail::tests::without_a_drag_the_commands_are_unchanged",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_rail_keeps_the_reorder_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::the_helper_rail_tile_rects_equal_the_trees",
+  "noriba-gui[lib]::app::tests::rail_drag::the_tree_carries_the_drag_only_while_it_is_started",
+  "noriba-gui[lib]::app::tests::rail_drag::the_view_appears_at_the_start_with_the_source_index",
+  "noriba-gui[lib]::app::tests::rail_drag::a_cancelled_drag_leaves_the_tree_on_the_next_frame",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::the_build_leaves_the_rail_drag_empty",
+  "noriba-gui[lib]::widget_tree::build::sidebar_tests::set_rail_drag_writes_and_clears_the_sidebar_drag",
+]
+
+[[item]]
+id = "SIDEBAR-035"
+title = "Rail drag cancels (#239): Esc cancels a started drag and never reaches the PTY (Esc without a started drag still does); focus loss, opening a modal and toggling the sidebar each cancel a started drag so a later release (after the modal closes) moves nothing; a stale drag from a lost release is dropped by the next left press on a tile or the terminal body; a cancel drops an unstarted press too; a move with the button up and a right press never cancel; during a drag no press or move reaches a shown viewer page and no tooltip target is recorded"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::rail_drag::routed::esc_cancels_a_started_drag_and_never_reaches_the_pty",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::esc_without_a_started_drag_is_untouched",
+  "noriba-gui[lib]::app::tests::rail_drag::focus_loss_cancels_a_started_drag_and_a_release_moves_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::a_modal_cancels_a_started_drag_and_a_release_moves_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::a_sidebar_toggle_cancels_a_started_drag_and_a_release_moves_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::cancel_after_a_start_leaves_the_order_and_ends_the_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::a_cancel_drops_any_press_and_repaints_only_a_started_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::the_cancelling_calls_without_a_drag_change_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_press_after_a_lost_release_drops_the_stale_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_press_off_the_rail_after_a_lost_release_ends_the_stale_drag",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_move_with_the_button_up_does_not_cancel",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_right_press_during_a_drag_does_nothing",
+  "noriba-gui[lib]::app::tests::rail_drag::routed::a_drag_over_the_viewer_page_keeps_going_and_sends_it_nothing",
+  "noriba-gui[lib]::app::tests::tooltip::no_tooltip_target_while_a_rail_tile_is_dragged",
+]
+
+[[item]]
+id = "SIDEBAR-036"
+title = "Rail auto-scroll (#239): a started drag held in a 24 DIP edge band of an overflowing rail scrolls it towards that edge at a speed ramping linearly to 480 DIP/s at the edge (the bands split at the middle of a list shorter than two bands; a NaN pointer does not scroll), by speed times elapsed time with no jump on the first step, driven by DeadlineKind::RailAutoScroll 16 ms ahead (not ambient) so a due deadline frame keeps it scrolling, and notes the frame policy when it moves; it stops and disarms at either end of the range, on leaving the band, on release and on cancel, and an unstarted press never scrolls"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::input::rail_drag::tests::velocity_is_zero_in_the_middle_and_at_the_inner_edges",
+  "noriba-gui[lib]::app::input::rail_drag::tests::velocity_is_half_max_in_the_middle_of_a_band",
+  "noriba-gui[lib]::app::input::rail_drag::tests::velocity_is_max_at_and_beyond_the_edges_with_the_right_sign",
+  "noriba-gui[lib]::app::input::rail_drag::tests::a_list_shorter_than_two_bands_scrolls_towards_the_nearer_edge",
+  "noriba-gui[lib]::app::input::rail_drag::tests::a_nan_pointer_does_not_scroll",
+  "noriba-gui[lib]::app::frame_deadlines::tests::rail_auto_scroll_deadline_is_armed_reported_and_disarmed",
+  "noriba-gui[lib]::app::frame_deadlines::tests::is_ambient_covers_exactly_three_kinds",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_step_in_the_bottom_band_scrolls_by_velocity_times_elapsed_and_arms_16ms_ahead",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_step_in_the_top_band_scrolls_back_up",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::the_first_step_in_a_band_only_records_the_time_and_arms",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_due_deadline_frame_advances_the_scroll_and_rearms_ahead",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_step_that_scrolls_notes_the_change_to_the_frame_policy",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_step_clamps_at_max_scroll_and_the_next_one_disarms",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::at_the_end_of_the_range_there_is_no_scroll_and_no_deadline",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::at_the_top_of_the_range_there_is_no_scroll_and_no_deadline",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::leaving_the_band_disarms_and_forgets_the_last_step",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_release_disarms",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_cancel_disarms",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::an_unstarted_press_never_scrolls_or_arms",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_held_unstarted_press_in_the_bottom_band_does_not_scroll",
+  "noriba-gui[lib]::app::tests::rail_drag::autoscroll::a_release_below_a_mid_scrolled_list_lands_at_the_visible_bottom_edge",
+]
+
+[[item]]
+id = "SIDEBAR-037"
+title = "Project reorder vs MRU (#239): AppState::move_project moves a project to a new display index (past the end goes last, the same place and an unknown project change nothing, the default project moves like any other), requests a sidebar reveal and bumps the display order revision once, and leaves the MRU, the active project and the last-seen terminals alone; nothing moves under a modal; a keyboard project cycle in progress restarts from the new order after a reorder"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::app_state_order::tests::moves_up_down_to_the_front_and_to_the_end",
+  "noriba-gui[lib]::state::app_state_order::tests::a_target_past_the_end_moves_to_the_end",
+  "noriba-gui[lib]::state::app_state_order::tests::the_same_place_changes_nothing",
+  "noriba-gui[lib]::state::app_state_order::tests::an_unknown_project_is_refused",
+  "noriba-gui[lib]::state::app_state_order::tests::the_default_project_moves_like_any_other",
+  "noriba-gui[lib]::state::app_state_order::tests::a_move_requests_a_reveal_and_bumps_the_revision_once",
+  "noriba-gui[lib]::state::app_state_order::tests::a_move_leaves_the_mru_active_project_and_last_seen_alone",
+  "noriba-gui[lib]::state::app_state_order::tests::move_project_by_is_false_at_both_ends_and_correct_in_the_middle",
+  "noriba-gui[lib]::state::app_state_order::tests::can_move_project_by_agrees_with_move_project_by",
+  "noriba-gui[lib]::app::tests::project_order::move_project_moves_a_named_project",
+  "noriba-gui[lib]::app::tests::project_order::a_move_leaves_the_mru_alone",
+  "noriba-gui[lib]::app::tests::project_order::nothing_moves_under_a_modal",
+  "noriba-gui[lib]::app::tests::project_order::a_reorder_mid_cycle_restarts_the_cycle_from_the_new_order",
+]

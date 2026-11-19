@@ -195,3 +195,23 @@ tests = [
   "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_right_before_toggle_previews_in_the_view_menu",
   "noriba-gui[test:menu_commands]::toggle_previews_menu_item_is_enabled_only_with_two_rows_and_toggles_once",
 ]
+
+[[item]]
+id = "MENU-016"
+title = "View > Move Project Up / Move Project Down (#239) are command tags 15 / 16 with those titles and no key on Windows or macOS, listed right after Next Project in the View menu; they are disabled with a single project, at the top / bottom for the active project and under a modal, and move the active project one place (display and cycle order) when chosen"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::menu::tests::move_project_commands_are_tags_15_16_with_titles_and_no_key",
+  "noriba-gui[lib]::app::menu::tests::view_menu_lists_move_project_right_after_cycle_project_next",
+  "noriba-gui[lib]::app::tests::project_order::move_project_menu_items_follow_the_active_projects_position",
+  "noriba-gui[lib]::app::tests::project_order::move_project_menu_items_are_disabled_with_a_single_project",
+  "noriba-gui[lib]::app::tests::project_order::dispatch_menu_moves_the_active_project_and_ignores_disabled_commands",
+  "noriba-gui[lib]::app::tests::project_order::move_active_project_is_false_at_the_ends_and_with_one_project",
+  "noriba-gui[lib]::app::tests::project_order::move_active_project_reorders_the_display_and_the_cycle_order",
+  "noriba-gui[lib]::app::tests::project_order::nothing_moves_under_a_modal",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",
+]

@@ -100,3 +100,13 @@ tests_windows = [
   "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
   "noriba-gui[test:modal_terminal_settings_browser]::clear_browser_data_asks_then_sends_clear_data",
 ]
+
+[[item]]
+id = "PERSIST-008"
+title = "A reordered rail (#239) survives a workspace snapshot and restore in the new display order"
+introduced = "v0.8.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::persist::tests::a_reordered_rail_survives_snapshot_and_restore",
+]
