@@ -184,6 +184,18 @@ mod tests {
     }
 
     #[test]
+    fn with_rail_keeps_the_reorder_drag() {
+        let d = crate::widgets::RailDragView {
+            source: 0,
+            pointer_y: 12.0,
+            grab_dy: 3.0,
+        };
+        let rail = ProjectRail::new(Rect::default()).with_drag(Some(d));
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_rail(rail);
+        assert_eq!(s.rail.drag, Some(d));
+    }
+
+    #[test]
     fn minimum_width_is_256() {
         assert_eq!(Sidebar::MIN_WIDTH_PX, 256.0);
         assert_eq!(Sidebar::MAX_WIDTH_PX, 500.0);

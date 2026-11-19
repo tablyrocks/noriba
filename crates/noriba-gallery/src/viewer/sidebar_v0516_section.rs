@@ -48,7 +48,7 @@ fn v0516_item(
 }
 
 /// The v0.5.16 sidebar (#90): the expanded `Sidebar` (rail + panel), the
-/// collapsed one (rail alone) and three row variants. Returns the height
+/// collapsed one (rail alone), two rail-drag samples (#239) and three row variants. Returns the height
 /// used: the row column adds height only when it wraps below the cards.
 pub(super) fn draw_sidebar_v0516_section(
     canvas: &mut dyn Canvas,
@@ -242,7 +242,7 @@ pub(super) fn draw_sidebar_v0516_section(
     drag_card(drag_b_x, 20.0);
     let drags_right = drag_b_x + rail_w;
     Text::new(
-        Rect::new(drag_a_x, y + V0516_CARD_H + 4.0, 160.0, 16.0),
+        Rect::new(drag_a_x, y + V0516_CARD_H + 4.0, 280.0, 16.0),
         "Rail drag (#239): moves | no-op",
         TextStyle::BodySm,
         palette.on_surface_variant,
@@ -253,7 +253,7 @@ pub(super) fn draw_sidebar_v0516_section(
     let col_w = sidebar.panel_rect().map_or(0.0, |r| r.width);
     let wraps = drags_right + 40.0 + col_w + CANVAS_PAD_X > canvas_width;
     let (col_x, mut col_y) = if wraps {
-        (CANVAS_PAD_X, y + V0516_CARD_H + 24.0)
+        (CANVAS_PAD_X, y + V0516_CARD_H + 16.0)
     } else {
         (drags_right + 40.0, y)
     };
