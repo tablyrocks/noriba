@@ -45,6 +45,12 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   terminal and the viewer. A change in that project's terminals shows it again.
 - **Collapsible sidebar**: `Ctrl+Shift+B` / `⌘B`, the `«` / `»` buttons or
   View ▸ Toggle Sidebar fold it into the rail alone; expanding restores the previous width.
+- **Reorder projects** (#239): drag a tile up or down the rail. The tile you drag is dimmed, a
+  copy of it follows the pointer and a line marks where it will land. The rail scrolls when
+  you hold the tile near its top or bottom edge. Esc cancels the drag, and so does switching
+  to another window. View ▸ Move Project Up / Move Project Down move the active project one
+  place. These menu items have no shortcut, because `Alt` / `Option` belongs to the shell.
+  The new order is saved, and Previous / Next Project follow it.
 - Terminal names follow the current directory (OSC 7) or the title set by the running
   program, whichever changed last.
 - Workspace (projects, terminals, open viewer files, layout) and window geometry are
@@ -406,6 +412,8 @@ spatial mnemonic: left / right moves between terminals, up / down between projec
 | `Ctrl+Shift+N` | `⌘N` | New project |
 | `Ctrl+Shift+R` | `⌘R` | Rename the active project |
 | `Ctrl+Shift+D` | `⌘D` | Delete the active project (with confirmation) |
+
+To reorder projects, drag a rail tile or use View ▸ Move Project Up / Move Project Down (no shortcut).
 
 ### View, settings, clipboard
 | Windows | macOS | Action |
