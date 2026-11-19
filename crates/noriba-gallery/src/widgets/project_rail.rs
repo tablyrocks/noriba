@@ -245,8 +245,28 @@ impl ProjectRail {
         IconButtonSize::Md.dim_px()
     }
 
-    /// #239: the drag's source veil, insertion line and floating tile, in that order so
-    /// the floating tile is on top. Called inside the list clip.
+    /// #239: dims the source tile with a translucent veil of the panel colour (the canvas has
+    /// no group opacity). It is outset by the badge overhang so the count disc and the run
+    /// dot, which stick out of the tile, are dimmed too. Drawn right after the source tile,
+    /// so later tiles (and their badges) paint over the veil's overhang.
+    fn draw_source_veil(canvas: &mut dyn Canvas, palette: &Palette, tile: Rect) {
+        let o = Self::DRAG_BADGE_OVERHANG_PX;
+        RoundedRect {
+            rect: Rect::new(
+                tile.x - o,
+                tile.y - o,
+                tile.width + 2.0 * o,
+                tile.height + 2.0 * o,
+            ),
+            radius: Self::TILE_RADIUS,
+            fill: Some((palette.surface, Self::DRAG_SOURCE_VEIL)),
+            stroke: None,
+        }
+        .draw(canvas);
+    }
+
+    /// #239: the drag's insertion line and floating tile, the floating tile on top. The
+    /// source's veil is drawn by `draw`, right after the source tile. Called inside the list clip.
     fn draw_drag(
         &self,
         canvas: &mut dyn Canvas,
@@ -257,23 +277,7 @@ impl ProjectRail {
         let list = self.list_rect();
         let rects = self.tile_rects();
 
-        // The source stays in place, dimmed by a translucent veil of the panel colour (the
-        // canvas has no group opacity). It is outset by the badge overhang so the count disc and
-        // the run dot, which stick out of the tile, are dimmed with it.
         let o = Self::DRAG_BADGE_OVERHANG_PX;
-        let src = rects[d.source];
-        RoundedRect {
-            rect: Rect::new(
-                src.x - o,
-                src.y - o,
-                src.width + 2.0 * o,
-                src.height + 2.0 * o,
-            ),
-            radius: Self::TILE_RADIUS,
-            fill: Some((palette.surface, Self::DRAG_SOURCE_VEIL)),
-            stroke: None,
-        }
-        .draw(canvas);
 
         if self.drop_moves(d) {
             let slot = self.drop_slot(d.pointer_y);
@@ -488,11 +492,17 @@ impl ProjectRail {
             bounds: Bounds::from(list),
             antialiased: true,
         });
-        for (tile, rect) in self.tiles.iter().zip(self.tile_rects()) {
+        for (i, (tile, rect)) in self.tiles.iter().zip(self.tile_rects()).enumerate() {
             if rect.bottom() <= list.y || rect.y >= list.bottom() {
                 continue;
             }
-            draw_tile(canvas, fonts, palette, rect, tile, self.motion);
+            let source = self.drag.is_some_and(|d| d.source == i);
+            // The dragged tile's origin is dimmed and does not hop.
+            let motion = if source { None } else { self.motion };
+            draw_tile(canvas, fonts, palette, rect, tile, motion);
+            if source {
+                Self::draw_source_veil(canvas, palette, rect);
+            }
         }
         if let Some(d) = self.drag.filter(|d| d.source < self.tiles.len()) {
             self.draw_drag(canvas, fonts, palette, &d);

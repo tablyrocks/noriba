@@ -732,7 +732,10 @@ fn the_source_veil_dims_the_tile_and_the_badges_that_overhang_it() {
         cmds.iter()
             .filter_map(|c| match c {
                 DrawCmd::FillRoundedRect { bounds, paint, .. }
-                    if *paint == noriba_render::Paint::Solid(palette.surface.with_alpha(0.6)) =>
+                    if *paint
+                        == noriba_render::Paint::Solid(
+                            palette.surface.with_alpha(ProjectRail::DRAG_SOURCE_VEIL),
+                        ) =>
                 {
                     Some(*bounds)
                 }
@@ -766,4 +769,53 @@ fn a_stale_drag_source_draws_nothing_extra() {
         ..drag(0)
     };
     assert_eq!(draw_rail(&r.clone().with_drag(Some(d))), draw_rail(&r));
+}
+
+fn index_of_fill(cmds: &[DrawCmd], pred: impl Fn(&Bounds) -> bool) -> usize {
+    cmds.iter()
+        .position(|c| matches!(c, DrawCmd::FillRoundedRect { bounds, .. } if pred(bounds)))
+        .expect("a fill")
+}
+
+#[test]
+fn a_waiting_neighbour_paints_over_the_veil_overhang() {
+    let mut r = rail(3, 600.0);
+    r.tiles[2].waiting = 1;
+    let palette = Palette::cool_dark();
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(1)
+    };
+    let cmds = draw_rail(&r.clone().with_drag(Some(d)));
+    let veil = cmds
+        .iter()
+        .position(|c| {
+            matches!(c, DrawCmd::FillRoundedRect { paint, .. }
+                if *paint == noriba_render::Paint::Solid(
+                    palette.surface.with_alpha(ProjectRail::DRAG_SOURCE_VEIL)))
+        })
+        .expect("veil");
+    let dot = ProjectRail::wait_dot_rect(r.tile_rect(2).unwrap());
+    let disc = index_of_fill(&cmds, |b| {
+        (b.left - dot.x).abs() < 0.01 && (b.top - dot.y).abs() < 0.01
+    });
+    assert!(disc > veil);
+}
+
+#[test]
+fn the_drag_source_does_not_hop() {
+    let mut r = rail(2, 600.0);
+    r.tiles[0].waiting = 1;
+    r.tiles[0].appeal = true;
+    let d = RailDragView {
+        pointer_y: 0.0,
+        ..drag(0)
+    };
+    let rest = ProjectRail::wait_dot_rect(r.tile_rect(0).unwrap());
+    let cmds = draw_rail(&r.with_motion(bouncing()).with_drag(Some(d)));
+    // The source's count disc (the first 14 px fill) sits at rest.
+    let at_rest = index_of_fill(&cmds, |b| {
+        (b.left - rest.x).abs() < 0.01 && (b.top - rest.y).abs() < 0.01
+    });
+    assert!(at_rest < cmds.len());
 }

@@ -1,6 +1,6 @@
 //! The v0.5.16 sidebar (#90) on the Widgets page: the expanded and collapsed
-//! `Sidebar`, two rail-drag samples (#239) and three row variants. Kept apart from `widget_sections` to keep
-//! that file under the size limit.
+//! `Sidebar`, two rail-drag samples (#239) and three row variants. Kept apart
+//! from `widget_sections` to keep that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text, TruncateMode};
 use crate::tokens::{Palette, TextStyle};
