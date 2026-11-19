@@ -178,8 +178,10 @@ pub(crate) fn peer_from_resolved(
 pub const REQUERY_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// A wall-clock step at least this large between two turns of the browse
-/// loop (150 ms apart) means the process was suspended, i.e. the host slept:
-/// the browse is re-issued at once. Same code on Windows and macOS.
+/// loop (at most 150 ms apart) means the process was suspended, i.e. the host
+/// slept: the browse is re-issued at once. A forward clock correction of 30 s
+/// or more counts too and only costs one extra browse. Same code on Windows
+/// and macOS.
 pub const CLOCK_JUMP: Duration = Duration::from_secs(30);
 
 /// When the browse thread re-issues its browse; tests shorten it.
@@ -215,6 +217,53 @@ fn requery_reason(
     } else {
         None
     }
+}
+
+/// Applies one browse event to the table: a resolved record of this project is
+/// merged in, an evicted one removed, everything else is ignored.
+fn apply_event(event: ServiceEvent, project_hash: &str, table: &PeerTable) {
+    match event {
+        ServiceEvent::ServiceResolved(info) => {
+            if let Some(peer) = peer_from_resolved(&info, project_hash) {
+                table.apply(PeerEvent::Resolved(peer));
+            }
+        }
+        ServiceEvent::ServiceRemoved(_, fullname) => {
+            table.apply(PeerEvent::Removed { fullname });
+        }
+        _ => {}
+    }
+}
+
+/// Applies every event `next` yields until it returns `None`.
+fn drain_events(
+    mut next: impl FnMut() -> Option<ServiceEvent>,
+    project_hash: &str,
+    table: &PeerTable,
+) {
+    while let Some(event) = next() {
+        apply_event(event, project_hash, table);
+    }
+}
+
+/// Re-issues the browse: the receiver being retired is kept in `old` rather
+/// than dropped, because events the daemon addressed to it (above all a
+/// `ServiceRemoved`, which no cache replay brings back) may still be queued or
+/// still on their way. A `old` still held from an earlier re-issue is drained
+/// first. On error nothing changes.
+fn swap_browse(
+    daemon: &ServiceDaemon,
+    receiver: &mut mdns_sd::Receiver<ServiceEvent>,
+    old: &mut Option<mdns_sd::Receiver<ServiceEvent>>,
+    project_hash: &str,
+    table: &PeerTable,
+) -> mdns_sd::Result<()> {
+    let next = daemon.browse(SERVICE_TYPE)?;
+    if let Some(held) = old.take() {
+        drain_events(|| held.try_recv().ok(), project_hash, table);
+    }
+    *old = Some(std::mem::replace(receiver, next));
+    Ok(())
 }
 
 /// A running continuous browse.
@@ -406,36 +455,50 @@ impl DiscoveryService {
             .spawn(move || {
                 let mut last_browse = Instant::now();
                 let mut prev_wall = (timing.now_wall)();
+                // The receiver retired by the latest re-issue. The daemon
+                // delivers to a listener with a BLOCKING send on a bounded(10)
+                // channel, so it must be drained on every turn: left unread
+                // it would stall the whole daemon thread after 10 events.
+                let mut old: Option<mdns_sd::Receiver<ServiceEvent>> = None;
                 while !flag.load(Ordering::Relaxed) {
+                    if let Some(retired) = &old {
+                        drain_events(|| retired.try_recv().ok(), &project_hash, &table);
+                    }
                     let wall = (timing.now_wall)();
                     let step = wall.duration_since(prev_wall).ok();
                     prev_wall = wall;
                     if let Some(reason) = requery_reason(last_browse.elapsed(), step, &timing) {
                         // A new browse replaces the daemon's listener for the
-                        // type and restarts its query backoff; the old receiver
-                        // is dropped, which ends its re-query chain. The cache
+                        // type and restarts its query backoff; once the retired
+                        // receiver is dropped its re-query chain ends. The cache
                         // is kept (no `stop_browse`).
                         tracing::debug!("mDNS browse re-issued ({reason})");
-                        match daemon.browse(SERVICE_TYPE) {
-                            Ok(next) => {
-                                receiver = next;
+                        match swap_browse(&daemon, &mut receiver, &mut old, &project_hash, &table) {
+                            Ok(()) => {
                                 last_browse = Instant::now();
                                 counter.fetch_add(1, Ordering::Relaxed);
                             }
+                            Err(mdns_sd::Error::DaemonShutdown) => break,
                             Err(e) => {
+                                // Transient (a full command queue, a signal
+                                // socket): keep the current receiver and try
+                                // again one interval later.
                                 tracing::warn!("mDNS browse could not be re-issued: {e}");
-                                break;
+                                last_browse = Instant::now();
                             }
                         }
                     }
                     match receiver.recv_timeout(Duration::from_millis(150)) {
-                        Ok(ServiceEvent::ServiceResolved(info)) => {
-                            if let Some(peer) = peer_from_resolved(&info, &project_hash) {
-                                table.apply(PeerEvent::Resolved(peer));
+                        Ok(ServiceEvent::SearchStarted(_)) => {
+                            // The daemon sends `SearchStarted` to a new listener
+                            // and installs it in the same call on its single
+                            // thread, so once it shows up here nothing more is
+                            // addressed to the retired receiver and everything
+                            // meant for it is already queued: drain it once
+                            // more and drop it.
+                            if let Some(retired) = old.take() {
+                                drain_events(|| retired.try_recv().ok(), &project_hash, &table);
                             }
-                        }
-                        Ok(ServiceEvent::ServiceRemoved(_, fullname)) => {
-                            table.apply(PeerEvent::Removed { fullname });
                         }
                         Ok(ServiceEvent::SearchStopped(_)) => {
                             // Someone called `stop_browse` for this type on
@@ -443,18 +506,23 @@ impl DiscoveryService {
                             // way): the query is dead while the receiver is
                             // still connected, so ask again.
                             tracing::debug!("mDNS browse stopped by the daemon; re-issuing it");
-                            match daemon.browse(SERVICE_TYPE) {
-                                Ok(next) => {
-                                    receiver = next;
-                                    last_browse = Instant::now();
-                                }
+                            match swap_browse(
+                                &daemon,
+                                &mut receiver,
+                                &mut old,
+                                &project_hash,
+                                &table,
+                            ) {
+                                Ok(()) => last_browse = Instant::now(),
+                                Err(mdns_sd::Error::DaemonShutdown) => break,
                                 Err(e) => {
                                     tracing::warn!("mDNS browse could not be re-issued: {e}");
-                                    break;
+                                    last_browse = Instant::now();
                                 }
                             }
                         }
-                        Ok(_) | Err(mdns_sd::RecvTimeoutError::Timeout) => {}
+                        Ok(event) => apply_event(event, &project_hash, &table),
+                        Err(mdns_sd::RecvTimeoutError::Timeout) => {}
                         Err(mdns_sd::RecvTimeoutError::Disconnected) => break,
                     }
                 }
@@ -693,6 +761,34 @@ mod tests {
                 }
             }),
         }
+    }
+
+    /// Fix round 1: a `ServiceRemoved` still queued on a retired receiver must
+    /// reach the table, or the peer would stay listed for good. Driven through
+    /// the generic drain helper (no channel type is constructible here without
+    /// a new dependency).
+    #[test]
+    fn draining_a_retired_receiver_applies_its_queued_removal() {
+        let table = PeerTable::new();
+        let fullname = "t_1._noriba._tcp.local.".to_string();
+        table.apply(PeerEvent::Resolved(DiscoveredPeer {
+            instance_name: fullname.clone(),
+            project_hash: HASH.into(),
+            terminal_id: "t".into(),
+            role: "dev".into(),
+            host: "host".into(),
+            desc: None,
+            port: 1,
+            addresses: vec!["127.0.0.1".parse().unwrap()],
+        }));
+        assert_eq!(table.snapshot().len(), 1);
+        let mut queued = vec![ServiceEvent::ServiceRemoved(
+            SERVICE_TYPE.to_string(),
+            fullname,
+        )]
+        .into_iter();
+        drain_events(|| queued.next(), HASH, &table);
+        assert!(table.snapshot().is_empty(), "{:?}", table.snapshot());
     }
 
     #[test]
