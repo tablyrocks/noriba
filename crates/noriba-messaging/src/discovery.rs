@@ -6,9 +6,9 @@ use mdns_sd::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 
@@ -172,13 +172,64 @@ pub(crate) fn peer_from_resolved(
     })
 }
 
+/// The browse thread re-issues its browse when this long has passed since the
+/// last one (#237 spec §5.2). mdns-sd's own re-query backs off to 3600 s, so
+/// without it a peer whose announcements were lost can stay unseen for an hour.
+pub const REQUERY_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// A wall-clock step at least this large between two turns of the browse
+/// loop (150 ms apart) means the process was suspended, i.e. the host slept:
+/// the browse is re-issued at once. Same code on Windows and macOS.
+pub const CLOCK_JUMP: Duration = Duration::from_secs(30);
+
+/// When the browse thread re-issues its browse; tests shorten it.
+#[derive(Clone)]
+pub(crate) struct BrowseTiming {
+    pub(crate) requery_every: Duration,
+    pub(crate) clock_jump: Duration,
+    pub(crate) now_wall: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+}
+
+impl Default for BrowseTiming {
+    fn default() -> Self {
+        Self {
+            requery_every: REQUERY_EVERY,
+            clock_jump: CLOCK_JUMP,
+            now_wall: Arc::new(SystemTime::now),
+        }
+    }
+}
+
+/// Why the loop re-issues the browse now, if it should: `wake` when the wall
+/// clock stepped `clock_jump` or more since the previous turn (`None` = it went
+/// back, which is no wake), else `interval` once `requery_every` has passed.
+fn requery_reason(
+    since_browse: Duration,
+    wall_step: Option<Duration>,
+    timing: &BrowseTiming,
+) -> Option<&'static str> {
+    if wall_step.is_some_and(|step| step >= timing.clock_jump) {
+        Some("wake")
+    } else if since_browse >= timing.requery_every {
+        Some("interval")
+    } else {
+        None
+    }
+}
+
 /// A running continuous browse.
 pub struct BrowseHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    requeries: Arc<AtomicU64>,
 }
 
 impl BrowseHandle {
+    /// How many times the thread re-issued its browse (interval or wake).
+    pub fn requery_count(&self) -> u64 {
+        self.requeries.load(Ordering::Relaxed)
+    }
+
     /// Ends the browse thread and waits for it (at most one 150 ms receive
     /// turn). Meant for tests and non-UI threads: `Drop` never joins. The
     /// daemon's browse is left running, see
@@ -317,23 +368,66 @@ impl DiscoveryService {
     /// listener for it, so a second browse of `SERVICE_TYPE` on the same
     /// daemon replaces that listener and would starve this one. Call this
     /// once per daemon and never browse the type another way.
+    ///
+    /// The thread itself re-issues the browse every `REQUERY_EVERY` and right
+    /// after a `CLOCK_JUMP` (the host woke from sleep), by replacing its own
+    /// receiver, so the one-browse-per-daemon rule still holds.
     pub fn browse_peers_continuous(
         &self,
         project_hash: &str,
         table: Arc<PeerTable>,
     ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
+        self.browse_with(project_hash, table, BrowseTiming::default())
+    }
+
+    /// [`Self::browse_peers_continuous`] with the re-issue timing injected.
+    pub(crate) fn browse_with(
+        &self,
+        project_hash: &str,
+        table: Arc<PeerTable>,
+        timing: BrowseTiming,
+    ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
         let stop = Arc::new(AtomicBool::new(false));
+        let requeries = Arc::new(AtomicU64::new(0));
         let Some(daemon) = &self.daemon else {
-            return Ok(BrowseHandle { stop, thread: None });
+            return Ok(BrowseHandle {
+                stop,
+                thread: None,
+                requeries,
+            });
         };
         let mut receiver = daemon.browse(SERVICE_TYPE)?;
         let daemon = daemon.clone();
         let project_hash = project_hash.to_string();
         let flag = Arc::clone(&stop);
+        let counter = Arc::clone(&requeries);
         let thread = std::thread::Builder::new()
             .name("noriba-mdns-browse".into())
             .spawn(move || {
+                let mut last_browse = Instant::now();
+                let mut prev_wall = (timing.now_wall)();
                 while !flag.load(Ordering::Relaxed) {
+                    let wall = (timing.now_wall)();
+                    let step = wall.duration_since(prev_wall).ok();
+                    prev_wall = wall;
+                    if let Some(reason) = requery_reason(last_browse.elapsed(), step, &timing) {
+                        // A new browse replaces the daemon's listener for the
+                        // type and restarts its query backoff; the old receiver
+                        // is dropped, which ends its re-query chain. The cache
+                        // is kept (no `stop_browse`).
+                        tracing::debug!("mDNS browse re-issued ({reason})");
+                        match daemon.browse(SERVICE_TYPE) {
+                            Ok(next) => {
+                                receiver = next;
+                                last_browse = Instant::now();
+                                counter.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(e) => {
+                                tracing::warn!("mDNS browse could not be re-issued: {e}");
+                                break;
+                            }
+                        }
+                    }
                     match receiver.recv_timeout(Duration::from_millis(150)) {
                         Ok(ServiceEvent::ServiceResolved(info)) => {
                             if let Some(peer) = peer_from_resolved(&info, &project_hash) {
@@ -350,7 +444,10 @@ impl DiscoveryService {
                             // still connected, so ask again.
                             tracing::debug!("mDNS browse stopped by the daemon; re-issuing it");
                             match daemon.browse(SERVICE_TYPE) {
-                                Ok(next) => receiver = next,
+                                Ok(next) => {
+                                    receiver = next;
+                                    last_browse = Instant::now();
+                                }
                                 Err(e) => {
                                     tracing::warn!("mDNS browse could not be re-issued: {e}");
                                     break;
@@ -365,6 +462,7 @@ impl DiscoveryService {
         Ok(BrowseHandle {
             stop,
             thread: Some(thread),
+            requeries,
         })
     }
 }
@@ -578,6 +676,129 @@ mod tests {
                 .any(|p| p.terminal_id == "term-after-stop"),
             "the continuous browse still receives: {:?}",
             table.snapshot()
+        );
+    }
+
+    fn timing(requery_every: Duration, offset: Arc<std::sync::atomic::AtomicI64>) -> BrowseTiming {
+        BrowseTiming {
+            requery_every,
+            clock_jump: CLOCK_JUMP,
+            now_wall: Arc::new(move || {
+                let o = offset.load(Ordering::Relaxed);
+                let now = std::time::SystemTime::now();
+                if o >= 0 {
+                    now + Duration::from_secs(o as u64)
+                } else {
+                    now - Duration::from_secs(o.unsigned_abs())
+                }
+            }),
+        }
+    }
+
+    #[test]
+    fn requery_reason_prefers_a_wake_and_ignores_a_clock_going_back() {
+        let t = BrowseTiming::default();
+        assert_eq!(
+            requery_reason(Duration::ZERO, Some(Duration::from_millis(150)), &t),
+            None
+        );
+        assert_eq!(
+            requery_reason(REQUERY_EVERY, Some(Duration::from_millis(150)), &t),
+            Some("interval")
+        );
+        assert_eq!(
+            requery_reason(Duration::ZERO, Some(CLOCK_JUMP), &t),
+            Some("wake")
+        );
+        assert_eq!(
+            requery_reason(REQUERY_EVERY, Some(CLOCK_JUMP), &t),
+            Some("wake")
+        );
+        // A clock set back gives no step at all.
+        assert_eq!(requery_reason(Duration::ZERO, None, &t), None);
+    }
+
+    #[test]
+    fn a_continuous_browse_requeries_after_the_interval_and_keeps_receiving() {
+        const PROJECT: &str = "5555555555555555555555555555555555555555555555555555555555555555";
+        let browser = DiscoveryService::new().expect("daemon");
+        let table = PeerTable::new();
+        let offset = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let mut handle = browser
+            .browse_with(
+                PROJECT,
+                Arc::clone(&table),
+                timing(Duration::from_millis(300), offset),
+            )
+            .expect("browse");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && handle.requery_count() < 2 {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            handle.requery_count() >= 2,
+            "requeries: {}",
+            handle.requery_count()
+        );
+
+        let registrar = DiscoveryService::new().expect("daemon");
+        let instance = registrar
+            .register_terminal(PROJECT, "term-after-requery", "dev", "h", None, 4326)
+            .expect("register");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-requery")
+        {
+            table.wait_for_change(Duration::from_millis(200));
+        }
+        handle.stop();
+        registrar.unregister(&instance).expect("goodbye");
+        assert!(
+            table
+                .snapshot()
+                .iter()
+                .any(|p| p.terminal_id == "term-after-requery"),
+            "the re-issued browse still receives: {:?}",
+            table.snapshot()
+        );
+    }
+
+    #[test]
+    fn a_wall_clock_jump_requeries_at_once_and_a_step_back_does_not() {
+        const PROJECT: &str = "6666666666666666666666666666666666666666666666666666666666666666";
+        let browser = DiscoveryService::new().expect("daemon");
+        let offset = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let mut handle = browser
+            .browse_with(
+                PROJECT,
+                PeerTable::new(),
+                timing(Duration::from_secs(3600), Arc::clone(&offset)),
+            )
+            .expect("browse");
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(handle.requery_count(), 0, "no requery before the jump");
+
+        offset.store(3600, Ordering::Relaxed); // one hour of sleep
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline && handle.requery_count() == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            handle.requery_count(),
+            1,
+            "a wake re-issues the browse once"
+        );
+
+        offset.store(-3600, Ordering::Relaxed); // the clock is set back
+        std::thread::sleep(Duration::from_millis(600));
+        handle.stop();
+        assert_eq!(
+            handle.requery_count(),
+            1,
+            "a clock set back re-issues nothing"
         );
     }
 }
