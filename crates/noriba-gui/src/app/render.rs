@@ -410,6 +410,9 @@ impl App {
         // header label's next visible change is a deadline instead
         // (`status_label_tick`), disarmed here while the window is hidden.
         self.sync_status_label_deadline(Instant::now());
+        // #239: a drag held near the rail's edge scrolls it one step per
+        // deadline frame; the deadline's wake-up repaints (no invalidate here).
+        self.step_rail_autoscroll(Instant::now());
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion

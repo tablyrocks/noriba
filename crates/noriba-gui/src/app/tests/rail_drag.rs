@@ -642,3 +642,166 @@ mod routed {
         assert!(!f.app.is_rail_dragging());
     }
 }
+
+// ---- Edge auto-scroll (Task 11) ----
+
+mod autoscroll {
+    use std::time::{Duration, Instant};
+
+    use noriba_gallery::primitives::Rect;
+
+    use super::{centre, frame, fx, sidebar_node};
+    use crate::app::App;
+    use crate::app::frame_deadlines::DeadlineKind;
+    use crate::state::ids::ProjectId;
+    use crate::widget_tree::draw::gallery_sidebar_from_node;
+
+    fn rail_geometry(app: &App) -> (Rect, f32) {
+        let rail = gallery_sidebar_from_node(sidebar_node(app), None)
+            .expect("a sidebar")
+            .rail;
+        (rail.list_rect(), rail.max_scroll())
+    }
+
+    /// A rail that overflows by at least 60 DIP, scrolled to the top; returns
+    /// the first project, the list rect and the max scroll.
+    fn overflow() -> (App, ProjectId, Rect, f32) {
+        let (mut app, a, _b, _c) = fx();
+        let mut n = 0;
+        while rail_geometry(&app).1 < 60.0 {
+            n += 1;
+            assert!(n < 80, "the rail never overflowed");
+            app.test_state_mut().add_project(format!("p{n}"));
+            frame(&mut app);
+        }
+        app.test_state_mut().rail_scroll_y = 0.0;
+        frame(&mut app);
+        let (list, max) = rail_geometry(&app);
+        assert!(max >= 60.0, "reachable: the rail overflows");
+        (app, a, list, max)
+    }
+
+    fn x_of(app: &App, pid: ProjectId) -> f32 {
+        centre(app, pid).0
+    }
+
+    /// Presses the first tile and starts the drag at `y`.
+    fn start_at(app: &mut App, a: ProjectId, y: f32) {
+        let p = centre(app, a);
+        app.rail_drag_press(a, p);
+        let x = x_of(app, a);
+        assert!(app.rail_drag_move((x, y)));
+    }
+
+    fn deadline(app: &App) -> Option<Instant> {
+        app.test_deadline_of(DeadlineKind::RailAutoScroll)
+    }
+
+    fn last_step(app: &App) -> Option<Instant> {
+        app.rail_drag().expect("a drag").last_step()
+    }
+
+    #[test]
+    fn the_first_step_in_a_band_only_records_the_time_and_arms() {
+        let (mut app, a, list, _max) = overflow();
+        assert_eq!(deadline(&app), None);
+        start_at(&mut app, a, list.bottom() - 12.0);
+        assert_eq!(app.state().rail_scroll_y, 0.0, "no jump on entry");
+        assert!(last_step(&app).is_some());
+        assert!(deadline(&app).is_some(), "the loop is armed");
+    }
+
+    #[test]
+    fn a_step_in_the_bottom_band_scrolls_by_velocity_times_elapsed_and_arms_16ms_ahead() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        let now = Instant::now();
+        app.test_set_rail_last_step(Some(now - Duration::from_millis(100)));
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        app.step_rail_autoscroll(now);
+        // Half of 480 DIP/s for 0.1 s.
+        assert!((app.state().rail_scroll_y - 24.0).abs() < 0.01);
+        assert_eq!(last_step(&app), Some(now));
+        assert_eq!(deadline(&app), Some(now + Duration::from_millis(16)));
+    }
+
+    #[test]
+    fn a_step_in_the_top_band_scrolls_back_up() {
+        let (mut app, a, list, max) = overflow();
+        app.test_state_mut().rail_scroll_y = max;
+        frame(&mut app);
+        start_at(&mut app, a, list.y + 12.0);
+        let now = Instant::now();
+        app.test_set_rail_last_step(Some(now - Duration::from_millis(100)));
+        app.step_rail_autoscroll(now);
+        assert!((app.state().rail_scroll_y - (max - 24.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_step_clamps_at_max_scroll_and_the_next_one_disarms() {
+        let (mut app, a, list, max) = overflow();
+        app.test_state_mut().rail_scroll_y = max - 5.0;
+        start_at(&mut app, a, list.bottom());
+        let now = Instant::now();
+        app.test_set_rail_last_step(Some(now - Duration::from_secs(1)));
+        app.step_rail_autoscroll(now);
+        assert_eq!(app.state().rail_scroll_y, max, "clamped, not past the end");
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        app.step_rail_autoscroll(now + Duration::from_millis(16));
+        assert_eq!(app.state().rail_scroll_y, max);
+        assert_eq!(deadline(&app), None, "nothing left to scroll");
+        assert_eq!(last_step(&app), None);
+    }
+
+    #[test]
+    fn at_the_end_of_the_range_there_is_no_scroll_and_no_deadline() {
+        let (mut app, a, list, max) = overflow();
+        app.test_state_mut().rail_scroll_y = max;
+        start_at(&mut app, a, list.bottom() - 12.0);
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        app.step_rail_autoscroll(Instant::now());
+        assert_eq!(app.state().rail_scroll_y, max);
+        assert_eq!(deadline(&app), None);
+        assert_eq!(last_step(&app), None);
+    }
+
+    #[test]
+    fn leaving_the_band_disarms_and_forgets_the_last_step() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        assert!(deadline(&app).is_some());
+        let x = x_of(&app, a);
+        assert!(app.rail_drag_move((x, list.y + list.height / 2.0)));
+        assert_eq!(deadline(&app), None);
+        assert_eq!(last_step(&app), None);
+    }
+
+    #[test]
+    fn a_release_disarms() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        assert!(deadline(&app).is_some());
+        app.rail_drag_release();
+        assert_eq!(deadline(&app), None);
+    }
+
+    #[test]
+    fn a_cancel_disarms() {
+        let (mut app, a, list, _max) = overflow();
+        start_at(&mut app, a, list.bottom() - 12.0);
+        assert!(deadline(&app).is_some());
+        app.cancel_rail_drag();
+        assert_eq!(deadline(&app), None);
+    }
+
+    #[test]
+    fn an_unstarted_press_never_scrolls_or_arms() {
+        let (mut app, a, _list, _max) = overflow();
+        let p = centre(&app, a);
+        app.rail_drag_press(a, p);
+        app.test_force_deadline_due(DeadlineKind::RailAutoScroll);
+        app.step_rail_autoscroll(Instant::now());
+        assert_eq!(app.state().rail_scroll_y, 0.0);
+        assert_eq!(deadline(&app), None);
+    }
+}
