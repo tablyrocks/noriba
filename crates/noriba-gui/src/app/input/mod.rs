@@ -9,6 +9,7 @@ pub(in crate::app) mod links;
 pub(in crate::app) mod mouse;
 pub(in crate::app) mod mouse_clipboard;
 mod project_cycle;
+pub mod rail_drag;
 mod remote_input_ime;
 mod remote_input_keys;
 pub(in crate::app) mod remote_scroll;

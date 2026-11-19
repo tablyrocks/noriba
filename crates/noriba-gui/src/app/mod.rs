@@ -186,6 +186,9 @@ pub struct App {
     /// until the first `render` call. Read by `main_terminal_body_rect`
     /// to translate a `MainTerminal` hit into body-local coordinates.
     last_tree: Option<WidgetTree>,
+    /// #239: a press on a rail tile that may become a reorder drag. Kept out
+    /// of `AnimationState` so a drag does not keep the animation tick running.
+    rail_drag: Option<crate::app::input::rail_drag::RailDrag>,
     /// Every hit-testable widget rect from the most recent successful
     /// `render` call, rebuilt from scratch each frame during the same
     /// paint walk that draws the widget tree (`widget_tree::draw::walk_and_draw`).

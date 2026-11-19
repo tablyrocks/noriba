@@ -45,6 +45,7 @@ mod helpers;
 use helpers::to_color;
 
 mod sidebar;
+pub(crate) use sidebar::gallery_sidebar_from_node;
 use sidebar::{draw_sidebar, draw_splitter};
 
 mod preview;

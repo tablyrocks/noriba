@@ -28,12 +28,9 @@ pub(super) fn draw_sidebar(
         rect,
         collapsed,
         tiles,
-        rail_scroll_y,
         current,
         elsewhere,
-        panel_scroll_y,
-        current_heading,
-        elsewhere_heading,
+        ..
     } = node
     else {
         return;
@@ -45,24 +42,9 @@ pub(super) fn draw_sidebar(
     let motion_on = animations.sidebar_motion;
     // #158: rows and tiles only bounce; one phase for every appealing mark of the frame.
     let bounce = motion_on.then(|| animations.motion_phase(now, BOUNCE_PERIOD));
-    let rail_motion = bounce.map(|phase| RailMotion {
-        bounce: Some(phase),
-    });
-
-    let rail = ProjectRail::new(Rect::default())
-        .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
-        .with_scroll_y(*rail_scroll_y)
-        .with_motion(rail_motion);
-    let mut panel = SidebarPanel::new(Rect::default());
-    if let Some(heading) = current_heading {
-        panel = panel.with_current(section(heading, current, bounce));
-    }
-    if let Some(heading) = elsewhere_heading {
-        panel = panel.with_elsewhere(section(heading, elsewhere, bounce));
-    }
-    let sidebar = Sidebar::new(rect, *collapsed)
-        .with_rail(rail)
-        .with_panel(panel.with_scroll_y(*panel_scroll_y));
+    let Some(sidebar) = gallery_sidebar_from_node(node, bounce) else {
+        return;
+    };
 
     let list = sidebar.rail.list_rect();
     let panel_rect = sidebar.panel_rect();
@@ -147,6 +129,50 @@ pub(super) fn draw_sidebar(
             &row_hits,
         );
     }
+}
+
+/// #239: the gallery `Sidebar` (rail + panel) that `draw_sidebar` draws for
+/// `node`, rebuilt from the tree's `WidgetNode::Sidebar`; `None` for any
+/// other node. The drop of a rail drag reads the rail geometry through
+/// this, so draw and drop never compute it twice.
+pub(crate) fn gallery_sidebar_from_node(
+    node: &WidgetNode,
+    bounce: Option<MotionPhase>,
+) -> Option<Sidebar> {
+    let WidgetNode::Sidebar {
+        rect,
+        collapsed,
+        tiles,
+        rail_scroll_y,
+        current,
+        elsewhere,
+        panel_scroll_y,
+        current_heading,
+        elsewhere_heading,
+    } = node
+    else {
+        return None;
+    };
+    let rail_motion = bounce.map(|phase| RailMotion {
+        bounce: Some(phase),
+    });
+
+    let rail = ProjectRail::new(Rect::default())
+        .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
+        .with_scroll_y(*rail_scroll_y)
+        .with_motion(rail_motion);
+    let mut panel = SidebarPanel::new(Rect::default());
+    if let Some(heading) = current_heading {
+        panel = panel.with_current(section(heading, current, bounce));
+    }
+    if let Some(heading) = elsewhere_heading {
+        panel = panel.with_elsewhere(section(heading, elsewhere, bounce));
+    }
+    Some(
+        Sidebar::new(*rect, *collapsed)
+            .with_rail(rail)
+            .with_panel(panel.with_scroll_y(*panel_scroll_y)),
+    )
 }
 
 /// Hover overlays in each target's full shape, clipped to `clip`.
