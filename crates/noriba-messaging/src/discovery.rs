@@ -99,13 +99,23 @@ fn instance_name(terminal_id: &str, port: u16) -> String {
     format!("{terminal_id}_{port}")
 }
 
+/// The SRV host of one daemon (spec §5.1): `noriba-<8 hex>.local.`, random per
+/// daemon, so it never claims the OS hostname (the OS's own mDNS responder
+/// owns that) nor collides with a PC of the same name. TXT `host` keeps the
+/// display name.
+fn new_host_label() -> String {
+    format!("noriba-{:08x}.local.", rand::random::<u32>())
+}
+
 /// The service record of one terminal: base type `SERVICE_TYPE`, the
-/// project's subtype, TXT `project` / `id` / `role` / `host` / `desc`.
+/// project's subtype, the daemon's `host_label` as SRV host, TXT `project` /
+/// `id` / `role` / `host` / `desc`.
 fn terminal_service_info(
     project_hash: &str,
     terminal_id: &str,
     role: &str,
     host_name: &str,
+    host_label: &str,
     desc: Option<&str>,
     port: u16,
 ) -> Result<ServiceInfo, Box<dyn std::error::Error>> {
@@ -117,16 +127,21 @@ fn terminal_service_info(
     if let Some(d) = desc {
         properties.insert("desc".to_string(), d.to_string());
     }
-    let host_label = format!("{}.local.", host_name.replace(' ', "-"));
-    let info = ServiceInfo::new(
+    let mut info = ServiceInfo::new(
         &subtype_domain(project_hash),
         &instance_name(terminal_id, port),
-        &host_label,
+        host_label,
         "",
         port,
         properties,
     )?
     .enable_addr_auto();
+    // #237: a probe makes mdns-sd 0.21.5 rename the service when it hears its
+    // own announcement after a network change (it does not filter its own
+    // packets), and a browser then loses the old name 120 s later. The
+    // instance name carries the terminal UUID and the host label is random,
+    // so there is nothing to defend by probing.
+    info.set_requires_probe(false);
     Ok(info)
 }
 
@@ -190,6 +205,9 @@ pub struct DiscoveryService {
     /// `None`: a disabled service that registers nothing and finds nobody
     /// (tests, or a host that must stay off the LAN).
     daemon: Option<ServiceDaemon>,
+    /// The SRV host every terminal of this daemon registers under (see
+    /// [`new_host_label`]); one process, one host name.
+    host_label: String,
 }
 
 impl DiscoveryService {
@@ -197,6 +215,7 @@ impl DiscoveryService {
         let daemon = ServiceDaemon::new()?;
         Ok(Self {
             daemon: Some(daemon),
+            host_label: new_host_label(),
         })
     }
 
@@ -204,7 +223,10 @@ impl DiscoveryService {
     /// back the instance name without announcing it, `unregister` is a no-op
     /// and browsing finds nobody.
     pub fn disabled() -> Self {
-        Self { daemon: None }
+        Self {
+            daemon: None,
+            host_label: new_host_label(),
+        }
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -225,8 +247,15 @@ impl DiscoveryService {
         let Some(daemon) = &self.daemon else {
             return Ok(instance_name);
         };
-        let service_info =
-            terminal_service_info(project_hash, terminal_id, role, host_name, desc, port)?;
+        let service_info = terminal_service_info(
+            project_hash,
+            terminal_id,
+            role,
+            host_name,
+            &self.host_label,
+            desc,
+            port,
+        )?;
         daemon.register(service_info)?;
         Ok(instance_name)
     }
@@ -428,16 +457,83 @@ mod tests {
 
     #[test]
     fn the_registered_service_carries_the_subtype_under_the_base_type() {
-        let info = terminal_service_info(HASH, "term-1", "dev", "my host", None, 4000)
-            .expect("service info");
+        let info = terminal_service_info(
+            HASH,
+            "term-1",
+            "dev",
+            "my host",
+            "noriba-0000abcd.local.",
+            None,
+            4000,
+        )
+        .expect("service info");
         assert_eq!(info.get_type(), SERVICE_TYPE);
         assert_eq!(
             info.get_subtype().as_deref(),
             Some(subtype_domain(HASH).as_str())
         );
         assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
-        assert_eq!(info.get_hostname(), "my-host.local.");
+        assert_eq!(info.get_hostname(), "noriba-0000abcd.local.");
         assert_eq!(info.get_property_val_str("project"), Some(HASH));
+    }
+
+    #[test]
+    fn the_registered_service_skips_probing_and_uses_a_noriba_host_label() {
+        let label = new_host_label();
+        let hex = label
+            .strip_prefix("noriba-")
+            .and_then(|s| s.strip_suffix(".local."))
+            .expect("noriba-<hex8>.local.");
+        assert_eq!(hex.len(), 8, "{label}");
+        assert!(
+            hex.chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+            "{label}"
+        );
+        let info = terminal_service_info(HASH, "term-1", "dev", "my host", &label, None, 4000)
+            .expect("service info");
+        assert!(!info.requires_probe());
+        assert_eq!(info.get_hostname(), label);
+        assert_eq!(info.get_property_val_str("host"), Some("my host"));
+    }
+
+    /// #237: a probing registration renames itself when it hears another
+    /// answer for its instance (mdns-sd also hears its own packets after a
+    /// Wi-Fi reconnect that way). Without probing nothing is renamed.
+    #[test]
+    fn a_second_daemon_registering_the_same_instance_is_not_renamed() {
+        const PROJECT: &str = "4444444444444444444444444444444444444444444444444444444444444444";
+        let first = DiscoveryService::new().expect("daemon");
+        let second = DiscoveryService::new().expect("daemon");
+        let events = second
+            .daemon
+            .as_ref()
+            .expect("enabled")
+            .monitor()
+            .expect("monitor");
+        let a = first
+            .register_terminal(PROJECT, "term-same", "dev", "host-a", None, 4400)
+            .expect("register");
+        // Let the first registration finish announcing before the second probes.
+        std::thread::sleep(Duration::from_millis(1500));
+        let b = second
+            .register_terminal(PROJECT, "term-same", "dev", "host-b", None, 4400)
+            .expect("register");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut renamed = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match events.recv_timeout(left) {
+                Ok(mdns_sd::DaemonEvent::NameChange(change)) => renamed.push(format!("{change:?}")),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        let _ = first.unregister(&a);
+        let _ = second.unregister(&b);
+        assert!(
+            renamed.is_empty(),
+            "the second registration was renamed: {renamed:?}"
+        );
     }
 
     /// `stop_browse` for the type ends the daemon's query and sends the
