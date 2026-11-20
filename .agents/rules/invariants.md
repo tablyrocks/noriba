@@ -18,6 +18,7 @@
 - **Ambiguous Enclosed Alphanumerics**: Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take exactly one cell. The shared `GridPainter` compresses their glyphs into one cell and restores the canvas transform after each draw.
 - **IME Preedit State**: "Converted" mode is decided strictly by the mode (any attr-1 unit = converting), never by the attribute byte directly.
 - **WCAG Contrast & Selection Colors**: Target-clause and selected-text colors come from the scheme in `grid/contrast.rs` (WCAG); selected text is recoloured only below 4.5:1.
+- **String Sequences (DCS / SOS / PM / APC)**: `ESC P` / `ESC X` / `ESC ^` / `ESC _` strings are consumed by the parser up to ST without buffering, printing or emitting events (#4). Only ST, CAN / SUB, or another ESC (which then starts a new sequence) end them; BEL does not. Replies to DCS / APC queries need a new Issue.
 
 ---
 

@@ -344,3 +344,22 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::wrap::vt_ed_mode1_at_right_edge_unlinks_whole_cursor_row",
   "noriba-terminal[lib]::terminal::tests::selection::vt_triple_click_selection_stops_at_erased_wrap_boundary",
 ]
+
+[[item]]
+id = "VT-026"
+title = "DCS / SOS / PM / APC strings (e.g. Claude Code's Kitty graphics query at start-up) are consumed up to ST without printing, ringing the bell or moving the cursor, even when split across reads; CAN / SUB and any other ESC end them, BEL does not"
+introduced = "v0.8.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_string_payloads]::claude_code_kitty_graphics_query_leaves_no_text",
+  "noriba-terminal[test:vt_string_payloads]::query_split_across_reads_leaves_no_text",
+  "noriba-terminal[test:vt_string_payloads]::bel_inside_a_dcs_string_does_not_ring",
+  "noriba-terminal[test:vt_string_payloads]::text_around_a_string_is_printed",
+  "noriba-terminal[lib]::parser::tests::dcs_sos_pm_payloads_are_consumed_up_to_st",
+  "noriba-terminal[lib]::parser::tests::controls_and_high_bytes_inside_a_string_are_dropped",
+  "noriba-terminal[lib]::parser::tests::can_and_sub_abort_an_ignored_string",
+  "noriba-terminal[lib]::parser::tests::esc_other_than_st_ends_the_string_and_starts_a_new_sequence",
+  "noriba-terminal[lib]::parser::tests::esc_inside_a_string_behaves_like_a_fresh_esc",
+  "noriba-terminal[lib]::parser::tests::large_ignored_string_is_consumed_and_parsing_recovers",
+]
