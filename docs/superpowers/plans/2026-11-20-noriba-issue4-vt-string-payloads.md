@@ -358,7 +358,7 @@ gh pr comment <PR> --body-file <scratchpad>/task2-review.md
 **Interfaces:**
 - Consumes: test names from Tasks 1–2.
 
-- [ ] **Step 1: Add the invariant**
+- [x] **Step 1: Add the invariant**
 
 Append to the bullet list of `## 1. Terminal / VT (`noriba-terminal`)` in `.agents/rules/invariants.md`, after the "WCAG Contrast & Selection Colors" bullet:
 
@@ -366,7 +366,7 @@ Append to the bullet list of `## 1. Terminal / VT (`noriba-terminal`)` in `.agen
 - **String Sequences (DCS / SOS / PM / APC)**: `ESC P` / `ESC X` / `ESC ^` / `ESC _` strings are consumed by the parser up to ST without buffering, printing or emitting events (#4). Only ST, CAN / SUB, or another ESC (which then starts a new sequence) end them; BEL does not. Replies to DCS / APC queries need a new Issue.
 ```
 
-- [ ] **Step 2: Add the QA item**
+- [x] **Step 2: Add the QA item**
 
 Append to `docs/qa/terminal-vt.toml`:
 
@@ -390,12 +390,12 @@ tests = [
 ]
 ```
 
-- [ ] **Step 3: Validate**
+- [x] **Step 3: Validate**
 
 Run: `cargo xtask qa lint` → no errors (every test reference resolves).
 Run: `cargo test --workspace` → no failures (aggregate `test result:` lines).
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add .agents/rules/invariants.md docs/qa/terminal-vt.toml
