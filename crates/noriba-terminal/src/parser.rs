@@ -735,6 +735,25 @@ mod tests {
     }
 
     #[test]
+    fn esc_inside_a_string_behaves_like_a_fresh_esc() {
+        // Every byte after an in-string ESC, except `\` (ST), must be handled
+        // exactly as the byte after a fresh ESC (#4).
+        for &intro in b"PX^_" {
+            for b in (0u8..=255).filter(|&b| b != b'\\') {
+                let tail = [0x1b, b, b'A', b'1', b'm', b'Z'];
+                let mut in_string = vec![0x1b, intro, b'q'];
+                in_string.extend_from_slice(&tail);
+                assert_eq!(
+                    events(&in_string),
+                    events(&tail),
+                    "ESC {:?} then {b:#04x}",
+                    intro as char
+                );
+            }
+        }
+    }
+
+    #[test]
     fn double_esc_inside_a_string_restarts_the_escape() {
         // The second ESC restarts the escape; `\` then ends a plain ESC sequence.
         assert_eq!(

@@ -360,5 +360,6 @@ tests = [
   "noriba-terminal[lib]::parser::tests::controls_and_high_bytes_inside_a_string_are_dropped",
   "noriba-terminal[lib]::parser::tests::can_and_sub_abort_an_ignored_string",
   "noriba-terminal[lib]::parser::tests::esc_other_than_st_ends_the_string_and_starts_a_new_sequence",
+  "noriba-terminal[lib]::parser::tests::esc_inside_a_string_behaves_like_a_fresh_esc",
   "noriba-terminal[lib]::parser::tests::large_ignored_string_is_consumed_and_parsing_recovers",
 ]
