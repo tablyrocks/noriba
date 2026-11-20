@@ -1,8 +1,9 @@
-//! v0.5.3 / v0.5.20: the 24 app themes (12 concepts × Light / Dark). Each
+//! v0.5.3 / v0.5.20 / v0.7.0: the 26 app themes (13 concepts × Light / Dark). Each
 //! concept file holds a Light and a Dark `ThemeCore`; `ThemeCore::finish`
 //! fills the fields that follow fixed rules.
 
 mod amber_crt;
+mod christmas;
 mod cool;
 mod cute;
 mod eightbit;
@@ -124,7 +125,7 @@ impl ThemeCore {
 }
 
 impl Palette {
-    /// The palette of one of the 24 app themes (spec §3.4) for a concrete mode.
+    /// The palette of one of the 26 app themes (spec §3.4) for a concrete mode.
     pub fn for_concrete_theme(concept: ThemeConcept, mode: ConcreteThemeMode) -> Palette {
         use ConcreteThemeMode as M;
         use ThemeConcept as C;
@@ -153,6 +154,8 @@ impl Palette {
             (C::AmberCrt, M::Dark) => amber_crt::DARK,
             (C::MonoCrt, M::Light) => mono_crt::LIGHT,
             (C::MonoCrt, M::Dark) => mono_crt::DARK,
+            (C::Christmas, M::Light) => christmas::LIGHT,
+            (C::Christmas, M::Dark) => christmas::DARK,
         };
         core.finish(mode)
     }
@@ -332,7 +335,7 @@ mod tests {
     fn status_colors_differ_per_theme() {
         use std::collections::HashSet;
         let themes = all();
-        assert_eq!(themes.len(), 24);
+        assert_eq!(themes.len(), 26);
         type Token = (&'static str, fn(&Palette) -> Rgb);
         let tokens: [Token; 3] = [
             ("status_running", |p| p.status_running),
