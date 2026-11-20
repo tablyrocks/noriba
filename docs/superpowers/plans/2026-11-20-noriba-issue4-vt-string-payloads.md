@@ -38,7 +38,7 @@
 **Interfaces:**
 - Produces: private `State::IgnoreString`, `State::IgnoreStringEsc`; private fields `string_kind: u8`, `string_len: usize` on `Parser`. Public API (`Parser::new`, `advance`, `is_ground`, `ParserEvent`) unchanged.
 
-- [ ] **Step 1: Write failing unit tests**
+- [x] **Step 1: Write failing unit tests**
 
 Append to `mod tests` in `parser.rs` (after `osc_longer_than_the_cap_is_dropped_and_parsing_recovers`):
 
@@ -156,12 +156,12 @@ Append to `mod tests` in `parser.rs` (after `osc_longer_than_the_cap_is_dropped_
     }
 ```
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p noriba-terminal --lib parser::tests`
 Expected: FAIL in `apc_kitty_graphics_query_is_consumed_without_events`, `dcs_sos_pm_payloads_are_consumed_up_to_st`, `controls_and_high_bytes_inside_a_string_are_dropped`, `can_and_sub_abort_an_ignored_string`, `esc_other_than_st_ends_the_string_and_starts_a_new_sequence`, `double_esc_inside_a_string_restarts_the_escape`, `is_ground_is_false_inside_an_ignored_string`, `large_ignored_string_is_consumed_and_parsing_recovers` (payload bytes come out as `Print`). `string_introducer_after_an_intermediate_stays_an_esc_final` passes already (guard). All pre-existing parser tests pass.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `parser.rs`:
 
@@ -241,14 +241,14 @@ In `parser.rs`:
     }
 ```
 
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
 
 Run: `cargo test -p noriba-terminal --lib parser::tests` → all PASS (new and existing).
 Run: `cargo test -p noriba-terminal` → all PASS.
 Run: `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac` → clean, zero warnings.
 Run: `wc -l crates/noriba-terminal/src/parser.rs` → under 1,000.
 
-- [ ] **Step 5: Commit, push and create Draft PR**
+- [x] **Step 5: Commit, push and create Draft PR**
 
 ```bash
 git add crates/noriba-terminal/src/parser.rs
