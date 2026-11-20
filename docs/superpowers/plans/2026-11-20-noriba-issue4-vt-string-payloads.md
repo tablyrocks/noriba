@@ -270,7 +270,7 @@ PR body (English) starts with `Closes #4.`, then a short summary (Claude Code's 
 **Interfaces:**
 - Consumes: Task 1 parser behaviour; public `Terminal::{new, process, cell, cols, cursor, drain_out, take_bell_events}`, `Cursor`.
 
-- [ ] **Step 1: Write the integration tests**
+- [x] **Step 1: Write the integration tests**
 
 ```rust
 //! DCS / SOS / PM / APC strings are consumed by the VT parser and never
@@ -325,7 +325,7 @@ fn text_around_a_string_is_printed() {
 }
 ```
 
-- [ ] **Step 2: Verify the tests bite**
+- [x] **Step 2: Verify the tests bite**
 
 Temporarily restore the pre-fix parser and confirm the new tests fail, then restore the fix:
 ```bash
@@ -335,12 +335,12 @@ git checkout -- crates/noriba-terminal/src/parser.rs
 ```
 Confirm `git status --short` shows only the new test file afterwards.
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 Run: `cargo test -p noriba-terminal --test vt_string_payloads` → 4 PASS.
 Run: `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac` → clean.
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add crates/noriba-terminal/tests/vt_string_payloads.rs
