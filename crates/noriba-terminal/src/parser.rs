@@ -43,6 +43,12 @@ enum State {
     CsiIntermediate,
     OscString,
     OscStringEsc, // saw ESC inside OSC; awaiting `\` for ST termination
+    /// Body of a DCS / SOS / PM / APC string (`ESC P` / `X` / `^` / `_`):
+    /// every byte is dropped until ST; nothing is buffered (#4).
+    IgnoreString,
+    /// Saw ESC inside an ignored string; `\` completes ST, any other byte
+    /// ends the string and starts a new escape sequence.
+    IgnoreStringEsc,
 }
 
 pub struct Parser {
@@ -53,6 +59,10 @@ pub struct Parser {
     osc_buffer: Vec<u8>,
     /// The current OSC outgrew `OSC_BUFFER_CAP`: its bytes are discarded up to the terminator.
     osc_overflow: bool,
+    /// Introducer of the ignored string (`P`, `X`, `^` or `_`), for logs only.
+    string_kind: u8,
+    /// Bytes dropped from the current ignored string, for logs only.
+    string_len: usize,
 }
 
 impl Parser {
@@ -64,6 +74,8 @@ impl Parser {
             current_param: None,
             osc_buffer: Vec::new(),
             osc_overflow: false,
+            string_kind: 0,
+            string_len: 0,
         }
     }
 
@@ -85,6 +97,8 @@ impl Parser {
             State::CsiIntermediate => self.csi_intermediate(byte),
             State::OscString => self.osc_string(byte),
             State::OscStringEsc => self.osc_string_esc(byte),
+            State::IgnoreString => self.ignore_string(byte),
+            State::IgnoreStringEsc => self.ignore_string_esc(byte),
         }
     }
 
@@ -112,6 +126,13 @@ impl Parser {
                 self.state = State::OscString;
                 self.osc_buffer.clear();
                 self.osc_overflow = false;
+                None
+            }
+            b'P' | b'X' | b'^' | b'_' => {
+                // DCS / SOS / PM / APC: consumed up to ST, never printed (#4).
+                self.state = State::IgnoreString;
+                self.string_kind = byte;
+                self.string_len = 0;
                 None
             }
             _ => {
@@ -321,6 +342,48 @@ impl Parser {
         let buffer = std::mem::take(&mut self.osc_buffer);
         let params: Vec<Vec<u8>> = buffer.split(|&b| b == b';').map(<[u8]>::to_vec).collect();
         ParserEvent::Osc { params }
+    }
+
+    /// Drop one byte of a DCS / SOS / PM / APC string. Only ST, CAN / SUB
+    /// or another ESC end it; BEL does not (unlike OSC), as in VT500 / xterm.
+    fn ignore_string(&mut self, byte: u8) -> Option<ParserEvent> {
+        match byte {
+            0x1b => {
+                self.state = State::IgnoreStringEsc;
+                None
+            }
+            0x18 | 0x1a => {
+                self.log_ignored_string("aborted by CAN / SUB");
+                self.state = State::Ground;
+                None
+            }
+            _ => {
+                self.string_len = self.string_len.saturating_add(1);
+                None
+            }
+        }
+    }
+
+    /// ESC inside an ignored string: `\` is ST; anything else ends the
+    /// string and is handled as the byte after a fresh ESC.
+    fn ignore_string_esc(&mut self, byte: u8) -> Option<ParserEvent> {
+        if byte == b'\\' {
+            self.log_ignored_string("ended by ST");
+            self.state = State::Ground;
+            return None;
+        }
+        self.log_ignored_string("ended by ESC");
+        self.state = State::Escape;
+        self.escape(byte)
+    }
+
+    /// Trace an ignored string's kind and length; the payload is never logged.
+    fn log_ignored_string(&self, how: &'static str) {
+        tracing::trace!(
+            kind = format_args!("{:?}", self.string_kind as char),
+            len = self.string_len,
+            "ignored string {how}"
+        );
     }
 }
 
@@ -611,5 +674,111 @@ mod tests {
             ]
         );
         assert!(p.osc_buffer.capacity() <= 2 * OSC_BUFFER_CAP);
+    }
+
+    /// Claude Code's Kitty graphics support query, sent at start-up (#4).
+    const KITTY_QUERY: &[u8] = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
+    #[test]
+    fn apc_kitty_graphics_query_is_consumed_without_events() {
+        let mut bytes = KITTY_QUERY.to_vec();
+        bytes.push(b'X');
+        assert_eq!(events(&bytes), vec![ParserEvent::Print(b'X')]);
+    }
+
+    #[test]
+    fn dcs_sos_pm_payloads_are_consumed_up_to_st() {
+        for &intro in b"PX^" {
+            let mut bytes = vec![0x1b, intro];
+            bytes.extend_from_slice(b"+q544e\x1b\\X");
+            assert_eq!(
+                events(&bytes),
+                vec![ParserEvent::Print(b'X')],
+                "ESC {:?}",
+                intro as char
+            );
+        }
+    }
+
+    #[test]
+    fn controls_and_high_bytes_inside_a_string_are_dropped() {
+        // BEL does not end the string; 0x9c (8-bit ST) is not interpreted.
+        let evs = events(b"\x1b_a\x07\r\n\x08\x7f\xc3\xa9\x9cb\x1b\\X");
+        assert_eq!(evs, vec![ParserEvent::Print(b'X')]);
+    }
+
+    #[test]
+    fn can_and_sub_abort_an_ignored_string() {
+        assert_eq!(events(b"\x1bPabc\x18X"), vec![ParserEvent::Print(b'X')]);
+        assert_eq!(events(b"\x1b_abc\x1aY"), vec![ParserEvent::Print(b'Y')]);
+    }
+
+    #[test]
+    fn esc_other_than_st_ends_the_string_and_starts_a_new_sequence() {
+        assert_eq!(
+            events(b"\x1b_Gabc\x1b[31mX"),
+            vec![
+                ParserEvent::Csi {
+                    params: vec![31],
+                    intermediates: vec![],
+                    final_byte: b'm'
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+        assert_eq!(
+            events(b"\x1bPq\x1b]0;t\x07"),
+            vec![ParserEvent::Osc {
+                params: vec![b"0".to_vec(), b"t".to_vec()]
+            }]
+        );
+    }
+
+    #[test]
+    fn double_esc_inside_a_string_restarts_the_escape() {
+        // The second ESC restarts the escape; `\` then ends a plain ESC sequence.
+        assert_eq!(
+            events(b"\x1b_a\x1b\x1b\\X"),
+            vec![
+                ParserEvent::Esc {
+                    intermediates: vec![],
+                    final_byte: b'\\'
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+    }
+
+    #[test]
+    fn string_introducer_after_an_intermediate_stays_an_esc_final() {
+        assert_eq!(
+            events(b"\x1b(_X"),
+            vec![
+                ParserEvent::Esc {
+                    intermediates: vec![b'('],
+                    final_byte: b'_'
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+    }
+
+    #[test]
+    fn is_ground_is_false_inside_an_ignored_string() {
+        let mut p = Parser::new();
+        for &b in &KITTY_QUERY[..KITTY_QUERY.len() - 1] {
+            p.advance(b);
+            assert!(!p.is_ground());
+        }
+        p.advance(b'\\');
+        assert!(p.is_ground());
+    }
+
+    #[test]
+    fn large_ignored_string_is_consumed_and_parsing_recovers() {
+        let mut bytes = b"\x1b_Ga=T,f=100;".to_vec();
+        bytes.extend(std::iter::repeat_n(b'A', 3 * OSC_BUFFER_CAP));
+        bytes.extend_from_slice(b"\x1b\\X");
+        assert_eq!(events(&bytes), vec![ParserEvent::Print(b'X')]);
     }
 }
