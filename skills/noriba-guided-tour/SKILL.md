@@ -11,6 +11,9 @@ A guided tour shows material in the noriba viewer one small **stop** at a time.
 The viewer shows the stop, the chat carries the explanation, and the user sets
 the pace: after every stop you ask and wait.
 
+Write everything the user reads - the outline, the explanations and the
+checkpoint question and option labels - in the language the user writes in.
+
 ## Only inside noriba
 
 First check that the environment variable `NORIBA_TERMINAL_ID` is set (noriba
@@ -74,6 +77,8 @@ that follow. When the next stop is in another file, `view open` that file.
      `p.3`);
    - point at places in the shown stop (line numbers, page, heading), say what
      each is and why it matters; a few sentences, at most about ten lines;
+   - explain only what is on screen in this stop; a related place elsewhere
+     becomes its own stop, or move the viewer there first;
    - end with **one key point** in one line.
    Do not paste the material into the chat; short identifiers (a function
    name, a heading) are fine.
@@ -82,7 +87,8 @@ that follow. When the next stop is in another file, `view open` that file.
 ## 4. Checkpoint
 
 In Claude Code use `AskUserQuestion` with one question, header `Tour`, in the
-user's language, ending with a hint that a question can be typed as the free
+user's language (the option labels too; the English names in the table below
+are only their meaning), ending with a hint that a question can be typed as the free
 answer (for example 「質問はその他に書いてね」 / "type a question in Other"),
 and these options:
 
@@ -98,7 +104,8 @@ your turn**.
 
 Wait for the answer, however long it takes. Never advance on silence, never
 pick an option for the user, and never start the next stop in the same turn
-as the question.
+as the question. The checkpoint is the last thing in your turn; write nothing
+after it.
 
 A free answer:
 - a question: answer it, moving the viewer to what it is about when that
@@ -111,7 +118,9 @@ A free answer:
 Write diffs, search results, log excerpts or notes into one Markdown file in a
 temporary folder outside the user's repository (your scratch directory if you
 have one, otherwise the OS temp folder), one heading per stop so that
-`view outline` lists them, and tour that file by line ranges. For web search
+`view outline` lists them, and tour that file by line ranges. Tour a diff from the scratch file of its hunks
+(what changed), not from the changed files; open a changed file only as a side
+path or when the user asks. For web search
 results, one stop per result: its title, URL and the gist; the result's page
 itself is opened only after the outline listing its URL was accepted.
 
