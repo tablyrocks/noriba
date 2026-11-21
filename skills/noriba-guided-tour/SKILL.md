@@ -22,6 +22,27 @@ apply: answer the request the normal way and do not mention the skill or
 noriba. Treat `noriba-cli` exiting with 2 (`run this inside a noriba terminal
 ...`) the same way; do not retry.
 
+## When to use
+
+Use it for a request that combines an ordered presentation with explanation or
+pacing, whatever the material.
+
+| Pattern | Examples |
+|---|---|
+| Show while explaining | 「見せながら解説して」「画面に出しながら説明して」「ビューアで開きながら読み解いて」 / "explain it while showing it", "show me as you go" |
+| In order, one at a time | 「順番に」「順を追って」「一つずつ」「章ごとに」「1 枚ずつ」 / "step by step", "one at a time", "section by section" |
+| Pace and checking | 「都度確認して」「進む前に聞いて」「私のペースで」「理解できたか確認しながら」 / "check with me before moving on", "pause after each" |
+| Guide, introduce | 「案内して」「ツアーして」「見どころを紹介して」「ハイライトを順に見せて」 / "give me a tour", "guide me through" |
+| Learning, onboarding | 「〇〇の仕組みを理解したい」「読み解きたい」「勉強会形式で」「オンボーディングして」 / "help me understand how X works", "onboard me to X" |
+| Present in turn | 「プレゼンして」「順に発表して」「調べた結果を順に見せて」 / "present the results one by one", "walk me through the findings" |
+
+Not for a one-shot answer or summary (「まとめて教えて」, "TL;DR"), for just
+opening or jumping in a file (that is `noriba-viewer`), or for setup steps the
+user carries out ("step by step" instructions).
+
+During a tour, replies such as 「次」 or 「もっと詳しく」 answer the checkpoint;
+outside a tour, 「次のやつ」 belongs to `noriba-viewer`.
+
 ## Commands
 
 | Purpose | Command |
@@ -36,8 +57,16 @@ noriba. Treat `noriba-cli` exiting with 2 (`run this inside a noriba terminal
 
 The viewer shows one file per terminal (opening another replaces it) plus one
 web page. `goto`, `find` and `outline` do not work on an image, a Mermaid file
-or a web page. For any other error see the `noriba-viewer` skill's table;
-report an error in one sentence quoting it and do not loop on retries.
+or a web page. Errors you may meet in a tour:
+
+- `not available for a web page (the web pane is in front)`: after a web-page
+  stop, show the next file stop with `view open "<path>:<a>-<b>"` (opening a
+  file brings it to the front), not `goto`.
+- `the document is still loading, retry`: wait a moment and run it once more.
+- `no such file: <path>` / `line <n> is beyond the end of the file (...)`: fix
+  the stop's place, and tell the user when the outline changes.
+- Any other error: see the `noriba-viewer` skill's table; report it in one
+  sentence quoting it and do not loop on retries.
 
 ## 1. Prepare
 
@@ -67,7 +96,8 @@ report an error in one sentence quoting it and do not loop on retries.
 | Not a file (diff, search results, notes) | a section of a scratch file | see 5 |
 
 When the user asks for smaller or larger stops, change the size of the stops
-that follow. When the next stop is in another file, `view open` that file.
+that follow. When the next stop is in another file, `view open` that file, and
+also after a web-page stop.
 
 ## 3. One stop
 
@@ -88,8 +118,8 @@ that follow. When the next stop is in another file, `view open` that file.
 
 In Claude Code use `AskUserQuestion` with one question, header `Tour`, in the
 user's language (the option labels too; the English names in the table below
-are only their meaning), ending with a hint that a question can be typed as the free
-answer (for example 「質問はその他に書いてね」 / "type a question in Other"),
+are only their meaning), ending with a hint that a question can be typed as
+the free answer (for example 「質問はその他に書いてね」 / "type a question in Other"),
 and these options:
 
 | Option | What you do |
@@ -118,9 +148,9 @@ A free answer:
 Write diffs, search results, log excerpts or notes into one Markdown file in a
 temporary folder outside the user's repository (your scratch directory if you
 have one, otherwise the OS temp folder), one heading per stop so that
-`view outline` lists them, and tour that file by line ranges. Tour a diff from the scratch file of its hunks
-(what changed), not from the changed files; open a changed file only as a side
-path or when the user asks. For web search
+`view outline` lists them, and tour that file by line ranges. Tour a diff from
+the scratch file of its hunks (what changed), not from the changed files; open
+a changed file only as a side path or when the user asks. For web search
 results, one stop per result: its title, URL and the gist; the result's page
 itself is opened only after the outline listing its URL was accepted.
 
