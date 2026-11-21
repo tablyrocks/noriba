@@ -58,7 +58,7 @@ Before altering or adding to core architecture, review the foundational design d
 - **Project-Only Skills**: process helpers for this repository that only Claude Code uses, such as `noriba-issue-tracking`, live in `.claude/skills/<skill-name>/SKILL.md` alone; they are not in `.agents/skills/`, so `sync-skills` does not link them, they are not shipped in `skills/`, and they are not installed as user-level skills.
 - **End-User Terminal Skills**:
   - User-facing terminal capabilities live in `skills/` (`noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
-  - `noriba-subagent-driven-development` (in `skills/`, not `.agents/skills/`): Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution.
+  - `noriba-subagent-driven-development` (in `skills/`, not `.agents/skills/`): Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution. The skill is project-agnostic (it is installed as a user-level skill and used in other repositories): it learns a project's verification commands, conventions and security focus from that project's `CLAUDE.md` / `AGENTS.md` / rules into a Project Profile, so noriba-specific requirements belong in `CLAUDE.md`, `AGENTS.md` and `.agents/rules/` (see "Contributor & AI Agent Workflow Conventions" below), never in the skill.
   - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update its matching skill definition in `skills/<skill-name>/SKILL.md` in the same release.
 
 ---
@@ -198,14 +198,25 @@ To ensure smooth collaboration between human engineers and AI pair-programming a
 2. **Code Comments & PRs**:
    - All source code comments must be in English.
    - Pull request descriptions must be in English, detailing the rationale, changes made, and verification steps performed.
+   - Pull request titles use the same `<Area>: <what>` form as Issue titles, and the body starts with `Closes #N.` for the Issue it resolves.
 3. **Source File Size Guideline**:
    - Maintain source files under **~1,000 lines** (#77).
    - Split oversized files behaviour-neutrally into coherent child modules while keeping existing public paths and imports unchanged.
 4. **Hermetic Verification Before Committing**:
-   - Always verify that changes compile cleanly for both targets:
+   - Always verify that changes compile cleanly for both targets and pass the lint, format, test and manifest gates (this list is the authoritative set of verification commands, e.g. for the `verify` line of an SDD Project Profile):
      ```powershell
      cargo check-win
      cargo check-mac
+     cargo clippy --workspace --all-targets -- -D warnings
+     cargo fmt --all --check
      cargo test --workspace
      cargo xtask qa lint
      ```
+5. **Security Review Focus**:
+   - A spec marks a required security review with a `Security Review: Required (Areas: ...)` line and a plan with a `**Security Review:** Required (Areas: ...)` header (`Not Required` otherwise).
+   - When one is required, the security review covers, besides the threats in the spec's Security Impact Assessment, the subsystems in `.agents/rules/invariants.md` §2 (PTY, sessions and shell launch), §7 (file viewer), §13 (terminal messaging and remote terminal view), §14 (terminal links), §17 (CLI terminal lifecycle) and §18 (in-app browser), with these noriba-specific checks:
+     - Viewer IPC named pipes / Unix domain sockets carry an explicit DACL / SDDL or `0600` permissions, and incoming payloads are validated before use.
+     - Shell and PTY launch arguments and environment variables cannot be injected, including the commands `noriba-cli terminal open` quotes into a new tab.
+     - Messaging AEAD nonces are never reused and HMAC / AEAD tags are verified before any decrypted data is used.
+     - WebView2 / WKWebView viewer and browser paths are canonicalized against traversal, and external navigation, script injection and untrusted protocols are blocked.
+     - Terminal link canonicalization strips hidden Unicode / control characters, and OSC 8 / OSC 7501 handlers cannot be spoofed.
