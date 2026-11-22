@@ -11,6 +11,8 @@ Code, Codex CLI and Antigravity CLI.
 | [`noriba-viewer`](noriba-viewer/SKILL.md) | Open a Markdown, PDF, image, Mermaid diagram (`.mmd` / `.mermaid`) or source / text file, or a web page (`noriba-cli view open <URL>`), in the viewer pane next to the terminal (`noriba-cli view open <file>`) and close it (`noriba-cli view close`, `--web` / `--file` to pick the file or the page), only when you ask for it; jump to a line, page or text match and tell you what is on screen (`noriba-cli view goto` / `find` / `outline` / `status`); read a quote you copied from the viewer (`plan.md:12 "…"`, `paper.pdf p.3 "…"`, `src/main.rs:12-20 "…"`). |
 | [`noriba-messaging`](noriba-messaging/SKILL.md) | Join the project's messaging bus with a role, list the terminals, send a request to another terminal (`noriba-cli msg ...`), and handle a message that arrives with a `[noriba msg from <role>@<host> <id>]` header. |
 | [`noriba-terminal`](noriba-terminal/SKILL.md) | Open a new terminal tab in the project window (`noriba-cli terminal open`) to visibly run processes, dev servers or auxiliary AI coding agents, and close them when finished (`noriba-cli terminal close <id>`). |
+| [`noriba-guided-tour`](noriba-guided-tour/SKILL.md) | Tour material in the viewer one small stop at a time (a ~20-line range, a PDF page, an image or a web page): an outline first, an explanation in the chat for each stop, and after each stop a question - next, more detail or end, or type your own question - that waits for your answer. Fires on requests such as 「順番に見せながら解説して」 or "walk me through", only inside noriba. |
+| [`noriba-subagent-driven-development`](noriba-subagent-driven-development/SKILL.md) | Run an implementation plan with worker and reviewer agents in visible noriba tabs (`noriba-cli terminal open --background`), hand off work and verdicts over messaging (`noriba-cli msg send`), and stop for your decision before anything is merged. Project-agnostic: it reads each project's own rules into a Project Profile. |
 
 The skills only work inside a noriba terminal: noriba puts `noriba-cli` on the
 `PATH` of every shell it starts (PowerShell, WSL, zsh / bash). Messaging, and
@@ -21,7 +23,8 @@ on every machine); see [Terminal messaging](../README.md#terminal-messaging).
 
 Install the skills for your user, not for one repository: the agent should be
 able to use them whatever project it is working in. Put each skill folder
-(`noriba-viewer/`, `noriba-messaging/`, `noriba-terminal/`) in your agent's user skills directory:
+(`noriba-viewer/`, `noriba-messaging/`, `noriba-terminal/`, `noriba-guided-tour/`,
+`noriba-subagent-driven-development/`) in your agent's user skills directory:
 
 | Agent | User skills directory |
 |---|---|
@@ -41,7 +44,7 @@ of your agent):
 
 ```sh
 mkdir -p ~/.claude/skills
-for s in noriba-viewer noriba-messaging noriba-terminal; do
+for s in noriba-viewer noriba-messaging noriba-terminal noriba-guided-tour noriba-subagent-driven-development; do
   ln -s "$PWD/skills/$s" ~/.claude/skills/$s
 done
 ```
@@ -55,7 +58,7 @@ From the root of this repository. Creating symbolic links needs Developer Mode
 ```powershell
 $dest = "$HOME\.claude\skills"
 New-Item -ItemType Directory -Force $dest | Out-Null
-foreach ($s in 'noriba-viewer', 'noriba-messaging', 'noriba-terminal') {
+foreach ($s in 'noriba-viewer', 'noriba-messaging', 'noriba-terminal', 'noriba-guided-tour', 'noriba-subagent-driven-development') {
   New-Item -ItemType SymbolicLink -Path "$dest\$s" -Target "$PWD\skills\$s"
 }
 ```
