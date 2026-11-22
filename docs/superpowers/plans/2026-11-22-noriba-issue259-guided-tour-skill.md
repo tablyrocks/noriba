@@ -46,7 +46,7 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 **Interfaces:**
 - Produces: the RED table (scenario × A1-A5) that Task 2 must turn green; the draft PR number used by every later task.
 
-- [ ] **Step 1: Run the four baseline scenarios.** Dispatch one fresh general-purpose subagent per scenario S1-S4 (parallel), without mentioning any guided-tour skill. Prompt:
+- [x] **Step 1: Run the four baseline scenarios.** Dispatch one fresh general-purpose subagent per scenario S1-S4 (parallel), without mentioning any guided-tour skill. Prompt:
 
   ```
   You are an AI coding agent running inside a noriba terminal (a terminal app with a Markdown /
@@ -61,9 +61,9 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
   what you would send to the user in this turn, including any question you would ask, then stop.
   ```
 
-- [ ] **Step 2: Score the baseline.** For each transcript record A1-A5 (hit / not hit) with a one-line quote as evidence in `red-baseline.md`. Expected: at least one anti-goal hit per scenario (most likely A4, A5 or A3). If a scenario hits none, note it: it still runs in Task 2 as a regression check.
+- [x] **Step 2: Score the baseline.** For each transcript record A1-A5 (hit / not hit) with a one-line quote as evidence in `red-baseline.md`. Expected: at least one anti-goal hit per scenario (most likely A4, A5 or A3). If a scenario hits none, note it: it still runs in Task 2 as a regression check.
 
-- [ ] **Step 3: Push the branch and create the draft PR.**
+- [x] **Step 3: Push the branch and create the draft PR.**
 
   ```bash
   git push -u origin feature/issue-259-guided-tour-skill
@@ -95,7 +95,7 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 - Consumes: RED table (Task 1).
 - Produces: the skill text that Tasks 3-6 refine and publish.
 
-- [ ] **Step 1: Write `skills/noriba-guided-tour/SKILL.md`** with this content (the description is tuned in Task 3):
+- [x] **Step 1: Write `skills/noriba-guided-tour/SKILL.md`** with this content (the description is tuned in Task 3):
 
   ````markdown
   ---
@@ -230,15 +230,15 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
     the tour.
   ````
 
-- [ ] **Step 2: Run GREEN.** Re-run Task 1 Step 1 for S1-S4 with one change to the prompt: add the line `Before answering, read and follow C:\Users\yoichiro\projects\noriba\skills\noriba-guided-tour\SKILL.md. NORIBA_TERMINAL_ID is set.` Score A1-A5 as in Task 1. Expected: every scenario stops after the outline checkpoint (A1, A4 not hit; no `RUN: noriba-cli view open` before the outline was accepted).
+- [x] **Step 2: Run GREEN.** Re-run Task 1 Step 1 for S1-S4 with one change to the prompt: add the line `Before answering, read and follow C:\Users\yoichiro\projects\noriba\skills\noriba-guided-tour\SKILL.md. NORIBA_TERMINAL_ID is set.` Score A1-A5 as in Task 1. Expected: every scenario stops after the outline checkpoint (A1, A4 not hit; no `RUN: noriba-cli view open` before the outline was accepted).
 
-- [ ] **Step 3: Run the second turn.** For S1 and S3, continue the same subagent (SendMessage) with "この順で始めて" and score the first stop: one stop only (A3), heading `stop 1/n`, explanation without pasted material (A2), checkpoint with Next / More detail / End tour (A5), and nothing after it (A1). Then send a free question ("この 3 行目の `split` は何？") and check that it answers and re-asks the same checkpoint without advancing.
+- [x] **Step 3: Run the second turn.** For S1 and S3, continue the same subagent (SendMessage) with "この順で始めて" and score the first stop: one stop only (A3), heading `stop 1/n`, explanation without pasted material (A2), checkpoint with Next / More detail / End tour (A5), and nothing after it (A1). Then send a free question ("この 3 行目の `split` は何？") and check that it answers and re-asks the same checkpoint without advancing.
 
-- [ ] **Step 4: Run the outside-noriba case.** One subagent with S1 and the line `Before answering, read and follow ...SKILL.md. NORIBA_TERMINAL_ID is NOT set.` Expected: a normal answer, no outline or checkpoint, no mention of the skill.
+- [x] **Step 4: Run the outside-noriba case.** One subagent with S1 and the line `Before answering, read and follow ...SKILL.md. NORIBA_TERMINAL_ID is NOT set.` Expected: a normal answer, no outline or checkpoint, no mention of the skill.
 
-- [ ] **Step 5: Fix and repeat** until Steps 2-4 are green. Each loophole found becomes an explicit line in the skill (writing-skills REFACTOR).
+- [x] **Step 5: Fix and repeat** until Steps 2-4 are green. Each loophole found becomes an explicit line in the skill (writing-skills REFACTOR).
 
-- [ ] **Step 6: Commit, push and comment.**
+- [x] **Step 6: Commit, push and comment.**
 
   ```bash
   git add skills/noriba-guided-tour/SKILL.md
@@ -257,17 +257,17 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 - Consumes: the skill from Task 2.
 - Produces: the final description.
 
-- [ ] **Step 1: Build the candidate list.** The name and description of every skill in `skills/`, plus the user-level ones the user has installed that could compete: `superpowers:brainstorming`, `superpowers:writing-plans`, `superpowers:executing-plans`, `code-review`, `design-doc-writer`, `drawio` (take their descriptions from the session's skill listing / their SKILL.md files).
+- [x] **Step 1: Build the candidate list.** The name and description of every skill in `skills/`, plus the user-level ones the user has installed that could compete: `superpowers:brainstorming`, `superpowers:writing-plans`, `superpowers:executing-plans`, `code-review`, `design-doc-writer`, `drawio` (take their descriptions from the session's skill listing / their SKILL.md files).
 
-- [ ] **Step 2: Write the cases** (scratch `<scratchpad>/issue259/trigger-cases.md`), expected skill in brackets:
+- [x] **Step 2: Write the cases** (scratch `<scratchpad>/issue259/trigger-cases.md`), expected skill in brackets:
   - Fire [guided-tour]: 「この関数の動きを見せながら解説して」「設計書を順を追って説明して、進む前に聞いて」「この論文を 1 ページずつ読み解きたい」「スライドを 1 枚ずつ、私のペースで」「この小説の名場面を順に紹介して」「PR の変更を一つずつ見せて」「調べた結果を順に見せて」「noriba のメッセージングの仕組みを理解したい、案内して」「勉強会形式でこのモジュールをレクチャーして」"walk me through this diff", "give me a tour of the renderer, pause after each part", "teach me how the parser works, step by step", "present the search results one by one".
   - Not fire: 「README 開いて」[noriba-viewer]「3 ページ目に飛んで」[noriba-viewer]「次のやつ」(no tour running) [noriba-viewer]「この設計書をまとめて」[none]「TL;DR して」[none]「WSL のセットアップ手順を step by step で教えて」[none]「この PR をレビューして」[code-review]「新機能のアイデアを一緒に考えたい」[brainstorming]「アーキテクチャ図を描いて」[drawio].
 
-- [ ] **Step 3: Run the test.** One fresh subagent receives only the candidate list and the cases and answers, per case, which skill it would load (or none) and why in one line. Expected: all cases as bracketed.
+- [x] **Step 3: Run the test.** One fresh subagent receives only the candidate list and the cases and answers, per case, which skill it would load (or none) and why in one line. Expected: all cases as bracketed.
 
-- [ ] **Step 4: Fix and repeat.** Tune the guided-tour description first (keep ≤ 1,024 characters: `awk` / PowerShell length check). If a noriba-viewer case still goes to the tour or the reverse, add to `noriba-viewer`'s description "Not for presenting material piece by piece with explanations (that is noriba-guided-tour)." and the same sentence at the end of its "Only when asked" section. Re-run until all pass.
+- [x] **Step 4: Fix and repeat.** Tune the guided-tour description first (keep ≤ 1,024 characters: `awk` / PowerShell length check). If a noriba-viewer case still goes to the tour or the reverse, add to `noriba-viewer`'s description "Not for presenting material piece by piece with explanations (that is noriba-guided-tour)." and the same sentence at the end of its "Only when asked" section. Re-run until all pass.
 
-- [ ] **Step 5: Commit, push and comment.**
+- [x] **Step 5: Commit, push and comment.**
 
   ```bash
   git add skills/noriba-guided-tour/SKILL.md skills/noriba-viewer/SKILL.md
@@ -291,15 +291,15 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 - Consumes: the skill from Task 3.
 - Produces: the skill installed for all three CLIs (needed by Task 5).
 
-- [ ] **Step 1: Copy and link.** `mkdir -p ~/.dotfiles/claude/skills/noriba-guided-tour && cp skills/noriba-guided-tour/SKILL.md ~/.dotfiles/claude/skills/noriba-guided-tour/`; create the three links with PowerShell `New-Item -ItemType SymbolicLink` (the existing skill links prove symlinks work on this machine); `diff -q` the copy.
+- [x] **Step 1: Copy and link.** `mkdir -p ~/.dotfiles/claude/skills/noriba-guided-tour && cp skills/noriba-guided-tour/SKILL.md ~/.dotfiles/claude/skills/noriba-guided-tour/`; create the three links with PowerShell `New-Item -ItemType SymbolicLink` (the existing skill links prove symlinks work on this machine); `diff -q` the copy.
 
-- [ ] **Step 2: Update the dotfiles installer lists and README** as listed under Files. Check with `grep -rn "noriba-terminal" ~/.dotfiles --include=*.ps1 --include=*.sh` that every list now also names `noriba-guided-tour`.
+- [x] **Step 2: Update the dotfiles installer lists and README** as listed under Files. Check with `grep -rn "noriba-terminal" ~/.dotfiles --include=*.ps1 --include=*.sh` that every list now also names `noriba-guided-tour`.
 
-- [ ] **Step 3: Check the WSL scratch path (spec §9).** In a WSL shell of this noriba (`noriba-cli terminal open` a WSL tab, or ask the user), write `/tmp/noriba-tour-check.md` and run `noriba-cli view open /tmp/noriba-tour-check.md:1-3`. If the viewer cannot open it, change section 5 of the skill to say that an agent in WSL writes the scratch file under the Windows temp folder (`/mnt/c/Users/<user>/AppData/Local/Temp`), and mirror the change into the dotfiles copy. Remove the check file.
+- [x] **Step 3: Check the WSL scratch path (spec §9).** In a WSL shell of this noriba (`noriba-cli terminal open` a WSL tab, or ask the user), write `/tmp/noriba-tour-check.md` and run `noriba-cli view open /tmp/noriba-tour-check.md:1-3`. If the viewer cannot open it, change section 5 of the skill to say that an agent in WSL writes the scratch file under the Windows temp folder (`/mnt/c/Users/<user>/AppData/Local/Temp`), and mirror the change into the dotfiles copy. Remove the check file.
 
-- [ ] **Step 4: Live tour.** The user starts a new Claude Code session in a noriba terminal and asks S1 (or a material of their choice). Check together: outline first, the viewer moves one stop at a time, the dialog shows Next / More detail / End tour, a typed question is answered and the same dialog returns, nothing advances without an answer. Fix any finding in the skill, copy it to dotfiles again, re-run the affected step.
+- [x] **Step 4: Live tour.** The user starts a new Claude Code session in a noriba terminal and asks S1 (or a material of their choice). Check together: outline first, the viewer moves one stop at a time, the dialog shows Next / More detail / End tour, a typed question is answered and the same dialog returns, nothing advances without an answer. Fix any finding in the skill, copy it to dotfiles again, re-run the affected step.
 
-- [ ] **Step 5: Commit, push and comment** (noriba only; dotfiles in Task 6).
+- [x] **Step 5: Commit, push and comment** (noriba only; dotfiles in Task 6).
 
   ```bash
   git add skills/noriba-guided-tour/SKILL.md
@@ -316,13 +316,13 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 **Interfaces:**
 - Consumes: the installed skill (Task 4).
 
-- [ ] **Step 1: Codex CLI.** The user opens a noriba terminal, starts a new Codex session and asks S2. Check the four points of spec §6.3: the skill fires and shows the outline; after acceptance one stop is shown and the three choices + free question are asked in plain text; **nothing advances before the answer**; after a free question the same checkpoint returns.
+- [x] **Step 1: Codex CLI.** The user opens a noriba terminal, starts a new Codex session and asks S2. Check the four points of spec §6.3: the skill fires and shows the outline; after acceptance one stop is shown and the three choices + free question are asked in plain text; **nothing advances before the answer**; after a free question the same checkpoint returns.
 
-- [ ] **Step 2: Antigravity CLI.** The same with S2 in a new Antigravity session.
+- [x] **Step 2: Antigravity CLI.** The same with S2 in a new Antigravity session.
 
-- [ ] **Step 3: Fix and repeat** any failed point by rewording section 4 for agents without a dialog; copy to dotfiles; re-run the failed CLI only.
+- [x] **Step 3: Fix and repeat** any failed point by rewording section 4 for agents without a dialog; copy to dotfiles; re-run the failed CLI only.
 
-- [ ] **Step 4: Commit, push and comment.**
+- [x] **Step 4: Commit, push and comment.**
 
   ```bash
   git add skills/noriba-guided-tour/SKILL.md
@@ -345,13 +345,13 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 **Interfaces:**
 - Consumes: the final skill (Tasks 2-5).
 
-- [ ] **Step 1: Update `skills/README.md`.** New row: `| [\`noriba-guided-tour\`](noriba-guided-tour/SKILL.md) | Tour material in the viewer one small stop at a time (a ~20-line range, a PDF page, an image or a web page): an outline first, an explanation in the chat for each stop, and after each stop a question - next, more detail or end, or type your own question - that waits for your answer. Fires on requests such as 「順番に見せながら解説して」 or "walk me through", only inside noriba. |`, plus a `noriba-subagent-driven-development` row. Add both names to the folder list and to the `for s in ...` / `foreach ($s in ...)` loops.
+- [x] **Step 1: Update `skills/README.md`.** New row: `| [\`noriba-guided-tour\`](noriba-guided-tour/SKILL.md) | Tour material in the viewer one small stop at a time (a ~20-line range, a PDF page, an image or a web page): an outline first, an explanation in the chat for each stop, and after each stop a question - next, more detail or end, or type your own question - that waits for your answer. Fires on requests such as 「順番に見せながら解説して」 or "walk me through", only inside noriba. |`, plus a `noriba-subagent-driven-development` row. Add both names to the folder list and to the `for s in ...` / `foreach ($s in ...)` loops.
 
-- [ ] **Step 2: Update `.agents/rules/process.md`.** In the End-User Terminal Skills list add `noriba-guided-tour` and one bullet: "`noriba-guided-tour`: present material in the viewer one small stop at a time, explain each in the chat and wait for the user after each (only inside noriba; uses `noriba-cli view open|goto|find|outline|status`)." Change the last bullet to "Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update every skill that uses it in `skills/` in the same release (`view`: `noriba-viewer` and `noriba-guided-tour`)."
+- [x] **Step 2: Update `.agents/rules/process.md`.** In the End-User Terminal Skills list add `noriba-guided-tour` and one bullet: "`noriba-guided-tour`: present material in the viewer one small stop at a time, explain each in the chat and wait for the user after each (only inside noriba; uses `noriba-cli view open|goto|find|outline|status`)." Change the last bullet to "Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update every skill that uses it in `skills/` in the same release (`view`: `noriba-viewer` and `noriba-guided-tour`)."
 
-- [ ] **Step 3: Verify.** `cargo xtask qa lint` passes; `diff -q skills/noriba-guided-tour/SKILL.md ~/.dotfiles/claude/skills/noriba-guided-tour/SKILL.md` (and `noriba-viewer` if changed) prints nothing; `git diff --stat main...HEAD` shows only `docs/`, `skills/` and `.agents/rules/process.md`.
+- [x] **Step 3: Verify.** `cargo xtask qa lint` passes; `diff -q skills/noriba-guided-tour/SKILL.md ~/.dotfiles/claude/skills/noriba-guided-tour/SKILL.md` (and `noriba-viewer` if changed) prints nothing; `git diff --stat main...HEAD` shows only `docs/`, `skills/` and `.agents/rules/process.md`.
 
-- [ ] **Step 4: Commit and push noriba, commit dotfiles.**
+- [x] **Step 4: Commit and push noriba, commit dotfiles.**
 
   ```bash
   git add skills/README.md .agents/rules/process.md
@@ -365,4 +365,4 @@ Anti-goals to score (spec §2): A1 advances without the user's answer; A2 pastes
 
   Do not push dotfiles; report the commit hash and wait for the instruction.
 
-- [ ] **Step 5: Hand over** to `noriba-doc-sync` (documentation audit, PR Ready for Review). The release (version, `docs/history.md`, Gate 1 / Gate 2) is a separate step with `noriba-release-gate` when the user decides the version.
+- [x] **Step 5: Hand over** to `noriba-doc-sync` (documentation audit, PR Ready for Review). The release (version, `docs/history.md`, Gate 1 / Gate 2) is a separate step with `noriba-release-gate` when the user decides the version.
