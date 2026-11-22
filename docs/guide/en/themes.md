@@ -1,20 +1,20 @@
-# Theme & Color Palette Guide (24 GUI Themes & 27 Terminal Color Schemes)
+# Theme & Color Palette Guide (26 GUI Themes & 29 Terminal Color Schemes)
 
-A visual catalog of all **24 GUI themes** (12 concepts × Light / Dark) and all **27 built-in Terminal color schemes** in noriba.
+A visual catalog of all **26 GUI themes** (13 concepts × Light / Dark) and all **29 built-in Terminal color schemes** in noriba.
 
 You can switch the GUI theme on the **Appearance** tab of **Settings** (`Ctrl+,` / `⌘,`), and choose the terminal color scheme on the **Terminal** tab.
 
 ---
 
-## 1. All 24 GUI Themes — Visual Comparison
+## 1. All 26 GUI Themes — Visual Comparison
 
-The board below compares the sidebar (active and inactive project tiles, and active and hover terminal rows) across all 24 GUI themes side by side.
+The board below compares the sidebar (active and inactive project tiles, and active and hover terminal rows) across all 26 GUI themes side by side.
 
-![All 24 GUI Themes Sidebar Comparison](themes/gui-active-comparison.svg)
+![All 26 GUI Themes Sidebar Comparison](themes/gui-active-comparison.svg)
 
 ---
 
-## 2. All 24 GUI Themes — Visual Previews
+## 2. All 26 GUI Themes — Visual Previews
 
 Each card shows a live UI preview on the left (sidebar, preview card, buttons, and status chips) and the theme's color swatches on the right.
 
@@ -164,11 +164,23 @@ P4 white phosphor monochrome CRT (Dark: silver-white phosphor on carbon black; L
 
 ![Light Mono CRT palette and UI preview](themes/gui-mono-crt-light.svg)
 
+### Christmas Theme (Dark Christmas / Light Christmas) 🎄
+
+Holly red, pine green and warm candle gold
+
+#### Dark Christmas (`christmas-dark`)
+
+![Dark Christmas palette and UI preview](themes/gui-christmas-dark.svg)
+
+#### Light Christmas (`christmas-light`)
+
+![Light Christmas palette and UI preview](themes/gui-christmas-light.svg)
+
 ---
 
-## 3. All 27 Terminal Color Schemes — Visual Catalog
+## 3. All 29 Terminal Color Schemes — Visual Catalog
 
-All 27 built-in schemes keep every ANSI slot at a WCAG contrast ratio of at least 2.0:1 against the default background, so no text disappears into it. Each card shows every slot's ratio against the background (for example `4.3x`).
+All 29 built-in schemes keep every ANSI slot at a WCAG contrast ratio of at least 2.0:1 against the default background, so no text disappears into it. Each card shows every slot's ratio against the background (for example `4.3x`).
 
 ### 3.1 Classic & Built-in Presets (15 schemes with repaired contrast)
 
@@ -315,3 +327,21 @@ Modern developer favorites across editor and terminal ecosystems:
 - **Default Background**: `#262335` | **Default Foreground**: `#ffffff` | **Selection**: `#614d85`
 
 ![Synthwave '84 terminal color scheme](themes/term-synthwave-84.svg)
+
+---
+
+### 3.4 Seasonal Color Schemes
+
+Festive palettes for the holiday season:
+
+#### Christmas Dark (`christmas-dark`) 🎄
+- **Concept**: Cozy evergreen night with holly red, pine green and candle gold.
+- **Default Background**: `#0f1a14` | **Default Foreground**: `#eae6df` | **Selection**: `#632229`
+
+![Christmas Dark terminal color scheme](themes/term-christmas-dark.svg)
+
+#### Christmas Light (`christmas-light`) 🎁
+- **Concept**: Soft mist sage with deep holly red, pine green and antique gold.
+- **Default Background**: `#d8e5d6` | **Default Foreground**: `#162118` | **Selection**: `#e3bfc4`
+
+![Christmas Light terminal color scheme](themes/term-christmas-light.svg)
