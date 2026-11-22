@@ -3,7 +3,7 @@ title = "Unified status marks (#158): one status dot with per-theme colors, mono
 
 [[item]]
 id = "MARKS-001"
-title = "Every theme's status_running, status_success, status_failed and attention (and their header variants) keep 3:1 against every surface a dot sits on (surface, the row's hover and active backgrounds, its own wait tint, the terminal header), and the status colors differ between themes (no status color is one value shared by all 24 themes, and each concept's Light and Dark differ), and the theme guide's status_colors.json equals the palette for all 24 themes"
+title = "Every theme's status_running, status_success, status_failed and attention (and their header variants) keep 3:1 against every surface a dot sits on (surface, the row's hover and active backgrounds, its own wait tint, the terminal header), and the status colors differ between themes (no status color is one value shared by all 26 themes, and each concept's Light and Dark differ), and the theme guide's status_colors.json equals the palette for all 26 themes"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
