@@ -3570,4 +3570,31 @@ Plan: `docs/superpowers/plans/2026-11-19-noriba-issue239-rail-reorder.md`. Range
   - Follow-up: #252 (list StatusLabel among the ambient deadlines and pin every `DeadlineKind` in the `is_ambient` test).
 
 
+## v0.9.0 Christmas theme (issue #254), DCS / SOS / PM / APC strings consumed (issue #4), guided tour skill (issue #259) and project-agnostic SDD skill (issue #257) (2026-11-22)
+
+Specs: `docs/superpowers/specs/2026-11-20-noriba-christmas-theme-design.md`, `docs/superpowers/specs/2026-11-20-noriba-issue4-vt-string-payloads-design.md`, `docs/superpowers/specs/2026-11-22-noriba-issue259-guided-tour-skill-design.md`.
+Plans: the matching files under `docs/superpowers/plans/`. Range: `82e311ed..` the release merge (PRs #255, #256, #258, #260, release branch `chore/release-v0.9.0`).
+
+- Versioning: a B bump (a new theme, a parser behaviour change and a new skill). It was first planned as v0.8.1 for #4 alone.
+- Appearance: a Christmas concept (#254, PR #255):
+  - `christmas-light` / `christmas-dark` GUI themes (holly red, pine green, candle gold), so there are now 13 concepts × Light / Dark = 26 GUI themes. The Appearance tab grid stays 4 columns; the 13th tile sits alone on a fourth row, and arrow keys never leave the tiles (Right / Down stop at the partial row).
+  - `christmas-dark` / `christmas-light` terminal colour schemes, now 29 built-in schemes. Both keep every ANSI slot at 2.0:1 or more against the background.
+  - Both new palettes pass the existing contrast, distinctness and status-color tests, which iterate every theme. Invariants §12. QA: APPEAR-002, APPEAR-005.
+  - The theme guide (`docs/guide/{en,ja}/themes.md`) has the two GUI cards, the two scheme cards and the new rows of the comparison board, generated from the palettes with the contrast ratios computed from the real values.
+- Terminal: DCS / SOS / PM / APC strings are consumed up to ST instead of printed (#4, PR #256). Claude Code's Kitty graphics query at start-up no longer shows up as text. Nothing is buffered, logged or emitted; CAN / SUB and any other ESC end a string, BEL does not, and a read boundary anywhere inside is invisible. Invariants §1. QA: VT-026.
+- Skills:
+  - New `noriba-guided-tour` (#259, PR #260): shows material in the viewer one small stop at a time (about 20 lines, one PDF page, an image or a web page), explains it, and waits for go on / dig deeper / end.
+  - `noriba-subagent-driven-development` no longer hard-codes noriba (#257, PR #258). It builds a Project Profile from the target project's own rules; noriba's verify commands, PR title form and security focus moved to `.agents/rules/process.md`.
+- Gate 1: Windows and macOS (through msg), both at `672341a5`.
+  - Windows: gates 11/11; items 413 pass / 0 fail / 0 broken / 0 skipped; tests 4640 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 485 pass / 0 fail / 0 broken / 0 skipped; tests 4531 passed / 0 failed / 5 ignored.
+  - PR #255 had not re-blessed the pixel baselines, so on both OSes `modals-t4` (gallery) and `settings-appearance` (gui) differed by exactly the new 115×75 Christmas tile. The diff was checked and the baselines were blessed on both OSes.
+  - The first Windows run also hit `browser_windows::a_marked_got_focus_is_reported_and_uses_up_its_mark` (timed out waiting for focus, as other windows had the desktop). It passed when rerun alone, and the recorded run is clean.
+  - Recorded as `docs/qa/results/v0.9.0-{windows,macos}.json`. `qa merge` / `qa status v0.9.0`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-22-v0.9.0-review.md`, PASS with no Blocking or Important finding.
+  - The README / README.ja theme counts, the theme guide and four QA titles (APPEAR-005, APPEAR-010, MARKS-001) still said 24 themes / 27 schemes / 4x3 and were corrected in the release branch.
+  - `crates/noriba-config/src/color_scheme.rs` is at 1171 lines, almost all scheme data; the next scheme addition should first split `BUILTIN_SCHEMES` into a data module (#77).
+  - Known by design: an unterminated `ESC P` / `ESC _` hides output until the next ESC, as in VT500 / xterm.
+
+
 ## Unreleased / Next Release

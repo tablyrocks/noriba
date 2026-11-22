@@ -8,7 +8,7 @@ Rust で作られています。Windows では `windows-rs` / Direct2D / DirectC
 
 ## 現状
 
-現在のバージョンは **v0.8.0** です。サイドバーの rail のタイルをドラッグして (端に寄せると rail がスクロールします)、または View ▸ Move Project Up / Move Project Down で、プロジェクトを並べ替えられるようになりました。新しい並び順は保存され、前 / 次のプロジェクトへの移動もこの順に従います (#239)。以下は v0.7.1 までの内容です。別の PC で参加しているターミナルが、その PC の Wi-Fi のつなぎ直しやスリープからの復帰のあとに `msg list` やリモート端末の表示から消えてしまう問題と、ホスト名が変わった相手をリモート端末の表示から消したり切断と表示したりする問題を直しました (#237、#249)。以下は v0.7.0 までの内容です。サイドバーの rail のタイルにプロジェクトのフルネームを、アイコンだけのボタンにその名前を出すツールチップ (#238)、Windows のタッチパッドでのビューアの横スクロール (#230)、開発サーバーやドキュメント、Google ドキュメントをビューアのペインで開けるアプリ内ウェブブラウザー (#169)、コマンドごとの `noriba-cli <グループ> <コマンド> --help` (#221)、アプリ内のトーストに代わる OS 通知とヘッダーでの復帰操作 (#213)、コントラストを直したターミナル配色 27 種類 (#207)、色付きの行と Ink の再描画のリフロー修正 (#79, #81)、WSL のカレントディレクトリの `~` 表示 (#93)、`noriba-cli terminal open --background` (#210)、OS のライト / ダークへの追従 (#50)、CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 27 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
+現在のバージョンは **v0.9.0** です。アプリのテーマに Christmas (Light / Dark) と、それに合うターミナル配色 2 種類を追加しました (#254)。Claude Code が起動時に送る Kitty graphics の問い合わせのようなエスケープ文字列が、ゴミとして表示されなくなりました (#4)。エージェント向けのスキルも 2 つ増えました。`noriba-guided-tour` はコード、ドキュメント、PDF、ウェブページをビューアで少しずつ順番に見せながら案内します (#259)。サブエージェント駆動開発のスキルは noriba 以外のプロジェクトでも使えるようになりました (#257)。以下は v0.8.0 までの内容です。サイドバーの rail のタイルをドラッグして (端に寄せると rail がスクロールします)、または View ▸ Move Project Up / Move Project Down で、プロジェクトを並べ替えられるようになりました。新しい並び順は保存され、前 / 次のプロジェクトへの移動もこの順に従います (#239)。以下は v0.7.1 までの内容です。別の PC で参加しているターミナルが、その PC の Wi-Fi のつなぎ直しやスリープからの復帰のあとに `msg list` やリモート端末の表示から消えてしまう問題と、ホスト名が変わった相手をリモート端末の表示から消したり切断と表示したりする問題を直しました (#237、#249)。以下は v0.7.0 までの内容です。サイドバーの rail のタイルにプロジェクトのフルネームを、アイコンだけのボタンにその名前を出すツールチップ (#238)、Windows のタッチパッドでのビューアの横スクロール (#230)、開発サーバーやドキュメント、Google ドキュメントをビューアのペインで開けるアプリ内ウェブブラウザー (#169)、コマンドごとの `noriba-cli <グループ> <コマンド> --help` (#221)、アプリ内のトーストに代わる OS 通知とヘッダーでの復帰操作 (#213)、コントラストを直したターミナル配色 27 種類 (#207)、色付きの行と Ink の再描画のリフロー修正 (#79, #81)、WSL のカレントディレクトリの `~` 表示 (#93)、`noriba-cli terminal open --background` (#210)、OS のライト / ダークへの追従 (#50)、CLI によるターミナルの作成と終了 (`noriba-cli terminal open`/`close`、#178)、リモートスクロールバックと参加設定の自動永続化 (#174, #65)、Markdown 内および単独の `.mmd` ファイルでの Mermaid 図描画 (#138)、テーマに調和した色とバウンド動作による統一ステータスドット (#158, #92)、トレイ (Windows) およびメニューバー (macOS) の常駐ステータスアイコンと操作ポップアップ (#144)、画像の単独プレビュー (#47)、リモートの待ち種別表示 (#129)、OSC 7501 (Program Status Protocol) によるゼロコンフィグでの AI エージェント状態リアルタイム検知 (#112)、同梱 ConPTY コンソールホスト (#124)、GUI テーマ全 24 種類 (1980 年代レトロ調テーマ 4 種を含む)、ターミナル配色プリセット全 27 種類、ビジュアルガイド ([`docs/guide/ja/themes.md`](docs/guide/ja/themes.md))、LAN 端末間メッセージングを備えています。Windows と macOS (Apple Silicon) の両方に対応しています。v0.5.22 の AI エージェント起動プロファイルは v0.5.24 で撤回しました (#127)。エージェントは、作業させたいディレクトリで開いた素のシェルから起動してください。
 
 noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
@@ -78,7 +78,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 
 ### 見た目とデスクトップとの統合
 - GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
-- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications、Web Browser) で、フォントの種類とサイズ、カーソルの形と点滅、27 種類のターミナル配色、24 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications、Web Browser) で、フォントの種類とサイズ、カーソルの形と点滅、29 種類のターミナル配色、26 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
 - ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
 - ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
 - 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
@@ -217,17 +217,17 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 ### 外観
 
 - **Settings** (`Ctrl+,` / `⌘,`) を開き、**Appearance** タブで GUI のテーマを選びます。
-- **12 コンセプト × Light / Dark** (全 24 テーマ、既定は Sky Light):
-  - **Sky**、**Ocean**、**Mountain**、**Meadow**、**Cute**、**Cool**、**Pro**、**Pop**、**8-Bit**、**Green CRT**、**Amber CRT**、**Mono CRT**
+- **13 コンセプト × Light / Dark** (全 26 テーマ、既定は Sky Light):
+  - **Sky**、**Ocean**、**Mountain**、**Meadow**、**Cute**、**Cool**、**Pro**、**Pop**、**8-Bit**、**Green CRT**、**Amber CRT**、**Mono CRT**、**Christmas**
 - Dark のテーマでは、ウィンドウの枠も自動でダークになります (Windows は DWM のイマーシブダークモード、macOS は DarkAqua の外観)。
 - テーマは **Save** で適用され、Cancel / Esc で編集を破棄します。
 - `settings.toml` の `[appearance]` に保存されます:
   ```toml
   [appearance]
-  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt
+  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop, eightbit, green-crt, amber-crt, mono-crt, christmas
   mode = "light"  # light, dark
   ```
-- 全 24 種類の GUI テーマと全 27 種類のターミナル配色のビジュアルガイド: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)
+- 全 26 種類の GUI テーマと全 29 種類のターミナル配色のビジュアルガイド: [`docs/guide/ja/themes.md`](docs/guide/ja/themes.md)
   (英語: [`docs/guide/en/themes.md`](docs/guide/en/themes.md))。
 
 ### 設定とデータ

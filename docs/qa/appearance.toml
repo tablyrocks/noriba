@@ -72,7 +72,7 @@ tests = [
 
 [[item]]
 id = "APPEAR-005"
-title = "Appearance tab: starts from applied theme, focus order, Light/Dark toggle by keys and click, 4x3 arrow navigation without wrapping, tile click selects concept, tiles preview in selected mode"
+title = "Appearance tab: starts from applied theme, focus order, Light/Dark toggle by keys and click, 4-column arrow navigation without wrapping (partial last row), tile click selects concept, tiles preview in selected mode"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "auto"
@@ -158,7 +158,7 @@ steps = """
 
 [[item]]
 id = "APPEAR-010"
-title = "The 24 themes look right in noriba-gallery (--theme) and in the app at 100% and 150%"
+title = "The 26 themes look right in noriba-gallery (--theme) and in the app at 100% and 150%"
 introduced = "v0.5.3"
 os = ["windows", "macos"]
 kind = "manual"
@@ -168,10 +168,10 @@ paths = [
   "crates/noriba-gallery/src/tokens/themes/",
   "crates/noriba-gui/src/widget_tree/draw/settings_tabs.rs",
 ]
-expect = "All 24 themes render with expected palette colors, legible contrast, proper shadow tints, and crisp tiles at both 100% and 150% DPI"
+expect = "All 26 themes render with expected palette colors, legible contrast, proper shadow tints, and crisp tiles at both 100% and 150% DPI"
 steps = """
 1. Run `cargo run -p noriba-gallery -- --theme <concept>-<mode>` for various themes (e.g., sky-light, ocean-dark, pop-dark, eightbit-dark, green-crt-dark, amber-crt-dark, mono-crt-light)
-2. In noriba, open Settings > Appearance and verify the 4x3 theme tiles show correct strips and labels
+2. In noriba, open Settings > Appearance and verify the 4-column theme tiles (13 tiles) show correct strips and labels
 3. Select various themes, save, and check overall GUI chrome (sidebar, cards, modals)
 4. Repeat checks at 150% scaling
 """
