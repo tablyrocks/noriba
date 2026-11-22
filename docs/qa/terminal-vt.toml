@@ -348,7 +348,7 @@ tests = [
 [[item]]
 id = "VT-026"
 title = "DCS / SOS / PM / APC strings (e.g. Claude Code's Kitty graphics query at start-up) are consumed up to ST without printing, ringing the bell or moving the cursor, even when split across reads; CAN / SUB and any other ESC end them, BEL does not"
-introduced = "v0.8.1"
+introduced = "v0.9.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
