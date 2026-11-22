@@ -325,12 +325,15 @@ noriba-cli terminal close <TERMINAL_ID>                     # close a terminal b
 
 ### Agent skills
 
-[`skills/`](skills/README.md) holds three skills that teach an AI coding agent (Claude Code,
+[`skills/`](skills/README.md) holds skills that teach an AI coding agent (Claude Code,
 Codex CLI, Antigravity CLI) running in a noriba terminal to use `noriba-cli`:
 `noriba-viewer` opens and closes the viewer when you ask ("open the plan in the viewer"),
-`noriba-messaging` joins, lists, sends to and replies to other terminals, and `noriba-terminal`
-opens new terminal tabs to visibly run builds, dev servers or auxiliary agents and closes them
-when finished. Install them in your agent's user skills directory (`~/.claude/skills/`,
+`noriba-guided-tour` shows material in the viewer one small stop at a time, explains each stop
+and waits for you before the next ("walk me through it"), `noriba-messaging` joins, lists,
+sends to and replies to other terminals, `noriba-terminal` opens new terminal tabs to visibly
+run builds, dev servers or auxiliary agents and closes them when finished, and
+`noriba-subagent-driven-development` runs an implementation plan with worker and reviewer
+agents in visible tabs. Install them in your agent's user skills directory (`~/.claude/skills/`,
 `~/.agents/skills/` or `~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
 
 ### OS notifications

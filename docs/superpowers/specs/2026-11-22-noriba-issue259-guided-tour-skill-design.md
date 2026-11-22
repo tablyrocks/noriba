@@ -1,7 +1,7 @@
 # 設計仕様書: noriba-guided-tour スキル (素材を小さな stop ごとに見せて、毎回ユーザーに確認する)
 
 - **Issue**: [#259: Tooling: add a noriba-guided-tour skill that presents material one small stop at a time and checks in with the user after each](https://github.com/tablyrocks/noriba/issues/259)
-- **ステータス**: ドラフト (洋一郎さんのレビュー待ち)
+- **ステータス**: 承認済み (2026-11-22)
 - **日付**: 2026-11-22
 - **対象エリア**: `area:viewer`, `area:tooling`
 - **ブランチ**: `feature/issue-259-guided-tour-skill`
