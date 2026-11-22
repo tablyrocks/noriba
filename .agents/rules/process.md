@@ -57,9 +57,10 @@ Before altering or adding to core architecture, review the foundational design d
   - Run `cargo xtask sync-skills` to establish directory links into `.claude/skills/` (Claude Code) and `.codex/skills/` (Codex CLI).
 - **Project-Only Skills**: process helpers for this repository that only Claude Code uses, such as `noriba-issue-tracking`, live in `.claude/skills/<skill-name>/SKILL.md` alone; they are not in `.agents/skills/`, so `sync-skills` does not link them, they are not shipped in `skills/`, and they are not installed as user-level skills.
 - **End-User Terminal Skills**:
-  - User-facing terminal capabilities live in `skills/` (`noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
+  - User-facing terminal capabilities live in `skills/` (`noriba-guided-tour`, `noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
+  - `noriba-guided-tour`: present material in the viewer one small stop at a time, explain each stop in the chat and wait for the user after each (only inside noriba; uses `noriba-cli view open|goto|find|outline|status`).
   - `noriba-subagent-driven-development` (in `skills/`, not `.agents/skills/`): Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution. The skill is project-agnostic (it is installed as a user-level skill and used in other repositories): it learns a project's verification commands, conventions and security focus from that project's `CLAUDE.md` / `AGENTS.md` / rules into a Project Profile, so noriba-specific requirements belong in `CLAUDE.md`, `AGENTS.md` and `.agents/rules/` (see "Contributor & AI Agent Workflow Conventions" below), never in the skill.
-  - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update its matching skill definition in `skills/<skill-name>/SKILL.md` in the same release.
+  - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update every skill in `skills/` that uses it in the same release (`view`: `noriba-viewer` and `noriba-guided-tour`).
 
 ---
 

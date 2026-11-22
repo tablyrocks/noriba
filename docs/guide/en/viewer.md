@@ -246,7 +246,9 @@ Paste a `Quote` to an agent as it is, and it knows which place of which document
 
 An agent with the skill opens the viewer only when asked; it never switches what you are looking at on its own. When asked to jump, it finds the place with `view outline` / `view find` and moves there with `view goto` or `view find --nth`.
 
-[`skills/README.md`](../../../skills/README.md) explains how to install it for Claude Code, Codex CLI and Antigravity CLI.
+To have an agent show you something in order, one small piece at a time ("walk me through how this works", "explain it while showing it, step by step"), install [`skills/noriba-guided-tour`](../../../skills/noriba-guided-tour/SKILL.md) too. It first lists the stops, then shows one stop (about 20 lines, one page, an image or a web page) in the viewer, explains it in the chat, and asks whether to go on, see more detail or end; it waits for your answer, and you can type a question instead.
+
+[`skills/README.md`](../../../skills/README.md) explains how to install them for Claude Code, Codex CLI and Antigravity CLI.
 
 ### 9.2 A handy flow
 

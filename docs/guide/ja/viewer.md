@@ -246,6 +246,8 @@ noriba のリポジトリの [`skills/noriba-viewer`](../../../skills/noriba-vie
 
 スキルを入れたエージェントは、頼まれたときだけビューアを開きます。勝手に表示を切り替えることはありません。ジャンプを頼まれたときは、`view outline` / `view find` で場所を探し、`view goto` か `view find --nth` でそこへ移動します。
 
+順番に少しずつ見せてほしいとき (「この仕組みを順番に見せながら解説して」「一つずつ案内して」) のために、[`skills/noriba-guided-tour`](../../../skills/noriba-guided-tour/SKILL.md) も入れておくと便利です。最初に見る場所の一覧を出し、承認すると 1 か所 (20 行ほど、1 ページ、画像や Web ページ 1 つ) ずつビューアに出してチャットで解説し、「次へ / もっと詳しく / 終わる」を聞いてきます。返事をするまで先へ進まず、代わりに質問を書くこともできます。
+
 Claude Code / Codex CLI / Antigravity CLI への入れ方は [`skills/README.md`](../../../skills/README.md) にあります。
 
 ### 9.2 便利な流れ

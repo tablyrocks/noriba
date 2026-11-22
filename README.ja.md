@@ -202,7 +202,7 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 
 ### エージェント用スキル
 
-[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教える 3 つのスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行い、`noriba-terminal` はビルドや補助エージェントを実行するターミナルタブを開閉します。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
+[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教えるスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-guided-tour` は素材をビューアに少しずつ順番に出して解説し、1 つごとに返事を待ちます (「順番に見せながら解説して」)。`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行い、`noriba-terminal` はビルドや補助エージェントを実行するターミナルタブを開閉し、`noriba-subagent-driven-development` は実装計画を、見えるタブで動く実装役とレビュー役のエージェントで進めます。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
 
 ### OS 通知
 
