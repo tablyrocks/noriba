@@ -5,7 +5,7 @@ answerer with `noriba-cli msg send "<TID>"`, piped on stdin. The placeholders:
 
 - `<RUN_ID>`: the run's id, e.g. `20261123-0712`
 - `<ENGINE>`: `claude`, `codex` or `agy`
-- `<QUESTION>`: the user's question, verbatim, in the user's language
+- `<QUESTION>`: the question itself in the user's own words and language, without what the user said about the run (which agents, tier, work or not, "compare")
 - `<TARGET>`: the working folder, plus the files, branch or commits the user named; `none` when the question is not about the folder
 
 Keep the order: the ban on changes comes first. Do not tell an answerer that
