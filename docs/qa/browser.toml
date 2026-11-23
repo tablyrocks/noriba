@@ -1116,3 +1116,13 @@ kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::browser_mouse::the_horizontal_wheel_over_the_browser_goes_to_the_browser_page",
 ]
+
+[[item]]
+id = "BROWSER-061"
+title = "Windows: a clicked page keeps the keyboard while the App has not drawn since its focus report (the old focus: false declaration does not hand it back), and a later focus: false declaration still hands the keyboard back to the window"
+introduced = "v0.9.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::a_marked_got_focus_keeps_the_keyboard_until_the_app_declares_again",
+]
