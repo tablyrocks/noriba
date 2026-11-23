@@ -60,6 +60,7 @@ impl Window {
     /// The host applies it outside any `App` borrow (`flush_all`).
     pub fn set_browser_surface(&self, spec: Option<BrowserSurfaceSpec>) {
         of(self.hwnd).set(spec);
+        super::note_declaration(self.hwnd);
         flush_outside_handler(self.hwnd);
     }
 

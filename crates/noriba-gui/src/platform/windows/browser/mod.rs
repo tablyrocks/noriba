@@ -112,6 +112,9 @@ thread_local! {
     /// Windows whose `WM_NORIBA_BROWSER` arrived while a handler was running;
     /// posted again once the outermost one returned (`flush_all`).
     static DEFERRED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+    /// Windows that declared after the App saw every focus report; taken by
+    /// the next `flush` before it handles any callback (`focus_settled`).
+    static SETTLED: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
 }
 
 /// The terminal id the throwaway controller (made only to clear the profile
@@ -163,6 +166,18 @@ pub(super) fn flush_outside_handler(hwnd: HWND) {
     if super::wnd_proc::dispatch_depth() == 0 && !test_seams::flushes_held(hwnd) {
         flush(hwnd);
     }
+}
+
+/// The App declared a new surface: when it has seen every focus report, the
+/// declaration answers them (a `focus: false` may then hand focus back).
+pub(super) fn note_declaration(hwnd: HWND) {
+    if !focus_report_pending(hwnd) {
+        SETTLED.with(|s| s.borrow_mut().insert(key(hwnd)));
+    }
+}
+
+fn take_settled(hwnd: HWND) -> bool {
+    SETTLED.with(|s| s.borrow_mut().remove(&key(hwnd)))
 }
 
 pub(super) fn queue_internal(hwnd: HWND, item: Internal) {
@@ -239,7 +254,13 @@ pub(super) fn flush(hwnd: HWND) {
         }
         DIRTY.with(|d| d.borrow_mut().remove(&key(hwnd)));
         let item = take_internal(hwnd);
+        let settled = take_settled(hwnd);
         with_host(hwnd, |h| {
+            // Before the callback: a `GotFocus` handled below is newer than
+            // the declaration and unsettles it again.
+            if settled {
+                h.focus_settled = true;
+            }
             if let Some(item) = item {
                 h.on_internal(item);
             }

@@ -558,6 +558,45 @@ fn a_marked_got_focus_is_reported_and_uses_up_its_mark() {
     );
 }
 
+/// A click's `GotFocus` reaches the host before the App has drawn the frame
+/// that declares `focus: true`: the declaration still in hand is the old
+/// `false` one, and it must not take the keyboard back from the page.
+#[test]
+fn a_marked_got_focus_keeps_the_keyboard_until_the_app_declares_again() {
+    let mut f = Fixture::open(&[("/p", page("P", "<input id=i>p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.until("shown", |f| {
+        f.window.test_browser_visible(f.tid) == Some(true)
+    });
+    f.settle(200);
+    let tid = f.tid;
+    f.window.test_browser_note_user_action(tid);
+    let seen = f.window.test_browser_got_focus_count(tid);
+    f.window.test_browser_move_focus_unannounced(tid);
+    f.until("the page got focus", |f| {
+        f.window.test_browser_got_focus_count(tid) > seen
+    });
+    f.settle(600);
+    assert!(
+        f.app().test_browser_focused(),
+        "the App lost the page's focus"
+    );
+    assert!(
+        f.window.test_browser_page_has_focus(tid),
+        "the page lost real focus"
+    );
+    assert_ne!(
+        unsafe { GetFocus() },
+        f.window.hwnd(),
+        "the window took the keyboard back"
+    );
+    // A later `focus: false` (a click on the terminal) still takes it back.
+    f.app().set_browser_focused(false);
+    f.until("the window took the keyboard back", |f| {
+        !f.window.test_browser_page_has_focus(tid) && unsafe { GetFocus() } == f.window.hwnd()
+    });
+}
+
 /// A top-level `blob:` page is something Chromium lets a page navigate to,
 /// so only the host's own check keeps it out.
 #[test]
