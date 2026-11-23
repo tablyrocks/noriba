@@ -3597,4 +3597,22 @@ Plans: the matching files under `docs/superpowers/plans/`. Range: `82e311ed..` t
   - Known by design: an unterminated `ESC P` / `ESC _` hides output until the next ESC, as in VT500 / xterm.
 
 
+## v0.9.1 a clicked in-app browser page keeps the keyboard on Windows (issue #264) (2026-11-23)
+
+No spec or plan: a bug fix found through systematic debugging. Range: `d7ff37ab..` the release merge (release branch `chore/release-v0.9.1`, which carries the fix of PR #265).
+
+- Versioning: a C bump (a fix, no functional change).
+- Browser (Windows): clicking into a page of the in-app browser and typing no longer sends the keys to the terminal (#264).
+  - Root cause, measured in the real app with temporary logs: the click's `GotFocus` reached the host before the App drew the frame that declares `focus: true`. After the report was delivered, `BrowserHost::apply` re-applied the old `focus: false` declaration. Its guard (`app_saw_focus`, "the report was delivered") let it `SetFocus` the main window. The click only worked when the App's frame came first, so the bug looked flaky.
+  - The host now hands a reported focus back only after a declaration the App made after seeing the report (`focus_settled`, as the Windows viewer and the macOS browser already do). Unmarked `GotFocus` is still handed back at once. Invariants (In-app browser, Focus Mark). QA: BROWSER-061.
+  - The existing test `a_marked_got_focus_is_reported_and_uses_up_its_mark` only checked that the App saw focus at some point, so it missed the hand-back. The new test `a_marked_got_focus_keeps_the_keyboard_until_the_app_declares_again` was red before the fix.
+- Gate 1: Windows and macOS (through msg), both at `b8723534`.
+  - Windows: gates 11/11; items 414 pass / 0 fail / 0 broken / 0 skipped; tests 4641 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 485 pass / 0 fail / 0 broken / 0 skipped; tests 4531 passed / 0 failed / 5 ignored.
+  - Recorded as `docs/qa/results/v0.9.1-{windows,macos}.json`. `qa merge` / `qa status v0.9.1`: 0 automated problems.
+- Gate 2: `docs/superpowers/reviews/2026-11-23-v0.9.1-review.md`, PASS with no Blocking or Important finding.
+  - The invariant note was corrected: on Windows, a change from a declared `focus: true` hands back at once.
+  - Left for a follow-up: `SETTLED` entries are not removed at window shutdown (harmless), and a dropped stale-generation focus report waits for the next frame before the hand-back.
+
+
 ## Unreleased / Next Release
