@@ -2,6 +2,8 @@
 
 This catalog specifies recommended model identifiers, reasoning effort flags, and data privacy boundaries for each supported AI CLI engine.
 
+> Model names are also used by `noriba-agent-compare/references/model-tiers.md`; change both together.
+
 ---
 
 ## 1. Data Privacy & Compliance Boundaries
