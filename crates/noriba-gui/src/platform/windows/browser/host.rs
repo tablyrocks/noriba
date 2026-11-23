@@ -100,6 +100,11 @@ pub(super) struct BrowserHost {
     next_eval: u64,
     /// Times focus was handed back to the window (tests read it).
     handbacks: u32,
+    /// The declaration in hand was made after the App saw every focus
+    /// report. A `GotFocus` clears it: until the App has drawn again, a
+    /// `focus: false` is only the old declaration (a click into the page
+    /// focuses it before the App re-renders), not a request to hand back.
+    pub(super) focus_settled: bool,
     /// A confirmed "Clear browser data" has not been started yet. It is
     /// cleared when the throwaway controller is launched (or a clear starts
     /// through a ready view) and kept only while a view (or the environment)
@@ -134,6 +139,7 @@ impl BrowserHost {
             evals: HashMap::new(),
             next_eval: 1,
             handbacks: 0,
+            focus_settled: true,
             clear_pending: false,
             clears: super::profile::ClearLedger::default(),
             throwaway: Throwaway::Idle,
@@ -547,7 +553,12 @@ impl BrowserHost {
         view.page_has_focus = true;
         view.got_focus_count += 1;
         match browser_got_focus(user_action, move_pending, still_wanted) {
-            BrowserGotFocus::Report => self.event(tid, generation, BrowserEvent::Focus(true)),
+            BrowserGotFocus::Report => {
+                // Until the App has seen this and declared again, a
+                // `focus: false` is only the old declaration.
+                self.focus_settled = false;
+                self.event(tid, generation, BrowserEvent::Focus(true));
+            }
             BrowserGotFocus::Absorb => {}
             BrowserGotFocus::HandBack => unsafe {
                 // The `LostFocus` this causes is reported as usual. (`apply`
@@ -870,9 +881,9 @@ impl BrowserHost {
             *url = spec.url.as_str().to_owned();
         }
         self.progress_creation();
-        let app_saw_focus = !super::focus_report_pending(self.hwnd);
         let shown_tid = declared.as_ref().map(|s| s.terminal);
         let hwnd = self.hwnd;
+        let focus_settled = self.focus_settled;
         for (tid, slot) in self.views.iter_mut() {
             let ViewSlot::Ready(view) = slot else {
                 continue;
@@ -920,10 +931,11 @@ impl BrowserHost {
             } else if !want_focus {
                 // Hand focus back to the window only while the page still
                 // holds it, and only once the App has seen its `GotFocus`
-                // (a click's report may still be on its way): after a
-                // `LostFocus` (the window was deactivated) `SetFocus` would
-                // activate it from the background.
-                let answered = view.focus_applied == Some(true) || app_saw_focus || !is_shown;
+                // and declared again (`focus_settled`: a click's report may
+                // still be on its way, or the App may not have drawn since):
+                // after a `LostFocus` (the window was deactivated)
+                // `SetFocus` would activate it from the background.
+                let answered = view.focus_applied == Some(true) || focus_settled || !is_shown;
                 if view.page_has_focus && answered {
                     unsafe {
                         let _ = SetFocus(Some(hwnd));
