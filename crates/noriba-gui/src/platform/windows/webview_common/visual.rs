@@ -121,6 +121,16 @@ pub(in crate::platform::windows) fn set_background(
     }
 }
 
+/// The colour `set_background` left on the controller, read back from it.
+pub(in crate::platform::windows) fn default_background(
+    controller: &ICoreWebView2Controller,
+) -> Option<(u8, u8, u8)> {
+    let c2 = controller.cast::<ICoreWebView2Controller2>().ok()?;
+    let mut color = COREWEBVIEW2_COLOR::default();
+    unsafe { c2.DefaultBackgroundColor(&mut color) }.ok()?;
+    Some((color.R, color.G, color.B))
+}
+
 pub(in crate::platform::windows) fn set_visible(
     controller: &ICoreWebView2Controller,
     visible: bool,

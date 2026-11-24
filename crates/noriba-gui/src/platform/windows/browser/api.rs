@@ -247,6 +247,13 @@ impl Window {
         super::test_seams::visible(self.hwnd, tid)
     }
 
+    /// Test-only: the `DefaultBackgroundColor` the WebView2 controller of
+    /// `tid` really holds (RGB), once its web view is ready.
+    #[doc(hidden)]
+    pub fn test_browser_default_background(&self, tid: TerminalId) -> Option<(u8, u8, u8)> {
+        super::test_seams::default_background(self.hwnd, tid)
+    }
+
     /// Test-only: run `js` in `tid`'s page; the result is read with
     /// `test_browser_eval_result`. `0` when there is no ready view.
     #[doc(hidden)]

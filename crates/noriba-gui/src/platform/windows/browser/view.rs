@@ -38,6 +38,10 @@ pub(super) const REQUIRED: &[&str] = &[
     "ICoreWebView2Controller4",
 ];
 
+/// The colour under a page that sets no background: the web's white base,
+/// not the theme (#270).
+const PAGE_BASE_BACKGROUND: (u8, u8, u8) = (255, 255, 255);
+
 /// How long a forwarded mouse press counts as the user's own action for the
 /// next `GotFocus`.
 const USER_ACTION_WINDOW: Duration = Duration::from_secs(1);
@@ -92,7 +96,6 @@ pub(super) struct BrowserView {
     pub(super) visible: Option<bool>,
     /// The client-pixel rect `SetBounds` last received.
     pub(super) bounds: Option<(i32, i32, i32, i32)>,
-    pub(super) background: Option<(u8, u8, u8)>,
     pub(super) cursor: Option<HCURSOR>,
     pub(super) pointer_inside: bool,
     /// The declared `focus` last applied to real focus; `None` before the
@@ -175,7 +178,6 @@ impl BrowserView {
             nav_log: Arc::default(),
             visible: None,
             bounds: None,
-            background: None,
             cursor: None,
             pointer_inside: false,
             focus_applied: None,
@@ -190,6 +192,9 @@ impl BrowserView {
         // On failure `view` drops here, which closes it (registrations too).
         view.configure().map_err(AttachFailure::other)?;
         view.register_events().map_err(AttachFailure::other)?;
+        // WebView2 paints this under a page that sets no background, so it is
+        // the web's white base (as in Chrome / Edge), never the theme (#270).
+        visual::set_background(&view.controller, PAGE_BASE_BACKGROUND);
         Ok(view)
     }
 
@@ -261,8 +266,9 @@ impl BrowserView {
         );
     }
 
-    pub(super) fn set_background(&self, rgb: (u8, u8, u8)) {
-        visual::set_background(&self.controller, rgb);
+    /// The `DefaultBackgroundColor` the controller holds (tests read it).
+    pub(super) fn default_background(&self) -> Option<(u8, u8, u8)> {
+        visual::default_background(&self.controller)
     }
 
     pub(super) fn set_visible(&self, visible: bool) {

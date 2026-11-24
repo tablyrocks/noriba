@@ -1126,3 +1126,32 @@ kind = "auto"
 tests = [
   "noriba-gui[test:browser_windows]::a_marked_got_focus_keeps_the_keyboard_until_the_app_declares_again",
 ]
+
+[[item]]
+id = "BROWSER-062"
+title = "Windows: the browser WebView2's DefaultBackgroundColor (the base under a page that sets no background) is white, not the terminal theme's background, while the page's body stays transparent"
+introduced = "v0.9.2"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::a_page_without_a_background_sits_on_white_not_the_theme",
+]
+
+[[item]]
+id = "BROWSER-063"
+title = "A page that sets no background color is shown on white in noriba's browser on both OSes, under a dark theme too"
+introduced = "v0.9.2"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/browser/view.rs",
+  "crates/noriba-gui/src/platform/windows/webview_common/visual.rs",
+  "crates/noriba-gui/src/platform/macos/browser/**",
+]
+steps = """
+1. Pick a dark app theme and a dark terminal color scheme
+2. Serve a page with no background color (for example `python -m http.server` in a folder holding `index.html` with `<!doctype html><title>T</title><h1>Hello</h1>`) and open it with `noriba-cli view open http://127.0.0.1:8000/`
+"""
+expect = "The page is black text on white, as in Chrome / Edge / Safari, not on the theme's dark background; a page that sets its own background keeps it"
