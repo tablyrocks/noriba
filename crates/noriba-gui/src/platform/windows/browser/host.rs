@@ -911,10 +911,6 @@ impl BrowserHost {
                     view.set_bounds(px, spec.scale);
                     view.bounds = Some(px);
                 }
-                if view.background != Some(spec.background) {
-                    view.set_background(spec.background);
-                    view.background = Some(spec.background);
-                }
             }
             if view.visible != Some(show) {
                 view.set_visible(show);

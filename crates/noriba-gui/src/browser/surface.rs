@@ -18,6 +18,8 @@ pub struct BrowserSurfaceSpec {
     pub scale: f32,
     pub visible: bool,
     pub focus: bool,
+    /// The theme colour around the page (macOS: the overscroll area). Never
+    /// the base under a page: that stays the web's white (#270).
     pub background: (u8, u8, u8),
     /// Platform error / crashed text drawn in the body.
     pub status_text: Option<String>,

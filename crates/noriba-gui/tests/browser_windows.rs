@@ -52,6 +52,30 @@ fn a_page_opens_navigates_and_reports_url_title_and_history() {
 }
 
 #[test]
+fn a_page_without_a_background_sits_on_white_not_the_theme() {
+    let mut f = Fixture::open(&[("/n", page("N", "no background"))], "/n");
+    f.until("title N", |f| f.page().title == "N");
+    let bg = f.app().test_palette().terminal_bg;
+    assert_ne!(
+        (bg.r, bg.g, bg.b),
+        (255, 255, 255),
+        "the test theme must differ from white for this test to mean anything"
+    );
+    let tid = f.tid;
+    // WebView2 paints its default background under a page that sets none.
+    assert_eq!(
+        f.window.test_browser_default_background(tid),
+        Some((255, 255, 255)),
+        "the base under the page follows the theme"
+    );
+    // A transparent body really shows that base: nothing paints over it.
+    assert_eq!(
+        f.eval("getComputedStyle(document.body).backgroundColor"),
+        "\"rgba(0, 0, 0, 0)\""
+    );
+}
+
+#[test]
 fn target_blank_and_window_open_open_in_the_same_webview() {
     let mut f = Fixture::open(
         &[

@@ -34,6 +34,15 @@ pub fn visible(hwnd: HWND, tid: TerminalId) -> Option<bool> {
     .flatten()
 }
 
+/// The controller's real `DefaultBackgroundColor` for `tid`'s ready view.
+pub fn default_background(hwnd: HWND, tid: TerminalId) -> Option<(u8, u8, u8)> {
+    super::with_host(hwnd, |h| match h.views.get(&tid) {
+        Some(ViewSlot::Ready(v)) => v.default_background(),
+        _ => None,
+    })
+    .flatten()
+}
+
 /// Run `js` in `tid`'s ready page; `None` before the WebView exists.
 pub fn eval_start(hwnd: HWND, tid: TerminalId, js: &str) -> Option<u64> {
     super::with_host(hwnd, |h| h.eval_start(tid, js)).flatten()
