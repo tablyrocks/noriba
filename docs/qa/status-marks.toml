@@ -71,6 +71,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::the_bounce_cycle_matches_the_spec",
   "noriba-gallery[lib]::widgets::status_motion::tests::bounce_peaks_seven_px_up",
   "noriba-gallery[lib]::widgets::status_motion::tests::the_spin_cycle_matches_the_spec",
+  "noriba-gui[lib]::app::tests::sidebar_motion::a_running_agent_arms_spin_every_66ms_and_no_bounce",
   "noriba-gui[lib]::app::tests::sidebar_motion::hop_schedules_the_next_frame_33ms_later",
   "noriba-gui[lib]::app::tests::sidebar_motion::rest_of_cycle_schedules_the_next_hop_start",
 ]
@@ -110,7 +111,7 @@ steps = """
 2. In noriba with a Light and a Dark theme, make agents wait (permission), finish and fail so the sidebar row, the rail tile, the preview card and the main header each show the dots; add a plain `sleep 600` for the grey dot
 3. Look at the tray icon / menu bar item and its popup in a light and a dark OS appearance
 """
-expect = "Each dot is a clean 8 px disc in a color that reads on its surface (waiting amber, done green, error and failed red, working blue, process grey), the wait, done and error dots bounce about every 2.4 s on rows, tiles and cards while the working agent shows a turning spinner (about once a second, also on the main header) and the process dot stays still, the marks are monochrome glyphs in the surface's ink, no emoji appears anywhere, and the tray and menu bar follow the OS appearance with the Sky colors"
+expect = "Each dot is a clean 8 px disc (the working agent's a 9 px ring-and-arc spinner) in a color that reads on its surface (waiting amber, done green, error and failed red, working blue, process grey), the wait, done and error dots bounce about every 2.4 s on rows, tiles and cards while the working agent shows a turning spinner (about once a second, also on the main header) and the process dot stays still, the marks are monochrome glyphs in the surface's ink, no emoji appears anywhere, and the tray and menu bar follow the OS appearance with the Sky colors"
 
 [[item]]
 id = "MARKS-008"

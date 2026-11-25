@@ -552,6 +552,87 @@ fn a_tile_only_bounces_when_an_animated_indicator_shows() {
 }
 
 #[test]
+fn a_working_tile_alone_arms_spin_and_no_bounce() {
+    let tree = tile_only_tree(true, false, 0, false);
+    assert!(tree_has_spin(&tree), "a running tile spins");
+    assert!(!tree_has_bounce(&tree), "a running tile never hops");
+    let mut app = running_app();
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(app.test_bounce_deadline(), None);
+    assert_eq!(app.test_motion_deadline(), None);
+}
+
+/// A tree with only the carousel (and an empty collapsed sidebar), whose cards all show a
+/// working agent, to isolate what a present card arms.
+fn working_cards_only_tree(app: &mut App, collapsed: bool) -> WidgetTree {
+    let mut tree = tree_with(app, false, false, false);
+    for n in &mut tree.nodes {
+        match n {
+            WidgetNode::Sidebar {
+                collapsed: c,
+                tiles,
+                current,
+                elsewhere,
+                ..
+            } => {
+                *c = collapsed;
+                tiles.clear();
+                current.clear();
+                elsewhere.clear();
+            }
+            WidgetNode::PreviewCarousel { cards, .. } => cards.iter_mut().for_each(|card| {
+                card.is_running = true;
+                card.is_agent_idle = false;
+                card.is_process = false;
+                card.is_waiting = false;
+                card.attention = None;
+            }),
+            _ => {}
+        }
+    }
+    tree.nodes
+        .retain(|n| !matches!(n, WidgetNode::MainTerminalContainer { .. }));
+    tree
+}
+
+#[test]
+fn a_working_card_alone_arms_spin_even_when_the_sidebar_is_collapsed() {
+    let mut app = running_app();
+    // #139: a carousel needs two rows.
+    app.test_seed_fake_session_inactive();
+    let tree = working_cards_only_tree(&mut app, true);
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| matches!(n, WidgetNode::PreviewCarousel { cards, .. } if !cards.is_empty())),
+        "the seeded project shows a card"
+    );
+    assert!(tree_has_spin(&tree), "the working card spins");
+    assert!(!tree_has_bounce(&tree), "the working card never hops");
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(armed(&app), (false, false));
+}
+
+#[test]
+fn a_hidden_carousels_working_card_arms_nothing() {
+    let mut app = running_app();
+    app.test_seed_fake_session_inactive();
+    let mut tree = working_cards_only_tree(&mut app, true);
+    assert!(
+        tree_has_spin(&tree),
+        "the carousel is shown and its card works"
+    );
+    // #139: a hidden carousel has no node at all.
+    tree.nodes
+        .retain(|n| !matches!(n, WidgetNode::PreviewCarousel { .. }));
+    assert!(!tree_has_spin(&tree));
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert_eq!(spin_deadline(&app), None);
+    assert_eq!(armed(&app), (false, false));
+}
+#[test]
 fn a_plain_process_shows_a_grey_dot_and_does_not_arm_motion() {
     use crate::widget_tree::WidgetNode;
     let mut app = App::new_test_app().unwrap();
