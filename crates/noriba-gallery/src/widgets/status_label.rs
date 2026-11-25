@@ -7,7 +7,8 @@ use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
-    BadgeKind, DotSurface, STATUS_DOT_PX, StatusDot, StatusTone, draw_mark, draw_status_dot,
+    BadgeKind, DotMotion, DotSurface, STATUS_DOT_PX, StatusDot, StatusTone, draw_mark,
+    draw_status_dot,
 };
 use noriba_render::Canvas;
 
@@ -105,7 +106,7 @@ pub fn draw_status_label(
         match part {
             LabelPart::Dot(dot) => {
                 let center = (x + STATUS_DOT_PX / 2.0, rect.y + rect.height / 2.0);
-                draw_status_dot(canvas, palette, center, *dot, on, None);
+                draw_status_dot(canvas, palette, center, *dot, on, DotMotion::default());
                 x += STATUS_DOT_PX + LABEL_DOT_GAP_PX;
             }
             LabelPart::Mark(kind) => {

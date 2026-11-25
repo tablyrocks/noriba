@@ -332,17 +332,14 @@ fn an_appealing_done_tile_bounces_its_dot() {
 }
 
 #[test]
-fn an_appealing_running_tile_bounces_its_dot() {
+fn a_running_tile_dot_no_longer_hops() {
+    // #272: a working agent spins instead of hopping (Task 4 draws the tile spinner).
     let mut r = rail(1, 600.0);
     r.tiles[0].running = true;
     r.tiles[0].appeal = true;
-    let still = disc_of_width(&draw_rail(&r.clone().with_motion(None)), 8.0);
-    let hop = disc_of_width(&draw_rail(&r.with_motion(bouncing())), 8.0);
-    let rise = still.top - hop.top;
-    assert!(
-        rise > 3.0 && rise <= 7.0 * RAIL_HOP_SCALE + 1.0,
-        "dot rose {rise}"
-    );
+    let still = draw_rail(&r.clone().with_motion(None));
+    let hop = draw_rail(&r.with_motion(bouncing()));
+    assert_eq!(still, hop);
 }
 
 #[test]

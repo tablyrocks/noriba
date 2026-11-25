@@ -64,8 +64,9 @@ pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{
-    BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, STATUS_DOT_PX, StatusDot, bounced_dot_bounds,
-    draw_mark, draw_status_dot,
+    BADGE_SIZE_PX, BadgeKind, DotSurface, GlyphFont, SPINNER_PX, SPINNER_STROKE_PX,
+    SPINNER_SWEEP_DEG, SPINNER_TRACK_ALPHA, STATUS_DOT_PX, StatusDot, bounced_dot_bounds,
+    draw_mark, draw_status_dot, draw_working_spinner,
 };
 pub use status_label::{LabelPart, StatusLabel, dead_status_text, draw_status_label};
 pub use status_motion::*;

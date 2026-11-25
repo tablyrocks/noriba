@@ -15,7 +15,7 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, draw_mark, draw_status_dot,
 };
-use crate::widgets::status_motion::RowMotion;
+use crate::widgets::status_motion::{DotMotion, RowMotion};
 pub use crate::widgets::terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
 use noriba_render::Canvas;
 
@@ -374,8 +374,11 @@ impl TerminalListItem {
         mark_color: Rgb,
     ) {
         if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
-            let bounce = self.motion.and_then(|m| m.bounce).filter(|_| dot.bounces());
-            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, bounce);
+            let motion = self.motion.map_or_else(DotMotion::default, |m| DotMotion {
+                bounce: m.bounce,
+                spin: m.spin,
+            });
+            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, motion);
         }
         for (kind, rect) in self.badge_rects() {
             draw_mark(canvas, fonts, rect, kind, mark_color);

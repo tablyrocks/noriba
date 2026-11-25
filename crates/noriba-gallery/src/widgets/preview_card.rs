@@ -16,7 +16,7 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, StatusDot, draw_mark, draw_status_dot,
 };
-use crate::widgets::status_motion::MotionPhase;
+use crate::widgets::status_motion::{DotMotion, MotionPhase};
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
@@ -438,14 +438,17 @@ impl PreviewCard {
         }
 
         if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
-            let bounce = self.motion.filter(|_| dot.bounces());
+            let motion = DotMotion {
+                bounce: self.motion,
+                spin: None,
+            };
             draw_status_dot(
                 canvas,
                 palette,
                 center,
                 dot,
                 DotSurface::TerminalHeader,
-                bounce,
+                motion,
             );
         }
         for (kind, rect) in self.badge_rects() {
@@ -906,12 +909,12 @@ mod tests {
         assert_eq!(waiting.badge_rects(), moved.badge_rects());
         assert_eq!(waiting.status_dot_center(), moved.status_dot_center());
         assert_ne!(draw_cmds(&waiting, &p), draw_cmds(&moved, &p));
-        // Running hops with motion (#177); an agent in idle standby stays still.
+        // Running spins instead of hopping (#272), so a bounce phase leaves it alone; an agent in idle standby stays still.
         let running = card().with_badges(TerminalBadges {
             running: true,
             ..TerminalBadges::default()
         });
-        assert_ne!(
+        assert_eq!(
             draw_cmds(&running, &p),
             draw_cmds(&running.clone().with_motion(Some(MotionPhase(0.1))), &p)
         );

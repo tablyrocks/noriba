@@ -263,14 +263,32 @@ fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
         dot_cmds(&draw_cmds(&idle, &p)),
         dot_cmds(&draw_cmds(&idle.clone().with_motion(hop), &p))
     );
+    // #272: a working agent spins instead of hopping, so a bounce phase leaves it alone
+    // and only a spin phase moves the arc.
     let running = item().with_badges(TerminalBadges {
         running: true,
         ..Default::default()
     });
-    assert_ne!(
-        dot_cmds(&draw_cmds(&running, &p)),
-        dot_cmds(&draw_cmds(&running.clone().with_motion(hop), &p))
+    assert_eq!(
+        draw_cmds(&running, &p),
+        draw_cmds(&running.clone().with_motion(hop), &p)
     );
+    let arc_start = |motion: Option<RowMotion>| {
+        draw_cmds(&running.clone().with_motion(motion), &p)
+            .iter()
+            .find_map(|c| match c {
+                noriba_render::DrawCmd::StrokeArc { start_rad, .. } => Some(*start_rad),
+                _ => None,
+            })
+            .expect("a working row draws a spinner arc")
+    };
+    let spin = |phase: f32| {
+        Some(RowMotion {
+            bounce: None,
+            spin: Some(MotionPhase(phase)),
+        })
+    };
+    assert_ne!(arc_start(spin(0.0)), arc_start(spin(0.5)));
 }
 
 #[test]

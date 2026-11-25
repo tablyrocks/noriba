@@ -165,8 +165,10 @@ mod tests {
     }
 
     #[test]
-    fn running_bounces_and_agent_idle_stays_still() {
-        assert!(StatusDot::Running.bounces());
+    fn running_spins_and_agent_idle_stays_still() {
+        assert!(StatusDot::Running.spins());
+        assert!(!StatusDot::Running.bounces());
+        assert!(!StatusDot::AgentIdle.spins());
         assert!(!StatusDot::AgentIdle.bounces());
     }
 }

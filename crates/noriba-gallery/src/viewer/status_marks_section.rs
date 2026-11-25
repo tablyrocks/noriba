@@ -6,7 +6,7 @@ use crate::primitives::{ElevationShadow, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::widgets::status_motion::{MotionPhase, RowMotion};
+use crate::widgets::status_motion::{DotMotion, MotionPhase, RowMotion};
 use crate::widgets::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, PreviewCard, STATUS_DOT_PX, StatusDot, TerminalBadges,
     TerminalListItem, WaitKind, draw_mark, draw_status_dot,
@@ -84,7 +84,7 @@ pub fn draw_status_marks_section(
                 (x + STATUS_DOT_PX / 2.0, y + STRIP_H / 2.0),
                 *dot,
                 on,
-                None,
+                DotMotion::default(),
             );
             label(canvas, fonts, x + STATUS_DOT_PX + 8.0, y, name, ink);
         }
