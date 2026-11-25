@@ -83,9 +83,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_popup::tests::selection_moves_scroll_to_reveal",
   "noriba-gallery[lib]::widgets::status_popup::tests::draw_uses_theme_tokens_and_truncates",
   "noriba-gallery[lib]::widgets::status_popup::tests::drawing_again_resolves_no_new_fonts",
-  "noriba-gallery[test:no_emoji_in_status_paths]::popup_draws_no_emoji_for_every_mark",
-  "noriba-gui[lib]::status_item::icon::tests::every_tray_state_but_calm_paints_one_dot_in_its_color",
-  "gate:pixel-gallery",
+  "noriba-gallery[lib]::widgets::status_popup::tests::popup_rows_draw_a_dot_or_a_mark_never_an_emoji",
 ]
 
 [[item]]
