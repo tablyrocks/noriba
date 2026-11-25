@@ -12,7 +12,7 @@ use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
     DotSurface, IconButton, IconButtonSize, IconButtonVariant, RailMotion, StatusDot, bounce,
-    bounced_dot_bounds,
+    bounced_dot_bounds, draw_working_spinner,
 };
 use noriba_render::{Bounds, Canvas, ClipShape};
 
@@ -86,6 +86,12 @@ impl RailTile {
     /// never move). The draw path and the frame scheduler both ask this.
     pub fn bounces(&self) -> bool {
         self.appeal && self.status_indicator().is_some_and(|i| i.dot().bounces())
+    }
+
+    /// #272: whether this tile's dot is the working spinner (a running tile shows an
+    /// indicator whose dot spins). The draw path and the frame scheduler both ask this.
+    pub fn spins(&self) -> bool {
+        self.status_indicator().is_some_and(|i| i.dot().spins())
     }
 
     /// Resolves the highest-priority status indicator to present for this tile:
@@ -619,7 +625,8 @@ fn draw_tile(
         color,
     );
 
-    // #158, #177: only an appealing mark with a bouncing dot hops (waiting, error, done, running).
+    // #158, #177: only an appealing mark with a bouncing dot hops (waiting, error, done).
+    // #272: a running tile spins instead; it no longer hops.
     let hop = motion.and_then(|m| m.bounce).filter(|_| tile.bounces());
     match tile.status_indicator() {
         Some(RailStatusIndicator::Waiting(count)) => {
@@ -647,6 +654,7 @@ fn draw_tile(
             let dot = ProjectRail::run_dot_rect(rect);
             let halo = ProjectRail::RUN_HALO_PX;
             let center = (dot.x + dot.width / 2.0, dot.y + dot.height / 2.0);
+            // #272: a spinning dot never bounces, so `dy` is 0 and its halo stays at rest.
             disc(
                 canvas,
                 Rect::new(
@@ -658,6 +666,15 @@ fn draw_tile(
                 palette.surface,
                 1.0,
             );
+            if indicator.dot().spins() {
+                draw_working_spinner(
+                    canvas,
+                    center,
+                    indicator.color(palette),
+                    motion.and_then(|m| m.spin),
+                );
+                return;
+            }
             // The status dot's own geometry (squash anchored on its bottom edge, like the
             // rows' dot), with the rail's shorter hop.
             let d = bounced_dot_bounds(center, dot.width, b, RAIL_HOP_SCALE);
@@ -675,3 +692,7 @@ fn draw_tile(
 #[cfg(test)]
 #[path = "project_rail_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "project_rail_spinner_tests.rs"]
+mod spinner_tests;

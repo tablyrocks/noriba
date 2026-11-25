@@ -3,7 +3,7 @@ use crate::widgets::{BOUNCE_HOP, BOUNCE_PERIOD, MotionPhase};
 use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
 use std::rc::Rc;
 
-fn rail(n: usize, height: f32) -> ProjectRail {
+pub(super) fn rail(n: usize, height: f32) -> ProjectRail {
     ProjectRail::new(Rect::new(0.0, 0.0, 48.0, height)).with_tiles(
         (0..n)
             .map(|i| RailTile {
@@ -251,7 +251,7 @@ fn a_tile_scrolled_out_of_the_list_is_not_a_hit() {
     );
 }
 
-fn draw_rail(r: &ProjectRail) -> Vec<DrawCmd> {
+pub(super) fn draw_rail(r: &ProjectRail) -> Vec<DrawCmd> {
     let mut canvas = RecordingCanvas::new(1.0);
     let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
     r.draw(&mut canvas, &fonts, &Palette::cool_dark());
@@ -291,7 +291,7 @@ fn count_strokes(cmds: &[DrawCmd]) -> usize {
 }
 
 /// Bounds of the last filled rounded rect whose width is `width` (+-1).
-fn disc_of_width(cmds: &[DrawCmd], width: f32) -> Bounds {
+pub(super) fn disc_of_width(cmds: &[DrawCmd], width: f32) -> Bounds {
     cmds.iter()
         .rev()
         .find_map(|c| match c {
@@ -310,7 +310,7 @@ fn peak_phase() -> MotionPhase {
     MotionPhase(0.42 * BOUNCE_HOP.as_secs_f32() / BOUNCE_PERIOD.as_secs_f32())
 }
 
-fn bouncing() -> Option<RailMotion> {
+pub(super) fn bouncing() -> Option<RailMotion> {
     Some(RailMotion {
         bounce: Some(peak_phase()),
         spin: None,
@@ -329,17 +329,6 @@ fn an_appealing_done_tile_bounces_its_dot() {
         rise > 3.0 && rise <= 7.0 * RAIL_HOP_SCALE + 1.0,
         "dot rose {rise}"
     );
-}
-
-#[test]
-fn a_running_tile_dot_no_longer_hops() {
-    // #272: a working agent spins instead of hopping (Task 4 draws the tile spinner).
-    let mut r = rail(1, 600.0);
-    r.tiles[0].running = true;
-    r.tiles[0].appeal = true;
-    let still = draw_rail(&r.clone().with_motion(None));
-    let hop = draw_rail(&r.with_motion(bouncing()));
-    assert_eq!(still, hop);
 }
 
 #[test]
@@ -386,17 +375,12 @@ fn an_appealing_wait_count_disc_bounces_with_its_digits() {
 
 #[test]
 fn the_rail_draws_no_ripple_stroke() {
-    for (waiting, done, errors, running) in [
-        (2, 0, 0, false),
-        (0, 1, 0, false),
-        (0, 0, 1, false),
-        (0, 0, 0, true),
-    ] {
+    // #272: a running tile is not listed; its spinner strokes a track ring and an arc.
+    for (waiting, done, errors) in [(2, 0, 0), (0, 1, 0), (0, 0, 1)] {
         let mut r = rail(1, 600.0);
         r.tiles[0].waiting = waiting;
         r.tiles[0].done = done;
         r.tiles[0].errors = errors;
-        r.tiles[0].running = running;
         r.tiles[0].appeal = true;
         let cmds = draw_rail(&r.with_motion(bouncing()));
         let strokes = cmds
@@ -421,8 +405,9 @@ fn the_hop_stays_inside_the_list_clip() {
 
 #[test]
 fn motion_none_draws_exactly_what_v0_5_26_drew() {
+    // #272: a running tile now draws its spinner even without motion, so use a done tile.
     let mut r = rail(1, 600.0);
-    r.tiles[0].running = true;
+    r.tiles[0].done = 1;
     r.tiles[0].appeal = true;
     let plain = draw_rail(&r.clone().with_motion(None));
     assert_eq!(count_strokes(&plain), 1, "only the tile border");
@@ -492,7 +477,7 @@ fn each_indicator_is_a_status_dot_in_its_panel_color() {
             indicator.color(&palette),
             dot.color(&palette, DotSurface::Panel)
         );
-        let bounces = RailTile {
+        let tile = RailTile {
             waiting: usize::from(dot == StatusDot::Waiting),
             errors: usize::from(dot == StatusDot::Error),
             done: usize::from(dot == StatusDot::Done),
@@ -501,12 +486,16 @@ fn each_indicator_is_a_status_dot_in_its_panel_color() {
             process: dot == StatusDot::Process,
             appeal: true,
             ..Default::default()
-        }
-        .bounces();
+        };
         assert_eq!(
-            bounces,
+            tile.bounces(),
             dot.bounces(),
             "{dot:?}: the tile hops like the dot"
+        );
+        assert_eq!(
+            tile.spins(),
+            dot.spins(),
+            "{dot:?}: the tile spins like the dot"
         );
     }
 }
