@@ -343,7 +343,7 @@ fn a_release_without_a_tree_moves_nothing() {
 fn the_helper_rail_tile_rects_equal_the_trees() {
     let (app, _a, _b, _c) = fx();
     let node = sidebar_node(&app);
-    let sidebar = gallery_sidebar_from_node(node, None).expect("a sidebar");
+    let sidebar = gallery_sidebar_from_node(node, None, None).expect("a sidebar");
     let WidgetNode::Sidebar { tiles, .. } = node else {
         unreachable!()
     };
@@ -657,7 +657,7 @@ mod autoscroll {
     use crate::widget_tree::draw::gallery_sidebar_from_node;
 
     fn rail_geometry(app: &App) -> (Rect, f32) {
-        let rail = gallery_sidebar_from_node(sidebar_node(app), None)
+        let rail = gallery_sidebar_from_node(sidebar_node(app), None, None)
             .expect("a sidebar")
             .rail;
         (rail.list_rect(), rail.max_scroll())
@@ -792,7 +792,7 @@ mod autoscroll {
         app.test_state_mut().rail_scroll_y = max / 2.0;
         frame(&mut app);
         let expected = {
-            let rail = gallery_sidebar_from_node(sidebar_node(&app), None)
+            let rail = gallery_sidebar_from_node(sidebar_node(&app), None, None)
                 .expect("a sidebar")
                 .rail;
             let slot = rail.drop_slot(list.bottom());

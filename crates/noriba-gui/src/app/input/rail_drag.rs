@@ -157,7 +157,7 @@ impl App {
     /// step and disarms.
     pub(in crate::app) fn step_rail_autoscroll(&mut self, now: Instant) {
         let plan = self.rail_drag.as_ref().filter(|d| d.started).and_then(|d| {
-            let rail = gallery_sidebar_from_node(self.last_sidebar_node()?, None)?.rail;
+            let rail = gallery_sidebar_from_node(self.last_sidebar_node()?, None, None)?.rail;
             let list = rail.list_rect();
             Some((
                 autoscroll_velocity(d.pointer.1, list),
@@ -211,7 +211,8 @@ impl App {
         let Some(source) = tiles.iter().position(|t| t.pid == drag.pid) else {
             return;
         };
-        let Some(rail) = gallery_sidebar_from_node(node, None).map(|sidebar| sidebar.rail) else {
+        let Some(rail) = gallery_sidebar_from_node(node, None, None).map(|sidebar| sidebar.rail)
+        else {
             return;
         };
         let view = RailDragView {

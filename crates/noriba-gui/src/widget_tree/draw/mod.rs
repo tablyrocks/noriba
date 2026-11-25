@@ -45,8 +45,9 @@ mod helpers;
 use helpers::to_color;
 
 mod sidebar;
-pub(crate) use sidebar::gallery_sidebar_from_node;
+pub(crate) use preview::preview_card_badges;
 use sidebar::{draw_sidebar, draw_splitter};
+pub(crate) use sidebar::{gallery_sidebar_from_node, terminal_row_badges};
 
 mod preview;
 use preview::draw_preview_carousel;

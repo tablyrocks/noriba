@@ -1,6 +1,6 @@
 use super::*;
 use crate::state::remote::badge_for_os;
-use noriba_gallery::widgets::{BOUNCE_PERIOD, DotMotion};
+use noriba_gallery::widgets::{BOUNCE_PERIOD, DotMotion, SPIN_PERIOD};
 
 /// Draws the nav buttons directly from `prev_rect` / `next_rect` /
 /// `prev_enabled` / `next_enabled` (already resolved by
@@ -127,6 +127,24 @@ pub(super) fn draw_preview_carousel(
     canvas.pop_clip();
 }
 
+/// The badges a carousel card shows, shared by drawing and by the motion
+/// scan (`tree_has_bounce` / `tree_has_spin`).
+pub(crate) fn preview_card_badges(card: &PreviewCardLayout) -> TerminalBadges {
+    TerminalBadges {
+        running: card.is_running,
+        agent_idle: card.is_agent_idle,
+        process: card.is_process,
+        attention: card.attention,
+        bell: card.has_unread_bell,
+        failed: card.has_unread_failure,
+        dead: card.is_dead,
+        viewer_unseen: card.has_unseen_viewer,
+        messaging_badge: card.messaging_badge,
+        remote: card.remote.map(|m| badge_for_os(m.os)),
+        stale: card.remote.is_some_and(|m| m.stale),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_preview_card(
     canvas: &mut dyn Canvas,
@@ -144,29 +162,20 @@ fn draw_preview_card(
         InteractionState::Idle
     };
     let gradient_alpha = animations.gradient_value(card.tid, now);
-    let badges = TerminalBadges {
-        running: card.is_running,
-        agent_idle: card.is_agent_idle,
-        process: card.is_process,
-        attention: card.attention,
-        bell: card.has_unread_bell,
-        failed: card.has_unread_failure,
-        dead: card.is_dead,
-        viewer_unseen: card.has_unseen_viewer,
-        messaging_badge: card.messaging_badge,
-        remote: card.remote.map(|m| badge_for_os(m.os)),
-        stale: card.remote.is_some_and(|m| m.stale),
-    };
+    let badges = preview_card_badges(card);
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
         .with_badges(badges)
         .with_closable(card.remote.is_none())
-        // #158: the same bounce phase the sidebar rows use, only for an appealing card.
+        // #158: the same bounce phase the sidebar rows use, only for an appealing
+        // card; #272: the spin phase for every card (only a working agent uses it).
         .with_motion(DotMotion {
             bounce: (animations.sidebar_motion && card.appeal)
                 .then(|| animations.motion_phase(now, BOUNCE_PERIOD)),
-            spin: None,
+            spin: animations
+                .sidebar_motion
+                .then(|| animations.motion_phase(now, SPIN_PERIOD)),
         });
 
     widget.draw_below_body(canvas, fonts, palette, &shadows.level1);

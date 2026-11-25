@@ -1,6 +1,6 @@
 use super::*;
 use crate::shortcut::ShortcutScheme;
-use noriba_gallery::widgets::{PreviewsButton, ProjectHeader};
+use noriba_gallery::widgets::{PreviewsButton, ProjectHeader, SPIN_PERIOD};
 use noriba_render::grid::CompositionView;
 
 #[allow(clippy::too_many_arguments)]
@@ -24,6 +24,12 @@ pub(super) fn draw_main_terminal_container(
 ) {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label)
+        // #272: the header's working dot spins (it never bounces).
+        .with_spin(
+            animations
+                .sidebar_motion
+                .then(|| animations.motion_phase(now, SPIN_PERIOD)),
+        )
         .with_header_action(header_action)
         .with_reply_open(reply_open)
         .with_previews_button(previews_button)
