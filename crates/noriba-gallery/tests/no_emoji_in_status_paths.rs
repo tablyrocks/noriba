@@ -135,7 +135,10 @@ fn rows_draw_no_emoji_for_every_state() {
                 let mut c = RecordingCanvas::new(1.0);
                 TerminalListItem::new(Rect::new(0.0, 0.0, 400.0, 34.0), "codex")
                     .with_badges(badges)
-                    .with_motion(motion.map(|p| RowMotion { bounce: Some(p) }))
+                    .with_motion(motion.map(|p| RowMotion {
+                        bounce: Some(p),
+                        spin: None,
+                    }))
                     .draw(&mut c, &fonts, &palette);
                 assert_no_emoji("row", &c);
             }

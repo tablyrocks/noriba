@@ -156,6 +156,7 @@ pub(crate) fn gallery_sidebar_from_node(
     };
     let rail_motion = bounce.map(|phase| RailMotion {
         bounce: Some(phase),
+        spin: None,
     });
 
     let rail = ProjectRail::new(Rect::default())
@@ -224,6 +225,7 @@ fn section(heading: &str, rows: &[TerminalRow], bounce: Option<MotionPhase>) -> 
                 // #158: only an appealing row carries a phase; a quiet row draws a still dot.
                 let motion = bounce.map(|phase| RowMotion {
                     bounce: row.appeal.then_some(phase),
+                    spin: None,
                 });
                 terminal_row_to_item(row, motion)
             })

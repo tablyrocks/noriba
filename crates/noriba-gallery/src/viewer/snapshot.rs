@@ -309,6 +309,8 @@ fn render_all(theme: noriba_config::AppTheme) -> Result<Vec<Shot>> {
                     radius: 16.0,
                     color: (20, 184, 166, 255),
                     phase: 0.125,
+                    sweep_deg: 270.0,
+                    width: 1.5,
                 };
                 spinner.draw(canvas);
             },

@@ -232,6 +232,7 @@ fn an_active_row_in_a_background_window_hops_its_dot() {
         .with_badges(waiting_badges(WaitKind::Done));
     let moved = still.clone().with_motion(Some(RowMotion {
         bounce: Some(MotionPhase(0.1)),
+        spin: None,
     }));
     assert!(moved.attention_fill(&p).is_none(), "still no tint");
     assert_ne!(
@@ -246,6 +247,7 @@ fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
     let p = Palette::cool_dark();
     let hop = Some(RowMotion {
         bounce: Some(MotionPhase(0.1)),
+        spin: None,
     });
     let waiting = item().with_badges(waiting_badges(WaitKind::Permission));
     let moved = waiting.clone().with_motion(hop);
@@ -283,6 +285,7 @@ fn a_bouncing_row_moves_only_its_dot() {
     // The hop peak: the dot is 7 px up and stretched.
     let b = a.clone().with_motion(Some(RowMotion {
         bounce: Some(MotionPhase(0.46 * 650.0 / 2400.0)),
+        spin: None,
     }));
     let (still, hopped) = (draw_cmds(&a, &p), draw_cmds(&b, &p));
     let dot = |c: &noriba_render::DrawCmd| {

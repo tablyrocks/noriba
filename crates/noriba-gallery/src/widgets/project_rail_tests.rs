@@ -313,6 +313,7 @@ fn peak_phase() -> MotionPhase {
 fn bouncing() -> Option<RailMotion> {
     Some(RailMotion {
         bounce: Some(peak_phase()),
+        spin: None,
     })
 }
 

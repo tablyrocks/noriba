@@ -128,7 +128,10 @@ pub fn draw_status_marks_section(
     )
     .with_state(InteractionState::Idle)
     .with_badges(waiting)
-    .with_motion(Some(RowMotion { bounce: Some(APEX) }))
+    .with_motion(Some(RowMotion {
+        bounce: Some(APEX),
+        spin: None,
+    }))
     .draw(canvas, fonts, palette);
     PreviewCard::new(
         Rect::new(
