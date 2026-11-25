@@ -16,7 +16,7 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, StatusDot, draw_mark, draw_status_dot,
 };
-use crate::widgets::status_motion::{DotMotion, MotionPhase};
+use crate::widgets::status_motion::DotMotion;
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
@@ -90,8 +90,8 @@ pub struct PreviewCard {
     /// every caller that never calls `with_gradient_alpha` (the gallery
     /// bin, this module's own tests) keeps its exact pre-Task-13 look.
     gradient_alpha: Option<f32>,
-    /// #158: bounce phase of an appealing status dot; `None` = a still dot.
-    motion: Option<MotionPhase>,
+    /// #158 / #272: bounce phase of an appealing status dot and spin phase of a working one; both `None` = a still dot.
+    motion: DotMotion,
 }
 
 impl PreviewCard {
@@ -117,7 +117,7 @@ impl PreviewCard {
             badges: TerminalBadges::default(),
             closable: true,
             gradient_alpha: None,
-            motion: None,
+            motion: DotMotion::default(),
         }
     }
 
@@ -158,8 +158,8 @@ impl PreviewCard {
         self
     }
 
-    /// #158: the bounce phase of this frame; only an appealing dot (Waiting, Done, Error) hops.
-    pub fn with_motion(mut self, motion: Option<MotionPhase>) -> Self {
+    /// #158 / #272: the motion of this frame; only an appealing dot (Waiting, Done, Error) hops, and only a working agent's dot spins.
+    pub fn with_motion(mut self, motion: DotMotion) -> Self {
         self.motion = motion;
         self
     }
@@ -438,17 +438,13 @@ impl PreviewCard {
         }
 
         if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
-            let motion = DotMotion {
-                bounce: self.motion,
-                spin: None,
-            };
             draw_status_dot(
                 canvas,
                 palette,
                 center,
                 dot,
                 DotSurface::TerminalHeader,
-                motion,
+                self.motion,
             );
         }
         for (kind, rect) in self.badge_rects() {

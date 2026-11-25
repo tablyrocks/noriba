@@ -715,6 +715,7 @@ impl BrowserHeader {
             &StatusLabel::plain(text.clone(), self.notice_tone),
             Self::NOTICE_STYLE,
             DotSurface::TerminalHeader,
+            None,
         );
         if let (Some(r), Some(label)) = (self.notice_action_rect(fonts), &self.notice_action) {
             Text::new(r, label.clone(), Self::NOTICE_STYLE, palette.primary)

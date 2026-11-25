@@ -346,34 +346,94 @@ fn a_process_card_dot_is_visible_on_the_dark_header() {
 
 #[test]
 fn a_bouncing_card_dot_moves_and_nothing_else() {
-    use crate::widgets::status_motion::MotionPhase;
+    use crate::widgets::status_motion::{DotMotion, MotionPhase};
     let p = Palette::cool_dark();
     let waiting = card().with_badges(TerminalBadges {
         attention: Some(WaitKind::Permission),
         dead: true,
         ..TerminalBadges::default()
     });
-    let moved = waiting.clone().with_motion(Some(MotionPhase(0.1)));
+    let hop = DotMotion {
+        bounce: Some(MotionPhase(0.1)),
+        spin: None,
+    };
+    let moved = waiting.clone().with_motion(hop);
     assert_eq!(waiting.badge_rects(), moved.badge_rects());
     assert_eq!(waiting.status_dot_center(), moved.status_dot_center());
     assert_ne!(draw_cmds(&waiting, &p), draw_cmds(&moved, &p));
-    // Running spins instead of hopping (#272), so a bounce phase leaves it alone; an agent in idle standby stays still.
+    // A working agent spins instead of hopping (#272): a bounce phase leaves it alone.
     let running = card().with_badges(TerminalBadges {
         running: true,
         ..TerminalBadges::default()
     });
     assert_eq!(
         draw_cmds(&running, &p),
-        draw_cmds(&running.clone().with_motion(Some(MotionPhase(0.1))), &p)
+        draw_cmds(&running.clone().with_motion(hop), &p)
     );
+    // An agent in idle standby stays still.
     let idle = card().with_badges(TerminalBadges {
         agent_idle: true,
         ..TerminalBadges::default()
     });
     assert_eq!(
         draw_cmds(&idle, &p),
-        draw_cmds(&idle.clone().with_motion(Some(MotionPhase(0.1))), &p)
+        draw_cmds(&idle.clone().with_motion(hop), &p)
     );
+}
+
+/// The recording with its (single) arc's start angle zeroed, plus that start angle.
+fn without_arc_start(cmds: Vec<noriba_render::DrawCmd>) -> (Vec<noriba_render::DrawCmd>, f32) {
+    use noriba_render::DrawCmd;
+    let mut arcs = 0;
+    let mut start = 0.0;
+    let normalized = cmds
+        .into_iter()
+        .map(|cmd| match cmd {
+            DrawCmd::StrokeArc {
+                center,
+                radius,
+                start_rad,
+                sweep_rad,
+                color,
+                width,
+            } => {
+                arcs += 1;
+                start = start_rad;
+                DrawCmd::StrokeArc {
+                    center,
+                    radius,
+                    start_rad: 0.0,
+                    sweep_rad,
+                    color,
+                    width,
+                }
+            }
+            other => other,
+        })
+        .collect();
+    assert_eq!(arcs, 1, "exactly one arc expected");
+    (normalized, start)
+}
+
+#[test]
+fn a_spinning_card_dot_changes_only_the_arc_start() {
+    use crate::widgets::status_motion::{DotMotion, MotionPhase};
+    let p = Palette::cool_dark();
+    let running = card().with_badges(TerminalBadges {
+        running: true,
+        ..TerminalBadges::default()
+    });
+    let at = |phase: f32| {
+        let m = DotMotion {
+            bounce: None,
+            spin: Some(MotionPhase(phase)),
+        };
+        without_arc_start(draw_cmds(&running.clone().with_motion(m), &p))
+    };
+    let (still, start_a) = at(0.0);
+    let (turned, start_b) = at(0.5);
+    assert_eq!(still, turned);
+    assert!((start_a - start_b).abs() > 1e-3, "{start_a} vs {start_b}");
 }
 
 #[test]

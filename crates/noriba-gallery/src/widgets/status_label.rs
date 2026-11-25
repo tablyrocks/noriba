@@ -6,6 +6,7 @@ use crate::primitives::{Rect, Text};
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
+use crate::widgets::status_motion::MotionPhase;
 use crate::widgets::{
     BadgeKind, DotMotion, DotSurface, STATUS_DOT_PX, StatusDot, StatusTone, draw_mark,
     draw_status_dot,
@@ -83,7 +84,9 @@ impl StatusLabel {
 
 /// Draw `label` in `rect` (its height is the text line height). `on` picks
 /// the palette variant that keeps 3:1 contrast: the dark terminal header, or
-/// a panel surface.
+/// a panel surface. `spin` is the phase of a working agent's dot (#272); the
+/// header dot never bounces.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_status_label(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -92,6 +95,7 @@ pub fn draw_status_label(
     label: &StatusLabel,
     style: TextStyle,
     on: DotSurface,
+    spin: Option<MotionPhase>,
 ) {
     let text_color = label.tone.color_on(palette, on);
     let mark_color = match on {
@@ -106,7 +110,8 @@ pub fn draw_status_label(
         match part {
             LabelPart::Dot(dot) => {
                 let center = (x + STATUS_DOT_PX / 2.0, rect.y + rect.height / 2.0);
-                draw_status_dot(canvas, palette, center, *dot, on, DotMotion::default());
+                let motion = DotMotion { bounce: None, spin };
+                draw_status_dot(canvas, palette, center, *dot, on, motion);
                 x += STATUS_DOT_PX + LABEL_DOT_GAP_PX;
             }
             LabelPart::Mark(kind) => {
@@ -149,6 +154,7 @@ pub fn dead_status_text(exit_code: Option<u32>, signal: Option<&str>) -> String 
 mod tests {
     use super::*;
     use crate::text_layout::FixedAdvance;
+    use crate::widgets::status_motion::MotionPhase;
 
     #[test]
     fn status_label_measure_counts_dot_and_mark_slots() {
@@ -206,5 +212,55 @@ mod tests {
     #[test]
     fn dead_text_without_code_or_signal_is_unexpected_exit() {
         assert_eq!(dead_status_text(None, None), "Process exited unexpectedly");
+    }
+
+    /// Whether two angles are the same turn position (modulo 2π, 1e-4).
+    fn same_angle(a: f32, b: f32) -> bool {
+        use std::f32::consts::TAU;
+        let d = (a - b).rem_euclid(TAU);
+        d < 1e-4 || d > TAU - 1e-4
+    }
+
+    /// The start angle of the one arc a running label draws.
+    fn running_label_arc_start(spin: Option<MotionPhase>) -> f32 {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::cool_dark();
+        let label = StatusLabel::new(
+            vec![LabelPart::Dot(StatusDot::Running)],
+            StatusTone::Running,
+        );
+        let mut canvas = RecordingCanvas::new(1.0);
+        draw_status_label(
+            &mut canvas,
+            &fonts,
+            &palette,
+            Rect::new(0.0, 0.0, 200.0, 20.0),
+            &label,
+            TextStyle::LabelSm,
+            DotSurface::TerminalHeader,
+            spin,
+        );
+        let arcs: Vec<f32> = canvas
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::StrokeArc { start_rad, .. } => Some(*start_rad),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(arcs.len(), 1, "{:?}", canvas.cmds);
+        arcs[0]
+    }
+
+    #[test]
+    fn a_running_label_spins_with_the_given_phase() {
+        use std::f32::consts::FRAC_PI_2;
+        assert!(same_angle(
+            running_label_arc_start(Some(MotionPhase(0.5))),
+            FRAC_PI_2
+        ));
+        assert!(same_angle(running_label_arc_start(None), 3.0 * FRAC_PI_2));
     }
 }

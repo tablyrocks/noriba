@@ -143,7 +143,10 @@ pub fn draw_status_marks_section(
         "claude",
     )
     .with_badges(waiting)
-    .with_motion(Some(APEX))
+    .with_motion(DotMotion {
+        bounce: Some(APEX),
+        spin: None,
+    })
     .draw(canvas, fonts, palette, shadow);
 
     HEIGHT
