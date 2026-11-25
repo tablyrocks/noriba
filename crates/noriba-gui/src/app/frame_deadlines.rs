@@ -48,6 +48,8 @@ pub enum DeadlineKind {
     /// the hop and one wake-up at the next hop's start while it rests; off the
     /// ambient grid.
     Bounce,
+    /// #272: the next frame of the working-agent spinner, every SPIN_FRAME while one shows; off the ambient grid.
+    Spin,
     /// #144: refresh the wait age the tray popup shows; its frame only
     /// needs Phase A, which runs whether or not the window is hidden.
     StatusItemAge,
@@ -90,6 +92,7 @@ pub struct FrameDeadlines {
     sidebar_age: Option<Instant>,
     sidebar_motion: Option<Instant>,
     bounce: Option<Instant>,
+    spin: Option<Instant>,
     status_item_age: Option<Instant>,
     ambient_output: Option<Instant>,
     status_label: Option<Instant>,
@@ -118,6 +121,7 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
             DeadlineKind::Bounce => &mut self.bounce,
+            DeadlineKind::Spin => &mut self.spin,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
@@ -182,6 +186,7 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => &mut self.sidebar_age,
             DeadlineKind::SidebarMotion => &mut self.sidebar_motion,
             DeadlineKind::Bounce => &mut self.bounce,
+            DeadlineKind::Spin => &mut self.spin,
             DeadlineKind::StatusItemAge => &mut self.status_item_age,
             DeadlineKind::AmbientOutput => &mut self.ambient_output,
             DeadlineKind::StatusLabel => &mut self.status_label,
@@ -206,6 +211,7 @@ impl FrameDeadlines {
             &mut self.sidebar_age,
             &mut self.sidebar_motion,
             &mut self.bounce,
+            &mut self.spin,
             &mut self.status_item_age,
             &mut self.status_label,
             &mut self.browser_notice,
@@ -253,6 +259,7 @@ impl FrameDeadlines {
             DeadlineKind::SidebarAge => self.sidebar_age,
             DeadlineKind::SidebarMotion => self.sidebar_motion,
             DeadlineKind::Bounce => self.bounce,
+            DeadlineKind::Spin => self.spin,
             DeadlineKind::StatusItemAge => self.status_item_age,
             DeadlineKind::AmbientOutput => self.ambient_output,
             DeadlineKind::StatusLabel => self.status_label,
@@ -272,6 +279,7 @@ impl FrameDeadlines {
             self.sidebar_age,
             self.sidebar_motion,
             self.bounce,
+            self.spin,
             self.status_item_age,
             self.ambient_output,
             self.status_label,
@@ -415,6 +423,29 @@ mod tests {
         d.arm(DeadlineKind::SidebarMotion, t0 + ms(300), t0 + ms(100));
         d.disarm(DeadlineKind::SidebarMotion);
         assert_eq!(d.earliest(), None);
+    }
+
+    #[test]
+    fn spin_is_its_own_slot() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::Bounce, t0 + ms(200), t0);
+        assert_eq!(
+            d.arm(DeadlineKind::Spin, t0 + ms(80), t0),
+            Some(t0 + ms(80))
+        );
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), Some(t0 + ms(80)));
+        assert_eq!(d.deadline_of(DeadlineKind::Bounce), Some(t0 + ms(200)));
+        assert_eq!(d.earliest(), Some(t0 + ms(80)));
+        d.rendered(t0 + ms(50));
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), Some(t0 + ms(80)));
+        d.rendered(t0 + ms(80));
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), None);
+        assert_eq!(d.deadline_of(DeadlineKind::Bounce), Some(t0 + ms(200)));
+        d.arm(DeadlineKind::Spin, t0 + ms(160), t0 + ms(80));
+        d.disarm(DeadlineKind::Spin);
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), None);
+        assert_eq!(d.earliest(), Some(t0 + ms(200)));
     }
 
     #[test]
@@ -603,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn is_ambient_covers_exactly_three_kinds() {
+    fn is_ambient_covers_exactly_the_ambient_kinds() {
         use DeadlineKind::*;
         for k in [AmbientOutput, PreviewRefresh, SidebarMotion] {
             assert!(k.is_ambient());
@@ -614,6 +645,7 @@ mod tests {
             Mirror,
             SidebarAge,
             Bounce,
+            Spin,
             StatusItemAge,
             Tooltip,
             RailAutoScroll,
