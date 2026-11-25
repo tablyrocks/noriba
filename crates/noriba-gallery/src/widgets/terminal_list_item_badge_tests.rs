@@ -289,6 +289,19 @@ fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
         })
     };
     assert_ne!(arc_start(spin(0.0)), arc_start(spin(0.5)));
+    // Nothing but the arc moves between two spin phases: the track ring, marks and text stay put.
+    let without_arc = |motion: Option<RowMotion>| {
+        let cmds = draw_cmds(&running.clone().with_motion(motion), &p);
+        let arcs = cmds
+            .iter()
+            .filter(|c| matches!(c, noriba_render::DrawCmd::StrokeArc { .. }))
+            .count();
+        assert_eq!(arcs, 1, "exactly one spinner arc");
+        cmds.into_iter()
+            .filter(|c| !matches!(c, noriba_render::DrawCmd::StrokeArc { .. }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(without_arc(spin(0.0)), without_arc(spin(0.5)));
 }
 
 #[test]

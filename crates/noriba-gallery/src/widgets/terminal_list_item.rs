@@ -364,8 +364,9 @@ impl TerminalListItem {
 
     /// The status dot in its slot left of the name, then the right-to-left mark stack
     /// (see `TerminalBadges::stack`), one 16px slot + 4px gap each, matching
-    /// `elision_margin_for`. The dot bounces when a phase is passed and it `bounces()`;
-    /// the gui passes one only for an appealing row.
+    /// `elision_margin_for`. The dot bounces when a bounce phase is passed and it `bounces()`;
+    /// the gui passes one only for an appealing row. A working agent's dot spins with the
+    /// spin phase instead (#272), which does not depend on appeal.
     fn draw_badges(
         &self,
         canvas: &mut dyn Canvas,
