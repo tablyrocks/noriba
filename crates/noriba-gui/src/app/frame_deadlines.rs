@@ -48,7 +48,8 @@ pub enum DeadlineKind {
     /// the hop and one wake-up at the next hop's start while it rests; off the
     /// ambient grid.
     Bounce,
-    /// #272: the next frame of the working-agent spinner, every SPIN_FRAME while one shows; off the ambient grid.
+    /// #272: the next frame of the working-agent spinner, every `SPIN_FRAME`
+    /// while one shows; off the ambient grid.
     Spin,
     /// #144: refresh the wait age the tray popup shows; its frame only
     /// needs Phase A, which runs whether or not the window is hidden.
@@ -636,21 +637,31 @@ mod tests {
     #[test]
     fn is_ambient_covers_exactly_the_ambient_kinds() {
         use DeadlineKind::*;
-        for k in [AmbientOutput, PreviewRefresh, SidebarMotion] {
-            assert!(k.is_ambient());
+        // No wildcard: a new kind fails to compile until it is classified.
+        fn expected(k: DeadlineKind) -> bool {
+            match k {
+                AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
+                EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
+                | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll => false,
+            }
         }
         for k in [
             EchoFallback,
+            PreviewRefresh,
             PageRequest,
             Mirror,
             SidebarAge,
+            SidebarMotion,
             Bounce,
             Spin,
             StatusItemAge,
+            AmbientOutput,
+            StatusLabel,
+            BrowserNotice,
             Tooltip,
             RailAutoScroll,
         ] {
-            assert!(!k.is_ambient());
+            assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }
     }
 
