@@ -1,12 +1,13 @@
 //! The #158 unified status marks on the Widgets page: every status dot on both surfaces it sits
-//! on, every monochrome glyph mark, and a row and a card caught at the top of the bounce.
+//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, and a working
+//! agent's row caught mid-spin (#272).
 //! Kept apart from `widget_sections` to keep that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
-use crate::widgets::status_motion::{MotionPhase, RowMotion};
+use crate::widgets::status_motion::{DotMotion, MotionPhase, RowMotion};
 use crate::widgets::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, PreviewCard, STATUS_DOT_PX, StatusDot, TerminalBadges,
     TerminalListItem, WaitKind, draw_mark, draw_status_dot,
@@ -19,6 +20,8 @@ const CELL_W: f32 = 150.0;
 const ROW_W: f32 = 320.0;
 /// The bounce phase of the squashed apex of the hop (the keyframe at 0.42 of the 650 ms hop).
 const APEX: MotionPhase = MotionPhase(0.114);
+/// The spin phase a working agent is frozen at in the showcase (an eighth of a turn).
+const SPIN: MotionPhase = MotionPhase(0.125);
 
 /// The height of the section (the page height is hand-maintained from it).
 pub const HEIGHT: f32 =
@@ -63,7 +66,7 @@ pub fn draw_status_marks_section(
         fonts,
         palette,
         y,
-        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex",
+        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex, working spinner",
     );
     y += CAPTION_HEIGHT;
 
@@ -84,7 +87,7 @@ pub fn draw_status_marks_section(
                 (x + STATUS_DOT_PX / 2.0, y + STRIP_H / 2.0),
                 *dot,
                 on,
-                None,
+                dot_motion(*dot),
             );
             label(canvas, fonts, x + STATUS_DOT_PX + 8.0, y, name, ink);
         }
@@ -128,7 +131,10 @@ pub fn draw_status_marks_section(
     )
     .with_state(InteractionState::Idle)
     .with_badges(waiting)
-    .with_motion(Some(RowMotion { bounce: Some(APEX) }))
+    .with_motion(Some(RowMotion {
+        bounce: Some(APEX),
+        spin: None,
+    }))
     .draw(canvas, fonts, palette);
     PreviewCard::new(
         Rect::new(
@@ -140,10 +146,47 @@ pub fn draw_status_marks_section(
         "claude",
     )
     .with_badges(waiting)
-    .with_motion(Some(APEX))
+    .with_motion(DotMotion {
+        bounce: Some(APEX),
+        spin: None,
+    })
     .draw(canvas, fonts, palette, shadow);
 
+    // The working agent row, caught an eighth of a turn into the spin, beside the waiting card.
+    let working = TerminalBadges {
+        running: true,
+        ..TerminalBadges::default()
+    };
+    TerminalListItem::new(
+        Rect::new(
+            CANVAS_PAD_X + ROW_W + 24.0 + 240.0 + 24.0,
+            y,
+            ROW_W,
+            TerminalListItem::HEIGHT_PX,
+        ),
+        "claude",
+    )
+    .with_state(InteractionState::Idle)
+    .with_badges(working)
+    .with_motion(Some(RowMotion {
+        bounce: None,
+        spin: Some(SPIN),
+    }))
+    .draw(canvas, fonts, palette);
+
     HEIGHT
+}
+
+/// The motion of a dot in the DOTS strip: Running is frozen at a fixed spin phase.
+fn dot_motion(dot: StatusDot) -> DotMotion {
+    if dot == StatusDot::Running {
+        DotMotion {
+            bounce: None,
+            spin: Some(SPIN),
+        }
+    } else {
+        DotMotion::default()
+    }
 }
 
 fn strip(canvas: &mut dyn Canvas, x: f32, y: f32, w: f32, fill: noriba_render::Color) {

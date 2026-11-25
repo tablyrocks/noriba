@@ -10,7 +10,7 @@ use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::{Palette, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::status_label::{LabelPart, draw_status_label};
-use noriba_gallery::widgets::status_motion::{MotionPhase, RowMotion};
+use noriba_gallery::widgets::status_motion::{DotMotion, MotionPhase, RowMotion};
 use noriba_gallery::widgets::status_popup::{
     PopupInteraction, PopupMark, StatusPopup, StatusPopupRow, StatusPopupSection,
 };
@@ -135,7 +135,10 @@ fn rows_draw_no_emoji_for_every_state() {
                 let mut c = RecordingCanvas::new(1.0);
                 TerminalListItem::new(Rect::new(0.0, 0.0, 400.0, 34.0), "codex")
                     .with_badges(badges)
-                    .with_motion(motion.map(|p| RowMotion { bounce: Some(p) }))
+                    .with_motion(motion.map(|p| RowMotion {
+                        bounce: Some(p),
+                        spin: None,
+                    }))
                     .draw(&mut c, &fonts, &palette);
                 assert_no_emoji("row", &c);
             }
@@ -151,7 +154,10 @@ fn cards_draw_no_emoji_for_every_state() {
             let mut c = RecordingCanvas::new(1.0);
             PreviewCard::new(Rect::new(0.0, 0.0, 240.0, PreviewCard::HEIGHT_PX), "codex")
                 .with_badges(badges)
-                .with_motion(Some(MotionPhase(0.2)))
+                .with_motion(DotMotion {
+                    bounce: Some(MotionPhase(0.2)),
+                    spin: Some(MotionPhase(0.2)),
+                })
                 .draw_above_body(&mut c, &fonts, &palette);
             assert_no_emoji("card", &c);
         }
@@ -218,6 +224,7 @@ fn header_labels_draw_no_emoji_for_every_state() {
                         &StatusLabel::new(parts, tone),
                         TextStyle::LabelSm,
                         on,
+                        None,
                     );
                     assert_no_emoji("label", &c);
                 }
@@ -282,6 +289,7 @@ fn draw_probe(c: &mut RecordingCanvas, fonts: &UiFonts, text: &str) {
         &StatusLabel::plain(text, StatusTone::Waiting),
         TextStyle::LabelSm,
         DotSurface::Panel,
+        None,
     );
 }
 

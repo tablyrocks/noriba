@@ -1,14 +1,15 @@
-//! #140 / #158 (spec §4, §6): the bounce runs on its own `Bounce` deadline
-//! (a burst every 33 ms during the hop, one wake-up per cycle at rest), or
-//! deferred on the ambient `SidebarMotion` grid, only while an appealing dot
-//! exists, and its frames are full.
+//! #140 / #158 / #272 (spec §4, §6): the bounce runs on its own `Bounce`
+//! deadline (a burst every 33 ms during the hop, one wake-up per cycle at
+//! rest) and the working-agent spinner on its own `Spin` deadline (every
+//! 66 ms), or both deferred on the ambient `SidebarMotion` grid, only while a
+//! moving dot exists, and their frames are full.
 
 use std::time::{Duration, Instant};
 
 use noriba_config::settings::SettingsState;
-use noriba_gallery::widgets::{BOUNCE_FRAME, BOUNCE_PERIOD, WaitKind};
+use noriba_gallery::widgets::{BOUNCE_FRAME, BOUNCE_PERIOD, SPIN_FRAME, WaitKind};
 
-use crate::app::sidebar::{next_bounce_frame, tree_has_bounce};
+use crate::app::sidebar::{next_bounce_frame, tree_has_bounce, tree_has_spin};
 use crate::app::{App, DeadlineKind};
 use crate::attention::{Attention, AttentionSource};
 use crate::state::window_state::PowerSource;
@@ -44,7 +45,11 @@ fn set_agent_idle(app: &mut App, fake: &std::sync::Arc<std::sync::Mutex<noriba_p
 
 /// An app whose active terminal is running a command as an agent (#144: OSC 7501 working).
 pub(super) fn running_app() -> App {
-    let mut app = App::new_test_app().unwrap();
+    running_app_with(SettingsState::default())
+}
+
+fn running_app_with(settings: SettingsState) -> App {
+    let mut app = App::new_test_app_with_settings(settings).unwrap();
     let (_, fake) = app.test_seed_fake_session();
     start_agent(&mut app, &fake);
     app
@@ -120,6 +125,11 @@ fn armed(app: &App) -> (bool, bool) {
     )
 }
 
+/// The armed `Spin` deadline, if any.
+fn spin_deadline(app: &App) -> Option<Instant> {
+    app.frame_deadlines.deadline_of(DeadlineKind::Spin)
+}
+
 #[test]
 fn hop_schedules_the_next_frame_33ms_later() {
     let o = Instant::now();
@@ -167,11 +177,80 @@ fn a_waiting_terminal_in_the_background_arms_bounce_frames() {
 }
 
 #[test]
-fn a_running_agent_arms_bounce_motion_deadline() {
+fn a_running_agent_arms_spin_every_66ms_and_no_bounce() {
     let mut app = running_app();
     let window = frame(&mut app);
-    assert_eq!(armed(&app), (true, false), "running agent dot bounces");
-    assert!(within(app.test_bounce_deadline(), window, 33));
+    assert_eq!(
+        app.test_bounce_deadline(),
+        None,
+        "a working agent never hops"
+    );
+    assert_eq!(app.test_motion_deadline(), None, "off the ambient grid");
+    assert!(
+        within(spin_deadline(&app), window, SPIN_FRAME.as_millis() as u64),
+        "{:?}",
+        spin_deadline(&app)
+    );
+}
+
+#[test]
+fn a_wait_and_a_working_agent_arm_both_bounce_and_spin() {
+    let mut app = waiting_app();
+    let mut tree = tree_with(&mut app, false, true, false);
+    for n in &mut tree.nodes {
+        if let WidgetNode::Sidebar { current, .. } = n {
+            current.iter_mut().for_each(|r| {
+                r.is_running = true;
+                r.is_agent_idle = false;
+                r.is_process = false;
+                r.is_waiting = false;
+                r.attention = None;
+            });
+        }
+    }
+    assert!(tree_has_bounce(&tree) && tree_has_spin(&tree));
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(app.test_bounce_deadline().is_some());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(app.test_motion_deadline(), None);
+}
+
+#[test]
+fn a_working_header_alone_arms_spin() {
+    let mut app = running_app();
+    let mut tree = app.test_build_widget_tree();
+    tree.nodes.retain(|n| {
+        !matches!(
+            n,
+            WidgetNode::Sidebar { .. } | WidgetNode::PreviewCarousel { .. }
+        )
+    });
+    assert!(
+        tree.nodes.iter().any(|n| matches!(
+            n,
+            WidgetNode::MainTerminalContainer {
+                status_label: Some(_),
+                ..
+            }
+        )),
+        "the header shows the working label"
+    );
+    assert!(tree_has_spin(&tree), "the header dot spins");
+    assert!(!tree_has_bounce(&tree), "the header dot never bounces");
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(app.test_bounce_deadline(), None);
+}
+
+#[test]
+fn tree_has_bounce_ignores_a_working_row() {
+    let mut app = running_app();
+    let tree = tree_with(&mut app, true, false, false);
+    assert!(
+        !tree_has_bounce(&tree),
+        "an appealing working row does not hop"
+    );
+    assert!(tree_has_spin(&tree), "it spins");
 }
 
 #[test]
@@ -192,6 +271,7 @@ fn bounce_is_disarmed_when_nothing_appeals() {
     app.test_state_mut().attention.clear();
     frame(&mut app);
     assert_eq!(armed(&app), (false, false));
+    assert_eq!(spin_deadline(&app), None);
 }
 
 #[test]
@@ -258,6 +338,42 @@ fn a_due_bounce_frame_is_full() {
 }
 
 #[test]
+fn spin_is_rearmed_by_the_first_frame_after_a_hidden_stretch() {
+    let mut app = running_app();
+    frame(&mut app);
+    assert!(spin_deadline(&app).is_some());
+    app.test_state_mut().window_state.minimized = true;
+    frame(&mut app);
+    let past = Instant::now() - Duration::from_secs(1);
+    app.frame_deadlines
+        .arm(DeadlineKind::Spin, past, Instant::now());
+    assert_eq!(spin_deadline(&app), Some(past));
+    app.test_state_mut().window_state.minimized = false;
+    let window = frame(&mut app);
+    assert!(
+        within(spin_deadline(&app), window, SPIN_FRAME.as_millis() as u64),
+        "{:?}",
+        spin_deadline(&app)
+    );
+}
+
+#[test]
+fn a_due_spin_frame_is_full() {
+    let mut app = running_app();
+    frame(&mut app);
+    let due = spin_deadline(&app).expect("armed by the first frame");
+    app.frame_policy.frame_presented(false, false);
+    assert!(!app.test_frame_policy_must_be_full());
+    let tree = app.last_tree.take().unwrap();
+    app.sync_status_motion_deadline(&tree, due);
+    assert!(
+        app.test_frame_policy_must_be_full(),
+        "the spin is time-driven"
+    );
+    app.last_tree = Some(tree);
+}
+
+#[test]
 fn a_due_deferred_motion_frame_is_full() {
     let mut app = waiting_app();
     app.test_state_mut().window_state.power_source = PowerSource::Battery;
@@ -280,6 +396,26 @@ fn motion_off_arms_nothing() {
     let mut app = waiting_app_with(settings);
     frame(&mut app);
     assert_eq!(armed(&app), (false, false));
+    let mut settings = SettingsState::default();
+    settings.sidebar.motion = false;
+    let mut running = running_app_with(settings);
+    frame(&mut running);
+    assert_eq!(spin_deadline(&running), None, "motion off arms no spin");
+}
+
+#[test]
+fn deferred_background_steps_the_spinner_on_the_250ms_ambient_grid() {
+    let mut app = running_app();
+    app.set_window_focus(false);
+    app.test_state_mut().window_state.power_source = PowerSource::Battery;
+    let window = frame(&mut app);
+    assert!(
+        within(app.test_motion_deadline(), window, 250),
+        "{:?}",
+        app.test_motion_deadline()
+    );
+    assert_eq!(spin_deadline(&app), None);
+    assert_eq!(app.test_bounce_deadline(), None);
 }
 
 #[test]
@@ -400,16 +536,102 @@ fn a_tile_only_bounces_when_an_animated_indicator_shows() {
         "running without appeal"
     );
     assert!(
-        tree_has_bounce(&tile_only_tree(true, false, 0, true)),
-        "running with appeal bounces"
+        !tree_has_bounce(&tile_only_tree(true, false, 0, true)),
+        "a running tile spins instead of bouncing"
     );
+    assert!(tree_has_spin(&tile_only_tree(true, false, 0, true)));
     assert!(
         !tree_has_bounce(&tile_only_tree(false, true, 0, true)),
         "agent_idle does not bounce even with appeal"
     );
+    assert!(
+        !tree_has_spin(&tile_only_tree(false, true, 0, true)),
+        "agent_idle does not spin"
+    );
     assert!(tree_has_bounce(&tile_only_tree(false, false, 1, true)));
 }
 
+#[test]
+fn a_working_tile_alone_arms_spin_and_no_bounce() {
+    let tree = tile_only_tree(true, false, 0, false);
+    assert!(tree_has_spin(&tree), "a running tile spins");
+    assert!(!tree_has_bounce(&tree), "a running tile never hops");
+    let mut app = running_app();
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(app.test_bounce_deadline(), None);
+    assert_eq!(app.test_motion_deadline(), None);
+}
+
+/// A tree with only the carousel (and an empty collapsed sidebar), whose cards all show a
+/// working agent, to isolate what a present card arms.
+fn working_cards_only_tree(app: &mut App, collapsed: bool) -> WidgetTree {
+    let mut tree = tree_with(app, false, false, false);
+    for n in &mut tree.nodes {
+        match n {
+            WidgetNode::Sidebar {
+                collapsed: c,
+                tiles,
+                current,
+                elsewhere,
+                ..
+            } => {
+                *c = collapsed;
+                tiles.clear();
+                current.clear();
+                elsewhere.clear();
+            }
+            WidgetNode::PreviewCarousel { cards, .. } => cards.iter_mut().for_each(|card| {
+                card.is_running = true;
+                card.is_agent_idle = false;
+                card.is_process = false;
+                card.is_waiting = false;
+                card.attention = None;
+            }),
+            _ => {}
+        }
+    }
+    tree.nodes
+        .retain(|n| !matches!(n, WidgetNode::MainTerminalContainer { .. }));
+    tree
+}
+
+#[test]
+fn a_working_card_alone_arms_spin_even_when_the_sidebar_is_collapsed() {
+    let mut app = running_app();
+    // #139: a carousel needs two rows.
+    app.test_seed_fake_session_inactive();
+    let tree = working_cards_only_tree(&mut app, true);
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| matches!(n, WidgetNode::PreviewCarousel { cards, .. } if !cards.is_empty())),
+        "the seeded project shows a card"
+    );
+    assert!(tree_has_spin(&tree), "the working card spins");
+    assert!(!tree_has_bounce(&tree), "the working card never hops");
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert!(spin_deadline(&app).is_some());
+    assert_eq!(armed(&app), (false, false));
+}
+
+#[test]
+fn a_hidden_carousels_working_card_arms_nothing() {
+    let mut app = running_app();
+    app.test_seed_fake_session_inactive();
+    let mut tree = working_cards_only_tree(&mut app, true);
+    assert!(
+        tree_has_spin(&tree),
+        "the carousel is shown and its card works"
+    );
+    // #139: a hidden carousel has no node at all.
+    tree.nodes
+        .retain(|n| !matches!(n, WidgetNode::PreviewCarousel { .. }));
+    assert!(!tree_has_spin(&tree));
+    app.sync_status_motion_deadline(&tree, Instant::now());
+    assert_eq!(spin_deadline(&app), None);
+    assert_eq!(armed(&app), (false, false));
+}
 #[test]
 fn a_plain_process_shows_a_grey_dot_and_does_not_arm_motion() {
     use crate::widget_tree::WidgetNode;
@@ -442,15 +664,21 @@ fn a_plain_process_shows_a_grey_dot_and_does_not_arm_motion() {
 }
 
 #[test]
-fn an_agent_working_arms_bounce_while_standby_arms_nothing() {
+fn an_agent_working_arms_spin_while_standby_arms_nothing() {
     use crate::widget_tree::WidgetNode;
     let mut run_app = running_app();
     frame(&mut run_app);
-    assert_eq!(armed(&run_app), (true, false), "working agent bounces");
+    assert_eq!(
+        armed(&run_app),
+        (false, false),
+        "working agent never bounces"
+    );
+    assert!(spin_deadline(&run_app).is_some(), "working agent spins");
 
     let mut idle_app = idle_agent_app();
     frame(&mut idle_app);
     assert_eq!(armed(&idle_app), (false, false), "idle agent stays still");
+    assert_eq!(spin_deadline(&idle_app), None);
 
     let tree = idle_app.test_build_widget_tree();
     let any = tree.nodes.iter().any(|n| match n {

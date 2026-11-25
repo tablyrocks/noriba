@@ -269,6 +269,7 @@ mod tests {
         use crate::widgets::{MotionPhase, RailMotion};
         let motion = Some(RailMotion {
             bounce: Some(MotionPhase(0.1)),
+            spin: None,
         });
         let rail = ProjectRail::new(Rect::default())
             .with_tiles(vec![RailTile::new("p")])

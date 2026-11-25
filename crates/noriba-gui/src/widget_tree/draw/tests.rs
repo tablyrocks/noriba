@@ -130,7 +130,7 @@ fn walks_1_node_per_variant() {
 #[test]
 fn the_node_drag_reaches_the_gallery_rail() {
     let mut tree = fixture_tree();
-    let plain = gallery_sidebar_from_node(&tree.nodes[0], None).expect("a sidebar");
+    let plain = gallery_sidebar_from_node(&tree.nodes[0], None, None).expect("a sidebar");
     assert_eq!(plain.rail.drag, None);
     let view = noriba_gallery::widgets::RailDragView {
         source: 0,
@@ -138,7 +138,7 @@ fn the_node_drag_reaches_the_gallery_rail() {
         grab_dy: 10.0,
     };
     tree.set_rail_drag(Some(view));
-    let dragged = gallery_sidebar_from_node(&tree.nodes[0], None).expect("a sidebar");
+    let dragged = gallery_sidebar_from_node(&tree.nodes[0], None, None).expect("a sidebar");
     assert_eq!(dragged.rail.drag, Some(view));
 }
 

@@ -330,3 +330,17 @@ tests = [
   "noriba-gui[test:wnd_proc_translation]::an_appearance_change_recolors_the_tray_even_while_the_handler_is_suspended",
   "noriba-gui[test:wnd_proc_translation]::setting_change_reacts_only_to_wheel_scroll_lines",
 ]
+
+[[item]]
+id = "STATUS-022"
+title = "The status popup draws a working agent's dot as the still spinner (the default dot motion has no phase, so the arc rests at 12 o'clock), never an emoji, while the tray icon keeps its single plain running dot"
+introduced = "v0.9.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_motion::tests::dot_motion_defaults_to_still",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_still_working_dot_starts_at_twelve_o_clock",
+  "noriba-gallery[test:no_emoji_in_status_paths]::popup_draws_no_emoji_for_every_mark",
+  "noriba-gui[lib]::status_item::icon::tests::every_tray_state_but_calm_paints_one_dot_in_its_color",
+  "gate:pixel-gallery",
+]

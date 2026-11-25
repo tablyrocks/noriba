@@ -1,8 +1,8 @@
 //! Terminal status marks (#158): the one status dot and the monochrome glyph marks every
 //! surface draws. Shared by `TerminalListItem`, `PreviewCard`, the labels and the tray popup.
 
-use super::status_motion::{Bounce, MotionPhase, bounce};
-use crate::primitives::{IconName, Rect};
+use super::status_motion::{Bounce, DotMotion, MotionPhase, bounce};
+use crate::primitives::{IconName, Rect, Spinner};
 use crate::tokens::{Palette, Rgb};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, HAlign, Paint, TextRun, VAlign};
@@ -96,12 +96,17 @@ impl StatusDot {
         }
     }
 
-    /// Only the dots that ask for the user or represent active agent work bounce (#177).
+    /// Only the dots that ask for the user bounce; a working agent spins instead (#177, #272).
     pub fn bounces(self) -> bool {
         matches!(
             self,
-            StatusDot::Waiting | StatusDot::Done | StatusDot::Error | StatusDot::Running
+            StatusDot::Waiting | StatusDot::Done | StatusDot::Error
         )
+    }
+
+    /// Only a working agent spins (#272): its dot is a spinner, not a disc.
+    pub fn spins(self) -> bool {
+        matches!(self, StatusDot::Running)
     }
 }
 
@@ -125,15 +130,63 @@ pub fn bounced_dot_bounds(
     }
 }
 
-/// Draw `dot` as an 8 px disc centred on `center`; with a bounce phase it hops and squashes, anchored on its bottom edge.
+/// Outer diameter of the working-agent spinner (#272).
+pub const SPINNER_PX: f32 = 9.0;
+/// Stroke width of the spinner's track ring and arc (#272).
+pub const SPINNER_STROKE_PX: f32 = 2.0;
+/// Alpha of the spinner's track ring (#272).
+pub const SPINNER_TRACK_ALPHA: f32 = 0.25;
+/// Length of the spinner's arc in degrees (#272).
+pub const SPINNER_SWEEP_DEG: f32 = 90.0;
+
+/// Draw the working-agent spinner (#272): a faint track ring and a 90° arc turning clockwise.
+/// Phase 0 starts the arc at 12 o'clock; `None` draws it at phase 0.
+pub fn draw_working_spinner(
+    canvas: &mut dyn Canvas,
+    center: (f32, f32),
+    color: Rgb,
+    phase: Option<MotionPhase>,
+) {
+    // The stroke is centred on this radius, so the outer diameter is `SPINNER_PX`.
+    let r = (SPINNER_PX - SPINNER_STROKE_PX) / 2.0;
+    canvas.stroke_rounded_rect(
+        Bounds {
+            left: center.0 - r,
+            top: center.1 - r,
+            right: center.0 + r,
+            bottom: center.1 + r,
+        },
+        r,
+        color.with_alpha(SPINNER_TRACK_ALPHA),
+        SPINNER_STROKE_PX,
+    );
+    let p = phase.map_or(0.0, |m| m.0);
+    Spinner {
+        center,
+        radius: r,
+        color: (color.r, color.g, color.b, 255),
+        // `stroke_arc` measures angle 0 at 3 o'clock; a quarter turn back puts phase 0 at 12.
+        phase: (p - 0.25).rem_euclid(1.0),
+        sweep_deg: SPINNER_SWEEP_DEG,
+        width: SPINNER_STROKE_PX,
+    }
+    .draw(canvas);
+}
+
+/// Draw `dot`: a working agent as the spinner (#272), any other dot as an 8 px disc that, with a bounce phase, hops and squashes anchored on its bottom edge.
 pub fn draw_status_dot(
     canvas: &mut dyn Canvas,
     palette: &Palette,
     center: (f32, f32),
     dot: StatusDot,
     on: DotSurface,
-    bounce_phase: Option<MotionPhase>,
+    motion: DotMotion,
 ) {
+    if dot.spins() {
+        draw_working_spinner(canvas, center, dot.color(palette, on), motion.spin);
+        return;
+    }
+    let bounce_phase = motion.bounce.filter(|_| dot.bounces());
     let bounds = bounced_dot_bounds(center, STATUS_DOT_PX, bounce_phase.map(bounce), 1.0);
     canvas.fill_rounded_rect(
         bounds,
@@ -238,17 +291,24 @@ mod tests {
     }
 
     #[test]
-    fn waits_and_running_bounce() {
+    fn waits_bounce_and_only_running_spins() {
         assert!(
-            StatusDot::Waiting.bounces()
-                && StatusDot::Done.bounces()
-                && StatusDot::Error.bounces()
-                && StatusDot::Running.bounces()
+            StatusDot::Waiting.bounces() && StatusDot::Done.bounces() && StatusDot::Error.bounces()
         );
         assert!(
-            !StatusDot::Failed.bounces()
+            !StatusDot::Running.bounces()
+                && !StatusDot::Failed.bounces()
                 && !StatusDot::AgentIdle.bounces()
                 && !StatusDot::Process.bounces()
+        );
+        assert!(StatusDot::Running.spins());
+        assert!(
+            !StatusDot::Waiting.spins()
+                && !StatusDot::Done.spins()
+                && !StatusDot::Error.spins()
+                && !StatusDot::Failed.spins()
+                && !StatusDot::AgentIdle.spins()
+                && !StatusDot::Process.spins()
         );
     }
 
@@ -314,9 +374,9 @@ mod tests {
             &mut c,
             &p,
             (20.0, 30.0),
-            StatusDot::Running,
+            StatusDot::AgentIdle,
             DotSurface::Panel,
-            None,
+            DotMotion::default(),
         );
         assert_eq!(c.cmds.len(), 1);
         let DrawCmd::FillRoundedRect {
@@ -338,6 +398,108 @@ mod tests {
         );
     }
 
+    /// Whether two angles are the same turn position (modulo 2π, 1e-4).
+    fn same_angle(a: f32, b: f32) -> bool {
+        use std::f32::consts::TAU;
+        let d = (a - b).rem_euclid(TAU);
+        d < 1e-4 || d > TAU - 1e-4
+    }
+
+    /// The commands of a working dot: the track ring and the arc.
+    fn working_cmds(on: DotSurface, motion: DotMotion) -> Vec<DrawCmd> {
+        let p = Palette::for_theme(noriba_config::AppTheme::default());
+        let mut c = RecordingCanvas::new(1.0);
+        draw_status_dot(&mut c, &p, (20.0, 30.0), StatusDot::Running, on, motion);
+        c.cmds
+    }
+
+    #[test]
+    fn a_working_dot_is_a_track_ring_and_a_quarter_arc() {
+        use super::super::status_motion::MotionPhase;
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        let p = Palette::for_theme(noriba_config::AppTheme::default());
+        let cmds = working_cmds(
+            DotSurface::Panel,
+            DotMotion {
+                bounce: None,
+                spin: Some(MotionPhase(0.25)),
+            },
+        );
+        assert_eq!(cmds.len(), 2, "{cmds:?}");
+        let r = (SPINNER_PX - SPINNER_STROKE_PX) / 2.0;
+        assert_eq!(r, 3.5);
+        let DrawCmd::StrokeRoundedRect {
+            bounds,
+            radius,
+            color,
+            width,
+        } = &cmds[0]
+        else {
+            panic!("{:?}", cmds[0]);
+        };
+        assert_eq!(
+            (bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (20.0 - r, 30.0 - r, 20.0 + r, 30.0 + r)
+        );
+        assert_eq!(*radius, r);
+        assert_eq!(*color, p.status_running.with_alpha(SPINNER_TRACK_ALPHA));
+        assert_eq!(*width, 2.0);
+        let DrawCmd::StrokeArc {
+            center,
+            radius,
+            start_rad,
+            sweep_rad,
+            color,
+            width,
+        } = &cmds[1]
+        else {
+            panic!("{:?}", cmds[1]);
+        };
+        assert_eq!((center.x, center.y), (20.0, 30.0));
+        assert_eq!(*radius, r);
+        assert!((sweep_rad - FRAC_PI_2).abs() < 1e-4);
+        assert_eq!(*width, 2.0);
+        assert_eq!(*color, p.status_running.with_alpha(1.0));
+        assert!(
+            same_angle(*start_rad, 0.25 * TAU - FRAC_PI_2),
+            "{start_rad}"
+        );
+    }
+
+    #[test]
+    fn a_still_working_dot_starts_at_twelve_o_clock() {
+        use std::f32::consts::FRAC_PI_2;
+        let cmds = working_cmds(DotSurface::Panel, DotMotion::default());
+        let DrawCmd::StrokeArc { start_rad, .. } = &cmds[1] else {
+            panic!("{:?}", cmds[1]);
+        };
+        assert!(same_angle(*start_rad, -FRAC_PI_2), "{start_rad}");
+    }
+
+    #[test]
+    fn a_working_dot_ignores_a_bounce_phase() {
+        use super::super::status_motion::MotionPhase;
+        let still = working_cmds(DotSurface::Panel, DotMotion::default());
+        let bounced = working_cmds(
+            DotSurface::Panel,
+            DotMotion {
+                bounce: Some(MotionPhase(0.1)),
+                spin: None,
+            },
+        );
+        assert_eq!(still, bounced);
+    }
+
+    #[test]
+    fn a_working_dot_on_the_header_uses_the_header_color() {
+        let p = Palette::for_theme(noriba_config::AppTheme::default());
+        let cmds = working_cmds(DotSurface::TerminalHeader, DotMotion::default());
+        let DrawCmd::StrokeArc { color, .. } = &cmds[1] else {
+            panic!("{:?}", cmds[1]);
+        };
+        assert_eq!(*color, p.status_running_on_header.with_alpha(1.0));
+    }
+
     #[test]
     fn a_bouncing_dot_hops_up_and_squashes_on_the_ground() {
         use super::super::status_motion::{BOUNCE_PERIOD, MotionPhase};
@@ -350,7 +512,10 @@ mod tests {
                 (20.0, 30.0),
                 StatusDot::Waiting,
                 DotSurface::Panel,
-                Some(MotionPhase(phase)),
+                DotMotion {
+                    bounce: Some(MotionPhase(phase)),
+                    spin: None,
+                },
             );
             let DrawCmd::FillRoundedRect { bounds, .. } = &c.cmds[0] else {
                 panic!()

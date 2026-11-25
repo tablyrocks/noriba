@@ -4,12 +4,14 @@
 use std::time::{Duration, Instant};
 
 use noriba_gallery::widgets::{
-    BOUNCE_FRAME, BOUNCE_HOP, BOUNCE_PERIOD, ProjectRail, SidebarPanel, TerminalListItem,
+    BOUNCE_FRAME, BOUNCE_HOP, BOUNCE_PERIOD, LabelPart, ProjectRail, SPIN_FRAME, SidebarPanel,
+    StatusDot, TerminalListItem,
 };
 
 use super::{App, DeadlineKind, WheelOutcome};
 use crate::state::window_state::MOTION_FRAME_DEFERRED_MS;
 use crate::widget_tree::WidgetNode;
+use crate::widget_tree::draw::{preview_card_badges, terminal_row_badges};
 
 impl App {
     /// Flip `AppState::sidebar_collapsed`. `sidebar_width` is left alone
@@ -110,35 +112,42 @@ impl App {
         }
     }
 
-    /// #140 / #158 (spec §6, option A): while an appealing dot bounces (a
-    /// waiting, error or done row, tile or visible card) and the motion
-    /// setting is on, frames are drawn only during the hop of each cycle:
-    /// the non-ambient `Bounce` deadline asks for one every `BOUNCE_FRAME`
+    /// #140 / #158 / #272: two motions share the motion setting. A *bounce*
+    /// is a wait, error or done dot that hops (an appealing row, tile or
+    /// visible card): frames are drawn only during the hop of each cycle, the
+    /// non-ambient `Bounce` deadline asking for one every `BOUNCE_FRAME`
     /// while the hop runs and for the next hop's start while it rests
-    /// (`next_bounce_frame`). Deferred (in the background while power-saving
-    /// with the opt-in) the hop is stepped instead: `SidebarMotion` rides the
-    /// 250 ms ambient grid and `Bounce` stays disarmed. A frame run because
-    /// either deadline is due must be full (the phase is a time-driven
-    /// visual no request covers). Nothing bouncing, or motion off, disarms
-    /// both.
+    /// (`next_bounce_frame`). A *spin* is a working agent's spinner (a row,
+    /// tile, card or the main header): the non-ambient `Spin` deadline asks
+    /// for a frame every `SPIN_FRAME` while one shows. Deferred (in the
+    /// background while power-saving with the opt-in) both are stepped
+    /// instead: `SidebarMotion` rides the 250 ms ambient grid and `Bounce` /
+    /// `Spin` stay disarmed. A frame run because any of these deadlines is
+    /// due must be full (the phase is a time-driven visual no request
+    /// covers). Nothing moving, or motion off, disarms all three.
     pub(super) fn sync_status_motion_deadline(
         &mut self,
         tree: &crate::widget_tree::WidgetTree,
         now: Instant,
     ) {
-        if [DeadlineKind::SidebarMotion, DeadlineKind::Bounce]
-            .into_iter()
-            .any(|kind| {
-                self.frame_deadlines
-                    .deadline_of(kind)
-                    .is_some_and(|at| at <= now)
-            })
-        {
+        if [
+            DeadlineKind::SidebarMotion,
+            DeadlineKind::Bounce,
+            DeadlineKind::Spin,
+        ]
+        .into_iter()
+        .any(|kind| {
+            self.frame_deadlines
+                .deadline_of(kind)
+                .is_some_and(|at| at <= now)
+        }) {
             self.frame_policy.note_external_change();
         }
-        if !(self.animations.sidebar_motion && tree_has_bounce(tree)) {
+        let (bounce, spin) = (tree_has_bounce(tree), tree_has_spin(tree));
+        if !(self.animations.sidebar_motion && (bounce || spin)) {
             self.frame_deadlines.disarm(DeadlineKind::SidebarMotion);
             self.frame_deadlines.disarm(DeadlineKind::Bounce);
+            self.frame_deadlines.disarm(DeadlineKind::Spin);
             return;
         }
         let interval_ms = self
@@ -147,16 +156,26 @@ impl App {
             .motion_frame_interval_ms(self.settings.power.battery_defer_background_ticks);
         if interval_ms == MOTION_FRAME_DEFERRED_MS {
             self.frame_deadlines.disarm(DeadlineKind::Bounce);
+            self.frame_deadlines.disarm(DeadlineKind::Spin);
             self.arm_ambient_deadline(
                 DeadlineKind::SidebarMotion,
                 now + Duration::from_millis(interval_ms),
             );
         } else {
             self.frame_deadlines.disarm(DeadlineKind::SidebarMotion);
-            self.arm_frame_deadline(
-                DeadlineKind::Bounce,
-                next_bounce_frame(now, self.animations.motion_origin),
-            );
+            if bounce {
+                self.arm_frame_deadline(
+                    DeadlineKind::Bounce,
+                    next_bounce_frame(now, self.animations.motion_origin),
+                );
+            } else {
+                self.frame_deadlines.disarm(DeadlineKind::Bounce);
+            }
+            if spin {
+                self.arm_frame_deadline(DeadlineKind::Spin, now + SPIN_FRAME);
+            } else {
+                self.frame_deadlines.disarm(DeadlineKind::Spin);
+            }
         }
     }
 }
@@ -174,11 +193,11 @@ pub(crate) fn next_bounce_frame(now: Instant, origin: Instant) -> Instant {
     }
 }
 
-/// #158: whether any dot that bounces is in the tree: an appealing sidebar
-/// row or rail tile, or an appealing card of a carousel that is present (a
-/// hidden carousel, #139, has no node). A running dot never moves, so it does
-/// not count; the rail's tile dot only appeals when a wait, error or done
-/// indicator shows.
+/// #158 / #272: whether any dot that bounces is in the tree: an appealing
+/// sidebar row or an appealing card of a carousel that is present (a hidden
+/// carousel, #139, has no node) whose status dot `bounces()` (a wait, error or
+/// done mark; a working agent spins instead, see `tree_has_spin`), or a rail
+/// tile whose indicator bounces.
 pub(crate) fn tree_has_bounce(tree: &crate::widget_tree::WidgetTree) -> bool {
     tree.nodes.iter().any(|n| match n {
         WidgetNode::Sidebar {
@@ -188,9 +207,53 @@ pub(crate) fn tree_has_bounce(tree: &crate::widget_tree::WidgetTree) -> bool {
             ..
         } => {
             tiles.iter().any(|t| t.rail_tile().bounces())
-                || current.iter().chain(elsewhere).any(|r| r.appeal)
+                || current.iter().chain(elsewhere).any(|r| {
+                    r.appeal
+                        && terminal_row_badges(r)
+                            .status_dot()
+                            .is_some_and(StatusDot::bounces)
+                })
         }
-        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| c.appeal),
+        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| {
+            c.appeal
+                && preview_card_badges(c)
+                    .status_dot()
+                    .is_some_and(StatusDot::bounces)
+        }),
+        _ => false,
+    })
+}
+
+/// #272: whether any working-agent spinner is in the tree: a sidebar row, a
+/// rail tile, a present carousel card, or the main header's status label.
+/// The spin does not depend on `appeal`.
+pub(crate) fn tree_has_spin(tree: &crate::widget_tree::WidgetTree) -> bool {
+    tree.nodes.iter().any(|n| match n {
+        WidgetNode::Sidebar {
+            tiles,
+            current,
+            elsewhere,
+            ..
+        } => {
+            tiles.iter().any(|t| t.rail_tile().spins())
+                || current.iter().chain(elsewhere).any(|r| {
+                    terminal_row_badges(r)
+                        .status_dot()
+                        .is_some_and(StatusDot::spins)
+                })
+        }
+        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| {
+            preview_card_badges(c)
+                .status_dot()
+                .is_some_and(StatusDot::spins)
+        }),
+        WidgetNode::MainTerminalContainer {
+            status_label: Some(label),
+            ..
+        } => label
+            .parts
+            .iter()
+            .any(|p| matches!(p, LabelPart::Dot(d) if d.spins())),
         _ => false,
     })
 }

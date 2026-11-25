@@ -232,6 +232,7 @@ fn an_active_row_in_a_background_window_hops_its_dot() {
         .with_badges(waiting_badges(WaitKind::Done));
     let moved = still.clone().with_motion(Some(RowMotion {
         bounce: Some(MotionPhase(0.1)),
+        spin: None,
     }));
     assert!(moved.attention_fill(&p).is_none(), "still no tint");
     assert_ne!(
@@ -246,6 +247,7 @@ fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
     let p = Palette::cool_dark();
     let hop = Some(RowMotion {
         bounce: Some(MotionPhase(0.1)),
+        spin: None,
     });
     let waiting = item().with_badges(waiting_badges(WaitKind::Permission));
     let moved = waiting.clone().with_motion(hop);
@@ -261,14 +263,45 @@ fn an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does() {
         dot_cmds(&draw_cmds(&idle, &p)),
         dot_cmds(&draw_cmds(&idle.clone().with_motion(hop), &p))
     );
+    // #272: a working agent spins instead of hopping, so a bounce phase leaves it alone
+    // and only a spin phase moves the arc.
     let running = item().with_badges(TerminalBadges {
         running: true,
         ..Default::default()
     });
-    assert_ne!(
-        dot_cmds(&draw_cmds(&running, &p)),
-        dot_cmds(&draw_cmds(&running.clone().with_motion(hop), &p))
+    assert_eq!(
+        draw_cmds(&running, &p),
+        draw_cmds(&running.clone().with_motion(hop), &p)
     );
+    let arc_start = |motion: Option<RowMotion>| {
+        draw_cmds(&running.clone().with_motion(motion), &p)
+            .iter()
+            .find_map(|c| match c {
+                noriba_render::DrawCmd::StrokeArc { start_rad, .. } => Some(*start_rad),
+                _ => None,
+            })
+            .expect("a working row draws a spinner arc")
+    };
+    let spin = |phase: f32| {
+        Some(RowMotion {
+            bounce: None,
+            spin: Some(MotionPhase(phase)),
+        })
+    };
+    assert_ne!(arc_start(spin(0.0)), arc_start(spin(0.5)));
+    // Nothing but the arc moves between two spin phases: the track ring, marks and text stay put.
+    let without_arc = |motion: Option<RowMotion>| {
+        let cmds = draw_cmds(&running.clone().with_motion(motion), &p);
+        let arcs = cmds
+            .iter()
+            .filter(|c| matches!(c, noriba_render::DrawCmd::StrokeArc { .. }))
+            .count();
+        assert_eq!(arcs, 1, "exactly one spinner arc");
+        cmds.into_iter()
+            .filter(|c| !matches!(c, noriba_render::DrawCmd::StrokeArc { .. }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(without_arc(spin(0.0)), without_arc(spin(0.5)));
 }
 
 #[test]
@@ -283,6 +316,7 @@ fn a_bouncing_row_moves_only_its_dot() {
     // The hop peak: the dot is 7 px up and stretched.
     let b = a.clone().with_motion(Some(RowMotion {
         bounce: Some(MotionPhase(0.46 * 650.0 / 2400.0)),
+        spin: None,
     }));
     let (still, hopped) = (draw_cmds(&a, &p), draw_cmds(&b, &p));
     let dot = |c: &noriba_render::DrawCmd| {

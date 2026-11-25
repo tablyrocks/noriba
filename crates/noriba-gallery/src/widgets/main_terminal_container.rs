@@ -9,6 +9,7 @@ use crate::primitives::{
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
+use crate::widgets::status_motion::MotionPhase;
 use crate::widgets::{
     DotSurface, IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant,
     StatusLabel, TerminalBackdrop, draw_status_label,
@@ -69,6 +70,8 @@ pub struct MainTerminalContainer {
     previews_button: Option<PreviewsButton>,
     previews_state: InteractionState,
     previews_label: Option<String>,
+    /// #272: spin phase of a working agent's header dot; `None` = a still arc.
+    spin: Option<MotionPhase>,
 }
 
 impl MainTerminalContainer {
@@ -120,7 +123,14 @@ impl MainTerminalContainer {
             previews_button: None,
             previews_state: InteractionState::Idle,
             previews_label: None,
+            spin: None,
         }
+    }
+
+    /// #272: the spin phase of this frame for a working agent's header dot.
+    pub fn with_spin(mut self, spin: Option<MotionPhase>) -> Self {
+        self.spin = spin;
+        self
     }
 
     /// #139: shows the previews button (`None` leaves the header as it was).
@@ -473,6 +483,7 @@ impl MainTerminalContainer {
                 label,
                 Self::STATUS_LABEL_STYLE,
                 DotSurface::TerminalHeader,
+                self.spin,
             );
         }
 
@@ -763,6 +774,36 @@ mod tests {
             assert!(drawn(cp), "{kind:?} should draw {cp:?}");
             assert!(!drawn(other));
         }
+    }
+
+    #[test]
+    fn with_spin_reaches_the_status_label() {
+        use crate::widgets::{LabelPart, StatusDot};
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        use std::rc::Rc;
+
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::cool_dark();
+        let c = container()
+            .with_status_label(Some(StatusLabel::new(
+                vec![LabelPart::Dot(StatusDot::Running)],
+                StatusTone::Running,
+            )))
+            .with_spin(Some(MotionPhase(0.5)));
+        let mut canvas = RecordingCanvas::new(1.0);
+        c.draw_above_body(&mut canvas, &fonts, &palette);
+        let starts: Vec<f32> = canvas
+            .cmds
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCmd::StrokeArc { start_rad, .. } => Some(*start_rad),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts.len(), 1, "{starts:?}");
+        let d = (starts[0] - FRAC_PI_2).rem_euclid(TAU);
+        assert!(d < 1e-4 || d > TAU - 1e-4, "{}", starts[0]);
     }
 
     #[test]

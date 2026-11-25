@@ -15,7 +15,7 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, STATUS_DOT_PX, draw_mark, draw_status_dot,
 };
-use crate::widgets::status_motion::RowMotion;
+use crate::widgets::status_motion::{DotMotion, RowMotion};
 pub use crate::widgets::terminal_badges::{TerminalBadges, WaitKind, elision_margin_for};
 use noriba_render::Canvas;
 
@@ -42,7 +42,7 @@ pub struct TerminalListItem {
     pub secondary_truncate: TruncateMode,
     /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
     pub trailing: Option<String>,
-    /// #158: the bounce phase of this frame; None = a still dot.
+    /// #158 / #272: the bounce and spin phases of this frame; None = a still dot.
     pub motion: Option<RowMotion>,
 }
 
@@ -364,8 +364,9 @@ impl TerminalListItem {
 
     /// The status dot in its slot left of the name, then the right-to-left mark stack
     /// (see `TerminalBadges::stack`), one 16px slot + 4px gap each, matching
-    /// `elision_margin_for`. The dot bounces when a phase is passed and it `bounces()`;
-    /// the gui passes one only for an appealing row.
+    /// `elision_margin_for`. The dot bounces when a bounce phase is passed and it `bounces()`;
+    /// the gui passes one only for an appealing row. A working agent's dot spins with the
+    /// spin phase instead (#272), which does not depend on appeal.
     fn draw_badges(
         &self,
         canvas: &mut dyn Canvas,
@@ -374,8 +375,11 @@ impl TerminalListItem {
         mark_color: Rgb,
     ) {
         if let (Some(dot), Some(center)) = (self.badges.status_dot(), self.status_dot_center()) {
-            let bounce = self.motion.and_then(|m| m.bounce).filter(|_| dot.bounces());
-            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, bounce);
+            let motion = self.motion.map_or_else(DotMotion::default, |m| DotMotion {
+                bounce: m.bounce,
+                spin: m.spin,
+            });
+            draw_status_dot(canvas, palette, center, dot, DotSurface::Panel, motion);
         }
         for (kind, rect) in self.badge_rects() {
             draw_mark(canvas, fonts, rect, kind, mark_color);

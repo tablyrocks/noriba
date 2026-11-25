@@ -9,6 +9,11 @@ pub const BOUNCE_HOP: Duration = Duration::from_millis(650);
 /// Redraw interval while the dot hops (about 30 fps); the rest of the cycle needs no frames.
 pub const BOUNCE_FRAME: Duration = Duration::from_millis(33);
 
+/// One full turn of the working-agent spinner (#272).
+pub const SPIN_PERIOD: Duration = Duration::from_millis(900);
+/// Redraw interval while a spinner shows (about 15 fps).
+pub const SPIN_FRAME: Duration = Duration::from_millis(66);
+
 /// Keyframes of the hop from the approved mockup: `(hop time, dy px, sx, sy)`.
 const BOUNCE_KEYS: [(f32, f32, f32, f32); 6] = [
     (0.0, 0.0, 1.0, 1.0),
@@ -79,16 +84,26 @@ impl MotionPhase {
     }
 }
 
-/// Motion state of one terminal row (#158): the bounce phase of its appealing dot.
+/// The motion of one status dot this frame: a bounce phase (only for dots that bounce)
+/// and a spin phase (only for dots that spin); `None` draws the dot still.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct DotMotion {
+    pub bounce: Option<MotionPhase>,
+    pub spin: Option<MotionPhase>,
+}
+
+/// Motion state of one terminal row (#158, #272): the bounce phase of its appealing dot and the spin phase of a working agent.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RowMotion {
     pub bounce: Option<MotionPhase>,
+    pub spin: Option<MotionPhase>,
 }
 
-/// Motion state of one project tile (#158): the bounce phase of its appealing dot.
+/// Motion state of one project tile (#158, #272): the bounce phase of its appealing dot and the spin phase of a working agent.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RailMotion {
     pub bounce: Option<MotionPhase>,
+    pub spin: Option<MotionPhase>,
 }
 
 #[cfg(test)]
@@ -118,6 +133,23 @@ mod tests {
         assert_eq!(BOUNCE_PERIOD, Duration::from_millis(2400));
         assert_eq!(BOUNCE_HOP, Duration::from_millis(650));
         assert_eq!(BOUNCE_FRAME, Duration::from_millis(33));
+    }
+
+    #[test]
+    fn the_spin_cycle_matches_the_spec() {
+        assert_eq!(SPIN_PERIOD, Duration::from_millis(900));
+        assert_eq!(SPIN_FRAME, Duration::from_millis(66));
+    }
+
+    #[test]
+    fn dot_motion_defaults_to_still() {
+        assert_eq!(
+            DotMotion::default(),
+            DotMotion {
+                bounce: None,
+                spin: None
+            }
+        );
     }
 
     #[test]

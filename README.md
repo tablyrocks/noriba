@@ -31,8 +31,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Status marks** (v0.5.32): every surface shows a terminal's status as one colored dot —
   amber waiting, green done, red error or failed, blue agent working, grey plain process — in
   colors tuned per theme, and everything else (messaging, exited, bell, viewer, disconnected,
-  remote OS) as a monochrome icon. A wait that wants you bounces; nothing else moves. The tray
-  / menu bar dot uses the same colors and priority as the project rail.
+  remote OS) as a monochrome icon. A wait that wants you bounces, and a working agent spins
+  (v0.10.0, #272) so it never looks like a ready one; nothing else moves. The tray / menu bar
+  dot uses the same colors and priority as the project rail.
 - **Tray and menu bar status** (v0.5.28, #144): an always-on notification-area icon on Windows
   and menu bar item on macOS show calm, agent working (blue dot), or needs-you (amber/red dot with
   count). Clicking it opens a `StatusPopup` widget listing Waiting, Error, Done, Agent working and

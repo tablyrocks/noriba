@@ -10,6 +10,7 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{
     BADGE_SIZE_PX, BadgeKind, DotSurface, StatusDot, draw_mark, draw_status_dot,
 };
+use crate::widgets::status_motion::DotMotion;
 use noriba_render::{Bounds, Canvas, ClipShape, HAlign, TextRun, VAlign};
 
 /// Width of the popup (DIP).
@@ -356,7 +357,7 @@ fn draw_row(
             (slot.x + slot.width / 2.0, slot.y + slot.height / 2.0),
             dot,
             DotSurface::Panel,
-            None,
+            DotMotion::default(),
         ),
         PopupMark::Badge(kind) => draw_mark(canvas, fonts, slot, kind, title_color),
     }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::state::remote::badge_for_os;
-use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion};
+use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion, SPIN_PERIOD};
 
 /// v0.5.16: rebuilds the gallery `Sidebar` (rail + panel) from the tree's
 /// `WidgetNode::Sidebar`, pushes its hit targets and draws it, then the hover
@@ -40,9 +40,11 @@ pub(super) fn draw_sidebar(
     // #140: one phase per cycle, read once so every badge of the frame
     // moves together; with motion off nothing is computed or passed on.
     let motion_on = animations.sidebar_motion;
-    // #158: rows and tiles only bounce; one phase for every appealing mark of the frame.
+    // #158: one bounce phase for every appealing mark of the frame.
     let bounce = motion_on.then(|| animations.motion_phase(now, BOUNCE_PERIOD));
-    let Some(sidebar) = gallery_sidebar_from_node(node, bounce) else {
+    // #272: one spin phase for every working agent; it never depends on `appeal`.
+    let spin = motion_on.then(|| animations.motion_phase(now, SPIN_PERIOD));
+    let Some(sidebar) = gallery_sidebar_from_node(node, bounce, spin) else {
         return;
     };
 
@@ -134,10 +136,12 @@ pub(super) fn draw_sidebar(
 /// #239: the gallery `Sidebar` (rail + panel) that `draw_sidebar` draws for
 /// `node`, rebuilt from the tree's `WidgetNode::Sidebar`; `None` for any
 /// other node. The drop of a rail drag reads the rail geometry through
-/// this, so draw and drop never compute it twice.
+/// this, so draw and drop never compute it twice. `bounce` / `spin` are the
+/// motion phases of the frame (`None` = still; the drop passes `None, None`).
 pub(crate) fn gallery_sidebar_from_node(
     node: &WidgetNode,
     bounce: Option<MotionPhase>,
+    spin: Option<MotionPhase>,
 ) -> Option<Sidebar> {
     let WidgetNode::Sidebar {
         rect,
@@ -154,9 +158,7 @@ pub(crate) fn gallery_sidebar_from_node(
     else {
         return None;
     };
-    let rail_motion = bounce.map(|phase| RailMotion {
-        bounce: Some(phase),
-    });
+    let rail_motion = (bounce.is_some() || spin.is_some()).then_some(RailMotion { bounce, spin });
 
     let rail = ProjectRail::new(Rect::default())
         .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
@@ -165,10 +167,10 @@ pub(crate) fn gallery_sidebar_from_node(
         .with_drag(*drag);
     let mut panel = SidebarPanel::new(Rect::default());
     if let Some(heading) = current_heading {
-        panel = panel.with_current(section(heading, current, bounce));
+        panel = panel.with_current(section(heading, current, bounce, spin));
     }
     if let Some(heading) = elsewhere_heading {
-        panel = panel.with_elsewhere(section(heading, elsewhere, bounce));
+        panel = panel.with_elsewhere(section(heading, elsewhere, bounce, spin));
     }
     Some(
         Sidebar::new(*rect, *collapsed)
@@ -215,15 +217,22 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (right > x && bottom > y).then(|| Rect::new(x, y, right - x, bottom - y))
 }
 
-fn section(heading: &str, rows: &[TerminalRow], bounce: Option<MotionPhase>) -> PanelSection {
+fn section(
+    heading: &str,
+    rows: &[TerminalRow],
+    bounce: Option<MotionPhase>,
+    spin: Option<MotionPhase>,
+) -> PanelSection {
     PanelSection {
         heading: heading.to_string(),
         items: rows
             .iter()
             .map(|row| {
-                // #158: only an appealing row carries a phase; a quiet row draws a still dot.
-                let motion = bounce.map(|phase| RowMotion {
-                    bounce: row.appeal.then_some(phase),
+                // #158: only an appealing row carries a bounce phase; #272: the
+                // spin phase goes to every row (only a working agent uses it).
+                let motion = (bounce.is_some() || spin.is_some()).then(|| RowMotion {
+                    bounce: bounce.filter(|_| row.appeal),
+                    spin,
                 });
                 terminal_row_to_item(row, motion)
             })
@@ -254,7 +263,7 @@ pub(super) fn terminal_row_to_item(
     item
 }
 
-fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
+pub(crate) fn terminal_row_badges(row: &TerminalRow) -> TerminalBadges {
     TerminalBadges {
         running: row.is_running,
         agent_idle: row.is_agent_idle,

@@ -236,6 +236,7 @@ impl RemoteInputPopover<'_> {
                 status,
                 RemoteInputPanelLayout::STATUS_STYLE,
                 DotSurface::Panel,
+                None,
             );
         }
     }
