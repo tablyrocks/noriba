@@ -1,5 +1,6 @@
 //! The #158 unified status marks on the Widgets page: every status dot on both surfaces it sits
-//! on, every monochrome glyph mark, and a row and a card caught at the top of the bounce.
+//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, and a working
+//! agent's row caught mid-spin (#272).
 //! Kept apart from `widget_sections` to keep that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text};
@@ -65,7 +66,7 @@ pub fn draw_status_marks_section(
         fonts,
         palette,
         y,
-        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex",
+        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex, working spinner",
     );
     y += CAPTION_HEIGHT;
 
@@ -151,7 +152,7 @@ pub fn draw_status_marks_section(
     })
     .draw(canvas, fonts, palette, shadow);
 
-    // The working agent row, caught a quarter turn into the spin, beside the waiting card.
+    // The working agent row, caught an eighth of a turn into the spin, beside the waiting card.
     let working = TerminalBadges {
         running: true,
         ..TerminalBadges::default()
