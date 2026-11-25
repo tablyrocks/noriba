@@ -279,7 +279,7 @@ fn topmost_round_rect_near(cmds: &[DrawCmd], near: Rect) -> Rect {
         .expect("a disc near the rect")
 }
 
-fn count_strokes(cmds: &[DrawCmd]) -> usize {
+pub(super) fn count_strokes(cmds: &[DrawCmd]) -> usize {
     cmds.iter()
         .filter(|c| {
             matches!(

@@ -82,14 +82,15 @@ impl RailTile {
     }
 
     /// #158, #177: whether this tile's dot hops: it appeals and shows an indicator
-    /// whose dot bounces (waiting, error, done, and running hop; agent_idle and process
-    /// never move). The draw path and the frame scheduler both ask this.
+    /// whose dot bounces (waiting, error and done hop; a running tile spins instead (#272);
+    /// agent_idle and process never move). The draw path and the frame scheduler both ask this.
     pub fn bounces(&self) -> bool {
         self.appeal && self.status_indicator().is_some_and(|i| i.dot().bounces())
     }
 
     /// #272: whether this tile's dot is the working spinner (a running tile shows an
-    /// indicator whose dot spins). The draw path and the frame scheduler both ask this.
+    /// indicator whose dot spins). The frame scheduler asks this; the draw path asks the same
+    /// question of the indicator's dot.
     pub fn spins(&self) -> bool {
         self.status_indicator().is_some_and(|i| i.dot().spins())
     }

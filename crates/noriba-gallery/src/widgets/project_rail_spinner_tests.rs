@@ -1,7 +1,7 @@
 //! #272: the rail tile draws a running project as the working spinner (split out of
 //! `project_rail_tests.rs` to keep that file under the ~1,000 line guideline).
 
-use super::tests::{bouncing, disc_of_width, draw_rail, rail};
+use super::tests::{bouncing, count_strokes, disc_of_width, draw_rail, rail};
 use super::*;
 use crate::widgets::{MotionPhase, SPINNER_PX};
 use noriba_render::DrawCmd;
@@ -18,7 +18,9 @@ fn spinner_of(cmds: &[DrawCmd]) -> (Bounds, noriba_render::Point, f32) {
     let ring = cmds
         .iter()
         .filter_map(|c| match c {
-            DrawCmd::StrokeRoundedRect { bounds, .. } if bounds.right - bounds.left < 12.0 => {
+            DrawCmd::StrokeRoundedRect { bounds, .. }
+                if bounds.right - bounds.left < SPINNER_PX + 1.0 =>
+            {
                 Some(*bounds)
             }
             _ => None,
@@ -57,6 +59,8 @@ fn a_running_tile_spins_on_its_halo() {
         "no dy at rest"
     );
 
+    // Tile border + the spinner's track ring + its arc, nothing else.
+    assert_eq!(count_strokes(&still), 3);
     let (ring, arc_center, start0) = spinner_of(&still);
     assert!(((ring.left + ring.right) / 2.0 - c.0).abs() < 1e-3);
     assert!(((ring.top + ring.bottom) / 2.0 - c.1).abs() < 1e-3);
