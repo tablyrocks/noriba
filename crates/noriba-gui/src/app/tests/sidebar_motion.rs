@@ -216,7 +216,7 @@ fn a_wait_and_a_working_agent_arm_both_bounce_and_spin() {
 }
 
 #[test]
-fn a_working_header_arms_spin_with_the_sidebar_collapsed_and_previews_hidden() {
+fn a_working_header_alone_arms_spin() {
     let mut app = running_app();
     let mut tree = app.test_build_widget_tree();
     tree.nodes.retain(|n| {
