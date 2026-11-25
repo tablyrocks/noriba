@@ -106,7 +106,7 @@ paths = [
   "crates/noriba-gui/src/status_item/icon.rs",
 ]
 steps = """
-1. Run `cargo run -p noriba-gallery -- --theme sky-light` and `--theme cool-dark`; scroll to "Status marks (#158)" and check the dots on the panel and on the terminal header, the glyph marks , the working spinner, and the bounce apex row and card
+1. Run `cargo run -p noriba-gallery -- --theme sky-light` and `--theme cool-dark`; scroll to "Status marks (#158)" and check the dots on the panel and on the terminal header, the glyph marks, the working spinner, and the bounce apex row and card
 2. In noriba with a Light and a Dark theme, make agents wait (permission), finish and fail so the sidebar row, the rail tile, the preview card and the main header each show the dots; add a plain `sleep 600` for the grey dot
 3. Look at the tray icon / menu bar item and its popup in a light and a dark OS appearance
 """
