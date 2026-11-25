@@ -42,7 +42,7 @@ pub struct TerminalListItem {
     pub secondary_truncate: TruncateMode,
     /// spec D8: text drawn between the secondary text and the badges (the wait age); None = nothing.
     pub trailing: Option<String>,
-    /// #158: the bounce phase of this frame; None = a still dot.
+    /// #158 / #272: the bounce and spin phases of this frame; None = a still dot.
     pub motion: Option<RowMotion>,
 }
 

@@ -146,7 +146,7 @@ pub struct ProjectRail {
     pub tiles: Vec<RailTile>,
     pub scroll_y: f32,
     pub collapsed: bool,
-    /// #158: the bounce phase to draw this frame.
+    /// #158 / #272: the bounce and spin phases to draw this frame.
     pub motion: Option<RailMotion>,
     /// #239: the reorder drag in progress, if any.
     pub drag: Option<RailDragView>,

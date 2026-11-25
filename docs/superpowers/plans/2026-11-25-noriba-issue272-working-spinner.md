@@ -78,20 +78,20 @@
   pub struct Spinner { pub center, pub radius, pub color, pub phase, pub sweep_deg: f32, pub width: f32 }
   ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `status_motion.rs`: `the_spin_cycle_matches_the_spec` asserts `SPIN_PERIOD == 900 ms` and `SPIN_FRAME == 66 ms`.
   - `status_motion.rs`: `dot_motion_defaults_to_still` asserts `DotMotion::default() == DotMotion { bounce: None, spin: None }`.
   - `spinner.rs`: `draw_uses_the_given_sweep_and_width` builds a `Spinner` with `sweep_deg: 90.0, width: 2.0` and checks that the recorded `StrokeArc` has `sweep_rad == 90°.to_radians()` and `width == 2.0`.
-- [ ] **Step 2: Run the tests and see them fail to compile.** `cargo test -p noriba-gallery status_motion spinner`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and see them fail to compile.** `cargo test -p noriba-gallery status_motion spinner`
+- [x] **Step 3: Implement.**
   - Add the constants and `DotMotion`.
   - Add `spin: Option<MotionPhase>` to `RowMotion` and `RailMotion`, and update their doc comments (bounce phase + spin phase).
   - `Spinner::draw` uses `self.sweep_deg.to_radians()` and `self.width`.
   - Update the three existing spinner tests and `snapshot.rs` to pass `sweep_deg: 270.0, width: 1.5`, so the `spinner` baseline is byte-for-byte the same.
   - Rewrite the module comment of `spinner.rs`: it is the stroke primitive, used by the working-agent spinner (#272) and the gallery snapshot.
   - Fix every `RowMotion { bounce: … }` / `RailMotion { bounce: … }` literal in the workspace to add `spin: None`, so behavior is unchanged in this task: `rg "RowMotion \{|RailMotion \{" crates`.
-- [ ] **Step 4: Run the tests, then the checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --no-run`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit and create the draft PR.**
+- [x] **Step 4: Run the tests, then the checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --no-run`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit and create the draft PR.**
   - Commit: `feat(gallery): add the spin phase and a configurable spinner arc (#272)`
   - Push: `git push -u origin feature/issue-272-working-spinner`
   - Draft PR: `gh pr create --draft --title "Sidebar: show a working agent as a spinner (#272)" --body "Closes #272. Spec: docs/superpowers/specs/2026-11-25-noriba-issue272-working-spinner-design.md. Plan: docs/superpowers/plans/2026-11-25-noriba-issue272-working-spinner.md"`
@@ -116,7 +116,7 @@
   pub fn draw_status_dot(canvas, palette, center, dot, on: DotSurface, motion: DotMotion);
   ```
 
-- [ ] **Step 1: Write the failing tests** in `status_badges.rs`.
+- [x] **Step 1: Write the failing tests** in `status_badges.rs`.
   - Replace `waits_and_running_bounce` with `waits_bounce_and_only_running_spins`:
     - Waiting, Done and Error bounce.
     - Running, Failed, AgentIdle and Process do not bounce.
@@ -130,8 +130,8 @@
   - `a_still_dot_is_one_8px_disc_centred` uses `StatusDot::AgentIdle` instead of Running.
   - Header variant: `draw_status_dot(Running, TerminalHeader, …)` uses `status_running_on_header`.
   - Compare angles with a `rem_euclid(TAU)` helper and a 1e-4 tolerance.
-- [ ] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery status_badges`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery status_badges`
+- [x] **Step 3: Implement.**
   - `bounces()` becomes `matches!(self, Waiting | Done | Error)`, and `spins()` is new. Update both doc comments (#272).
   - `draw_working_spinner`:
     - Track: `canvas.stroke_rounded_rect(Bounds{center ± r}, r, color.with_alpha(SPINNER_TRACK_ALPHA), SPINNER_STROKE_PX)` with `r = (SPINNER_PX - SPINNER_STROKE_PX) / 2.0`.
@@ -146,8 +146,8 @@
   - Update the rows' "Running hops" tests to "Running spins":
     - `terminal_list_item_badge_tests.rs::an_inactive_appealing_dot_hops_and_an_agent_idle_dot_never_does` (`:244`, the running part at `:264-271`): a running row with a spin phase records a `StrokeArc` whose start depends on the phase, and nothing else moves.
     - `terminal_badges.rs::running_bounces_and_agent_idle_stays_still`: rename it to `running_spins_and_agent_idle_stays_still`.
-- [ ] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit, push, and post a review comment to the PR.**
+- [x] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit, push, and post a review comment to the PR.**
   - Commit: `feat(gallery): draw a working agent's status dot as a spinner (#272)`
   - `gh pr comment <PR> --body "<task 2 review verdict>"`
 
@@ -165,23 +165,23 @@
   impl MainTerminalContainer { pub fn with_spin(self, spin: Option<MotionPhase>) -> Self }
   ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `preview_card.rs`: rewrite `a_bouncing_card_dot_moves_and_nothing_else`.
     - A waiting card with `DotMotion { bounce: Some(0.1), .. }` still hops.
     - A running card with `DotMotion { spin: Some(MotionPhase(0.5)), .. }` differs from the same card with `spin: Some(MotionPhase(0.0))` only in the `StrokeArc` start angle.
     - An AgentIdle card stays still.
   - `status_label.rs`: `a_running_label_spins_with_the_given_phase`. A label with `LabelPart::Dot(Running)`, drawn with `spin = Some(MotionPhase(0.5))`, records a `StrokeArc` with start ≡ π/2. With `None`, the start ≡ 3π/2.
   - `main_terminal_container.rs`: `with_spin_reaches_the_status_label`. With `with_spin(Some(MotionPhase(0.5)))`, the recorded `StrokeArc` start ≡ π/2.
-- [ ] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery preview_card status_label main_terminal_container`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery preview_card status_label main_terminal_container`
+- [x] **Step 3: Implement.**
   - `PreviewCard.motion: DotMotion`. Its default is `DotMotion::default()`.
   - `draw_status_label` passes `DotMotion { bounce: None, spin }`. The header dot never bounces (unchanged).
   - `MainTerminalContainer` stores `spin` and passes it to `draw_status_label`.
   - `browser_header` and `remote_input_panel` pass `None`.
   - Update the gallery and other callers of `with_motion` (`status_marks_section.rs:143`, `noriba-gui/src/widget_tree/draw/preview.rs:166`). For now, pass `DotMotion { bounce: <the old phase>, spin: None }`; Task 6 adds the spin phase.
   - If `preview_card.rs` passes 1,000 lines, move its tests out (see Global Constraints) in a separate commit first: `refactor(gallery): move preview_card tests into their own file (#272)`.
-- [ ] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --no-run`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gallery): pass a spin phase to preview cards and the header status label (#272)`
+- [x] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --no-run`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gallery): pass a spin phase to preview cards and the header status label (#272)`
 
 ### Task 4: The rail tile draws the working spinner
 
@@ -193,7 +193,7 @@
 - Consumes: `draw_working_spinner`, `RailMotion::spin`
 - Produces: `impl RailTile { pub fn spins(&self) -> bool /* status_indicator().is_some_and(|i| i.dot().spins()) */ }`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Replace `an_appealing_running_tile_bounces_its_dot` (`:334`) with `a_running_tile_spins_on_its_halo`:
     - The tile records the 12 px halo disc at rest (no `dy`), then a `StrokeRoundedRect` and a `StrokeArc` centred on `run_dot_rect`'s centre.
     - The arc's start follows `RailMotion { spin: Some(MotionPhase(0.5)), .. }`.
@@ -202,16 +202,16 @@
   - `the_spinner_stays_inside_the_list_clip`: the spinner's bounds (centre ± `SPINNER_PX / 2`) for the first tile are inside `list_rect()`. Follow `the_hop_stays_inside_the_list_clip` (`:414`).
   - `each_indicator_is_a_status_dot_in_its_panel_color` (`:482`): assert `tile.spins() == dot.spins()` next to the bounce equality.
   - `the_drag_source_does_not_hop` (`:907`): if a running tile is used there, its spinner stays at phase 0 or keeps the phase. Keep the existing intent: the drag source draws still. Pass no motion to it as today.
-- [ ] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery project_rail`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gallery project_rail`
+- [x] **Step 3: Implement.**
   - In `draw_tile`'s `Some(indicator)` arm, when `indicator.dot().spins()`:
     - Draw the halo at `center` (no hop).
     - Call `draw_working_spinner(canvas, center, indicator.color(palette), motion.and_then(|m| m.spin))`.
     - Return from the arm.
   - The other indicators keep the bounced disc.
   - Update the comment at `:622` (#272: a running tile spins, it no longer hops).
-- [ ] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gallery): spin the running rail tile's dot on its halo (#272)`
+- [x] **Step 4: Run the tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gallery): spin the running rail tile's dot on its halo (#272)`
 
 ---
 
@@ -225,15 +225,15 @@
 **Interfaces:**
 - Produces: `DeadlineKind::Spin` (not ambient) with its own slot in `FrameDeadlines`.
 
-- [ ] **Step 1: Write the failing tests** in `frame_deadlines.rs` tests.
+- [x] **Step 1: Write the failing tests** in `frame_deadlines.rs` tests.
   - `spin_is_its_own_slot`: copy `sidebar_motion_is_its_own_slot`. Arming `Spin` does not touch `Bounce`. `deadline_of(Spin)` returns it, and `earliest()` includes it.
   - `is_ambient_covers_exactly_three_kinds`: add `Spin` to the non-ambient list. The test name is stale (it covers four kinds); rename it to `is_ambient_covers_exactly_the_ambient_kinds`.
-- [ ] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gui frame_deadlines`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gui frame_deadlines`
+- [x] **Step 3: Implement.**
   - Add the variant with the doc comment: `/// #272: the next frame of the working-agent spinner, every SPIN_FRAME while one shows; off the ambient grid.`
   - Add `spin: Option<Instant>` to the struct and to every match / array: `arm`, `disarm`, `rendered`, `deadline_of`, `earliest`.
-- [ ] **Step 4: Run the tests and checks.** `cargo test -p noriba-gui frame_deadlines`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gui): add the Spin frame deadline (#272)`
+- [x] **Step 4: Run the tests and checks.** `cargo test -p noriba-gui frame_deadlines`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gui): add the Spin frame deadline (#272)`
 
 ### Task 6: Draw the spin phase, arm `Spin`, narrow `tree_has_bounce`
 
@@ -254,7 +254,7 @@
   pub(crate) fn tree_has_bounce(tree: &WidgetTree) -> bool; // only dots whose StatusDot::bounces()
   ```
 
-- [ ] **Step 1: Write the failing tests** in `app/tests/sidebar_motion.rs`. Use the existing helpers of this file (OSC 7501 working / idle sessions, `test_set_motion_origin`, `test_set_sidebar_motion`).
+- [x] **Step 1: Write the failing tests** in `app/tests/sidebar_motion.rs`. Use the existing helpers of this file (OSC 7501 working / idle sessions, `test_set_motion_origin`, `test_set_sidebar_motion`).
   - Replace `a_running_agent_arms_bounce_motion_deadline` with `a_running_agent_arms_spin_every_66ms_and_no_bounce`: after a frame at `now`, `deadline_of(Spin) == now + SPIN_FRAME` and `deadline_of(Bounce) == None`.
   - Replace `an_agent_working_arms_bounce_while_standby_arms_nothing` with `an_agent_working_arms_spin_while_standby_arms_nothing`.
   - `a_wait_and_a_working_agent_arm_both_bounce_and_spin`.
@@ -265,8 +265,8 @@
   - `a_working_header_arms_spin_with_the_sidebar_collapsed_and_previews_hidden`.
   - `tree_has_bounce_ignores_a_working_row`: a tree whose only appealing row is a working agent → `tree_has_bounce` is false and `tree_has_spin` is true.
   - Keep `row_appeals_always_for_waiting_and_running` and `agent_idle_and_running_badges` (`app/badges_tests.rs`) unchanged. `appeal` keeps its meaning.
-- [ ] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gui sidebar_motion`
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests and verify they fail.** `cargo test -p noriba-gui sidebar_motion`
+- [x] **Step 3: Implement.**
   - `draw/sidebar.rs`:
     - `let spin = motion_on.then(|| animations.motion_phase(now, SPIN_PERIOD));`
     - `RailMotion { bounce, spin }` for every tile.
@@ -294,8 +294,8 @@
       ```
     - A due `Spin` also calls `note_external_change()`: add it to the due-check array at `:129`.
     - Rewrite the doc comments at `:113-123` and `:177-181`. Remove "a running dot never moves" and describe Bounce (waits) vs Spin (working agents).
-- [ ] **Step 4: Run the tests and checks.** `cargo test -p noriba-gui`, `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
-- [ ] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gui): spin working agents at 15 fps on the Spin deadline and count only bouncing dots for Bounce (#272)`
+- [x] **Step 4: Run the tests and checks.** `cargo test -p noriba-gui`, `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`
+- [x] **Step 5: Commit, push, and post a review comment.** Commit: `feat(gui): spin working agents at 15 fps on the Spin deadline and count only bouncing dots for Bounce (#272)`
 
 ---
 
@@ -308,10 +308,10 @@
 - Modify: `crates/noriba-gallery/src/viewer/status_popup_section.rs` (no code change expected: the popup's Running rows now show the still spinner)
 - Baselines: `cargo xtask qa bless`
 
-- [ ] **Step 1:** Update the showcase. Run `cargo run -p noriba-gallery` and confirm by eye that the spinner looks like the approved mockup (track + quarter arc).
-- [ ] **Step 2:** Run `cargo xtask qa run --gates lint,build,test,pixel` (or the pixel gate available on this host) and see the expected diffs: SIDEBAR-011 working row, the gallery widgets page, the popup section.
-- [ ] **Step 3:** Run `cargo xtask qa bless`. Inspect each changed baseline image. Only the working-agent dots may change, and the `spinner` snapshot must not change.
-- [ ] **Step 4:** Commit, push, and post a review comment. Commit: `test(gallery): bless baselines for the working-agent spinner (#272)`
+- [x] **Step 1:** Update the showcase. Run `cargo run -p noriba-gallery` and confirm by eye that the spinner looks like the approved mockup (track + quarter arc).
+- [x] **Step 2:** Run `cargo xtask qa run --gates lint,build,test,pixel` (or the pixel gate available on this host) and see the expected diffs: SIDEBAR-011 working row, the gallery widgets page, the popup section.
+- [x] **Step 3:** Run `cargo xtask qa bless`. Inspect each changed baseline image. Only the working-agent dots may change, and the `spinner` snapshot must not change.
+- [x] **Step 4:** Commit, push, and post a review comment. Commit: `test(gallery): bless baselines for the working-agent spinner (#272)`
 
 ### Task 8: Invariants and QA manifests
 
@@ -319,29 +319,29 @@
 - Modify: `.agents/rules/invariants.md` (Status Marks #158, Sidebar Motion #140, Running Splits #144, Agent Standby #177)
 - Modify: `docs/qa/sidebar.toml`, `docs/qa/status-marks.toml`, `docs/qa/status-item.toml`
 
-- [ ] **Step 1:** Update the invariants per spec §5.6:
+- [x] **Step 1:** Update the invariants per spec §5.6:
   - A working agent is the spinner drawn by `draw_status_dot`. The rail tile draws it through `draw_working_spinner`.
   - `DeadlineKind::Spin` arms a full frame every `SPIN_FRAME` while `tree_has_spin`. Deferred, the spinner steps on `SidebarMotion`.
   - `tree_has_bounce` counts only dots whose `StatusDot::bounces()`.
   - "a running agent bounces since #177" becomes "spins since #272".
   - The main header dot never bounces, but its spinner spins.
-- [ ] **Step 2:** Use the `noriba-qa-manifest` skill to update the existing entries: SIDEBAR-011, 021, 022, 024, 026, 028, 029 (and 013 / 034 where they mention the running hop), MARKS-002, 005, 007, 008, STATUS-001, 002, 004.
+- [x] **Step 2:** Use the `noriba-qa-manifest` skill to update the existing entries: SIDEBAR-011, 021, 022, 024, 026, 028, 029 (and 013 / 034 where they mention the running hop), MARKS-002, 005, 007, 008, STATUS-001, 002, 004.
   - Point the test references at the renamed tests.
   - Add new entries:
     - The working agent spins and standby stays a still disc (gallery tests).
     - The spin deadline every 66 ms and no bounce for working-only (gui tests).
     - Motion off draws a still spinner.
     - The tray popup shows a still spinner.
-- [ ] **Step 3:** Run `cargo xtask qa lint`.
-- [ ] **Step 4:** Commit, push, and post a review comment. Commit: `docs(rules): describe the working-agent spinner and the Spin deadline (#272)`
+- [x] **Step 3:** Run `cargo xtask qa lint`.
+- [x] **Step 4:** Commit, push, and post a review comment. Commit: `docs(rules): describe the working-agent spinner and the Spin deadline (#272)`
 
 ### Task 9: Measurement and the full check
 
-- [ ] **Step 1:** Measure the frames on Windows with one OSC 7501 working agent and the sidebar open:
+- [x] **Step 1:** Measure the frames on Windows with one OSC 7501 working agent and the sidebar open:
   - Run `NORIBA_FRAME_STATS=1` on `main` (bouncing) and on this branch (spinner).
   - Use a separate config dir and a hermetic shell, following the bench rule.
   - Record frames/s and CPU % for 60 s each.
   - Expected: about 8 frames/s before and about 15 frames/s after, and nothing more.
-- [ ] **Step 2:** Post the numbers to the PR as a comment. They go into the Gate 2 report.
-- [ ] **Step 3:** Run `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`, `cargo test --workspace`, and `cargo xtask qa run --gates lint,build,test,link`.
-- [ ] **Step 4:** Mark the PR ready only through `noriba-doc-sync` after all of this is green. Do not merge.
+- [x] **Step 2:** Post the numbers to the PR as a comment. They go into the Gate 2 report.
+- [x] **Step 3:** Run `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`, `cargo test --workspace`, and `cargo xtask qa run --gates lint,build,test,link`.
+- [x] **Step 4:** Mark the PR ready only through `noriba-doc-sync` after all of this is green. Do not merge.
