@@ -16,7 +16,7 @@ tests = [
 
 [[item]]
 id = "MARKS-002"
-title = "The dot takes its color from the palette (panel and header variants), a still dot is one 8 px disc, a bouncing dot hops and squashes on the ground, only a wait, error or done dot bounces, and every mark is a monochrome icon-font glyph drawn without color glyphs"
+title = "The dot takes its color from the palette (panel and header variants), a still dot is one 8 px disc, a bouncing dot hops and squashes on the ground, only a wait, error or done dot bounces while a working dot is the spinner (#272), and every mark is a monochrome icon-font glyph drawn without color glyphs"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
@@ -27,7 +27,7 @@ tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::a_still_dot_is_one_8px_disc_centred",
   "noriba-gallery[lib]::widgets::status_badges::tests::a_bouncing_dot_hops_up_and_squashes_on_the_ground",
   "noriba-gallery[lib]::widgets::status_badges::tests::for_wait_maps_kinds_to_dots",
-  "noriba-gallery[lib]::widgets::status_badges::tests::waits_and_running_bounce",
+  "noriba-gallery[lib]::widgets::status_badges::tests::waits_bounce_and_only_running_spins",
   "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
   "noriba-gallery[lib]::widgets::status_badges::tests::draw_mark_uses_the_given_color_without_color_glyphs",
   "noriba-gallery[lib]::widgets::status_badges::tests::bounced_dot_bounds_scales_only_the_hop",
@@ -63,13 +63,14 @@ tests = [
 
 [[item]]
 id = "MARKS-005"
-title = "The bounce curve (one hop per 2.4 s cycle, 7 px peak, squash on take-off and landing) and the frame schedule (a frame every 33 ms during the 650 ms hop, none while resting) match the design"
+title = "The bounce curve (one hop per 2.4 s cycle, 7 px peak, squash on take-off and landing) and the frame schedule (a frame every 33 ms during the 650 ms hop, none while resting) match the design; the working spinner turns once per 900 ms (`SPIN_PERIOD`) and asks for a frame every 66 ms (`SPIN_FRAME`)"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gallery[lib]::widgets::status_motion::tests::the_bounce_cycle_matches_the_spec",
   "noriba-gallery[lib]::widgets::status_motion::tests::bounce_peaks_seven_px_up",
+  "noriba-gallery[lib]::widgets::status_motion::tests::the_spin_cycle_matches_the_spec",
   "noriba-gui[lib]::app::tests::sidebar_motion::hop_schedules_the_next_frame_33ms_later",
   "noriba-gui[lib]::app::tests::sidebar_motion::rest_of_cycle_schedules_the_next_hop_start",
 ]
@@ -105,15 +106,15 @@ paths = [
   "crates/noriba-gui/src/status_item/icon.rs",
 ]
 steps = """
-1. Run `cargo run -p noriba-gallery -- --theme sky-light` and `--theme cool-dark`; scroll to "Status marks (#158)" and check the dots on the panel and on the terminal header, the glyph marks and the bounce apex row and card
+1. Run `cargo run -p noriba-gallery -- --theme sky-light` and `--theme cool-dark`; scroll to "Status marks (#158)" and check the dots on the panel and on the terminal header, the glyph marks , the working spinner, and the bounce apex row and card
 2. In noriba with a Light and a Dark theme, make agents wait (permission), finish and fail so the sidebar row, the rail tile, the preview card and the main header each show the dots; add a plain `sleep 600` for the grey dot
 3. Look at the tray icon / menu bar item and its popup in a light and a dark OS appearance
 """
-expect = "Each dot is a clean 8 px disc in a color that reads on its surface (waiting amber, done green, error and failed red, working blue, process grey), the wait, done and error dots bounce about every 2.4 s on rows, tiles and cards while the working and process dots stay still, the marks are monochrome glyphs in the surface's ink, no emoji appears anywhere, and the tray and menu bar follow the OS appearance with the Sky colors"
+expect = "Each dot is a clean 8 px disc in a color that reads on its surface (waiting amber, done green, error and failed red, working blue, process grey), the wait, done and error dots bounce about every 2.4 s on rows, tiles and cards while the working agent shows a turning spinner (about once a second, also on the main header) and the process dot stays still, the marks are monochrome glyphs in the surface's ink, no emoji appears anywhere, and the tray and menu bar follow the OS appearance with the Sky colors"
 
 [[item]]
 id = "MARKS-008"
-title = "The main header's \"Running — Ns\" label advances once a second through the StatusLabel deadline on the ambient grid (never an invalidate inside render, also in an unfocused window with no output and during a bounce burst; a wait that wins the label re-arms it from the wait's start), and a plain process's label is neutral grey like its dot while an agent's stays blue"
+title = "The main header's \"Running — Ns\" label advances once a second through the StatusLabel deadline on the ambient grid (never an invalidate inside render, also in an unfocused window with no output and during a bounce burst; the label's working spinner turns with the spin phase; a wait that wins the label re-arms it from the wait's start), and a plain process's label is neutral grey like its dot while an agent's stays blue"
 introduced = "v0.5.32"
 os = ["windows", "macos"]
 kind = "auto"
@@ -125,6 +126,8 @@ tests = [
   "noriba-gui[lib]::app::tests::running_label::a_bounce_burst_leaves_the_label_tick_alone",
   "noriba-gui[lib]::state::session_status::v0_4_6_main_terminal_tests::a_plain_process_is_grey_and_an_agent_blue",
   "noriba-gallery[lib]::widgets::preview_card::tests::the_neutral_tone_matches_the_process_dot_on_every_surface",
+  "noriba-gallery[lib]::widgets::status_label::tests::a_running_label_spins_with_the_given_phase",
+  "noriba-gallery[lib]::widgets::main_terminal_container::tests::with_spin_reaches_the_status_label",
 ]
 
 [[item]]
@@ -143,4 +146,18 @@ tests = [
   "noriba-gui[lib]::app::tests::wait_label::an_idle_terminal_arms_no_label_deadline",
   "noriba-gui[lib]::app::tests::wait_label::a_hidden_window_keeps_no_label_deadline_and_the_first_visible_frame_rearms_it",
   "noriba-gui[lib]::app::tests::remote_sync::an_active_remote_wait_is_ticked_by_the_age_refresh_alone",
+]
+
+[[item]]
+id = "MARKS-010"
+title = "The working spinner (#272) is a 9 px mark: a 2 px stroke, a 25 % track ring plus a 90° arc, in the dot's palette color on the panel and on the terminal header, the arc starts at 12 o'clock at phase 0 and turns with the phase, and a bounce phase leaves it alone"
+introduced = "v0.9.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_working_dot_is_a_track_ring_and_a_quarter_arc",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_still_working_dot_starts_at_twelve_o_clock",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_working_dot_ignores_a_bounce_phase",
+  "noriba-gallery[lib]::widgets::status_badges::tests::a_working_dot_on_the_header_uses_the_header_color",
+  "noriba-gallery[lib]::widgets::status_motion::tests::dot_motion_defaults_to_still",
 ]
