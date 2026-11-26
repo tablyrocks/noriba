@@ -608,7 +608,7 @@ gh pr comment <PR> --body-file <scratchpad>/task3-review.md
 **Interfaces:**
 - Consumes: `Terminal` RIS behaviour (Tasks 2–3), `noriba_pty::conpty::ensure_for_tests`, `NativePty`.
 
-- [ ] **Step 1: Write the Windows test**
+- [x] **Step 1: Write the Windows test**
 
 Model the file on `crates/noriba-pty/tests/conpty_bce.rs` (same `#![cfg(target_os = "windows")]`, same `capture()` read loop with the 15 s deadline and the 500 ms drain after exit, 80 × 24). Header comment: what is pinned, and "measured 2026-11-27 (#5)". Script (no double quotes; it travels as one argument):
 
@@ -645,7 +645,7 @@ Test `ris_from_a_client_reaches_the_terminal_and_resets_it`:
     assert!(term.focus_reporting());
 ```
 
-- [ ] **Step 2: Write the macOS tests**
+- [x] **Step 2: Write the macOS tests**
 
 Create `crates/noriba-pty/tests/native_ris_unix.rs` with `#![cfg(unix)]`, modelled on `native_smoke_unix.rs` (copy its `collect_until_exit` helper; 80 × 24; `env: Vec::new()` unless a test sets `TERM`). A shared helper feeds the collected bytes to a `Terminal` and returns it with the joined live rows, as in Step 1.
 
@@ -679,13 +679,13 @@ Test `tput_reset_clears_a_leftover_mouse_mode_and_the_screen` (the command Issue
 
 Match `env`'s element type to `PtySpec` (the `native_pty_applies_spec_env_on_top_of_inherited_env` test in `native_smoke_unix.rs` shows it). Assert on the terminal state only, not on the byte shape (`tput reset` also emits tab-stop and DECSTR sequences that differ between ncurses versions): the screen contains `AFTER` and neither `BEFORE` nor `RED`; `mouse_tracking()` is `Off`. On failure print the escaped bytes (`bytes.escape_ascii()`).
 
-- [ ] **Step 3: Run on Windows**
+- [x] **Step 3: Run on Windows**
 
 Run: `cargo test -p noriba-pty --test conpty_ris` → passes, 3 runs in a row (flake check). To see it fail for the right reason once, temporarily restore the old `ESC c` arm locally, confirm `BEFORE` stays on screen, then revert; do not commit that.
 If the focus-report assertion proves host-version dependent, keep the assertion and record the observed bytes in the PR comment rather than weakening it silently; ask before dropping it.
 Run: `cargo check-win`, `cargo check-mac` (compiles `native_ris_unix.rs` for macOS), `cargo fmt --all --check` → clean.
 
-- [ ] **Step 4: Commit and push, then run on macOS**
+- [x] **Step 4: Commit and push, then run on macOS**
 
 ```bash
 git add crates/noriba-pty/tests/conpty_ris.rs crates/noriba-pty/tests/native_ris_unix.rs
@@ -703,7 +703,7 @@ cargo test -p noriba-pty --test native_ris_unix -- --nocapture
 
 Expected: no failures; `native_ris_unix` passes 3 runs in a row. If `tput_reset_…` fails, do not weaken it: record the escaped bytes it printed, work out whether the terminal or the expectation is wrong, and report to 洋一郎さん before changing the test. Fixes are made on one machine only and pushed; the other pulls.
 
-- [ ] **Step 5: Post review comment**
+- [x] **Step 5: Post review comment**
 
 `gh pr comment <PR> --body-file <scratchpad>/task4-review.md`, stating which OS ran which test, with the pass counts from each.
 
