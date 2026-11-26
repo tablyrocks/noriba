@@ -182,7 +182,7 @@ GUI のコードは変えない。確かめたこと：
 `noriba-terminal` は純 Rust で、OS 固有のコードはない。
 
 - Windows：`ESC c` は同梱の ConPTY を素通しして届く（§1.1 で実測）。直後に `ESC[?1004h` が来るので、フォーカス報告は RIS のあとも有効なままになる。WSL も同じコンソールホストを通る。
-- macOS：PTY の出力がそのまま届く。
+- macOS：PTY の出力がそのまま届く。実機の PTY（openpty）でも確かめる（§6.1 の 21、22。2026-11-27 に洋一郎さんが依頼）。
 
 `cargo check-win` と `cargo check-mac` の両方で確かめる。
 
@@ -226,6 +226,13 @@ GUI のコードは変えない。確かめたこと：
 
 20. 同梱ホストの下の PowerShell（`-NoProfile`）が、マウス追跡と赤い文字のあとに `ESC c` と `AFTER` を書く。届いたバイト列に `ESC c` が含まれる。それを `Terminal` に `feed` すると、画面に残るのは `AFTER` だけで、マウス追跡は切れていて、フォーカス報告は有効（ホストが送り直す）。
 
+**macOS の PTY の結合テスト**（`crates/noriba-pty/tests/native_ris_unix.rs` を新設、macOS のみ）：
+
+21. `/bin/sh -c` が、マウス追跡、括弧付きペースト、赤い文字のあとに `ESC c` と `AFTER` を書く。届いたバイト列に `ESC c` が含まれ、`Terminal` に `feed` すると、画面に残るのは左上の `AFTER` だけで、マウス追跡と括弧付きペーストは切れている。
+22. `TERM=xterm-256color` で `tput reset` を実行する（Issue #5 が挙げている実際のコマンド）。マウス追跡が切れ、`reset` の前の文字が画面から消える。`tput reset` が出すバイト列は ncurses の版で変わるので、バイト列ではなく端末の状態だけを確かめる。
+
+この 2 つは Windows ではコンパイルの確認（`cargo check-mac`）しかできないので、**Mac の実機で実行してから**タスクを完了にする。
+
 コンパイル時の保証（ゴール 6）はテストではなく、`reset_to_initial_state` の `..` なしの分解そのもので成り立つ。Gate 2 のレビューで、パターンに `..` がないことを確かめる。
 
 ### 6.2 noriba-gallery
@@ -234,10 +241,11 @@ GUI のコードは変えない。確かめたこと：
 
 ### 6.3 QA マニフェスト
 
-`docs/qa/terminal-vt.toml` に 2 つ足す（どちらも `kind = "auto"`）。
+`docs/qa/terminal-vt.toml` に 3 つ足す（どれも `kind = "auto"`）。
 
 - `VT-027`（`os = ["windows", "macos"]`）：「RIS (`ESC c`, sent by reset / tput reset) returns the terminal to its initial state: both screens blank on the primary screen, scrollback and selection dropped, pen, charsets, modes, scroll region and saved cursors back to defaults, the cursor shape back to the configured one; the size, title, cwd, pending events and replies are kept」。上の 1〜17 と 19 の代表を `tests` に並べる。
 - `VT-028`（`os = ["windows"]`）：「Windows: RIS written by a client under the bundled console host reaches the terminal, which then shows only the text written after it; the host re-enables focus reporting right after」。上の 20。
+- `VT-029`（`os = ["macos"]`）：「macOS: RIS written by a client on a real PTY reaches the terminal and resets it, and tput reset clears a leftover mouse mode and the screen」。上の 21 と 22。
 
 `ris_ends_an_open_osc8_link` は今のまま `docs/qa/links.toml` の項目に残す。
 
