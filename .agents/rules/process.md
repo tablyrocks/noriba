@@ -157,7 +157,7 @@ A release branch is complete and ready to merge into `main` **only** when both G
 
 ### Gate 1: Mechanical QA Gate
 1. **Automated Suite Execution**:
-   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~4,500 tests, 0 failures; v0.9.1: 4,641 on Windows, 4,531 on macOS).
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~4,500 tests, 0 failures; v0.10.0: 4,664 on Windows, 4,553 on macOS).
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:
    - Run `cargo xtask qa merge <ver>` to merge OS test records.

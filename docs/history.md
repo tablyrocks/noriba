@@ -3615,4 +3615,26 @@ No spec or plan: a bug fix found through systematic debugging. Range: `d7ff37ab.
   - Left for a follow-up: `SETTLED` entries are not removed at window shutdown (harmless), and a dropped stale-generation focus report waits for the next frame before the hand-back.
 
 
+## v0.10.0 working-agent spinner (issue #272) and the in-app browser white page base (issue #270) (2026-11-26)
+
+Spec `docs/superpowers/specs/2026-11-25-noriba-issue272-working-spinner-design.md`, plan `docs/superpowers/plans/2026-11-25-noriba-issue272-working-spinner.md`. Range: `33b0ce02..` the release merge (release branch `chore/release-v0.10.0`, which carries PR #271 and PR #273).
+
+- Versioning: a B bump (a working agent's status mark moves differently).
+- Status marks: a working agent's dot is now a spinner, a faint ring with a 90° arc that turns once every 0.9 s, instead of a bouncing dot (#272).
+  - Why: the blue dot of a ready agent (AgentIdle) and the bouncing blue dot of a working one (Running) looked the same at a glance, because the hop rests about 73 % of the cycle.
+  - It spins on rows, preview cards, the main header and rail tiles (on the halo, with no hop). The tray popup draws a still spinner. Motion off draws the spinner still at 12 o'clock.
+  - A new frame deadline `DeadlineKind::Spin` draws it at 15 fps. It is not ambient. Bounce now arms only for a mark that bounces (a wait), so a tree with only working agents arms no Bounce.
+  - This deliberately revisits #158's "bounce is the only motion": a wait bounces, a working agent spins, and nothing else moves.
+  - Load: computed, not measured. About 15 frames/s while an agent works, against about 8.3 before. 洋一郎さん accepted the computed figure in place of the live measurement of spec §6 / §7.
+  - QA: SIDEBAR-038..042, MARKS-010, STATUS-022. Pixel baselines were blessed on both OSes after checking that only the working dots, the rail tile and the gallery status-marks section differed.
+- Browser (Windows): a page with no background of its own shows on white, as in Chrome, Edge and Safari, instead of on the theme's terminal background (#270). WebView2 `DefaultBackgroundColor` is set to white once at view creation, and the per-frame theme sync is gone. The viewer keeps the theme colour. QA: BROWSER-062 / BROWSER-063.
+- Gate 1: Windows and macOS (through msg), both at `1e1fa09c`.
+  - Windows: gates 11/11; items 421 pass / 0 fail / 0 broken / 0 skipped; tests 4664 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 491 pass / 0 fail / 0 broken / 0 skipped; tests 4553 passed / 0 failed / 5 ignored.
+  - Recorded as `docs/qa/results/v0.10.0-{windows,macos}.json`. `qa merge` / `qa status v0.10.0`: 0 automated problems.
+  - Manual checks left on a Mac: the Metal 9 px spinner (SIDEBAR-042 / MARKS-007) and the white page base (BROWSER-063).
+- Gate 2: `docs/superpowers/reviews/2026-11-26-v0.10.0-review.md`, PASS with no Blocking or Important code finding.
+  - Left for a follow-up: a working row scrolled out of view still keeps `Spin` armed, and the deadline classification test walks a hand-written list next to its exhaustive match.
+
+
 ## Unreleased / Next Release
