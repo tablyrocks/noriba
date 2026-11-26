@@ -13,7 +13,7 @@
 **Security Review:** Required (Areas: VT handling of untrusted PTY output). Audit criteria carried from spec §4:
 1. RIS queues no reply bytes; replies queued before it (DSR / CPR …) are still sent.
 2. RIS drops nothing on its way to the GUI (OSC 133, OSC 7501, notifications, bell count) and keeps title, cwd and home, so an `ESC c` in the output cannot suppress attention or agent-state events.
-3. A flood of `ESC c` costs one screen (rows × cols) per reset; the scrollback buffer is not reallocated.
+3. A flood of `ESC c` costs both screens (2 × rows × cols) per reset; the scrollback buffer is not reallocated.
 4. Dropping scrollback on an `ESC c` in the output is accepted, as in xterm (ED 3 already does it).
 5. After RIS bracketed paste is off, exactly as after `?2004l`; no new paste path.
 
@@ -50,7 +50,7 @@
 **Interfaces:**
 - Produces: `pub(crate) fn reset(&mut self, viewport_rows: u16)` on `Screen`.
 
-- [ ] **Step 1: Write the failing unit test**
+- [x] **Step 1: Write the failing unit test**
 
 Append to `mod tests` in `screen.rs`, after `clear_resets_content_cursor_and_viewport`:
 
@@ -84,11 +84,11 @@ Append to `mod tests` in `screen.rs`, after `clear_resets_content_cursor_and_vie
 
 If `SavedCursor` is not `Copy`, build it twice with a small closure instead. Add whatever `use` lines `mod tests` lacks (`SavedCursor`, `Attributes`, `Color`, `Charset`, `Row` are all already imported at the top of `screen.rs`; `use super::*;` covers them).
 
-- [ ] **Step 2: Run the test to verify failure**
+- [x] **Step 2: Run the test to verify failure**
 
 Run: `cargo test -p noriba-terminal --lib screen::tests::reset_also` → compile error: no method named `reset`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add right after `Screen::clear`:
 
@@ -102,12 +102,12 @@ Add right after `Screen::clear`:
     }
 ```
 
-- [ ] **Step 4: Run the test and the cross-target checks**
+- [x] **Step 4: Run the test and the cross-target checks**
 
 Run: `cargo test -p noriba-terminal --lib screen::tests` → all pass.
 `reset` has no caller yet, so `cargo check-win` / `cargo check-mac` would fail on dead code: run them at the end of Task 2 instead, and do not commit Task 1 on its own.
 
-- [ ] **Step 5: Leave the change staged for Task 2's commit**
+- [x] **Step 5: Leave the change staged for Task 2's commit**
 
 `git add crates/noriba-terminal/src/screen.rs` (no commit: the method is unused until Task 2).
 
@@ -124,7 +124,7 @@ Run: `cargo test -p noriba-terminal --lib screen::tests` → all pass.
 - Consumes: `Screen::reset` (Task 1).
 - Produces: `pub(in crate::terminal) fn reset_to_initial_state(&mut self)` on `Terminal`. Public API unchanged.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `terminal/tests/reset.rs`:
 
@@ -339,11 +339,11 @@ Register it in `terminal/tests/mod.rs`, keeping the list alphabetical (between `
 mod reset; // #5
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `cargo test -p noriba-terminal --lib terminal::tests::reset` → most tests fail (RIS only clears the link today); `esc_with_an_intermediate_and_final_c_is_not_ris`, `ris_keeps_the_shell_context_…`, `ris_keeps_replies_…`, `ris_keeps_the_size` and `ris_alone_is_a_content_change` already pass. Record which fail.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `terminal/reset.rs`:
 
@@ -462,12 +462,12 @@ In `terminal/vt/esc.rs`, replace the arm and the doc comment sentence:
     /// silently.
 ```
 
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
 
 Run: `cargo test -p noriba-terminal` → all pass, including the untouched `terminal::tests::osc::ris_ends_an_open_osc8_link` and the `vt_golden` integration tests.
 Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean.
 
-- [ ] **Step 5: Commit and create the draft PR**
+- [x] **Step 5: Commit and create the draft PR**
 
 ```bash
 git add crates/noriba-terminal/src/screen.rs crates/noriba-terminal/src/terminal/reset.rs crates/noriba-terminal/src/terminal/tests/reset.rs crates/noriba-terminal/src/terminal/mod.rs crates/noriba-terminal/src/terminal/tests/mod.rs crates/noriba-terminal/src/terminal/vt/esc.rs
