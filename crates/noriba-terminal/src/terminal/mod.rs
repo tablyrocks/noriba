@@ -53,6 +53,7 @@ pub use links::{LinkHit, LinkTarget};
 mod notify; // v0.4.23
 mod ops;
 mod print;
+mod reset; // #5
 mod scroll; // v0.4.14
 #[cfg(test)]
 use ops::extract_row_slice;
@@ -199,6 +200,13 @@ pub struct Terminal {
     cursor_style: CursorStyle,
     /// Whether the cursor should blink; independent from `cursor_style`.
     cursor_blinking: bool,
+    /// The configured cursor shape and blink flag: what RIS (`ESC c`)
+    /// returns `cursor_style` / `cursor_blinking` to. Set at construction
+    /// and by `set_cursor_style` / `set_cursor_blinking`; DECSCUSR never
+    /// touches them.
+    default_cursor_style: CursorStyle,
+    /// Blink flag counterpart of `default_cursor_style`.
+    default_cursor_blinking: bool,
     /// Whether the cursor should be drawn at all (DECTCEM, `?25h` / `?25l`).
     /// Independent from `cursor_blinking` and `cursor_style` — a hidden
     /// cursor is simply not drawn, and blink phase keeps advancing so a
@@ -289,6 +297,8 @@ impl Terminal {
             pending_command_line: None,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
+            default_cursor_style: defaults.cursor_style,
+            default_cursor_blinking: defaults.cursor_blinking,
             cursor_visible: true,
             cursor_key_app_mode: false,
             autowrap: true,
@@ -553,14 +563,17 @@ impl Terminal {
     /// the GUI when the user changes Terminal Settings and expects the
     /// change to reflect on every already-open terminal, not just newly
     /// spawned ones. A subsequent DECSCUSR from the shell still wins as
-    /// before.
+    /// before. Also becomes the shape RIS (`ESC c`) returns to.
     pub fn set_cursor_style(&mut self, style: CursorStyle) {
         self.cursor_style = style;
+        self.default_cursor_style = style;
     }
 
-    /// Override the cursor blink flag; see `set_cursor_style`.
+    /// Override the cursor blink flag; see `set_cursor_style`. Also becomes
+    /// the blink flag RIS (`ESC c`) returns to.
     pub fn set_cursor_blinking(&mut self, blinking: bool) {
         self.cursor_blinking = blinking;
+        self.default_cursor_blinking = blinking;
     }
 
     /// Whether the cursor should be drawn (DECTCEM `?25`). Hidden by an

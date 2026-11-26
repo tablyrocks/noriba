@@ -174,6 +174,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   A link that cannot be opened shows the reason in red in the main terminal's header for a few seconds.
 - Bracketed paste, selection that survives shell output, and VT scroll regions so full-screen
   apps (vim, less, htop, tmux) behave.
+- **`reset` / `tput reset` repair a terminal** (#5): when an app dies and leaves mouse tracking, the alternate
+  screen, line-drawing characters or a scroll region behind, the full reset (RIS, `ESC c`) returns the screen,
+  colours and modes to their initial state and the cursor to the shape chosen in Settings. It also clears the
+  scrollback, as in xterm.
 
 ### Look and desktop integration
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
