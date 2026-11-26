@@ -489,7 +489,7 @@ PR body (English) starts with `Closes #5.`, then a short summary, the spec / pla
 - Consumes: `reset_to_initial_state` (Task 2).
 - Produces: private fields `default_cursor_style: CursorStyle`, `default_cursor_blinking: bool`. `set_cursor_style` / `set_cursor_blinking` keep their signatures and additionally update the defaults.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `terminal/tests/reset.rs`:
 
@@ -523,11 +523,11 @@ fn ris_follows_a_cursor_setting_changed_after_start() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `cargo test -p noriba-terminal --lib terminal::tests::reset::ris_returns_the_cursor terminal::tests::reset::ris_follows` → both fail (the shape stays what DECSCUSR set).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `terminal/mod.rs`, add after the `cursor_blinking` field:
 
@@ -580,13 +580,13 @@ and add to the body:
         *cursor_blinking = *default_cursor_blinking;
 ```
 
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
 
 Run: `cargo test -p noriba-terminal` → all pass.
 Run: `cargo test -p noriba-gui` → no failures (the setters' callers in `session.rs` / `modal_ops.rs` are unchanged).
 Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean.
 
-- [ ] **Step 5: Commit, push and post review comment**
+- [x] **Step 5: Commit, push and post review comment**
 
 ```bash
 git add crates/noriba-terminal/src/terminal/mod.rs crates/noriba-terminal/src/terminal/reset.rs crates/noriba-terminal/src/terminal/tests/reset.rs
