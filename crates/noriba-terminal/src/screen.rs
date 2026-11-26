@@ -145,6 +145,14 @@ impl Screen {
         self.scroll_bottom = viewport_rows - 1;
         self.decsc = None;
     }
+
+    /// RIS (`ESC c`): `clear` plus the `?1049` slot, so nothing saved before
+    /// the reset can be restored after it. The buffer is emptied in place
+    /// and `scrollback_capacity` is kept, so scrollback grows again later.
+    pub(crate) fn reset(&mut self, viewport_rows: u16) {
+        self.clear(viewport_rows);
+        self.saved_cursor = None;
+    }
 }
 
 /// Snapshot of cursor + SGR state. Two users, with different `row` bases:
@@ -200,6 +208,32 @@ mod tests {
         let s = Screen::new(80, 24, 0);
         assert_eq!(s.buffer.len(), 24);
         assert_eq!(s.scrollback_capacity, 0);
+    }
+
+    #[test]
+    fn reset_also_drops_both_saved_cursor_slots_and_keeps_the_capacity() {
+        let mut s = Screen::new(80, 24, 1000);
+        let saved = SavedCursor {
+            row: 3,
+            col: 4,
+            attrs: Attributes::default(),
+            fg: Color::Default,
+            bg: Color::Default,
+            charsets: [Charset::Ascii; 2],
+            gl: 0,
+            origin_mode: false,
+            pending_wrap: false,
+        };
+        s.saved_cursor = Some(saved);
+        s.decsc = Some(saved);
+        s.buffer.push_back(Row::blank(80));
+        s.cursor_row = 5;
+        s.reset(24);
+        assert!(s.saved_cursor.is_none());
+        assert!(s.decsc.is_none());
+        assert_eq!(s.buffer.len(), 24);
+        assert_eq!(s.cursor_row, 0);
+        assert_eq!(s.scrollback_capacity, 1000);
     }
 
     #[test]

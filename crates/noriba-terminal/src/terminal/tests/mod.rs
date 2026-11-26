@@ -14,6 +14,7 @@ mod notify; // v0.4.23
 mod osc;
 mod reflow;
 mod rep; // v0.4.14
+mod reset; // #5
 mod scroll_region; // v0.4.14
 mod selection;
 mod shell_integration; // v0.4.6 new
