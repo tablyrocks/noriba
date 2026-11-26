@@ -334,7 +334,7 @@ tests = [
 [[item]]
 id = "STATUS-022"
 title = "The status popup draws a working agent's dot as the still spinner (the default dot motion has no phase, so the arc rests at 12 o'clock), never an emoji, while the tray icon keeps its single plain running dot"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
