@@ -152,7 +152,7 @@ tests = [
 [[item]]
 id = "MARKS-010"
 title = "The working spinner (#272) is a 9 px mark: a 2 px stroke, a 25 % track ring plus a 90° arc, in the dot's palette color on the panel and on the terminal header, the arc starts at 12 o'clock at phase 0 and turns with the phase, and a bounce phase leaves it alone"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

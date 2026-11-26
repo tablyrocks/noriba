@@ -774,7 +774,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-038"
 title = "A working agent's row and card dot is the spinner (a track ring and a turning arc, #272), only the arc moves between two spin phases, a bounce phase leaves it alone, and an agent's standby dot stays a still disc"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -787,7 +787,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-039"
 title = "A running project tile draws the spinner on its halo instead of hopping (#272), the arc moves with the spin phase, a tile without motion draws it at 12 o'clock, and the spinner stays inside the list clip"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -799,7 +799,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-040"
 title = "A working agent on a row, tile, present card or the main header label arms a full frame every 66 ms on the Spin deadline (off the ambient grid, its own slot) and no Bounce, a wait still arms Bounce beside it, the header alone is enough, and the Spin is re-armed after a hidden stretch"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -818,7 +818,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-041"
 title = "With `[sidebar] motion = false` a working agent arms no Spin frame and draws a still spinner with its arc at 12 o'clock, and deferred in the background on battery the spinner steps on the 250 ms ambient grid instead of the Spin deadline"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -830,7 +830,7 @@ tests = [
 [[item]]
 id = "SIDEBAR-042"
 title = "At a glance a working row, a ready (standby) row and a waiting row look different: the working row turns, the ready row is a still disc and the waiting row bounces"
-introduced = "v0.9.2"
+introduced = "v0.10.0"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "visual-judgement"
