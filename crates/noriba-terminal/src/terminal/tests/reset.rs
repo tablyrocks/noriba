@@ -13,7 +13,8 @@ fn ris_returns_every_mode_to_its_default() {
     t.feed(b"\x1b[?7l\x1b[?6h\x1b[?1h\x1b[?25l\x1b[?2004h\x1b[?1004h");
     t.feed(b"\x1b[?1002h\x1b[?1006h\x1b[?2026h");
     t.feed(b"\x1b[1;3;4;7;31;44m\x1b(0\x1b)0\x0e");
-    t.feed(b"\x1b[5 q");
+    // Steady bar: differs from the default on both the shape and the blink flag.
+    t.feed(b"\x1b[6 q");
     t.feed(RIS);
     // Compare with a fresh terminal, so a default changed in `with_defaults`
     // but not in `reset_to_initial_state` (or the reverse) is caught.

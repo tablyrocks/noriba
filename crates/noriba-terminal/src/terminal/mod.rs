@@ -205,6 +205,7 @@ pub struct Terminal {
     /// and by `set_cursor_style` / `set_cursor_blinking`; DECSCUSR never
     /// touches them.
     default_cursor_style: CursorStyle,
+    /// Blink flag counterpart of `default_cursor_style`.
     default_cursor_blinking: bool,
     /// Whether the cursor should be drawn at all (DECTCEM, `?25h` / `?25l`).
     /// Independent from `cursor_blinking` and `cursor_style` — a hidden
