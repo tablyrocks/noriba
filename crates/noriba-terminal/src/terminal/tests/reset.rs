@@ -12,14 +12,29 @@ fn ris_returns_every_mode_to_its_default() {
     let mut t = Terminal::new(10, 5);
     t.feed(b"\x1b[?7l\x1b[?6h\x1b[?1h\x1b[?25l\x1b[?2004h\x1b[?1004h");
     t.feed(b"\x1b[?1002h\x1b[?1006h\x1b[?2026h");
+    t.feed(b"\x1b[1;3;4;7;31;44m\x1b(0\x1b)0\x0e");
     t.feed(RIS);
-    assert!(t.cursor_visible());
-    assert!(!t.cursor_key_app_mode());
-    assert!(!t.bracketed_paste_active());
-    assert!(!t.focus_reporting());
-    assert_eq!(t.mouse_tracking(), MouseTrackingMode::Off);
-    assert_eq!(t.mouse_encoding(), MouseEncoding::Default);
-    assert!(t.sync_output().started_at().is_none());
+    // Compare with a fresh terminal, so a default changed in `with_defaults`
+    // but not in `reset_to_initial_state` (or the reverse) is caught.
+    let fresh = Terminal::new(10, 5);
+    assert_eq!(t.cursor_visible(), fresh.cursor_visible());
+    assert_eq!(t.cursor_key_app_mode(), fresh.cursor_key_app_mode());
+    assert_eq!(t.bracketed_paste_active(), fresh.bracketed_paste_active());
+    assert_eq!(t.focus_reporting(), fresh.focus_reporting());
+    assert_eq!(t.mouse_tracking(), fresh.mouse_tracking());
+    assert_eq!(t.mouse_encoding(), fresh.mouse_encoding());
+    assert_eq!(
+        t.sync_output().started_at(),
+        fresh.sync_output().started_at()
+    );
+    // Fields without an accessor.
+    assert_eq!(t.autowrap, fresh.autowrap);
+    assert_eq!(t.origin_mode, fresh.origin_mode);
+    assert_eq!(t.current_attrs, fresh.current_attrs);
+    assert_eq!(t.current_fg, fresh.current_fg);
+    assert_eq!(t.current_bg, fresh.current_bg);
+    assert_eq!(t.charsets, fresh.charsets);
+    assert_eq!(t.gl, fresh.gl);
     // DECAWM is back on: the eleventh glyph wraps to the next row.
     t.feed(b"0123456789X");
     assert_eq!(t.cell(0, 1).ch, 'X');
@@ -56,6 +71,17 @@ fn ris_returns_both_charsets_and_gl_to_ascii() {
 }
 
 #[test]
+fn ris_returns_gl_to_g0() {
+    let mut t = Terminal::new(10, 5);
+    t.feed(b"\x1b(0\x1b)0\x0e");
+    t.feed(RIS);
+    // G1 is DEC graphics again, but GL must be G0 (ASCII): had GL stayed on
+    // G1 this would print the line-drawing glyph instead of `q`.
+    t.feed(b"\x1b)0q");
+    assert_eq!(t.cell(0, 0).ch, 'q');
+}
+
+#[test]
 fn ris_on_the_alternate_screen_returns_to_a_blank_primary() {
     let mut t = Terminal::new(10, 3);
     t.feed(b"primary\x1b[?1049halt");
@@ -71,7 +97,8 @@ fn ris_on_the_alternate_screen_returns_to_a_blank_primary() {
             .all(|r| r.cells.iter().all(|c| c.ch == ' '))
     );
     assert!(t.alternate.saved_cursor.is_none());
-    // Nothing is left to restore: leaving the alternate screen is a no-op.
+    // Black-box sanity only (leaving while already on the primary screen
+    // returns early); the saved slot is proven by the direct assert above.
     t.feed(b"ab\x1b[?1049l");
     assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
 }
