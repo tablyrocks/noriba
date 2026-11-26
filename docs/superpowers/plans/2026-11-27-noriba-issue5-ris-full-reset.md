@@ -716,7 +716,7 @@ Expected: no failures; `native_ris_unix` passes 3 runs in a row. If `tput_reset_
 **Interfaces:**
 - Consumes: test names from Tasks 1–4.
 
-- [ ] **Step 1: Update the invariants**
+- [x] **Step 1: Update the invariants**
 
 In `## 1. Terminal / VT`, edit the "Selection Clearing Rules" bullet so the parenthesis reads `(only `?1049l`, ED 2/3 touching the live screen, RIS, or evicting an endpoint row do)`.
 
@@ -726,7 +726,7 @@ Append after the "String Sequences" bullet:
 - **RIS (`ESC c`)**: `Terminal::reset_to_initial_state` (`terminal/reset.rs`) destructures `Self` with no `..`; a new `Terminal` field must be listed there as reset or kept (#5). Kept: the size, the parser, the shell's context (title, cwd, home), everything queued for the GUI (bell count, OSC 133 / OSC 7501 / notification events, `fed_change`), replies queued for the PTY, and the configured cursor defaults. Everything else, scrollback included, returns to its power-on value; the cursor shape returns to the configured one, which `set_cursor_style` / `set_cursor_blinking` update.
 ```
 
-- [ ] **Step 2: Add the QA items**
+- [x] **Step 2: Add the QA items**
 
 Append to `docs/qa/terminal-vt.toml` (`introduced` = the next release; confirm the version with the release owner, default `v0.11.0`):
 
@@ -778,12 +778,12 @@ tests = [
 ]
 ```
 
-- [ ] **Step 3: Validate**
+- [x] **Step 3: Validate**
 
 Run: `cargo xtask qa lint` → no errors (every test reference resolves).
 Run: `cargo test --workspace` → no failures (aggregate the `test result:` lines; do not trust a piped exit code).
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add .agents/rules/invariants.md docs/qa/terminal-vt.toml
