@@ -2,7 +2,7 @@
 
 //! RIS (`ESC c`) through a real ConPTY (issue #5; bundled host since v0.5.23, issue #124).
 //!
-//! `reset` / `tput reset` end in RIS. This pins that the bundled console host forwards the
+//! `reset` / `tput reset` send RIS. This pins that the bundled console host forwards the
 //! client's `ESC c` to the terminal unchanged, and that a `Terminal` fed the captured bytes then
 //! shows only what was written after it, with the mouse mode a client left on switched off.
 //! The host also re-asks for focus reports right after forwarding RIS (`ESC[?1004h`), so the
@@ -64,14 +64,30 @@ fn capture() -> Vec<u8> {
     bytes
 }
 
+/// Position of the last `ESC c` in `bytes`, asserting that `BEFORE` and `RED` were emitted ahead of
+/// it. Without that, the "they are gone" assertions could pass vacuously (a host that coalesced the
+/// first write into the reset would make the test prove nothing).
+fn last_ris_after_the_premise(bytes: &[u8]) -> usize {
+    let ris = bytes
+        .windows(2)
+        .rposition(|w| w == b"\x1bc")
+        .unwrap_or_else(|| panic!("no RIS in the bytes: {}", bytes.escape_ascii()));
+    let before = &bytes[..ris];
+    for needle in [&b"BEFORE"[..], &b"RED"[..]] {
+        assert!(
+            before.windows(needle.len()).any(|w| w == needle),
+            "the test's premise changed: {} did not arrive before the last RIS: {}",
+            needle.escape_ascii(),
+            bytes.escape_ascii()
+        );
+    }
+    ris
+}
+
 #[test]
 fn ris_from_a_client_reaches_the_terminal_and_resets_it() {
     let bytes = capture();
-    assert!(
-        bytes.windows(2).any(|w| w == b"\x1bc"),
-        "the host did not forward RIS: {}",
-        bytes.escape_ascii()
-    );
+    last_ris_after_the_premise(&bytes);
     let mut term = Terminal::new(COLS, ROWS);
     term.feed(&bytes);
     let screen: String = term

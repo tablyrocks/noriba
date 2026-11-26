@@ -1,12 +1,15 @@
 //! RIS (`ESC c`) through a real unix PTY (issue #5).
 //!
-//! `reset` / `tput reset` end in RIS. These pin that RIS written by a client on a real PTY
+//! `reset` / `tput reset` send RIS. These pin that RIS written by a client on a real PTY
 //! reaches a `Terminal` and resets it (screen, colour, mouse and paste modes), and that the
 //! command Issue #5 names, `tput reset` with the system's own terminfo, clears a leftover mouse
 //! mode and the screen. The `tput` test asserts on terminal state only: the extra tab-stop and
 //! DECSTR sequences it emits differ between ncurses versions.
 //!
-//! Compiled for macOS by `cargo check-mac`; executed on a Mac by the release owner.
+//! The `tput` test sets `TERM` but inherits `TERMINFO` / `TERMINFO_DIRS` from the environment.
+//!
+//! Runs with the macOS test suite (`cargo test -p noriba-pty`, Gate 1); `cargo check-mac` compiles
+//! it on a Windows host.
 #![cfg(unix)]
 
 use std::time::{Duration, Instant};
@@ -17,8 +20,9 @@ use noriba_terminal::{Color, MouseTrackingMode, Terminal};
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
 
-/// Read everything `pty` prints until its child exits (or 10 s pass),
-/// then drain whatever arrived between the last read and the exit flip.
+/// Read everything `pty` prints until its child exits (or 10 s pass), then keep reading until the
+/// reader thread has ended (`PtyError::Closed`, or 2 s pass). `is_alive()` can flip from the waiter
+/// thread before the reader has queued the last chunk, so an empty read is not the end of the output.
 fn collect_until_exit(pty: &mut NativePty) -> Vec<u8> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut out = Vec::new();
@@ -31,8 +35,12 @@ fn collect_until_exit(pty: &mut NativePty) -> Vec<u8> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+    let drain_deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match pty.read(&mut buf) {
+            Ok(0) if Instant::now() < drain_deadline => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
             Ok(0) => break,
             Ok(n) => out.extend_from_slice(&buf[..n]),
             Err(PtyError::Closed) => break,
@@ -66,17 +74,33 @@ fn run(script: &str, env: Vec<(String, String)>) -> (Vec<u8>, Terminal, String) 
     (bytes, term, screen)
 }
 
+/// Position of the last `ESC c` in `bytes`, asserting that `BEFORE` and `RED` were emitted ahead of
+/// it. Without that, the "they are gone" assertions could pass vacuously (a host that coalesced the
+/// first write into the reset would make the test prove nothing).
+fn last_ris_after_the_premise(bytes: &[u8]) -> usize {
+    let ris = bytes
+        .windows(2)
+        .rposition(|w| w == b"\x1bc")
+        .unwrap_or_else(|| panic!("no RIS in the bytes: {}", bytes.escape_ascii()));
+    let before = &bytes[..ris];
+    for needle in [&b"BEFORE"[..], &b"RED"[..]] {
+        assert!(
+            before.windows(needle.len()).any(|w| w == needle),
+            "the test's premise changed: {} did not arrive before the last RIS: {}",
+            needle.escape_ascii(),
+            bytes.escape_ascii()
+        );
+    }
+    ris
+}
+
 #[test]
 fn ris_from_a_client_reaches_the_terminal_and_resets_it() {
     let (bytes, term, screen) = run(
         r"printf 'BEFORE\033[?1000h\033[?2004h\033[31mRED'; sleep 0.3; printf '\033cAFTER'",
         Vec::new(),
     );
-    assert!(
-        bytes.windows(2).any(|w| w == b"\x1bc"),
-        "RIS did not reach the terminal: {}",
-        bytes.escape_ascii()
-    );
+    last_ris_after_the_premise(&bytes);
     assert!(screen.contains("AFTER"), "{screen:?}");
     assert!(
         !screen.contains("BEFORE") && !screen.contains("RED"),
@@ -95,6 +119,8 @@ fn tput_reset_clears_a_leftover_mouse_mode_and_the_screen() {
         r"printf 'BEFORE\033[?1000h\033[31mRED'; sleep 0.3; tput reset; printf 'AFTER'",
         vec![("TERM".into(), "xterm-256color".into())],
     );
+    // `tput reset` sends RIS (first, among other sequences); find the last one the same way.
+    last_ris_after_the_premise(&bytes);
     assert!(
         screen.contains("AFTER"),
         "{screen:?}; bytes: {}",
