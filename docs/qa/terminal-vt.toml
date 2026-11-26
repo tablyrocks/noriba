@@ -366,7 +366,7 @@ tests = [
 
 [[item]]
 id = "VT-027"
-title = "RIS (ESC c, what reset / tput reset send) returns the terminal to its initial state, even when split across reads: both screens blank on the primary screen, scrollback and selection dropped, pen, charsets, modes, scroll region and saved cursors back to defaults, the cursor shape back to the configured one; the size (alternate screen included), title, cwd, pending events and replies are kept"
+title = "RIS (ESC c, what reset / tput reset send) returns the terminal to its initial state, even when split across reads: both screens blank and the primary screen shown, scrollback and selection dropped, pen, charsets, modes, scroll region and saved cursors back to defaults, the cursor shape back to the configured one; the size (alternate screen included), title, cwd, pending events and replies are kept"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
