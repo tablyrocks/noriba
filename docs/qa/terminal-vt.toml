@@ -363,3 +363,52 @@ tests = [
   "noriba-terminal[lib]::parser::tests::esc_inside_a_string_behaves_like_a_fresh_esc",
   "noriba-terminal[lib]::parser::tests::large_ignored_string_is_consumed_and_parsing_recovers",
 ]
+
+[[item]]
+id = "VT-027"
+title = "RIS (ESC c, what reset / tput reset send) returns the terminal to its initial state, even when split across reads: both screens blank on the primary screen, scrollback and selection dropped, pen, charsets, modes, scroll region and saved cursors back to defaults, the cursor shape back to the configured one; the size (alternate screen included), title, cwd, pending events and replies are kept"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::reset::ris_returns_every_mode_to_its_default",
+  "noriba-terminal[lib]::terminal::tests::reset::text_after_ris_starts_at_home_with_a_default_pen",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_returns_both_charsets_and_gl_to_ascii",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_returns_gl_to_g0",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_on_the_alternate_screen_returns_to_a_blank_primary",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_drops_the_scrollback_and_it_grows_again_afterwards",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_while_browsing_history_snaps_back_to_live",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_drops_the_selection",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_returns_the_scroll_region_to_the_whole_screen",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_empties_the_decsc_slot",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_keeps_the_shell_context_and_everything_queued_for_the_gui",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_keeps_replies_queued_before_it_and_adds_none",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_keeps_the_size",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_split_across_feeds_still_resets",
+  "noriba-terminal[lib]::terminal::tests::reset::esc_with_an_intermediate_and_final_c_is_not_ris",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_alone_is_a_content_change",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_returns_the_cursor_shape_to_the_configured_default",
+  "noriba-terminal[lib]::terminal::tests::reset::ris_follows_a_cursor_setting_changed_after_start",
+  "noriba-terminal[lib]::screen::tests::reset_also_drops_both_saved_cursor_slots_and_keeps_the_capacity",
+]
+
+[[item]]
+id = "VT-028"
+title = "Windows: RIS written by a client under the bundled console host reaches the terminal, which then shows only the text written after it; the host re-enables focus reporting right after"
+introduced = "v0.11.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-pty[test:conpty_ris]::ris_from_a_client_reaches_the_terminal_and_resets_it",
+]
+
+[[item]]
+id = "VT-029"
+title = "macOS: RIS written by a client on a real PTY reaches the terminal and resets it, and tput reset clears a leftover mouse mode and the screen"
+introduced = "v0.11.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-pty[test:native_ris_unix]::ris_from_a_client_reaches_the_terminal_and_resets_it",
+  "noriba-pty[test:native_ris_unix]::tput_reset_clears_a_leftover_mouse_mode_and_the_screen",
+]

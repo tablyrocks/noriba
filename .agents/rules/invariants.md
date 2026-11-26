@@ -7,7 +7,7 @@
 ## 1. Terminal / VT (`noriba-terminal`)
 
 - **Selection Buffer Rows**: `Terminal::selection` stores absolute buffer rows. Any code that inserts, removes, or replaces screen rows must shift or clear it.
-- **Selection Clearing Rules**: `Terminal::feed` never clears selection (only `?1049l`, ED 2/3 touching the live screen, or evicting an endpoint row do); user input does (`Session::prepare_for_typing`, `clear_selection` in `send_as_paste`, and on a mouse event forwarded to a mouse-tracking application).
+- **Selection Clearing Rules**: `Terminal::feed` never clears selection (only `?1049l`, ED 2/3 touching the live screen, RIS, or evicting an endpoint row do); user input does (`Session::prepare_for_typing`, `clear_selection` in `send_as_paste`, and on a mouse event forwarded to a mouse-tracking application).
 - **Cursor and Screen Wraparound**: `cursor_col < cols` always holds; the last-column state is represented by `Screen::pending_wrap`.
 - **Row Moves and Screen Consistency**: Every row move inside the live screen goes through `scroll_up`, `scroll_down`, `insert_lines`, or `delete_lines`, which keep `rotate_selection`, the `wrapped` chain, and `last_leader` consistent.
 - **Scroll Regions and Scrollback**: A whole-screen scroll region goes through `extend_buffer_by_one` / scrollback. A partial region never touches scrollback.
@@ -19,6 +19,7 @@
 - **IME Preedit State**: "Converted" mode is decided strictly by the mode (any attr-1 unit = converting), never by the attribute byte directly.
 - **WCAG Contrast & Selection Colors**: Target-clause and selected-text colors come from the scheme in `grid/contrast.rs` (WCAG); selected text is recoloured only below 4.5:1.
 - **String Sequences (DCS / SOS / PM / APC)**: `ESC P` / `ESC X` / `ESC ^` / `ESC _` strings are consumed by the parser up to ST without buffering, printing or emitting events (#4). Only ST, CAN / SUB, or another ESC (which then starts a new sequence) end them; BEL does not. Replies to DCS / APC queries need a new Issue.
+- **RIS (`ESC c`)**: `Terminal::reset_to_initial_state` (`terminal/reset.rs`) destructures `Self` with no `..`; a new `Terminal` field must be listed there as reset or kept (#5). Kept: the size, the parser, the shell's context (title, cwd, home), everything queued for the GUI (bell count, OSC 133 / OSC 7501 / notification events, `fed_change`) and the notification / OSC 133 streams in progress, replies queued for the PTY, and the configured cursor defaults. Everything else, scrollback included, returns to its power-on value; the cursor shape returns to the configured one, which `set_cursor_style` / `set_cursor_blinking` update.
 
 ---
 
