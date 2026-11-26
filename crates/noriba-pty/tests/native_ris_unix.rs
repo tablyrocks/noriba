@@ -3,8 +3,8 @@
 //! `reset` / `tput reset` send RIS. These pin that RIS written by a client on a real PTY
 //! reaches a `Terminal` and resets it (screen, colour, mouse and paste modes), and that the
 //! command Issue #5 names, `tput reset` with the system's own terminfo, clears a leftover mouse
-//! mode and the screen. The `tput` test asserts on terminal state only: the extra tab-stop and
-//! DECSTR sequences it emits differ between ncurses versions.
+//! mode and the screen. The `tput` test does not pin the exact bytes `tput` emits (only that a
+//! RIS is among them): the extra tab-stop and DECSTR sequences differ between ncurses versions.
 //!
 //! The `tput` test sets `TERM` but inherits `TERMINFO` / `TERMINFO_DIRS` from the environment.
 //!
@@ -75,8 +75,8 @@ fn run(script: &str, env: Vec<(String, String)>) -> (Vec<u8>, Terminal, String) 
 }
 
 /// Position of the last `ESC c` in `bytes`, asserting that `BEFORE` and `RED` were emitted ahead of
-/// it. Without that, the "they are gone" assertions could pass vacuously (a host that coalesced the
-/// first write into the reset would make the test prove nothing).
+/// it. Without that, the "they are gone" assertions could pass vacuously (output that never carried
+/// the first write would make the test prove nothing).
 fn last_ris_after_the_premise(bytes: &[u8]) -> usize {
     let ris = bytes
         .windows(2)
