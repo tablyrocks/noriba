@@ -13,6 +13,7 @@ fn ris_returns_every_mode_to_its_default() {
     t.feed(b"\x1b[?7l\x1b[?6h\x1b[?1h\x1b[?25l\x1b[?2004h\x1b[?1004h");
     t.feed(b"\x1b[?1002h\x1b[?1006h\x1b[?2026h");
     t.feed(b"\x1b[1;3;4;7;31;44m\x1b(0\x1b)0\x0e");
+    t.feed(b"\x1b[5 q");
     t.feed(RIS);
     // Compare with a fresh terminal, so a default changed in `with_defaults`
     // but not in `reset_to_initial_state` (or the reverse) is caught.
@@ -21,6 +22,8 @@ fn ris_returns_every_mode_to_its_default() {
     assert_eq!(t.cursor_key_app_mode(), fresh.cursor_key_app_mode());
     assert_eq!(t.bracketed_paste_active(), fresh.bracketed_paste_active());
     assert_eq!(t.focus_reporting(), fresh.focus_reporting());
+    assert_eq!(t.cursor_style(), fresh.cursor_style());
+    assert_eq!(t.cursor_blinking(), fresh.cursor_blinking());
     assert_eq!(t.mouse_tracking(), fresh.mouse_tracking());
     assert_eq!(t.mouse_encoding(), fresh.mouse_encoding());
     assert_eq!(
@@ -205,6 +208,47 @@ fn ris_keeps_the_size() {
     assert_eq!(t.dims(), (17, 6));
     assert_eq!(t.live_rows().count(), 6);
     assert!(t.live_rows().all(|r| r.cells.len() == 17));
+    assert_eq!(t.alternate.buffer.len(), 6);
+    assert!(t.alternate.buffer.iter().all(|r| r.cells.len() == 17));
+    t.feed(b"\x1b[?1049h\x1b[6;17HZ");
+    assert_eq!(t.cell(16, 5).ch, 'Z');
+}
+
+#[test]
+fn ris_returns_the_cursor_shape_to_the_configured_default() {
+    let defaults = TerminalDefaults {
+        cursor_style: CursorStyle::Bar,
+        cursor_blinking: false,
+        ..TerminalDefaults::default()
+    };
+    let mut t = Terminal::with_defaults(10, 3, defaults);
+    t.feed(b"\x1b[1 q");
+    assert_eq!(
+        (t.cursor_style(), t.cursor_blinking()),
+        (CursorStyle::Block, true)
+    );
+    t.feed(RIS);
+    assert_eq!(
+        (t.cursor_style(), t.cursor_blinking()),
+        (CursorStyle::Bar, false)
+    );
+}
+
+#[test]
+fn ris_follows_a_cursor_setting_changed_after_start() {
+    let mut t = Terminal::new(10, 3);
+    t.set_cursor_style(CursorStyle::Underscore);
+    t.set_cursor_blinking(false);
+    t.feed(b"\x1b[5 q");
+    assert_eq!(
+        (t.cursor_style(), t.cursor_blinking()),
+        (CursorStyle::Bar, true)
+    );
+    t.feed(RIS);
+    assert_eq!(
+        (t.cursor_style(), t.cursor_blinking()),
+        (CursorStyle::Underscore, false)
+    );
 }
 
 #[test]

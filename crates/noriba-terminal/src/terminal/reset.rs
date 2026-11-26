@@ -10,7 +10,7 @@ impl Terminal {
     /// pen, charsets, modes, scroll regions, saved cursors) to its power-on
     /// defaults. The size, the parser, the shell's context (title, cwd,
     /// home), everything queued for the GUI and replies queued for the PTY
-    /// are kept.
+    /// are kept. The cursor shape returns to the configured one.
     ///
     /// The pattern lists every field and has no `..` on purpose: a new field
     /// does not compile until it is reset or kept here.
@@ -50,9 +50,11 @@ impl Terminal {
             last_osc99_id: _,
             osc99_pending: _,
             pending_command_line: _,
-            // Kept for now; the next step returns them to the configured shape.
-            cursor_style: _,
-            cursor_blinking: _,
+            cursor_style,
+            cursor_blinking,
+            // The configured shape RIS returns to: read, never written.
+            default_cursor_style,
+            default_cursor_blinking,
             cursor_visible,
             cursor_key_app_mode,
             autowrap,
@@ -83,6 +85,8 @@ impl Terminal {
 
         *bracketed_paste = false;
         *focus_reporting = false;
+        *cursor_style = *default_cursor_style;
+        *cursor_blinking = *default_cursor_blinking;
         *cursor_visible = true;
         *cursor_key_app_mode = false;
         *autowrap = true;
