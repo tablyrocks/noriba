@@ -805,3 +805,15 @@ gh pr comment <PR> --body-file <scratchpad>/task5-review.md
 - File sizes: `terminal/mod.rs` stays under ~1,000 lines; `terminal/ops.rs` is untouched.
 - Both real-PTY tests were executed on their own OS (the Task 4 PR comment names the runs); the macOS one was not merely compiled by `cargo check-mac`.
 - Out of scope per spec: DECSTR, DECSCUSR 0, tab stops, palette resets, title / cwd / home reset, any `noriba-gui` change.
+
+---
+
+## Changes made during review
+
+The code blocks above are the plan as approved; they were not rewritten. Where the result differs, the code, `docs/qa/terminal-vt.toml` and `.agents/rules/invariants.md` are authoritative.
+
+- `7e922998`, `c596902e`: stronger unit tests. `ris_returns_every_mode_to_its_default` compares with a fresh `Terminal` (private fields included) instead of literals, `ris_returns_gl_to_g0` was added, and the cursor is set with `ESC[6 q` so the blink flag differs from the default too.
+- `2b587ba1`: `ris_keeps_the_size` also checks the alternate screen's size after resize + RIS.
+- `121aee8f`: do **not** copy `collect_until_exit` from `native_smoke_unix.rs` as Task 4 Step 2 says. `is_alive()` can flip before the reader thread has queued the last chunk, so the helper in `native_ris_unix.rs` reads until `PtyError::Closed` (2 s cap). All three real-PTY tests also assert that `BEFORE` / `RED` arrived before the last `ESC c`.
+- `e931176e`, `ac577798`: the final `VT-027` title and test list (19 tests) and the invariants wording (the notification / OSC 133 streams in progress are kept) are the ones in the files, not the blocks in Task 5.
+- Security audit criterion 3: a reset costs both screens (2 x rows x cols), not one.
