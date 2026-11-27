@@ -7,14 +7,14 @@
 use noriba_terminal::{Terminal, TerminalDefaults};
 
 fn xtversion_reply(t: &mut Terminal) -> Vec<u8> {
-    t.feed(b"[>0q");
+    t.feed(b"\x1b[>0q");
     t.drain_out()
 }
 
 #[test]
 fn xtversion_without_an_app_version_answers_the_name_only() {
     let mut t = Terminal::new(80, 24);
-    assert_eq!(xtversion_reply(&mut t), b"P>|noriba\\".to_vec());
+    assert_eq!(xtversion_reply(&mut t), b"\x1bP>|noriba\x1b\\".to_vec());
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn xtversion_reports_the_app_version_it_was_given() {
     };
     let mut t = Terminal::with_defaults(80, 24, defaults);
     let reply = xtversion_reply(&mut t);
-    assert_eq!(reply, b"P>|noriba 9.8.7\\".to_vec());
+    assert_eq!(reply, b"\x1bP>|noriba 9.8.7\x1b\\".to_vec());
     assert!(
         !String::from_utf8_lossy(&reply).contains(env!("CARGO_PKG_VERSION")),
         "the terminal crate's own version leaked into the reply"
