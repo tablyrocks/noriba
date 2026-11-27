@@ -406,3 +406,15 @@ gh pr comment <PR> --body-file <scratchpad>/task4-review.md
 - No raw ESC byte (0x1B) in any changed file (byte-level check over `git diff --name-only`).
 - The macOS run of `cargo test -p noriba-terminal` is recorded (Task 3 PR comment).
 - Out of scope per spec: snapping to the leader, showing a wide character on a one-column screen, other reflow behaviour, the selection, `noriba-gui`, other files of #77.
+
+---
+
+## Changes made during review
+
+The steps above are the plan as approved; they were not rewritten. Where the result differs, the code, `docs/qa/terminal-vt.toml` and the rule files are authoritative.
+
+- Task 2: the move dropped one blank separator line in `tests/reflow.rs`; restored. A comparison of non-blank lines cannot see that; the files were then compared byte for byte with the slices of the old file.
+- Task 3, expected values: a wide character pushed to the next row leaves a gap cell that stays as a space after widening (pre-existing, reproduced at `9529b2b6`; spec section 1.2). So in `cursor_follows_a_wide_character_pushed_to_the_next_row_and_back` the character is on columns 4-5 after the round trip and the cursor on column 5, and in `cursor_on_a_continuation_cell_inside_a_wrapped_line_keeps_its_character` the final position is column 3, not the values written in Step 1. The spec's goal 3 was corrected: the cursor is on the same character's continuation cell, not necessarily at its original column.
+- Task 3, tests: `pending_wrap_after_a_wide_character_in_a_one_column_row_is_not_a_continuation_cell` was added (10 new tests, 548 lib tests), because no test failed when the `end < cells.len()` guard was removed; the one-column test also pins the cursor's row.
+- Task 4: the QA item is `VT-033`. Its title and the invariant say the `cols - 1` cap is for a continuation-cell cursor only and sets no pending wrap, and the guard clause says "when the grid is widened". `.agents/rules/architecture.md` got a pointer to `terminal/reflow.rs` and the new cursor coordinates; two stale comments were updated (`Terminal::resize` in `ops.rs`, `crates/noriba-gui/tests/partial_redraw_macos.rs`).
+- Found and left for follow-up Issues (both pre-existing): the leftover spill gap above, and reflow counting characters in `u16` (a logical line longer than 65,535 characters overflows).
