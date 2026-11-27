@@ -379,3 +379,15 @@ gh pr comment <PR> --body-file <scratchpad>/task4-review.md
 - Cross-file ripple and integration tests: `crates/noriba-terminal/tests/*.rs` (`vt_golden`, `vt_osc`, `vt_osc_7501`, `vt_string_payloads`), `crates/noriba-pty/examples/vt_record.rs`, `crates/noriba-gallery` (uses `Terminal::new`), `crates/noriba-gui/tests/shortcut_integration.rs` stay green.
 - Both real-PTY tests were executed on their own OS (the Task 3 PR comment names the runs).
 - Out of scope per spec: bumping the other crates' versions, replies to other queries, extra fields in the reply, a setting for the reply.
+
+---
+
+## Changes made during review
+
+The steps above are the plan as approved; they were not rewritten. Where the result differs, the code, `docs/qa/terminal-vt.toml` and `.agents/rules/invariants.md` are authoritative.
+
+- `e6eaa9c3`: the tests of Task 1 landed with raw ESC bytes (0x1B) where the plan has `\x1b` escapes (an editing tool had converted them); they were rewritten as escapes and every changed file is checked at byte level since.
+- Task 2: the unit test of `terminal_defaults` lives in `crates/noriba-gui/src/app/tests/terminal_defaults.rs` (there is no test module in `app/lifecycle/mod.rs`), and `mod lifecycle` in `app/mod.rs` became `pub(crate)` so the session test can reach the function.
+- Task 4: the `VT-030` clause "a terminal started by noriba reports the noriba release version" was narrowed to "a session built from the application's terminal defaults reports the application's own version" (Rule of Proof: the test builds a `Session`, it does not start the GUI). The items are `VT-030`, `VT-031`, `VT-032`.
+- `8207dc39`, `34b997e4`: the invariant says the reply "carries" `noriba <version>`, and the RIS bullet's list wording was fixed.
+- Not done, by decision: a `debug_assert!` on the version being printable ASCII, and two optional notes on the real-PTY tests (so the unix file executed on the Mac is the file in the branch).
