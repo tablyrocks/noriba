@@ -162,6 +162,7 @@ impl App {
             cursor_style,
             cursor_blinking,
             scrollback_lines: config.scrollback.lines,
+            app_version: None,
         };
 
         // v0.4.6: AND-compose settings.toml's `[shell_integration] enabled`

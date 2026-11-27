@@ -65,6 +65,8 @@ impl Terminal {
             sync_output,
             // Replies queued before the reset are still owed to the program.
             out_buffer: _,
+            // Belongs to the application, not to the program's state.
+            app_version: _,
         } = self;
 
         primary.reset(*viewport_rows);

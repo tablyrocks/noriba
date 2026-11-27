@@ -285,6 +285,7 @@ fn small_scrollback_terminal(cols: u16, rows: u16, scrollback_lines: usize) -> T
             cursor_style: CursorStyle::Block,
             cursor_blinking: true,
             scrollback_lines,
+            ..TerminalDefaults::default()
         },
     )
 }

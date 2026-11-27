@@ -242,6 +242,8 @@ pub struct Terminal {
     /// `App::pump_pty` after each parse pass so replies land in the
     /// pty as soon as the next event loop tick fires.
     out_buffer: Vec<u8>,
+    /// Application version reported by XTVERSION; see `TerminalDefaults::app_version`.
+    app_version: Option<&'static str>,
 }
 
 /// See `Terminal::last_leader`.
@@ -308,6 +310,7 @@ impl Terminal {
             mouse_encoding: MouseEncoding::Default,
             sync_output: SyncOutput::default(),
             out_buffer: Vec::new(),
+            app_version: defaults.app_version,
         }
     }
 
