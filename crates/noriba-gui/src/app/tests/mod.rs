@@ -42,6 +42,7 @@ mod sidebar_scroll;
 mod splitter_drag;
 mod status_item;
 mod sync_gate;
+mod terminal_defaults;
 #[allow(clippy::module_inception)]
 mod tests;
 mod tooltip;
