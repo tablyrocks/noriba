@@ -336,7 +336,7 @@ If it fails or times out, do not weaken it: record the escaped output, work out 
 **Interfaces:**
 - Consumes: test names from Tasks 1–3.
 
-- [ ] **Step 1: Update the invariants**
+- [x] **Step 1: Update the invariants**
 
 In `## 1. Terminal / VT`: add "the application version" to the "Kept" list of the RIS bullet, and append:
 
@@ -344,7 +344,7 @@ In `## 1. Terminal / VT`: add "the application version" to the "Kept" list of th
 - **XTVERSION Version**: The XTVERSION reply (`ESC [ > 0 q`) is `noriba <version>` with the version the application passed in `TerminalDefaults::app_version` (`noriba-gui` builds it in `terminal_defaults`, from its own `CARGO_PKG_VERSION`), or `noriba` alone without one (#7). `noriba-terminal` never puts its own crate version in the reply: it does not follow the noriba release.
 ```
 
-- [ ] **Step 2: Add the QA items**
+- [x] **Step 2: Add the QA items**
 
 Append three items to `docs/qa/terminal-vt.toml` in the existing format (`kind = "auto"`, `introduced` = the next release, default `v0.11.0`), built from the real test names (`cargo test -p <crate> -- --list`):
 
@@ -354,12 +354,12 @@ Append three items to `docs/qa/terminal-vt.toml` in the existing format (`kind =
 
 Rule of Proof (`.agents/rules/process.md`): for each title clause name the proving test in the report; narrow any clause that is not proven. Reference Integrity: an item for one OS must not point into a file gated for the other.
 
-- [ ] **Step 3: Validate**
+- [x] **Step 3: Validate**
 
 Run: `cargo xtask qa lint` → no errors.
 Run: `cargo test --workspace --no-fail-fast` → aggregate the `test result:` lines; no failures other than the known `browser_windows` `downloads::*` flake (compare with a second run of that binary before calling a failure real).
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add .agents/rules/invariants.md docs/qa/terminal-vt.toml
