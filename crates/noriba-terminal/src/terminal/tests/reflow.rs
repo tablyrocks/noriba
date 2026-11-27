@@ -614,3 +614,14 @@ fn random_resizes_with_wide_characters_keep_the_cursor_in_bounds() {
         }
     }
 }
+
+#[test]
+fn pending_wrap_after_a_wide_character_in_a_one_column_row_is_not_a_continuation_cell() {
+    let mut t = Terminal::new(1, 3);
+    t.feed("\u{6f22}".as_bytes());
+    assert_eq!(t.cell(0, 0).ch, '\u{6f22}');
+    assert!(t.primary.pending_wrap);
+    t.resize(10, 3);
+    assert_eq!(t.cell(0, 0).ch, '\u{6f22}');
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+}

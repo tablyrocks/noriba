@@ -64,9 +64,10 @@ fn is_fill_blank(cell: &Cell, expected_bg: Color) -> bool {
 /// Rebuild one screen's buffer at a new column count. Preserves
 /// logical-line structure via each row's `wrapped` flag, tracks the
 /// cursor in `(logical_line, char_offset, cell_in_char)` space so it lands
-/// on the same character, and the same cell of a wide character, after reflow. Takes `viewport_rows` explicitly (rather than
-/// reading it off `Terminal`) so callers can apply the same target
-/// dimensions to `primary` and `alternate` alike.
+/// on the same character, and the same cell of a wide character, after
+/// reflow. Takes `viewport_rows` explicitly (rather than reading it off
+/// `Terminal`) so callers can apply the same target dimensions to
+/// `primary` and `alternate` alike.
 fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16) {
     // Snapshot everything we need before mutating. A pending wrap means
     // the logical cursor sits *after* the last-column glyph, one column
@@ -336,9 +337,10 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> (u16, u16) {
 ///
 /// Returns the flat list of visual rows plus the cursor's `(row_index,
 /// col)` if `cursor_pos` was supplied. A cursor on a wide character's
-/// continuation cell lands one column right of the character, capped at
-/// `cols - 1` so a one-column screen keeps it on screen. Empty logical lines become one
-/// blank `wrapped = false` row each, painted with the line's `fill_bg`,
+/// continuation cell lands on the column after the character's leader cell
+/// (that continuation cell), capped at `cols - 1` so a one-column screen
+/// keeps it on screen. Empty logical lines become one blank
+/// `wrapped = false` row each, painted with the line's `fill_bg`,
 /// so LF-created blank lines survive the reflow. The last chunk of a
 /// non-empty line is padded with the line's `fill_bg`; earlier chunks
 /// (including a wide-char spill gap) pad with `Cell::default()`. The last
