@@ -53,6 +53,7 @@ pub use links::{LinkHit, LinkTarget};
 mod notify; // v0.4.23
 mod ops;
 mod print;
+mod reflow;
 mod reset; // #5
 mod scroll; // v0.4.14
 #[cfg(test)]
