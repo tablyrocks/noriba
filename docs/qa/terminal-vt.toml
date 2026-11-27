@@ -450,7 +450,7 @@ tests = [
 
 [[item]]
 id = "VT-033"
-title = "Reflow on resize keeps a cursor that sits on the continuation cell of a wide character on that same character's continuation cell: when the grid is widened or narrowed, when the character moves to the next row, when the width is restored after that and inside a wrapped line and on the alternate screen; on a one-column grid it stays on the character's row without a pending wrap; a cursor on the leader, after the character or in the pending-wrap position is not moved onto a continuation cell, and for random content and widths the cursor stays inside the screen"
+title = "Reflow on resize keeps a cursor that sits on the continuation cell of a wide character on that same character's continuation cell: when the grid is widened or narrowed, when the character moves to the next row, when the width is restored after that, inside a wrapped line and on the alternate screen; on a one-column grid it stays on the character's row without a pending wrap; when the grid is widened, a cursor on the leader, after the character or in the pending-wrap position is not moved onto a continuation cell; for random content and widths the cursor stays inside the screen"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
