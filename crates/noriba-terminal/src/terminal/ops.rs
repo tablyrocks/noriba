@@ -428,7 +428,8 @@ impl Terminal {
     /// - **cols** change triggers a full-buffer reflow — every logical
     ///   line is reassembled from its `wrapped` chain, trimmed of trailing
     ///   blanks, and re-chunked at the new width. Cursor position rides
-    ///   along in `(logical_line, char_offset)` space.
+    ///   along in `(logical_line, char_offset, cell_in_char)` space (see
+    ///   `reflow.rs`).
     /// - **viewport_rows** change never touches the buffer. Windows
     ///   Terminal parity: the shell's cursor stays glued to its absolute
     ///   buffer row, so shrinking first drops blank rows below the cursor,
