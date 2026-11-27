@@ -184,7 +184,7 @@ PR body (English) starts with `Closes #7.`, then a short summary and the spec / 
 - Consumes: `TerminalDefaults::app_version` (Task 1).
 - Produces: `pub(crate) fn terminal_defaults(cursor_style: CursorStyle, cursor_blinking: bool, scrollback_lines: usize) -> TerminalDefaults`, reachable from the session tests.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Unit test beside the function (follow the file's existing test layout; if `app/lifecycle/mod.rs` has no test module, put it in the nearest existing one under `app/tests/` and say so in the report):
 
@@ -216,11 +216,11 @@ fn a_session_answers_xtversion_with_the_noriba_release_version() {
 
 `env!("CARGO_PKG_VERSION")` here is `noriba-gui`'s version (the test lives in `noriba-gui`), which is the point.
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `cargo test -p noriba-gui --lib terminal_defaults` → compile error: function not found.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `app/lifecycle/mod.rs`:
 
@@ -245,13 +245,13 @@ Replace the literal in `App::new` (the one Task 1 patched with `app_version: Non
 
 Check every other producer of a production `TerminalDefaults` (`grep -rn "TerminalDefaults" crates/noriba-gui/src`): each must come from this function or from `App.terminal_defaults`. `Session::new` (which uses `TerminalDefaults::default()`) is for tests only; say in the report who calls it.
 
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
 
 Run: `cargo test -p noriba-gui --lib session` and the new unit test → pass.
 Prove the session test bites: temporarily set `app_version: None` in `terminal_defaults`, see both tests fail, restore.
 Run: `cargo test -p noriba-terminal`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean.
 
-- [ ] **Step 5: Commit, push and post review comment**
+- [x] **Step 5: Commit, push and post review comment**
 
 ```bash
 git add crates/noriba-gui
