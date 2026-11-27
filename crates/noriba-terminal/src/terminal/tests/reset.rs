@@ -275,3 +275,15 @@ fn ris_alone_is_a_content_change() {
     t.feed(RIS);
     assert_eq!(t.take_fed_change(), FedChange::Content);
 }
+
+#[test]
+fn ris_keeps_the_app_version_reported_by_xtversion() {
+    let defaults = TerminalDefaults {
+        app_version: Some("9.8.7"),
+        ..TerminalDefaults::default()
+    };
+    let mut t = Terminal::with_defaults(10, 3, defaults);
+    t.feed(RIS);
+    t.feed(b"\x1b[>0q");
+    assert_eq!(t.drain_out(), b"\x1bP>|noriba 9.8.7\x1b\\".to_vec());
+}

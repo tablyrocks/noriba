@@ -139,6 +139,7 @@ fn terminal_with_defaults_honours_the_supplied_cursor_style() {
             cursor_style: CursorStyle::Bar,
             cursor_blinking: false,
             scrollback_lines: 100,
+            ..TerminalDefaults::default()
         },
     );
     assert_eq!(t.cursor_style(), CursorStyle::Bar);

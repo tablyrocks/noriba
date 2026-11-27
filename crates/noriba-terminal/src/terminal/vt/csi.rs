@@ -255,12 +255,16 @@ impl Terminal {
     }
 
     /// Emit the XTVERSION reply. Format: `\EP>|noriba <version>\E\\`
-    /// (DCS `>|` payload terminated by ST). The version string is
-    /// pulled from Cargo's `CARGO_PKG_VERSION` env var at build time so
-    /// tagging bumps automatically flow through.
+    /// (DCS `>|` payload terminated by ST). The version is the one the
+    /// application passed in `TerminalDefaults::app_version`; without one
+    /// the reply carries the name only. This crate's own version is never
+    /// used: it does not follow the noriba release (#7).
     fn write_xtversion(&mut self) {
-        let bytes = format!("\x1bP>|noriba {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes();
-        self.push_response(&bytes);
+        let reply = match self.app_version {
+            Some(version) => format!("\x1bP>|noriba {version}\x1b\\"),
+            None => "\x1bP>|noriba\x1b\\".to_string(),
+        };
+        self.push_response(reply.as_bytes());
     }
 
     /// DECSCUSR mapping. `0`/`1` -> Blinking Block, `2` -> Steady Block,

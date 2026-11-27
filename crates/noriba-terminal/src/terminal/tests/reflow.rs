@@ -370,6 +370,7 @@ fn capacity_evicts_oldest_and_shifts_absolute_coords() {
             cursor_style: CursorStyle::Block,
             cursor_blinking: true,
             scrollback_lines: 2,
+            ..TerminalDefaults::default()
         },
     );
     // Fill more lines than fit in scrollback + viewport (2 + 2 = 4).

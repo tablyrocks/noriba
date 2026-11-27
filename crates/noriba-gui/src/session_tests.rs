@@ -597,3 +597,15 @@ mod v0_4_6_tests {
         assert_eq!(s.osc7501_state(), Some(&ProgramState::Idle));
     }
 }
+
+#[test]
+fn a_session_answers_xtversion_with_the_noriba_release_version() {
+    let mut fake = FakePty::new();
+    fake.push_incoming(b"\x1b[>0q");
+    let defaults =
+        crate::app::lifecycle::terminal_defaults(noriba_terminal::CursorStyle::Block, true, 100);
+    let mut session = Session::with_defaults(Box::new(fake), 80, 24, defaults);
+    session.pump();
+    let expected = format!("\x1bP>|noriba {}\x1b\\", env!("CARGO_PKG_VERSION"));
+    assert_eq!(session.drain_terminal_out(), expected.into_bytes());
+}

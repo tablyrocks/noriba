@@ -10,6 +10,11 @@ pub struct TerminalDefaults {
     pub cursor_style: CursorStyle,
     pub cursor_blinking: bool,
     pub scrollback_lines: usize,
+    /// Version of the application that owns the terminal, reported by
+    /// XTVERSION (`ESC [ > 0 q`) as `noriba <version>`. `None` (the default)
+    /// makes the reply carry the name only. Pass printable ASCII only: it
+    /// is written into the reply as is.
+    pub app_version: Option<&'static str>,
 }
 
 impl Default for TerminalDefaults {
@@ -18,6 +23,7 @@ impl Default for TerminalDefaults {
             cursor_style: CursorStyle::Block,
             cursor_blinking: true,
             scrollback_lines: 10_000,
+            app_version: None,
         }
     }
 }

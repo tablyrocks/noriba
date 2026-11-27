@@ -4,40 +4,33 @@
 //! this at startup; a missing response cost ~500 ms per session before
 //! this feature was added.
 
-use noriba_terminal::Terminal;
+use noriba_terminal::{Terminal, TerminalDefaults};
 
-#[test]
-fn xtversion_query_produces_dcs_reply_with_noriba_name() {
-    let mut t = Terminal::new(80, 24);
+fn xtversion_reply(t: &mut Terminal) -> Vec<u8> {
     t.feed(b"\x1b[>0q");
-    let reply = t.drain_out();
-    let reply_str = std::str::from_utf8(&reply).expect("reply is UTF-8");
-    // Reply must be a DCS string in the form `\EP>|noriba <version>\E\\`
-    assert!(
-        reply_str.starts_with("\x1bP>|noriba "),
-        "reply should start with DCS `>|noriba `; got {:?}",
-        reply_str
-    );
-    assert!(
-        reply_str.ends_with("\x1b\\"),
-        "reply should end with ST (`\\E\\`); got {:?}",
-        reply_str
-    );
+    t.drain_out()
 }
 
 #[test]
-fn xtversion_reply_carries_cargo_package_version() {
+fn xtversion_without_an_app_version_answers_the_name_only() {
     let mut t = Terminal::new(80, 24);
-    t.feed(b"\x1b[>0q");
-    let reply = t.drain_out();
-    let reply_str = std::str::from_utf8(&reply).unwrap();
-    // The version segment must equal Cargo's own package version so a
-    // tagging bump automatically flows through the wire format.
+    assert_eq!(xtversion_reply(&mut t), b"\x1bP>|noriba\x1b\\".to_vec());
+}
+
+#[test]
+fn xtversion_reports_the_app_version_it_was_given() {
+    // 9.8.7 is not this crate's own version (0.0.1): the reply must carry
+    // what the application passed, never the terminal crate's version.
+    let defaults = TerminalDefaults {
+        app_version: Some("9.8.7"),
+        ..TerminalDefaults::default()
+    };
+    let mut t = Terminal::with_defaults(80, 24, defaults);
+    let reply = xtversion_reply(&mut t);
+    assert_eq!(reply, b"\x1bP>|noriba 9.8.7\x1b\\".to_vec());
     assert!(
-        reply_str.contains(env!("CARGO_PKG_VERSION")),
-        "reply should embed CARGO_PKG_VERSION `{}`; got {:?}",
-        env!("CARGO_PKG_VERSION"),
-        reply_str
+        !String::from_utf8_lossy(&reply).contains(env!("CARGO_PKG_VERSION")),
+        "the terminal crate's own version leaked into the reply"
     );
 }
 

@@ -66,6 +66,21 @@ pub enum Persistence {
     Disabled,
 }
 
+/// The defaults every terminal of this app starts from. `app_version` is
+/// this crate's version, so XTVERSION reports the noriba release (#7).
+pub(crate) fn terminal_defaults(
+    cursor_style: CursorStyle,
+    cursor_blinking: bool,
+    scrollback_lines: usize,
+) -> TerminalDefaults {
+    TerminalDefaults {
+        cursor_style,
+        cursor_blinking,
+        scrollback_lines,
+        app_version: Some(env!("CARGO_PKG_VERSION")),
+    }
+}
+
 /// Everything a platform-specific constructor (`App::new`, `App::new_macos`,
 /// the headless test constructors) must build itself before handing off to
 /// the shared `App::from_parts` body (D20): the render backend, the
@@ -158,11 +173,7 @@ impl App {
 
         let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
         let cursor_blinking = settings.terminal.cursor.blinking;
-        let defaults = TerminalDefaults {
-            cursor_style,
-            cursor_blinking,
-            scrollback_lines: config.scrollback.lines,
-        };
+        let defaults = terminal_defaults(cursor_style, cursor_blinking, config.scrollback.lines);
 
         // v0.4.6: AND-compose settings.toml's `[shell_integration] enabled`
         // with `--no-shell-integration` — either mechanism can opt out.

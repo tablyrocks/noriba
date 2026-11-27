@@ -383,7 +383,7 @@ pub struct FakeSpawn {
 }
 
 pub mod boot;
-mod lifecycle;
+pub(crate) mod lifecycle;
 pub use lifecycle::Persistence;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
