@@ -218,7 +218,7 @@ type CollectedLines = (Vec<Vec<Cell>>, Vec<Color>, Option<CursorInLine>);
 
 /// Walk the buffer top-down, joining consecutive `wrapped` rows back into
 /// the logical lines they came from. Returns the flat cell vectors along
-/// with the cursor's `CursorInLine` — the offset counts characters, not
+/// with the cursor's `CursorInLine` — its `chars` counts characters, not
 /// cells, so wide characters count as one unit, plus the cell inside a wide
 /// character when the cursor is on its continuation cell. The second
 /// vector holds, per logical line, the `fill_bg` of its last row.

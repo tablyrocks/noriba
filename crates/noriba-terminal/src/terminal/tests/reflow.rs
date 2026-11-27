@@ -473,7 +473,7 @@ fn vt_coloured_text_with_fill_narrowed_then_widened() {
 
 // ---------- Cursor on a wide character's continuation cell (#9) ----------
 
-/// `a`, a wide character on columns 1-2, `b`; the cursor on column `col` (1-based CUP).
+/// `a`, a wide character on columns 1-2, `b`; the cursor on column `cup_col` (1-based, as CUP takes it).
 fn wide_line_with_cursor_at(cols: u16, cup_col: u16) -> Terminal {
     let mut t = Terminal::new(cols, 3);
     t.feed("a\u{6f22}b".as_bytes());
@@ -572,7 +572,11 @@ fn cursor_on_a_continuation_cell_stays_there_on_the_alternate_screen() {
 fn narrowing_to_one_column_keeps_the_cursor_on_screen_without_a_pending_wrap() {
     let mut t = wide_line_with_cursor_at(10, 3);
     t.resize(1, 3);
-    assert_eq!(t.cursor().col, 0);
+    // One column per row: `a`, the wide character's row, `b`. The cursor
+    // stays on the wide character's row, not on `a` or `b`.
+    assert_eq!(t.cell(0, 0).ch, 'a');
+    assert_eq!(t.cell(0, 2).ch, 'b');
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
     assert!(!t.primary.pending_wrap);
 }
 
