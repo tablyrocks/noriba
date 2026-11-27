@@ -470,3 +470,147 @@ fn vt_coloured_text_with_fill_narrowed_then_widened() {
     }
     assert_eq!(row_chars(&t, 1).trim_end(), "next");
 }
+
+// ---------- Cursor on a wide character's continuation cell (#9) ----------
+
+/// `a`, a wide character on columns 1-2, `b`; the cursor on column `col` (1-based CUP).
+fn wide_line_with_cursor_at(cols: u16, cup_col: u16) -> Terminal {
+    let mut t = Terminal::new(cols, 3);
+    t.feed("a\u{6f22}b".as_bytes());
+    t.feed(format!("\x1b[1;{cup_col}H").as_bytes());
+    t
+}
+
+#[test]
+fn cursor_on_a_continuation_cell_stays_there_when_widened() {
+    let mut t = wide_line_with_cursor_at(10, 3);
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+    t.resize(20, 3);
+    assert_eq!(t.cell(1, 0).ch, '\u{6f22}');
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+}
+
+#[test]
+fn cursor_on_a_continuation_cell_stays_there_when_narrowed() {
+    let mut t = wide_line_with_cursor_at(10, 3);
+    t.resize(6, 3);
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+    let mut t = wide_line_with_cursor_at(10, 3);
+    t.resize(3, 3);
+    // The wide character still ends row 0; the cursor must not move on to `b` on row 1.
+    assert_eq!(t.cell(1, 0).ch, '\u{6f22}');
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+}
+
+#[test]
+fn cursor_follows_a_wide_character_pushed_to_the_next_row_and_back() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("abc\u{6f22}d".as_bytes());
+    t.feed(b"\x1b[1;5H");
+    assert_eq!(t.cursor(), Cursor { col: 4, row: 0 });
+    t.resize(4, 3);
+    assert_eq!(t.cell(0, 1).ch, '\u{6f22}');
+    assert_eq!(t.cursor(), Cursor { col: 1, row: 1 });
+    t.resize(10, 3);
+    // The blank gap left at the end of row 0 by the pushed character stays in
+    // the logical line, so the character is on columns 4-5 and the cursor on 5.
+    assert_eq!(t.cell(4, 0).ch, '\u{6f22}');
+    assert_eq!(t.cursor(), Cursor { col: 5, row: 0 });
+}
+
+#[test]
+fn cursor_on_a_continuation_cell_inside_a_wrapped_line_keeps_its_character() {
+    let mut t = Terminal::new(6, 4);
+    // Row 0 `abcdef` wraps; row 1 is `g`, the wide character on columns 1-2, `h`.
+    t.feed("abcdefg\u{6f22}h".as_bytes());
+    t.feed(b"\x1b[2;3H");
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 1 });
+    for cols in [4u16, 12, 5, 6] {
+        t.resize(cols, 4);
+        let c = t.cursor();
+        assert!(c.col >= 1, "cols {cols}: {c:?}");
+        assert_eq!(
+            t.cell(c.col - 1, c.row).ch,
+            '\u{6f22}',
+            "cols {cols}: {c:?}"
+        );
+    }
+    // `g`, the spill gap and the wide character (columns 2-3): the cursor is on 3.
+    assert_eq!(t.cursor(), Cursor { col: 3, row: 1 });
+}
+
+#[test]
+fn cursor_on_a_wide_leader_or_after_the_character_is_not_moved() {
+    let mut t = wide_line_with_cursor_at(10, 2);
+    t.resize(20, 3);
+    assert_eq!(t.cursor(), Cursor { col: 1, row: 0 });
+    let mut t = wide_line_with_cursor_at(10, 4);
+    t.resize(20, 3);
+    assert_eq!(t.cursor(), Cursor { col: 3, row: 0 });
+}
+
+#[test]
+fn pending_wrap_after_a_wide_character_still_lands_after_it() {
+    let mut t = Terminal::new(4, 3);
+    t.feed("ab\u{6f22}".as_bytes());
+    t.resize(10, 3);
+    assert_eq!(t.cursor(), Cursor { col: 4, row: 0 });
+}
+
+#[test]
+fn cursor_on_a_continuation_cell_stays_there_on_the_alternate_screen() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[?1049h");
+    t.feed("a\u{6f22}b".as_bytes());
+    t.feed(b"\x1b[1;3H");
+    t.resize(20, 3);
+    assert_eq!(t.active(), ActiveScreen::Alternate);
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
+}
+
+#[test]
+fn narrowing_to_one_column_keeps_the_cursor_on_screen_without_a_pending_wrap() {
+    let mut t = wide_line_with_cursor_at(10, 3);
+    t.resize(1, 3);
+    assert_eq!(t.cursor().col, 0);
+    assert!(!t.primary.pending_wrap);
+}
+
+#[test]
+fn random_resizes_with_wide_characters_keep_the_cursor_in_bounds() {
+    // xorshift64, fixed seed: the same sequence on every run and on every OS.
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n
+    };
+    for _ in 0..200 {
+        let mut cols = 1 + next(40) as u16;
+        let rows = 1 + next(6) as u16;
+        let mut t = Terminal::new(cols, rows);
+        for _ in 0..(1 + next(60)) {
+            match next(6) {
+                0 => t.feed("\u{6f22}".as_bytes()),
+                1 => t.feed("\u{3042}\u{3044}".as_bytes()),
+                2 => t.feed(b"\r\n"),
+                3 => {
+                    let r = 1 + next(rows as u64);
+                    let c = 1 + next(cols as u64);
+                    t.feed(format!("\x1b[{r};{c}H").as_bytes())
+                }
+                _ => t.feed(&[b'a' + next(26) as u8]),
+            }
+        }
+        for _ in 0..8 {
+            cols = 1 + next(40) as u16;
+            t.resize(cols, rows);
+            let c = t.cursor();
+            assert!(c.col < cols, "col {} at {cols} cols", c.col);
+            assert!(c.row < rows, "row {} at {rows} rows", c.row);
+            assert_eq!(t.live_rows().count(), rows as usize);
+            assert!(t.live_rows().all(|r| r.cells.len() == cols as usize));
+        }
+    }
+}

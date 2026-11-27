@@ -39,6 +39,19 @@ pub(crate) struct LogicalLine {
     pub(crate) fill_bg: Color,
 }
 
+/// Where the cursor is inside the logical lines, so reflow can put it back
+/// on the same character at a new width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CursorInLine {
+    /// Index of the logical line.
+    line: usize,
+    /// Characters before the cursor on that line (a wide character counts as one).
+    chars: u16,
+    /// 1 when the cursor sits on the continuation cell of the wide character
+    /// at `chars`, otherwise 0.
+    cell_in_char: u16,
+}
+
 /// True for an unstyled space whose background equals `expected_bg`.
 fn is_fill_blank(cell: &Cell, expected_bg: Color) -> bool {
     cell.ch == ' '
@@ -50,8 +63,8 @@ fn is_fill_blank(cell: &Cell, expected_bg: Color) -> bool {
 
 /// Rebuild one screen's buffer at a new column count. Preserves
 /// logical-line structure via each row's `wrapped` flag, tracks the
-/// cursor in `(logical_line, char_offset)` space so it lands on the same
-/// character after reflow. Takes `viewport_rows` explicitly (rather than
+/// cursor in `(logical_line, char_offset, cell_in_char)` space so it lands
+/// on the same character, and the same cell of a wide character, after reflow. Takes `viewport_rows` explicitly (rather than
 /// reading it off `Terminal`) so callers can apply the same target
 /// dimensions to `primary` and `alternate` alike.
 fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16) {
@@ -127,12 +140,19 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
     // 3. Clamp cursor offset to the trimmed line length. Empty lines
     //    keep the caller's original column so an "at column 5 on an
     //    empty line" cursor doesn't slam to column 0.
-    let cursor_pos = cursor_pos.map(|(idx, off)| {
-        let line_len = logical_lines[idx].cells.len() as u16;
+    //    A cursor at or past the end of the line is no longer inside a
+    //    wide character, so its cell offset is dropped.
+    let cursor_pos = cursor_pos.map(|pos| {
+        let line_len = logical_lines[pos.line].cells.len() as u16;
         if line_len > 0 {
-            (idx, off.min(line_len))
+            let at_end = pos.chars >= line_len;
+            CursorInLine {
+                chars: pos.chars.min(line_len),
+                cell_in_char: if at_end { 0 } else { pos.cell_in_char },
+                ..pos
+            }
         } else {
-            (idx, off)
+            pos
         }
     });
 
@@ -193,12 +213,13 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
 }
 
 /// Logical-line cells, per-line row fill colours, and the cursor position.
-type CollectedLines = (Vec<Vec<Cell>>, Vec<Color>, Option<(usize, u16)>);
+type CollectedLines = (Vec<Vec<Cell>>, Vec<Color>, Option<CursorInLine>);
 
 /// Walk the buffer top-down, joining consecutive `wrapped` rows back into
 /// the logical lines they came from. Returns the flat cell vectors along
-/// with the cursor's `(line_index, character_offset)` — the offset counts
-/// characters, not cells, so wide characters count as one unit. The second
+/// with the cursor's `CursorInLine` — the offset counts characters, not
+/// cells, so wide characters count as one unit, plus the cell inside a wide
+/// character when the cursor is on its continuation cell. The second
 /// vector holds, per logical line, the `fill_bg` of its last row.
 fn collect_logical_lines(
     buffer: &VecDeque<Row>,
@@ -208,7 +229,7 @@ fn collect_logical_lines(
 ) -> CollectedLines {
     let mut lines: Vec<Vec<Cell>> = Vec::new();
     let mut row_fills: Vec<Color> = Vec::new();
-    let mut cursor_pos: Option<(usize, u16)> = None;
+    let mut cursor_pos: Option<CursorInLine> = None;
     let end = end_exclusive.min(buffer.len());
     for (r, row) in buffer.iter().enumerate().take(end) {
         let cursor_here = if r == cursor_row {
@@ -229,26 +250,37 @@ fn collect_logical_lines(
 
 /// Append a single row's cells to `lines`, joining onto the previous
 /// logical line when `row.wrapped` is set. Record the cursor's
-/// character-offset position if it lives on this row.
+/// character-offset position (and its cell inside a wide character) if it
+/// lives on this row.
 fn append_row(
     lines: &mut Vec<Vec<Cell>>,
     row_fills: &mut Vec<Color>,
     row: &Row,
     cursor_col: Option<u16>,
-    cursor_pos: &mut Option<(usize, u16)>,
+    cursor_pos: &mut Option<CursorInLine>,
 ) {
     if row.wrapped && !lines.is_empty() {
         let idx = lines.len() - 1;
         let base_len = char_count(&lines[idx]);
         if let Some(col) = cursor_col {
-            *cursor_pos = Some((idx, base_len + char_count_up_to(&row.cells, col)));
+            let (n, cell_in_char) = char_count_up_to(&row.cells, col);
+            *cursor_pos = Some(CursorInLine {
+                line: idx,
+                chars: base_len + n,
+                cell_in_char,
+            });
         }
         append_char_cells(&mut lines[idx], &row.cells);
         row_fills[idx] = row.fill_bg;
     } else {
         let idx = lines.len();
         if let Some(col) = cursor_col {
-            *cursor_pos = Some((idx, char_count_up_to(&row.cells, col)));
+            let (n, cell_in_char) = char_count_up_to(&row.cells, col);
+            *cursor_pos = Some(CursorInLine {
+                line: idx,
+                chars: n,
+                cell_in_char,
+            });
         }
         let mut new_line = Vec::new();
         append_char_cells(&mut new_line, &row.cells);
@@ -277,20 +309,24 @@ fn char_count(cells: &[Cell]) -> u16 {
 }
 
 /// Number of logical characters in `cells[0..end]`, treating a width-2
-/// character (and its blank continuation) as one unit.
-fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
+/// character (and its blank continuation) as one unit, and the cell inside
+/// the character at that count: 1 when `end` is the continuation cell of a
+/// wide character (which is then not counted), otherwise 0. A position at
+/// the row's width is the pending-wrap position past the last cell, never a
+/// continuation cell.
+fn char_count_up_to(cells: &[Cell], end: u16) -> (u16, u16) {
     let end = (end as usize).min(cells.len());
     let mut count = 0u16;
     let mut i = 0usize;
     while i < end {
+        let wide = char_cell_width(cells[i].ch) == 2;
+        if wide && i + 1 == end && end < cells.len() {
+            return (count, 1);
+        }
         count += 1;
-        i += if char_cell_width(cells[i].ch) == 2 {
-            2
-        } else {
-            1
-        };
+        i += if wide { 2 } else { 1 };
     }
-    count
+    (count, 0)
 }
 
 /// Chunk each logical line into `Row`s of `cols` width, honouring the
@@ -299,7 +335,9 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 /// (`wrapped = true`) row instead.
 ///
 /// Returns the flat list of visual rows plus the cursor's `(row_index,
-/// col)` if `cursor_pos` was supplied. Empty logical lines become one
+/// col)` if `cursor_pos` was supplied. A cursor on a wide character's
+/// continuation cell lands one column right of the character, capped at
+/// `cols - 1` so a one-column screen keeps it on screen. Empty logical lines become one
 /// blank `wrapped = false` row each, painted with the line's `fill_bg`,
 /// so LF-created blank lines survive the reflow. The last chunk of a
 /// non-empty line is padded with the line's `fill_bg`; earlier chunks
@@ -308,7 +346,7 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 fn reflow_lines(
     lines: &[LogicalLine],
     cols: u16,
-    cursor_pos: Option<(usize, u16)>,
+    cursor_pos: Option<CursorInLine>,
 ) -> (Vec<Row>, Option<(usize, u16)>) {
     let mut out: Vec<Row> = Vec::new();
     let mut cursor_visual: Option<(usize, u16)> = None;
@@ -316,10 +354,10 @@ fn reflow_lines(
     for (line_idx, logical) in lines.iter().enumerate() {
         let line = &logical.cells;
         if line.is_empty() {
-            if let Some((cl, off)) = cursor_pos
-                && cl == line_idx
+            if let Some(pos) = cursor_pos
+                && pos.line == line_idx
             {
-                cursor_visual = Some((out.len(), off.min(cols - 1)));
+                cursor_visual = Some((out.len(), pos.chars.min(cols - 1)));
             }
             // A fully filled blank row keeps its fill colour at the new width.
             out.push(Row {
@@ -355,9 +393,9 @@ fn reflow_lines(
             let chunk_end = cell_idx;
 
             if cursor_visual.is_none()
-                && let Some((cl, off)) = cursor_pos
+                && let Some(pos) = cursor_pos
             {
-                let off = off as usize;
+                let (cl, off) = (pos.line, pos.chars as usize);
                 // An offset equal to `chunk_end` belongs to the next chunk
                 // (it is that chunk's first character) unless this is the
                 // line's last chunk, where it means "after the last char".
@@ -365,10 +403,14 @@ fn reflow_lines(
                     && off >= chunk_start
                     && (off < chunk_end || chunk_end == line.len())
                 {
-                    let vcol: u16 = line[chunk_start..off]
+                    let mut vcol: u16 = line[chunk_start..off]
                         .iter()
                         .map(|c| char_cell_width(c.ch))
                         .sum();
+                    vcol += pos.cell_in_char;
+                    if pos.cell_in_char > 0 {
+                        vcol = vcol.min(cols - 1);
+                    }
                     cursor_visual = Some((out.len(), vcol));
                 }
             }
