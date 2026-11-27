@@ -367,7 +367,7 @@ Then `gh pr comment <PR> --body-file <scratchpad>/task3-review.md`, naming the m
 **Interfaces:**
 - Consumes: test names from Task 3.
 
-- [ ] **Step 1: Add the invariant**
+- [x] **Step 1: Add the invariant**
 
 Append to `## 1. Terminal / VT`, checked statement by statement against `terminal/reflow.rs`:
 
@@ -375,16 +375,16 @@ Append to `## 1. Terminal / VT`, checked statement by statement against `termina
 - **Reflow Cursor Position**: Reflow (`terminal/reflow.rs`) remembers the cursor as the logical line, the number of characters before it (a wide character counts as one) and the cell inside the character (`CursorInLine`), so a cursor on a wide character's continuation cell is on that cell again at the new width, on whichever row the character lands (#9). A pending wrap is the position after the last cell, never a continuation cell.
 ```
 
-- [ ] **Step 2: Add the QA item**
+- [x] **Step 2: Add the QA item**
 
 One `[[item]]` in the existing format (`kind = "auto"`, `os = ["windows", "macos"]`, `introduced = "v0.11.0"` as the next release), with a title that claims only what the listed tests prove (Rule of Proof, `.agents/rules/process.md`): start from "Reflow on resize keeps a cursor that sits on the continuation cell of a wide character on that cell: when the grid is widened or narrowed, when the character moves to the next row and when the width is restored, inside a wrapped line and on the alternate screen", and name the proving test for each clause in the report. List the tests of Task 3 that prove it; the two "is not moved" / "pending wrap" tests may be listed as guards.
 
-- [ ] **Step 3: Validate**
+- [x] **Step 3: Validate**
 
 Run: `cargo xtask qa lint` → no errors (710 items expected).
 Run: `cargo fmt --all --check`.
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add .agents/rules/invariants.md docs/qa/terminal-vt.toml
