@@ -613,6 +613,15 @@ fn random_resizes_with_wide_characters_keep_the_cursor_in_bounds() {
             let c = t.cursor();
             assert!(c.col < cols, "col {} at {cols} cols", c.col);
             assert!(c.row < rows, "row {} at {rows} rows", c.row);
+            // `cursor()` saturates at the live top, so also check the raw row:
+            // it must not sit above the live screen.
+            let live_top = t.primary.buffer.len() - rows as usize;
+            assert!(
+                (live_top..t.primary.buffer.len()).contains(&t.primary.cursor_row),
+                "raw row {} outside {live_top}..{}",
+                t.primary.cursor_row,
+                t.primary.buffer.len()
+            );
             assert_eq!(t.live_rows().count(), rows as usize);
             assert!(t.live_rows().all(|r| r.cells.len() == cols as usize));
         }
