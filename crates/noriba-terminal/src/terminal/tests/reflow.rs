@@ -164,6 +164,7 @@ fn viewport_only_resize_does_not_disturb_buffer_len() {
     // shorter than the new viewport, but should never shrink.
     assert!(t.buffer_len() >= before);
 }
+
 #[test]
 fn growing_then_shrinking_back_keeps_a_top_prompt_on_screen() {
     // #139 repro: a fresh shell prints its prompt on row 0; hiding the
