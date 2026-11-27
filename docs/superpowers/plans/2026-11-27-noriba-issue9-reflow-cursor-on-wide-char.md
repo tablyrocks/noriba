@@ -137,7 +137,7 @@ gh pr comment <PR> --body-file <scratchpad>/task2-review.md
 - Consumes: the moved code (Task 1).
 - Produces: private `struct CursorInLine { line: usize, chars: u16, cell_in_char: u16 }`; `char_count_up_to` returns `(u16, u16)`; `collect_logical_lines`, `append_row` and `reflow_lines` carry `Option<CursorInLine>` instead of `Option<(usize, u16)>`. No public API change.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/reflow.rs`:
 
@@ -278,11 +278,11 @@ fn random_resizes_with_wide_characters_keep_the_cursor_in_bounds() {
 
 Adjust only what does not compile (imports, the closure's borrow); never the intent. If an expected literal is wrong for a reason unrelated to this fix (for example how a row wraps), work out the right value by hand, explain it in the report, and do not weaken the assertion.
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `cargo test -p noriba-terminal --lib terminal::tests::reflow::cursor_ terminal::tests::reflow::narrowing_ terminal::tests::reflow::pending_ terminal::tests::reflow::random_`. Expected before the fix: the four `cursor_on_a_continuation_…` / `cursor_follows_…` tests fail (cursor one column right, or on the next row); `cursor_on_a_wide_leader_or_after…`, `pending_wrap_after…`, `random_resizes…` pass; `narrowing_to_one_column…` — record what it does. Record every result.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `terminal/reflow.rs`:
 
@@ -330,13 +330,13 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> (u16, u16) {
 - `reflow_lines`: take `Option<CursorInLine>`; the chunk test uses `chars` exactly as it used `off`; the column becomes the summed width before the character plus `cell_in_char`, and when `cell_in_char > 0` it is capped at `cols - 1` (a one-column screen cannot hold the wide character; without the cap step 7 would mistake the cursor for a pending wrap). The empty-line branch is unchanged.
 - Update the doc comments of the functions you touch so they describe the new shape.
 
-- [ ] **Step 4: Run tests, prove the fix bites, cross-target checks**
+- [x] **Step 4: Run tests, prove the fix bites, cross-target checks**
 
 - `cargo test -p noriba-terminal` → all pass (538 + the 9 new tests = 547 lib tests; state the real number).
 - Mutation: remove the `+ cell_in_char` in `reflow_lines` (confirm the edit really changed the file), see the continuation tests fail, restore; then make `char_count_up_to` always return `(count, 0)` after counting the wide character as before, see them fail, restore. Record both.
 - `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean. `wc -l` of `reflow.rs` and `tests/reflow.rs`.
 
-- [ ] **Step 5: Commit, push, run on macOS, post review comment**
+- [x] **Step 5: Commit, push, run on macOS, post review comment**
 
 ```bash
 git add crates/noriba-terminal/src/terminal
