@@ -275,7 +275,7 @@ gh pr comment <PR> --body-file <scratchpad>/task2-review.md
 
 Both tests run the loop a real terminal runs: read the PTY, `feed` a `Terminal` built with `app_version: Some("9.8.7")`, write `drain_out()` back to the PTY, until the client prints its end marker or a deadline passes. The expected reply is 18 bytes: `1b 50 3e 7c 6e 6f 72 69 62 61 20 39 2e 38 2e 37 1b 5c`.
 
-- [ ] **Step 1: Write the Windows test**
+- [x] **Step 1: Write the Windows test**
 
 `#![cfg(target_os = "windows")]`, modelled on `a_client_under_the_bundled_host_receives_the_terminal_osc_7501_reply` in `conpty_sideload.rs` (same `Add-Type` reader with `SetConsoleMode(stdin, 0x0200)` and `ReadFile`). The client writes `READY`, then `ESC[>0q`, reads until it has 18 bytes, printing each as `{0:x2} `, then `DONE`. Test `xtversion_from_a_client_is_answered_with_the_given_version`:
 
@@ -285,7 +285,7 @@ Both tests run the loop a real terminal runs: read the PTY, `feed` a `Terminal` 
 
 Header comment: what is pinned and "measured 2026-11-27 (#7)". 15 s deadline.
 
-- [ ] **Step 2: Write the macOS test**
+- [x] **Step 2: Write the macOS test**
 
 `#![cfg(unix)]`, modelled on `native_ris_unix.rs`. Client:
 
@@ -300,12 +300,12 @@ run as `/bin/sh -c SCRIPT`, 80 × 24, `env: Vec::new()`. Test `xtversion_from_a_
 
 Do not copy `collect_until_exit` from `native_smoke_unix.rs` (see #5): this test stops on the `:DONE` marker, which the client prints only after it has read all 18 bytes. Header comment in English: what is pinned, that it runs with the macOS test suite, and that `cargo check-mac` compiles it on a Windows host.
 
-- [ ] **Step 3: Run on Windows**
+- [x] **Step 3: Run on Windows**
 
 Run: `cargo test -p noriba-pty --test conpty_xtversion` → passes 3 runs in a row. Prove it bites: temporarily build the `Terminal` in the test with `Terminal::new` (no version), see the hex assertion fail, restore.
 Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean.
 
-- [ ] **Step 4: Commit and push, then run on macOS**
+- [x] **Step 4: Commit and push, then run on macOS**
 
 ```bash
 git add crates/noriba-pty/tests/conpty_xtversion.rs crates/noriba-pty/tests/native_xtversion_unix.rs
@@ -323,7 +323,7 @@ cargo test -p noriba-pty --test native_xtversion_unix -- --nocapture   # three t
 
 If it fails or times out, do not weaken it: record the escaped output, work out whether the script or the terminal is wrong, and report before changing the test.
 
-- [ ] **Step 5: Post review comment**
+- [x] **Step 5: Post review comment**
 
 `gh pr comment <PR> --body-file <scratchpad>/task3-review.md`, stating which OS ran which test and the pass counts.
 
