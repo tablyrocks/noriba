@@ -51,21 +51,21 @@
 **Interfaces:**
 - Produces: the same items at `crate::terminal::reflow`, with the visibility each needs to compile (`reflow_to_cols` callable from `ops.rs`). No public API change.
 
-- [ ] **Step 1: Record the baseline**
+- [x] **Step 1: Record the baseline**
 
 Run: `cargo test -p noriba-terminal --lib -- --list 2>/dev/null | grep -c ": test$"` → 538. Run `cargo test -p noriba-terminal` and keep the `test result:` lines.
 
-- [ ] **Step 2: Move**
+- [x] **Step 2: Move**
 
 Cut from `ops.rs` and paste into `reflow.rs`, unchanged and in the same order: the `reflow_to_cols` method (as its own `impl Terminal` block, with its doc comment), the "Reflow helpers" section comment, `LogicalLine`, `is_fill_blank`, `reflow_screen_to_cols`, `CollectedLines`, `collect_logical_lines`, `append_row`, `append_char_cells`, `char_count`, `char_count_up_to`, `reflow_lines`. Start the file with a `//!` line: "Reflow on resize: rebuilding a screen's rows at a new column count (moved out of `ops.rs`, #9)." Add the `use` lines the code needs; remove from `ops.rs` the imports it no longer uses. If something else in `ops.rs` uses a moved item, or a moved function uses something private to `ops.rs` (for example `is_blank_row`), widen that one item to `pub(super)` / `pub(in crate::terminal)` rather than duplicating it, and list it in the report.
 
-- [ ] **Step 3: Prove nothing changed**
+- [x] **Step 3: Prove nothing changed**
 
 - `cargo test -p noriba-terminal` → the same `test result:` lines as Step 1, 538 lib tests.
 - The moved text is identical: `git show HEAD:crates/noriba-terminal/src/terminal/ops.rs` minus the remaining `ops.rs` equals `reflow.rs` apart from the header, the `use` lines, the `impl Terminal {` wrapper and visibility keywords. Show how you checked it in the report (for example a diff of the sorted non-blank lines of old `ops.rs` against new `ops.rs` + `reflow.rs`, listing every differing line).
 - `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean. `wc -l` of `ops.rs` (about 620) and `reflow.rs` (about 375).
 
-- [ ] **Step 4: Commit and create the draft PR**
+- [x] **Step 4: Commit and create the draft PR**
 
 ```bash
 git add crates/noriba-terminal/src/terminal
