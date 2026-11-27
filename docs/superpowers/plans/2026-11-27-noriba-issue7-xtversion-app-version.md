@@ -55,7 +55,7 @@
 **Interfaces:**
 - Produces: `pub app_version: Option<&'static str>` on `TerminalDefaults` (default `None`). Private `app_version: Option<&'static str>` on `Terminal`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Replace the first two tests of `crates/noriba-terminal/tests/csi_xtversion.rs` (keep the header comment and the third test) with:
 
@@ -107,11 +107,11 @@ fn ris_keeps_the_app_version_reported_by_xtversion() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `cargo test -p noriba-terminal --test csi_xtversion` → compile error: no field `app_version` on `TerminalDefaults`. Record it.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `terminal/types.rs`, in `TerminalDefaults` after `scrollback_lines`:
 
@@ -153,13 +153,13 @@ The crate now stops compiling in `terminal/reset.rs` (`pattern does not mention 
 
 Fix the three full struct literals in `terminal/tests/cursor.rs`, `reflow.rs`, `selection.rs` by appending `..TerminalDefaults::default()` (run `cargo test -p noriba-terminal --no-run` and follow the compiler for any other site).
 
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
 
 Run: `cargo test -p noriba-terminal` → all pass (including `vt_golden`, whose recordings hold output only).
 Prove the new assertions bite: temporarily make `write_xtversion` use `env!("CARGO_PKG_VERSION")` again, see `xtversion_reports_the_app_version_it_was_given` fail, restore.
 Run: `cargo check-win`, `cargo check-mac` (these compile `noriba-gui`, whose literal at `app/lifecycle/mod.rs:161` now misses a field: add `app_version: None,` there for this commit only, with no comment; Task 2 replaces the whole literal), `cargo fmt --all --check` → clean.
 
-- [ ] **Step 5: Commit and create the draft PR**
+- [x] **Step 5: Commit and create the draft PR**
 
 ```bash
 git add crates/noriba-terminal crates/noriba-gui/src/app/lifecycle/mod.rs
