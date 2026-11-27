@@ -85,11 +85,11 @@ PR body (English) starts with `Closes #9.`.
 **Interfaces:**
 - Produces: the same tests under new module paths. Every test listed in `docs/qa/terminal-vt.toml` keeps its path.
 
-- [ ] **Step 1: Record the baseline**
+- [x] **Step 1: Record the baseline**
 
 `cargo test -p noriba-terminal --lib -- --list 2>/dev/null | grep ": test$" | sed 's/.*:://' | sort > <scratchpad>/tests-before.txt` (538 names; if two tests in different modules share a name the count still matters, so also keep the unsorted full list).
 
-- [ ] **Step 2: Move by section**
+- [x] **Step 2: Move by section**
 
 Sections of `tests/reflow.rs` (by their `// ----------` headers) and where they go, text unchanged:
 
@@ -108,13 +108,13 @@ Each new file starts with a `//!` line and `use super::super::*;` like its neigh
 
 Before moving, grep each test name you are about to move in `docs/` and `.agents/`: none may be referenced by a QA manifest. If one is, leave it in `reflow.rs` and say so in the report.
 
-- [ ] **Step 3: Prove nothing changed**
+- [x] **Step 3: Prove nothing changed**
 
 - The list of test function names is the same multiset as before (538), and `cargo test -p noriba-terminal` passes.
 - `cargo xtask qa lint` → `709 items in 28 files, ok` (every `VT-023` / `VT-024` reference still resolves).
 - `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check` → clean. Report `wc -l` of the four test files (`reflow.rs` about 480).
 
-- [ ] **Step 4: Commit, push and post review comment**
+- [x] **Step 4: Commit, push and post review comment**
 
 ```bash
 git add crates/noriba-terminal/src/terminal/tests
