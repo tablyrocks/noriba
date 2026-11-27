@@ -178,6 +178,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   screen, line-drawing characters or a scroll region behind, the full reset (RIS, `ESC c`) returns the screen,
   colours and modes to their initial state and the cursor to the shape chosen in Settings. It also clears the
   scrollback, as in xterm.
+- **Programs can tell which noriba they run in** (#7): the XTVERSION query (`ESC [ > 0 q`) is answered with
+  `noriba` and the release version, for example `noriba 0.10.0`.
 
 ### Look and desktop integration
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
