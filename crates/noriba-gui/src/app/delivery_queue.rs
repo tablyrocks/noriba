@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 /// How long after a paste its Enter is written, as its own write (#288):
 /// Codex takes an Enter within 120 ms of a fast run of characters as a newline.
 pub(crate) const ENTER_DELAY: Duration = Duration::from_millis(300);
+/// A terminal counts as ready once `?2004h` is on and it has printed nothing for this long.
+pub(crate) const READY_QUIET: Duration = Duration::from_secs(1);
+/// A terminal that is still not ready this long after it was opened gets its deliveries anyway.
+pub(crate) const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Most deliveries one terminal's queue holds.
 pub(crate) const MAX_QUEUED_DELIVERIES: usize = 16;
 /// Most text bytes one terminal's queue holds.
@@ -50,14 +54,47 @@ pub(crate) enum Step {
     Idle,
 }
 
+/// Holds a terminal opened with a command back until it is ready for input.
+#[derive(Clone, Copy, Debug)]
+struct StartupGate {
+    opened_at: Instant,
+    last_output_at: Instant,
+}
+
 #[derive(Default, Debug)]
 pub(crate) struct TerminalQueue {
     waiting: VecDeque<Delivery>,
     queued_bytes: usize,
-    enter_due: Option<Instant>,
+    /// When the pending Enter is due, and the source of the paste it follows.
+    enter_due: Option<(Instant, DeliverySource)>,
+    gate: Option<StartupGate>,
 }
 
 impl TerminalQueue {
+    /// A queue for a terminal opened at `now` by `terminal open` with a command:
+    /// deliveries are held until the terminal is ready.
+    pub(crate) fn gated(now: Instant) -> Self {
+        Self {
+            gate: Some(StartupGate {
+                opened_at: now,
+                last_output_at: now,
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// The terminal printed something at `now` (ignored once the gate is gone).
+    pub(crate) fn note_output(&mut self, now: Instant) {
+        if let Some(gate) = &mut self.gate {
+            gate.last_output_at = now;
+        }
+    }
+
+    /// Whether the startup gate is still up.
+    pub(crate) fn is_gated(&self) -> bool {
+        self.gate.is_some()
+    }
+
     /// Queue `d`; `false` (and nothing queued) when a limit would be exceeded.
     pub(crate) fn push(&mut self, d: Delivery) -> bool {
         if self.waiting.len() >= MAX_QUEUED_DELIVERIES
@@ -71,19 +108,39 @@ impl TerminalQueue {
     }
 
     /// The next action at `now`. `alive == false` empties the queue and returns `Idle`.
-    pub(crate) fn step(&mut self, now: Instant, alive: bool) -> Step {
+    /// `bracketed` is whether the terminal has bracketed paste on; while the startup
+    /// gate is up nothing is pasted until it is on and the output has been quiet.
+    pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool) -> Step {
         if !alive {
             self.waiting.clear();
             self.queued_bytes = 0;
             self.enter_due = None;
+            self.gate = None;
             return Step::Idle;
         }
-        if let Some(at) = self.enter_due {
+        if let Some((at, _)) = self.enter_due {
             if now >= at {
                 self.enter_due = None;
                 return Step::Enter;
             }
             return Step::Wait(at);
+        }
+        if let Some(gate) = self.gate {
+            let timeout = gate.opened_at + GATE_TIMEOUT;
+            let quiet_at = gate.last_output_at + READY_QUIET;
+            if now >= timeout {
+                tracing::warn!("delivery gate timed out before the terminal was ready");
+                self.gate = None;
+            } else if bracketed && now >= quiet_at {
+                self.gate = None;
+            } else {
+                let ready_at = if bracketed {
+                    quiet_at.min(timeout)
+                } else {
+                    timeout
+                };
+                return Step::Wait(ready_at);
+            }
         }
         match self.waiting.pop_front() {
             Some(d) => {
@@ -94,10 +151,10 @@ impl TerminalQueue {
         }
     }
 
-    /// The paste returned by `step` was written at `now`.
-    pub(crate) fn pasted(&mut self, enter: bool, now: Instant) {
-        if enter {
-            self.enter_due = Some(now + ENTER_DELAY);
+    /// The paste returned by `step` was written at `now`; its Enter, if it has one, is due `ENTER_DELAY` later.
+    pub(crate) fn pasted(&mut self, d: &Delivery, now: Instant) {
+        if d.enter {
+            self.enter_due = Some((now + ENTER_DELAY, d.source));
         }
     }
 
@@ -106,15 +163,19 @@ impl TerminalQueue {
         self.enter_due = None;
     }
 
-    /// Drop queued deliveries of `source` (a pending Enter stays: its paste is already in the terminal).
+    /// Drop the queued deliveries of `source` and a pending Enter whose paste came from
+    /// `source`; a pending Enter of the other source stays.
     pub(crate) fn drop_source(&mut self, source: DeliverySource) {
+        if matches!(self.enter_due, Some((_, s)) if s == source) {
+            self.enter_due = None;
+        }
         self.waiting.retain(|d| d.source != source);
         self.queued_bytes = self.waiting.iter().map(|d| d.text.len()).sum();
     }
 
-    /// Nothing queued and no Enter pending.
+    /// Nothing queued, no Enter pending and no startup gate.
     pub(crate) fn is_idle(&self) -> bool {
-        self.waiting.is_empty() && self.enter_due.is_none()
+        self.waiting.is_empty() && self.enter_due.is_none() && self.gate.is_none()
     }
 }
 

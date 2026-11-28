@@ -22,18 +22,31 @@ fn text_of(step: Step) -> String {
     }
 }
 
+/// Step an ungated, bracketed queue at `now` and report the paste as written.
+fn take(q: &mut TerminalQueue, now: Instant) -> Delivery {
+    match q.step(now, true, true) {
+        Step::Paste(d) => {
+            q.pasted(&d, now);
+            d
+        }
+        other => panic!("expected a paste, got {other:?}"),
+    }
+}
+
 #[test]
 fn a_paste_is_stepped_at_once_and_its_enter_300_ms_later() {
     let t0 = Instant::now();
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("hi", true)));
-    assert!(matches!(q.step(t0, true), Step::Paste(_)));
-    q.pasted(true, t0);
+    take(&mut q, t0);
     assert!(!q.is_idle());
-    assert_eq!(q.step(t0, true), Step::Wait(t0 + ENTER_DELAY));
-    assert_eq!(q.step(t0 + MS(299), true), Step::Wait(t0 + ENTER_DELAY));
-    assert_eq!(q.step(t0 + MS(300), true), Step::Enter);
-    assert_eq!(q.step(t0 + MS(300), true), Step::Idle);
+    assert_eq!(q.step(t0, true, true), Step::Wait(t0 + ENTER_DELAY));
+    assert_eq!(
+        q.step(t0 + MS(299), true, true),
+        Step::Wait(t0 + ENTER_DELAY)
+    );
+    assert_eq!(q.step(t0 + MS(300), true, true), Step::Enter);
+    assert_eq!(q.step(t0 + MS(300), true, true), Step::Idle);
     assert!(q.is_idle());
 }
 
@@ -43,9 +56,8 @@ fn a_delivery_without_enter_goes_straight_to_the_next() {
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("one", false)));
     assert!(q.push(msg("two", false)));
-    assert_eq!(text_of(q.step(t0, true)), "one");
-    q.pasted(false, t0);
-    assert_eq!(text_of(q.step(t0, true)), "two");
+    assert_eq!(take(&mut q, t0).text, "one");
+    assert_eq!(text_of(q.step(t0, true, true)), "two");
 }
 
 #[test]
@@ -54,11 +66,10 @@ fn the_second_paste_waits_for_the_first_enter() {
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("one", true)));
     assert!(q.push(msg("two", true)));
-    assert_eq!(text_of(q.step(t0, true)), "one");
-    q.pasted(true, t0);
-    assert!(matches!(q.step(t0 + MS(100), true), Step::Wait(_)));
-    assert_eq!(q.step(t0 + MS(300), true), Step::Enter);
-    assert_eq!(text_of(q.step(t0 + MS(300), true)), "two");
+    assert_eq!(take(&mut q, t0).text, "one");
+    assert!(matches!(q.step(t0 + MS(100), true, true), Step::Wait(_)));
+    assert_eq!(q.step(t0 + MS(300), true, true), Step::Enter);
+    assert_eq!(text_of(q.step(t0 + MS(300), true, true)), "two");
 }
 
 #[test]
@@ -70,11 +81,10 @@ fn deliveries_come_out_in_the_order_pushed() {
     }
     let mut out = Vec::new();
     for _ in 0..3 {
-        out.push(text_of(q.step(t0, true)));
-        q.pasted(false, t0);
+        out.push(take(&mut q, t0).text);
     }
     assert_eq!(out, ["a", "b", "c"]);
-    assert_eq!(q.step(t0, true), Step::Idle);
+    assert_eq!(q.step(t0, true, true), Step::Idle);
 }
 
 #[test]
@@ -83,11 +93,11 @@ fn a_failed_paste_leaves_no_enter() {
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("lost", true)));
     assert!(q.push(msg("next", true)));
-    assert_eq!(text_of(q.step(t0, true)), "lost");
+    assert_eq!(text_of(q.step(t0, true, true)), "lost");
     q.paste_failed();
-    assert_eq!(text_of(q.step(t0 + MS(300), true)), "next");
+    assert_eq!(text_of(q.step(t0 + MS(300), true, true)), "next");
     q.paste_failed();
-    assert_eq!(q.step(t0 + MS(600), true), Step::Idle);
+    assert_eq!(q.step(t0 + MS(600), true, true), Step::Idle);
     assert!(q.is_idle());
 }
 
@@ -97,11 +107,10 @@ fn a_dead_terminal_drops_everything_including_a_pending_enter() {
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("one", true)));
     assert!(q.push(msg("two", true)));
-    assert!(matches!(q.step(t0, true), Step::Paste(_)));
-    q.pasted(true, t0);
-    assert_eq!(q.step(t0 + MS(300), false), Step::Idle);
+    take(&mut q, t0);
+    assert_eq!(q.step(t0 + MS(300), false, true), Step::Idle);
     assert!(q.is_idle());
-    assert_eq!(q.step(t0 + MS(300), true), Step::Idle);
+    assert_eq!(q.step(t0 + MS(300), true, true), Step::Idle);
 }
 
 #[test]
@@ -114,10 +123,9 @@ fn push_refuses_the_17th_delivery() {
     assert!(!q.push(msg("overflow", false)));
     // The refused push changed nothing: 16 come out, in order, then Idle.
     for i in 0..MAX_QUEUED_DELIVERIES {
-        assert_eq!(text_of(q.step(t0, true)), format!("m{i}"));
-        q.pasted(false, t0);
+        assert_eq!(take(&mut q, t0).text, format!("m{i}"));
     }
-    assert_eq!(q.step(t0, true), Step::Idle);
+    assert_eq!(q.step(t0, true, true), Step::Idle);
     assert!(q.push(msg("again", false)));
 }
 
@@ -130,27 +138,150 @@ fn push_refuses_text_over_256_kib_in_total() {
     assert!(q.push(msg(&half, false)));
     assert!(!q.push(msg("y", false)));
     // Taking a paste out frees its bytes.
-    assert!(matches!(q.step(t0, true), Step::Paste(_)));
-    q.pasted(false, t0);
+    take(&mut q, t0);
     assert!(q.push(msg("y", false)));
     assert!(!q.push(msg(&half, false)));
 }
 
 #[test]
-fn drop_source_removes_only_that_source_and_keeps_a_pending_enter() {
+fn drop_source_removes_that_source_and_its_pending_enter() {
     let t0 = Instant::now();
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("first", true)));
     assert!(q.push(msg("m2", true)));
     assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
     assert!(q.push(msg("m3", true)));
-    assert_eq!(text_of(q.step(t0, true)), "first");
-    q.pasted(true, t0);
+    assert_eq!(take(&mut q, t0).text, "first");
     q.drop_source(DeliverySource::Message);
-    // The pending Enter of "first" stays; then only the reply remains.
-    assert_eq!(q.step(t0 + MS(300), true), Step::Enter);
-    assert_eq!(text_of(q.step(t0 + MS(300), true)), "reply");
-    q.pasted(true, t0 + MS(300));
-    assert_eq!(q.step(t0 + MS(600), true), Step::Enter);
-    assert_eq!(q.step(t0 + MS(600), true), Step::Idle);
+    // The Enter of the dropped message paste is gone; only the reply remains.
+    assert_eq!(text_of(q.step(t0 + ENTER_DELAY, true, true)), "reply");
+}
+
+#[test]
+fn drop_source_keeps_a_pending_enter_of_the_other_source() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    assert!(q.push(msg("m2", true)));
+    assert_eq!(take(&mut q, t0).text, "reply");
+    q.drop_source(DeliverySource::Message);
+    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
+    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+}
+
+// ---- startup gate ----
+
+fn secs(s: f64) -> Duration {
+    Duration::from_secs_f64(s)
+}
+
+#[test]
+fn a_gated_queue_holds_until_bracketed_paste_is_on() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.is_gated());
+    assert!(q.push(msg("hi", false)));
+    assert!(matches!(q.step(t0 + secs(5.0), true, false), Step::Wait(_)));
+    assert!(q.is_gated());
+}
+
+#[test]
+fn a_gated_queue_holds_until_output_has_been_quiet_for_1_s() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", false)));
+    q.note_output(t0 + secs(2.0));
+    assert_eq!(
+        q.step(t0 + secs(2.9), true, true),
+        Step::Wait(t0 + secs(3.0))
+    );
+    assert_eq!(text_of(q.step(t0 + secs(3.0), true, true)), "hi");
+    assert!(!q.is_gated());
+}
+
+#[test]
+fn output_during_the_hold_moves_the_ready_time() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", false)));
+    q.note_output(t0 + secs(2.0));
+    assert_eq!(
+        q.step(t0 + secs(2.5), true, true),
+        Step::Wait(t0 + secs(3.0))
+    );
+    q.note_output(t0 + secs(2.8));
+    assert_eq!(
+        q.step(t0 + secs(3.0), true, true),
+        Step::Wait(t0 + secs(3.8))
+    );
+    assert_eq!(text_of(q.step(t0 + secs(3.8), true, true)), "hi");
+}
+
+#[test]
+fn the_gate_opens_after_30_s_even_without_bracketed_paste() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", false)));
+    assert!(matches!(
+        q.step(t0 + GATE_TIMEOUT - MS(1), true, false),
+        Step::Wait(_)
+    ));
+    assert_eq!(text_of(q.step(t0 + GATE_TIMEOUT, true, false)), "hi");
+    assert!(!q.is_gated());
+}
+
+#[test]
+fn a_wait_never_points_past_the_timeout() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", false)));
+    assert_eq!(
+        q.step(t0 + secs(1.0), true, false),
+        Step::Wait(t0 + GATE_TIMEOUT)
+    );
+    // Output near the end pushes the quiet time past the timeout; the wait is capped.
+    q.note_output(t0 + GATE_TIMEOUT - MS(100));
+    assert_eq!(
+        q.step(t0 + GATE_TIMEOUT - MS(50), true, true),
+        Step::Wait(t0 + GATE_TIMEOUT)
+    );
+}
+
+#[test]
+fn an_opened_gate_stays_open() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("one", false)));
+    assert!(q.push(msg("two", false)));
+    assert_eq!(text_of(q.step(t0 + secs(2.0), true, true)), "one");
+    q.note_output(t0 + secs(2.0));
+    assert_eq!(text_of(q.step(t0 + secs(2.0), true, false)), "two");
+}
+
+#[test]
+fn an_empty_gated_queue_opens_its_gate_when_ready_and_then_is_idle() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert_eq!(q.step(t0 + secs(2.0), true, true), Step::Idle);
+    assert!(!q.is_gated());
+    assert!(q.is_idle());
+}
+
+#[test]
+fn an_empty_gated_queue_waits_while_not_ready() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(matches!(q.step(t0, true, false), Step::Wait(_)));
+    assert!(q.is_gated());
+    assert!(!q.is_idle());
+}
+
+#[test]
+fn a_dead_gated_terminal_is_idle() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", true)));
+    assert_eq!(q.step(t0, false, true), Step::Idle);
+    assert!(q.is_idle());
+    assert!(!q.is_gated());
 }
