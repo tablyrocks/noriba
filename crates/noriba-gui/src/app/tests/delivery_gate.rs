@@ -1,6 +1,8 @@
 //! #288: a terminal opened with a command holds its deliveries until it is
 //! ready for input (bracketed paste on and quiet for `READY_QUIET`), or until
-//! `GATE_TIMEOUT`. Times are passed in explicitly; nothing here sleeps.
+//! `GATE_TIMEOUT`. Times are passed in explicitly, except in the two tests
+//! that drive the real render / paste pump (they sleep 5 ms and read the
+//! clock).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
