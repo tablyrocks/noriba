@@ -202,14 +202,14 @@ impl TerminalQueue {
 **Interfaces:**
 - Produces: `DeadlineKind::Delivery` (last variant), documented as `/// #288: write the next step of a queued delivery (a held paste, or the Enter of one); only needs Phase A, which runs whether or not the window is hidden.` Not ambient. A `delivery: Option<Instant>` slot handled in `arm`, `disarm`, `rendered` (cleared once due, like `mirror`), `deadline_of`, `earliest`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Add `Delivery` to the non-ambient arm of `expected` and to the list in the exhaustive test.
   - `delivery_deadline_is_armed_reported_and_disarmed` (model: `rail_auto_scroll_deadline_is_armed_reported_and_disarmed`).
   - Hidden window: with the window hidden and a due `Delivery`, `wake_hidden_for_phase_a_deadlines(now)` returns `true` and disarms it; a `Delivery` not due yet is asked for (`request_frame_at`) and the function returns `false` when nothing else is due. Follow the existing `Mirror` tests for how the hidden state and the fake window are set up.
-- [ ] **Step 2: Run and see them fail.**
-- [ ] **Step 3: Implement.** In `wake_hidden_for_phase_a_deadlines` treat `Delivery` exactly like `Mirror` (disarm when due, Phase A re-arms it; otherwise ask for it) and include it in the final `if`. Update that function's doc comment and the comment in `on_deadline` to name #288.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib frame_deadlines`, the hidden-window test file, fmt, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run and see them fail.**
+- [x] **Step 3: Implement.** In `wake_hidden_for_phase_a_deadlines` treat `Delivery` exactly like `Mirror` (disarm when due, Phase A re-arms it; otherwise ask for it) and include it in the final `if`. Update that function's doc comment and the comment in `on_deadline` to name #288.
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib frame_deadlines`, the hidden-window test file, fmt, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(gui): add the Delivery frame deadline, served by Phase A on a hidden window too (#288)`
 
 ### Task 4: Send messaging deliveries through the queue
