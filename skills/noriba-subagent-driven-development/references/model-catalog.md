@@ -39,7 +39,7 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Worker (Fast / Cheap)**: `--model gemini-3.8-flash-low` with `--effort low`
 - **Worker (Standard / Balanced)**: `--model gemini-3.8-flash-medium` with `--effort low`
 - **Reviewer / Lead (Capable)**: `--model gemini-4-argon-high` with `--effort high`
-- **Permission Mode**: `--mode auto`. Do not use `--dangerously-skip-permissions`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `--mode auto` approves edits and safe commands automatically.
+- **Permission Mode**: `--mode auto`. Do not use `--dangerously-skip-permissions`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `--mode auto` approves edits and safe commands automatically. Measured on 2026-11-28 with agy 1.5.18.
 - **Full Invocations**:
   - Worker: `agy --model gemini-3.8-flash-low --effort low --mode auto`
   - Reviewer: `agy --model gemini-4-argon-high --effort high --mode auto`
@@ -48,7 +48,7 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Worker (Fast / Cheap)**: `-m gpt-6-luna` with `-c model_reasoning_effort="low"`
 - **Worker (Standard / Balanced)**: `-m gpt-6-sol` with `-c model_reasoning_effort="low"`
 - **Reviewer / Lead (Capable)**: `-m gpt-6-astra` with `-c model_reasoning_effort="high"`
-- **Permission Mode**: `-a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`. Do not use `--dangerously-bypass-approvals-and-sandbox`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `approvals_reviewer="auto_review"` hands approval requests to Codex's own reviewer; `check_for_update_on_startup=false` keeps Codex's startup update prompt off the screen (its first choice runs `npm install -g`, and a delivered Enter would pick it). Measured on 2026-11-28 with codex-cli 0.171.0 and agy 1.5.18.
+- **Permission Mode**: `-a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`. Do not use `--dangerously-bypass-approvals-and-sandbox`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `approvals_reviewer="auto_review"` hands approval requests to Codex's own reviewer; `check_for_update_on_startup=false` keeps Codex's startup update prompt off the screen (its first choice runs `npm install -g`, and a delivered Enter would pick it). Measured on 2026-11-28 with codex-cli 0.171.0.
 - **Full Invocations**:
   - Worker: `codex -m gpt-6-sol -c model_reasoning_effort="low" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
   - Reviewer: `codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
