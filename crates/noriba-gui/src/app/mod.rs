@@ -430,6 +430,9 @@ mod ambient;
 mod blink;
 pub use blink::BLINK_INTERVAL;
 mod blink_rect;
+// #288: compiled for tests only until Task 4 wires the queue into App and removes this cfg.
+#[cfg(test)]
+mod delivery_queue;
 mod exit_reap;
 mod frame_deadlines;
 mod mirror_publish;
