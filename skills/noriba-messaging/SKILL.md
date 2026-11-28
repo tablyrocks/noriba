@@ -125,6 +125,14 @@ message it answers.
 - Enter is pressed on the other side only when that terminal joined with
   `--auto-enter` AND this send has no `--no-enter`. Pass `--no-enter` when
   the user wants the text reviewed or edited over there before it runs.
+- noriba writes a delivered message as one paste and presses Enter 300 ms
+  later as a separate write, because an agent TUI such as Codex takes an
+  Enter that comes with the paste as a newline.
+- A terminal opened by `noriba-cli terminal open` with a command holds a
+  delivered message until its program reads input (bracketed paste is on and
+  the terminal has printed nothing for 1 second, 30 seconds at most), so a
+  `msg send` right after `terminal open` is not lost. `msg send` still
+  returns as soon as the receiving noriba accepted the message.
 - `--wait <secs>` changes the discovery wait for the destination (default
   2 seconds, clamped to 1-3; `--wait 240` means 3). It never waits for an
   answer: `msg send` returns as soon as the message is delivered. Pass

@@ -113,12 +113,12 @@ This skill supports multiple AI CLI engines (`claude`, `agy`, `codex`) and match
 
 | Role | Claude Code (`claude`) | Antigravity CLI (`agy`) *(Non-Work)* | OpenAI Codex CLI (`codex`) |
 | :--- | :--- | :--- | :--- |
-| **Worker (Unit Implementer)** | `--model sonnet --effort low`<br>*(small tasks: `--model haiku`)* | `--model gemini-3.8-flash-low --effort low` | `-m gpt-6-sol -c reasoning_effort="low"` |
-| **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c reasoning_effort="low"` |
-| **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
-| **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
-| **Whole-Branch Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
-| **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c reasoning_effort="medium"` |
+| **Worker (Unit Implementer)** | `--model sonnet --effort low`<br>*(small tasks: `--model haiku`)* | `--model gemini-3.8-flash-low --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
+| **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
+| **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
+| **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
+| **Whole-Branch Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
+| **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c model_reasoning_effort="medium"` |
 
 > [!CAUTION]
 > **Mandatory Model Selection Rule**: Launching a subagent CLI without `--model <MODEL>` is strictly prohibited. Relying on host defaults will cause unconstrained fallback to the most expensive model (e.g. Opus 5.5).
@@ -305,11 +305,11 @@ Determine whether the task is executed locally or delegated remotely:
     ```
   - Antigravity CLI (Non-Work Only):
     ```bash
-    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions)
+    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --mode auto)
     ```
   - OpenAI Codex:
     ```bash
-    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox)
+    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c model_reasoning_effort="low" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
     ```
 
   Register the captured TID at once (`echo "$WORKER_TID worker-<id>" >> .superpowers/sdd/<plan-name>/terminals.txt`), as for every terminal this skill opens (see [Terminal Registry](#terminal-registry)).
@@ -320,7 +320,7 @@ Determine whether the task is executed locally or delegated remotely:
   ```
 
   > [!NOTE]
-  > `noriba-cli terminal open` prints the created terminal UUID (`<TID>`) to stdout. Capturing this UUID and sending directly via `noriba-cli msg send "$TID"` guarantees 1:1 delivery to the intended terminal, preventing role collision. Passing `--role <ROLE>` upon creation registers the terminal role on the messaging bus and automatically enables `--auto-enter`. Prompt payloads delivered via `noriba-cli msg send` are reliably pasted and submitted into the agent PTY with a trailing carriage return (`\r`), eliminating CLI argument-length limits and shell escaping issues.
+  > `noriba-cli terminal open` prints the created terminal UUID (`<TID>`) to stdout. Capturing this UUID and sending directly via `noriba-cli msg send "$TID"` guarantees 1:1 delivery to the intended terminal, preventing role collision. Passing `--role <ROLE>` upon creation registers the terminal role on the messaging bus and automatically enables `--auto-enter`. Prompt payloads delivered via `noriba-cli msg send` are written into the agent PTY as one paste, followed by an Enter 300 ms later as a separate write; a terminal opened with a command holds the message until its program reads input (bracketed paste on and 1 second without output, 30 seconds at most), so a send right after `terminal open` is not lost, and a message still held or waiting for its Enter is dropped if the terminal closes, exits or leaves messaging. This eliminates CLI argument-length limits and shell escaping issues.
 
   The bootstrap prompt instructs the worker to follow the [Implementer Prompt Contract](prompts/implementer-prompt.md), implement using TDD, write `.superpowers/sdd/<plan-name>/task-<id>-report.md`, and report readiness.
 
@@ -349,11 +349,11 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --mode auto)
      ```
    - OpenAI Codex:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
      ```
 
    *Step B: Prompt Delivery via Messaging*
@@ -392,11 +392,11 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      ```
    - Antigravity CLI (Non-Work Only):
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --mode auto)
      ```
    - OpenAI Codex:
      ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
      ```
 
    *Step B: Prompt Delivery via Messaging*
@@ -505,11 +505,11 @@ Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort 
   ```
 - Antigravity CLI (Non-Work Only):
   ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions)
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --mode auto)
   ```
 - OpenAI Codex:
   ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox)
+  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
   ```
 
 *Step B: Prompt Delivery via Messaging*

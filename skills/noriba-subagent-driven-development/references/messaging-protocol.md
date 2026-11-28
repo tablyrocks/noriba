@@ -6,7 +6,7 @@ This specification governs all inter-terminal communication in `noriba-subagent-
 
 - **Command**: `noriba-cli msg send (<ID> | --role <ROLE>) "<PAYLOAD>"`
 - **Direct Terminal Targeting**: In SDD orchestration, all message deliveries to subagents MUST target the specific terminal UUID (`<ID>` or `$TID`) returned by `noriba-cli terminal open`. The `--role <ROLE>` flag is used during terminal creation for role assignment and bus discovery, but direct `<ID>` addressing eliminates delivery collisions, ambiguity, and ghost tabs when multiple subagent terminals exist simultaneously or iterate rapidly.
-- **Injection Mechanism**: Bracketed paste with `--auto-enter` (`\r`) into the target terminal's PTY.
+- **Injection Mechanism**: noriba writes the message into the target terminal's PTY as one bracketed paste, and with `--auto-enter` presses Enter 300 ms later as a separate write (an agent TUI such as Codex takes an Enter that arrives with the paste as a newline). A terminal opened by `noriba-cli terminal open` with a command holds a delivered message until its program reads input: bracketed paste is on and the terminal has printed nothing for 1 second, 30 seconds at most. A message still held or waiting for its Enter is dropped if the terminal closes, exits or leaves messaging.
 - **Header Format**: Noriba automatically prepends `[noriba msg from <role>@<host> <id>]\n` to delivered payloads.
 
 ## 2. Two-Step Subagent Activation
@@ -17,12 +17,12 @@ Subagents are activated in a decoupled two-step procedure:
    ```bash
    TID=$(noriba-cli terminal open --background --role <ROLE> -- <ENGINE_CMD>)
    ```
-   The agent engine is spawned in interactive mode with its permission flag (`--permission-mode auto` for Claude Code, the engine's own bypass flag for Antigravity CLI and Codex) and model flags, without any initial prompt argument. `noriba-cli terminal open` prints the created terminal UUID to standard output.
+   The agent engine is spawned in interactive mode with its permission flag (`--permission-mode auto` for Claude Code, `--mode auto` for Antigravity CLI, `-a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false` for Codex) and model flags, without any initial prompt argument. `noriba-cli terminal open` prints the created terminal UUID to standard output.
 2. **Bootstrap Prompt Delivery**:
    ```bash
    noriba-cli msg send "$TID" "<BOOTSTRAP_PROMPT>"
    ```
-   Because terminals spawned with `--role` run under `--auto-enter` in noriba's message delivery pipeline, the bootstrap prompt is pasted and automatically submitted via a trailing carriage return (`\r`) directly into the target terminal's PTY, seamlessly starting execution without manual user interaction or multi-tab role collisions.
+   Because terminals spawned with `--role` run under `--auto-enter` in noriba's message delivery pipeline, the bootstrap prompt is pasted into the target terminal's PTY and submitted by an Enter pressed 300 ms later; if the agent has not started reading input yet, noriba holds the message until it does (1 second without output, 30 seconds at most), so a `msg send` right after `terminal open` is not lost, seamlessly starting execution without manual user interaction or multi-tab role collisions.
 
 ## 3. Normalized Status Strings
 
