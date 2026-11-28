@@ -401,11 +401,16 @@ fn a_held_delivery_is_dropped_when_the_terminal_dies_before_the_gate_opens() {
     g.deliver(tid, "hi", DeliverySource::Message);
     assert!(g.written().is_empty());
     mark_dead(&mut g, tid);
-    g.app
-        .sync_deliveries(Instant::now() + GATE_TIMEOUT + Duration::from_secs(1));
+    // Stepped before the gate's ready time: only the alive check can drop it.
+    g.app.sync_deliveries(Instant::now());
     assert!(
         g.written().is_empty(),
         "nothing is written to a dead terminal"
     );
     assert!(!g.app.deliveries.contains_key(&tid));
+    assert_eq!(
+        g.app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
+        None,
+        "no Delivery deadline is left armed"
+    );
 }
