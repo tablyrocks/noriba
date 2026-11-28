@@ -329,15 +329,15 @@ impl App {
 - Modify: `skills/noriba-subagent-driven-development/references/messaging-protocol.md`
 - Modify: `skills/noriba-messaging/SKILL.md`
 
-- [ ] **Step 1: Replace the launch commands** everywhere they appear (SKILL.md §3 table text, Steps 1.2, 1.4, 1.5, 2.3; model-catalog §2 and §3):
+- [x] **Step 1: Replace the launch commands** everywhere they appear (SKILL.md §3 table text, Steps 1.2, 1.4, 1.5, 2.3; model-catalog §2 and §3):
   - `agy ... --dangerously-skip-permissions` → `agy ... --mode auto`
   - `codex ... --dangerously-bypass-approvals-and-sandbox` → `codex ... -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
   - `-c reasoning_effort="<x>"` → `-c model_reasoning_effort="<x>"`
   Verify: `grep -rn "dangerously\|reasoning_effort" skills/noriba-subagent-driven-development` shows no `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` as a command to run (the Claude note that says not to use the flag stays), and every `reasoning_effort` is `model_reasoning_effort`.
-- [ ] **Step 2: Rewrite the permission notes.** model-catalog §2: under Antigravity and Codex, replace "Permissions Bypass" with "Permission Mode" and say, as the Claude entry does, that the bypass flag is refused by a Claude Code controller in auto mode; for Codex add that `auto_review` hands approvals to Codex's own reviewer and that `check_for_update_on_startup=false` keeps the startup update prompt (whose first choice runs `npm install -g`) from taking a delivered Enter. messaging-protocol §2: replace "the engine's own bypass flag" accordingly.
-- [ ] **Step 3: Describe the delivery behaviour.** messaging-protocol §1 / §2 and SKILL.md's NOTE under Step 1.2: noriba holds a message sent to a terminal opened with a command until the program reads input (`?2004h` on and 1 s quiet, 30 s at most), and writes the Enter 300 ms after the paste; the skill adds no wait or retry of its own. `skills/noriba-messaging/SKILL.md` ("Sending"): two sentences with the same facts.
-- [ ] **Step 4: Sync dotfiles.** For each changed skill directory: `cp -r skills/<name>/. ~/.dotfiles/claude/skills/<name>/` and `diff -r skills/<name> ~/.dotfiles/claude/skills/<name>` prints nothing. Commit the skill files in dotfiles only (single-line English message); do not push dotfiles (wait for the human partner).
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Rewrite the permission notes.** model-catalog §2: under Antigravity and Codex, replace "Permissions Bypass" with "Permission Mode" and say, as the Claude entry does, that the bypass flag is refused by a Claude Code controller in auto mode; for Codex add that `auto_review` hands approvals to Codex's own reviewer and that `check_for_update_on_startup=false` keeps the startup update prompt (whose first choice runs `npm install -g`) from taking a delivered Enter. messaging-protocol §2: replace "the engine's own bypass flag" accordingly.
+- [x] **Step 3: Describe the delivery behaviour.** messaging-protocol §1 / §2 and SKILL.md's NOTE under Step 1.2: noriba holds a message sent to a terminal opened with a command until the program reads input (`?2004h` on and 1 s quiet, 30 s at most), and writes the Enter 300 ms after the paste; the skill adds no wait or retry of its own. `skills/noriba-messaging/SKILL.md` ("Sending"): two sentences with the same facts.
+- [x] **Step 4: Sync dotfiles.** For each changed skill directory: `cp -r skills/<name>/. ~/.dotfiles/claude/skills/<name>/` and `diff -r skills/<name> ~/.dotfiles/claude/skills/<name>` prints nothing. Commit the skill files in dotfiles only (single-line English message); do not push dotfiles (wait for the human partner).
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `docs(skills): launch Codex and agy subagents with auto-review modes and the right effort key (#288)`
 
 ### Task 8: Rules, QA manifest, guides
