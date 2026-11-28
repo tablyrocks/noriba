@@ -48,6 +48,10 @@
 - Measured 2026-11-28 (spec §1.5): Codex 0.171.0 on Windows keeps a prompt in its composer when Enter is in the same write and submits it with Enter 150 ms or 300 ms later; `agy` 1.5.18 loses a paste that arrives before it turns `?2004h` on, on Windows and macOS; both engines turn `?2004h` on within 0.4 s of process start.
 - Claude Code's auto mode classifier refused `codex --dangerously-bypass-approvals-and-sandbox` and `agy --dangerously-skip-permissions`; `agy --mode auto` and `codex` without the flag started. `codex doctor` reports `-c reasoning_effort=` as an unrecognized setting; `-c model_reasoning_effort=` is accepted. `-c check_for_update_on_startup=false` removes Codex's startup update prompt.
 
+## Changes made during execution
+- **Task 1 (ruling):** the queue has no non-test caller before Task 4, so `mod delivery_queue;` is declared under `#[cfg(test)]` (with a comment naming Task 4) until Task 4 wires it and removes the cfg. The Global Constraints fallback ("make the item `pub(crate)` and use it from the test module") cannot satisfy the dead-code lint of the non-test build; no `allow` / `expect` is used.
+- **Task 2 (ruling, from the Task 1 spec review):** spec section 4 item 3 wins over Task 1's `drop_source` text: a `msg leave` also drops a pending Enter whose paste came from a message. The queue remembers the source of the pending Enter, `pasted` takes the popped `&Delivery` (so the same flag and source govern the paste and its Enter, audit criterion 1), and a remote reply's pending Enter survives a leave. The Task 1 test `drop_source_removes_only_that_source_and_keeps_a_pending_enter` is replaced accordingly in Task 2.
+
 ## Review Focus (every reviewer)
 - Every caller and every test of `paste_into`, `MESSAGE_ENTER`, `sync_messaging_incoming` and `sync_remote_input` (grep `crates/noriba-gui/src` and `crates/noriba-gui/tests`), including `app/tests/messaging_inject.rs`, `remote_input.rs`, `remote_input_apply.rs`, `remote_input_panel.rs`.
 - Every `match` over `DeadlineKind` (grep `DeadlineKind::`), including the exhaustive test and `wake_hidden_for_phase_a_deadlines`.
@@ -121,7 +125,7 @@ impl TerminalQueue {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests** in `delivery_queue/tests.rs` (declare `#[cfg(test)] mod tests;` at the end of `delivery_queue.rs`). Use a fixed `t0 = Instant::now()` and add `Duration`s; never sleep. One test per behaviour:
+- [x] **Step 1: Write the failing tests** in `delivery_queue/tests.rs` (declare `#[cfg(test)] mod tests;` at the end of `delivery_queue.rs`). Use a fixed `t0 = Instant::now()` and add `Duration`s; never sleep. One test per behaviour:
   - `a_paste_is_stepped_at_once_and_its_enter_300_ms_later`: push `enter: true`; `step(t0, true)` is `Paste`; after `pasted(true, t0)`, `step(t0, true)` and `step(t0 + 299 ms, true)` are `Wait(t0 + ENTER_DELAY)`; `step(t0 + 300 ms, true)` is `Enter`; the next `step` is `Idle` and `is_idle()` holds.
   - `a_delivery_without_enter_goes_straight_to_the_next`: push two with `enter: false`; `step`, `pasted(false, t0)`, `step` gives the second `Paste` at the same `t0`.
   - `the_second_paste_waits_for_the_first_enter`: push two with `enter: true`; after the first `pasted`, `step(t0 + 100 ms)` is `Wait`, never the second `Paste`; after `Enter` at `t0 + 300 ms` the next `step` is the second `Paste`.
@@ -130,10 +134,10 @@ impl TerminalQueue {
   - `a_dead_terminal_drops_everything_including_a_pending_enter`: after `pasted(true, t0)`, `step(t0 + 300 ms, false)` is `Idle` and `is_idle()` holds.
   - `push_refuses_the_17th_delivery` and `push_refuses_text_over_256_kib_in_total` (the refused push returns `false` and changes nothing; after a `Paste` is taken out, bytes are freed).
   - `drop_source_removes_only_that_source_and_keeps_a_pending_enter`.
-- [ ] **Step 2: Run the tests and see them fail** — `cargo test -p noriba-gui --lib delivery_queue` (does not compile: the module is empty).
-- [ ] **Step 3: Implement** `TerminalQueue` with `waiting: VecDeque<Delivery>`, `queued_bytes: usize`, `enter_due: Option<Instant>`. `step` order: not alive → clear everything, `Idle`; `enter_due` reached → clear it, `Enter`; `enter_due` ahead → `Wait(at)`; front of `waiting` → pop, subtract its bytes, `Paste`; else `Idle`. `pasted(true, now)` sets `enter_due = now + ENTER_DELAY`. Start the file with a `//!` comment that says what the queue is for and names #288.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib delivery_queue`, `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit and create the draft PR**
+- [x] **Step 2: Run the tests and see them fail** — `cargo test -p noriba-gui --lib delivery_queue` (does not compile: the module is empty).
+- [x] **Step 3: Implement** `TerminalQueue` with `waiting: VecDeque<Delivery>`, `queued_bytes: usize`, `enter_due: Option<Instant>`. `step` order: not alive → clear everything, `Idle`; `enter_due` reached → clear it, `Enter`; `enter_due` ahead → `Wait(at)`; front of `waiting` → pop, subtract its bytes, `Paste`; else `Idle`. `pasted(true, now)` sets `enter_due = now + ENTER_DELAY`. Start the file with a `//!` comment that says what the queue is for and names #288.
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib delivery_queue`, `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit and create the draft PR**
   Commit: `feat(gui): add a per-terminal delivery queue that writes Enter 300 ms after the paste (#288)`
   Push: `git fetch origin && git push -u origin feature/issue-288-msg-agent-delivery`
   Draft PR: `gh pr create --draft --title "msg: deliver messages reliably to Codex and Antigravity agent terminals" --body "Closes #288. ..."` (body: the goal, a link to the spec and this plan, `Security Review: Required`).
