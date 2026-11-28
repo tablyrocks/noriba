@@ -364,9 +364,9 @@ impl App {
 
 Not for a worker subagent: it needs real agent CLIs and a noriba built from this branch. The controller asks the human partner how to run the branch build next to the installed noriba (never stop `noriba.exe`), then, on Windows:
 
-- [ ] **Step 1:** Open a Codex tab with the Task 7 command and `msg send` to it at once; the prompt is submitted without a manual Enter and the reply arrives (`MSG-059`).
-- [ ] **Step 2:** The same with `agy` (`MSG-060`).
-- [ ] **Step 3:** Record both results (engine versions, pass / fail, what the tab showed) in a PR comment. A failure goes back to `superpowers:systematic-debugging`, not to a guess.
+- [x] **Step 1:** Open a Codex tab with the Task 7 command and `msg send` to it at once; the prompt is submitted without a manual Enter and the reply arrives (`MSG-061`).
+- [x] **Step 2:** The same with `agy` (`MSG-062`).
+- [x] **Step 3:** Record both results (engine versions, pass / fail, what the tab showed) in a PR comment. A failure goes back to `superpowers:systematic-debugging`, not to a guess.
 - [ ] **Step 4:** Ask the Mac terminal (role `mac`) for the same two round trips when a macOS build of the branch is available; record the result in the PR.
 
 Then Phase 2 of the SDD skill (security review, whole-branch review) and the release gate (`noriba-release-gate`) follow as usual.
