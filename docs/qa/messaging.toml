@@ -1066,7 +1066,7 @@ tests = [
 
 [[item]]
 id = "MSG-058"
-title = "A queued delivery and its pending Enter are dropped when the terminal closes or dies, leaves messaging, or loses its messaging host, and a remote reply's also when the terminal stops sharing its screen; a held message survives a re-join without screen sharing (#288)"
+title = "A queued delivery and its pending Enter are dropped when the terminal closes or dies, leaves messaging, or loses its messaging host, and a remote reply's also when the terminal stops sharing its screen; a held message survives a re-join without screen sharing; a message that wants an Enter is also dropped when the terminal re-joins without auto-enter (one without an Enter stays); and dropping a pending Enter empties the rest of the terminal's queue (#288)"
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1087,6 +1087,16 @@ tests = [
   "noriba-gui[lib]::app::tests::delivery_gate::a_pending_enter_is_dropped_when_the_messaging_host_is_gone",
   "noriba-gui[lib]::app::tests::delivery_gate::a_reply_enter_pending_at_msg_leave_is_dropped",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_survives_a_rejoin_without_screen_sharing",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_auto_enter_message_is_dropped_when_the_terminal_rejoins_without_auto_enter",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_message_enter_pending_at_a_rejoin_without_auto_enter_is_dropped",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_without_enter_survives_a_rejoin_without_auto_enter",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_message_queued_behind_a_reply_whose_enter_was_dropped_is_dropped_too",
+  "noriba-gui[lib]::app::delivery_queue::tests::drop_entering_removes_the_messages_that_want_an_enter_and_keeps_the_rest",
+  "noriba-gui[lib]::app::delivery_queue::tests::drop_entering_drops_a_pending_enter_of_a_message_paste",
+  "noriba-gui[lib]::app::delivery_queue::tests::drop_entering_keeps_a_pending_enter_of_the_other_source",
+  "noriba-gui[lib]::app::delivery_queue::tests::dropping_a_pending_enter_also_drops_the_deliveries_queued_behind_it",
+  "noriba-gui[lib]::app::delivery_queue::tests::dropping_queued_deliveries_without_a_pending_enter_keeps_the_other_source",
+  "noriba-gui[lib]::app::delivery_queue::tests::clear_waiting_keeps_the_startup_gate",
 ]
 
 [[item]]
