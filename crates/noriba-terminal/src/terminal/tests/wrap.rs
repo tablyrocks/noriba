@@ -346,3 +346,39 @@ fn vt_ed_mode1_at_right_edge_unlinks_whole_cursor_row() {
     assert_eq!(row_text(&t, 1), "");
     assert_eq!(row_text(&t, 2), "ghi");
 }
+
+// ---------- Row wrapped flag ----------
+
+#[test]
+fn print_past_right_edge_marks_the_new_row_wrapped_true() {
+    let mut t = Terminal::new(3, 3);
+    t.feed(b"abcd");
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+}
+
+#[test]
+fn line_feed_leaves_the_new_row_wrapped_false() {
+    let mut t = Terminal::new(3, 3);
+    t.feed(b"ab\n");
+    assert!(!t.row_wrapped(1));
+}
+
+#[test]
+fn wrap_then_lf_then_wrap_marks_the_second_continuation_row_only() {
+    let mut t = Terminal::new(3, 4);
+    t.feed(b"abcd\r\nefgh");
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+    assert!(!t.row_wrapped(2));
+    assert!(t.row_wrapped(3));
+}
+
+#[test]
+fn wide_char_forced_wrap_marks_the_next_row_wrapped_true() {
+    let mut t = Terminal::new(3, 3);
+    t.feed("Aあ".as_bytes());
+    t.feed("あ".as_bytes());
+    assert!(!t.row_wrapped(0));
+    assert!(t.row_wrapped(1));
+}

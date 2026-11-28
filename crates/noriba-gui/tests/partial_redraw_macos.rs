@@ -90,8 +90,8 @@ fn cursor_cell_rect_covers_wide_glyph_from_continuation_cell() {
     // continuation cell (column 2, 1-based CUP col 2 = 0-based col 1).
     let (_tid, fake) = app.test_seed_fake_session();
     // Let the first frame resize the seeded 80x24 session to the layout
-    // first: a reflowing resize would move a cursor parked on a
-    // continuation cell and blur what this test pins.
+    // first, so no later reflowing resize touches what this test pins
+    // (before #9 a reflow moved a cursor parked on a continuation cell).
     app.render().expect("resize render");
     fake.lock()
         .unwrap()

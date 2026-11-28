@@ -74,8 +74,8 @@ The application core (`App` in `crates/noriba-gui/src/app/mod.rs`) wires all sub
 - **Never compute window dimensions** from the current terminal grid; columns and rows derive dynamically from the container dimensions, not vice versa.
 
 ### 6. Terminal Grid Resize
-- `Terminal::resize(cols, viewport_rows)` (`noriba-terminal/src/terminal/ops.rs`) treats the two axes independently:
-  - A **column** change reflows the whole buffer (scrollback included): every logical line is reassembled from its `wrapped` chain, trimmed of trailing blanks (coloured blanks count as content), and re-chunked at the new width. The cursor rides along in `(logical_line, char_offset)` space.
+- `Terminal::resize(cols, viewport_rows)` (`noriba-terminal/src/terminal/ops.rs`; the column reflow itself is in `terminal/reflow.rs`) treats the two axes independently:
+  - A **column** change reflows the whole buffer (scrollback included): every logical line is reassembled from its `wrapped` chain, trimmed of trailing blanks (coloured blanks count as content), and re-chunked at the new width. The cursor rides along in `(logical_line, char_offset, cell_in_char)` space.
   - A **row** (viewport height) change never touches the buffer (Windows Terminal parity): the cursor stays on its absolute buffer row, so shrinking first drops blank rows below the cursor, then hides top rows, and growing reveals scrollback above without moving the cursor.
   - Any size change resets both screens' scroll regions to the whole screen (xterm).
 - `resize_all_project_sessions_to_layout` debounces layout resizing at 1-cell granularity to prevent layout thrashing.

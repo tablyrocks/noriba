@@ -447,3 +447,22 @@ kind = "auto"
 tests = [
   "noriba-pty[test:native_xtversion_unix]::xtversion_from_a_client_is_answered_with_the_given_version",
 ]
+
+[[item]]
+id = "VT-033"
+title = "Reflow on resize keeps a cursor that sits on the continuation cell of a wide character on that same character's continuation cell: when the grid is widened or narrowed, when the character moves to the next row, when the width is restored after that, inside a wrapped line and on the alternate screen; on a one-column grid it stays on the character's row without a pending wrap; when the grid is widened, a cursor on the leader, after the character or in the pending-wrap position is not moved onto a continuation cell; for random content and widths the cursor stays inside the screen"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_on_a_continuation_cell_stays_there_when_widened",
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_on_a_continuation_cell_stays_there_when_narrowed",
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_follows_a_wide_character_pushed_to_the_next_row_and_back",
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_on_a_continuation_cell_inside_a_wrapped_line_keeps_its_character",
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_on_a_continuation_cell_stays_there_on_the_alternate_screen",
+  "noriba-terminal[lib]::terminal::tests::reflow::narrowing_to_one_column_keeps_the_cursor_on_screen_without_a_pending_wrap",
+  "noriba-terminal[lib]::terminal::tests::reflow::cursor_on_a_wide_leader_or_after_the_character_is_not_moved",
+  "noriba-terminal[lib]::terminal::tests::reflow::pending_wrap_after_a_wide_character_still_lands_after_it",
+  "noriba-terminal[lib]::terminal::tests::reflow::pending_wrap_after_a_wide_character_in_a_one_column_row_is_not_a_continuation_cell",
+  "noriba-terminal[lib]::terminal::tests::reflow::random_resizes_with_wide_characters_keep_the_cursor_in_bounds",
+]
