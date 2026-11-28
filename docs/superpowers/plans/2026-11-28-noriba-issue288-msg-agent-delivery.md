@@ -172,7 +172,7 @@ impl TerminalQueue {
   `step` gains the bracketed-paste state: `pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool) -> Step`. Update Task 1's tests to pass `true`.
   `is_idle()` is `false` while the gate is up, so the caller keeps the queue of a terminal that has not been written to yet.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `a_gated_queue_holds_until_bracketed_paste_is_on`: `gated(t0)`, push; `step(t0 + 5 s, true, false)` is `Wait`, not `Paste`.
   - `a_gated_queue_holds_until_output_has_been_quiet_for_1_s`: `note_output(t0 + 2 s)`; `step(t0 + 2.9 s, true, true)` is `Wait(t0 + 3 s)`; `step(t0 + 3 s, true, true)` is `Paste`.
   - `output_during_the_hold_moves_the_ready_time`.
@@ -182,10 +182,10 @@ impl TerminalQueue {
   - `an_empty_gated_queue_opens_its_gate_when_ready_and_then_is_idle`: no delivery queued; `step` at a ready time returns `Idle`, `is_gated()` is `false`, `is_idle()` is `true`.
   - `an_empty_gated_queue_waits_while_not_ready`: `step` returns `Wait(..)`, `is_idle()` is `false`.
   - `a_dead_gated_terminal_is_idle`.
-- [ ] **Step 2: Run and see them fail.**
-- [ ] **Step 3: Implement** `gate: Option<StartupGate { opened_at, last_output_at }>` (`last_output_at` starts at `opened_at`). In `step`, after the `enter_due` checks and before popping: if the gate is up, compute `timeout = opened_at + GATE_TIMEOUT`; when `now >= timeout`, drop the gate and log `tracing::warn!` once ("delivery gate timed out", no text); else when `bracketed && now >= last_output_at + READY_QUIET`, drop the gate; else return `Wait(min(timeout, if bracketed { last_output_at + READY_QUIET } else { timeout }))`.
-- [ ] **Step 4: Run** the module's tests, fmt, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run and see them fail.**
+- [x] **Step 3: Implement** `gate: Option<StartupGate { opened_at, last_output_at }>` (`last_output_at` starts at `opened_at`). In `step`, after the `enter_due` checks and before popping: if the gate is up, compute `timeout = opened_at + GATE_TIMEOUT`; when `now >= timeout`, drop the gate and log `tracing::warn!` once ("delivery gate timed out", no text); else when `bracketed && now >= last_output_at + READY_QUIET`, drop the gate; else return `Wait(min(timeout, if bracketed { last_output_at + READY_QUIET } else { timeout }))`.
+- [x] **Step 4: Run** the module's tests, fmt, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(gui): hold deliveries for a terminal opened with a command until it is ready (#288)`
 
 ---
