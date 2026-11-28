@@ -22,32 +22,58 @@ struct G {
     caller: TerminalId,
 }
 
+const PASSCODE: &str = "gate-pass";
+
 impl G {
     fn new() -> Self {
         let mut app = App::new_test_app().unwrap();
         app.enable_fake_spawn_for_test();
+        let pid = app.state().active_project.expect("seeded project");
+        app.state_mut()
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .passcode = Some(PASSCODE.into());
         let shell = available_picker_shells()[0].shell;
         let caller = app.spawn_terminal(shell).expect("caller");
         Self { app, caller }
     }
 
-    /// `terminal open` from the caller, with or without a command.
+    /// `terminal open` from the caller, with or without a command; the new
+    /// terminal joins messaging as `dev` (deliveries need a join, #288).
     fn open(&mut self, command: &[&str]) -> TerminalId {
+        self.open_with(command, true)
+    }
+
+    fn open_with(&mut self, command: &[&str], share_screen: bool) -> TerminalId {
         let resp = self.app.handle_ipc_request(IpcRequest::TerminalOpen {
             terminal: self.caller.into_uuid().to_string(),
             shell: None,
             cwd: None,
             command: command.iter().map(|s| s.to_string()).collect(),
             close_on_exit: false,
-            role: None,
+            role: Some("dev".into()),
             desc: None,
             auto_enter: true,
             raw: true,
-            share_screen: true,
+            share_screen,
             background: true,
         });
         assert!(resp.ok, "{resp:?}");
         resp.data.unwrap().parse().unwrap()
+    }
+
+    fn join(&mut self, tid: TerminalId, share_screen: bool) {
+        let resp = self.app.handle_ipc_request(IpcRequest::MsgJoin {
+            terminal: tid.into_uuid().to_string(),
+            role: "dev".into(),
+            desc: None,
+            auto_enter: true,
+            raw: true,
+            share_screen,
+        });
+        assert!(resp.ok, "{resp:?}");
     }
 
     fn pty(&self) -> Arc<Mutex<FakePty>> {
@@ -89,6 +115,7 @@ fn a_terminal_spawned_from_the_gui_is_not_gated() {
     let mut g = G::new();
     let shell = available_picker_shells()[0].shell;
     let tid = g.app.spawn_terminal(shell).expect("gui terminal");
+    g.join(tid, true);
     g.deliver(tid, "hi", DeliverySource::Message);
     assert_eq!(g.written(), b"hi".to_vec());
 }
@@ -184,4 +211,68 @@ fn output_from_a_gated_terminal_moves_its_ready_time() {
         g.app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
         Some(later + READY_QUIET)
     );
+}
+
+fn reply(text: &str) -> Delivery {
+    Delivery {
+        text: text.into(),
+        enter: true,
+        allow_newlines: false,
+        source: DeliverySource::RemoteReply,
+    }
+}
+
+fn leave(g: &mut G, tid: TerminalId) {
+    let resp = g.app.handle_ipc_request(IpcRequest::MsgLeave {
+        terminal: tid.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+}
+
+#[test]
+fn a_reply_enter_pending_at_msg_leave_is_dropped() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    assert_eq!(g.written(), b"go".to_vec(), "pasted, Enter pending");
+    leave(&mut g, tid);
+    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert!(!g.written().contains(&b'\r'));
+}
+
+#[test]
+fn a_held_reply_is_dropped_when_the_terminal_leaves_messaging() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    assert!(g.written().is_empty());
+    leave(&mut g, tid);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert!(g.written().is_empty());
+}
+
+#[test]
+fn a_held_reply_is_dropped_when_the_terminal_stops_sharing_its_screen() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    g.join(tid, false);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert!(g.written().is_empty());
+}
+
+#[test]
+fn a_held_message_survives_a_rejoin_without_screen_sharing() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    g.join(tid, false);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET);
+    assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
 }

@@ -75,7 +75,7 @@ impl App {
 
     /// Send `text` to `tid` as one paste (bracketed when the shell asked for
     /// it). `false` when the terminal is dead or gone. Shared by
-    /// `send_as_paste` and the delivery queue (messaging). It writes the paste
+    /// `send_as_paste` and the delivery queue (messaging and the remote reply). It writes the paste
     /// only: the Enter of a delivery is written later by `sync_deliveries`,
     /// never in the same write, so it lands after the closing bracket and
     /// Codex does not take it as a newline (#288). Without bracketed paste a

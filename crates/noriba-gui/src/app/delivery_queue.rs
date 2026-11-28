@@ -164,13 +164,20 @@ impl TerminalQueue {
     }
 
     /// Drop the queued deliveries of `source` and a pending Enter whose paste came from
-    /// `source`; a pending Enter of the other source stays.
-    pub(crate) fn drop_source(&mut self, source: DeliverySource) {
+    /// `source`; a pending Enter of the other source stays. `sync_deliveries` calls it
+    /// for each source whose precondition (joined; joined and sharing the screen) no
+    /// longer holds. Returns how many deliveries and Enters were dropped.
+    pub(crate) fn drop_source(&mut self, source: DeliverySource) -> usize {
+        let mut dropped = 0;
         if matches!(self.enter_due, Some((_, s)) if s == source) {
             self.enter_due = None;
+            dropped += 1;
         }
+        let before = self.waiting.len();
         self.waiting.retain(|d| d.source != source);
+        dropped += before - self.waiting.len();
         self.queued_bytes = self.waiting.iter().map(|d| d.text.len()).sum();
+        dropped
     }
 
     /// Nothing queued, no Enter pending and no startup gate.

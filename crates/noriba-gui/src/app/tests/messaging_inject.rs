@@ -558,22 +558,19 @@ fn two_messages_are_written_paste_enter_paste_enter() {
     f.deliver(to(f.t1, "one"));
     f.deliver(to(f.t1, "two"));
 
-    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
-    assert_eq!(
-        outgoing(&f.pty(0)),
-        b"one".to_vec(),
-        "two waits for one's Enter"
-    );
-    // Let the second message arrive and queue (well inside ENTER_DELAY).
-    let queued_by = Instant::now() + Duration::from_millis(100);
-    while Instant::now() < queued_by {
+    // Every step uses an explicit time ahead of the clock, so the real-time
+    // step inside `sync_messaging_incoming` cannot change the outcome on a
+    // slow machine: whenever it runs, the bytes can only be a prefix of the
+    // final order, and the explicit steps finish it.
+    let base = Instant::now();
+    let mut k = 0u32;
+    let end = Instant::now() + Duration::from_secs(3);
+    while outgoing(&f.pty(0)) != b"one\rtwo\r".to_vec() && Instant::now() < end {
         f.app.sync_messaging_incoming();
+        k += 1;
+        f.app.sync_deliveries(base + ENTER_DELAY * k);
         std::thread::sleep(Duration::from_millis(10));
     }
-    let t1 = Instant::now() + ENTER_DELAY;
-    f.app.sync_deliveries(t1);
-    assert_eq!(outgoing(&f.pty(0)), b"one\rtwo".to_vec());
-    f.app.sync_deliveries(t1 + ENTER_DELAY);
     assert_eq!(outgoing(&f.pty(0)), b"one\rtwo\r".to_vec());
 }
 

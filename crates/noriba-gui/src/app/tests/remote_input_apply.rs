@@ -372,8 +372,11 @@ fn scroll_and_page_keys_do_not_clear_wait_mark() {
 #[test]
 fn a_reply_text_is_pasted_first_and_entered_300_ms_later() {
     let mut f = fx();
-    f.push(1, uuid(f.tid), InputAction::Text("go".into()));
-    f.app.sync_remote_input();
+    let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
+    assert_eq!(
+        f.app.apply_remote_input(f.pid, &input),
+        InputOutcome::Delivered
+    );
     assert_eq!(f.written(), b"go".to_vec());
     f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
     assert_eq!(f.written(), b"go\r".to_vec());
@@ -397,6 +400,21 @@ fn a_reply_to_a_full_queue_is_refused() {
     assert_eq!(
         f.app.apply_remote_input(f.pid, &input),
         InputOutcome::Refused
+    );
+    assert!(f.written().is_empty());
+}
+
+#[test]
+fn a_reply_to_a_dead_terminal_is_not_running() {
+    let mut f = fx();
+    f.app.state_mut().find_terminal_mut(f.tid).unwrap().status = TerminalStatus::Dead {
+        exit_code: Some(0),
+        signal: None,
+    };
+    let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
+    assert_eq!(
+        f.app.apply_remote_input(f.pid, &input),
+        InputOutcome::NotRunning
     );
     assert!(f.written().is_empty());
 }

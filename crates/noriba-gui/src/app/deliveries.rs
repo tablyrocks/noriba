@@ -1,12 +1,15 @@
-//! Phase A glue for the per-terminal delivery queues (#288): messaging (and,
-//! from Task 5, the remote reply) paste text into a terminal and may follow it
-//! with Enter. The Enter is its own write, `ENTER_DELAY` after the paste.
+//! Phase A glue for the per-terminal delivery queues (#288): messaging and the
+//! remote reply paste text into a terminal and may follow it with Enter. The
+//! Enter is its own write, `ENTER_DELAY` after the paste. A queued delivery is
+//! written only while its precondition still holds: a message needs the
+//! terminal joined to messaging, a remote reply needs it joined and sharing its
+//! screen; `sync_deliveries` re-checks that before every step.
 
 use std::time::Instant;
 
 use super::App;
 use super::DeadlineKind;
-use super::delivery_queue::{Delivery, Step, TerminalQueue};
+use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
@@ -52,6 +55,16 @@ impl App {
         }
     }
 
+    /// `Some(share_screen)` when `tid` is joined to messaging on any project's
+    /// host, `None` when it is not (or its project has no host).
+    fn joined_sharing(&self, tid: TerminalId) -> Option<bool> {
+        self.messaging.values().find_map(|host| {
+            host.joined()
+                .find(|(t, _)| *t == tid)
+                .map(|(_, info)| info.share_screen)
+        })
+    }
+
     /// A local terminal that is alive and has a session.
     fn delivery_target_alive(&self, tid: TerminalId) -> bool {
         !self.state.is_remote(tid)
@@ -90,6 +103,20 @@ impl App {
             let Some(mut queue) = self.deliveries.remove(&tid) else {
                 continue;
             };
+            // A delivery (and its pending Enter) outlives neither the join nor,
+            // for a remote reply, the screen sharing it was accepted under.
+            let joined = self.joined_sharing(tid);
+            let mut dropped = 0;
+            if joined.is_none() {
+                dropped += queue.drop_source(DeliverySource::Message);
+            }
+            if joined != Some(true) {
+                dropped += queue.drop_source(DeliverySource::RemoteReply);
+            }
+            if dropped > 0 {
+                // Count only: message text never reaches a log.
+                tracing::debug!(terminal = ?tid, dropped, "queued deliveries dropped: precondition lost");
+            }
             loop {
                 let alive = self.delivery_target_alive(tid);
                 let bracketed = self

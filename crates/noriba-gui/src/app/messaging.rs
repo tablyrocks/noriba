@@ -230,6 +230,7 @@ impl App {
                 // A delivery (or its Enter) still waiting must not land after the leave (#288).
                 if let Some(q) = self.deliveries.get_mut(&tid) {
                     q.drop_source(DeliverySource::Message);
+                    q.drop_source(DeliverySource::RemoteReply);
                 }
                 if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
