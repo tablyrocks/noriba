@@ -1078,6 +1078,8 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_inject::closing_the_terminal_before_the_enter_drops_it",
   "noriba-gui[lib]::app::tests::messaging_inject::leaving_messaging_before_the_enter_drops_it",
   "noriba-gui[lib]::app::tests::delivery_gate::closing_a_gated_terminal_drops_its_queue",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_pending_enter_is_dropped_when_the_terminal_dies_before_it",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_delivery_is_dropped_when_the_terminal_dies_before_the_gate_opens",
   "noriba-gui[lib]::app::tests::delivery_gate::leaving_messaging_drops_a_held_message",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_leaves_messaging",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_stops_sharing_its_screen",
@@ -1101,7 +1103,7 @@ tests = [
 
 [[item]]
 id = "MSG-060"
-title = "The Delivery frame deadline (#288) is non-ambient, is armed for the next queued step and cleared by the Enter, and a due one is served by Phase A on a hidden window while a pending one is kept and a Mirror or tray-age deadline is left alone"
+title = "The Delivery frame deadline (#288) is non-ambient, is armed for the next queued step and cleared by the Enter, and a due one is taken by the hidden-window wake handler (wake_hidden_for_phase_a_deadlines), which asks for a Phase A wake-up, while a pending one is kept and a Mirror or tray-age deadline is left alone"
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1120,7 +1122,7 @@ title = "Codex tab opened with a command and messaged at once (#288): the prompt
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "manual"
-reason = "other"
+reason = "external-app"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/app/delivery_queue.rs",
@@ -1140,7 +1142,7 @@ title = "Antigravity (agy) tab opened with a command and messaged at once (#288)
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "manual"
-reason = "other"
+reason = "external-app"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/app/delivery_queue.rs",
@@ -1160,7 +1162,7 @@ title = "Remote reply to a Codex tab (#288): text typed in the remote terminal v
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "manual"
-reason = "other"
+reason = "external-app"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/app/remote_input_apply.rs",
