@@ -8,6 +8,8 @@
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
 use super::App;
+use super::deliveries::Enqueued;
+use super::delivery_queue::{Delivery, DeliverySource};
 use crate::messaging::remote_input::{IncomingInput, clean_reply_text, key_event_for};
 use crate::state::ids::ProjectId;
 use crate::state::project::TerminalStatus;
@@ -91,17 +93,26 @@ impl App {
                 let outcome = match clean_reply_text(text) {
                     None => InputOutcome::Refused,
                     Some(clean) => {
-                        // Enter goes after the closing bracket, never inside it.
-                        if self.paste_into(tid, &clean, b"\r", false) {
-                            if self.state.active_terminal == Some(tid) {
-                                self.schedule_frame_after_key(super::KeySent {
-                                    sent: true,
-                                    local_change: false,
-                                });
+                        // Enter goes after the closing bracket, never inside it,
+                        // and as its own write `ENTER_DELAY` later (#288).
+                        let delivery = Delivery {
+                            text: clean,
+                            enter: true,
+                            allow_newlines: false,
+                            source: DeliverySource::RemoteReply,
+                        };
+                        match self.enqueue_delivery(tid, delivery) {
+                            Enqueued::Queued => {
+                                if self.state.active_terminal == Some(tid) {
+                                    self.schedule_frame_after_key(super::KeySent {
+                                        sent: true,
+                                        local_change: false,
+                                    });
+                                }
+                                InputOutcome::Delivered
                             }
-                            InputOutcome::Delivered
-                        } else {
-                            InputOutcome::NotRunning
+                            Enqueued::NotRunning => InputOutcome::NotRunning,
+                            Enqueued::Full => InputOutcome::Refused,
                         }
                     }
                 };

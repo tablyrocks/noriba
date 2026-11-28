@@ -39,19 +39,19 @@ Before selecting a CLI engine, determine the data confidentiality requirements:
 - **Worker (Fast / Cheap)**: `--model gemini-3.8-flash-low` with `--effort low`
 - **Worker (Standard / Balanced)**: `--model gemini-3.8-flash-medium` with `--effort low`
 - **Reviewer / Lead (Capable)**: `--model gemini-4-argon-high` with `--effort high`
-- **Permissions Bypass**: `--dangerously-skip-permissions`
+- **Permission Mode**: `--mode auto`. Do not use `--dangerously-skip-permissions`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `--mode auto` approves edits and safe commands automatically. Measured on 2026-11-28 with agy 1.5.18.
 - **Full Invocations**:
-  - Worker: `agy --model gemini-3.8-flash-low --effort low --dangerously-skip-permissions`
-  - Reviewer: `agy --model gemini-4-argon-high --effort high --dangerously-skip-permissions`
+  - Worker: `agy --model gemini-3.8-flash-low --effort low --mode auto`
+  - Reviewer: `agy --model gemini-4-argon-high --effort high --mode auto`
 
 ### OpenAI Codex CLI (`codex`)
-- **Worker (Fast / Cheap)**: `-m gpt-6-luna` with `-c reasoning_effort="low"`
-- **Worker (Standard / Balanced)**: `-m gpt-6-sol` with `-c reasoning_effort="low"`
-- **Reviewer / Lead (Capable)**: `-m gpt-6-astra` with `-c reasoning_effort="high"`
-- **Permissions Bypass**: `--dangerously-bypass-approvals-and-sandbox`
+- **Worker (Fast / Cheap)**: `-m gpt-6-luna` with `-c model_reasoning_effort="low"`
+- **Worker (Standard / Balanced)**: `-m gpt-6-sol` with `-c model_reasoning_effort="low"`
+- **Reviewer / Lead (Capable)**: `-m gpt-6-astra` with `-c model_reasoning_effort="high"`
+- **Permission Mode**: `-a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`. Do not use `--dangerously-bypass-approvals-and-sandbox`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `approvals_reviewer="auto_review"` hands approval requests to Codex's own reviewer; `check_for_update_on_startup=false` keeps Codex's startup update prompt off the screen (its first choice runs `npm install -g`, and a delivered Enter would pick it). Measured on 2026-11-28 with codex-cli 0.171.0.
 - **Full Invocations**:
-  - Worker: `codex -m gpt-6-sol -c reasoning_effort="low" --dangerously-bypass-approvals-and-sandbox`
-  - Reviewer: `codex -m gpt-6-astra -c reasoning_effort="high" --dangerously-bypass-approvals-and-sandbox`
+  - Worker: `codex -m gpt-6-sol -c model_reasoning_effort="low" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
+  - Reviewer: `codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
 
 > [!IMPORTANT]
 > **Pure Messaging Invariant**: Subagents are NEVER given prompt strings or initial instruction flags as CLI arguments (such as positional `<prompt>` or `-i "<prompt>"`). Instead, subagents are launched bare and interactively, awaiting their initial bootstrap instructions delivered exclusively via `noriba-cli msg send`.
@@ -66,8 +66,8 @@ Token economics dictate where compute is spent:
 
 | Role | Claude Code Flag | Antigravity Flag *(Non-Work)* | Codex Flag |
 | :--- | :--- | :--- | :--- |
-| **Worker (Unit Implementer)** | `--model sonnet --effort low`<br>*(small tasks: `--model haiku`)* | `--model gemini-3.8-flash-low --effort low` | `-m gpt-6-sol -c reasoning_effort="low"` |
-| **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c reasoning_effort="low"` |
-| **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
-| **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c reasoning_effort="high"` |
-| **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c reasoning_effort="medium"` |
+| **Worker (Unit Implementer)** | `--model sonnet --effort low`<br>*(small tasks: `--model haiku`)* | `--model gemini-3.8-flash-low --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
+| **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
+| **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
+| **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
+| **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c model_reasoning_effort="medium"` |

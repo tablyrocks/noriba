@@ -694,6 +694,7 @@ impl App {
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
+                        app.deliveries.remove(&tid);
                         app.wsl_distros.remove(&tid);
                     }
                     app.start_gradient_transition(prev_active, app.state.active_terminal);
@@ -736,6 +737,7 @@ impl App {
                     let tids: Vec<_> = app.sessions.keys().copied().collect();
                     for tid in tids {
                         app.sessions.remove(&tid);
+                        app.deliveries.remove(&tid);
                     }
                     app.window().post_quit();
                 });

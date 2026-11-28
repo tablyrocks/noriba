@@ -5,23 +5,19 @@
 //! `MessagingHost` per project in step with the project list and injects the
 //! messages the hosts received.
 
+use std::time::Instant;
+
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use super::App;
+use super::deliveries::Enqueued;
+use super::delivery_queue::{Delivery, DeliverySource};
 use super::viewer::tid_of;
 use crate::messaging::{
     IncomingMessage, MessagingHost, NetJob, STARTING, build_host, spawn_host_builder,
 };
 use crate::state::ids::{ProjectId, TerminalId};
-
-/// The Enter a delivered message ends with when the receiver auto-enters:
-/// CR on both OSes, exactly what the key encoder sends for the Enter key
-/// (`noriba_input::encode`). A cooked-mode PTY turns it into LF through
-/// ICRNL, and a raw-mode TUI (Ink, which Claude Code uses) only treats CR as
-/// "return"; LF is noriba's Shift / Ctrl+Enter "insert newline" and would be
-/// swallowed as a line break instead of submitting.
-const MESSAGE_ENTER: &[u8] = b"\r";
 
 /// The reply when the terminal's project has no passcode (the user sets one
 /// in the project modal).
@@ -230,6 +226,12 @@ impl App {
                 self.mirror_terminal_left(tid);
                 if let Some(t) = self.state.find_terminal_mut(tid) {
                     t.messaging = None;
+                }
+                // A delivery not yet pasted must not land after the leave; the Enter of a
+                // paste already written still follows it (#288).
+                if let Some(q) = self.deliveries.get_mut(&tid) {
+                    q.drop_source(DeliverySource::Message);
+                    q.drop_source(DeliverySource::RemoteReply);
                 }
                 if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
@@ -503,10 +505,11 @@ Viewers: {}",
 
         for (tid, auto_enter, raw, msg) in deliveries {
             // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
-            // Enter goes after the paste bracket: a multi-line message is one
-            // paste, never a sequence of commands.
+            // Enter goes after the paste bracket, as its own write
+            // `ENTER_DELAY` later (the delivery queue; Codex takes an Enter
+            // in the paste's write as a newline, #288): a multi-line message
+            // is one paste, never a sequence of commands.
             let execute = auto_enter && !msg.no_enter;
-            let enter: &[u8] = if execute { MESSAGE_ENTER } else { b"" };
             // v0.5.7: the sender header comes first so the receiving agent
             // knows who is talking and where to answer; a `--raw` join (a
             // plain shell running the delivered commands) gets the text
@@ -524,10 +527,18 @@ Viewers: {}",
                 format!("{header}\n{}", msg.content)
             };
             let content = crate::messaging::sanitize_content(&text);
-            if self.paste_into(tid, &content, enter, execute) {
+            let delivery = Delivery {
+                text: content,
+                enter: execute,
+                allow_newlines: execute,
+                source: DeliverySource::Message,
+            };
+            if self.enqueue_delivery(tid, delivery) == Enqueued::Queued {
                 self.mark_dirty();
                 self.invalidate();
             }
         }
+        // A caller that runs only this function still gets due Enters.
+        self.sync_deliveries(Instant::now());
     }
 }

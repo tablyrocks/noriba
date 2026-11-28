@@ -10,6 +10,8 @@ use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::App;
+use crate::app::deliveries::Enqueued;
+use crate::app::delivery_queue::{Delivery, DeliverySource, ENTER_DELAY, MAX_QUEUED_DELIVERIES};
 use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::messaging::remote_input::IncomingInput;
 use crate::state::ids::{ProjectId, TerminalId};
@@ -94,6 +96,16 @@ impl Fx {
         self.written()[before..].to_vec()
     }
 
+    /// Like `send`, then step the delivery queue to `ENTER_DELAY` later: the
+    /// Enter of a reply is its own write after the paste (#288).
+    fn send_and_enter(&mut self, action: InputAction) -> Vec<u8> {
+        let before = self.written().len();
+        self.push(1, uuid(self.tid), action);
+        self.app.sync_remote_input();
+        self.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+        self.written()[before..].to_vec()
+    }
+
     fn written(&self) -> Vec<u8> {
         self.fake.lock().unwrap().outgoing().to_vec()
     }
@@ -117,12 +129,12 @@ fn text_is_pasted_with_enter_after_the_bracket() {
     let mut f = fx();
     f.feed(b"\x1b[?2004h");
     assert_eq!(
-        f.send(InputAction::Text("プッシュしてください".into())),
+        f.send_and_enter(InputAction::Text("プッシュしてください".into())),
         "\x1b[200~プッシュしてください\x1b[201~\r".as_bytes()
     );
     let mut g = fx();
     assert_eq!(
-        g.send(InputAction::Text("プッシュしてください".into())),
+        g.send_and_enter(InputAction::Text("プッシュしてください".into())),
         "プッシュしてください\r".as_bytes()
     );
 }
@@ -130,13 +142,13 @@ fn text_is_pasted_with_enter_after_the_bracket() {
 #[test]
 fn text_line_breaks_become_spaces_on_the_publisher() {
     let mut f = fx();
-    assert_eq!(f.send(InputAction::Text("a\nb".into())), b"a b\r");
+    assert_eq!(f.send_and_enter(InputAction::Text("a\nb".into())), b"a b\r");
 }
 
 #[test]
 fn a_manual_join_still_gets_enter() {
     let mut f = fx_with(false, true);
-    assert_eq!(f.send(InputAction::Text("ok".into())), b"ok\r");
+    assert_eq!(f.send_and_enter(InputAction::Text("ok".into())), b"ok\r");
 }
 
 #[test]
@@ -355,4 +367,54 @@ fn scroll_and_page_keys_do_not_clear_wait_mark() {
         !f.app.state().attention.contains_key(&f.tid),
         "enter cleared the wait"
     );
+}
+
+#[test]
+fn a_reply_text_is_pasted_first_and_entered_300_ms_later() {
+    let mut f = fx();
+    let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
+    assert_eq!(
+        f.app.apply_remote_input(f.pid, &input),
+        InputOutcome::Delivered
+    );
+    assert_eq!(f.written(), b"go".to_vec());
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert_eq!(f.written(), b"go\r".to_vec());
+}
+
+#[test]
+fn a_reply_to_a_full_queue_is_refused() {
+    let mut f = fx();
+    // A gated queue holds everything pushed to it, so nothing drains.
+    f.app.gate_terminal(f.tid, Instant::now());
+    for _ in 0..MAX_QUEUED_DELIVERIES {
+        let d = Delivery {
+            text: "x".into(),
+            enter: false,
+            allow_newlines: false,
+            source: DeliverySource::Message,
+        };
+        assert_eq!(f.app.enqueue_delivery(f.tid, d), Enqueued::Queued);
+    }
+    let input = incoming(1, uuid(f.tid), InputAction::Text("one more".into()));
+    assert_eq!(
+        f.app.apply_remote_input(f.pid, &input),
+        InputOutcome::Refused
+    );
+    assert!(f.written().is_empty());
+}
+
+#[test]
+fn a_reply_to_a_dead_terminal_is_not_running() {
+    let mut f = fx();
+    f.app.state_mut().find_terminal_mut(f.tid).unwrap().status = TerminalStatus::Dead {
+        exit_code: Some(0),
+        signal: None,
+    };
+    let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
+    assert_eq!(
+        f.app.apply_remote_input(f.pid, &input),
+        InputOutcome::NotRunning
+    );
+    assert!(f.written().is_empty());
 }

@@ -257,6 +257,9 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
+    /// #288: deliveries waiting to be pasted, and Enters waiting to be written, per terminal.
+    deliveries:
+        std::collections::HashMap<crate::state::ids::TerminalId, delivery_queue::TerminalQueue>,
     /// #87: what the mirror publisher last sent (see `mirror_publish`).
     mirror_last_state: std::collections::HashMap<
         crate::state::ids::TerminalId,
@@ -430,6 +433,8 @@ mod ambient;
 mod blink;
 pub use blink::BLINK_INTERVAL;
 mod blink_rect;
+mod deliveries;
+mod delivery_queue;
 mod exit_reap;
 mod frame_deadlines;
 mod mirror_publish;

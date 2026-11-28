@@ -68,6 +68,8 @@ pub enum DeadlineKind {
     /// #239: the next auto-scroll step of a rail drag held near the rail's
     /// edge; never ambient.
     RailAutoScroll,
+    /// #288: write the next step of a queued delivery (a held paste, or the Enter of one); only needs Phase A, which runs whether or not the window is hidden.
+    Delivery,
 }
 
 impl DeadlineKind {
@@ -100,6 +102,7 @@ pub struct FrameDeadlines {
     browser_notice: Option<Instant>,
     tooltip: Option<Instant>,
     rail_auto_scroll: Option<Instant>,
+    delivery: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -129,6 +132,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
+            DeadlineKind::Delivery => &mut self.delivery,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -194,6 +198,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
+            DeadlineKind::Delivery => &mut self.delivery,
         };
         *slot = None;
     }
@@ -218,6 +223,7 @@ impl FrameDeadlines {
             &mut self.browser_notice,
             &mut self.tooltip,
             &mut self.rail_auto_scroll,
+            &mut self.delivery,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -267,6 +273,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => self.browser_notice,
             DeadlineKind::Tooltip => self.tooltip,
             DeadlineKind::RailAutoScroll => self.rail_auto_scroll,
+            DeadlineKind::Delivery => self.delivery,
         }
     }
 
@@ -287,6 +294,7 @@ impl FrameDeadlines {
             self.browser_notice,
             self.tooltip,
             self.rail_auto_scroll,
+            self.delivery,
         ]
         .into_iter()
         .flatten()
@@ -344,7 +352,7 @@ impl InputRouter {
     /// got, a preview card, the #140 / #158 sidebar motion frame), so native modal
     /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
-        // #144 / #154: a hidden window presents no frame; the tray age and the publish throttle still need Phase A.
+        // #144 / #154 / #288: a hidden window presents no frame; the tray age, the publish throttle and a queued delivery still need Phase A.
         if app.state.window_state.is_hidden()
             && app.wake_hidden_for_phase_a_deadlines(Instant::now())
         {
@@ -642,7 +650,7 @@ mod tests {
             match k {
                 AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
                 EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
-                | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll => false,
+                | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | Delivery => false,
             }
         }
         for k in [
@@ -660,9 +668,26 @@ mod tests {
             BrowserNotice,
             Tooltip,
             RailAutoScroll,
+            Delivery,
         ] {
             assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn delivery_deadline_is_armed_reported_and_disarmed() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::Delivery, t0 + ms(300), t0);
+        assert_eq!(d.deadline_of(DeadlineKind::Delivery), Some(t0 + ms(300)));
+        assert_eq!(d.earliest(), Some(t0 + ms(300)));
+        d.rendered(t0 + ms(299));
+        assert_eq!(d.deadline_of(DeadlineKind::Delivery), Some(t0 + ms(300)));
+        d.rendered(t0 + ms(300));
+        assert_eq!(d.deadline_of(DeadlineKind::Delivery), None);
+        d.arm(DeadlineKind::Delivery, t0 + ms(600), t0);
+        d.disarm(DeadlineKind::Delivery);
+        assert_eq!(d.deadline_of(DeadlineKind::Delivery), None);
     }
 
     #[test]

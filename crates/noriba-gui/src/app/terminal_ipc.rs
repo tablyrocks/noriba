@@ -142,6 +142,9 @@ impl App {
                 Ok(tid) => tid,
                 Err(e) => return IpcResponse::err(format!("failed to spawn terminal: {e}")),
             };
+        if !command.is_empty() {
+            self.gate_terminal(new_tid, std::time::Instant::now());
+        }
 
         if let Some(role) = role {
             if let Some(messaging) = self.messaging.get_mut(&pid) {
