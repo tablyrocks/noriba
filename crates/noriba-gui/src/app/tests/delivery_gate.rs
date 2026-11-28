@@ -15,6 +15,7 @@ use crate::app::delivery_queue::{
 };
 use crate::app::{App, DeadlineKind};
 use crate::state::ids::TerminalId;
+use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
 
 const BRACKETED_PASTE_ON: &[u8] = b"\x1b[?2004h";
@@ -367,4 +368,44 @@ fn paste_into_notes_a_gated_terminals_unpumped_output() {
         .deadline_of(DeadlineKind::Delivery)
         .expect("armed");
     assert!(at >= t0 + READY_QUIET);
+}
+
+/// The way the app marks a terminal whose session ended (not a close).
+fn mark_dead(g: &mut G, tid: TerminalId) {
+    g.app
+        .state_mut()
+        .find_terminal_mut(tid)
+        .expect("terminal")
+        .status = TerminalStatus::Dead {
+        exit_code: Some(0),
+        signal: None,
+    };
+}
+
+#[test]
+fn a_pending_enter_is_dropped_when_the_terminal_dies_before_it() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    assert_eq!(g.written(), b"hi".to_vec(), "the paste is written");
+    mark_dead(&mut g, tid);
+    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert_eq!(g.written(), b"hi".to_vec(), "no Enter after the death");
+    assert!(!g.app.deliveries.contains_key(&tid));
+}
+
+#[test]
+fn a_held_delivery_is_dropped_when_the_terminal_dies_before_the_gate_opens() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    assert!(g.written().is_empty());
+    mark_dead(&mut g, tid);
+    g.app
+        .sync_deliveries(Instant::now() + GATE_TIMEOUT + Duration::from_secs(1));
+    assert!(
+        g.written().is_empty(),
+        "nothing is written to a dead terminal"
+    );
+    assert!(!g.app.deliveries.contains_key(&tid));
 }
