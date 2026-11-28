@@ -542,6 +542,54 @@ fn a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized() 
     assert_eq!(app.window().test_pending_frame_at(), Some(later));
 }
 
+/// #288: a minimized window gets no `WM_PAINT`, so a due delivery deadline wakes Phase A through
+/// `on_deadline` (one wake-up requested) and is disarmed; Phase A re-arms it for the next step.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_due_delivery_deadline_wakes_a_minimized_window() {
+    let (mut app, _tid, _fake) = fixture();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines.arm(DeadlineKind::Delivery, past, now);
+    let (full_before, _) = app.window().test_invalidation_counts();
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    let (full_after, _) = app.window().test_invalidation_counts();
+    assert_eq!(full_after, full_before + 1, "one wake-up was requested");
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
+        None,
+        "the hidden wake-up took the deadline"
+    );
+}
+
+/// #288: on a minimized window a stale deadline of another kind fires the wake-up first; the
+/// delivery deadline that is not due yet must still be asked for, or a held paste or Enter is lost.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_pending_delivery_deadline_is_asked_for_behind_a_stale_one_while_minimized() {
+    let (mut app, _tid, _fake) = fixture();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+    app.frame_deadlines.arm(DeadlineKind::Delivery, later, now);
+    assert!(
+        app.window()
+            .test_pending_frame_at()
+            .is_none_or(|at| at > later),
+        "precondition: nothing earlier is pending"
+    );
+
+    crate::app::InputRouter::new().on_deadline(&mut app);
+
+    assert_eq!(app.window().test_pending_frame_at(), Some(later));
+}
+
 /// #288: a due delivery deadline is served by Phase A on a hidden window, like the publish one.
 #[test]
 fn a_due_delivery_deadline_wakes_phase_a_on_a_hidden_window() {
