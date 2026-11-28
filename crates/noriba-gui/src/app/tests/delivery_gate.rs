@@ -233,14 +233,14 @@ fn leave(g: &mut G, tid: TerminalId) {
 }
 
 #[test]
-fn a_reply_enter_pending_at_msg_leave_is_dropped() {
+fn a_reply_enter_pending_at_msg_leave_is_still_written() {
     let mut g = G::new();
     let tid = g.open(&[]);
     g.app.enqueue_delivery(tid, reply("go"));
     assert_eq!(g.written(), b"go".to_vec(), "pasted, Enter pending");
     leave(&mut g, tid);
     g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
-    assert!(!g.written().contains(&b'\r'));
+    assert_eq!(g.written(), b"go\r".to_vec());
 }
 
 #[test]
@@ -306,14 +306,14 @@ fn a_held_auto_enter_message_is_dropped_when_the_terminal_rejoins_without_auto_e
 }
 
 #[test]
-fn a_message_enter_pending_at_a_rejoin_without_auto_enter_is_dropped() {
+fn a_message_enter_pending_at_a_rejoin_without_auto_enter_is_still_written() {
     let mut g = G::new();
     let tid = g.open(&[]);
     g.deliver(tid, "hi", DeliverySource::Message);
     assert_eq!(g.written(), b"hi".to_vec(), "pasted, Enter pending");
     rejoin_without_auto_enter(&mut g, tid);
     g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
-    assert!(!g.written().contains(&b'\r'));
+    assert_eq!(g.written(), b"hi\r".to_vec());
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn a_held_message_without_enter_survives_a_rejoin_without_auto_enter() {
 }
 
 #[test]
-fn a_message_queued_behind_a_reply_whose_enter_was_dropped_is_dropped_too() {
+fn a_message_queued_behind_a_reply_whose_sharing_was_withdrawn_follows_its_enter() {
     let mut g = G::new();
     let tid = g.open(&[]);
     g.app.enqueue_delivery(tid, reply("go"));
@@ -347,8 +347,25 @@ fn a_message_queued_behind_a_reply_whose_enter_was_dropped_is_dropped_too() {
     let now = Instant::now();
     g.app.sync_deliveries(now + ENTER_DELAY);
     g.app.sync_deliveries(now + ENTER_DELAY * 4);
-    assert_eq!(g.written(), b"go".to_vec(), "no CR and no message text");
-    assert!(!g.app.deliveries.contains_key(&tid));
+    assert_eq!(
+        g.written(),
+        b"go\rlater\r".to_vec(),
+        "reply, its CR, message, its CR"
+    );
+}
+
+#[test]
+fn a_delivery_after_a_withdrawn_reply_is_submitted_on_its_own() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    g.join(tid, false);
+    let t = Instant::now();
+    g.app.sync_deliveries(t + ENTER_DELAY);
+    assert_eq!(g.written(), b"go\r".to_vec(), "the Enter was still written");
+    g.deliver(tid, "later", DeliverySource::Message);
+    g.app.sync_deliveries(t + ENTER_DELAY * 4);
+    assert_eq!(g.written(), b"go\rlater\r".to_vec(), "never golater");
 }
 
 /// Drop the project's messaging host the way production does: the passcode is
@@ -367,7 +384,7 @@ fn drop_host(g: &mut G) {
 }
 
 #[test]
-fn a_pending_enter_is_dropped_when_the_messaging_host_is_gone() {
+fn a_pending_enter_is_still_written_when_the_messaging_host_is_gone() {
     let mut g = G::new();
     let tid = g.open(&[]);
     g.deliver(tid, "hi", DeliverySource::Message);
@@ -376,8 +393,8 @@ fn a_pending_enter_is_dropped_when_the_messaging_host_is_gone() {
     g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
     assert_eq!(
         g.written(),
-        b"hi".to_vec(),
-        "no Enter after the host is gone"
+        b"hi\r".to_vec(),
+        "the Enter follows its written paste"
     );
     assert!(!g.app.deliveries.contains_key(&tid));
 }

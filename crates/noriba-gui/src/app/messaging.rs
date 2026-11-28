@@ -227,7 +227,8 @@ impl App {
                 if let Some(t) = self.state.find_terminal_mut(tid) {
                     t.messaging = None;
                 }
-                // A delivery (or its Enter) still waiting must not land after the leave (#288).
+                // A delivery not yet pasted must not land after the leave; the Enter of a
+                // paste already written still follows it (#288).
                 if let Some(q) = self.deliveries.get_mut(&tid) {
                     q.drop_source(DeliverySource::Message);
                     q.drop_source(DeliverySource::RemoteReply);

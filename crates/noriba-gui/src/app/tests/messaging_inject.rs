@@ -589,7 +589,7 @@ fn closing_the_terminal_before_the_enter_drops_it() {
 }
 
 #[test]
-fn leaving_messaging_before_the_enter_drops_it() {
+fn leaving_messaging_before_the_enter_still_presses_it() {
     let mut f = Fixture::new();
     f.join_raw(f.t1, "dev", true);
     f.deliver(to(f.t1, "echo hi"));
@@ -601,7 +601,7 @@ fn leaving_messaging_before_the_enter_drops_it() {
     assert!(resp.ok, "{resp:?}");
     f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
 
-    assert!(!outgoing(&f.pty(0)).contains(&b'\r'));
+    assert_eq!(outgoing(&f.pty(0)), b"echo hi\r".to_vec());
 }
 
 #[test]

@@ -1,15 +1,17 @@
 //! Phase A glue for the per-terminal delivery queues (#288): messaging and the
 //! remote reply paste text into a terminal and may follow it with Enter. The
 //! Enter is its own write, `ENTER_DELAY` after the paste. A queued delivery is
-//! written only while its precondition still holds: a message needs the
-//! terminal joined to messaging, a remote reply needs it joined and sharing its
-//! screen; `sync_deliveries` re-checks that before every step.
+//! pasted only while its precondition still holds: a message needs the terminal
+//! joined to messaging (and, for an Enter, auto-enter still on), a remote reply
+//! needs it joined and sharing its screen; `sync_deliveries` re-checks that
+//! before every step and drops only deliveries not yet pasted. The Enter of a
+//! written paste is always written, unless the terminal dies, exits or closes.
 
 use std::time::Instant;
 
 use super::App;
 use super::DeadlineKind;
-use super::delivery_queue::{Delivery, DeliverySource, Dropped, Step, TerminalQueue};
+use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
@@ -55,9 +57,9 @@ impl App {
         }
     }
 
-    /// `Some((share_screen, auto_enter))` when `tid` is joined to messaging on any
+    /// `Some((share_screen, auto_enter))` of the join when `tid` is joined to messaging on any
     /// project's host, `None` when it is not (or its project has no host).
-    fn joined_sharing(&self, tid: TerminalId) -> Option<(bool, bool)> {
+    fn join_flags(&self, tid: TerminalId) -> Option<(bool, bool)> {
         self.messaging.values().find_map(|host| {
             host.terminals
                 .get(&tid)
@@ -103,30 +105,22 @@ impl App {
             let Some(mut queue) = self.deliveries.remove(&tid) else {
                 continue;
             };
-            // A delivery (and its pending Enter) outlives neither the join nor,
-            // for a remote reply, the screen sharing it was accepted under; a
-            // message that wants an Enter also needs the join to still have
-            // auto-enter on (a message without an Enter never needed it).
-            let joined = self.joined_sharing(tid);
-            let mut dropped = Dropped::default();
-            let mut absorb = |d: Dropped| {
-                dropped.count += d.count;
-                dropped.enter |= d.enter;
-            };
+            // A delivery not yet pasted outlives neither the join nor, for a remote
+            // reply, the screen sharing it was accepted under; a message that wants
+            // an Enter also needs the join to still have auto-enter on (a message
+            // without an Enter never needed it). A pending Enter is never dropped
+            // here: its paste is already on the input line, and a dropped Enter
+            // would leave that text for a later delivery's Enter to submit too.
+            let joined = self.join_flags(tid);
+            let mut dropped = 0;
             match joined {
-                None => absorb(queue.drop_source(DeliverySource::Message)),
-                Some((_, false)) => absorb(queue.drop_entering(DeliverySource::Message)),
+                None => dropped += queue.drop_source(DeliverySource::Message),
+                Some((_, false)) => dropped += queue.drop_entering(DeliverySource::Message),
                 Some((_, true)) => {}
             }
             if !matches!(joined, Some((true, _))) {
-                absorb(queue.drop_source(DeliverySource::RemoteReply));
+                dropped += queue.drop_source(DeliverySource::RemoteReply);
             }
-            // A dropped Enter leaves its paste on the input line: whatever is queued
-            // behind it would be submitted together with it (F3), so it goes too.
-            if dropped.enter {
-                dropped.count += queue.clear_waiting();
-            }
-            let dropped = dropped.count;
             if dropped > 0 {
                 // Count only: message text never reaches a log.
                 tracing::debug!(terminal = ?tid, dropped, "queued deliveries dropped: precondition lost");
