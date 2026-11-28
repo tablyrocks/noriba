@@ -1008,3 +1008,178 @@ tests = [
   "noriba-gui[lib]::messaging::mirror_watch::tests::only_the_current_session_timing_out_marks_the_peer_stale",
   "noriba-gui[lib]::messaging::mirror_outbox::tests::waiting_on_a_shut_connection_still_takes_the_turn",
 ]
+
+[[item]]
+id = "MSG-055"
+title = "A delivered message's Enter is its own write 300 ms after the paste (#288), written only for a delivery that may execute, after the closing bracket when bracketed paste is on, and never after a paste that failed"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::a_paste_is_stepped_at_once_and_its_enter_300_ms_later",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_delivery_without_enter_goes_straight_to_the_next",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_failed_paste_leaves_no_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::the_enter_is_a_separate_write_after_the_paste",
+  "noriba-gui[lib]::app::tests::messaging_inject::no_enter_follows_a_no_enter_message_or_a_join_without_auto_enter",
+  "noriba-gui[lib]::app::tests::messaging_inject::with_bracketed_paste_the_enter_comes_after_the_closing_bracket",
+]
+
+[[item]]
+id = "MSG-056"
+title = "Deliveries to one terminal stay in order (the next paste never precedes the previous Enter) and its queue is bounded to 16 deliveries and 256 KiB of text (#288)"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::the_second_paste_waits_for_the_first_enter",
+  "noriba-gui[lib]::app::delivery_queue::tests::deliveries_come_out_in_the_order_pushed",
+  "noriba-gui[lib]::app::delivery_queue::tests::push_refuses_the_17th_delivery",
+  "noriba-gui[lib]::app::delivery_queue::tests::push_refuses_text_over_256_kib_in_total",
+  "noriba-gui[lib]::app::tests::messaging_inject::two_messages_are_written_paste_enter_paste_enter",
+]
+
+[[item]]
+id = "MSG-057"
+title = "A terminal opened with a command holds its deliveries until bracketed paste is on and it has been quiet for 1 s, at most 30 s after the open, and the gate never closes again; terminals opened without a command or from the GUI are not gated (#288)"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::a_gated_queue_holds_until_bracketed_paste_is_on",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_gated_queue_holds_until_output_has_been_quiet_for_1_s",
+  "noriba-gui[lib]::app::delivery_queue::tests::output_during_the_hold_moves_the_ready_time",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_gate_opens_after_30_s_even_without_bracketed_paste",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_wait_never_points_past_the_timeout",
+  "noriba-gui[lib]::app::delivery_queue::tests::an_opened_gate_stays_open",
+  "noriba-gui[lib]::app::delivery_queue::tests::an_empty_gated_queue_opens_its_gate_when_ready_and_then_is_idle",
+  "noriba-gui[lib]::app::delivery_queue::tests::an_empty_gated_queue_waits_while_not_ready",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_is_written_after_the_ready_time_then_entered",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_is_written_after_30_s_without_bracketed_paste",
+  "noriba-gui[lib]::app::tests::delivery_gate::output_from_a_gated_terminal_moves_its_ready_time",
+  "noriba-gui[lib]::app::tests::delivery_gate::render_notes_a_gated_terminals_output",
+  "noriba-gui[lib]::app::tests::delivery_gate::paste_into_notes_a_gated_terminals_unpumped_output",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_gated_terminal_arms_the_delivery_deadline",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_terminal_opened_without_a_command_is_not_gated",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_terminal_spawned_from_the_gui_is_not_gated",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_terminal_opened_with_a_command_holds_a_message_until_it_is_ready",
+]
+
+[[item]]
+id = "MSG-058"
+title = "A queued delivery and its pending Enter are dropped when the terminal closes or dies, leaves messaging, or loses its messaging host, and a remote reply's also when the terminal stops sharing its screen; a held message survives a re-join without screen sharing (#288)"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::a_dead_terminal_drops_everything_including_a_pending_enter",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_dead_gated_terminal_is_idle",
+  "noriba-gui[lib]::app::delivery_queue::tests::drop_source_removes_that_source_and_its_pending_enter",
+  "noriba-gui[lib]::app::delivery_queue::tests::drop_source_keeps_a_pending_enter_of_the_other_source",
+  "noriba-gui[lib]::app::tests::messaging_inject::closing_the_terminal_before_the_enter_drops_it",
+  "noriba-gui[lib]::app::tests::messaging_inject::leaving_messaging_before_the_enter_drops_it",
+  "noriba-gui[lib]::app::tests::delivery_gate::closing_a_gated_terminal_drops_its_queue",
+  "noriba-gui[lib]::app::tests::delivery_gate::leaving_messaging_drops_a_held_message",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_leaves_messaging",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_stops_sharing_its_screen",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_messaging_host_is_gone",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_pending_enter_is_dropped_when_the_messaging_host_is_gone",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_reply_enter_pending_at_msg_leave_is_dropped",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_survives_a_rejoin_without_screen_sharing",
+]
+
+[[item]]
+id = "MSG-059"
+title = "A remote reply's text is pasted first and its Enter is written 300 ms later (#288); the result is Delivered when it is queued, Refused when the terminal's queue is full and NotRunning for a dead terminal"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_text_is_pasted_first_and_entered_300_ms_later",
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_to_a_full_queue_is_refused",
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_to_a_dead_terminal_is_not_running",
+]
+
+[[item]]
+id = "MSG-060"
+title = "The Delivery frame deadline (#288) is non-ambient, is armed for the next queued step and cleared by the Enter, and a due one is served by Phase A on a hidden window while a pending one is kept and a Mirror or tray-age deadline is left alone"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::frame_deadlines::tests::delivery_deadline_is_armed_reported_and_disarmed",
+  "noriba-gui[lib]::app::frame_deadlines::tests::is_ambient_covers_exactly_the_ambient_kinds",
+  "noriba-gui[lib]::app::tests::messaging_inject::a_delivery_arms_the_delivery_deadline_and_the_enter_clears_it",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_due_delivery_deadline_wakes_phase_a_on_a_hidden_window",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_pending_delivery_deadline_is_kept_on_a_hidden_window",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_due_delivery_deadline_does_not_disturb_mirror_or_status_item_age",
+]
+
+[[item]]
+id = "MSG-061"
+title = "Codex tab opened with a command and messaged at once (#288): the prompt is submitted without a manual Enter and the reply arrives"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/app/deliveries.rs",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. In a noriba terminal joined to messaging, run: noriba-cli terminal open --role worker -- codex -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false
+2. At once, from the first terminal, run: noriba-cli msg send --role worker "Reply with the word pong"
+3. Do not touch the Codex tab and do not press Enter there.
+"""
+expect = "The Codex tab shows the message submitted as a prompt (not left in the composer) and answers it, with no key pressed by hand"
+
+[[item]]
+id = "MSG-062"
+title = "Antigravity (agy) tab opened with a command and messaged at once (#288): the prompt is submitted without a manual Enter and the reply arrives"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/app/deliveries.rs",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. In a noriba terminal joined to messaging, run: noriba-cli terminal open --role worker -- agy --mode auto
+2. At once, from the first terminal, run: noriba-cli msg send --role worker "Reply with the word pong"
+3. Do not touch the agy tab and do not press Enter there.
+"""
+expect = "The agy tab shows the message submitted as a prompt (not lost, not left in the input) and answers it, with no key pressed by hand"
+
+[[item]]
+id = "MSG-063"
+title = "Remote reply to a Codex tab (#288): text typed in the remote terminal view's reply field is submitted in the Codex tab"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/remote_input_apply.rs",
+  "crates/noriba-gui/src/app/deliveries.rs",
+]
+steps = """
+1. On machine A, open a Codex tab (as in MSG-061) and join it to messaging with --auto-enter, sharing its screen.
+2. On machine B, in the same project, open the remote terminal view of that Codex tab.
+3. Click the Type button, type a short reply and press Enter in the field.
+"""
+expect = "The reply arrives in the Codex tab on machine A and is submitted there (not left in the composer)"
+
+[[item]]
+id = "MSG-064"
+title = "The Delivery deadline wakes a minimized window once (#288): a due one asks for one wake-up through on_deadline and is disarmed, and a pending one is asked for behind a stale one"
+introduced = "v0.10.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::mirror_publish::a_due_delivery_deadline_wakes_a_minimized_window",
+  "noriba-gui[lib]::app::tests::mirror_publish::a_pending_delivery_deadline_is_asked_for_behind_a_stale_one_while_minimized",
+]

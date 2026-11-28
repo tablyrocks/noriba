@@ -230,6 +230,7 @@ The main header shows the badge with the role, such as `⚡ worker`.
 
 - Control characters such as ESC are removed from the text (tabs and line breaks, CR / LF, are kept). Delivered text cannot drive the receiving terminal's display or behaviour.
 - A multi-line message is typed in as one paste (bracketed paste). With `--auto-enter`, Enter is pressed only once, at the end, so several lines arrive as one request.
+- Enter is pressed 300 ms after the paste, as a separate key press rather than as part of the paste. That is how agent screens such as Codex's take it as "submit" instead of a line break.
 - When the receiving application has not turned on bracketed paste and Enter will not be pressed, line breaks become spaces and the text arrives on one line (so that it cannot run halfway through).
 - When the receiving terminal has already exited, nothing is pasted. The sender may still see `Message delivered`.
 
@@ -245,7 +246,7 @@ The main header shows the badge with the role, such as `⚡ worker`.
 
 - **Join both terminals with `--auto-enter`.** Otherwise a delivered request stays pasted and the agent does nothing until a person presses Enter.
 - **Join the requesting terminal too.** If it has not joined, the other side cannot reply.
-- **Spawn missing helper roles via CLI.** If a destination worker terminal is not yet running, open it directly with `noriba-cli terminal open --role <role> [-- <command>...]` (or let the `noriba-terminal` skill handle it).
+- **Spawn missing helper roles via CLI.** If a destination worker terminal is not yet running, open it directly with `noriba-cli terminal open --role <role> [-- <command>...]` (or let the `noriba-terminal` skill handle it). A message sent right after the open is not lost: noriba holds it until the program started with `-- <command>` is ready for input (30 seconds at most), then pastes it. `msg send` still returns at once.
 - Pick clear role names: `win` / `mac` to split by machine, or `claude` / `codex` to split by agent.
 - Write a request that stands on its own: what to do, where (repository, branch), and how and where to return the result ("reply to role win"). The agent on the other side then does not have to guess.
 - Delivered text runs automatically, so take extra care when asking for destructive operations (deletions, force pushes and so on). An agent with the skill installed asks its own user before carrying out such a request.
