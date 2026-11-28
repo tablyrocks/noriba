@@ -542,6 +542,67 @@ fn a_pending_publish_deadline_is_asked_for_behind_a_stale_one_while_minimized() 
     assert_eq!(app.window().test_pending_frame_at(), Some(later));
 }
 
+/// #288: a due delivery deadline is served by Phase A on a hidden window, like the publish one.
+#[test]
+fn a_due_delivery_deadline_wakes_phase_a_on_a_hidden_window() {
+    let (mut app, _tid, _fake) = fixture();
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines.arm(DeadlineKind::Delivery, past, now);
+
+    assert!(app.wake_hidden_for_phase_a_deadlines(now));
+
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
+        None,
+        "the hidden wake-up took the deadline"
+    );
+}
+
+/// #288: a delivery deadline not due yet is kept and nothing is woken.
+#[test]
+fn a_pending_delivery_deadline_is_kept_on_a_hidden_window() {
+    let (mut app, _tid, _fake) = fixture();
+    let now = Instant::now();
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines.arm(DeadlineKind::Delivery, later, now);
+
+    assert!(!app.wake_hidden_for_phase_a_deadlines(now));
+
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
+        Some(later)
+    );
+}
+
+/// #288: a due delivery deadline leaves a pending publish deadline and tray age alone.
+#[test]
+fn a_due_delivery_deadline_does_not_disturb_mirror_or_status_item_age() {
+    let (mut app, _tid, _fake) = fixture();
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines.arm(DeadlineKind::Delivery, past, now);
+    app.frame_deadlines.arm(DeadlineKind::Mirror, later, now);
+    app.frame_deadlines
+        .arm(DeadlineKind::StatusItemAge, later, now);
+
+    assert!(app.wake_hidden_for_phase_a_deadlines(now));
+
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Delivery),
+        None
+    );
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Mirror),
+        Some(later)
+    );
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::StatusItemAge),
+        Some(later)
+    );
+}
+
 #[test]
 fn snapshot_of_scrolled_session_delivers_visible_rows_and_hidden_cursor() {
     let (mut app, tid, fake) = fixture();
