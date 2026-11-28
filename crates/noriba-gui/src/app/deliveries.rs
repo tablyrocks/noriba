@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::App;
 use super::DeadlineKind;
-use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
+use super::delivery_queue::{Delivery, DeliverySource, Dropped, Step, TerminalQueue};
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
@@ -55,12 +55,14 @@ impl App {
         }
     }
 
-    /// `Some(share_screen)` when `tid` is joined to messaging on any project's
-    /// host, `None` when it is not (or its project has no host).
-    fn joined_sharing(&self, tid: TerminalId) -> Option<bool> {
-        self.messaging
-            .values()
-            .find_map(|host| host.terminals.get(&tid).map(|info| info.share_screen))
+    /// `Some((share_screen, auto_enter))` when `tid` is joined to messaging on any
+    /// project's host, `None` when it is not (or its project has no host).
+    fn joined_sharing(&self, tid: TerminalId) -> Option<(bool, bool)> {
+        self.messaging.values().find_map(|host| {
+            host.terminals
+                .get(&tid)
+                .map(|info| (info.share_screen, info.auto_enter))
+        })
     }
 
     /// A local terminal that is alive and has a session.
@@ -102,15 +104,29 @@ impl App {
                 continue;
             };
             // A delivery (and its pending Enter) outlives neither the join nor,
-            // for a remote reply, the screen sharing it was accepted under.
+            // for a remote reply, the screen sharing it was accepted under; a
+            // message that wants an Enter also needs the join to still have
+            // auto-enter on (a message without an Enter never needed it).
             let joined = self.joined_sharing(tid);
-            let mut dropped = 0;
-            if joined.is_none() {
-                dropped += queue.drop_source(DeliverySource::Message);
+            let mut dropped = Dropped::default();
+            let mut absorb = |d: Dropped| {
+                dropped.count += d.count;
+                dropped.enter |= d.enter;
+            };
+            match joined {
+                None => absorb(queue.drop_source(DeliverySource::Message)),
+                Some((_, false)) => absorb(queue.drop_entering(DeliverySource::Message)),
+                Some((_, true)) => {}
             }
-            if joined != Some(true) {
-                dropped += queue.drop_source(DeliverySource::RemoteReply);
+            if !matches!(joined, Some((true, _))) {
+                absorb(queue.drop_source(DeliverySource::RemoteReply));
             }
+            // A dropped Enter leaves its paste on the input line: whatever is queued
+            // behind it would be submitted together with it (F3), so it goes too.
+            if dropped.enter {
+                dropped.count += queue.clear_waiting();
+            }
+            let dropped = dropped.count;
             if dropped > 0 {
                 // Count only: message text never reaches a log.
                 tracing::debug!(terminal = ?tid, dropped, "queued deliveries dropped: precondition lost");

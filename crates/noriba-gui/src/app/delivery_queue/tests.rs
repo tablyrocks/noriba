@@ -169,6 +169,101 @@ fn drop_source_keeps_a_pending_enter_of_the_other_source() {
     assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
 }
 
+#[test]
+fn drop_entering_removes_the_messages_that_want_an_enter_and_keeps_the_rest() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("first", false)));
+    assert!(q.push(msg("wants", true)));
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    assert!(q.push(msg("quiet", false)));
+    assert_eq!(take(&mut q, t0).text, "first");
+    let dropped = q.drop_entering(DeliverySource::Message);
+    assert_eq!(
+        dropped,
+        Dropped {
+            count: 1,
+            enter: false
+        }
+    );
+    assert_eq!(q.queued_len(), 2);
+    assert_eq!(text_of(q.step(t0, true, true)), "reply");
+}
+
+#[test]
+fn drop_entering_drops_a_pending_enter_of_a_message_paste() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("first", true)));
+    assert_eq!(take(&mut q, t0).text, "first");
+    let dropped = q.drop_entering(DeliverySource::Message);
+    assert_eq!(
+        dropped,
+        Dropped {
+            count: 1,
+            enter: true
+        }
+    );
+    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+}
+
+#[test]
+fn drop_entering_keeps_a_pending_enter_of_the_other_source() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    assert_eq!(take(&mut q, t0).text, "reply");
+    let dropped = q.drop_entering(DeliverySource::Message);
+    assert_eq!(dropped, Dropped::default());
+    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
+}
+
+#[test]
+fn dropping_a_pending_enter_also_drops_the_deliveries_queued_behind_it() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    assert!(q.push(msg("m2", true)));
+    assert!(q.push(delivery("r2", true, DeliverySource::RemoteReply)));
+    assert_eq!(take(&mut q, t0).text, "reply");
+    let dropped = q.drop_source(DeliverySource::RemoteReply);
+    assert!(dropped.enter, "the pending Enter is reported");
+    // The caller clears what is queued behind the dropped Enter.
+    assert_eq!(q.clear_waiting(), 1);
+    assert_eq!(q.queued_len(), 0);
+    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+    assert!(q.is_idle());
+}
+
+#[test]
+fn dropping_queued_deliveries_without_a_pending_enter_keeps_the_other_source() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("first", false)));
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    assert!(q.push(msg("m3", true)));
+    assert_eq!(take(&mut q, t0).text, "first");
+    let dropped = q.drop_source(DeliverySource::Message);
+    assert_eq!(
+        dropped,
+        Dropped {
+            count: 1,
+            enter: false
+        }
+    );
+    assert_eq!(text_of(q.step(t0, true, true)), "reply");
+}
+
+#[test]
+fn clear_waiting_keeps_the_startup_gate() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::gated(t0);
+    assert!(q.push(msg("hi", true)));
+    assert_eq!(q.clear_waiting(), 1);
+    assert!(q.is_gated());
+    assert!(q.push(msg("again", false)), "the byte count was reset");
+}
+
 // ---- startup gate ----
 
 fn secs(s: f64) -> Duration {

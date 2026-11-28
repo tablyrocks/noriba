@@ -42,6 +42,15 @@ pub(crate) struct Delivery {
     pub source: DeliverySource,
 }
 
+/// What a `drop_*` call removed.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Dropped {
+    /// Queued deliveries plus a pending Enter that were dropped.
+    pub count: usize,
+    /// Whether a pending Enter (its paste already written) was among them.
+    pub enter: bool,
+}
+
 /// What the caller must do next for one terminal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Step {
@@ -167,18 +176,43 @@ impl TerminalQueue {
     /// Drop the queued deliveries of `source` and a pending Enter whose paste came from
     /// `source`; a pending Enter of the other source stays. `sync_deliveries` calls it
     /// for each source whose precondition (joined; joined and sharing the screen) no
-    /// longer holds. Returns how many deliveries and Enters were dropped.
-    pub(crate) fn drop_source(&mut self, source: DeliverySource) -> usize {
-        let mut dropped = 0;
+    /// longer holds. Reports how many deliveries and Enters were dropped, and whether
+    /// a pending Enter was among them.
+    pub(crate) fn drop_source(&mut self, source: DeliverySource) -> Dropped {
+        self.drop_where(source, false)
+    }
+
+    /// Like `drop_source`, but only the deliveries of `source` that want an Enter
+    /// (and a pending Enter of a `source` paste): a delivery without an Enter never
+    /// needed what was withdrawn (auto-enter) and stays queued.
+    pub(crate) fn drop_entering(&mut self, source: DeliverySource) -> Dropped {
+        self.drop_where(source, true)
+    }
+
+    fn drop_where(&mut self, source: DeliverySource, only_entering: bool) -> Dropped {
+        let mut dropped = Dropped::default();
         if matches!(self.enter_due, Some((_, s)) if s == source) {
             self.enter_due = None;
-            dropped += 1;
+            dropped.count += 1;
+            dropped.enter = true;
         }
         let before = self.waiting.len();
-        self.waiting.retain(|d| d.source != source);
-        dropped += before - self.waiting.len();
+        self.waiting
+            .retain(|d| !(d.source == source && (d.enter || !only_entering)));
+        dropped.count += before - self.waiting.len();
         self.queued_bytes = self.waiting.iter().map(|d| d.text.len()).sum();
         dropped
+    }
+
+    /// Drop every queued delivery, whatever its source, and return how many. The
+    /// caller does this after a pending Enter was dropped: that paste is still on
+    /// the input line, and the next delivery's Enter would submit both texts as one
+    /// input. The startup gate stays (the terminal may still be starting up).
+    pub(crate) fn clear_waiting(&mut self) -> usize {
+        let n = self.waiting.len();
+        self.waiting.clear();
+        self.queued_bytes = 0;
+        n
     }
 
     /// Test-only: how many deliveries wait to be pasted.

@@ -280,6 +280,77 @@ fn a_held_message_survives_a_rejoin_without_screen_sharing() {
     assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
 }
 
+/// Re-join `tid` as `dev` with auto-enter off (screen sharing stays on).
+fn rejoin_without_auto_enter(g: &mut G, tid: TerminalId) {
+    let resp = g.app.handle_ipc_request(IpcRequest::MsgJoin {
+        terminal: tid.into_uuid().to_string(),
+        role: "dev".into(),
+        desc: None,
+        auto_enter: false,
+        raw: true,
+        share_screen: true,
+    });
+    assert!(resp.ok, "{resp:?}");
+}
+
+#[test]
+fn a_held_auto_enter_message_is_dropped_when_the_terminal_rejoins_without_auto_enter() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    rejoin_without_auto_enter(&mut g, tid);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert!(g.written().is_empty());
+}
+
+#[test]
+fn a_message_enter_pending_at_a_rejoin_without_auto_enter_is_dropped() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    assert_eq!(g.written(), b"hi".to_vec(), "pasted, Enter pending");
+    rejoin_without_auto_enter(&mut g, tid);
+    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert!(!g.written().contains(&b'\r'));
+}
+
+#[test]
+fn a_held_message_without_enter_survives_a_rejoin_without_auto_enter() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.app.enqueue_delivery(
+        tid,
+        Delivery {
+            text: "hi".into(),
+            enter: false,
+            allow_newlines: false,
+            source: DeliverySource::Message,
+        },
+    );
+    rejoin_without_auto_enter(&mut g, tid);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
+}
+
+#[test]
+fn a_message_queued_behind_a_reply_whose_enter_was_dropped_is_dropped_too() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    assert_eq!(g.written(), b"go".to_vec(), "reply pasted, Enter pending");
+    g.deliver(tid, "later", DeliverySource::Message);
+    g.join(tid, false);
+    let now = Instant::now();
+    g.app.sync_deliveries(now + ENTER_DELAY);
+    g.app.sync_deliveries(now + ENTER_DELAY * 4);
+    assert_eq!(g.written(), b"go".to_vec(), "no CR and no message text");
+    assert!(!g.app.deliveries.contains_key(&tid));
+}
+
 /// Drop the project's messaging host the way production does: the passcode is
 /// removed and the next host sync tears the host down.
 fn drop_host(g: &mut G) {
