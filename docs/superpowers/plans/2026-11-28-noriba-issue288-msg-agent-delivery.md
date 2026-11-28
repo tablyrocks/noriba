@@ -13,8 +13,8 @@
 **Security Review:** Required (Areas: PTY input injection, terminal messaging delivery, remote terminal input). Audit criteria, from spec §4:
 1. Enter is written only for a delivery that may execute (`auto_enter && !no_enter`, or a remote reply), always after `ESC[201~`, and the same flag governs the paste and its Enter.
 2. Held text is sanitized for the bracketed-paste state at the moment it is written, not at the moment it was queued.
-3. No orphan Enter: if the paste could not be written, or the terminal died / closed / left messaging before the Enter, the Enter is dropped.
-4. A queue belongs to one terminal id; nothing moves to another terminal; `msg leave` drops that terminal's queued messaging deliveries.
+3. No orphan Enter: the Enter of a written paste is still written when a precondition is lost (leave, sharing off, auto-enter off, host gone); only the terminal dying, exiting or closing, or a failed paste, drops the Enter.
+4. A queue belongs to one terminal id; nothing moves to another terminal; a lost precondition (leave, sharing off, auto-enter off, host gone) drops the deliveries not yet pasted, of both sources as applicable (messages and remote replies).
 5. The queue is bounded (`MAX_QUEUED_DELIVERIES`, `MAX_QUEUED_BYTES`); what does not fit is dropped and logged without the text.
 6. Order: the next paste of a terminal is never written before the previous delivery's Enter.
 7. A delivery released by the 30 s timeout is written exactly as today's immediate write (no new path).
