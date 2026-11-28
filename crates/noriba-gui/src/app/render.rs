@@ -345,9 +345,17 @@ impl App {
         // #148: whether the active terminal or only background ones changed.
         let mut fed_summary = super::ambient::FedSummary::default();
         let active = self.state.active_terminal;
+        // #288: a gated delivery queue waits for its terminal to go quiet; an
+        // ordinary frame with no queue pays only this `is_empty()` check.
+        let track_output =
+            !self.deliveries.is_empty() && self.deliveries.values().any(|q| q.is_gated());
+        let mut printed: Vec<crate::state::ids::TerminalId> = Vec::new();
         for (tid, session) in self.sessions.iter_mut() {
             let pumped = session.pump();
             fed |= pumped.bytes_fed > 0;
+            if track_output && pumped.bytes_fed > 0 {
+                printed.push(*tid);
+            }
             // #148: a background backlog drains on wake-only frames, drawn on the tick.
             if Some(*tid) == active {
                 backlog |= pumped.hit_budget;
@@ -364,6 +372,10 @@ impl App {
             }
         }
         self.frame_policy.note_changes(fed, false);
+        let printed_at = Instant::now();
+        for tid in printed {
+            self.note_delivery_output(tid, printed_at);
+        }
         // The re-requests below concern the main window only, so they do
         // not repaint a native modal window (v0.4.19).
         if backlog {
@@ -397,6 +409,7 @@ impl App {
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_remote_input();
+        self.sync_deliveries(Instant::now());
         self.sync_remote_seen();
         self.sync_mirror_publish(Instant::now());
         self.sync_viewer_activation();

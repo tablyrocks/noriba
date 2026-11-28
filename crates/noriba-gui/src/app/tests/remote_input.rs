@@ -84,7 +84,7 @@ fn paste_and_right_click_to_a_remote_terminal_do_nothing() {
     let (mut app, rid) = remote_app();
     let before = invalidations(&app);
     app.send_as_paste("echo hi");
-    assert!(!app.paste_into(rid, "echo hi", b"\r", true));
+    assert!(!app.paste_into(rid, "echo hi", true));
     assert!(!app.paste_clipboard() || app.frame_deadlines.earliest().is_none());
 
     app.set_clipboard_settings(noriba_config::settings::ClipboardSettings {

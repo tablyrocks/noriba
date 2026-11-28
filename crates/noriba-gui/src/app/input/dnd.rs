@@ -70,22 +70,22 @@ impl App {
         if self.state.is_remote(tid) {
             return;
         }
-        self.paste_into(tid, text, b"", true);
+        self.paste_into(tid, text, true);
     }
 
     /// Send `text` to `tid` as one paste (bracketed when the shell asked for
-    /// it) followed by `trailing` outside the brackets. `false` when the
-    /// terminal is dead or gone. Shared by `send_as_paste` and the v0.5.4
-    /// messaging receiver, whose Enter must land after the closing bracket so
-    /// a multi-line message never executes line by line. Without bracketed
-    /// paste a raw newline *is* Enter to the shell, so a caller that must not
-    /// execute anything passes `allow_newlines = false` and CR / LF become
-    /// spaces in that case.
+    /// it). `false` when the terminal is dead or gone. Shared by
+    /// `send_as_paste` and the delivery queue (messaging). It writes the paste
+    /// only: the Enter of a delivery is written later by `sync_deliveries`,
+    /// never in the same write, so it lands after the closing bracket and
+    /// Codex does not take it as a newline (#288). Without bracketed paste a
+    /// raw newline *is* Enter to the shell, so a caller that must not execute
+    /// anything passes `allow_newlines = false` and CR / LF become spaces in
+    /// that case.
     pub(in crate::app) fn paste_into(
         &mut self,
         tid: TerminalId,
         text: &str,
-        trailing: &[u8],
         allow_newlines: bool,
     ) -> bool {
         // A remote terminal has no PTY: a messaging delivery to it is refused too.
@@ -108,6 +108,10 @@ impl App {
         // see the default `false` and send raw text.
         let fed = session.pump().bytes_fed > 0;
         self.frame_policy.note_changes(fed, false);
+        // #288: what this pump printed also keeps a gated queue waiting.
+        if fed && let Some(q) = self.deliveries.get_mut(&tid) {
+            q.note_output(std::time::Instant::now());
+        }
         let bracketed = session.bracketed_paste_active();
         tracing::info!(
             bracketed_paste_active = bracketed,
@@ -127,7 +131,7 @@ impl App {
             // CR LF is one line break, so it becomes one space.
             text.replace("\r\n", "\n").replace(['\r', '\n'], " ")
         };
-        let mut buf = Vec::with_capacity(text.len() + trailing.len() + 12);
+        let mut buf = Vec::with_capacity(text.len() + 12);
         if bracketed {
             buf.extend_from_slice(b"\x1b[200~");
         }
@@ -135,7 +139,6 @@ impl App {
         if bracketed {
             buf.extend_from_slice(b"\x1b[201~");
         }
-        buf.extend_from_slice(trailing);
         let _ = session.send(&buf);
         self.note_user_input(tid);
         true

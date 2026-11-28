@@ -16,7 +16,8 @@ use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::App;
+use crate::app::delivery_queue::ENTER_DELAY;
+use crate::app::{App, DeadlineKind};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
@@ -102,6 +103,12 @@ impl Fixture {
         }
     }
 
+    /// Step the delivery queues to `ENTER_DELAY` from now: the Enter of a
+    /// delivery is its own write that long after the paste (#288).
+    fn step_enter(&mut self) {
+        self.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    }
+
     /// Run Phase A's injection for a while and return what reached each PTY.
     fn settle(&mut self) -> (Vec<u8>, Vec<u8>) {
         let deadline = Instant::now() + Duration::from_millis(400);
@@ -147,6 +154,7 @@ fn the_id_match_is_case_insensitive() {
     f.deliver(MessagePayload::new("PEER", Some(upper), None, "ls"));
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.step_enter();
     assert_eq!(outgoing(&f.pty(0)), [b"ls", ENTER].concat());
 }
 
@@ -265,6 +273,7 @@ fn auto_enter_on_appends_enter_after_the_closing_bracket() {
     f.deliver(to(f.t1, "cargo test"));
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.step_enter();
     assert_eq!(
         outgoing(&f.pty(0)),
         [b"\x1b[200~cargo test\x1b[201~".as_slice(), ENTER].concat()
@@ -366,6 +375,7 @@ fn without_bracketed_paste_an_auto_enter_delivery_keeps_its_line_breaks() {
     f.deliver(to(f.t1, "a\nb"));
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.step_enter();
     assert_eq!(outgoing(&f.pty(0)), [b"a\nb", ENTER].concat());
 }
 
@@ -400,6 +410,7 @@ fn a_default_join_pastes_the_sender_header_then_the_text_in_one_bracketed_paste(
     f.deliver(from_peer(f.t1, "Hello, win"));
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.step_enter();
     let expected = format!("\x1b[200~[noriba msg from mac@PEER {SENDER_ID}]\nHello, win\x1b[201~");
     assert_eq!(
         outgoing(&f.pty(0)),
@@ -445,6 +456,7 @@ fn a_raw_join_pastes_the_text_alone() {
     f.deliver(from_peer(f.t1, "cargo test"));
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.step_enter();
     assert_eq!(
         outgoing(&f.pty(0)),
         [b"\x1b[200~cargo test\x1b[201~".as_slice(), ENTER].concat()
@@ -481,4 +493,186 @@ fn header_values_from_the_network_lose_control_characters() {
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
     let expected = format!("\x1b[200~[noriba msg from mac@PE[31mER {SENDER_ID}]\nhi\x1b[201~");
     assert_eq!(outgoing(&f.pty(0)), expected.into_bytes());
+}
+
+// --- #288: the Enter is its own write, ENTER_DELAY after the paste ---
+
+const BRACKETED_PASTE_ON: &[u8] = b"\x1b[?2004h";
+
+#[test]
+fn the_enter_is_a_separate_write_after_the_paste() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+
+    f.deliver(to(f.t1, "echo hi"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(outgoing(&f.pty(0)), b"echo hi".to_vec());
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert_eq!(outgoing(&f.pty(0)), b"echo hi\r".to_vec());
+}
+
+#[test]
+fn no_enter_follows_a_no_enter_message_or_a_join_without_auto_enter() {
+    // A sender that said --no-enter.
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    let mut payload = to(f.t1, "cargo test");
+    payload.no_enter = true;
+    f.deliver(payload);
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.app
+        .sync_deliveries(Instant::now() + Duration::from_secs(1));
+    assert!(!outgoing(&f.pty(0)).contains(&b'\r'));
+
+    // A receiver that joined without auto-enter.
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", false);
+    f.deliver(to(f.t1, "cargo test"));
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    f.app
+        .sync_deliveries(Instant::now() + Duration::from_secs(1));
+    assert!(!outgoing(&f.pty(0)).contains(&b'\r'));
+}
+
+#[test]
+fn with_bracketed_paste_the_enter_comes_after_the_closing_bracket() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    f.pty(0).lock().unwrap().push_incoming(BRACKETED_PASTE_ON);
+    f.app.test_pump_all_sessions();
+
+    f.deliver(to(f.t1, "echo hi"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~echo hi\x1b[201~".to_vec());
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~echo hi\x1b[201~\r".to_vec());
+}
+
+#[test]
+fn two_messages_are_written_paste_enter_paste_enter() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+
+    f.deliver(to(f.t1, "one"));
+    f.deliver(to(f.t1, "two"));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert_eq!(
+        outgoing(&f.pty(0)),
+        b"one".to_vec(),
+        "two waits for one's Enter"
+    );
+    // Let the second message arrive and queue (well inside ENTER_DELAY).
+    let queued_by = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < queued_by {
+        f.app.sync_messaging_incoming();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let t1 = Instant::now() + ENTER_DELAY;
+    f.app.sync_deliveries(t1);
+    assert_eq!(outgoing(&f.pty(0)), b"one\rtwo".to_vec());
+    f.app.sync_deliveries(t1 + ENTER_DELAY);
+    assert_eq!(outgoing(&f.pty(0)), b"one\rtwo\r".to_vec());
+}
+
+#[test]
+fn closing_the_terminal_before_the_enter_drops_it() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    f.deliver(to(f.t1, "echo hi"));
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+
+    f.app.close_terminal(f.t1);
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+
+    assert_eq!(outgoing(&f.pty(0)), b"echo hi".to_vec());
+    assert!(!f.app.deliveries.contains_key(&f.t1));
+}
+
+#[test]
+fn leaving_messaging_before_the_enter_drops_it() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    f.deliver(to(f.t1, "echo hi"));
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+
+    let resp = f.app.handle_ipc_request(IpcRequest::MsgLeave {
+        terminal: f.t1.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+
+    assert!(!outgoing(&f.pty(0)).contains(&b'\r'));
+}
+
+#[test]
+fn a_delivery_arms_the_delivery_deadline_and_the_enter_clears_it() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    f.deliver(to(f.t1, "echo hi"));
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    assert!(
+        f.app
+            .frame_deadlines
+            .deadline_of(DeadlineKind::Delivery)
+            .is_some()
+    );
+
+    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+
+    assert!(
+        f.app
+            .frame_deadlines
+            .deadline_of(DeadlineKind::Delivery)
+            .is_none()
+    );
+}
+
+#[test]
+fn a_terminal_opened_with_a_command_holds_a_message_until_it_is_ready() {
+    let mut f = Fixture::new();
+    let resp = f.app.handle_ipc_request(IpcRequest::TerminalOpen {
+        terminal: f.t1.into_uuid().to_string(),
+        shell: None,
+        cwd: None,
+        command: vec!["echo".into(), "hi".into()],
+        close_on_exit: false,
+        role: Some("worker".into()),
+        desc: None,
+        auto_enter: true,
+        raw: true,
+        share_screen: true,
+        background: true,
+    });
+    assert!(resp.ok, "{resp:?}");
+    let new: TerminalId = resp.data.unwrap().parse().unwrap();
+    let pty = f.app.test_fake_spawns().last().unwrap().pty.clone();
+
+    f.deliver(to(new, "echo hi"));
+    // Let the message arrive and queue; the gate keeps it back.
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        f.app.sync_messaging_incoming();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    f.app
+        .sync_deliveries(Instant::now() + Duration::from_secs(5));
+    assert!(
+        outgoing(&pty).is_empty(),
+        "held while the terminal starts up"
+    );
+
+    let t_out = Instant::now() + Duration::from_secs(6);
+    pty.lock().unwrap().push_incoming(BRACKETED_PASTE_ON);
+    f.app.test_pump_all_sessions();
+    f.app.note_delivery_output(new, t_out);
+    f.app.sync_deliveries(t_out + Duration::from_millis(999));
+    assert!(outgoing(&pty).is_empty());
+    f.app.sync_deliveries(t_out + Duration::from_secs(1));
+    assert_eq!(outgoing(&pty), b"\x1b[200~echo hi\x1b[201~".to_vec());
+    f.app
+        .sync_deliveries(t_out + Duration::from_secs(1) + ENTER_DELAY);
+    assert_eq!(outgoing(&pty), b"\x1b[200~echo hi\x1b[201~\r".to_vec());
 }

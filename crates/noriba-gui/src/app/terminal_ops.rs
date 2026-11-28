@@ -321,6 +321,7 @@ impl App {
         }
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        self.deliveries.remove(&tid);
         self.wsl_distros.remove(&tid);
         self.mirror_terminal_left(tid);
         for host in self.messaging.values_mut() {
