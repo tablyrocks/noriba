@@ -1066,7 +1066,7 @@ tests = [
 
 [[item]]
 id = "MSG-058"
-title = "A queued delivery that is not yet pasted is dropped when the terminal closes or dies, leaves messaging, loses its messaging host, or (a remote reply) stops sharing its screen, and a message that wants an Enter also when it re-joins without auto-enter (one without an Enter stays); the Enter of a written paste is still written after a leave, a re-join or a lost host, and only the terminal closing or dying drops it, so a later delivery never submits leftover text (#288)"
+title = "A queued delivery that is not yet pasted is dropped when the terminal closes or dies, leaves messaging, loses its messaging host, or (a remote reply) stops sharing its screen, and a message that wants an Enter also when it re-joins without auto-enter (one without an Enter stays); the Enter of a written paste is still written after a leave, a re-join or a lost host, and only the terminal closing or dying drops it, so a later delivery never submits text a dropped Enter left behind (#288)"
 introduced = "v0.10.1"
 os = ["windows", "macos"]
 kind = "auto"
