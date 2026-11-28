@@ -25,7 +25,8 @@ pub(crate) const MAX_QUEUED_DELIVERIES: usize = 16;
 /// Most text bytes one terminal's queue holds.
 pub(crate) const MAX_QUEUED_BYTES: usize = 256 * 1024;
 
-/// Who queued a delivery (a `msg leave` drops only `Message` ones).
+/// Who queued a delivery; it decides what the delivery needs to still be written
+/// (a message: joined; a remote reply: joined and sharing the screen).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DeliverySource {
     Message,

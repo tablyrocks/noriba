@@ -276,3 +276,47 @@ fn a_held_message_survives_a_rejoin_without_screen_sharing() {
     g.app.sync_deliveries(t_out + READY_QUIET);
     assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
 }
+
+/// Drop the project's messaging host the way production does: the passcode is
+/// removed and the next host sync tears the host down.
+fn drop_host(g: &mut G) {
+    let pid = g.app.state().active_project.unwrap();
+    g.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .passcode = None;
+    g.app.sync_messaging_hosts();
+    assert!(!g.app.messaging.contains_key(&pid), "host dropped");
+}
+
+#[test]
+fn a_pending_enter_is_dropped_when_the_messaging_host_is_gone() {
+    let mut g = G::new();
+    let tid = g.open(&[]);
+    g.deliver(tid, "hi", DeliverySource::Message);
+    assert_eq!(g.written(), b"hi".to_vec(), "pasted, Enter pending");
+    drop_host(&mut g);
+    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    assert_eq!(
+        g.written(),
+        b"hi".to_vec(),
+        "no Enter after the host is gone"
+    );
+    assert!(!g.app.deliveries.contains_key(&tid));
+}
+
+#[test]
+fn a_held_reply_is_dropped_when_the_messaging_host_is_gone() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.app.enqueue_delivery(tid, reply("go"));
+    assert!(g.written().is_empty());
+    drop_host(&mut g);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert!(g.written().is_empty());
+}
