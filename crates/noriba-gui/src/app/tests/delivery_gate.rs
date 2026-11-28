@@ -413,6 +413,19 @@ fn a_held_reply_is_dropped_when_the_messaging_host_is_gone() {
 }
 
 #[test]
+fn a_held_message_is_dropped_when_the_messaging_host_is_gone() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.deliver(tid, "go", DeliverySource::Message);
+    assert!(g.written().is_empty());
+    drop_host(&mut g);
+    let t_out = Instant::now() + Duration::from_secs(2);
+    g.print_at(tid, t_out);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    assert!(g.written().is_empty());
+}
+
+#[test]
 fn render_notes_a_gated_terminals_output() {
     let mut g = G::new();
     let tid = g.open(&["echo", "hi"]);

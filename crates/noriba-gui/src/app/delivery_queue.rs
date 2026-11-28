@@ -134,7 +134,14 @@ impl TerminalQueue {
             let timeout = gate.opened_at + GATE_TIMEOUT;
             let quiet_at = gate.last_output_at + READY_QUIET;
             if now >= timeout {
-                tracing::warn!("delivery gate timed out before the terminal was ready");
+                // A command that never turns bracketed paste on reaches the timeout
+                // with nothing queued; only a timeout with waiting deliveries is notable.
+                if !self.waiting.is_empty() {
+                    tracing::warn!(
+                        waiting = self.waiting.len(),
+                        "delivery gate timed out before the terminal was ready"
+                    );
+                }
                 self.gate = None;
             } else if bracketed && now >= quiet_at {
                 self.gate = None;

@@ -1089,6 +1089,7 @@ tests = [
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_leaves_messaging",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_terminal_stops_sharing_its_screen",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_reply_is_dropped_when_the_messaging_host_is_gone",
+  "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_is_dropped_when_the_messaging_host_is_gone",
   "noriba-gui[lib]::app::tests::delivery_gate::a_pending_enter_is_still_written_when_the_messaging_host_is_gone",
   "noriba-gui[lib]::app::tests::delivery_gate::a_reply_enter_pending_at_msg_leave_is_still_written",
   "noriba-gui[lib]::app::tests::delivery_gate::a_held_message_survives_a_rejoin_without_screen_sharing",
