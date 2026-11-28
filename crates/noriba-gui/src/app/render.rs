@@ -372,9 +372,11 @@ impl App {
             }
         }
         self.frame_policy.note_changes(fed, false);
-        let printed_at = Instant::now();
-        for tid in printed {
-            self.note_delivery_output(tid, printed_at);
+        if !printed.is_empty() {
+            let printed_at = Instant::now();
+            for tid in printed {
+                self.note_delivery_output(tid, printed_at);
+            }
         }
         // The re-requests below concern the main window only, so they do
         // not repaint a native modal window (v0.4.19).

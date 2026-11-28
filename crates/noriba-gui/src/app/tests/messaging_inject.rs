@@ -648,12 +648,25 @@ fn a_terminal_opened_with_a_command_holds_a_message_until_it_is_ready() {
     let pty = f.app.test_fake_spawns().last().unwrap().pty.clone();
 
     f.deliver(to(new, "echo hi"));
-    // Let the message arrive and queue; the gate keeps it back.
-    let end = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < end {
+    // Wait until the message is in the new terminal's queue (it is held there).
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end
+        && !f
+            .app
+            .deliveries
+            .get(&new)
+            .is_some_and(|q| q.queued_len() == 1)
+    {
         f.app.sync_messaging_incoming();
         std::thread::sleep(Duration::from_millis(10));
     }
+    assert!(
+        f.app
+            .deliveries
+            .get(&new)
+            .is_some_and(|q| q.queued_len() == 1),
+        "the message never reached the queue"
+    );
     f.app
         .sync_deliveries(Instant::now() + Duration::from_secs(5));
     assert!(

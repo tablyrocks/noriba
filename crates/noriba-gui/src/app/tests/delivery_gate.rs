@@ -320,3 +320,49 @@ fn a_held_reply_is_dropped_when_the_messaging_host_is_gone() {
     g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
     assert!(g.written().is_empty());
 }
+
+#[test]
+fn render_notes_a_gated_terminals_output() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.pty()
+        .lock()
+        .unwrap()
+        .push_incoming(&[BRACKETED_PASTE_ON, b"starting".as_slice()].concat());
+    std::thread::sleep(Duration::from_millis(5));
+    let t0 = Instant::now();
+    // The real Phase A pump: it feeds the bytes and notes the output time.
+    g.app.render().unwrap();
+    let at = g
+        .app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Delivery)
+        .expect("armed");
+    assert!(
+        at >= t0 + READY_QUIET,
+        "the ready time must follow the output seen by this frame"
+    );
+    assert!(g.app.deliveries.contains_key(&tid));
+}
+
+#[test]
+fn paste_into_notes_a_gated_terminals_unpumped_output() {
+    let mut g = G::new();
+    let tid = g.open(&["echo", "hi"]);
+    g.app.state_mut().active_terminal = Some(tid);
+    g.pty()
+        .lock()
+        .unwrap()
+        .push_incoming(&[BRACKETED_PASTE_ON, b"starting".as_slice()].concat());
+    std::thread::sleep(Duration::from_millis(5));
+    let t0 = Instant::now();
+    // A clipboard paste pumps the session first; what that pump printed counts.
+    g.app.send_as_paste("x");
+    g.app.sync_deliveries(Instant::now());
+    let at = g
+        .app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Delivery)
+        .expect("armed");
+    assert!(at >= t0 + READY_QUIET);
+}

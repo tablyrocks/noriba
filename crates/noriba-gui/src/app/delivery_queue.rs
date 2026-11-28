@@ -181,6 +181,12 @@ impl TerminalQueue {
         dropped
     }
 
+    /// Test-only: how many deliveries wait to be pasted.
+    #[cfg(test)]
+    pub(crate) fn queued_len(&self) -> usize {
+        self.waiting.len()
+    }
+
     /// Nothing queued, no Enter pending and no startup gate.
     pub(crate) fn is_idle(&self) -> bool {
         self.waiting.is_empty() && self.enter_due.is_none() && self.gate.is_none()

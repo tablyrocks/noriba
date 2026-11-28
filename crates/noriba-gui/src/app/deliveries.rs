@@ -58,11 +58,9 @@ impl App {
     /// `Some(share_screen)` when `tid` is joined to messaging on any project's
     /// host, `None` when it is not (or its project has no host).
     fn joined_sharing(&self, tid: TerminalId) -> Option<bool> {
-        self.messaging.values().find_map(|host| {
-            host.joined()
-                .find(|(t, _)| *t == tid)
-                .map(|(_, info)| info.share_screen)
-        })
+        self.messaging
+            .values()
+            .find_map(|host| host.terminals.get(&tid).map(|info| info.share_screen))
     }
 
     /// A local terminal that is alive and has a session.
@@ -84,7 +82,7 @@ impl App {
     /// as "return"; LF is noriba's Shift / Ctrl+Enter "insert newline" and
     /// would be swallowed as a line break instead of submitting. `false` when
     /// the terminal has no session.
-    pub(in crate::app) fn write_enter(&mut self, tid: TerminalId) -> bool {
+    fn write_enter(&mut self, tid: TerminalId) -> bool {
         let Some(session) = self.sessions.get_mut(&tid) else {
             return false;
         };
