@@ -105,8 +105,16 @@ peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ M
                                               └─ incoming queue + WakeFn
                                                      └─ Phase A sync_messaging_incoming
                                                            → exact terminal id → format_sender_header + LF + text
-                                                              (bare text for a --raw join) → paste_into
+                                                              (bare text for a --raw join) → enqueue_delivery
+                                                           → sync_deliveries (per-terminal TerminalQueue, #288)
+                                                              → paste_into, then  as its own write ENTER_DELAY later
 ```
+
+Delivery queue (#288): messages and remote replies go through one `TerminalQueue` per terminal
+(`app/delivery_queue.rs`, a pure state machine; glue in `app/deliveries.rs`). The Enter is its own
+write 300 ms after the paste, a terminal opened by `terminal open` with a command holds deliveries
+until bracketed paste is on and it has been quiet for 1 s (30 s at most), and
+`DeadlineKind::Delivery` wakes Phase A for the next step, on a hidden window too.
 
 Joins survive a restart (v0.5.35, #65): a join is mirrored on `TerminalSpec.messaging`
 (`PersistedMessagingJoin` in `workspace.toml`), and `install_messaging_host` re-joins every saved
