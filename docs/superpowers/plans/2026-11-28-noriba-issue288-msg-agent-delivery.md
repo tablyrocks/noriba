@@ -51,6 +51,10 @@
 ## Changes made during execution
 - **Task 1 (ruling):** the queue has no non-test caller before Task 4, so `mod delivery_queue;` is declared under `#[cfg(test)]` (with a comment naming Task 4) until Task 4 wires it and removes the cfg. The Global Constraints fallback ("make the item `pub(crate)` and use it from the test module") cannot satisfy the dead-code lint of the non-test build; no `allow` / `expect` is used.
 - **Task 2 (ruling, from the Task 1 spec review):** spec section 4 item 3 wins over Task 1's `drop_source` text: a `msg leave` also drops a pending Enter whose paste came from a message. The queue remembers the source of the pending Enter, `pasted` takes the popped `&Delivery` (so the same flag and source govern the paste and its Enter, audit criterion 1), and a remote reply's pending Enter survives a leave. The Task 1 test `drop_source_removes_only_that_source_and_keeps_a_pending_enter` is replaced accordingly in Task 2.
+- **Task 4 (ruling):** five existing `messaging_inject` tests asserted text + CR right after `pump_until`, not after `settle()`; each got one queue step (`Fixture::step_enter`) before its assertion, expected bytes unchanged. The planning fact "existing tests pass unchanged" held only for `settle()` users.
+- **Tasks 4-6 (ruling):** Tasks 5 and 6 were folded into Task 4 (one review unit, commit `7701bcbf`). With the queue in the non-test build, `DeliverySource::RemoteReply` and the gate API had no caller until Tasks 5 / 6, and the dead-code lint is never silenced. `enqueue_delivery` returns `Enqueued::{Queued, NotRunning, Full}`.
+- **Task 4 (ruling S1, replaces the Task 2 sentence "a remote reply's pending Enter survives a leave"):** a queued delivery is written only while its precondition still holds, re-checked in `sync_deliveries` before every step: a message needs the terminal joined; a remote reply needs it joined and sharing its screen (invariants §13 Remote Input). Otherwise that source is dropped with its pending Enter. This covers `msg leave`, a re-join with `--no-screen` and a dropped host. Wherever this plan says a leave drops only messages (Task 1 `drop_source` text, Task 4 Step 3, the §13 wording in Task 8), S1 applies instead.
+- **Task 4 (tests added in review):** the hidden-window route, the reply's `Delivered` / `NotRunning` outcomes, the host-dropped path, and the gate's output tracking through the real `render()` and `paste_into` paths (each checked by mutation).
 
 ## Review Focus (every reviewer)
 - Every caller and every test of `paste_into`, `MESSAGE_ENTER`, `sync_messaging_incoming` and `sync_remote_input` (grep `crates/noriba-gui/src` and `crates/noriba-gui/tests`), including `app/tests/messaging_inject.rs`, `remote_input.rs`, `remote_input_apply.rs`, `remote_input_panel.rs`.
@@ -240,7 +244,7 @@ impl App {
 ```
   `paste_into(&mut self, tid: TerminalId, text: &str, allow_newlines: bool) -> bool` (paste only).
 
-- [ ] **Step 1: Write the failing tests** in `messaging_inject.rs`:
+- [x] **Step 1: Write the failing tests** in `messaging_inject.rs`:
   - `the_enter_is_a_separate_write_after_the_paste`: join `t1` raw with auto-enter, deliver `"echo hi"`, `pump_until` the PTY is not empty; the bytes are exactly `b"echo hi"` (no `\r`). Then `f.app.sync_deliveries(Instant::now() + ENTER_DELAY)`; the bytes are `b"echo hi\r"`.
   - `no_enter_follows_a_no_enter_message_or_a_join_without_auto_enter`: after `sync_deliveries(now + 1 s)` the bytes still have no `\r`.
   - `with_bracketed_paste_the_enter_comes_after_the_closing_bracket`: push `\x1b[?2004h` into the `FakePty` first (`push_incoming`), deliver; the bytes are `\x1b[200~echo hi\x1b[201~`, then `\r` after `sync_deliveries(later)`.
@@ -248,16 +252,16 @@ impl App {
   - `closing_the_terminal_before_the_enter_drops_it`: after the paste, close `t1`; `sync_deliveries(later)` writes nothing and `app.deliveries` has no entry for `t1`.
   - `leaving_messaging_drops_a_held_message` is added in Task 6 (it needs the gate); note it there.
   - Change `remote_input.rs:87` to the new `paste_into` signature (`assert!(!app.paste_into(rid, "echo hi", true))`).
-- [ ] **Step 2: Run and see them fail** — `cargo test -p noriba-gui --lib messaging_inject`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run and see them fail** — `cargo test -p noriba-gui --lib messaging_inject`.
+- [x] **Step 3: Implement.**
   - `paste_into`: remove `trailing`; rewrite its doc comment (it now writes the paste only; the Enter of a delivery is written by `sync_deliveries`). `send_as_paste` passes `(tid, text, true)`.
   - `deliveries.rs`: `enqueue_delivery` refuses a remote or not-alive terminal, pushes into `self.deliveries.entry(tid).or_default()`, logs a refused push with the terminal id and the text length only, then calls `self.sync_deliveries(Instant::now())`. `sync_deliveries` loops over the queued terminal ids; for each, repeat: `alive` = the terminal exists with `TerminalStatus::Alive` and has a session, `bracketed` = `session.bracketed_paste_active()`; `match queue.step(now, alive, bracketed)`: `Paste(d)` → `if self.paste_into(tid, &d.text, d.allow_newlines) { queue.pasted(d.enter, now) } else { queue.paste_failed() }` and continue; `Enter` → write `b"\r"` with `session.send`, `self.note_user_input(tid)`, continue; `Wait(at)` → remember the minimum and stop; `Idle` → stop. Remove queues that are idle. Then `frame_deadlines.disarm(DeadlineKind::Delivery)` and, if a minimum exists, `arm_frame_deadline(DeadlineKind::Delivery, at)`. When anything was written, `mark_dirty()` and `invalidate()` as `sync_messaging_incoming` did. Borrow note: collect the ids first, and take the queue out of the map (`remove`) while stepping it, putting it back if not idle.
   - `sync_messaging_incoming`: build `Delivery { text: content, enter: execute, allow_newlines: execute, source: DeliverySource::Message }` and call `enqueue_delivery`; end the function with `self.sync_deliveries(Instant::now())` so a caller that only runs this function (the existing tests' `settle`) still gets the Enter. Rewrite the comment above the loop ("the Enter goes after the paste bracket, as its own write `ENTER_DELAY` later").
   - `MsgLeave` (grep `IpcRequest::MsgLeave` in `app/messaging.rs`): `drop_source(DeliverySource::Message)` for that terminal.
   - `render.rs`: call `self.sync_deliveries(Instant::now());` right after `self.sync_remote_input();`.
   - Session removal sites: `self.deliveries.remove(&tid);` next to each `sessions.remove(&tid)`.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib messaging`, `cargo test -p noriba-gui --lib remote_input`, then `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`. The existing `messaging_inject` tests must pass without edits to their assertions.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib messaging`, `cargo test -p noriba-gui --lib remote_input`, then `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`. The existing `messaging_inject` tests must pass without edits to their assertions.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `fix(gui): write a delivered message's Enter as its own write 300 ms after the paste (#288)`
 
 ### Task 5: Send the remote reply through the queue
@@ -269,14 +273,14 @@ impl App {
 **Interfaces:**
 - Consumes: `enqueue_delivery`, `sync_deliveries`, `DeliverySource::RemoteReply` (Task 4).
 
-- [ ] **Step 1: Write the failing tests** (follow the fixture already in `remote_input_apply.rs`):
+- [x] **Step 1: Write the failing tests** (follow the fixture already in `remote_input_apply.rs`):
   - `a_reply_text_is_pasted_first_and_entered_300_ms_later`: after `sync_remote_input()` the PTY has the text without `\r` and the result is `InputOutcome::Delivered`; after `sync_deliveries(now + ENTER_DELAY)` the `\r` is there.
   - `a_reply_to_a_full_queue_is_refused`: fill the queue to `MAX_QUEUED_DELIVERIES` (use a gated queue inserted by the test so nothing drains), send one more reply, expect `InputOutcome::Refused`.
   - Update existing assertions that expect `text + "\r"` right after `sync_remote_input()`: step the queue first, keeping what each test checks.
-- [ ] **Step 2: Run and see them fail.**
-- [ ] **Step 3: Implement.** In the `InputAction::Text` arm, replace the direct write with `enqueue_delivery(tid, Delivery { text: clean, enter: true, allow_newlines: false, source: DeliverySource::RemoteReply })`: `true` → `Delivered` (and the existing `schedule_frame_after_key` for the active terminal); `false` → `NotRunning` when the terminal is not alive, `Refused` when the queue was full (have `enqueue_delivery` return an enum `Queued | NotRunning | Full` if a `bool` cannot tell these apart, and update Task 4's caller). Keep the comment "Enter goes after the closing bracket, never inside it" and extend it with the delay. The log line keeps the text length only.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib remote_input`, `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run and see them fail.**
+- [x] **Step 3: Implement.** In the `InputAction::Text` arm, replace the direct write with `enqueue_delivery(tid, Delivery { text: clean, enter: true, allow_newlines: false, source: DeliverySource::RemoteReply })`: `true` → `Delivered` (and the existing `schedule_frame_after_key` for the active terminal); `false` → `NotRunning` when the terminal is not alive, `Refused` when the queue was full (have `enqueue_delivery` return an enum `Queued | NotRunning | Full` if a `bool` cannot tell these apart, and update Task 4's caller). Keep the comment "Enter goes after the closing bracket, never inside it" and extend it with the delay. The log line keeps the text length only.
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib remote_input`, `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `fix(gui): write a remote reply's Enter 300 ms after its paste (#288)`
 
 ### Task 6: Gate a terminal opened with a command
@@ -300,17 +304,17 @@ impl App {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `a_terminal_opened_with_a_command_holds_a_message_until_it_is_ready`: `TerminalOpen` with `command = ["agent"]`, `role = Some("worker")` (fake spawn on); deliver a message to the new id; after `sync_messaging_incoming` and `sync_deliveries(now + 5 s)` the PTY is still empty. Push `\x1b[?2004h` into the `FakePty`, run the Phase A pump for that session (use the same helper the render tests use; if none exists, call the session's `pump` through a small `#[cfg(test)]` accessor and `note_delivery_output` as Phase A does), then `sync_deliveries(t_output + 999 ms)` writes nothing and `sync_deliveries(t_output + 1 s)` writes the bracketed paste.
   - `a_held_message_is_written_after_30_s_without_bracketed_paste`.
   - `a_terminal_opened_without_a_command_is_not_gated` and `a_terminal_spawned_from_the_gui_is_not_gated`: the paste is written by the first `sync_messaging_incoming`.
   - `leaving_messaging_drops_a_held_message`: held message, `MsgLeave`, open the gate, nothing is written.
   - `closing_a_gated_terminal_drops_its_queue`.
   - `a_gated_terminal_arms_the_delivery_deadline`: `frame_deadlines.deadline_of(DeadlineKind::Delivery)` is `Some` after the open, and is the 30 s timeout while `?2004h` is off.
-- [ ] **Step 2: Run and see them fail.**
-- [ ] **Step 3: Implement.** `answer_terminal_open`: after `spawn_terminal_custom` succeeds, `if !command.is_empty() { self.gate_terminal(new_tid, Instant::now()); }` (before the role join, so a join failure still leaves a consistent state; the queue is removed with the terminal). `gate_terminal` inserts `TerminalQueue::gated(now)` and calls `sync_deliveries(now)` to arm the deadline. In the Phase A pump loop, when a session's `bytes_fed > 0` and `self.deliveries` has that id, call `note_delivery_output(tid, now)`; skip the lookup when `self.deliveries` is empty so ordinary frames pay nothing. `paste_into`'s own pump (before it reads the bracketed state) also counts: when it fed bytes, call `note_delivery_output`.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`. Check `wc -l crates/noriba-gui/src/app/terminal_ipc.rs` stays under 1,000.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run and see them fail.**
+- [x] **Step 3: Implement.** `answer_terminal_open`: after `spawn_terminal_custom` succeeds, `if !command.is_empty() { self.gate_terminal(new_tid, Instant::now()); }` (before the role join, so a join failure still leaves a consistent state; the queue is removed with the terminal). `gate_terminal` inserts `TerminalQueue::gated(now)` and calls `sync_deliveries(now)` to arm the deadline. In the Phase A pump loop, when a session's `bytes_fed > 0` and `self.deliveries` has that id, call `note_delivery_output(tid, now)`; skip the lookup when `self.deliveries` is empty so ordinary frames pay nothing. `paste_into`'s own pump (before it reads the bracketed state) also counts: when it fed bytes, call `note_delivery_output`.
+- [x] **Step 4: Run** `cargo test -p noriba-gui`, fmt, `cargo check-win`, `cargo check-mac`. Check `wc -l crates/noriba-gui/src/app/terminal_ipc.rs` stays under 1,000.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `fix(gui): hold messages for a terminal opened with a command until its program reads input (#288)`
 
 ---
