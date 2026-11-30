@@ -143,7 +143,11 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 help: "paste without pressing Enter",
             },
         ],
-        notes: &["Put `--` before a message that starts with `-`."],
+        notes: &[
+            "Put `--` before a message that starts with `-`.",
+            "Without <MSG>, stdin must deliver its first data or end within 5 s.",
+            "Pass `-` as <MSG> to wait for stdin however long it takes.",
+        ],
         usage_notes: &[
             "Without <MSG> the text is read from stdin (one trailing newline",
             "is dropped). --all waits the whole discovery window (1-3 s)",
@@ -152,6 +156,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         examples: &[
             "noriba-cli msg send --role mac \"run the tests\"",
             "noriba-cli msg send 4c5ce1f8 < prompt.md",
+            "slow-command | noriba-cli msg send --role mac -",
         ],
         exit: "0 delivered, 1 not delivered, 2 usage error",
     },

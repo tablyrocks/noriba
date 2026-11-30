@@ -289,3 +289,18 @@ fn usage_notes_appear_only_in_the_top_level_help() {
         }
     }
 }
+
+#[test]
+fn send_help_tells_about_the_stdin_wait_and_the_dash() {
+    let send = render_command(command(Group::Msg, "send").unwrap());
+    for fact in [
+        "Without <MSG>, stdin must deliver its first data or end within 5 s.",
+        "Pass `-` as <MSG> to wait for stdin however long it takes.",
+        "slow-command | noriba-cli msg send --role mac -",
+    ] {
+        assert!(send.contains(fact), "{fact}\n{send}");
+    }
+    // The same notes reach the top-level help.
+    let all = render_usage();
+    assert!(all.contains("Pass `-` as <MSG>"), "{all}");
+}
