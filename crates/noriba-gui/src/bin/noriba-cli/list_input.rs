@@ -8,6 +8,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+use noriba_gui::viewer::url::validate_link_web;
 use noriba_terminal::{LinkTarget, find_links};
 use noriba_viewer::link::link_path_shape_ok;
 use noriba_viewer::list::{
@@ -27,6 +28,13 @@ fn url_of(url: &WebUrl) -> ListOpen {
     }
 }
 
+/// The gate noriba applies when it opens a list URL (the same function the
+/// GUI uses), so the CLI never builds a row the GUI would refuse the whole
+/// list for.
+fn gated_url(text: &str) -> Option<ListOpen> {
+    validate_link_web(text).map(|url| url_of(&url))
+}
+
 /// The line a `<path>[:<line>]` carries: `Some(None)` for none, `Some(Some(n))`
 /// for one line, `None` for a range or a page (not accepted in a list).
 fn single_line(at: Option<Location>) -> Option<Option<u32>> {
@@ -39,8 +47,9 @@ fn single_line(at: Option<Location>) -> Option<Option<u32>> {
 
 fn open_of(target: &str, cwd: &Path, distro: Option<&str>) -> Result<ListOpen, String> {
     if is_url_arg(OsStr::new(target)) {
+        // The parser first, for its specific reason; then the GUI's gate.
         return match WebUrl::parse(target) {
-            Ok(url) => Ok(url_of(&url)),
+            Ok(_) => gated_url(target).ok_or_else(|| "the URL cannot be opened".to_string()),
             Err(e) => Err(reason(&e).to_string()),
         };
     }
@@ -101,7 +110,7 @@ fn file_open(
 
 /// A URL row for `text` when it is a web address noriba can open.
 fn url_open(text: &str) -> Option<ListOpen> {
-    WebUrl::parse(text).ok().map(|url| url_of(&url))
+    gated_url(text)
 }
 
 /// The target of a line without a tab, and the text its insert button types:
@@ -575,6 +584,40 @@ mod tests {
         assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
         let got = parse_rows("a.md\n", cwd(), Some("Ubuntu"), &|_| true).unwrap();
         assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
+    }
+
+    // --- #298 I1: the CLI holds a URL target to the gate the GUI applies.
+
+    #[test]
+    fn a_url_the_gui_gate_refuses_is_skipped_on_a_line_without_a_tab() {
+        let (got, _) = rows_with(
+            "see https://example.com/a|b then docs/a.md\n",
+            &["docs/a.md"],
+        );
+        assert_eq!(file_of(&got[0]).0, cwd().join("docs").join("a.md"));
+        let (got, _) = rows_with("https://example.com/a|b\n", &[]);
+        assert_eq!(got[0].open, None);
+        assert_eq!(got[0].insert, "https://example.com/a|b");
+        // An origin too long for the confirmation head is skipped too.
+        let host = format!("{0}.{0}.{0}", "a".repeat(40));
+        let long = format!("https://{host}.com/x");
+        assert!(noriba_gui::viewer::url::validate_link_web(&long).is_none());
+        let (got, _) = rows_with(&format!("{long}\n"), &[]);
+        assert_eq!(got[0].open, None);
+    }
+
+    #[test]
+    fn a_url_the_gui_gate_refuses_is_an_error_on_a_line_with_a_tab() {
+        let text = "x\thttps://example.com/a|b\n";
+        let e = parse_rows(text, cwd(), None, &none).unwrap_err();
+        assert_eq!(e, "line 1: the URL cannot be opened");
+        let got = rows("x\thttps://example.com/ok\n");
+        assert_eq!(
+            got[0].open,
+            Some(ListOpen::Url {
+                url: "https://example.com/ok".into()
+            })
+        );
     }
 
     #[test]
