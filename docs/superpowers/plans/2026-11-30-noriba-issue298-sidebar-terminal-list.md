@@ -87,7 +87,7 @@
   ```
   `ListError` implements `Display`; the row number in a message is 1-based and no message echoes a label, a path or a URL.
 
-- [ ] **Step 1: Write the failing tests** at the bottom of the new `list.rs` (create the file with only the test module and `use super::*;`).
+- [x] **Step 1: Write the failing tests** at the bottom of the new `list.rs` (create the file with only the test module and `use super::*;`).
 
   ```rust
   #[cfg(test)]
@@ -201,12 +201,12 @@
   }
   ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-viewer list::`
   Expected: does not compile (`ListRow`, `validate` not found).
 
-- [ ] **Step 3: Implement** above the test module.
+- [x] **Step 3: Implement** above the test module.
 
   ```rust
   //! #298: the rows of a terminal's sidebar list. `noriba-cli list set` builds
@@ -345,12 +345,12 @@
 
   If `has_hidden_format_char` already covers control characters the `char::is_control` half is redundant but harmless; keep both so the rule does not depend on the other module's set.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-viewer list::` — Expected: 6 passed.
   Run: `cargo check-win` and `cargo check-mac` — Expected: no warnings.
 
-- [ ] **Step 5: Commit and create the Draft PR**
+- [x] **Step 5: Commit and create the Draft PR**
 
   Commit: `feat(viewer): add the sidebar list row types and their checks (#298)`
   Push: `git push origin feature/issue-298-sidebar-terminal-list`
