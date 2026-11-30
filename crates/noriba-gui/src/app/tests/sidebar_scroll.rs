@@ -116,3 +116,150 @@ fn expanding_the_sidebar_reveals_the_active_row() {
     app.test_layout_frame();
     assert!(app.state().panel_scroll_y > 0.0);
 }
+
+fn seed_list_rows(count: usize, label_prefix: &str) -> Vec<noriba_viewer::list::ListRow> {
+    (0..count)
+        .map(|i| noriba_viewer::list::ListRow {
+            label: format!("{label_prefix} {i}"),
+            open: noriba_viewer::list::ListOpen::Url {
+                url: format!("https://example.com/{i}"),
+            },
+            insert: format!("item-{i}"),
+        })
+        .collect()
+}
+
+fn list_pane_rect(app: &App) -> noriba_gallery::primitives::Rect {
+    let node = app
+        .last_sidebar_node()
+        .expect("sidebar node after layout frame");
+    crate::widget_tree::draw::gallery_sidebar_from_node(node, None, None)
+        .expect("gallery sidebar")
+        .list_rect()
+        .expect("list pane rect")
+}
+
+#[test]
+fn a_wheel_over_the_list_pane_scrolls_the_list_and_not_the_panel() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _) = app.test_seed_fake_session();
+    for _ in 0..30 {
+        app.test_seed_fake_session_inactive();
+    }
+    app.state_mut()
+        .lists
+        .set(tid, Some("Files".into()), seed_list_rows(60, "row"));
+    app.test_layout_frame();
+
+    let pane = list_pane_rect(&app);
+    let panel_before = app.state().panel_scroll_y;
+    let outcome = app.wheel_over_sidebar(-1, pane.x + 12.0, pane.y + 40.0);
+    assert_eq!(outcome, Some(WheelOutcome::LocalScrolled));
+    assert_eq!(
+        app.state().lists.get(tid).unwrap().scroll_y,
+        App::LIST_WHEEL_PX
+    );
+    assert_eq!(app.state().panel_scroll_y, panel_before);
+}
+
+#[test]
+fn a_wheel_over_the_panel_above_the_pane_still_scrolls_the_panel() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _) = app.test_seed_fake_session();
+    for _ in 0..30 {
+        app.test_seed_fake_session_inactive();
+    }
+    app.state_mut()
+        .lists
+        .set(tid, Some("Files".into()), seed_list_rows(60, "row"));
+    app.test_layout_frame();
+
+    let pane = list_pane_rect(&app);
+    let (x, y) = (px(&app, pane.x + 12.0), px(&app, (pane.y - 24.0).max(16.0)));
+    assert_eq!(app.handle_wheel(-120, x, y, 0), WheelOutcome::LocalScrolled);
+    assert!(app.state().panel_scroll_y > 0.0);
+    assert_eq!(app.state().lists.get(tid).unwrap().scroll_y, 0.0);
+}
+
+#[test]
+fn a_wheel_up_at_the_top_of_the_list_is_a_noop() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _) = app.test_seed_fake_session();
+    app.state_mut()
+        .lists
+        .set(tid, Some("Files".into()), seed_list_rows(20, "row"));
+    app.test_layout_frame();
+
+    let pane = list_pane_rect(&app);
+    let outcome = app.wheel_over_sidebar(1, pane.x + 12.0, pane.y + 40.0);
+    assert_eq!(outcome, Some(WheelOutcome::NoOp));
+    assert_eq!(app.state().lists.get(tid).unwrap().scroll_y, 0.0);
+}
+
+#[test]
+fn the_next_frame_clamps_a_list_scrolled_past_its_end() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _) = app.test_seed_fake_session();
+    app.state_mut()
+        .lists
+        .set(tid, Some("Files".into()), seed_list_rows(6, "row"));
+    app.test_layout_frame();
+
+    let pane = list_pane_rect(&app);
+    for _ in 0..10 {
+        app.wheel_over_sidebar(-1, pane.x + 12.0, pane.y + 40.0);
+    }
+    app.test_layout_frame();
+
+    let placed_max = {
+        let pane_rect = list_pane_rect(&app);
+        let labels: Vec<String> = app
+            .state()
+            .lists
+            .get(tid)
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.label.clone())
+            .collect();
+        noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels).max_scroll()
+    };
+    assert_eq!(app.state().lists.get(tid).unwrap().scroll_y, placed_max);
+}
+
+#[test]
+fn repeated_wheel_down_on_long_three_line_labels_reaches_placed_max_scroll() {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, _) = app.test_seed_fake_session();
+    let long = "long-three-line-label-".repeat(8);
+    app.state_mut()
+        .lists
+        .set(tid, Some("Files".into()), seed_list_rows(20, &long));
+    app.test_layout_frame();
+
+    let pane_rect = list_pane_rect(&app);
+    let labels: Vec<String> = app
+        .state()
+        .lists
+        .get(tid)
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.label.clone())
+        .collect();
+    let placed_max =
+        noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels).max_scroll();
+    assert!(
+        placed_max
+            > 20.0
+                * (noriba_gallery::widgets::SidebarListPane::row_height(1)
+                    + noriba_gallery::widgets::SidebarListPane::ROW_GAP_PX)
+                - pane_rect.height
+    );
+
+    for _ in 0..50 {
+        app.wheel_over_sidebar(-1, pane_rect.x + 12.0, pane_rect.y + 40.0);
+    }
+    app.test_layout_frame();
+    assert_eq!(app.state().lists.get(tid).unwrap().scroll_y, placed_max);
+}

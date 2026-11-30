@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use noriba_gallery::widgets::{
-    BOUNCE_FRAME, BOUNCE_HOP, BOUNCE_PERIOD, LabelPart, ProjectRail, SPIN_FRAME, SidebarPanel,
-    StatusDot, TerminalListItem,
+    BOUNCE_FRAME, BOUNCE_HOP, BOUNCE_PERIOD, LabelPart, ProjectRail, SPIN_FRAME, SidebarListPane,
+    SidebarPanel, StatusDot, TerminalListItem,
 };
 
 use super::{App, DeadlineKind, WheelOutcome};
@@ -35,6 +35,8 @@ impl App {
     pub const RAIL_WHEEL_PX: f32 = 3.0 * (ProjectRail::CELL_PX + ProjectRail::TILE_GAP_PX);
     /// One wheel notch scrolls the panel by three rows.
     pub const PANEL_WHEEL_PX: f32 = 3.0 * (TerminalListItem::HEIGHT_PX + SidebarPanel::ROW_GAP_PX);
+    /// One wheel notch scrolls the list pane by three single-line rows (`row_height(1) == BUTTON_PX`).
+    pub const LIST_WHEEL_PX: f32 = 3.0 * (SidebarListPane::BUTTON_PX + SidebarListPane::ROW_GAP_PX);
 
     /// The `WidgetNode::Sidebar` of the last rendered frame, if any.
     pub(in crate::app) fn last_sidebar_node(&self) -> Option<&WidgetNode> {
@@ -65,6 +67,26 @@ impl App {
             || dip_y >= rect.y + rect.height
         {
             return None;
+        }
+        // #298: the list pane scrolls on its own; the next build clamps the top.
+        let pane = self
+            .last_sidebar_node()
+            .and_then(|node| crate::widget_tree::draw::gallery_sidebar_from_node(node, None, None))
+            .and_then(|s| s.list_rect());
+        if let Some(pane) = pane
+            && dip_x >= pane.x
+            && dip_y >= pane.y
+            && dip_y < pane.y + pane.height
+            && let Some(tid) = self.state.active_terminal
+            && let Some(list) = self.state.lists.get(tid)
+        {
+            let next = (list.scroll_y - notches as f32 * Self::LIST_WHEEL_PX).max(0.0);
+            if next == list.scroll_y {
+                return Some(WheelOutcome::NoOp);
+            }
+            self.state.lists.set_scroll_y(tid, next);
+            self.window().invalidate();
+            return Some(WheelOutcome::LocalScrolled);
         }
         let on_rail = dip_x < rect.x + ProjectRail::WIDTH_PX;
         let (slot, step) = if on_rail {

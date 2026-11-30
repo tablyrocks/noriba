@@ -1,6 +1,6 @@
 //! The command table and the help renderers. Every child command of
-//! `view`, `msg` and `terminal` is described once in a `CommandSpec`; the
-//! child help, the group help and the top-level `--help` are all built from it.
+//! `view`, `msg`, `terminal` and `list` is described once in a `CommandSpec`;
+//! the child help, the group help and the top-level `--help` are all built from it.
 
 mod list;
 mod msg;

@@ -18,6 +18,7 @@ use crate::state::shell_choice::available_picker_shells;
 
 fn setup_fake_app() -> (App, TerminalId, Arc<Mutex<FakePty>>) {
     let mut app = App::new_test_app().unwrap();
+    app.test_disable_viewer_watch();
     app.enable_fake_spawn_for_test();
     let shell = available_picker_shells()[0].shell;
     let tid = app.spawn_terminal(shell).expect("fake terminal");

@@ -268,6 +268,18 @@ mod tests {
             );
             assert_eq!(
                 link_route(
+                    &LinkOrigin::List {
+                        shown: target.into()
+                    },
+                    &u,
+                    false,
+                    n
+                ),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(
                     &LinkOrigin::Markdown {
                         text: Some(target.into())
                     },

@@ -20,6 +20,7 @@ mod links;
 mod links_hover;
 mod list_ipc;
 mod list_ops;
+mod list_pane_input;
 mod messaging_hosts;
 mod messaging_inject;
 mod mirror_publish;
