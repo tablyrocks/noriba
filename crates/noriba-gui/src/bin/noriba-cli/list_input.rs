@@ -5,7 +5,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use noriba_viewer::list::{ListOpen, ListRow};
+use noriba_viewer::list::{ListError, ListOpen, ListRow, MAX_ROWS};
 use noriba_viewer::location::{Location, split_quote};
 use noriba_viewer::web::WebUrl;
 
@@ -43,10 +43,17 @@ pub(crate) fn parse_rows(
     distro: Option<&str>,
 ) -> Result<Vec<ListRow>, String> {
     let mut rows = Vec::new();
-    for (i, raw) in text.lines().enumerate() {
+    let mut lines = text.lines().enumerate();
+    while let Some((i, raw)) = lines.next() {
         let n = i + 1;
         if raw.trim().is_empty() {
             continue;
+        }
+        if rows.len() == MAX_ROWS {
+            // One row too many: refuse without building the rest. They are
+            // only counted, so the message is the one `validate` gives.
+            let rest = lines.filter(|(_, l)| !l.trim().is_empty()).count();
+            return Err(ListError::TooManyRows(MAX_ROWS + 1 + rest).to_string());
         }
         let mut parts = raw.split('\t');
         let first = parts.next().unwrap_or("").trim();
@@ -146,6 +153,32 @@ mod tests {
         );
         assert!(rows("").is_empty());
         assert!(rows("\n\n").is_empty());
+    }
+
+    #[test]
+    fn rows_past_the_cap_are_counted_not_built() {
+        let count = |n: usize| {
+            let text: String = (0..n).map(|i| format!("f{i}.md\n")).collect();
+            parse_rows(&text, cwd(), None)
+        };
+        assert_eq!(count(MAX_ROWS).unwrap().len(), MAX_ROWS);
+        assert_eq!(
+            count(MAX_ROWS + 1).unwrap_err(),
+            "too many rows (201; 200 at most)"
+        );
+        // Blank lines are not rows, and a line past the cap is never parsed.
+        let mut text: String = (0..MAX_ROWS).map(|i| format!("f{i}.md\n")).collect();
+        text.push_str("\n  \na\tb\tc\nlast.md\n");
+        assert_eq!(
+            parse_rows(&text, cwd(), None).unwrap_err(),
+            "too many rows (202; 200 at most)"
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(
+            count(100_000).unwrap_err(),
+            "too many rows (100000; 200 at most)"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]
