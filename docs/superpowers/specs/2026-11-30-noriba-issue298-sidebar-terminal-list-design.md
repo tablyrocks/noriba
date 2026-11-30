@@ -118,7 +118,7 @@ noriba-cli list clear
 - **入力**: 1 行 1 項目。最初のタブの前が表示、後ろが開く先。タブがない行は全体が表示になり、開く先は §5.5a の順で行の中から探す。前後の空白は落とす。空の行は飛ばす。タブが 2 つ以上ある行は断る（列を後で足せるように空けておく）。
 - **stdin**: `msg send` と同じ決まり（#294）。TTY は使い方のエラー。最初のデータか EOF を 5 秒待つ。`-` を書くと上限なしで EOF まで読む。UTF-8 でない入力は断る。
 - **開く先の種類**: `view open` と同じ規則で URL かファイルかを決める。
-  - URL: `WebUrl::parse` を通ったもの。
+  - URL: `WebUrl::parse` を通り、さらに開くときと同じ検査（`validate_link_web`、§5.3）を通り、保存する形（直列化した URL）が `check_open` を通るもの。通らないとき、タブのある行は `line N: the URL cannot be opened` で断り、タブのない行はその候補を飛ばす（§5.5a）。この検査は `noriba_viewer::web`（`link_gate.rs`）にあり、CLI と GUI が同じ関数を呼ぶ（CLI は `noriba-gui` のライブラリを使わない。使うと macOS で AppKit などを読み込む）。
   - ファイル: `<path>` か `<path>:<line>`。`absolutize` で絶対パスにする。タブのある行では、ファイルがあるかは見ない（開くときに確かめる）。タブのない行では、CLI がファイルがあることを確かめる（§5.5a）。
 - **入力に入れる文字**: タブのある行は、流し込む側が書いた開く先の文字をそのまま持つ（絶対パスにしない）。タブのない行は §5.5a のとおり。WSL のターミナルでは Linux のパスがそのまま入る。
 - **行が 0 件**: `list clear` と同じに扱う。
@@ -146,7 +146,8 @@ ListClear { terminal: String },
 ```rust
 pub struct ListRow {
     pub label: String,
-    /// The target as written by the feeder; what the insert button types.
+    /// What the insert button types: the target as the feeder wrote it,
+    /// or for a line without a tab the whole line or the candidate found.
     pub insert: String,
     /// `None`: a row that opens nothing (§5.5a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -247,6 +248,7 @@ pub enum ListOpen {
 | `noriba-gui/src/bin/noriba-cli/usage/list.rs`、`list_input.rs` | 新規 | — |
 | `noriba-gui/src/bin/noriba-cli/args.rs` | `Cli::ListSet` / `ListClear` | 566 |
 | `noriba-viewer/src/protocol.rs` | 要求 2 つと型 | — |
+| `noriba-viewer/src/web/link_gate.rs` | 新規（Amendment 2: URL の検査を `noriba-gui/src/viewer/url.rs` から移した。GUI は再エクスポート） | — |
 | `app/input/router.rs`（988 行）、`noriba-viewer/src/link.rs`（989 行） | **足さない**。ID から操作への対応は `dispatch.rs` に置く | — |
 
 - 結合テストは新しいファイルに書く（`tests/input_router.rs` は 1,213 行）。
