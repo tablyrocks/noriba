@@ -1,7 +1,6 @@
 //! #298: hit targets for the sidebar's list pane after a real frame.
 #![cfg(target_os = "windows")]
 
-use noriba_gallery::widgets::SidebarListPane;
 use noriba_gui::app::App;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
@@ -111,6 +110,10 @@ fn a_row_scrolled_out_of_the_pane_has_no_target() {
         app.test_widget_rect_px(&WidgetId::SidebarListRow(rev, 0))
             .is_none()
     );
+    assert!(
+        app.test_widget_rect_px(&WidgetId::SidebarListInsert(rev, 0))
+            .is_none()
+    );
 
     // A point in the heading band's text (left of the close button) hits Sidebar.
     let close_px = app
@@ -141,7 +144,6 @@ fn without_a_list_the_hit_map_has_no_list_target_and_terminal_rows_still_hit() {
         app.hit_test_at(tx, ty),
         Some(WidgetId::TerminalListItem(tid))
     );
-    let _ = SidebarListPane::ROW_GAP_PX;
 }
 
 #[test]

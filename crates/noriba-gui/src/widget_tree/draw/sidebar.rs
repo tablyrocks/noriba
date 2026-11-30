@@ -239,9 +239,7 @@ pub(crate) fn gallery_sidebar_from_node(
     if let Some(heading) = elsewhere_heading {
         panel = panel.with_elsewhere(section(heading, elsewhere, bounce, spin));
     }
-    let sidebar = Sidebar::new(*rect, *collapsed)
-        .with_rail(rail)
-        .with_panel(panel.with_scroll_y(*panel_scroll_y));
+    let sidebar = Sidebar::new(*rect, *collapsed).with_rail(rail);
     let sidebar = match list {
         Some(l) => sidebar.with_list(
             noriba_gallery::widgets::SidebarListPane::new(
@@ -254,6 +252,7 @@ pub(crate) fn gallery_sidebar_from_node(
         ),
         None => sidebar,
     };
+    let sidebar = sidebar.with_panel(panel.with_scroll_y(*panel_scroll_y));
     Some(sidebar)
 }
 

@@ -428,13 +428,11 @@ fn build_sidebar_node(
     if let Some(heading) = &elsewhere_heading {
         panel = panel.with_elsewhere(placeholder_section(heading, elsewhere.len()));
     }
-    let mut sidebar = GallerySidebar::new(rect, collapsed)
-        .with_rail(
-            GalleryProjectRail::new(Rect::default())
-                .with_tiles(rail_tiles)
-                .with_scroll_y(state.rail_scroll_y),
-        )
-        .with_panel(panel.with_scroll_y(state.panel_scroll_y));
+    let mut sidebar = GallerySidebar::new(rect, collapsed).with_rail(
+        GalleryProjectRail::new(Rect::default())
+            .with_tiles(rail_tiles)
+            .with_scroll_y(state.rail_scroll_y),
+    );
 
     if let Some((_, _, heading, labels, scroll_y, alive)) = &list_source {
         sidebar = sidebar.with_list(
@@ -443,6 +441,8 @@ fn build_sidebar_node(
                 .with_insert_enabled(*alive),
         );
     }
+
+    sidebar = sidebar.with_panel(panel.with_scroll_y(state.panel_scroll_y));
 
     if std::mem::take(&mut state.sidebar_reveal_pending) {
         if let Some(index) = state

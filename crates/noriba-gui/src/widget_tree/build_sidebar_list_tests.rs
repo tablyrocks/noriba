@@ -127,6 +127,15 @@ fn no_list_no_active_terminal_or_a_collapsed_sidebar_builds_no_pane() {
     };
     assert!(list.is_none());
     assert!(s.lists.get(active).is_some());
+
+    // (d) expanded with a list stored, but no active terminal -> None
+    s.sidebar_collapsed = false;
+    s.active_terminal = None;
+    let tree = build(&mut s, Instant::now());
+    let WidgetNode::Sidebar { list, .. } = sidebar_node(&tree) else {
+        unreachable!()
+    };
+    assert!(list.is_none());
 }
 
 #[test]
@@ -241,5 +250,64 @@ fn a_long_label_makes_the_pane_taller_than_a_short_one() {
     assert_eq!(
         long_pane.row_rect(0).expect("row 0").height,
         SidebarListPane::row_height(3)
+    );
+}
+
+#[test]
+fn reveal_and_subsequent_frames_clamp_panel_scroll_against_the_shrunk_slot() {
+    let (mut state, _) = state();
+    for _ in 0..16 {
+        terminal(&mut state, 0);
+    }
+    let last_tid = state.projects[0]
+        .terminals
+        .last()
+        .expect("last terminal")
+        .id;
+    state.active_terminal = Some(last_tid);
+
+    let now = Instant::now();
+    let home = PathBuf::from("/home/y");
+    let rect = Rect::new(0.0, 0.0, 1280.0, 600.0);
+
+    // Measure the unshrunk panel's max_scroll before attaching a list.
+    let unshrunk_tree = build_widget_tree_at(&mut state, rect, (8.0, 16.0), now, Some(&home));
+    let unshrunk_gallery =
+        gallery_sidebar_from_node(sidebar_node(&unshrunk_tree), None, None).expect("sidebar");
+    let unshrunk_max = unshrunk_gallery
+        .panel
+        .as_ref()
+        .expect("unshrunk panel")
+        .max_scroll();
+
+    // Now attach the list and trigger reveal.
+    state.lists.set(
+        last_tid,
+        None,
+        vec![file_row("a.md"), file_row("b.md"), file_row("c.md")],
+    );
+    state.panel_scroll_y = 0.0;
+    state.sidebar_reveal_pending = true;
+
+    // Build with the list and reveal pending.
+    let tree = build_widget_tree_at(&mut state, rect, (8.0, 16.0), now, Some(&home));
+    let gallery = gallery_sidebar_from_node(sidebar_node(&tree), None, None).expect("sidebar");
+    let shrunk_panel = gallery.panel.as_ref().expect("shrunk panel");
+    let shrunk_max = shrunk_panel.max_scroll();
+    assert!(
+        shrunk_max > unshrunk_max,
+        "shrunk_max ({shrunk_max}) should exceed unshrunk_max ({unshrunk_max})"
+    );
+    assert_eq!(state.panel_scroll_y, shrunk_max);
+    assert_eq!(shrunk_panel.scroll_y, shrunk_max);
+
+    // Subsequent build without reveal must preserve the shrunk-slot scroll.
+    let next_tree = build_widget_tree_at(&mut state, rect, (8.0, 16.0), now, Some(&home));
+    let next_gallery =
+        gallery_sidebar_from_node(sidebar_node(&next_tree), None, None).expect("next sidebar");
+    assert_eq!(state.panel_scroll_y, shrunk_max);
+    assert_eq!(
+        next_gallery.panel.as_ref().expect("next panel").scroll_y,
+        shrunk_max
     );
 }
