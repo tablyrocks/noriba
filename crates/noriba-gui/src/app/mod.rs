@@ -421,6 +421,7 @@ mod widget_dispatch;
 
 mod links;
 mod list_ipc;
+mod list_ops;
 mod messaging;
 mod terminal_ipc;
 mod terminal_ops;

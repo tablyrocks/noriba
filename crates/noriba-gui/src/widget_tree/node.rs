@@ -232,6 +232,18 @@ impl ModalFormView {
     }
 }
 
+/// #298: the active terminal's list as the pane shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SidebarListNode {
+    pub tid: TerminalId,
+    pub rev: u64,
+    pub heading: String,
+    pub rows: Vec<String>,
+    /// Clamped against this frame's pane.
+    pub scroll_y: f32,
+    pub insert_enabled: bool,
+}
+
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
 /// holds these flat, in draw order (Z-order back-to-front).
 pub enum WidgetNode {
@@ -256,6 +268,9 @@ pub enum WidgetNode {
         /// #239: the reorder drag to draw, set by `App` after the build;
         /// `None` otherwise.
         drag: Option<noriba_gallery::widgets::RailDragView>,
+        /// #298: `None` while collapsed, without an active local terminal, or
+        /// when that terminal has no list.
+        list: Option<SidebarListNode>,
     },
     Splitter {
         rect: Rect,

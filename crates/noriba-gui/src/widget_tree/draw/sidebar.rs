@@ -9,10 +9,13 @@ use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion,
 /// keeps the two pixel-identical.
 ///
 /// Hit targets: the card (`Sidebar`), each tile (`SidebarProject`) clipped to
-/// the rail's list, the three bottom buttons, and each panel row of both
-/// sections (`TerminalListItem`) clipped to the panel. A tile or row scrolled
-/// fully out of view gets no target. Hovers use the same shapes and stay
-/// inside the same clips, so they never leave the card (#17).
+/// the rail's list, the three bottom buttons, each panel row of both
+/// sections (`TerminalListItem`) clipped to the panel, and — when a list pane
+/// is shown — each visible row (`SidebarListRow`) and insert button
+/// (`SidebarListInsert`) clipped to the pane's rows view plus the close button
+/// (`SidebarListClose`), with buttons pushed after rows so they win on overlap.
+/// A tile or row scrolled fully out of view gets no target. Hovers use the
+/// same shapes and stay inside the same clips, so they never leave the card (#17).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_sidebar(
     canvas: &mut dyn Canvas,
@@ -30,6 +33,7 @@ pub(super) fn draw_sidebar(
         tiles,
         current,
         elsewhere,
+        list: list_node,
         ..
     } = node
     else {
@@ -85,6 +89,30 @@ pub(super) fn draw_sidebar(
         })
         .unwrap_or_default();
 
+    let mut list_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
+    let mut list_buttons: Vec<(Rect, Rect, WidgetId)> = Vec::new();
+    let mut list_close: Option<(Rect, WidgetId)> = None;
+    let list_view = if let (Some(list_node), Some(pane)) = (list_node, sidebar.list.as_ref()) {
+        let view = pane.rows_view();
+        for (i, row, button) in pane.row_rects() {
+            let Ok(index) = u16::try_from(i) else { break };
+            if let Some(hit) = intersect(row, view) {
+                list_rows.push((row, hit, WidgetId::SidebarListRow(list_node.rev, index)));
+            }
+            if let Some(hit) = intersect(button, view) {
+                list_buttons.push((
+                    button,
+                    hit,
+                    WidgetId::SidebarListInsert(list_node.rev, index),
+                ));
+            }
+        }
+        list_close = Some((pane.close_rect(), WidgetId::SidebarListClose(list_node.rev)));
+        Some(view)
+    } else {
+        None
+    };
+
     hits.push(rect, Sidebar::RADIUS.px(rect.height), WidgetId::Sidebar);
     for (_, hit, id) in &tile_hits {
         hits.push(*hit, ProjectRail::TILE_RADIUS.px(hit.height), id.clone());
@@ -98,6 +126,15 @@ pub(super) fn draw_sidebar(
             GalleryTerminalListItem::RADIUS.px(hit.height),
             id.clone(),
         );
+    }
+    for (_, hit, id) in &list_rows {
+        hits.push(*hit, Radius::Sm.px(hit.height), id.clone());
+    }
+    for (_, hit, id) in &list_buttons {
+        hits.push(*hit, Radius::Full.px(hit.height), id.clone());
+    }
+    if let Some((button, id)) = &list_close {
+        hits.push(*button, Radius::Full.px(button.height), id.clone());
     }
 
     sidebar.draw(canvas, fonts, palette, &shadows.level1);
@@ -131,6 +168,35 @@ pub(super) fn draw_sidebar(
             &row_hits,
         );
     }
+    if let Some(clip) = list_view {
+        draw_clipped_hovers(
+            canvas,
+            palette,
+            animations,
+            now,
+            clip,
+            Radius::Sm,
+            &list_rows,
+        );
+        draw_clipped_hovers(
+            canvas,
+            palette,
+            animations,
+            now,
+            clip,
+            Radius::Full,
+            &list_buttons,
+        );
+    }
+    if let Some((button, id)) = &list_close {
+        draw_hover_overlay(
+            canvas,
+            palette,
+            *button,
+            Radius::Full,
+            animations.hover_value(id.clone(), now),
+        );
+    }
 }
 
 /// #239: the gallery `Sidebar` (rail + panel) that `draw_sidebar` draws for
@@ -154,6 +220,7 @@ pub(crate) fn gallery_sidebar_from_node(
         current_heading,
         elsewhere_heading,
         drag,
+        list,
     } = node
     else {
         return None;
@@ -172,11 +239,22 @@ pub(crate) fn gallery_sidebar_from_node(
     if let Some(heading) = elsewhere_heading {
         panel = panel.with_elsewhere(section(heading, elsewhere, bounce, spin));
     }
-    Some(
-        Sidebar::new(*rect, *collapsed)
-            .with_rail(rail)
-            .with_panel(panel.with_scroll_y(*panel_scroll_y)),
-    )
+    let sidebar = Sidebar::new(*rect, *collapsed)
+        .with_rail(rail)
+        .with_panel(panel.with_scroll_y(*panel_scroll_y));
+    let sidebar = match list {
+        Some(l) => sidebar.with_list(
+            noriba_gallery::widgets::SidebarListPane::new(
+                Rect::default(),
+                l.heading.clone(),
+                l.rows.clone(),
+            )
+            .with_scroll_y(l.scroll_y)
+            .with_insert_enabled(l.insert_enabled),
+        ),
+        None => sidebar,
+    };
+    Some(sidebar)
 }
 
 /// Hover overlays in each target's full shape, clipped to `clip`.

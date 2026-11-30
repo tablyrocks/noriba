@@ -42,6 +42,21 @@ pub enum WidgetAction {
     DeleteProject(ProjectId),
     OpenShellPicker,
     SelectTerminal(TerminalId),
+    /// #298: open a list row's target; `shift` as on a link click.
+    ListOpenRow {
+        rev: u64,
+        index: u16,
+        shift: bool,
+    },
+    /// #298: type a list row's target into its terminal.
+    ListInsertRow {
+        rev: u64,
+        index: u16,
+    },
+    /// #298: the pane's close button.
+    ListClose {
+        rev: u64,
+    },
     CloseTerminal(TerminalId),
     CarouselPrev,
     CarouselNext,
@@ -212,6 +227,13 @@ pub fn widget_id_to_action(
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::SelectProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::SidebarListRow(rev, index) => Some(WidgetAction::ListOpenRow {
+            rev,
+            index,
+            shift: ctx.mods & crate::window::MOD_SHIFT != 0,
+        }),
+        WidgetId::SidebarListInsert(rev, index) => Some(WidgetAction::ListInsertRow { rev, index }),
+        WidgetId::SidebarListClose(rev) => Some(WidgetAction::ListClose { rev }),
         WidgetId::Splitter => Some(WidgetAction::StartSplitterDrag { at_x: hit_x }),
         WidgetId::ViewerSplitter => Some(WidgetAction::StartViewerSplitterDrag { at_x: hit_x }),
         WidgetId::ViewerModeSegment(tid, i) => Some(WidgetAction::ViewerSetMode(

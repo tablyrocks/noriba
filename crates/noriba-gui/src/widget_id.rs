@@ -43,6 +43,12 @@ pub enum WidgetId {
     NewProjectButton,
     SidebarProject(ProjectId),
     TerminalListItem(TerminalId),
+    /// #298: the body of row `index` of the list pane, for list revision `rev`.
+    SidebarListRow(u64, u16),
+    /// #298: the insert button of that row.
+    SidebarListInsert(u64, u16),
+    /// #298: the list pane's close button.
+    SidebarListClose(u64),
     Splitter,
     /// v0.5.0: the viewer splitter.
     ViewerSplitter,
