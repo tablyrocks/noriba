@@ -1368,7 +1368,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   - `height_for(n, h) = min(content_height(n), floor(h / 2))`, never negative
   - `max_scroll = max(0, n * 28 + (n - 1) * 2 + 8 - view.height)`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   In `sidebar_list_pane.rs`:
 
@@ -1515,12 +1515,12 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   }
   ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gallery sidebar`
   Expected: does not compile (`SidebarListPane` not found).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `sidebar_list_pane.rs`:
 
@@ -1845,13 +1845,13 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   Spec §5.4: replace "見出し 1 行（24 DIP）" with 28 DIP, "右端の入力ボタン（24 DIP 四方）" with 28 DIP, and add one line naming `IconName::Terminal` / `IconName::Close`.
 
-- [ ] **Step 4: Run tests, look at the showcase, run checks**
+- [x] **Step 4: Run tests, look at the showcase, run checks**
 
   Run: `cargo test -p noriba-gallery sidebar` — Expected: all pass (4 pane tests, 3 new card tests, the existing ones).
   Run: `cargo run -p noriba-gallery`, open the sidebar section, and check: the divider, the heading with the count and the close button, three rows with their buttons, the capped card cutting rows cleanly at its bottom, disabled buttons dimmer. Take a screenshot for the PR comment.
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict (with the screenshot)**
+- [x] **Step 5: Commit, push, post the review verdict (with the screenshot)**
 
   Commit: `feat(gallery): add the sidebar list pane and split the panel slot for it (#298)`
 
