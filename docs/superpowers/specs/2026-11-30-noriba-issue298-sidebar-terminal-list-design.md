@@ -103,6 +103,8 @@
 
 ## 5. 詳細設計
 
+> 2026-11-30 改訂: 実装とレビューの結果に合わせて §5.1〜§5.5 を更新した（§5.4 の 3 行折り返しは Amendment 1。上限と検査の追加はセキュリティレビュー S1 と Task 7 の裁定。ID に `rev` を持たせる形は計画の Deviations）。
+
 ### 5.1 CLI
 
 ```
@@ -120,8 +122,10 @@ noriba-cli list clear
   - ファイル: `<path>` か `<path>:<line>`。`absolutize` で絶対パスにする。ファイルがあるかは見ない（開くときに確かめる）。
 - **入力に入れる文字**: 流し込む側が書いた開く先の文字をそのまま持つ（絶対パスにしない）。WSL のターミナルでは Linux のパスがそのまま入る。
 - **行が 0 件**: `list clear` と同じに扱う。
-- **上限**: 200 行、表示は 200 文字、要求全体は 64 KiB。超えたら何も送らず exit 2 で、何が超えたかを stderr に書く。黙って切り捨てない。
-- **検査**: 表示と開く先に制御文字（C0、DEL、C1）と双方向の制御文字があれば断る。
+- **上限**: 200 行、表示は 200 文字、見出し（`--title`）は 60 文字、入力に入れる文字は 2,048 文字、ファイルのパス（絶対パスにした後）は 4,096 文字、要求全体は 64 KiB。超えたら何も送らず exit 2 で、何が超えたかを stderr に書く。黙って切り捨てない。200 行を超えた入力は、超えた時点で行の組み立てをやめて行数だけ数える。
+- **検査**: 見出し、表示、入力に入れる文字、絶対パスにしたファイルのパスに、制御文字（C0、DEL、C1。TAB・CR・LF を含む）か、見えない書式の文字（双方向の制御文字など、リンクと同じ `has_hidden_format_char` の集合）があれば断る。Unicode として正しくないパスも断る。検査は `noriba_viewer::list`（`check_row` / `validate`）にあり、CLI と GUI が同じコードを使う。
+- **エラーの行番号**: CLI は入力の何行目か（空行も数える）を `line N` で示す。GUI が返すエラーは、空行を除いた行の番号を `row N` で示す（GUI は入力の行を知らない）。どちらも、表示・パス・URL の中身は文面に出さない。
+- **stdin の読み取りの失敗**: 読めなかったときは `cannot read stdin: <理由>` を出して exit 1 で終わり、何も送らない（空の入力として扱ってリストを消すことはしない）。
 - **終了コード**: 成功 0、使い方や入力の誤り 2、noriba に届かない場合は既存のコマンドと同じ。
 - `--title` がないときの見出しは `LIST`。
 
@@ -146,12 +150,14 @@ pub struct ListRow {
     pub insert: String,
     pub open: ListOpen,
 }
+#[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ListOpen {
     File { path: PathBuf, line: Option<u32> },
     Url { url: String },
 }
 ```
 
+- 送受信の形: `open` は `kind`（`file` / `url`）で種類を示す。`line` は `None` のとき書かない。`title` も `None` のとき書かない。
 - 古い noriba に新しい CLI から送ると、知らない `op` としてエラーの返事になる（既存の動き）。
 - 返事の `data` は入った行数。
 
@@ -161,7 +167,8 @@ pub enum ListOpen {
 - `TerminalList { title: Option<String>, rows: Vec<ListRow>, scroll_y: f32, rev: u64 }`。`rev` は入れ替えのたびに増える。
 - 要求の処理は新しいファイル `app/list_ipc.rs`。`dispatch_ipc_request` から呼ぶ。
   - `terminal` を `tid_of` で引く。なければエラー。リモートのターミナルは断る。
-  - CLI と同じ検査（上限、制御文字、URL は `WebUrl::parse`、パスは絶対パスであること）をやり直す。1 つでも外れたら全体を断り、今のリストは変えない。
+  - CLI と同じ検査（`noriba_viewer::list::validate`: 上限、制御文字と見えない書式の文字、URL は `WebUrl::parse`、パスは絶対パスであること、パスの文字と長さ）をやり直す。1 つでも外れたら全体を断り、今のリストは変えない。
+  - さらに、URL の行は開く直前と同じ検査（`validate_link_web`）にもかける。通らない行があれば `list set: row N: the URL cannot be opened` で全体を断る（登録はできるがクリックしても何も起きない行を作らないため）。開く直前の検査も残す（二重の守り）。
   - 入れ替えたら `scroll_y` を 0 に戻し、全体の再描画を頼む。
 - `AppState::close_terminal` から `lists.forget(tid)` を呼ぶ（`viewer.forget` と同じ場所）。
 - `workspace.toml` には書かない。
@@ -188,16 +195,16 @@ pub enum ListOpen {
 
 ### 5.5 入力
 
-- `WidgetId` に `SidebarListRow(u16)`、`SidebarListInsert(u16)`、`SidebarListClose` を足す。当たり判定は区画の枠で切る。
+- `WidgetId` に `SidebarListRow(u64, u16)`、`SidebarListInsert(u64, u16)`、`SidebarListClose(u64)` を足す。`u64` はリストの `rev`、`u16` は行の番号。当たり判定は区画の枠で切る。
 - 操作は既存の行と同じく、左ボタンを押した時点で動く。左以外のボタンは今までどおり捨てる。
 - 当たりの表は前のフレームのものなので、操作には行の番号と `rev` を持たせる。押した時点の `rev` と違えば何もしない（入れ替え直後に別の行が動くのを防ぐ）。
 - **行の本体**（`App::open_list_row`）
-  - ファイル: `spawn_link_probe` に絶対パスを渡し、`LinkProbeJob` に積む。結果は既存の `finish_link_job` が処理する（ビューアで開く / 確認 / 「File not found」の案内）。`resolve_link_target_path` は通らない（CLI が絶対パスにしてある）。
+  - ファイル: `App::queue_link_probe`（リンクのクリックと共用）に絶対パスを渡す。結果は既存の `finish_link_job` が処理する（ビューアで開く / 確認 / 「File not found」の案内）。`resolve_link_target_path` は通らない（CLI が絶対パスにしてある）。そこにある文字の検査（制御文字と見えない書式の文字）は、リストを受け取る時点の `validate` がパスに対して行う。
   - URL: `route_web_link(tid, url, LinkOrigin::List { shown: 表示 }, shift)`。`LinkOrigin::List` は `Osc8` と同じ扱いで、表示が URL そのものでなければ内蔵ブラウザへ行く前に確認を出す。Shift はリンクと同じ意味（設定と逆の行き先）。
 - **入力ボタン**（`App::insert_list_row`）
-  - `sanitize_content(insert)` の結果を `paste_into(tid, .., false)` に渡す。Enter は書かない。前後に空白は足さない。
+  - `sanitize_content(insert)` の結果から制御文字をすべて除き（TAB・CR・LF も落とす）、`paste_into(tid, .., false)` に渡す。Enter は書かない。前後に空白は足さない。
   - ターミナルが終了しているときはボタンを薄く描き、押しても何もしない。
-  - 入れた後、キーボードのフォーカスはターミナルへ行く（続けて打てる）。
+  - 入れた後、キーボードのフォーカスはターミナルへ行く（続けて打てる）。ターミナル本体のクリックと同じ `set_viewer_focused(false)` と `set_browser_focused(false)` を呼ぶ。
 - **ホイール**: `App::wheel_over_sidebar` が x で rail とパネルを分けている所に、y で区画を分ける段を足す。区画の上では区画だけがスクロールする。
 - **ツールチップ**（`App::tooltip_target` に足す）
   - 行: 表示の全文。
@@ -263,4 +270,4 @@ pub enum ListOpen {
 
 - [x] 洋一郎さんのレビュー (2026-11-30)
 - [x] §5.8 の仮の決定 P1〜P7 の確認 (そのまま採用)
-- [ ] 承認後にコミットし、`noriba-plan` へ進む
+- [x] 承認後にコミットし、`noriba-plan` へ進む (2026-11-30)
