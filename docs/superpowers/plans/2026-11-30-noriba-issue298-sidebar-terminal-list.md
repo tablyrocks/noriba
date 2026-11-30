@@ -40,6 +40,21 @@
 - The insert button draws `IconName::Terminal`, the close button `IconName::Close`. No new icon is added.
 - The pane's row and button ids carry the list revision (`SidebarListRow(rev, index)`), which is how "the action carries the index and `rev`" (spec §5.5) is done.
 
+## Amendment 1 (2026-11-30): rows wrap to at most three lines, elided in the middle
+
+Decided by the maintainer after looking at the Task 5 showcase: one line holds too few characters to tell rows apart. Spec §5.4 is updated. Where this section and a task below disagree, this section wins.
+
+- **Row text**: monospace `TextStyle::LabelMd` (the family of the terminal rows), wrapped at the cell limit (a wide character is two cells; no word-boundary search; no font measurement), at most `MAX_LABEL_LINES = 3` lines. A label that needs more keeps its head and its tail around ONE `…`: line 1 is filled from the head, line 3 from the tail, line 2 is the head's continuation + `…` + the text just before line 3's tail. No per-kind rule: `ListPaneRow.truncate` and the `TruncateMode::Start` / `End` choice are removed everywhere (Task 5 and Task 6).
+- **Pure function** (gallery, next to the pane): `pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String>`; 1..=3 lines for a non-empty label; the cells of every line are `<= max_cells`; a label that fits in three lines is returned unchanged when the lines are concatenated; an elided label's concatenation starts with the label's first characters, ends with its last characters and holds exactly one `…`.
+- **Cells per line**: from the label area's width (`inner_width - LABEL_PAD_X - BUTTON_PX`) and the monospace advance of `LabelMd` (size x (0.6 + letter spacing)), minus one cell of safety margin; at least 1.
+- **Row height**: `row_height(lines) = max(BUTTON_PX, 2 * ROW_PAD_Y + lines * LabelMd line height)` with `ROW_PAD_Y = 6.0`, so one line is 28 DIP, two 44, three 60. Rows have different heights: `row_rect(i)` is cumulative, and `content_height` / `height_for` / `max_scroll` take the rows and the pane width, not a row count.
+- **Insert button**: the 28 DIP square at the top right of its row (the first line's band), whatever the row's height.
+- **Drawing**: each line is one `Text` with `TruncateMode::None`, inside the pane's clip.
+- **Hardening from the Task 5 quality review (Round 1)**: `draw` clips everything to the pane rect and draws nothing for a zero or non-finite size; `height_for` and `Sidebar::with_list` never produce a negative or NaN height; a button rect never leaves its row / heading (`min(BUTTON_PX, width)`).
+- **Task 6**: `SidebarListNode.rows` is `Vec<String>` (the labels); the gallery pane wraps them for its placed width in both the build and the draw, so the two agree. Test 1 of Task 6 Step 1 asserts labels, not truncation modes.
+- **Task 8**: `LIST_WHEEL_PX = 3.0 * (SidebarListPane::row_height(1) + SidebarListPane::ROW_GAP_PX)`. The row tooltip (the full label) is what shows an elided label in full.
+- **Task 9**: the pixel scene uses one short label, one that takes two lines and one long enough to be elided.
+
 ## Review Focus
 
 - Every exhaustive `match` on `IpcRequest` compiles and routes the two new variants: `App::dispatch_ipc_request` and `App::answer_messaging_request` (`app/messaging.rs`), `App::answer_ipc_request` (`app/viewer.rs`), `IpcRequest::reply_secs`. Find them with `grep -rn "IpcRequest::" crates/noriba-gui/src crates/noriba-viewer/src`.
