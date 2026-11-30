@@ -1,22 +1,26 @@
 //! The sidebar card (v0.5.16, issue #90): a `Radius::Default` surface card
 //! with a teal hairline border and a Level 1 shadow, split into the 48 DIP
 //! `ProjectRail` on the left and, while expanded, a 1px divider and the
-//! `SidebarPanel` on the right.
+//! `SidebarPanel` on the right. With a `SidebarListPane` (#298), the panel
+//! slot is split and the pane takes the lower part.
 //!
-//! The card only places its two children; each child is the single source of
+//! The card only places its children; each child is the single source of
 //! truth for its own contents. Whatever rect a caller gives the rail or the
 //! panel, `with_rail` / `with_panel` move it to the slot this card computed.
 
 use crate::primitives::{ElevationShadow, Rect, RoundedRect, StrokeSpec};
 use crate::tokens::{Palette, Radius};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{ProjectRail, ProjectRailHit, SidebarPanel, SidebarPanelHit};
+use crate::widgets::{
+    ProjectRail, ProjectRailHit, SidebarListHit, SidebarListPane, SidebarPanel, SidebarPanelHit,
+};
 use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarHit {
     Rail(ProjectRailHit),
     Panel(SidebarPanelHit),
+    List(SidebarListHit),
 }
 
 #[derive(Debug, Clone)]
@@ -25,6 +29,8 @@ pub struct Sidebar {
     pub rail: ProjectRail,
     /// `None` while collapsed.
     pub panel: Option<SidebarPanel>,
+    /// `None` without a list (and always while collapsed).
+    pub list: Option<SidebarListPane>,
 }
 
 impl Sidebar {
@@ -42,7 +48,12 @@ impl Sidebar {
     pub fn new(rect: Rect, collapsed: bool) -> Self {
         let rail = ProjectRail::new(Self::rail_slot(rect)).with_collapsed(collapsed);
         let panel = (!collapsed).then(|| SidebarPanel::new(Self::panel_slot(rect)));
-        Self { rect, rail, panel }
+        Self {
+            rect,
+            rail,
+            panel,
+            list: None,
+        }
     }
 
     fn rail_slot(rect: Rect) -> Rect {
@@ -94,6 +105,41 @@ impl Sidebar {
         self
     }
 
+    /// Puts `pane` in the lower part of the panel slot and gives the panel
+    /// the rest; the panel's scroll is clamped again for its shorter rect.
+    /// Ignored while collapsed and for a pane without rows. Order against
+    /// `with_panel` does not matter.
+    pub fn with_list(mut self, pane: SidebarListPane) -> Self {
+        let Some(panel) = self.panel.take() else {
+            return self;
+        };
+        if pane.rows.is_empty() {
+            self.panel = Some(panel);
+            return self;
+        }
+        let slot = Self::panel_slot(self.rect);
+        let height = SidebarListPane::height_for(pane.rows.len(), slot.height);
+        let upper = Rect::new(slot.x, slot.y, slot.width, slot.height - height);
+        let lower = Rect::new(slot.x, upper.bottom(), slot.width, height);
+        let mut placed = SidebarPanel::new(upper);
+        if let Some(section) = panel.current {
+            placed = placed.with_current(section);
+        }
+        if let Some(section) = panel.elsewhere {
+            placed = placed.with_elsewhere(section);
+        }
+        self.panel = Some(placed.with_scroll_y(panel.scroll_y));
+        let scroll_y = pane.scroll_y;
+        self.list = Some(
+            SidebarListPane {
+                rect: lower,
+                ..pane
+            }
+            .with_scroll_y(scroll_y),
+        );
+        self
+    }
+
     pub fn rail_rect(&self) -> Rect {
         self.rail.rect
     }
@@ -101,6 +147,11 @@ impl Sidebar {
     /// `None` while collapsed.
     pub fn panel_rect(&self) -> Option<Rect> {
         self.panel.as_ref().map(|p| p.rect)
+    }
+
+    /// `None` without a list (and always while collapsed).
+    pub fn list_rect(&self) -> Option<Rect> {
+        self.list.as_ref().map(|l| l.rect)
     }
 
     /// The 1px line right of the rail; `None` while collapsed.
@@ -118,6 +169,12 @@ impl Sidebar {
         let rail = self.rail.rect;
         if point.0 >= rail.x && point.0 < rail.right() {
             return self.rail.hit_test(point).map(SidebarHit::Rail);
+        }
+        if let Some(list) = &self.list {
+            let r = list.rect;
+            if point.0 >= r.x && point.0 < r.right() && point.1 >= r.y && point.1 < r.bottom() {
+                return list.hit_test(point).map(SidebarHit::List);
+            }
         }
         self.panel.as_ref()?.hit_test(point).map(SidebarHit::Panel)
     }
@@ -157,6 +214,9 @@ impl Sidebar {
         }
         if let Some(panel) = &self.panel {
             panel.draw(canvas, fonts, palette);
+        }
+        if let Some(list) = &self.list {
+            list.draw(canvas, fonts, palette);
         }
     }
 }
@@ -287,5 +347,92 @@ mod tests {
             .with_panel(SidebarPanel::new(Rect::default()));
         assert!(s.panel.is_none());
         assert_eq!(s.hit_test((100.0, 40.0)), None);
+    }
+
+    #[test]
+    fn a_list_takes_the_lower_part_of_the_panel_slot() {
+        use crate::primitives::TruncateMode;
+        use crate::widgets::{ListPaneRow, SidebarListHit, SidebarListPane};
+        let rows = |n: usize| -> Vec<ListPaneRow> {
+            (0..n)
+                .map(|i| ListPaneRow {
+                    label: format!("r{i}"),
+                    truncate: TruncateMode::End,
+                })
+                .collect()
+        };
+        let plain = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false);
+        assert_eq!(plain.list_rect(), None);
+        assert_eq!(plain.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
+
+        let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_list(SidebarListPane::new(Rect::default(), "LIST · 3", rows(3)));
+        assert_eq!(s.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 467.0)));
+        assert_eq!(s.list_rect(), Some(Rect::new(49.0, 467.0, 239.0, 133.0)));
+
+        let capped = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
+            SidebarListPane::new(Rect::default(), "LIST · 50", rows(50)).with_scroll_y(1e9),
+        );
+        assert_eq!(
+            capped.list_rect(),
+            Some(Rect::new(49.0, 300.0, 239.0, 300.0))
+        );
+        let pane = capped.list.as_ref().unwrap();
+        assert_eq!(pane.scroll_y, pane.max_scroll());
+        let hit = pane.row_rect(49).unwrap();
+        assert_eq!(
+            capped.hit_test((hit.x + 10.0, hit.y + 14.0)),
+            Some(SidebarHit::List(SidebarListHit::Row(49)))
+        );
+    }
+
+    #[test]
+    fn with_panel_after_with_list_keeps_the_shrunk_slot_and_reclamps_the_scroll() {
+        use crate::primitives::TruncateMode;
+        use crate::widgets::{ListPaneRow, SidebarListPane};
+        let items = (0..30)
+            .map(|i| TerminalListItem::new(Rect::default(), format!("t{i}")))
+            .collect();
+        let panel = SidebarPanel::new(Rect::default())
+            .with_current(PanelSection {
+                heading: "X · 30".into(),
+                items,
+            })
+            .with_scroll_y(5_000.0);
+        let pane = SidebarListPane::new(
+            Rect::default(),
+            "LIST · 1",
+            vec![ListPaneRow {
+                label: "a".into(),
+                truncate: TruncateMode::End,
+            }],
+        );
+        let a = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_list(pane.clone())
+            .with_panel(panel.clone());
+        let b = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_panel(panel)
+            .with_list(pane);
+        for s in [&a, &b] {
+            let p = s.panel.as_ref().unwrap();
+            assert_eq!(p.rect.height, 600.0 - SidebarListPane::content_height(1));
+            assert!(p.scroll_y <= p.max_scroll());
+        }
+        let pa = a.panel.as_ref().unwrap();
+        assert_eq!(pa.scroll_y, pa.max_scroll());
+    }
+
+    #[test]
+    fn a_list_given_to_a_collapsed_card_or_without_rows_is_ignored() {
+        use crate::widgets::SidebarListPane;
+        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true).with_list(
+            SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
+        );
+        assert!(collapsed.list.is_none());
+        let empty = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
+            SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
+        );
+        assert!(empty.list.is_none());
+        assert_eq!(empty.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
     }
 }

@@ -25,6 +25,7 @@ pub mod project_rail;
 pub mod remote_input_panel;
 pub mod scaled_terminal_renderer;
 pub mod sidebar;
+pub mod sidebar_list_pane;
 pub mod sidebar_panel;
 pub mod splitter;
 pub mod status_badges;
@@ -61,6 +62,7 @@ pub use remote_input_panel::{
 };
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
+pub use sidebar_list_pane::{ListPaneRow, SidebarListHit, SidebarListPane};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{

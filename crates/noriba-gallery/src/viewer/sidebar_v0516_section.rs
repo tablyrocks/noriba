@@ -7,8 +7,8 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
-    BadgeKind, PanelSection, ProjectRail, RailDragView, RailTile, Sidebar, SidebarPanel,
-    TerminalBadges, TerminalListItem, WaitKind, heading_text,
+    BadgeKind, ListPaneRow, PanelSection, ProjectRail, RailDragView, RailTile, Sidebar,
+    SidebarListPane, SidebarPanel, TerminalBadges, TerminalListItem, WaitKind, heading_text,
 };
 use noriba_render::Canvas;
 
@@ -19,10 +19,15 @@ const V0516_CARD_H: f32 = 520.0;
 const V0516_NOTE_H: f32 = 24.0;
 const V0516_ROW_PITCH: f32 = TerminalListItem::HEIGHT_PX + 8.0;
 const V0516_ROWS_WRAP_H: f32 = 16.0 + V0516_ROW_PITCH * 3.0 - 8.0;
+const V0516_LIST_ROW_H: f32 = 24.0 + V0516_CARD_H;
 
 /// Height of the section with the row column wrapped (the tallest case).
-pub(super) const HEIGHT: f32 =
-    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + V0516_ROWS_WRAP_H + SECTION_GAP;
+pub(super) const HEIGHT: f32 = CAPTION_HEIGHT
+    + V0516_NOTE_H
+    + V0516_CARD_H
+    + V0516_ROWS_WRAP_H
+    + V0516_LIST_ROW_H
+    + SECTION_GAP;
 
 fn v0516_item(
     name: &str,
@@ -64,7 +69,7 @@ pub(super) fn draw_sidebar_v0516_section(
         fonts,
         palette,
         y,
-        "Sidebar v0.5.16 — expanded (288px) | collapsed (48px) | row variants",
+        "Sidebar v0.5.16 — expanded (288px) | collapsed (48px) | row variants | list pane (#298)",
     );
     y += CAPTION_HEIGHT;
     Text::new(
@@ -207,8 +212,8 @@ pub(super) fn draw_sidebar_v0516_section(
     .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
     .with_panel(
         SidebarPanel::new(Rect::default())
-            .with_current(current)
-            .with_elsewhere(elsewhere),
+            .with_current(current.clone())
+            .with_elsewhere(elsewhere.clone()),
     );
     sidebar.draw(canvas, fonts, palette, level1);
     let card = sidebar.rect;
@@ -296,5 +301,74 @@ pub(super) fn draw_sidebar_v0516_section(
     }
 
     let rows_h = if wraps { V0516_ROWS_WRAP_H } else { 0.0 };
-    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + SECTION_GAP
+
+    // List pane (#298): 3-row list, and 40-row list capped at half the panel and scrolled
+    // with disabled insert buttons.
+    let list_y = y + V0516_CARD_H + rows_h + 24.0;
+    let short_rows = vec![
+        ListPaneRow {
+            label: "~/projects/noriba/crates/noriba-gallery/src/widgets/sidebar_list_pane.rs"
+                .into(),
+            truncate: TruncateMode::Start,
+        },
+        ListPaneRow {
+            label: "Per-terminal sidebar list with open and insert actions (#298)".into(),
+            truncate: TruncateMode::End,
+        },
+        ListPaneRow {
+            label: "README.md".into(),
+            truncate: TruncateMode::End,
+        },
+    ];
+    Sidebar::new(
+        Rect::new(
+            CANVAS_PAD_X,
+            list_y,
+            Sidebar::DEFAULT_WIDTH_PX,
+            V0516_CARD_H,
+        ),
+        false,
+    )
+    .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+    .with_panel(
+        SidebarPanel::new(Rect::default())
+            .with_current(current.clone())
+            .with_elsewhere(elsewhere.clone()),
+    )
+    .with_list(SidebarListPane::new(
+        Rect::default(),
+        "FILES · 3",
+        short_rows,
+    ))
+    .draw(canvas, fonts, palette, level1);
+
+    let many_rows: Vec<ListPaneRow> = (1..=40)
+        .map(|i| ListPaneRow {
+            label: format!("Issue #{i} — sidebar list item"),
+            truncate: TruncateMode::End,
+        })
+        .collect();
+    Sidebar::new(
+        Rect::new(
+            CANVAS_PAD_X + Sidebar::DEFAULT_WIDTH_PX + 40.0,
+            list_y,
+            Sidebar::DEFAULT_WIDTH_PX,
+            V0516_CARD_H,
+        ),
+        false,
+    )
+    .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+    .with_panel(
+        SidebarPanel::new(Rect::default())
+            .with_current(current.clone())
+            .with_elsewhere(elsewhere.clone()),
+    )
+    .with_list(
+        SidebarListPane::new(Rect::default(), "ISSUES · 40", many_rows)
+            .with_scroll_y(45.0)
+            .with_insert_enabled(false),
+    )
+    .draw(canvas, fonts, palette, level1);
+
+    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + V0516_LIST_ROW_H + SECTION_GAP
 }
