@@ -1,4 +1,4 @@
-//! `noriba-cli` msg send against stdin pipes (#294). The real `noriba-cli`
+//! `noriba-cli msg send` against stdin pipes (#294). The real `noriba-cli`
 //! binary runs against an in-process `IpcServer` on a unique endpoint; it
 //! touches no user data. The GUI `noriba` is never launched.
 
