@@ -112,7 +112,7 @@ impl fmt::Display for RowError {
             RowError::Target(e) => f.write_str(&text_reason("target", e)),
             RowError::RelativePath => f.write_str("the file path is not absolute"),
             RowError::Path(e) => f.write_str(&text_reason("file path", e)),
-            RowError::Url => f.write_str("the URL is not an http or https address"),
+            RowError::Url => f.write_str("the URL is not a web address noriba can open"),
         }
     }
 }
@@ -378,7 +378,7 @@ mod tests {
         );
         assert_eq!(
             ListError::Url(2).to_string(),
-            "row 2: the URL is not an http or https address"
+            "row 2: the URL is not a web address noriba can open"
         );
         assert_eq!(
             ListError::Title(TextError::Empty).to_string(),
