@@ -56,13 +56,15 @@ tests = [
 
 [[item]]
 id = "MSG-005"
-title = "CLI parsing: view/open/close aliases, msg join (--role / --desc / --auto-enter / --raw) / leave / status / list / send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
+title = "CLI parsing: view/open/close aliases, msg join (--role / --desc / --auto-enter / --raw) / leave / status / list / send forms, flag values never taken as positionals, --flag=value and -- forms, a positional message is used even with piped stdin, a lone `-` message (also after `--`) is parsed as stdin read to its end (#294), a piped message drops one trailing newline, unknown flags / subcommands / stray arguments and --json are usage errors, no passcode flag exists"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::args::tests::send_with_a_positional_message_never_needs_stdin",
   "noriba-gui[bin:noriba-cli]::args::tests::send_without_a_message_defers_to_stdin",
+  "noriba-gui[bin:noriba-cli]::args::tests::a_dash_message_reads_stdin_to_its_end",
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_piped_message_is_sent_without_its_trailing_newline",
   "noriba-gui[bin:noriba-cli]::args::tests::flag_values_are_never_taken_as_positionals",
   "noriba-gui[bin:noriba-cli]::args::tests::send_needs_a_target_unless_all",
   "noriba-gui[bin:noriba-cli]::args::tests::send_rejects_a_target_id_together_with_a_role_and_extra_positionals",
@@ -1195,4 +1197,54 @@ kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::mirror_publish::a_due_delivery_deadline_wakes_a_minimized_window",
   "noriba-gui[lib]::app::tests::mirror_publish::a_pending_delivery_deadline_is_asked_for_behind_a_stale_one_while_minimized",
+]
+
+[[item]]
+id = "MSG-065"
+title = "msg send without <MSG> gives up on a silent stdin (#294): on a stdin pipe that stays open and delivers nothing it exits 2 after 5 s with a diagnostic naming the target as parsed (<ID> / --role / --all) and sends nothing; the wait bounds only the first arrival, so a later gap longer than the wait is still read through; a stdin that ends at once is refused as an empty message; a read error ends the input like EOF; stdin that is not UTF-8 becomes an empty message"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_msg_stdin]::an_open_pipe_without_a_message_gives_up_after_five_seconds",
+  "noriba-gui[test:noriba_cli_msg_stdin]::an_empty_pipe_is_refused_at_once",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::an_open_pipe_without_data_gives_up_after_the_wait",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::an_immediate_end_is_an_empty_input",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::data_then_end_is_read_whole",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::the_wait_only_bounds_the_first_arrival",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::a_read_error_ends_the_input_like_eof",
+  "noriba-gui[bin:noriba-cli]::tests::the_no_input_diagnostic_names_the_parsed_target",
+  "noriba-gui[bin:noriba-cli]::tests::stdin_bytes_become_the_message_and_bad_utf8_becomes_empty",
+]
+
+[[item]]
+id = "MSG-066"
+title = "msg send with `-` as <MSG> (#294): the stdin read without a wait, which `-` uses, still takes a first chunk that arrives late, and a message piped to `msg send --role <ROLE> -` is sent without its trailing newline"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::without_a_wait_a_late_first_chunk_is_still_read",
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_dash_message_is_read_from_the_pipe",
+]
+
+[[item]]
+id = "MSG-067"
+title = "An open, silent stdin pipe holds up neither msg send with a message argument nor msg list (#294): each sends its request and exits 0 within 4 s while the pipe stays open"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_message_argument_never_waits_for_an_open_pipe",
+  "noriba-gui[test:noriba_cli_msg_stdin]::msg_list_ignores_an_open_pipe",
+]
+
+[[item]]
+id = "MSG-068"
+title = "msg send --help tells that without <MSG> stdin must deliver its first data or end within 5 s, that `-` as <MSG> waits for stdin however long it takes, and shows a `slow-command | noriba-cli msg send --role mac -` example; the top-level --help carries the `-` note (#294)"
+introduced = "v0.10.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::usage::tests::send_help_tells_about_the_stdin_wait_and_the_dash",
 ]
