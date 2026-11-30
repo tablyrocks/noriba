@@ -62,7 +62,9 @@ pub use remote_input_panel::{
 };
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
-pub use sidebar_list_pane::{ListPaneRow, SidebarListHit, SidebarListPane};
+pub use sidebar_list_pane::{
+    ListPaneRow, MAX_LABEL_LINES, SidebarListHit, SidebarListPane, wrap_label,
+};
 pub use sidebar_panel::{PanelSection, SidebarPanel, SidebarPanelHit, heading_text};
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{

@@ -1,6 +1,7 @@
 //! The sidebar's list pane (#298): one terminal's list under a heading, in
 //! the lower part of the panel slot, with its own vertical scroll. Each row
-//! is a label and an insert button; the heading carries a close button.
+//! is a label (wrapped to at most three lines, elided in the middle) and an
+//! insert button; the heading carries a close button.
 //!
 //! The pane draws no card; the enclosing `Sidebar` does. It is the single
 //! source of truth for the geometry of its heading, rows and buttons.
@@ -10,13 +11,108 @@ use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize};
 use noriba_render::{Bounds, Canvas, ClipShape};
+use noriba_terminal::char_cell_width;
+
+/// Most lines a row's label is shown on.
+pub const MAX_LABEL_LINES: usize = 3;
+
+const MONO_CELL_EM: f32 = 0.6;
+
+/// The lines of `label` for a row `max_cells` wide. Lines break at the cell
+/// limit (a wide character is two cells; no word-boundary search). A label
+/// that needs more than `MAX_LABEL_LINES` lines keeps its head and its tail
+/// around one `…`: line 1 is filled from the head, line 3 from the tail,
+/// line 2 is the head's continuation, `…`, and the text just before line 3.
+pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String> {
+    let limit = max_cells.max(2);
+    if label.is_empty() {
+        return vec![String::new()];
+    }
+
+    let chars: Vec<(char, usize)> = label
+        .chars()
+        .map(|c| (c, char_cell_width(c) as usize))
+        .collect();
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    let mut cells = 0;
+    for (i, &(_, w)) in chars.iter().enumerate() {
+        if cells + w > limit && i > start {
+            lines.push((start, i));
+            start = i;
+            cells = w;
+        } else {
+            cells += w;
+        }
+    }
+    if start < chars.len() {
+        lines.push((start, chars.len()));
+    }
+
+    if lines.len() <= MAX_LABEL_LINES {
+        return lines
+            .into_iter()
+            .map(|(s, e)| chars[s..e].iter().map(|&(c, _)| c).collect())
+            .collect();
+    }
+
+    // Line 1: greedy first line.
+    let (l1_s, l1_e) = lines[0];
+    let line1: String = chars[l1_s..l1_e].iter().map(|&(c, _)| c).collect();
+
+    // Line 3: longest suffix from the end that fits `limit`.
+    let mut l3_s = chars.len();
+    let mut l3_cells = 0;
+    while l3_s > l1_e {
+        let w = chars[l3_s - 1].1;
+        if l3_cells + w > limit {
+            break;
+        }
+        l3_s -= 1;
+        l3_cells += w;
+    }
+    let line3: String = chars[l3_s..].iter().map(|&(c, _)| c).collect();
+
+    // Line 2: `<left>…<right>` from `chars[l1_e..l3_s]`.
+    let mid_budget = limit.saturating_sub(1);
+    let left_budget = mid_budget.div_ceil(2);
+    let mut left_end = l1_e;
+    let mut left_cells = 0;
+    while left_end < l3_s {
+        let w = chars[left_end].1;
+        if left_cells + w > left_budget {
+            break;
+        }
+        left_end += 1;
+        left_cells += w;
+    }
+
+    let right_budget = mid_budget.saturating_sub(left_cells);
+    let mut right_start = l3_s;
+    let mut right_cells = 0;
+    while right_start > left_end {
+        let w = chars[right_start - 1].1;
+        if right_cells + w > right_budget {
+            break;
+        }
+        right_start -= 1;
+        right_cells += w;
+    }
+
+    let mut line2: String = chars[l1_e..left_end].iter().map(|&(c, _)| c).collect();
+    line2.push('…');
+    for &(c, _) in &chars[right_start..l3_s] {
+        line2.push(c);
+    }
+
+    vec![line1, line2, line3]
+}
 
 /// One row as the pane shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListPaneRow {
     pub label: String,
-    /// `Start` keeps a path's file name; `End` keeps a title's beginning.
-    pub truncate: TruncateMode,
+    pub lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,16 +141,26 @@ impl SidebarListPane {
     /// Pad above the heading, below the last row and left / right of rows.
     pub const PAD_PX: f32 = 8.0;
     pub const HEADING_PX: f32 = 28.0;
-    pub const ROW_PX: f32 = 28.0;
     pub const ROW_GAP_PX: f32 = 2.0;
     /// The insert and close buttons (`IconButtonSize::Sm`).
     pub const BUTTON_PX: f32 = 28.0;
     /// Left pad of a row's label inside the row.
     pub const LABEL_PAD_X: f32 = 12.0;
+    /// Top and bottom pad of a row's label inside the row.
+    pub const ROW_PAD_Y: f32 = 6.0;
+    pub const LABEL_STYLE: TextStyle = TextStyle::LabelMd;
     pub const INSERT_LABEL: &'static str = "Insert into terminal";
     pub const CLOSE_LABEL: &'static str = "Close list";
 
-    pub fn new(rect: Rect, heading: impl Into<String>, rows: Vec<ListPaneRow>) -> Self {
+    pub fn new(rect: Rect, heading: impl Into<String>, labels: Vec<String>) -> Self {
+        let cells = Self::cells_for_width(rect.width);
+        let rows = labels
+            .into_iter()
+            .map(|label| {
+                let lines = wrap_label(&label, cells);
+                ListPaneRow { label, lines }
+            })
+            .collect();
         Self {
             rect,
             heading: heading.into(),
@@ -62,6 +168,18 @@ impl SidebarListPane {
             scroll_y: 0.0,
             insert_enabled: true,
         }
+    }
+
+    /// Moves the pane to `rect`, re-wraps its rows for the new width, and
+    /// clamps `scroll_y`.
+    pub fn placed(mut self, rect: Rect) -> Self {
+        let cells = Self::cells_for_width(rect.width);
+        for row in &mut self.rows {
+            row.lines = wrap_label(&row.label, cells);
+        }
+        self.rect = rect;
+        let scroll_y = self.scroll_y;
+        self.with_scroll_y(scroll_y)
     }
 
     /// Clamps to `0..=max_scroll()`; NaN becomes 0.
@@ -79,15 +197,41 @@ impl SidebarListPane {
         self
     }
 
-    /// Height of a pane that shows all `rows` rows without scrolling.
-    pub fn content_height(rows: usize) -> f32 {
-        Self::DIVIDER_PX + Self::PAD_PX + Self::HEADING_PX + rows_height(rows) + Self::PAD_PX
+    pub fn row_height(lines: usize) -> f32 {
+        let n = lines.clamp(1, MAX_LABEL_LINES) as f32;
+        Self::BUTTON_PX.max(2.0 * Self::ROW_PAD_Y + n * Self::LABEL_STYLE.line_height_px())
+    }
+
+    pub fn cells_for_width(pane_width: f32) -> usize {
+        let area = (pane_width - 2.0 * Self::PAD_PX - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
+        let cell =
+            Self::LABEL_STYLE.size_px() * (MONO_CELL_EM + Self::LABEL_STYLE.letter_spacing_em());
+        let fit = (area / cell).floor() as usize;
+        fit.saturating_sub(1).max(2)
+    }
+
+    /// Height of a pane that shows all `labels` without scrolling at `pane_width`.
+    pub fn content_height(labels: &[String], pane_width: f32) -> f32 {
+        let cells = Self::cells_for_width(pane_width);
+        let rows_h = if labels.is_empty() {
+            0.0
+        } else {
+            let sum: f32 = labels
+                .iter()
+                .map(|l| Self::row_height(wrap_label(l, cells).len()))
+                .sum();
+            sum + (labels.len() - 1) as f32 * Self::ROW_GAP_PX
+        };
+        Self::DIVIDER_PX + Self::PAD_PX + Self::HEADING_PX + rows_h + Self::PAD_PX
     }
 
     /// The pane's height in a panel slot `panel_height` tall: its content,
-    /// at most half the slot (#298 D7).
-    pub fn height_for(rows: usize, panel_height: f32) -> f32 {
-        Self::content_height(rows)
+    /// at most half the slot (#298 D7). Returns 0 for NaN or non-positive `panel_height`.
+    pub fn height_for(labels: &[String], pane_width: f32, panel_height: f32) -> f32 {
+        if panel_height.is_nan() || panel_height <= 0.0 {
+            return 0.0;
+        }
+        Self::content_height(labels, pane_width)
             .min((panel_height / 2.0).floor())
             .max(0.0)
     }
@@ -112,12 +256,8 @@ impl SidebarListPane {
 
     pub fn close_rect(&self) -> Rect {
         let h = self.heading_rect();
-        Rect::new(
-            h.right() - Self::BUTTON_PX,
-            h.y,
-            Self::BUTTON_PX,
-            Self::BUTTON_PX,
-        )
+        let w = Self::BUTTON_PX.min(h.width);
+        Rect::new(h.right() - w, h.y, w, Self::BUTTON_PX)
     }
 
     /// Where rows are visible: below the heading, down to the pane's bottom.
@@ -131,32 +271,42 @@ impl SidebarListPane {
         )
     }
 
+    fn total_rows_height(&self) -> f32 {
+        if self.rows.is_empty() {
+            return 0.0;
+        }
+        let sum: f32 = self
+            .rows
+            .iter()
+            .map(|r| Self::row_height(r.lines.len()))
+            .sum();
+        sum + (self.rows.len() - 1) as f32 * Self::ROW_GAP_PX
+    }
+
     pub fn max_scroll(&self) -> f32 {
-        (rows_height(self.rows.len()) + Self::PAD_PX - self.rows_view().height).max(0.0)
+        (self.total_rows_height() + Self::PAD_PX - self.rows_view().height).max(0.0)
     }
 
     /// A row's rect with the scroll applied; rows outside `rows_view` are
     /// still listed and are clipped by `draw`.
     pub fn row_rect(&self, index: usize) -> Option<Rect> {
-        if index >= self.rows.len() {
-            return None;
-        }
+        let row = self.rows.get(index)?;
+        let y_offset: f32 = self.rows[..index]
+            .iter()
+            .map(|r| Self::row_height(r.lines.len()) + Self::ROW_GAP_PX)
+            .sum();
         Some(Rect::new(
             self.rect.x + Self::PAD_PX,
-            self.rows_view().y + index as f32 * (Self::ROW_PX + Self::ROW_GAP_PX) - self.scroll_y,
+            self.rows_view().y + y_offset - self.scroll_y,
             self.inner_width(),
-            Self::ROW_PX,
+            Self::row_height(row.lines.len()),
         ))
     }
 
     pub fn insert_rect(&self, index: usize) -> Option<Rect> {
         let row = self.row_rect(index)?;
-        Some(Rect::new(
-            row.right() - Self::BUTTON_PX,
-            row.y,
-            Self::BUTTON_PX,
-            Self::BUTTON_PX,
-        ))
+        let w = Self::BUTTON_PX.min(row.width);
+        Some(Rect::new(row.right() - w, row.y, w, Self::BUTTON_PX))
     }
 
     /// The close button, then each visible row's button before its body.
@@ -185,6 +335,19 @@ impl SidebarListPane {
     /// Divider, heading, close button, then the rows clipped to
     /// `rows_view`. Draws no card and no hover (the caller overlays it).
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        if !self.rect.width.is_finite()
+            || !self.rect.height.is_finite()
+            || self.rect.width <= 0.0
+            || self.rect.height <= 0.0
+        {
+            return;
+        }
+
+        canvas.push_clip(ClipShape::Rect {
+            bounds: Bounds::from(self.rect),
+            antialiased: true,
+        });
+
         // Radius::Full on a 1px-tall rect is a plain line.
         RoundedRect {
             rect: self.divider_rect(),
@@ -210,50 +373,67 @@ impl SidebarListPane {
         )
         .with_truncate(TruncateMode::End)
         .draw(canvas, fonts);
-        IconButton::new(self.close_rect(), IconName::Close)
-            .with_size(IconButtonSize::Sm)
-            .draw(canvas, fonts, palette);
+
+        let close = self.close_rect();
+        if close.width > 0.0 {
+            IconButton::new(close, IconName::Close)
+                .with_size(IconButtonSize::Sm)
+                .draw(canvas, fonts, palette);
+        }
 
         let view = self.rows_view();
-        canvas.push_clip(ClipShape::Rect {
-            bounds: Bounds::from(view),
-            antialiased: true,
-        });
-        let style = TextStyle::BodySm;
-        let lh = style.line_height_px();
-        let button_state = if self.insert_enabled {
-            InteractionState::Idle
-        } else {
-            InteractionState::Disabled
-        };
-        for (i, row) in self.rows.iter().enumerate() {
-            let Some(rect) = self.row_rect(i) else {
-                continue;
+        if view.width > 0.0 && view.height > 0.0 {
+            canvas.push_clip(ClipShape::Rect {
+                bounds: Bounds::from(view),
+                antialiased: true,
+            });
+            let lh = Self::LABEL_STYLE.line_height_px();
+            let button_state = if self.insert_enabled {
+                InteractionState::Idle
+            } else {
+                InteractionState::Disabled
             };
-            if rect.bottom() <= view.y || rect.y >= view.bottom() {
-                continue;
+            for (i, row) in self.rows.iter().enumerate() {
+                let Some(rect) = self.row_rect(i) else {
+                    continue;
+                };
+                if rect.bottom() <= view.y || rect.y >= view.bottom() {
+                    continue;
+                }
+                let label_width = (rect.width - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
+                let text_h = row.lines.len() as f32 * lh;
+                let base_y = if rect.height > text_h + 2.0 * Self::ROW_PAD_Y {
+                    rect.y + (rect.height - text_h) / 2.0
+                } else {
+                    rect.y + Self::ROW_PAD_Y
+                };
+                for (line_idx, line) in row.lines.iter().enumerate() {
+                    Text::new(
+                        Rect::new(
+                            rect.x + Self::LABEL_PAD_X,
+                            base_y + line_idx as f32 * lh,
+                            label_width,
+                            lh,
+                        ),
+                        line.clone(),
+                        Self::LABEL_STYLE,
+                        palette.on_surface,
+                    )
+                    .with_truncate(TruncateMode::None)
+                    .draw(canvas, fonts);
+                }
+                if let Some(button) = self.insert_rect(i)
+                    && button.width > 0.0
+                {
+                    IconButton::new(button, IconName::Terminal)
+                        .with_size(IconButtonSize::Sm)
+                        .with_state(button_state)
+                        .draw(canvas, fonts, palette);
+                }
             }
-            let label_width = (rect.width - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
-            Text::new(
-                Rect::new(
-                    rect.x + Self::LABEL_PAD_X,
-                    rect.y + (rect.height - lh) / 2.0,
-                    label_width,
-                    lh,
-                ),
-                row.label.clone(),
-                style,
-                palette.on_surface,
-            )
-            .with_truncate(row.truncate)
-            .draw(canvas, fonts);
-            if let Some(button) = self.insert_rect(i) {
-                IconButton::new(button, IconName::Terminal)
-                    .with_size(IconButtonSize::Sm)
-                    .with_state(button_state)
-                    .draw(canvas, fonts, palette);
-            }
+            canvas.pop_clip();
         }
+
         canvas.pop_clip();
     }
 }
@@ -262,45 +442,111 @@ fn contains(r: Rect, (x, y): (f32, f32)) -> bool {
     x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
 }
 
-/// Height of `n` stacked rows with the gaps between them; 0 for none.
-fn rows_height(n: usize) -> f32 {
-    if n == 0 {
-        return 0.0;
-    }
-    n as f32 * SidebarListPane::ROW_PX + (n - 1) as f32 * SidebarListPane::ROW_GAP_PX
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn rows(n: usize) -> Vec<ListPaneRow> {
-        (0..n)
-            .map(|i| ListPaneRow {
-                label: format!("row {i}"),
-                truncate: TruncateMode::End,
-            })
-            .collect()
+    fn labels(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("row {i}")).collect()
     }
 
     fn pane(n: usize, height: f32) -> SidebarListPane {
-        SidebarListPane::new(Rect::new(49.0, 300.0, 239.0, height), "LIST · 3", rows(n))
+        SidebarListPane::new(Rect::new(49.0, 300.0, 239.0, height), "LIST · 3", labels(n))
+    }
+
+    #[test]
+    fn wrap_label_keeps_one_to_three_lines_unchanged() {
+        assert_eq!(wrap_label("", 10), vec![""]);
+        assert_eq!(wrap_label("hello", 10), vec!["hello"]);
+        assert_eq!(
+            wrap_label("abcdefghij1234567890xyz", 10),
+            vec!["abcdefghij", "1234567890", "xyz"]
+        );
+        // Exactly 3 lines: no ellipsis.
+        let exact = "a".repeat(30);
+        let wrapped = wrap_label(&exact, 10);
+        assert_eq!(wrapped.len(), 3);
+        assert_eq!(wrapped.concat(), exact);
+        assert!(!wrapped.concat().contains('…'));
+    }
+
+    #[test]
+    fn wrap_label_elides_four_or_more_lines_in_the_middle() {
+        // 3 lines + 1 char -> elided.
+        let over = "0123456789abcdefghijABCDEFGHIJX";
+        let wrapped = wrap_label(over, 10);
+        assert_eq!(wrapped.len(), 3);
+        assert_eq!(wrapped[0], "0123456789");
+        assert_eq!(wrapped[2], "BCDEFGHIJX");
+        assert!(wrapped[1].contains('…'));
+        assert!(wrapped[1].starts_with("abcde"));
+        assert!(wrapped[1].ends_with('A'));
+        for line in &wrapped {
+            assert!(
+                line.chars()
+                    .map(|c| char_cell_width(c) as usize)
+                    .sum::<usize>()
+                    <= 10
+            );
+        }
+    }
+
+    #[test]
+    fn wrap_label_handles_wide_chars_and_tiny_max_cells() {
+        // Japanese wide chars (2 cells each).
+        let jp = "あいうえおかきくけこ"; // 20 cells
+        let wrapped = wrap_label(jp, 5); // 2 chars (4 cells) per line -> 5 lines -> elided to 3
+        assert_eq!(wrapped.len(), 3);
+        assert_eq!(wrapped[0], "あい");
+        assert_eq!(wrapped[2], "けこ");
+        assert!(wrapped[1].contains('…'));
+        for line in &wrapped {
+            assert!(
+                line.chars()
+                    .map(|c| char_cell_width(c) as usize)
+                    .sum::<usize>()
+                    <= 5
+            );
+        }
+
+        // Mixed ASCII + wide char straddling line end.
+        let mixed = "aあbいc"; // 1+2+1+2+1 = 7 cells
+        let w2 = wrap_label(mixed, 2);
+        for line in &w2 {
+            assert!(
+                line.chars()
+                    .map(|c| char_cell_width(c) as usize)
+                    .sum::<usize>()
+                    <= 2
+            );
+        }
+
+        // max_cells 0 or 1 treated as 2.
+        assert_eq!(wrap_label("あいう", 0), wrap_label("あいう", 2));
+        assert_eq!(wrap_label("あいう", 1), wrap_label("あいう", 2));
     }
 
     #[test]
     fn the_height_follows_the_rows_up_to_half_the_panel() {
-        assert_eq!(
-            SidebarListPane::content_height(3),
-            1.0 + 8.0 + 28.0 + 28.0 * 3.0 + 2.0 * 2.0 + 8.0
-        );
-        assert_eq!(SidebarListPane::height_for(3, 600.0), 133.0);
-        assert_eq!(SidebarListPane::height_for(50, 600.0), 300.0);
-        assert_eq!(SidebarListPane::height_for(50, 601.0), 300.0);
-        assert_eq!(SidebarListPane::height_for(3, -4.0), 0.0);
+        let l3 = labels(3);
+        let expected_3 = SidebarListPane::DIVIDER_PX
+            + SidebarListPane::PAD_PX
+            + SidebarListPane::HEADING_PX
+            + 3.0 * SidebarListPane::row_height(1)
+            + 2.0 * SidebarListPane::ROW_GAP_PX
+            + SidebarListPane::PAD_PX;
+        assert_eq!(SidebarListPane::content_height(&l3, 239.0), expected_3);
+        assert_eq!(SidebarListPane::height_for(&l3, 239.0, 600.0), expected_3);
+        let l50 = labels(50);
+        assert_eq!(SidebarListPane::height_for(&l50, 239.0, 600.0), 300.0);
+        assert_eq!(SidebarListPane::height_for(&l50, 239.0, 601.0), 300.0);
+        assert_eq!(SidebarListPane::height_for(&l3, 239.0, -4.0), 0.0);
+        assert_eq!(SidebarListPane::height_for(&l3, 239.0, f32::NAN), 0.0);
     }
 
     #[test]
     fn the_heading_the_close_button_and_the_rows_have_fixed_places() {
+        let h1 = SidebarListPane::row_height(1);
         let p = pane(3, 133.0);
         assert_eq!(p.divider_rect(), Rect::new(49.0, 300.0, 239.0, 1.0));
         assert_eq!(p.heading_rect(), Rect::new(57.0, 309.0, 223.0, 28.0));
@@ -309,24 +555,55 @@ mod tests {
             Rect::new(57.0 + 223.0 - 28.0, 309.0, 28.0, 28.0)
         );
         assert_eq!(p.rows_view(), Rect::new(49.0, 337.0, 239.0, 96.0));
-        assert_eq!(p.row_rect(0), Some(Rect::new(57.0, 337.0, 223.0, 28.0)));
-        assert_eq!(p.row_rect(1).unwrap().y, 367.0);
-        assert_eq!(p.insert_rect(2), Some(Rect::new(252.0, 397.0, 28.0, 28.0)));
+        assert_eq!(p.row_rect(0), Some(Rect::new(57.0, 337.0, 223.0, h1)));
+        assert_eq!(
+            p.row_rect(1).unwrap().y,
+            337.0 + h1 + SidebarListPane::ROW_GAP_PX
+        );
+        assert_eq!(
+            p.insert_rect(2),
+            Some(Rect::new(
+                252.0,
+                337.0 + 2.0 * (h1 + SidebarListPane::ROW_GAP_PX),
+                28.0,
+                28.0
+            ))
+        );
         assert_eq!(p.row_rect(3), None);
         assert_eq!(p.max_scroll(), 0.0);
+    }
+
+    #[test]
+    fn variable_height_rows_stack_and_placed_rewraps() {
+        let long = "a".repeat(60);
+        let wide = SidebarListPane::new(
+            Rect::new(0.0, 0.0, 300.0, 300.0),
+            "LIST · 2",
+            vec!["short".into(), long],
+        );
+        let r0 = wide.row_rect(0).unwrap();
+        let r1 = wide.row_rect(1).unwrap();
+        assert_eq!(r0.height, SidebarListPane::row_height(1));
+        assert_eq!(r1.y, r0.bottom() + SidebarListPane::ROW_GAP_PX);
+        assert!(wide.rows[1].lines.len() >= 2);
+
+        let narrow = wide.clone().placed(Rect::new(0.0, 0.0, 140.0, 300.0));
+        assert!(narrow.rows[1].lines.len() >= wide.rows[1].lines.len());
     }
 
     #[test]
     fn a_capped_pane_scrolls_its_rows_and_clamps() {
         let p = pane(50, 300.0);
         let view = p.rows_view().height;
-        assert_eq!(p.max_scroll(), 50.0 * 28.0 + 49.0 * 2.0 + 8.0 - view);
+        assert_eq!(
+            p.max_scroll(),
+            50.0 * SidebarListPane::row_height(1) + 49.0 * 2.0 + 8.0 - view
+        );
         assert_eq!(p.clone().with_scroll_y(1e9).scroll_y, p.max_scroll());
         assert_eq!(p.clone().with_scroll_y(f32::NAN).scroll_y, 0.0);
         assert_eq!(p.clone().with_scroll_y(-3.0).scroll_y, 0.0);
         let scrolled = p.with_scroll_y(60.0);
         assert_eq!(scrolled.row_rect(2).unwrap().y, scrolled.rows_view().y);
-        // The heading does not move with the rows.
         assert_eq!(scrolled.heading_rect().y, 309.0);
     }
 
@@ -347,14 +624,45 @@ mod tests {
             p.hit_test(centre(p.close_rect())),
             Some(SidebarListHit::Close)
         );
-        // Row 0 is scrolled above the view, behind the heading: not a hit.
         let hidden = p.row_rect(0).unwrap();
         assert!(hidden.bottom() <= p.rows_view().y);
         assert_eq!(p.hit_test((hidden.x + 10.0, hidden.y + 14.0)), None);
-        // The heading text, the gap between rows and outside the pane miss.
         let h = p.heading_rect();
         assert_eq!(p.hit_test((h.x + 10.0, h.y + 14.0)), None);
         assert_eq!(p.hit_test((row.x + 10.0, row.bottom() + 1.0)), None);
         assert_eq!(p.hit_test((10.0, 10.0)), None);
+    }
+
+    #[test]
+    fn hit_test_handles_short_and_narrow_panes() {
+        // Shorter than heading: miss below rect.bottom(), zero-height rows_view misses all rows.
+        let short = pane(3, 20.0);
+        assert_eq!(short.hit_test((60.0, 325.0)), None);
+        assert_eq!(short.hit_test((260.0, 325.0)), None);
+
+        // Very narrow (< 44 and <= 16): no hit in left padding or on zero-width rows.
+        let narrow = SidebarListPane::new(Rect::new(0.0, 0.0, 10.0, 200.0), "L", labels(1));
+        assert_eq!(narrow.close_rect().width, 0.0);
+        assert_eq!(narrow.insert_rect(0).unwrap().width, 0.0);
+        assert_eq!(narrow.hit_test((2.0, 15.0)), None);
+        assert_eq!(narrow.hit_test((2.0, 45.0)), None);
+    }
+
+    #[test]
+    fn draw_emits_nothing_for_zero_size_and_clips_to_pane_rect() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).unwrap();
+        let palette = Palette::cool_dark();
+
+        let mut zero = RecordingCanvas::new(1.0);
+        pane(2, 0.0).draw(&mut zero, &fonts, &palette);
+        assert!(zero.cmds.is_empty());
+
+        let mut rec = RecordingCanvas::new(1.0);
+        let p = pane(2, 20.0);
+        p.draw(&mut rec, &fonts, &palette);
+        assert!(matches!(rec.cmds.first(), Some(DrawCmd::PushClip(_))));
+        assert!(matches!(rec.cmds.last(), Some(DrawCmd::PopClip)));
     }
 }

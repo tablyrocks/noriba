@@ -120,8 +120,15 @@ impl Sidebar {
             return self;
         }
         let slot = Self::panel_slot(self.rect);
-        let height = SidebarListPane::height_for(pane.rows.len(), slot.height);
-        let upper = Rect::new(slot.x, slot.y, slot.width, slot.height - height);
+        let slot_height = if slot.height.is_nan() {
+            0.0
+        } else {
+            slot.height.max(0.0)
+        };
+        let labels: Vec<String> = pane.rows.iter().map(|r| r.label.clone()).collect();
+        let height = SidebarListPane::height_for(&labels, slot.width, slot_height);
+        let upper_height = (slot_height - height).max(0.0);
+        let upper = Rect::new(slot.x, slot.y, slot.width, upper_height);
         let lower = Rect::new(slot.x, upper.bottom(), slot.width, height);
         let mut placed = SidebarPanel::new(upper);
         if let Some(section) = panel.current {
@@ -131,14 +138,7 @@ impl Sidebar {
             placed = placed.with_elsewhere(section);
         }
         self.panel = Some(placed.with_scroll_y(panel.scroll_y));
-        let scroll_y = pane.scroll_y;
-        self.list = Some(
-            SidebarListPane {
-                rect: lower,
-                ..pane
-            }
-            .with_scroll_y(scroll_y),
-        );
+        self.list = Some(pane.placed(lower));
         self
     }
 
@@ -181,7 +181,7 @@ impl Sidebar {
         self.panel.as_ref()?.hit_test(point).map(SidebarHit::Panel)
     }
 
-    /// Shadow, card, rail, divider, panel. `shadow` must have been baked
+    /// Shadow, card, rail, divider, panel, list. `shadow` must have been baked
     /// with `ElevationShadow::new_baked` before the frame started — the
     /// backend's `ShadowFactory` cannot run while a frame borrows it.
     pub fn draw(
@@ -353,27 +353,19 @@ mod tests {
 
     #[test]
     fn a_list_takes_the_lower_part_of_the_panel_slot() {
-        use crate::primitives::TruncateMode;
-        use crate::widgets::{ListPaneRow, SidebarListHit, SidebarListPane};
-        let rows = |n: usize| -> Vec<ListPaneRow> {
-            (0..n)
-                .map(|i| ListPaneRow {
-                    label: format!("r{i}"),
-                    truncate: TruncateMode::End,
-                })
-                .collect()
-        };
+        use crate::widgets::{SidebarListHit, SidebarListPane};
+        let labels = |n: usize| -> Vec<String> { (0..n).map(|i| format!("r{i}")).collect() };
         let plain = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false);
         assert_eq!(plain.list_rect(), None);
         assert_eq!(plain.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
 
         let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
-            .with_list(SidebarListPane::new(Rect::default(), "LIST · 3", rows(3)));
+            .with_list(SidebarListPane::new(Rect::default(), "LIST · 3", labels(3)));
         assert_eq!(s.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 467.0)));
         assert_eq!(s.list_rect(), Some(Rect::new(49.0, 467.0, 239.0, 133.0)));
 
         let capped = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
-            SidebarListPane::new(Rect::default(), "LIST · 50", rows(50)).with_scroll_y(1e9),
+            SidebarListPane::new(Rect::default(), "LIST · 50", labels(50)).with_scroll_y(1e9),
         );
         assert_eq!(
             capped.list_rect(),
@@ -390,8 +382,7 @@ mod tests {
 
     #[test]
     fn with_panel_after_with_list_keeps_the_shrunk_slot_and_reclamps_the_scroll() {
-        use crate::primitives::TruncateMode;
-        use crate::widgets::{ListPaneRow, SidebarListPane};
+        use crate::widgets::SidebarListPane;
         let items = (0..30)
             .map(|i| TerminalListItem::new(Rect::default(), format!("t{i}")))
             .collect();
@@ -401,14 +392,7 @@ mod tests {
                 items,
             })
             .with_scroll_y(5_000.0);
-        let pane = SidebarListPane::new(
-            Rect::default(),
-            "LIST · 1",
-            vec![ListPaneRow {
-                label: "a".into(),
-                truncate: TruncateMode::End,
-            }],
-        );
+        let pane = SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]);
         let a = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
             .with_list(pane.clone())
             .with_panel(panel.clone());
@@ -417,7 +401,10 @@ mod tests {
             .with_list(pane);
         for s in [&a, &b] {
             let p = s.panel.as_ref().unwrap();
-            assert_eq!(p.rect.height, 600.0 - SidebarListPane::content_height(1));
+            assert_eq!(
+                p.rect.height,
+                600.0 - SidebarListPane::content_height(&["a".into()], 239.0)
+            );
             assert!(p.scroll_y <= p.max_scroll());
         }
         let pa = a.panel.as_ref().unwrap();
@@ -426,19 +413,30 @@ mod tests {
 
     #[test]
     fn a_list_given_to_a_collapsed_card_or_without_rows_is_ignored() {
-        use crate::primitives::TruncateMode;
-        use crate::widgets::{ListPaneRow, SidebarListPane};
-        let one_row = vec![ListPaneRow {
-            label: "a".into(),
-            truncate: TruncateMode::End,
-        }];
-        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true)
-            .with_list(SidebarListPane::new(Rect::default(), "LIST · 1", one_row));
+        use crate::widgets::SidebarListPane;
+        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true).with_list(
+            SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]),
+        );
         assert!(collapsed.list.is_none());
         let empty = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
             SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
         );
         assert!(empty.list.is_none());
         assert_eq!(empty.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
+    }
+
+    #[test]
+    fn with_list_sanitizes_negative_and_nan_card_heights() {
+        use crate::widgets::SidebarListPane;
+        for h in [-10.0, f32::NAN] {
+            let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, h), false).with_list(
+                SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]),
+            );
+            let pr = s.panel_rect().unwrap();
+            let lr = s.list_rect().unwrap();
+            assert_eq!(pr.height, 0.0);
+            assert_eq!(lr.height, 0.0);
+            assert_eq!(lr.y, 0.0);
+        }
     }
 }

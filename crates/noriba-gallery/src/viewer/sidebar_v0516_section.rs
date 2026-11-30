@@ -7,8 +7,8 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
-    BadgeKind, ListPaneRow, PanelSection, ProjectRail, RailDragView, RailTile, Sidebar,
-    SidebarListPane, SidebarPanel, TerminalBadges, TerminalListItem, WaitKind, heading_text,
+    BadgeKind, PanelSection, ProjectRail, RailDragView, RailTile, Sidebar, SidebarListPane,
+    SidebarPanel, TerminalBadges, TerminalListItem, WaitKind, heading_text,
 };
 use noriba_render::Canvas;
 
@@ -306,19 +306,10 @@ pub(super) fn draw_sidebar_v0516_section(
     // with disabled insert buttons.
     let list_y = y + V0516_CARD_H + rows_h + 24.0;
     let short_rows = vec![
-        ListPaneRow {
-            label: "~/projects/noriba/crates/noriba-gallery/src/widgets/sidebar_list_pane.rs"
-                .into(),
-            truncate: TruncateMode::Start,
-        },
-        ListPaneRow {
-            label: "Per-terminal sidebar list with open and insert actions (#298)".into(),
-            truncate: TruncateMode::End,
-        },
-        ListPaneRow {
-            label: "README.md".into(),
-            truncate: TruncateMode::End,
-        },
+        "README.md".into(),
+        "~/projects/noriba/crates/noriba-gallery/src/widgets/sidebar_list_pane.rs".into(),
+        "#298 Sidebar: show a per-terminal list in the lower part of the panel, filled from noriba-cli".into(),
+        "サイドバーのターミナル別リスト表示を3行折り返しに対応させる".into(),
     ];
     Sidebar::new(
         Rect::new(
@@ -337,16 +328,13 @@ pub(super) fn draw_sidebar_v0516_section(
     )
     .with_list(SidebarListPane::new(
         Rect::default(),
-        "FILES · 3",
+        "FILES · 4",
         short_rows,
     ))
     .draw(canvas, fonts, palette, level1);
 
-    let many_rows: Vec<ListPaneRow> = (1..=40)
-        .map(|i| ListPaneRow {
-            label: format!("Issue #{i} — sidebar list item"),
-            truncate: TruncateMode::End,
-        })
+    let many_rows: Vec<String> = (1..=40)
+        .map(|i| format!("Issue #{i} — sidebar list item"))
         .collect();
     Sidebar::new(
         Rect::new(
