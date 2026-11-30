@@ -5,7 +5,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use noriba_viewer::list::{ListError, ListOpen, ListRow, MAX_ROWS};
+use noriba_viewer::list::{ListError, ListOpen, ListRow, MAX_ROWS, check_row};
 use noriba_viewer::location::{Location, split_quote};
 use noriba_viewer::web::WebUrl;
 
@@ -73,11 +73,15 @@ pub(crate) fn parse_rows(
             return Err(format!("line {n}: the target is empty"));
         }
         let open = open_of(target, cwd, distro).map_err(|e| format!("line {n}: {e}"))?;
-        rows.push(ListRow {
+        let row = ListRow {
             label: label.to_string(),
             insert: target.to_string(),
             open,
-        });
+        };
+        // The same per-row check `validate` makes, here where the input line
+        // is known (`validate` counts rows, not lines).
+        check_row(&row).map_err(|e| format!("line {n}: {e}"))?;
+        rows.push(row);
     }
     Ok(rows)
 }
@@ -197,6 +201,28 @@ mod tests {
         assert_eq!(
             e("\n\nx\thttps://u:p@example.com/\n"),
             "line 3: the URL has userinfo (user:password@), which is not allowed"
+        );
+    }
+
+    #[test]
+    fn a_row_error_names_the_input_line_not_the_row_index() {
+        let e = |text: &str| parse_rows(text, cwd(), None).unwrap_err();
+        assert_eq!(
+            e("\n\nok\x1bx\n"),
+            "line 3: the label has a hidden or control character"
+        );
+        assert_eq!(
+            e("a.md\nreport\tdocs/x\u{202e}cod.xlsx\n"),
+            "line 2: the target has a hidden or control character"
+        );
+        assert_eq!(
+            e("a.md\n\nb\tdocs/\u{202e}b.md:7\n"),
+            "line 3: the target has a hidden or control character"
+        );
+        let long = format!("{}\n", "x".repeat(201));
+        assert_eq!(
+            e(&format!("\n{long}")),
+            "line 2: the label is too long (200 characters at most)"
         );
     }
 }

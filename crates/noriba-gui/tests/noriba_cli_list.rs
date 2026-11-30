@@ -179,7 +179,7 @@ fn a_file_target_with_a_hidden_character_is_refused_before_any_request() {
     assert_eq!((code, req), (2, None));
     assert_eq!(
         stderr,
-        "noriba-cli list set: row 1: the target has a hidden or control character\n"
+        "noriba-cli list set: line 1: the target has a hidden or control character\n"
     );
 }
 

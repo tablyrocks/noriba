@@ -79,18 +79,55 @@ fn text_reason(what: &str, e: TextError) -> String {
     }
 }
 
+/// Why one row was refused, without saying which row: a caller that knows
+/// where the row came from (an input line, an index) adds that itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowError {
+    Label(TextError),
+    Target(TextError),
+    RelativePath,
+    /// A file path with a hidden or control character, not valid Unicode, or
+    /// too long. Never carries the path.
+    Path(TextError),
+    Url,
+}
+
+impl RowError {
+    /// The same refusal as a `ListError` for row `row` (1-based).
+    pub fn at(self, row: usize) -> ListError {
+        match self {
+            RowError::Label(e) => ListError::Label(row, e),
+            RowError::Target(e) => ListError::Target(row, e),
+            RowError::RelativePath => ListError::RelativePath(row),
+            RowError::Path(e) => ListError::Path(row, e),
+            RowError::Url => ListError::Url(row),
+        }
+    }
+}
+
+impl fmt::Display for RowError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            RowError::Label(e) => f.write_str(&text_reason("label", e)),
+            RowError::Target(e) => f.write_str(&text_reason("target", e)),
+            RowError::RelativePath => f.write_str("the file path is not absolute"),
+            RowError::Path(e) => f.write_str(&text_reason("file path", e)),
+            RowError::Url => f.write_str("the URL is not an http or https address"),
+        }
+    }
+}
+
 impl fmt::Display for ListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut row = |row: usize, e: RowError| write!(f, "row {row}: {e}");
         match *self {
             ListError::TooManyRows(n) => write!(f, "too many rows ({n}; {MAX_ROWS} at most)"),
             ListError::Title(e) => f.write_str(&text_reason("title", e)),
-            ListError::Label(row, e) => write!(f, "row {row}: {}", text_reason("label", e)),
-            ListError::Target(row, e) => write!(f, "row {row}: {}", text_reason("target", e)),
-            ListError::RelativePath(row) => write!(f, "row {row}: the file path is not absolute"),
-            ListError::Path(row, e) => write!(f, "row {row}: {}", text_reason("file path", e)),
-            ListError::Url(row) => {
-                write!(f, "row {row}: the URL is not an http or https address")
-            }
+            ListError::Label(n, e) => row(n, RowError::Label(e)),
+            ListError::Target(n, e) => row(n, RowError::Target(e)),
+            ListError::RelativePath(n) => row(n, RowError::RelativePath),
+            ListError::Path(n, e) => row(n, RowError::Path(e)),
+            ListError::Url(n) => row(n, RowError::Url),
         }
     }
 }
@@ -126,6 +163,26 @@ fn check_path(path: &Path) -> Result<(), TextError> {
     Ok(())
 }
 
+/// Check one row: the label, the inserted text, then what a click opens.
+pub fn check_row(row: &ListRow) -> Result<(), RowError> {
+    check_text(&row.label, MAX_LABEL_CHARS).map_err(RowError::Label)?;
+    check_text(&row.insert, MAX_INSERT_CHARS).map_err(RowError::Target)?;
+    match &row.open {
+        ListOpen::File { path, .. } => {
+            if !path.is_absolute() {
+                return Err(RowError::RelativePath);
+            }
+            check_path(path).map_err(RowError::Path)?;
+        }
+        ListOpen::Url { url } => {
+            if WebUrl::parse(url).is_err() {
+                return Err(RowError::Url);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Check a whole list. Nothing is trimmed or repaired: a list is taken as
 /// it is or refused as a whole.
 pub fn validate(title: Option<&str>, rows: &[ListRow]) -> Result<(), ListError> {
@@ -136,22 +193,7 @@ pub fn validate(title: Option<&str>, rows: &[ListRow]) -> Result<(), ListError> 
         check_text(title, MAX_TITLE_CHARS).map_err(ListError::Title)?;
     }
     for (i, row) in rows.iter().enumerate() {
-        let n = i + 1;
-        check_text(&row.label, MAX_LABEL_CHARS).map_err(|e| ListError::Label(n, e))?;
-        check_text(&row.insert, MAX_INSERT_CHARS).map_err(|e| ListError::Target(n, e))?;
-        match &row.open {
-            ListOpen::File { path, .. } => {
-                if !path.is_absolute() {
-                    return Err(ListError::RelativePath(n));
-                }
-                check_path(path).map_err(|e| ListError::Path(n, e))?;
-            }
-            ListOpen::Url { url } => {
-                if WebUrl::parse(url).is_err() {
-                    return Err(ListError::Url(n));
-                }
-            }
-        }
+        check_row(row).map_err(|e| e.at(i + 1))?;
     }
     Ok(())
 }
@@ -359,5 +401,32 @@ mod tests {
         assert_eq!(serde_json::from_str::<ListRow>(&json).unwrap(), row);
         let no_line = serde_json::to_string(&file_row("a")).unwrap();
         assert!(!no_line.contains("line"), "{no_line}");
+    }
+
+    #[test]
+    fn check_row_gives_the_reason_without_a_row_prefix() {
+        assert_eq!(check_row(&file_row("a.md")), Ok(()));
+        let hidden = check_row(&file_row("a\u{1b}b")).unwrap_err();
+        assert_eq!(hidden, RowError::Label(TextError::Hidden));
+        assert_eq!(
+            hidden.to_string(),
+            "the label has a hidden or control character"
+        );
+        // `validate` says the same, with the row index in front.
+        assert_eq!(
+            validate(None, &[file_row("ok"), file_row("a\u{1b}b")])
+                .unwrap_err()
+                .to_string(),
+            format!("row 2: {hidden}")
+        );
+        let mut relative = file_row("a");
+        relative.open = ListOpen::File {
+            path: PathBuf::from("a.md"),
+            line: None,
+        };
+        assert_eq!(
+            check_row(&relative).unwrap_err().to_string(),
+            "the file path is not absolute"
+        );
     }
 }
