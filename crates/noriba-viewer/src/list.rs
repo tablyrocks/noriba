@@ -3,7 +3,7 @@
 //! did not come from the CLI is held to the same limits.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,9 @@ pub const MAX_LABEL_CHARS: usize = 200;
 pub const MAX_TITLE_CHARS: usize = 60;
 /// Most characters of the text a row's button inserts.
 pub const MAX_INSERT_CHARS: usize = 2048;
+/// Most characters of a file row's absolute path (the working directory
+/// included).
+pub const MAX_PATH_CHARS: usize = 4096;
 
 /// One row: what is shown, what the button types, and what a click opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +65,9 @@ pub enum ListError {
     Label(usize, TextError),
     Target(usize, TextError),
     RelativePath(usize),
+    /// A file path with a hidden or control character, not valid Unicode, or
+    /// too long. Never carries the path.
+    Path(usize, TextError),
     Url(usize),
 }
 
@@ -81,6 +87,7 @@ impl fmt::Display for ListError {
             ListError::Label(row, e) => write!(f, "row {row}: {}", text_reason("label", e)),
             ListError::Target(row, e) => write!(f, "row {row}: {}", text_reason("target", e)),
             ListError::RelativePath(row) => write!(f, "row {row}: the file path is not absolute"),
+            ListError::Path(row, e) => write!(f, "row {row}: {}", text_reason("file path", e)),
             ListError::Url(row) => {
                 write!(f, "row {row}: the URL is not an http or https address")
             }
@@ -97,6 +104,21 @@ pub fn check_text(text: &str, max_chars: usize) -> Result<(), TextError> {
     }
     if text.chars().count() > max_chars {
         return Err(TextError::TooLong(max_chars));
+    }
+    if text.chars().any(char::is_control) || has_hidden_format_char(text) {
+        return Err(TextError::Hidden);
+    }
+    Ok(())
+}
+
+/// A file row's path is what a click opens and what a notice or a
+/// confirmation shows, so it is held to the rule `check_text` applies, minus
+/// the blank check (an absolute path is never blank). A path that is not valid
+/// Unicode cannot be shown faithfully and counts as hidden.
+fn check_path(path: &Path) -> Result<(), TextError> {
+    let text = path.to_str().ok_or(TextError::Hidden)?;
+    if text.chars().count() > MAX_PATH_CHARS {
+        return Err(TextError::TooLong(MAX_PATH_CHARS));
     }
     if text.chars().any(char::is_control) || has_hidden_format_char(text) {
         return Err(TextError::Hidden);
@@ -122,6 +144,7 @@ pub fn validate(title: Option<&str>, rows: &[ListRow]) -> Result<(), ListError> 
                 if !path.is_absolute() {
                     return Err(ListError::RelativePath(n));
                 }
+                check_path(path).map_err(|e| ListError::Path(n, e))?;
             }
             ListOpen::Url { url } => {
                 if WebUrl::parse(url).is_err() {
@@ -236,6 +259,60 @@ mod tests {
             };
             assert_eq!(validate(None, &[row]), Err(ListError::Url(1)), "{url:?}");
         }
+    }
+
+    fn path_row(path: PathBuf) -> ListRow {
+        let mut row = file_row("ok");
+        row.open = ListOpen::File { path, line: None };
+        row
+    }
+
+    #[test]
+    fn a_file_path_with_a_hidden_character_or_too_long_is_refused() {
+        for name in ["x\u{202e}cod.xlsx", "x\x1by", "x\ny", "x\ry", "x\u{9b}y"] {
+            assert_eq!(
+                validate(None, &[path_row(abs(name))]),
+                Err(ListError::Path(1, TextError::Hidden)),
+                "{name:?}"
+            );
+        }
+        let long = abs(&"x".repeat(MAX_PATH_CHARS));
+        assert_eq!(
+            validate(None, &[file_row("ok"), path_row(long)]),
+            Err(ListError::Path(2, TextError::TooLong(MAX_PATH_CHARS)))
+        );
+        // A clean path, even a long one, passes.
+        let edge = abs("日本語.md");
+        assert_eq!(validate(None, &[path_row(edge)]), Ok(()));
+        let fits = abs(&"x".repeat(MAX_PATH_CHARS - abs("").to_string_lossy().chars().count()));
+        assert_eq!(validate(None, &[path_row(fits)]), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_unicode_is_refused() {
+        use std::os::unix::ffi::OsStringExt;
+        let raw = std::ffi::OsString::from_vec(b"/w/\xff.md".to_vec());
+        assert_eq!(
+            validate(None, &[path_row(PathBuf::from(raw))]),
+            Err(ListError::Path(1, TextError::Hidden))
+        );
+    }
+
+    #[test]
+    fn a_path_message_never_echoes_the_path() {
+        assert_eq!(
+            ListError::Path(2, TextError::Hidden).to_string(),
+            "row 2: the file path has a hidden or control character"
+        );
+        assert_eq!(
+            ListError::Path(1, TextError::TooLong(MAX_PATH_CHARS)).to_string(),
+            "row 1: the file path is too long (4096 characters at most)"
+        );
+        let text = validate(None, &[path_row(abs("zq\u{202e}secret"))])
+            .unwrap_err()
+            .to_string();
+        assert!(!text.contains("secret") && !text.contains("zq"), "{text}");
     }
 
     #[test]

@@ -170,6 +170,20 @@ fn a_bad_row_or_an_oversized_list_exits_2_before_any_request() {
 }
 
 #[test]
+fn a_file_target_with_a_hidden_character_is_refused_before_any_request() {
+    let (code, stderr, req) = run(
+        &["list", "set"],
+        "report\tdocs/x\u{202e}cod.xlsx\n",
+        IpcResponse::ok(),
+    );
+    assert_eq!((code, req), (2, None));
+    assert_eq!(
+        stderr,
+        "noriba-cli list set: row 1: the target has a hidden or control character\n"
+    );
+}
+
+#[test]
 fn input_that_is_not_utf8_is_refused() {
     let (code, stderr, req) = run_bytes(&["list", "set"], &[0xff, 0xfe, b'\n'], IpcResponse::ok());
     assert_eq!((code, req), (2, None));

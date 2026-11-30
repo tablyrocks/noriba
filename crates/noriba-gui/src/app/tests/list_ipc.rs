@@ -138,6 +138,37 @@ fn an_unknown_terminal_is_refused() {
 }
 
 #[test]
+fn a_file_path_with_a_hidden_character_is_refused_and_leaves_the_list_untouched() {
+    let mut app = App::new_test_app().unwrap();
+    let t = app.test_seed_active_terminal();
+    let id = t.into_uuid().to_string();
+    assert!(set(&mut app, id.clone(), vec![url_row("keep")]).ok);
+    let rev = app.state().lists.get(t).unwrap().rev;
+
+    let root = if cfg!(windows) { r"C:\w\" } else { "/w/" };
+    for name in ["x\u{202e}cod.xlsx", "x\x1b[2Jy.md"] {
+        // The label and the insert text are clean: only the path is not.
+        let row = ListRow {
+            label: "a".into(),
+            insert: "a.md".into(),
+            open: ListOpen::File {
+                path: format!("{root}{name}").into(),
+                line: None,
+            },
+        };
+        let resp = set(&mut app, id.clone(), vec![row]);
+        assert_eq!(
+            resp.error.as_deref(),
+            Some("list set: row 1: the file path has a hidden or control character"),
+            "{name:?}"
+        );
+    }
+
+    let list = app.state().lists.get(t).unwrap();
+    assert_eq!((list.rev, list.rows[0].label.as_str()), (rev, "keep"));
+}
+
+#[test]
 fn unopenable_url_row_is_refused_and_leaves_previous_list_untouched() {
     let mut app = App::new_test_app().unwrap();
     let t = app.test_seed_active_terminal();
