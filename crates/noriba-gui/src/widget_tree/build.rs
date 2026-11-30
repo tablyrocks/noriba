@@ -403,23 +403,24 @@ fn build_sidebar_node(
 
     // #298: the active terminal's list, shown under the panel. A remote
     // terminal is never in `find_terminal`, so it never has one.
-    let list_source = (!collapsed)
+    let (list_meta, list_pane) = (!collapsed)
         .then_some(state.active_terminal)
         .flatten()
         .and_then(|tid| {
             let spec = state.find_terminal(tid)?;
             let list = state.lists.get(tid)?;
+            if list.rows.is_empty() {
+                return None;
+            }
+            let alive = spec.status == TerminalStatus::Alive;
             let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
             let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
-            Some((
-                tid,
-                list.rev,
-                heading,
-                labels,
-                list.scroll_y,
-                spec.status == TerminalStatus::Alive,
-            ))
-        });
+            let pane = GallerySidebarListPane::unplaced(heading, labels)
+                .with_scroll_y(list.scroll_y)
+                .with_insert_enabled(alive);
+            Some((Some((tid, list.rev, alive)), Some(pane)))
+        })
+        .unwrap_or((None, None));
 
     let mut panel = GallerySidebarPanel::new(Rect::default());
     if let Some(heading) = &current_heading {
@@ -434,12 +435,8 @@ fn build_sidebar_node(
             .with_scroll_y(state.rail_scroll_y),
     );
 
-    if let Some((_, _, heading, labels, scroll_y, alive)) = &list_source {
-        sidebar = sidebar.with_list(
-            GallerySidebarListPane::new(Rect::default(), heading.clone(), labels.clone())
-                .with_scroll_y(*scroll_y)
-                .with_insert_enabled(*alive),
-        );
+    if let Some(pane) = list_pane {
+        sidebar = sidebar.with_list(pane);
     }
 
     sidebar = sidebar.with_panel(panel.with_scroll_y(state.panel_scroll_y));
@@ -493,14 +490,14 @@ fn build_sidebar_node(
         })
         .collect();
 
-    let list = match (list_source, &sidebar.list) {
-        (Some((tid, rev, heading, labels, _, alive)), Some(pane)) => {
+    let list = match (list_meta, sidebar.list) {
+        (Some((tid, rev, alive)), Some(pane)) => {
             state.lists.set_scroll_y(tid, pane.scroll_y);
             Some(SidebarListNode {
                 tid,
                 rev,
-                heading,
-                rows: labels,
+                heading: pane.heading,
+                rows: pane.rows.into_iter().map(|r| r.label).collect(),
                 scroll_y: pane.scroll_y,
                 insert_enabled: alive,
             })

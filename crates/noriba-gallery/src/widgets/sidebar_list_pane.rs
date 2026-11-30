@@ -200,6 +200,25 @@ impl SidebarListPane {
         }
     }
 
+    /// Constructs a pane without wrapping labels; must be placed by
+    /// `Sidebar::with_list` or `placed()` before any geometry is read.
+    pub fn unplaced(heading: impl Into<String>, labels: Vec<String>) -> Self {
+        let rows = labels
+            .into_iter()
+            .map(|label| ListPaneRow {
+                label,
+                lines: Vec::new(),
+            })
+            .collect();
+        Self {
+            rect: Rect::default(),
+            heading: heading.into(),
+            rows,
+            scroll_y: 0.0,
+            insert_enabled: true,
+        }
+    }
+
     /// Re-wraps rows for `width` without changing `rect` or `scroll_y`.
     pub(crate) fn rewrap_for_width(&mut self, width: f32) {
         let cells = Self::cells_for_width(width);
@@ -846,5 +865,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn unplaced_placed_by_with_list_matches_new() {
+        let labels = vec![
+            "short.md".to_string(),
+            "very/long/path/that/wraps/across/multiple/lines/in/the/sidebar/list/pane/example.rs"
+                .to_string(),
+        ];
+        let card_rect = Rect::new(0.0, 0.0, 288.0, 600.0);
+        let a = crate::widgets::Sidebar::new(card_rect, false).with_list(SidebarListPane::new(
+            Rect::default(),
+            "LIST",
+            labels.clone(),
+        ));
+        let b = crate::widgets::Sidebar::new(card_rect, false)
+            .with_list(SidebarListPane::unplaced("LIST", labels));
+        let pa = a.list.expect("placed from new");
+        let pb = b.list.expect("placed from unplaced");
+        assert_eq!(pa.rect, pb.rect);
+        assert_eq!(pa.rows, pb.rows);
     }
 }

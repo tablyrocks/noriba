@@ -2,11 +2,11 @@ use super::*;
 use crate::state::remote::badge_for_os;
 use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion, SPIN_PERIOD};
 
-/// v0.5.16: rebuilds the gallery `Sidebar` (rail + panel) from the tree's
-/// `WidgetNode::Sidebar`, pushes its hit targets and draws it, then the hover
-/// overlays. The tiles and rows already carry the rects `build_sidebar_node`
-/// took from the same widget; feeding it the same counts and scroll offsets
-/// keeps the two pixel-identical.
+/// v0.5.16: rebuilds the gallery `Sidebar` (rail, panel, and optional list
+/// pane) from the tree's `WidgetNode::Sidebar`, pushes its hit targets and
+/// draws it, then the hover overlays. The tiles and rows already carry the
+/// rects `build_sidebar_node` took from the same widget; feeding it the same
+/// counts and scroll offsets keeps the two pixel-identical.
 ///
 /// Hit targets: the card (`Sidebar`), each tile (`SidebarProject`) clipped to
 /// the rail's list, the three bottom buttons, each panel row of both
@@ -91,10 +91,13 @@ pub(super) fn draw_sidebar(
 
     let mut list_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
     let mut list_buttons: Vec<(Rect, Rect, WidgetId)> = Vec::new();
-    let mut list_close: Option<(Rect, WidgetId)> = None;
+    let mut list_close: Option<(Rect, Rect, WidgetId)> = None;
     let list_view = if let (Some(list_node), Some(pane)) = (list_node, sidebar.list.as_ref()) {
         let view = pane.rows_view();
         for (i, row, button) in pane.row_rects() {
+            if row.y >= view.bottom() {
+                break;
+            }
             let Ok(index) = u16::try_from(i) else { break };
             if let Some(hit) = intersect(row, view) {
                 list_rows.push((row, hit, WidgetId::SidebarListRow(list_node.rev, index)));
@@ -107,8 +110,11 @@ pub(super) fn draw_sidebar(
                 ));
             }
         }
-        list_close = Some((pane.close_rect(), WidgetId::SidebarListClose(list_node.rev)));
-        Some(view)
+        let close = pane.close_rect();
+        if let Some(hit) = intersect(close, pane.rect) {
+            list_close = Some((close, hit, WidgetId::SidebarListClose(list_node.rev)));
+        }
+        Some((view, pane.rect))
     } else {
         None
     };
@@ -133,8 +139,8 @@ pub(super) fn draw_sidebar(
     for (_, hit, id) in &list_buttons {
         hits.push(*hit, Radius::Full.px(hit.height), id.clone());
     }
-    if let Some((button, id)) = &list_close {
-        hits.push(*button, Radius::Full.px(button.height), id.clone());
+    if let Some((_, hit, id)) = &list_close {
+        hits.push(*hit, Radius::Full.px(hit.height), id.clone());
     }
 
     sidebar.draw(canvas, fonts, palette, &shadows.level1);
@@ -168,7 +174,7 @@ pub(super) fn draw_sidebar(
             &row_hits,
         );
     }
-    if let Some(clip) = list_view {
+    if let Some((clip, pane_clip)) = list_view {
         draw_clipped_hovers(
             canvas,
             palette,
@@ -178,30 +184,34 @@ pub(super) fn draw_sidebar(
             Radius::Sm,
             &list_rows,
         );
-        draw_clipped_hovers(
-            canvas,
-            palette,
-            animations,
-            now,
-            clip,
-            Radius::Full,
-            &list_buttons,
-        );
-    }
-    if let Some((button, id)) = &list_close {
-        draw_hover_overlay(
-            canvas,
-            palette,
-            *button,
-            Radius::Full,
-            animations.hover_value(id.clone(), now),
-        );
+        if list_node.as_ref().is_some_and(|l| l.insert_enabled) {
+            draw_clipped_hovers(
+                canvas,
+                palette,
+                animations,
+                now,
+                clip,
+                Radius::Full,
+                &list_buttons,
+            );
+        }
+        if let Some(close) = list_close {
+            draw_clipped_hovers(
+                canvas,
+                palette,
+                animations,
+                now,
+                pane_clip,
+                Radius::Full,
+                &[close],
+            );
+        }
     }
 }
 
-/// #239: the gallery `Sidebar` (rail + panel) that `draw_sidebar` draws for
-/// `node`, rebuilt from the tree's `WidgetNode::Sidebar`; `None` for any
-/// other node. The drop of a rail drag reads the rail geometry through
+/// #239: the gallery `Sidebar` (rail, panel, and optional list pane) that
+/// `draw_sidebar` draws for `node`, rebuilt from the tree's
+/// `WidgetNode::Sidebar`; `None` for any other node. The drop of a rail drag reads the rail geometry through
 /// this, so draw and drop never compute it twice. `bounce` / `spin` are the
 /// motion phases of the frame (`None` = still; the drop passes `None, None`).
 pub(crate) fn gallery_sidebar_from_node(
@@ -242,13 +252,9 @@ pub(crate) fn gallery_sidebar_from_node(
     let sidebar = Sidebar::new(*rect, *collapsed).with_rail(rail);
     let sidebar = match list {
         Some(l) => sidebar.with_list(
-            noriba_gallery::widgets::SidebarListPane::new(
-                Rect::default(),
-                l.heading.clone(),
-                l.rows.clone(),
-            )
-            .with_scroll_y(l.scroll_y)
-            .with_insert_enabled(l.insert_enabled),
+            noriba_gallery::widgets::SidebarListPane::unplaced(l.heading.clone(), l.rows.clone())
+                .with_scroll_y(l.scroll_y)
+                .with_insert_enabled(l.insert_enabled),
         ),
         None => sidebar,
     };
@@ -382,5 +388,114 @@ mod tests {
             intersect(Rect::new(8.0, 8.0, 32.0, 32.0), list),
             Some(Rect::new(8.0, 8.0, 32.0, 32.0))
         );
+    }
+
+    fn list_sidebar_node(rect: Rect, insert_enabled: bool) -> WidgetNode {
+        WidgetNode::Sidebar {
+            rect,
+            collapsed: false,
+            tiles: Vec::new(),
+            rail_scroll_y: 0.0,
+            current: Vec::new(),
+            elsewhere: Vec::new(),
+            panel_scroll_y: 0.0,
+            current_heading: None,
+            elsewhere_heading: None,
+            drag: None,
+            list: Some(crate::widget_tree::node::SidebarListNode {
+                tid: crate::state::ids::TerminalId::new(),
+                rev: 42,
+                heading: "LIST \u{00b7} 1".into(),
+                rows: vec!["a.md".into()],
+                scroll_y: 0.0,
+                insert_enabled,
+            }),
+        }
+    }
+
+    struct DummyShadowFactory;
+    impl noriba_render::ShadowFactory for DummyShadowFactory {
+        fn create_shadow(
+            &mut self,
+            _spec: &noriba_render::ShadowSpec,
+        ) -> Result<noriba_render::ShadowId, noriba_render::RenderError> {
+            Ok(noriba_render::ShadowId(0))
+        }
+    }
+
+    fn test_env() -> (Palette, UiFonts, PhaseShadows) {
+        let palette = Palette::cool_dark();
+        let fonts =
+            UiFonts::new(std::rc::Rc::new(noriba_render::FakeFontLoader::new())).expect("ui fonts");
+        let mut bake = DummyShadowFactory;
+        let shadows = crate::shadows::bake_all(&mut bake, &palette).expect("shadows");
+        (palette, fonts, shadows)
+    }
+
+    #[test]
+    fn disabled_insert_button_emits_no_hover_wash() {
+        let now = Instant::now();
+        let node = list_sidebar_node(Rect::new(0.0, 0.0, 288.0, 600.0), false);
+        let (palette, fonts, shadows) = test_env();
+        let mut animations = AnimationState::new();
+        animations.start_hover_in(WidgetId::SidebarListInsert(42, 0), now);
+
+        let mut hovered_canvas = noriba_render::RecordingCanvas::new(1.0);
+        let mut hits = HitTestMap::new();
+        draw_sidebar(
+            &mut hovered_canvas,
+            &fonts,
+            &palette,
+            &shadows,
+            &animations,
+            now + std::time::Duration::from_millis(200),
+            &mut hits,
+            &node,
+        );
+
+        let mut still_canvas = noriba_render::RecordingCanvas::new(1.0);
+        let mut still_hits = HitTestMap::new();
+        draw_sidebar(
+            &mut still_canvas,
+            &fonts,
+            &palette,
+            &shadows,
+            &AnimationState::new(),
+            now,
+            &mut still_hits,
+            &node,
+        );
+
+        assert_eq!(hovered_canvas.cmds.len(), still_canvas.cmds.len());
+        assert!(hits.rect_of(&WidgetId::SidebarListInsert(42, 0)).is_some());
+    }
+
+    #[test]
+    fn close_button_hit_is_clipped_to_short_pane() {
+        let now = Instant::now();
+        let node = list_sidebar_node(Rect::new(0.0, 0.0, 288.0, 40.0), true);
+        let gallery = gallery_sidebar_from_node(&node, None, None).expect("sidebar");
+        let pane_rect = gallery.list_rect().expect("list rect");
+        assert!(pane_rect.height < 37.0);
+
+        let (palette, fonts, shadows) = test_env();
+        let mut canvas = noriba_render::RecordingCanvas::new(1.0);
+        let mut hits = HitTestMap::new();
+        draw_sidebar(
+            &mut canvas,
+            &fonts,
+            &palette,
+            &shadows,
+            &AnimationState::new(),
+            now,
+            &mut hits,
+            &node,
+        );
+
+        let close_hit = hits
+            .rect_of(&WidgetId::SidebarListClose(42))
+            .expect("clipped close hit");
+        assert!(close_hit.y >= pane_rect.y);
+        assert!(close_hit.bottom() <= pane_rect.bottom());
     }
 }
