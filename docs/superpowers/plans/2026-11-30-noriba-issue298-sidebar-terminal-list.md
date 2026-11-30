@@ -2557,6 +2557,28 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
 ---
 
+## Amendment 2 (2026-12-01): a line without a tab finds its target inside the line
+
+Decided by the maintainer after trying the branch: PowerShell's `ls` reaches a native command as table text, so every row became a path that does not exist ("File not found"). Spec §5.5a holds the rule; where it and a task above disagree, §5.5a wins.
+
+### Task 10: target detection for lines without a tab, and rows without a target (security-relevant: the CLI now checks that a file exists)
+
+**Files:** `crates/noriba-terminal/src/terminal/{links.rs,mod.rs}`, `crates/noriba-terminal/src/lib.rs` (export `find_links`), `crates/noriba-viewer/src/list.rs` (`open: Option<ListOpen>`), `crates/noriba-gui/src/bin/noriba-cli/{list_input.rs,main.rs}`, the GUI call sites of `ListRow.open` (`app/list_ops.rs`, `app/list_ipc.rs`, tests), `crates/noriba-gui/tests/noriba_cli_list.rs`.
+
+- [ ] Step 1: failing tests (the four-step rule of §5.5a, PowerShell table text, shape check before the existence check, a row without a target on the wire and in `open_list_row`)
+- [ ] Step 2: implement; `cargo check-win`, `cargo check-mac`
+- [ ] Step 3: commit `feat(cli): find a list row's target inside a line without a tab (#298)`
+
+### Task 11: rows without a target look and behave as plain text
+
+**Files:** `crates/noriba-gallery/src/widgets/sidebar_list_pane.rs`, `crates/noriba-gallery/src/viewer/sidebar_v0516_section.rs`, `crates/noriba-gui/src/widget_tree/{node.rs,build.rs,draw/sidebar.rs}`, tests, `crates/noriba-gui/tests/pixel_snapshots.rs` (the `sidebar-list` scene gains one such row).
+
+- [ ] Step 1: failing tests (no hover highlight, the dimmer existing token, the insert button and the tooltip unchanged)
+- [ ] Step 2: implement; showcase card; scene row
+- [ ] Step 3: commit `feat(gui): draw sidebar list rows without a target as plain text (#298)`
+
+---
+
 ## After the tasks (separate skills, not part of this plan's task list)
 
 1. **`noriba-qa-manifest`**: new `docs/qa/sidebar-list.toml` (prefix `SLIST-`) with one entry per spec §2 goal and per audit criterion 1-6, each pointing at the test that proves it; `cargo xtask qa lint`.
