@@ -1,6 +1,6 @@
 //! Unit tests for `parse_args`.
 
-use super::{Cli, HelpTopic, UsageError, parse_args};
+use super::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
 use crate::usage::render_usage;
 use noriba_viewer::location::Location;
 use noriba_viewer::protocol::Slot;
@@ -24,7 +24,7 @@ fn send_with_a_positional_message_never_needs_stdin() {
         Cli::MsgSend {
             target_id: None,
             target_role: Some("mac".into()),
-            message: Some("cargo check".into()),
+            message: MessageSource::Text("cargo check".into()),
             no_enter: false,
             all: false,
             wait_secs: None,
@@ -39,9 +39,48 @@ fn send_without_a_message_defers_to_stdin() {
         Cli::MsgSend {
             target_id: Some("term-1".into()),
             target_role: None,
-            message: None,
+            message: MessageSource::StdinBounded,
             no_enter: false,
             all: false,
+            wait_secs: None,
+        }
+    );
+}
+
+#[test]
+fn a_dash_message_reads_stdin_to_its_end() {
+    // `-` asks for stdin however long it takes; it is not a flag.
+    assert_eq!(
+        ok(&["msg", "send", "term-1", "-"]),
+        Cli::MsgSend {
+            target_id: Some("term-1".into()),
+            target_role: None,
+            message: MessageSource::StdinToEof,
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+    assert_eq!(
+        ok(&["msg", "send", "--role", "mac", "-"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: Some("mac".into()),
+            message: MessageSource::StdinToEof,
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        }
+    );
+    // After `--` it means the same: the tokenizer does not keep the side.
+    assert_eq!(
+        ok(&["msg", "send", "--all", "--", "-"]),
+        Cli::MsgSend {
+            target_id: None,
+            target_role: None,
+            message: MessageSource::StdinToEof,
+            no_enter: false,
+            all: true,
             wait_secs: None,
         }
     );
@@ -52,7 +91,7 @@ fn flag_values_are_never_taken_as_positionals() {
     let expected = Cli::MsgSend {
         target_id: Some("term-1".into()),
         target_role: None,
-        message: Some("hi".into()),
+        message: MessageSource::Text("hi".into()),
         no_enter: true,
         all: false,
         wait_secs: Some(5),
@@ -74,7 +113,7 @@ fn flag_values_are_never_taken_as_positionals() {
         Cli::MsgSend {
             target_id: None,
             target_role: Some("x".into()),
-            message: Some("msg".into()),
+            message: MessageSource::Text("msg".into()),
             no_enter: false,
             all: false,
             wait_secs: Some(3),
@@ -90,7 +129,7 @@ fn send_needs_a_target_unless_all() {
         Cli::MsgSend {
             target_id: None,
             target_role: None,
-            message: Some("hi".into()),
+            message: MessageSource::Text("hi".into()),
             no_enter: false,
             all: true,
             wait_secs: None,
@@ -120,7 +159,7 @@ fn double_dash_ends_flag_parsing() {
         Cli::MsgSend {
             target_id: Some("term-1".into()),
             target_role: None,
-            message: Some("-v".into()),
+            message: MessageSource::Text("-v".into()),
             no_enter: false,
             all: false,
             wait_secs: None,
@@ -131,7 +170,7 @@ fn double_dash_ends_flag_parsing() {
         Cli::MsgSend {
             target_id: None,
             target_role: Some("x".into()),
-            message: Some("--no-enter".into()),
+            message: MessageSource::Text("--no-enter".into()),
             no_enter: false,
             all: false,
             wait_secs: None,

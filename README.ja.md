@@ -167,14 +167,14 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 noriba-cli msg join --role mac                 # paste only (⏸️); --auto-enter also presses Enter (⚡)
 noriba-cli msg join --role win --auto-enter
 noriba-cli msg list                            # terminals of this project on the LAN
-noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message
+noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message (5 s to start; - waits)
 noriba-cli msg status                          # this terminal's join state
 noriba-cli msg leave
 ```
 
 - `msg join` は参加します。そのままだと貼り付けだけ (⏸️)、`--auto-enter` を付けると Enter も押します (⚡)。
 - `msg list` は LAN 上にあるこのプロジェクトのターミナルの一覧です。
-- `msg send` は `--role` のほか `<id>` / `--all` で宛先を指定でき、メッセージを省くと標準入力から読みます。
+- `msg send` は `--role` のほか `<id>` / `--all` で宛先を指定でき、メッセージを省くと標準入力から読みます (5 秒以内に届き始めなければ中止します。`-` を渡すと終わりまで待ちます)。
 - `msg status` はこのターミナルの参加状態、`msg leave` は参加をやめます。
 - `msg send` に `--no-enter` を付けると、受信側の設定にかかわらず Enter を押しません。`--wait <secs>` で相手の発見をもう少し長く待てます。
 - メッセージを受け取れるのは参加中のターミナルだけなので、返事を期待するなら先に参加してください。送信者の行には送信者のロールが出ます (送信者が参加していなければ `-`)。

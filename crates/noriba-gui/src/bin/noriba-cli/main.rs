@@ -8,30 +8,38 @@
 //! tested; `main` only maps the result onto an `IpcRequest`.
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
-//! (making path arguments absolute), `web` (web URL arguments, #169) and `ipc`
-//! (the round trip to noriba).
+//! (making path arguments absolute), `stdin_message` (the bounded read of a
+//! piped message, #294), `web` (web URL arguments, #169) and `ipc` (the round
+//! trip to noriba).
 
 mod args;
 mod ipc;
 mod paths;
+mod stdin_message;
 mod usage;
 mod web;
 
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
-use args::{Cli, HelpTopic, UsageError, parse_args};
+use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
+use stdin_message::{NoInput, read_all};
 use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
 const TIMEOUT_SLACK_SECS: u64 = 5;
+
+/// How long `msg send` without <MSG> waits for stdin to start (#294): a
+/// heredoc, a file or an `echo` arrives in milliseconds, while an agent
+/// harness may hold an open pipe that never delivers anything.
+const STDIN_FIRST_WAIT: Duration = Duration::from_secs(5);
 
 fn emit(w: &mut impl Write, text: &str) {
     let _ = w.write_all(text.as_bytes());
@@ -54,6 +62,28 @@ fn message_from_stdin(raw: String) -> String {
         .or_else(|| raw.strip_suffix('\n'))
         .unwrap_or(&raw);
     trimmed.to_string()
+}
+
+/// The bytes read from stdin as a message. Text that is not UTF-8 becomes
+/// empty, which the caller refuses as an empty message.
+fn text_from_stdin(raw: Vec<u8>) -> String {
+    message_from_stdin(String::from_utf8(raw).unwrap_or_default())
+}
+
+/// What to say when stdin delivered nothing within `STDIN_FIRST_WAIT`. The
+/// target is shown as it was parsed: a forgotten target makes the message
+/// text the <ID>, and seeing it there is what tells the user.
+fn no_input_diagnostic(target_id: Option<&str>, target_role: Option<&str>) -> String {
+    let target = match (target_id, target_role) {
+        (Some(id), _) => format!("<ID> {id:?}"),
+        (None, Some(role)) => format!("--role {role}"),
+        (None, None) => "--all".to_string(),
+    };
+    format!(
+        "noriba-cli msg send: no message arrived on stdin within {} s (target: {target})\n\
+         give the message as an argument, or pass - as <MSG> to wait for stdin to end\n",
+        STDIN_FIRST_WAIT.as_secs()
+    )
 }
 
 fn main() -> ExitCode {
@@ -177,17 +207,30 @@ fn main() -> ExitCode {
             // A message given as an argument is used as is, whatever stdin
             // is: agents and scripts never have a TTY on stdin.
             let message = match message {
-                Some(m) => m,
-                None if atty_stdin() => {
+                MessageSource::Text(m) => m,
+                MessageSource::StdinBounded if atty_stdin() => {
                     err(
                         "noriba-cli msg send: missing message text (give it as an argument or pipe it on stdin)\n",
                     );
                     return ExitCode::from(2);
                 }
-                None => {
-                    let mut raw = String::new();
-                    let _ = std::io::stdin().read_to_string(&mut raw);
-                    message_from_stdin(raw)
+                // #294: a pipe nobody writes to and nobody closes must not
+                // hold the command forever.
+                MessageSource::StdinBounded => {
+                    match read_all(std::io::stdin(), Some(STDIN_FIRST_WAIT)) {
+                        Ok(raw) => text_from_stdin(raw),
+                        Err(NoInput) => {
+                            err(&no_input_diagnostic(
+                                target_id.as_deref(),
+                                target_role.as_deref(),
+                            ));
+                            return ExitCode::from(2);
+                        }
+                    }
+                }
+                // `-` asks for stdin however long it takes, a TTY included.
+                MessageSource::StdinToEof => {
+                    text_from_stdin(read_all(std::io::stdin(), None).unwrap_or_default())
                 }
             };
             if message.is_empty() {
@@ -305,7 +348,7 @@ fn atty_stdin() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{emit, message_from_stdin};
+    use super::{emit, message_from_stdin, no_input_diagnostic, text_from_stdin};
 
     struct Broken;
     impl std::io::Write for Broken {
@@ -329,5 +372,24 @@ mod tests {
         assert_eq!(message_from_stdin("a\n\n".into()), "a\n");
         assert_eq!(message_from_stdin("line1\nline2".into()), "line1\nline2");
         assert_eq!(message_from_stdin(String::new()), "");
+    }
+
+    #[test]
+    fn the_no_input_diagnostic_names_the_parsed_target() {
+        // A forgotten target shows up as the text the user meant to send.
+        assert_eq!(
+            no_input_diagnostic(Some("hello"), None),
+            "noriba-cli msg send: no message arrived on stdin within 5 s (target: <ID> \"hello\")\n\
+             give the message as an argument, or pass - as <MSG> to wait for stdin to end\n"
+        );
+        assert!(no_input_diagnostic(None, Some("mac")).contains("(target: --role mac)"));
+        assert!(no_input_diagnostic(None, None).contains("(target: --all)"));
+    }
+
+    #[test]
+    fn stdin_bytes_become_the_message_and_bad_utf8_becomes_empty() {
+        assert_eq!(text_from_stdin(b"hello\n".to_vec()), "hello");
+        assert_eq!(text_from_stdin("日本語\r\n".as_bytes().to_vec()), "日本語");
+        assert_eq!(text_from_stdin(vec![0xff, 0xfe]), "");
     }
 }

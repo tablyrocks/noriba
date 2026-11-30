@@ -86,7 +86,7 @@ fn help_after_double_dash_is_an_argument() {
         Cli::MsgSend {
             target_id: Some("abcdef12".into()),
             target_role: None,
-            message: Some("--help".into()),
+            message: super::MessageSource::Text("--help".into()),
             no_enter: false,
             all: false,
             wait_secs: None,
