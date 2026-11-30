@@ -103,7 +103,9 @@ mod tests {
             let Some((delay, bytes)) = self.0.pop_front() else {
                 return Ok(0);
             };
-            std::thread::sleep(delay);
+            if !delay.is_zero() {
+                std::thread::sleep(delay);
+            }
             buf[..bytes.len()].copy_from_slice(&bytes);
             Ok(bytes.len())
         }
@@ -120,6 +122,8 @@ mod tests {
     }
 
     const WAIT: Option<Duration> = Some(Duration::from_millis(50));
+    /// Long enough that a slow thread start never looks like silence.
+    const GENEROUS: Option<Duration> = Some(Duration::from_secs(5));
 
     #[test]
     fn an_open_pipe_without_data_gives_up_after_the_wait() {
@@ -130,22 +134,25 @@ mod tests {
 
     #[test]
     fn an_immediate_end_is_an_empty_input() {
-        assert_eq!(read_all(Script::new(&[]), WAIT), Ok(Vec::new()));
+        assert_eq!(read_all(Script::new(&[]), GENEROUS), Ok(Vec::new()));
     }
 
     #[test]
     fn data_then_end_is_read_whole() {
         assert_eq!(
-            read_all(Script::new(&[(0, "line1\n"), (0, "line2\n")]), WAIT),
+            read_all(Script::new(&[(0, "line1\n"), (0, "line2\n")]), GENEROUS),
             Ok(b"line1\nline2\n".to_vec())
         );
     }
 
     #[test]
     fn the_wait_only_bounds_the_first_arrival() {
-        // The gap after the first chunk is four times the wait.
+        // The gap after the first chunk is twice the wait.
         assert_eq!(
-            read_all(Script::new(&[(0, "a"), (200, "b")]), WAIT),
+            read_all(
+                Script::new(&[(0, "a"), (1000, "b")]),
+                Some(Duration::from_millis(500)),
+            ),
             Ok(b"ab".to_vec())
         );
     }
@@ -171,6 +178,6 @@ mod tests {
                 Ok(1)
             }
         }
-        assert_eq!(read_all(Failing(false), WAIT), Ok(b"x".to_vec()));
+        assert_eq!(read_all(Failing(false), GENEROUS), Ok(b"x".to_vec()));
     }
 }
