@@ -35,10 +35,7 @@ pub(crate) enum StdinError {
 
 /// The stderr line for a failed read of stdin by `list set`.
 pub(crate) fn list_read_failure(reason: &str) -> String {
-    format!(
-        "noriba-cli list set: cannot read stdin: {reason}
-"
-    )
+    format!("noriba-cli list set: cannot read stdin: {reason}\n")
 }
 
 /// Read the whole of `reader`. With `first_wait`, give up when neither data
@@ -279,23 +276,8 @@ mod tests {
     fn strict_reading_keeps_eof_data_and_no_input_as_they_are() {
         assert_eq!(read_all_strict(Script::new(&[]), None), Ok(Vec::new()));
         assert_eq!(
-            read_all_strict(
-                Script::new(&[
-                    (
-                        0, "a
-"
-                    ),
-                    (
-                        0, "b
-"
-                    )
-                ]),
-                GENEROUS
-            ),
-            Ok(b"a
-b
-"
-            .to_vec())
+            read_all_strict(Script::new(&[(0, "a\n"), (0, "b\n")]), GENEROUS),
+            Ok(b"a\nb\n".to_vec())
         );
         let (release, held) = mpsc::channel();
         assert_eq!(read_all_strict(Open(held), WAIT), Err(StdinError::NoInput));
@@ -306,8 +288,7 @@ b
     fn the_failure_line_names_the_command_and_the_reason() {
         assert_eq!(
             list_read_failure("pipe is gone"),
-            "noriba-cli list set: cannot read stdin: pipe is gone
-"
+            "noriba-cli list set: cannot read stdin: pipe is gone\n"
         );
     }
 
