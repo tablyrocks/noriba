@@ -351,3 +351,26 @@ fn wrapped_list_scroll_is_not_truncated_to_one_line_heights() {
     );
     assert_eq!(gallery_pane.scroll_y, expected_max);
 }
+
+/// The `sidebar-list` pixel scene (tests/pixel_snapshots.rs) shows these
+/// three labels at the expanded sidebar's list pane width (288 - rail - divider).
+/// Keep them in step: the scene is only worth blessing if they wrap to 1, 2
+/// and 3 (elided) lines.
+#[test]
+fn the_pixel_scene_labels_wrap_to_one_two_and_three_lines() {
+    use noriba_gallery::widgets::sidebar_list_pane::wrap_label;
+    use noriba_gallery::widgets::{ProjectRail, Sidebar};
+
+    let pane_width = Sidebar::DEFAULT_WIDTH_PX - ProjectRail::WIDTH_PX - Sidebar::DIVIDER_PX;
+    let cells = SidebarListPane::cells_for_width(pane_width);
+    let short = wrap_label("README.md", cells);
+    let two = wrap_label("crates/noriba-gui/src/app/list_ops.rs", cells);
+    let long = wrap_label(
+        "#298 Sidebar: show a per-terminal list in the lower part of the panel, filled from noriba-cli",
+        cells,
+    );
+    assert_eq!(short.len(), 1, "{short:?} at {cells} cells");
+    assert_eq!(two.len(), 2, "{two:?} at {cells} cells");
+    assert_eq!(long.len(), 3, "{long:?} at {cells} cells");
+    assert_eq!(long.concat().matches('\u{2026}').count(), 1, "{long:?}");
+}

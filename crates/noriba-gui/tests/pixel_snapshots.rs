@@ -187,6 +187,47 @@ fn scene_sidebar_expanded(app: &mut App) {
     }
     app.test_seed_remote_terminal(active, 80, 24, b"$ ");
 }
+/// #298: the expanded sidebar with the active terminal's list in the lower
+/// part of the panel, under `OPEN ISSUES · 3`: a short label, a path that
+/// wraps to two lines, and a title long enough to be elided in the middle.
+fn scene_sidebar_list(app: &mut App) {
+    use noriba_viewer::list::{ListOpen, ListRow};
+    scene_base(app);
+    let tid = app.test_state_mut().active_terminal.expect("active");
+    // Never opened, so the path only has to be absolute on this OS.
+    let file = |label: &str, path: &str| ListRow {
+        label: label.to_string(),
+        insert: path.to_string(),
+        open: ListOpen::File {
+            path: PathBuf::from(path),
+            line: None,
+        },
+    };
+    let (readme, list_ops) = if cfg!(windows) {
+        (
+            r"C:\w\README.md",
+            r"C:\w\crates\noriba-gui\src\app\list_ops.rs",
+        )
+    } else {
+        ("/w/README.md", "/w/crates/noriba-gui/src/app/list_ops.rs")
+    };
+    let rows = vec![
+        file("README.md", readme),
+        file("crates/noriba-gui/src/app/list_ops.rs", list_ops),
+        ListRow {
+            label: "#298 Sidebar: show a per-terminal list in the lower part of the panel, \
+                    filled from noriba-cli"
+                .to_string(),
+            insert: "https://example.com/issues/298".to_string(),
+            open: ListOpen::Url {
+                url: "https://example.com/issues/298".to_string(),
+            },
+        },
+    ];
+    app.test_state_mut()
+        .lists
+        .set(tid, Some("Open issues".into()), rows);
+}
 /// v0.5.1: the collapsed rail with a viewer open — the situation the
 /// feature exists for; the right side takes the freed width.
 fn scene_sidebar_collapsed(app: &mut App) {
@@ -288,6 +329,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("viewer-badge", scene_viewer_badge, None),
     ("viewer-pdf", scene_viewer_pdf, None),
     ("sidebar-expanded", scene_sidebar_expanded, None),
+    ("sidebar-list", scene_sidebar_list, None),
     ("sidebar-collapsed", scene_sidebar_collapsed, None),
     (
         "partial-clip",
