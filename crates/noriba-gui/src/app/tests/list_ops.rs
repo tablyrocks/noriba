@@ -414,3 +414,71 @@ fn inserting_takes_the_keyboard_back_from_the_viewer() {
     assert_eq!(outgoing(&pty), b"https://example.com/".to_vec());
     assert!(!app.test_viewer_focused());
 }
+
+#[test]
+fn inserting_takes_the_keyboard_back_from_the_browser() {
+    let (mut app, tid, pty) = setup_fake_app();
+    app.set_browser_focused(true);
+    assert!(app.test_browser_focused());
+
+    let rev = set_list(&mut app, tid, vec![url_row("#1", "https://example.com/")]);
+    app.dispatch(WidgetAction::ListInsertRow { rev, index: 0 });
+    assert_eq!(outgoing(&pty), b"https://example.com/".to_vec());
+    assert!(!app.test_browser_focused());
+}
+
+#[test]
+fn open_list_row_enforces_validate_link_web_and_refuses_hostile_urls() {
+    // 1. A URL that WebUrl::parse accepts ("https://example.com/a|b") but
+    //    validate_link_web refuses (launcher-forbidden '|') must not open or
+    //    push a modal when bypassed into state.lists.
+    let (mut app, tid, _pty) = setup_fake_app();
+    let rev =
+        app.test_state_mut()
+            .lists
+            .set(tid, None, vec![url_row("pipe", "https://example.com/a|b")]);
+    app.dispatch(WidgetAction::ListOpenRow {
+        rev,
+        index: 0,
+        shift: false,
+    });
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(opened_url(&app, tid), None);
+
+    // 2. A hostile non-http(s) URL placed directly into state.lists must not
+    //    open or push a modal.
+    let rev2 =
+        app.test_state_mut()
+            .lists
+            .set(tid, None, vec![url_row("js", "javascript:alert(1)")]);
+    app.dispatch(WidgetAction::ListOpenRow {
+        rev: rev2,
+        index: 0,
+        shift: false,
+    });
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(opened_url(&app, tid), None);
+}
+
+#[test]
+fn an_idn_url_row_always_asks_even_when_label_matches_url() {
+    let (mut app, tid, _pty) = setup_fake_app();
+    let rev = set_list(
+        &mut app,
+        tid,
+        vec![url_row(
+            "https://xn--e1afmkfd.example/",
+            "https://xn--e1afmkfd.example/",
+        )],
+    );
+    app.dispatch(WidgetAction::ListOpenRow {
+        rev,
+        index: 0,
+        shift: false,
+    });
+    assert!(matches!(
+        top_form(&app),
+        Some(ModalForm::OpenInBrowser { .. })
+    ));
+    assert_eq!(opened_url(&app, tid), None);
+}

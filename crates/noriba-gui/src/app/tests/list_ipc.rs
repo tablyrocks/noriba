@@ -136,3 +136,31 @@ fn an_unknown_terminal_is_refused() {
     let resp = app.handle_ipc_request(IpcRequest::ListClear { terminal: other });
     assert_eq!(resp.error.as_deref(), Some("unknown terminal"));
 }
+
+#[test]
+fn unopenable_url_row_is_refused_and_leaves_previous_list_untouched() {
+    let mut app = App::new_test_app().unwrap();
+    let t = app.test_seed_active_terminal();
+    let id = t.into_uuid().to_string();
+    assert!(set(&mut app, id.clone(), vec![url_row("keep")]).ok);
+    let rev = app.state().lists.get(t).unwrap().rev;
+
+    let bad_url = ListRow {
+        label: "bad".into(),
+        insert: "https://example.com/a|b".into(),
+        open: ListOpen::Url {
+            url: "https://example.com/a|b".into(),
+        },
+    };
+    let resp = set(&mut app, id.clone(), vec![url_row("good"), bad_url]);
+    assert!(!resp.ok);
+    assert_eq!(
+        resp.error.as_deref(),
+        Some("list set: row 2: the URL cannot be opened")
+    );
+
+    let list = app.state().lists.get(t).unwrap();
+    assert_eq!((list.rev, list.rows[0].label.as_str()), (rev, "keep"));
+
+    assert!(set(&mut app, id, vec![url_row("good1"), url_row("good2")]).ok);
+}

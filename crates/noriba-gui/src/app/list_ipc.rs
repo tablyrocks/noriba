@@ -22,6 +22,16 @@ impl App {
                 if let Err(e) = noriba_viewer::list::validate(title.as_deref(), &rows) {
                     return IpcResponse::err(format!("list set: {e}"));
                 }
+                for (i, row) in rows.iter().enumerate() {
+                    if let noriba_viewer::list::ListOpen::Url { url } = &row.open
+                        && crate::viewer::url::validate_link_web(url).is_none()
+                    {
+                        return IpcResponse::err(format!(
+                            "list set: row {}: the URL cannot be opened",
+                            i + 1
+                        ));
+                    }
+                }
                 let count = rows.len();
                 if rows.is_empty() {
                     self.state.lists.clear(tid);
