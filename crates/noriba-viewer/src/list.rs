@@ -28,7 +28,11 @@ pub struct ListRow {
     pub label: String,
     /// The target as the feeder wrote it; what the insert button types.
     pub insert: String,
-    pub open: ListOpen,
+    /// What a click opens. `None` is a row that opens nothing (a line of
+    /// plain text whose target could not be found); its insert button still
+    /// works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<ListOpen>,
 }
 
 /// What a click on a row opens.
@@ -168,17 +172,17 @@ pub fn check_row(row: &ListRow) -> Result<(), RowError> {
     check_text(&row.label, MAX_LABEL_CHARS).map_err(RowError::Label)?;
     check_text(&row.insert, MAX_INSERT_CHARS).map_err(RowError::Target)?;
     match &row.open {
-        ListOpen::File { path, .. } => {
+        None => {}
+        Some(ListOpen::File { path, .. }) => {
             if !path.is_absolute() {
                 return Err(RowError::RelativePath);
             }
             check_path(path).map_err(RowError::Path)?;
         }
-        ListOpen::Url { url } => {
-            if WebUrl::parse(url).is_err() {
-                return Err(RowError::Url);
-            }
+        Some(ListOpen::Url { url }) if WebUrl::parse(url).is_err() => {
+            return Err(RowError::Url);
         }
+        Some(ListOpen::Url { .. }) => {}
     }
     Ok(())
 }
@@ -214,10 +218,10 @@ mod tests {
         ListRow {
             label: label.into(),
             insert: "docs/a.md".into(),
-            open: ListOpen::File {
+            open: Some(ListOpen::File {
                 path: abs("a.md"),
                 line: None,
-            },
+            }),
         }
     }
 
@@ -228,9 +232,9 @@ mod tests {
             ListRow {
                 label: "#12 Fix the bug".into(),
                 insert: "https://example.com/i/12".into(),
-                open: ListOpen::Url {
+                open: Some(ListOpen::Url {
                     url: "https://example.com/i/12".into(),
-                },
+                }),
             },
         ];
         assert_eq!(validate(Some("Open issues"), &rows), Ok(()));
@@ -283,10 +287,10 @@ mod tests {
     #[test]
     fn a_relative_path_and_a_bad_url_are_refused() {
         let mut row = file_row("ok");
-        row.open = ListOpen::File {
+        row.open = Some(ListOpen::File {
             path: PathBuf::from("docs/a.md"),
             line: None,
-        };
+        });
         assert_eq!(validate(None, &[row]), Err(ListError::RelativePath(1)));
         for url in [
             "ftp://example.com/",
@@ -297,7 +301,7 @@ mod tests {
             let row = ListRow {
                 label: "x".into(),
                 insert: "x".into(),
-                open: ListOpen::Url { url: url.into() },
+                open: Some(ListOpen::Url { url: url.into() }),
             };
             assert_eq!(validate(None, &[row]), Err(ListError::Url(1)), "{url:?}");
         }
@@ -305,7 +309,7 @@ mod tests {
 
     fn path_row(path: PathBuf) -> ListRow {
         let mut row = file_row("ok");
-        row.open = ListOpen::File { path, line: None };
+        row.open = Some(ListOpen::File { path, line: None });
         row
     }
 
@@ -391,10 +395,10 @@ mod tests {
         let row = ListRow {
             label: "a".into(),
             insert: "a.md:3".into(),
-            open: ListOpen::File {
+            open: Some(ListOpen::File {
                 path: abs("a.md"),
                 line: Some(3),
-            },
+            }),
         };
         let json = serde_json::to_string(&row).unwrap();
         assert!(json.contains(r#""kind":"file""#), "{json}");
@@ -420,13 +424,33 @@ mod tests {
             format!("row 2: {hidden}")
         );
         let mut relative = file_row("a");
-        relative.open = ListOpen::File {
+        relative.open = Some(ListOpen::File {
             path: PathBuf::from("a.md"),
             line: None,
-        };
+        });
         assert_eq!(
             check_row(&relative).unwrap_err().to_string(),
             "the file path is not absolute"
+        );
+    }
+
+    #[test]
+    fn a_row_without_a_target_is_valid_and_has_no_open_key() {
+        let row = ListRow {
+            label: "Mode  Name".into(),
+            insert: "Mode  Name".into(),
+            open: None,
+        };
+        assert_eq!(validate(None, std::slice::from_ref(&row)), Ok(()));
+        let json = serde_json::to_string(&row).unwrap();
+        assert!(!json.contains("open"), "{json}");
+        assert_eq!(serde_json::from_str::<ListRow>(&json).unwrap(), row);
+        // A row without a target is still held to the label and insert limits.
+        let mut bad = row;
+        bad.label = "a\u{1b}b".into();
+        assert_eq!(
+            validate(None, &[bad]),
+            Err(ListError::Label(1, TextError::Hidden))
         );
     }
 }

@@ -23,7 +23,7 @@ impl App {
                     return IpcResponse::err(format!("list set: {e}"));
                 }
                 for (i, row) in rows.iter().enumerate() {
-                    if let noriba_viewer::list::ListOpen::Url { url } = &row.open
+                    if let Some(noriba_viewer::list::ListOpen::Url { url }) = &row.open
                         && crate::viewer::url::validate_link_web(url).is_none()
                     {
                         return IpcResponse::err(format!(

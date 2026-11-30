@@ -141,7 +141,8 @@ fn is_path_like(base: &str) -> bool {
 }
 
 /// Pure string detection: `(char range, target)` for every link in `line`.
-pub(crate) fn find_links(line: &str) -> Vec<(Range<usize>, LinkTarget)> {
+/// The sidebar list (#298) uses it too, to find the target inside a line.
+pub fn find_links(line: &str) -> Vec<(Range<usize>, LinkTarget)> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;

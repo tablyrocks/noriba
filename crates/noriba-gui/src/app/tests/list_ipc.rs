@@ -8,9 +8,9 @@ fn url_row(label: &str) -> ListRow {
     ListRow {
         label: label.into(),
         insert: "https://example.com/i/1".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/i/1".into(),
-        },
+        }),
     }
 }
 
@@ -74,10 +74,10 @@ fn a_refused_list_leaves_the_previous_one_untouched() {
     let relative = ListRow {
         label: "a".into(),
         insert: "a.md".into(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: "a.md".into(),
             line: None,
-        },
+        }),
     };
     assert!(
         set(&mut app, id, vec![relative])
@@ -151,10 +151,10 @@ fn a_file_path_with_a_hidden_character_is_refused_and_leaves_the_list_untouched(
         let row = ListRow {
             label: "a".into(),
             insert: "a.md".into(),
-            open: ListOpen::File {
+            open: Some(ListOpen::File {
                 path: format!("{root}{name}").into(),
                 line: None,
-            },
+            }),
         };
         let resp = set(&mut app, id.clone(), vec![row]);
         assert_eq!(
@@ -179,9 +179,9 @@ fn unopenable_url_row_is_refused_and_leaves_previous_list_untouched() {
     let bad_url = ListRow {
         label: "bad".into(),
         insert: "https://example.com/a|b".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/a|b".into(),
-        },
+        }),
     };
     let resp = set(&mut app, id.clone(), vec![url_row("good"), bad_url]);
     assert!(!resp.ok);
@@ -194,4 +194,24 @@ fn unopenable_url_row_is_refused_and_leaves_previous_list_untouched() {
     assert_eq!((list.rev, list.rows[0].label.as_str()), (rev, "keep"));
 
     assert!(set(&mut app, id, vec![url_row("good1"), url_row("good2")]).ok);
+}
+
+#[test]
+fn a_row_without_a_target_is_accepted_and_stored() {
+    let mut app = App::new_test_app().unwrap();
+    let t = app.test_seed_active_terminal();
+    let bare = ListRow {
+        label: "Mode  Name".into(),
+        insert: "Mode  Name".into(),
+        open: None,
+    };
+    let resp = set(
+        &mut app,
+        t.into_uuid().to_string(),
+        vec![bare.clone(), url_row("#1")],
+    );
+    assert!(resp.ok, "{resp:?}");
+    let list = app.state().lists.get(t).unwrap();
+    assert_eq!(list.rows[0], bare);
+    assert_eq!(list.rows.len(), 2);
 }

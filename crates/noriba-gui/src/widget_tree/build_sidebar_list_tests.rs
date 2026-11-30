@@ -40,10 +40,10 @@ fn file_row(label: &str) -> ListRow {
     ListRow {
         label: label.to_string(),
         insert: label.to_string(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: PathBuf::from(label),
             line: None,
-        },
+        }),
     }
 }
 
@@ -51,9 +51,9 @@ fn url_row(label: &str) -> ListRow {
     ListRow {
         label: label.to_string(),
         insert: label.to_string(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com".to_string(),
-        },
+        }),
     }
 }
 

@@ -44,10 +44,10 @@ fn file_row(label: &str) -> ListRow {
     ListRow {
         label: label.to_string(),
         insert: label.to_string(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: std::env::temp_dir().join(label),
             line: None,
-        },
+        }),
     }
 }
 

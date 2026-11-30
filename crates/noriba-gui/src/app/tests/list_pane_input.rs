@@ -62,9 +62,9 @@ fn click(app: &mut App, button: MouseButton, (x, y): (i32, i32), mods: u32) {
 fn a_left_click_on_the_button_types_into_the_terminal() {
     let (mut app, tid, fake) = setup(vec![ListRow {
         label: "main.rs".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/main.rs".into(),
-        },
+        }),
         insert: "src/main.rs".into(),
     }]);
     let rev = app.state().lists.get(tid).unwrap().rev;
@@ -79,14 +79,14 @@ fn a_left_click_on_the_button_types_into_the_terminal() {
 fn a_left_click_on_the_row_body_starts_the_probe() {
     let (mut app, tid, _fake) = setup(vec![ListRow {
         label: "notes.md".into(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: PathBuf::from(if cfg!(windows) {
                 r"C:\noriba-test\notes.md"
             } else {
                 "/noriba-test/notes.md"
             }),
             line: None,
-        },
+        }),
         insert: "notes.md".into(),
     }]);
     let rev = app.state().lists.get(tid).unwrap().rev;
@@ -100,9 +100,9 @@ fn a_left_click_on_the_row_body_starts_the_probe() {
 fn a_shift_click_on_a_url_row_asks_for_the_os_browser() {
     let (mut app, tid, _fake) = setup(vec![ListRow {
         label: "https://example.com/".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/".into(),
-        },
+        }),
         insert: "https://example.com/".into(),
     }]);
     app.settings.browser.open_links_in = OpenLinksIn::Noriba;
@@ -131,14 +131,14 @@ fn a_shift_click_on_a_url_row_asks_for_the_os_browser() {
 fn a_right_or_middle_click_on_a_row_does_nothing() {
     let (mut app, tid, fake) = setup(vec![ListRow {
         label: "notes.md".into(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: PathBuf::from(if cfg!(windows) {
                 r"C:\noriba-test\notes.md"
             } else {
                 "/noriba-test/notes.md"
             }),
             line: None,
-        },
+        }),
         insert: "notes.md".into(),
     }]);
     let rev = app.state().lists.get(tid).unwrap().rev;
@@ -162,9 +162,9 @@ fn a_right_or_middle_click_on_a_row_does_nothing() {
 fn a_click_on_the_close_button_removes_the_pane_on_the_next_frame() {
     let (mut app, tid, _fake) = setup(vec![ListRow {
         label: "First".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/1".into(),
-        },
+        }),
         insert: "1".into(),
     }]);
     let rev = app.state().lists.get(tid).unwrap().rev;
@@ -186,9 +186,9 @@ fn a_click_on_the_close_button_removes_the_pane_on_the_next_frame() {
 fn a_click_after_the_list_was_replaced_hits_nothing_stale() {
     let (mut app, tid, fake) = setup(vec![ListRow {
         label: "Old".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/old".into(),
-        },
+        }),
         insert: "old-text".into(),
     }]);
     let old_rev = app.state().lists.get(tid).unwrap().rev;
@@ -200,9 +200,9 @@ fn a_click_after_the_list_was_replaced_hits_nothing_stale() {
         Some("New".into()),
         vec![ListRow {
             label: "New".into(),
-            open: ListOpen::Url {
+            open: Some(ListOpen::Url {
                 url: "https://example.com/new".into(),
-            },
+            }),
             insert: "new-text".into(),
         }],
     );

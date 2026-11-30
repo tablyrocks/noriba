@@ -715,9 +715,9 @@ fn list_requests_round_trip_and_an_absent_title_is_not_written() {
         rows: vec![ListRow {
             label: "a".into(),
             insert: "https://example.com/".into(),
-            open: ListOpen::Url {
+            open: Some(ListOpen::Url {
                 url: "https://example.com/".into(),
-            },
+            }),
         }],
     };
     let line = encode_request(&set).unwrap();

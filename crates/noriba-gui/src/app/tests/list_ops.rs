@@ -67,7 +67,7 @@ fn file_row(label: &str, insert: &str, path: PathBuf, line: Option<u32>) -> List
     ListRow {
         label: label.into(),
         insert: insert.into(),
-        open: ListOpen::File { path, line },
+        open: Some(ListOpen::File { path, line }),
     }
 }
 
@@ -75,7 +75,7 @@ fn url_row(label: &str, url: &str) -> ListRow {
     ListRow {
         label: label.into(),
         insert: url.into(),
-        open: ListOpen::Url { url: url.into() },
+        open: Some(ListOpen::Url { url: url.into() }),
     }
 }
 
@@ -121,9 +121,9 @@ fn a_row_that_slipped_past_the_checks_is_still_sanitized() {
     let hostile = ListRow {
         label: "bad".into(),
         insert: "a\x1b[201~\nrm -rf ~\r".into(),
-        open: ListOpen::Url {
+        open: Some(ListOpen::Url {
             url: "https://example.com/".into(),
-        },
+        }),
     };
 
     // Without bracketed paste.
@@ -482,4 +482,37 @@ fn an_idn_url_row_always_asks_even_when_label_matches_url() {
         Some(ModalForm::OpenInBrowser { .. })
     ));
     assert_eq!(opened_url(&app, tid), None);
+}
+
+fn bare_row(label: &str, insert: &str) -> ListRow {
+    ListRow {
+        label: label.into(),
+        insert: insert.into(),
+        open: None,
+    }
+}
+
+#[test]
+fn a_row_without_a_target_opens_nothing() {
+    let (mut app, tid, pty) = setup_fake_app();
+    let rev = set_list(&mut app, tid, vec![bare_row("Mode  Name", "Mode  Name")]);
+    app.dispatch(WidgetAction::ListOpenRow {
+        rev,
+        index: 0,
+        shift: false,
+    });
+    app.test_wait_link_probes();
+    assert!(app.state().viewer.get(tid).is_none());
+    assert!(opened_url(&app, tid).is_none());
+    assert!(top_form(&app).is_none());
+    assert!(notices(&app).is_empty(), "{:?}", notices(&app));
+    assert!(outgoing(&pty).is_empty());
+}
+
+#[test]
+fn the_button_of_a_row_without_a_target_types_its_text() {
+    let (mut app, tid, pty) = setup_fake_app();
+    let rev = set_list(&mut app, tid, vec![bare_row("some line", "some line")]);
+    app.dispatch(WidgetAction::ListInsertRow { rev, index: 0 });
+    assert_eq!(outgoing(&pty), b"some line".to_vec());
 }

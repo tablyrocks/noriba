@@ -72,9 +72,9 @@ mod tests {
         ListRow {
             label: label.into(),
             insert: label.into(),
-            open: ListOpen::Url {
+            open: Some(ListOpen::Url {
                 url: "https://example.com/".into(),
-            },
+            }),
         }
     }
 

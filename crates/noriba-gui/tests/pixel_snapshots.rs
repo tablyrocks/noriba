@@ -221,10 +221,10 @@ fn scene_sidebar_list(app: &mut App) {
     let file = |label: &str, path: &str| ListRow {
         label: label.to_string(),
         insert: path.to_string(),
-        open: ListOpen::File {
+        open: Some(ListOpen::File {
             path: PathBuf::from(path),
             line: None,
-        },
+        }),
     };
     let (readme, list_ops) = if cfg!(windows) {
         (
@@ -240,9 +240,9 @@ fn scene_sidebar_list(app: &mut App) {
         ListRow {
             label: SIDEBAR_LIST_LABELS[2].to_string(),
             insert: "https://example.com/issues/298".to_string(),
-            open: ListOpen::Url {
+            open: Some(ListOpen::Url {
                 url: "https://example.com/issues/298".to_string(),
-            },
+            }),
         },
     ];
     app.test_state_mut()

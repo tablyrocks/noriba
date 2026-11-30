@@ -98,7 +98,7 @@ fn run(args: &[&str], input: &str, reply: IpcResponse) -> (i32, String, Option<I
 fn piped_rows_become_one_list_set_request() {
     let (code, stderr, req) = run(
         &["list", "set", "--title", "Issues"],
-        "#1 First\thttps://example.com/i/1\nREADME.md\n",
+        "#1 First\thttps://example.com/i/1\nreadme\tREADME.md\n",
         IpcResponse::ok_with_data("2"),
     );
     assert_eq!(code, 0, "{stderr}");
@@ -115,7 +115,7 @@ fn piped_rows_become_one_list_set_request() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].label, "#1 First");
     assert!(
-        matches!(&rows[1].open, noriba_viewer::list::ListOpen::File { path, .. } if path.is_absolute())
+        matches!(&rows[1].open, Some(noriba_viewer::list::ListOpen::File { path, .. }) if path.is_absolute())
     );
 }
 
@@ -202,4 +202,49 @@ fn a_refusal_from_noriba_exits_1_with_its_reason() {
     );
     assert_eq!(code, 1);
     assert_eq!(stderr, "noriba-cli: unknown terminal\n");
+}
+
+/// PowerShell's `ls` reaches a native command as table text (#298): only the
+/// row naming an existing file gets a target.
+#[test]
+fn a_table_listing_finds_the_file_in_its_row_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# r\n").unwrap();
+    let input = [
+        "Mode                 LastWriteTime         Length Name\n",
+        "----                 -------------         ------ ----\n",
+        "-a---          2026/11/30    14:28           1234 README.md\n",
+        "d----          2026/11/10    14:28                docs\n",
+    ]
+    .concat();
+    let server = unique_server();
+    let mut cmd = cli_in(&server);
+    cmd.current_dir(dir.path()).args(["list", "set"]);
+    let mut child = Running(cmd.spawn().unwrap());
+    let mut stdin = child.0.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let req = loop {
+        if let Some(p) = server.try_recv() {
+            let req = p.request.clone();
+            p.reply(IpcResponse::ok_with_data("4"));
+            break req;
+        }
+        assert!(Instant::now() < deadline, "no request arrived");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let IpcRequest::ListSet { rows, .. } = req else {
+        panic!("{req:?}")
+    };
+    assert_eq!(rows.len(), 4);
+    assert!(rows[0].open.is_none() && rows[1].open.is_none());
+    assert!(
+        matches!(&rows[2].open, Some(noriba_viewer::list::ListOpen::File { path, .. })
+            if path.is_absolute() && path.ends_with("README.md")),
+        "{:?}",
+        rows[2].open
+    );
+    assert_eq!(rows[2].insert, "README.md");
+    assert!(rows[3].open.is_none());
 }

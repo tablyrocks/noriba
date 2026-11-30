@@ -27,11 +27,14 @@ impl App {
         let Some((tid, row)) = self.list_row(rev, index) else {
             return;
         };
+        // A row without a target (`open: None`) opens nothing: no probe, no
+        // navigation and no notice.
         match row.open {
-            ListOpen::File { path, line } => {
+            None => {}
+            Some(ListOpen::File { path, line }) => {
                 self.queue_link_probe(tid, path, line);
             }
-            ListOpen::Url { url } => {
+            Some(ListOpen::Url { url }) => {
                 let Some(url) = crate::viewer::url::validate_link_web(&url) else {
                     return;
                 };

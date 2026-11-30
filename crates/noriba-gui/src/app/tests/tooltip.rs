@@ -427,9 +427,9 @@ fn a_list_row_shows_its_full_label() {
         Some("Issues".into()),
         vec![noriba_viewer::list::ListRow {
             label: full_label.into(),
-            open: noriba_viewer::list::ListOpen::Url {
+            open: Some(noriba_viewer::list::ListOpen::Url {
                 url: "https://example.com/issues/298".into(),
-            },
+            }),
             insert: "#298".into(),
         }],
     );
@@ -450,9 +450,9 @@ fn the_buttons_name_what_they_do() {
         Some("Issues".into()),
         vec![noriba_viewer::list::ListRow {
             label: "First".into(),
-            open: noriba_viewer::list::ListOpen::Url {
+            open: Some(noriba_viewer::list::ListOpen::Url {
                 url: "https://example.com/1".into(),
-            },
+            }),
             insert: "1".into(),
         }],
     );
@@ -481,9 +481,9 @@ fn a_stale_row_id_has_no_tooltip() {
         Some("Issues".into()),
         vec![noriba_viewer::list::ListRow {
             label: "First".into(),
-            open: noriba_viewer::list::ListOpen::Url {
+            open: Some(noriba_viewer::list::ListOpen::Url {
                 url: "https://example.com/1".into(),
-            },
+            }),
             insert: "1".into(),
         }],
     );
@@ -495,9 +495,9 @@ fn a_stale_row_id_has_no_tooltip() {
         Some("Issues".into()),
         vec![noriba_viewer::list::ListRow {
             label: "Second".into(),
-            open: noriba_viewer::list::ListOpen::Url {
+            open: Some(noriba_viewer::list::ListOpen::Url {
                 url: "https://example.com/2".into(),
-            },
+            }),
             insert: "2".into(),
         }],
     );

@@ -121,9 +121,9 @@ fn seed_list_rows(count: usize, label_prefix: &str) -> Vec<noriba_viewer::list::
     (0..count)
         .map(|i| noriba_viewer::list::ListRow {
             label: format!("{label_prefix} {i}"),
-            open: noriba_viewer::list::ListOpen::Url {
+            open: Some(noriba_viewer::list::ListOpen::Url {
                 url: format!("https://example.com/{i}"),
-            },
+            }),
             insert: format!("item-{i}"),
         })
         .collect()

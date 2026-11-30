@@ -324,13 +324,14 @@ fn main() -> ExitCode {
             };
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
-            let rows = match list_input::parse_rows(&text, &cwd, distro.as_deref()) {
-                Ok(rows) => rows,
-                Err(reason) => {
-                    err(&format!("noriba-cli list set: {reason}\n"));
-                    return ExitCode::from(2);
-                }
-            };
+            let rows =
+                match list_input::parse_rows(&text, &cwd, distro.as_deref(), &|p| p.is_file()) {
+                    Ok(rows) => rows,
+                    Err(reason) => {
+                        err(&format!("noriba-cli list set: {reason}\n"));
+                        return ExitCode::from(2);
+                    }
+                };
             if let Err(e) = noriba_viewer::list::validate(title.as_deref(), &rows) {
                 err(&format!("noriba-cli list set: {e}\n"));
                 return ExitCode::from(2);
