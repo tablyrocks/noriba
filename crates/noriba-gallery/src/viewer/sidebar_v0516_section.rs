@@ -302,7 +302,7 @@ pub(super) fn draw_sidebar_v0516_section(
 
     let rows_h = if wraps { V0516_ROWS_WRAP_H } else { 0.0 };
 
-    // List pane (#298): 3-row list, and 40-row list capped at half the panel and scrolled
+    // List pane (#298): 4-row list, and 40-row list capped at half the panel and scrolled
     // with disabled insert buttons.
     let list_y = y + V0516_CARD_H + rows_h + 24.0;
     let short_rows = vec![

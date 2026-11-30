@@ -7,6 +7,7 @@
 //! source of truth for the geometry of its heading, rows and buttons.
 
 use crate::primitives::{IconName, InteractionState, Rect, RoundedRect, Text, TruncateMode};
+use crate::target_wrap::MONO_CELL_EM;
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize};
@@ -15,8 +16,6 @@ use noriba_terminal::char_cell_width;
 
 /// Most lines a row's label is shown on.
 pub const MAX_LABEL_LINES: usize = 3;
-
-const MONO_CELL_EM: f32 = 0.6;
 
 /// The lines of `label` for a row `max_cells` wide. Lines break at the cell
 /// limit (a wide character is two cells; no word-boundary search). A label
@@ -575,20 +574,35 @@ mod tests {
 
     #[test]
     fn variable_height_rows_stack_and_placed_rewraps() {
-        let long = "a".repeat(60);
+        let cells_wide = SidebarListPane::cells_for_width(300.0);
+        let one = "a".repeat(cells_wide.min(5));
+        let two = "b".repeat(cells_wide + 2);
+        let three = "c".repeat(cells_wide * 2 + 2);
         let wide = SidebarListPane::new(
             Rect::new(0.0, 0.0, 300.0, 300.0),
-            "LIST · 2",
-            vec!["short".into(), long],
+            "LIST · 3",
+            vec![one, two, three],
         );
+        assert_eq!(wide.rows[0].lines.len(), 1);
+        assert_eq!(wide.rows[1].lines.len(), 2);
+        assert_eq!(wide.rows[2].lines.len(), 3);
+
         let r0 = wide.row_rect(0).unwrap();
         let r1 = wide.row_rect(1).unwrap();
+        let r2 = wide.row_rect(2).unwrap();
         assert_eq!(r0.height, SidebarListPane::row_height(1));
+        assert_eq!(r1.height, SidebarListPane::row_height(2));
+        assert_eq!(r2.height, SidebarListPane::row_height(3));
         assert_eq!(r1.y, r0.bottom() + SidebarListPane::ROW_GAP_PX);
-        assert!(wide.rows[1].lines.len() >= 2);
+        assert_eq!(r2.y, r1.bottom() + SidebarListPane::ROW_GAP_PX);
 
         let narrow = wide.clone().placed(Rect::new(0.0, 0.0, 140.0, 300.0));
-        assert!(narrow.rows[1].lines.len() >= wide.rows[1].lines.len());
+        assert!(narrow.rows[1].lines.len() > wide.rows[1].lines.len());
+        assert_eq!(narrow.rows[1].lines.len(), 3);
+        let nr1 = narrow.row_rect(1).unwrap();
+        let nr2 = narrow.row_rect(2).unwrap();
+        assert_eq!(nr1.height, SidebarListPane::row_height(3));
+        assert_eq!(nr2.y, nr1.bottom() + SidebarListPane::ROW_GAP_PX);
     }
 
     #[test]
@@ -635,12 +649,23 @@ mod tests {
 
     #[test]
     fn hit_test_handles_short_and_narrow_panes() {
-        // Shorter than heading: miss below rect.bottom(), zero-height rows_view misses all rows.
+        // Shorter than heading: visible top of close button hits, below rect.bottom() misses,
+        // and zero-height rows_view misses all rows.
         let short = pane(3, 20.0);
+        assert_eq!(short.hit_test((260.0, 315.0)), Some(SidebarListHit::Close));
         assert_eq!(short.hit_test((60.0, 325.0)), None);
         assert_eq!(short.hit_test((260.0, 325.0)), None);
 
-        // Very narrow (< 44 and <= 16): no hit in left padding or on zero-width rows.
+        // Narrow (16 < width < 44): buttons clamp inside heading/row, left padding misses,
+        // and inside the clamped button hits.
+        let mid = SidebarListPane::new(Rect::new(0.0, 0.0, 30.0, 200.0), "L", labels(1));
+        assert_eq!(mid.close_rect().x, mid.heading_rect().x);
+        assert_eq!(mid.close_rect().width, 14.0);
+        assert_eq!(mid.hit_test((2.0, 15.0)), None);
+        assert_eq!(mid.hit_test((12.0, 15.0)), Some(SidebarListHit::Close));
+        assert_eq!(mid.hit_test((12.0, 45.0)), Some(SidebarListHit::Insert(0)));
+
+        // Very narrow (<= 16): no hit in left padding or on zero-width rows.
         let narrow = SidebarListPane::new(Rect::new(0.0, 0.0, 10.0, 200.0), "L", labels(1));
         assert_eq!(narrow.close_rect().width, 0.0);
         assert_eq!(narrow.insert_rect(0).unwrap().width, 0.0);
@@ -655,14 +680,40 @@ mod tests {
         let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).unwrap();
         let palette = Palette::cool_dark();
 
-        let mut zero = RecordingCanvas::new(1.0);
-        pane(2, 0.0).draw(&mut zero, &fonts, &palette);
-        assert!(zero.cmds.is_empty());
+        for bad_rect in [
+            Rect::new(0.0, 0.0, 200.0, 0.0),
+            Rect::new(0.0, 0.0, 0.0, 200.0),
+            Rect::new(0.0, 0.0, -10.0, 200.0),
+            Rect::new(0.0, 0.0, f32::NAN, 200.0),
+        ] {
+            let mut bad = RecordingCanvas::new(1.0);
+            SidebarListPane::new(bad_rect, "L", labels(2)).draw(&mut bad, &fonts, &palette);
+            assert!(bad.cmds.is_empty(), "expected no cmds for {bad_rect:?}");
+        }
 
-        let mut rec = RecordingCanvas::new(1.0);
-        let p = pane(2, 20.0);
-        p.draw(&mut rec, &fonts, &palette);
-        assert!(matches!(rec.cmds.first(), Some(DrawCmd::PushClip(_))));
-        assert!(matches!(rec.cmds.last(), Some(DrawCmd::PopClip)));
+        for p in [pane(2, 20.0), pane(2, 133.0)] {
+            let mut rec = RecordingCanvas::new(1.0);
+            p.draw(&mut rec, &fonts, &palette);
+            assert!(
+                matches!(
+                    rec.cmds.first(),
+                    Some(DrawCmd::PushClip(ClipShape::Rect { bounds, .. }))
+                        if *bounds == Bounds::from(p.rect)
+                ),
+                "first cmd must clip to pane rect"
+            );
+            assert!(matches!(rec.cmds.last(), Some(DrawCmd::PopClip)));
+            let pushes = rec
+                .cmds
+                .iter()
+                .filter(|c| matches!(c, DrawCmd::PushClip(_)))
+                .count();
+            let pops = rec
+                .cmds
+                .iter()
+                .filter(|c| matches!(c, DrawCmd::PopClip))
+                .count();
+            assert_eq!(pushes, pops);
+        }
     }
 }
