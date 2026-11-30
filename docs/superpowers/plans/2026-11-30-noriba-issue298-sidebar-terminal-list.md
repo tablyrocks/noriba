@@ -2393,7 +2393,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 - Consumes: Tasks 6 and 7.
 - Produces: `App::LIST_WHEEL_PX: f32 = 3.0 * (SidebarListPane::ROW_PX + SidebarListPane::ROW_GAP_PX)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   // sidebar_scroll (wheel)
@@ -2433,12 +2433,12 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   Write each in full with the named helpers.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --lib sidebar_scroll tooltip list_pane_input` (one filter at a time)
   Expected: tests 1, 3, 4, 5, 6, 7 fail; 8-13 pass or fail depending on Tasks 6-7 (they pin the behaviour end to end either way).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `app/sidebar.rs`:
 
@@ -2492,13 +2492,13 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   }
   ```
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --lib sidebar_scroll`, `... tooltip`, `... list_pane_input` — Expected: all pass.
   Run: `cargo test -p noriba-gui --test input_router --test mouse_clipboard_router` — Expected: unchanged.
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `feat(gui): scroll the sidebar list pane and give its rows and buttons tooltips (#298)`
 
