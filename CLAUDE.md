@@ -29,7 +29,7 @@ Consult the modular rule files under `.agents/rules/` for authoritative guidelin
 | **Process & Quality Gates** | [`.agents/rules/process.md`](.agents/rules/process.md) | Spec & Plan First, Issue tracking on the project board (ToDo at outline, In Progress at branch), QA manifests (`docs/qa/*.toml`), Dual-Gate release (Gate 1 & Gate 2), history in `docs/history.md`. |
 | **Crate Architecture & Concurrency** | [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 9 product crates hierarchy, downward-only dependency, UI thread `WakeFn`, geometry single source of truth, 1,000-line rule. |
 | **Cross-Platform & Toolchains** | [`.agents/rules/cross-platform.md`](.agents/rules/cross-platform.md) | Target OS (Win/Mac), pinned toolchain (Rust 1.98.1, `windows =0.62.2`), cross-target verification, hermetic test conventions. |
-| **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 18 sections: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, Viewer navigation, PDF, Sidebar, Notifications, Themes, Messaging & Remote view, Links, Crash diagnostics, Shell backends, CLI terminal lifecycle, In-app browser. |
+| **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 19 sections: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, Viewer navigation, PDF, Sidebar, Notifications, Themes, Messaging & Remote view, Links, Crash diagnostics, Shell backends, CLI terminal lifecycle, In-app browser, Sidebar list. |
 
 ---
 
@@ -41,7 +41,7 @@ Shell-neutral (developers use both Windows and macOS hosts).
 # Run app / gallery
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]
 cargo run -p noriba-gallery
-cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg / terminal); needs a running noriba
+cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg / terminal / list); needs a running noriba
 
 # Type checking & linting
 cargo check-win                                     # Windows clippy (-D warnings)
@@ -77,7 +77,7 @@ noriba-gui          (bin: `noriba`, Windows + macOS; shared App + InputRouter, p
   │     └── noriba-render, noriba-terminal, noriba-config
   ├── noriba-render  (Canvas / FontLoader / RenderBackend traits; Direct2D / Metal)
   │     └── noriba-terminal
-  ├── noriba-viewer  (pure Rust: viewer IPC protocol, Markdown resolve / quote, web URL parser)
+  ├── noriba-viewer  (pure Rust: viewer IPC protocol, Markdown resolve / quote, web URL parser + link URL gate, sidebar list rows)
   ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames)
   ├── noriba-pty     (portable-pty: ConPTY on Windows, openpty on macOS; FakePty)
   ├── noriba-input   (pure Rust: key encoding, mouse decoding, shortcuts)

@@ -61,6 +61,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   tab in the current project window (optionally running a command, specifying shell/directory,
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
+- **Sidebar list** (#298): `noriba-cli list set` puts a list of files and links for the current
+  terminal in the lower part of the sidebar panel, from lines piped on stdin (`ls`, `grep -n`,
+  `gh issue list ...`); clicking a row opens it in that terminal's viewer, and the row's button types
+  it at the prompt. `noriba-cli list clear` removes it.
 
 ### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.6.0)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
@@ -266,7 +270,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 
 - `noriba-cli open` / `noriba-cli close` are shortcuts for the same commands.
 - `noriba-cli view <command> --help` (or `-h`) prints one command's flags and examples, and
-  `noriba-cli view --help` lists the commands (the same for `msg` and `terminal`). Help works outside noriba.
+  `noriba-cli view --help` lists the commands (the same for `msg`, `terminal` and `list`). Help works outside noriba.
 - An argument that starts with `http://` or `https://` is a web page; anything else is a file. A page takes no
   `:line` or `p.N`, and `goto` / `find` / `outline` answer `not available for a web page` while the page is in
   front. `view status --web` prints `<origin><path> (Web, "<title>")`; `--web` / `--file` on `status` and
@@ -330,6 +334,28 @@ noriba-cli terminal close <TERMINAL_ID>                     # close a terminal b
 - When `--role` is specified, the new terminal registers on the local messaging bus synchronously before returning, preventing message delivery races.
 - Arguments after `--` are safely passed to the shell without loss of quotes or whitespace.
 
+### The sidebar list
+
+Inside a noriba terminal, fill the list shown at the bottom of the sidebar panel for that terminal:
+
+```sh
+ls | noriba-cli list set                                    # each row finds the file named in it
+grep -rn TODO src | noriba-cli list set --title TODO        # each row opens at its line
+gh issue list --json number,title,url \
+  --jq '.[] | "#\(.number) \(.title)\t\(.url)"' | noriba-cli list set --title Issues -
+noriba-cli list clear                                       # remove the list
+```
+
+- One row per line. `<label><TAB><target>` says exactly what a click opens (an `http(s)` URL, or
+  `<file>` / `<file>:<line>`). A line without a tab is shown whole, and its target is the URL or the
+  existing file found in it; a line with neither is a plain-text row that opens nothing.
+- Clicking a row opens its target in the terminal's viewer (a URL in the in-app browser); the button at
+  the right of a row types the target at the prompt without Enter.
+- The list belongs to one terminal, holds at most 200 rows and is not saved across restarts.
+  Without input, `list set` gives up after 5 seconds; `-` waits for stdin to end.
+- Full guide: [`docs/guide/en/list.md`](docs/guide/en/list.md)
+  (日本語: [`docs/guide/ja/list.md`](docs/guide/ja/list.md)).
+
 ### Agent skills
 
 [`skills/`](skills/README.md) holds skills that teach an AI coding agent (Claude Code,
@@ -338,7 +364,8 @@ Codex CLI, Antigravity CLI) running in a noriba terminal to use `noriba-cli`:
 `noriba-guided-tour` shows material in the viewer one small stop at a time, explains each stop
 and waits for you before the next ("walk me through it"), `noriba-messaging` joins, lists,
 sends to and replies to other terminals, `noriba-terminal` opens new terminal tabs to visibly
-run builds, dev servers or auxiliary agents and closes them when finished, and
+run builds, dev servers or auxiliary agents and closes them when finished, `noriba-list` puts
+issues, changed files or search hits in the sidebar list, and
 `noriba-subagent-driven-development` runs an implementation plan with worker and reviewer
 agents in visible tabs. Install them in your agent's user skills directory (`~/.claude/skills/`,
 `~/.agents/skills/` or `~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
