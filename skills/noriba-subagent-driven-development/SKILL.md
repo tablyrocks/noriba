@@ -20,7 +20,7 @@ The skill is project-agnostic: it works in any repository opened in a noriba ter
 3. **Strict Context Isolation for Two-Stage Reviews**: Spec Compliance and Code Quality reviews are conducted in freshly spawned, independent tabs using top-tier reasoning models. Reviewers evaluate code strictly against disk-backed briefs and Git diffs without inheriting the worker's conversational bias.
 4. **Adaptive Execution (Local Fallback vs Distributed Swarm)**: Operates seamlessly on a single workstation via local tabs, or scales across heterogeneous physical workstations over the LAN (e.g. Windows 11 host ⇄ macOS Apple Silicon host) when peers are detected on the noriba messaging bus.
 5. **Hierarchical Orchestration with Sub-Controllers**: For large multi-milestone or cross-platform architectures, the Root Controller can delegate localized sub-plans to Sub-Controllers (Area Leads), decentralizing execution while preserving unified progress tracking.
-6. **Strict Cost Controls & Mandatory Model Tiering**: Subagents must never be spawned without an explicit `--model <MODEL>` flag. Multi-turn implementation loops are constrained to fast, low-cost models (`--model sonnet --effort low`, `gemini-3.8-flash-low`, `gpt-6-sol`), while deep single-turn evaluation is reserved for capable reasoning models (`--model opus --effort high`, `gemini-4-argon-high`, `gpt-6-astra`).
+6. **Strict Cost Controls & Mandatory Model Tiering**: Subagents must never be spawned without an explicit model flag. Multi-turn implementation loops are constrained to fast, low-cost models at low reasoning effort, while deep single-turn evaluation is reserved for capable reasoning models at high effort. The exact model of each engine and role comes from the [Model Catalog](references/model-catalog.md), never from memory.
 7. **Data Privacy & Training Boundaries**: Phase 0 enforces a mandatory human gate to assess Work vs Non-Work context. Consumer tiers that train on user inputs (e.g. Google AI Pro) are strictly excluded on work-related tasks, while child subagent CLI engines are decoupled from the parent controller.
 8. **Three-Phase Quality Lifecycle**: Execution proceeds strictly through three disciplined phases: Phase 1 (Per-Task Loops) -> Phase 2 (Final Whole-Branch Review) -> Phase 3 (Finish & Human Integration Gate).
 9. **Zero Autonomous Merge Invariant**: The agent must NEVER autonomously merge pull requests into `main` or any protected branch. All branch integration decisions belong exclusively to the human partner.
@@ -109,21 +109,18 @@ sequenceDiagram
 
 ## 3. Multi-CLI Model Catalog & Reasoning Tiering
 
-This skill supports multiple AI CLI engines (`claude`, `agy`, `codex`) and matches model tiers and reasoning effort to task complexity:
+This skill supports multiple AI CLI engines (`claude`, `agy`, `codex`) and matches model tiers and reasoning effort to task complexity. Model names change every few weeks, so this file names none of them: the [Model Catalog Reference](references/model-catalog.md) is the single source, and it gives one launch line per role for each engine:
 
-| Role | Claude Code (`claude`) | Antigravity CLI (`agy`) *(Non-Work)* | OpenAI Codex CLI (`codex`) |
-| :--- | :--- | :--- | :--- |
-| **Worker (Unit Implementer)** | `--model sonnet --effort low`<br>*(small tasks: `--model haiku`)* | `--model gemini-3.8-flash-low --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
-| **Worker (Complex Subsystem)**| `--model sonnet --effort low` | `--model gemini-3.8-flash-medium --effort low` | `-m gpt-6-sol -c model_reasoning_effort="low"` |
-| **Spec Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
-| **Code Quality Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
-| **Whole-Branch Reviewer** | `--model opus --effort high` | `--model gemini-4-argon-high --effort high` | `-m gpt-6-astra -c model_reasoning_effort="high"` |
-| **Sub-Controller (Area Lead)** | `--model sonnet --effort medium` | `--model gemini-4-argon-medium --effort medium` | `-m gpt-6-sol -c model_reasoning_effort="medium"` |
+| Launch line | Roles | Tier |
+| :--- | :--- | :--- |
+| `<WORKER_LAUNCH>` | Implementer (Worker) | Fast, low-cost model at low reasoning effort |
+| `<REVIEWER_LAUNCH>` | Spec Compliance, Code Quality, Security and Whole-Branch Reviewers | Capable model at high reasoning effort |
+| `<LEAD_LAUNCH>` | Sub-Controller (Area Lead) | Capable model at medium reasoning effort |
+
+A launch line is the whole command after `--` in `noriba-cli terminal open` (the CLI, its model flag, its effort flag and its permission flags). Step 0.1 reads the catalog, copies the three lines of the chosen engine into `environment.md`, and every launch below runs them verbatim.
 
 > [!CAUTION]
-> **Mandatory Model Selection Rule**: Launching a subagent CLI without `--model <MODEL>` is strictly prohibited. Relying on host defaults will cause unconstrained fallback to the most expensive model (e.g. Opus 5.5).
-
-For complete CLI configuration options and engine flags, see the [Model Catalog Reference](references/model-catalog.md).
+> **Mandatory Model Selection Rule**: Launching a subagent CLI without an explicit model flag is strictly prohibited. Relying on host defaults will cause unconstrained fallback to the most expensive model. Never write a model name from memory either: a retired name fails at launch, and only the catalog is kept current.
 
 ---
 
@@ -218,16 +215,19 @@ Before launching any subagent tabs or initializing topology, the Controller MUST
   - Prohibit `agy` under consumer accounts (such as "Google AI Pro" where inputs train models).
   - Restrict subagent engines to zero-data-retention options (`claude` via commercial API / Enterprise, or `codex`).
 - **If Non-Work / OSS**:
-  - Permit `agy` (`gemini-3.8-flash-low`, `gemini-4-argon-high`), `claude`, and `codex`.
+  - Permit `agy`, `claude`, and `codex`.
 - **Engine Decoupling**: The child subagent CLI engine is chosen independently from the parent controller (e.g. an Antigravity controller can freely dispatch Claude Code subagents).
+
+Then read the [Model Catalog](references/model-catalog.md) and take the three launch lines of the chosen engine from its "Launch Lines by Role" section. If its "Last verified" date is more than a month old, or a model it names is missing from the engine's own list (`agy models`, `codex debug models`, `/model` in Claude Code), tell the human partner and agree on the replacement before any launch.
 
 Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git ignores it: if `git check-ignore -q .superpowers/sdd` fails, ask the human partner whether to add `.superpowers/` to `.gitignore` (or `.git/info/exclude`) before writing anything there, so scratch files are never committed. Record selections in `.superpowers/sdd/<plan-name>/environment.md`:
 ```markdown
 # SDD Environment
 - privacy_mode: work | non-work
 - engine: claude | agy | codex
-- worker_model: <exact-model-string>
-- reviewer_model: <exact-model-string>
+- worker_launch: <the engine's WORKER_LAUNCH line from the Model Catalog>
+- reviewer_launch: <the engine's REVIEWER_LAUNCH line from the Model Catalog>
+- lead_launch: <the engine's LEAD_LAUNCH line from the Model Catalog>
 ```
 
 #### Step 0.2: Read Specifications & Build the Project Profile
@@ -296,21 +296,12 @@ Write the disk-backed task brief at `.superpowers/sdd/<plan-name>/task-<id>-brie
 Determine whether the task is executed locally or delegated remotely:
 
 - **Local Tab Dispatch**:
-  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using the exact engine and model recorded in `environment.md`. Dispatch uses a decoupled two-step procedure: bare process launch via `terminal open` (capturing the terminal UUID), followed by prompt delivery via `noriba-cli msg send`:
+  Spawn a dedicated, visible worker tab without `--close-on-exit` (so the tab stays open for fix loops) using `<WORKER_LAUNCH>`, the `worker_launch` line recorded in `environment.md`. Dispatch uses a decoupled two-step procedure: bare process launch via `terminal open` (capturing the terminal UUID), followed by prompt delivery via `noriba-cli msg send`:
   
   *Step A: Bare Process Launch*
-  - Claude Code:
-    ```bash
-    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- claude --model sonnet --effort low --permission-mode auto)
-    ```
-  - Antigravity CLI (Non-Work Only):
-    ```bash
-    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- agy --model gemini-3.8-flash-low --effort low --mode auto)
-    ```
-  - OpenAI Codex:
-    ```bash
-    WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- codex -m gpt-6-sol -c model_reasoning_effort="low" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
-    ```
+  ```bash
+  WORKER_TID=$(noriba-cli terminal open --background --role "worker-<id>" --desc "Worker Task <id>" -- <WORKER_LAUNCH>)
+  ```
 
   Register the captured TID at once (`echo "$WORKER_TID worker-<id>" >> .superpowers/sdd/<plan-name>/terminals.txt`), as for every terminal this skill opens (see [Terminal Registry](#terminal-registry)).
 
@@ -340,21 +331,12 @@ Wait for the worker's status message (`Status: READY_FOR_REVIEW - <id>`) or dete
 If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send "$WORKER_TID"`.
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
-1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using the capable reasoning model from `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
+1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
-   - Claude Code:
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- claude --model opus --effort high --permission-mode auto)
-     ```
-   - Antigravity CLI (Non-Work Only):
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --mode auto)
-     ```
-   - OpenAI Codex:
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
-     ```
+   ```bash
+   REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-spec-<id>" --desc "Spec Reviewer Task <id>" -- <REVIEWER_LAUNCH>)
+   ```
 
    *Step B: Prompt Delivery via Messaging*
    ```bash
@@ -383,21 +365,12 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      5. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
 
 #### Step 1.5: Stage 2 Review - Code Quality
-1. Spawn a fresh, isolated tab for the Code Quality Reviewer using the capable reasoning model from `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
+1. Spawn a fresh, isolated tab for the Code Quality Reviewer using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
-   - Claude Code:
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- claude --model opus --effort high --permission-mode auto)
-     ```
-   - Antigravity CLI (Non-Work Only):
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- agy --model gemini-4-argon-high --effort high --mode auto)
-     ```
-   - OpenAI Codex:
-     ```bash
-     REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
-     ```
+   ```bash
+   REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-quality-<id>" --desc "Quality Reviewer Task <id>" -- <REVIEWER_LAUNCH>)
+   ```
 
    *Step B: Prompt Delivery via Messaging*
    ```bash
@@ -474,9 +447,9 @@ After all tasks in the plan have been marked complete in `progress.md`:
 #### Step 2.2: Conditional Security Review
 A security review is required when the Implementation Plan or Design Spec says so in any formatting (the marker named under `security_trigger` in the Project Profile, e.g. `Security Review: Required` or `**Security Review:** Required (Areas: ...)`), or when the human partner asks for one:
 - **If Required**:
-  1. Spawn a dedicated, isolated Security Reviewer tab with the capable reasoning model from `environment.md` (the reviewer invocation of the chosen engine, as in Step 2.3), capturing its terminal ID and registering it in the Terminal Registry:
+  1. Spawn a dedicated, isolated Security Reviewer tab using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID and registering it in the Terminal Registry:
      ```bash
-     SECURITY_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-security" --desc "Security Reviewer" -- claude --model opus --effort high --permission-mode auto)
+     SECURITY_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-security" --desc "Security Reviewer" -- <REVIEWER_LAUNCH>)
      ```
   2. Deliver the bootstrap via `noriba-cli msg send`, naming the contract and every placeholder it uses (see [Prompt Placeholders](#prompt-placeholders)):
      ```bash
@@ -496,21 +469,12 @@ Branch diff audited against the threats declared in the design spec and the proj
 - **If Not Required**: Skip to Step 2.3.
 
 #### Step 2.3: Dispatch Whole-Branch Reviewer
-Spawn an isolated reviewer tab with an advanced reasoning model (`opus --effort high`, `gemini-4-argon-high`, or `gpt-6-astra`), capturing its terminal ID:
+Spawn an isolated reviewer tab using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID:
 
 *Step A: Process Launch*
-- Claude Code:
-  ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- claude --model opus --effort high --permission-mode auto)
-  ```
-- Antigravity CLI (Non-Work Only):
-  ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- agy --model gemini-4-argon-high --effort high --mode auto)
-  ```
-- OpenAI Codex:
-  ```bash
-  FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- codex -m gpt-6-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false)
-  ```
+```bash
+FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-final" --desc "Whole-Branch Reviewer" -- <REVIEWER_LAUNCH>)
+```
 
 *Step B: Prompt Delivery via Messaging*
 ```bash
@@ -629,9 +593,9 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 
 1. **Sub-Plan Definition**: Create `.superpowers/sdd/<plan-name>/subplan-<area>.md`.
 2. **Sub-Controller Dispatch**:
-   - Spawn a dedicated sub-controller tab (local or remote) with a capable reasoning model and explicit `--model`, capturing its terminal ID, then deliver its initial instructions via messaging:
+   - Spawn a dedicated sub-controller tab (local or remote) using `<LEAD_LAUNCH>`, the `lead_launch` line recorded in `environment.md`, capturing its terminal ID, then deliver its initial instructions via messaging:
      ```bash
-     SUB_CONTROLLER_TID=$(noriba-cli terminal open --background --role "controller-<area>" --desc "Area Lead <area>" -- claude --model sonnet --effort medium --permission-mode auto)
+     SUB_CONTROLLER_TID=$(noriba-cli terminal open --background --role "controller-<area>" --desc "Area Lead <area>" -- <LEAD_LAUNCH>)
      noriba-cli msg send "$SUB_CONTROLLER_TID" "<lead-bootstrap>"
      ```
 3. **Sub-Controller Autonomous Execution**:
@@ -656,7 +620,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 3. **No Invented Commands**: Verification commands come only from the project's documentation or the human partner (Step 0.2), never from guesses about the toolchain.
 4. **Context Isolation**: Never reuse an implementer's conversation context for reviews. Always spin up a fresh tab for reviewers.
 5. **Worker Tab Persistence**: Do not pass `--close-on-exit` to implementer worker tabs during task execution. Keep worker sessions alive until both review stages pass.
-6. **Zero Bare Subagent Invariant**: Subagents must NEVER be spawned without an explicit `--model <MODEL>` flag. Omitting the model flag or falling back to unconstrained host defaults is strictly prohibited.
+6. **Zero Bare Subagent Invariant**: Subagents must NEVER be spawned without an explicit model flag. Omitting the model flag or falling back to unconstrained host defaults is strictly prohibited; so is a launch line that does not come from the Model Catalog through `environment.md`.
 7. **Privacy Boundary Compliance**: When executing work-related tasks, never use CLI tools or subscription accounts (such as consumer Google AI Pro) where user prompts are trained on.
 8. **Zero Autonomous Merge Invariant**: Never autonomously merge pull requests into `main` or protected branches without explicit human direction. All integration decisions belong exclusively to the human partner.
 9. **Strict Lifecycle Teardown Invariant**: Reviewer terminals must be closed via `noriba-cli terminal close "$REVIEWER_TID"` immediately upon verdict (`PASS` or `CHANGES_REQUESTED`). Worker terminals must be closed via `noriba-cli terminal close "$WORKER_TID"` upon completing Stage 2 review. The controller must never rely on `--close-on-exit` alone, records every terminal it opens in the [Terminal Registry](#terminal-registry), and must ensure the registry is empty (only the primary controller terminal remains open) upon entering Phase 3.
