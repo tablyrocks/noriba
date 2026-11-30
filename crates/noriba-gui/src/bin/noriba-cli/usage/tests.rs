@@ -314,6 +314,8 @@ fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
         "--title <TEXT>",
         "within 5 s",
         "200 rows",
+        "its own label",
+        "the row opens nothing)",
         "gh issue list",
     ] {
         assert!(set.contains(needle), "{needle}\n{set}");

@@ -20,11 +20,13 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         }],
         notes: &[
             "One row per line on stdin: <label><TAB><target>. A line without",
-            "a tab is both. A target is an http(s) URL, or <file> or",
-            "<file>:<line>. Blank lines are skipped; no rows clears the list.",
-            "Clicking a row opens its target in this terminal's viewer; the",
-            "row's button types the target into this terminal (no Enter).",
-            "The whole list is replaced. At most 200 rows.",
+            "a tab is its own label; its target is the whole line when that is",
+            "a URL or an existing file, else the first URL or existing file in",
+            "it, else none (the row opens nothing). A target is an http(s) URL,",
+            "or <file> or <file>:<line>. Blank lines are skipped; no rows",
+            "clears the list. Clicking a row opens its target in this",
+            "terminal's viewer; the row's button types its text into this",
+            "terminal (no Enter). The whole list is replaced. At most 200 rows.",
         ],
         usage_notes: &[],
         examples: &[
