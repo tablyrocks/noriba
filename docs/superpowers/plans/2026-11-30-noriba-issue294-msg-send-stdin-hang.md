@@ -63,7 +63,7 @@
   ```
   and `Cli::MsgSend { message: MessageSource, .. }` (was `Option<String>`).
 
-- [ ] **Step 1: Write the failing tests** in `args/tests.rs`.
+- [x] **Step 1: Write the failing tests** in `args/tests.rs`.
 
   Import `MessageSource` next to the existing `Cli` import of that file. Add after `send_without_a_message_defers_to_stdin`:
 
@@ -110,12 +110,12 @@
 
   In the same file and in `args/help_tests.rs`, change every existing `message: Some("<text>".into())` to `message: MessageSource::Text("<text>".into())` and the one `message: None` (in `send_without_a_message_defers_to_stdin`) to `message: MessageSource::StdinBounded`. Keep both existing test names.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli args::`
   Expected: does not compile (`MessageSource` is not found in `args`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   In `args.rs`, add the enum from **Interfaces** above the `Cli` enum, and change the field:
 
@@ -161,14 +161,14 @@
 
   Keep the comment above the `match` (`// A message given as an argument is used as is, ...`).
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli`
   Expected: all pass, including `a_dash_message_reads_stdin_to_its_end`.
   Run: `cargo check-win` and `cargo check-mac` and `cargo fmt --all --check`
   Expected: no warnings, no diff.
 
-- [ ] **Step 5: Commit and create the Draft PR**
+- [x] **Step 5: Commit and create the Draft PR**
 
   Commit: `feat(cli): parse the msg send message into a MessageSource with - for stdin (#294)`
   Push: `git fetch && git push -u origin feature/issue-294-msg-send-stdin-hang`
@@ -199,7 +199,7 @@
   ) -> Result<Vec<u8>, NoInput>;
   ```
 
-- [ ] **Step 1: Write the failing tests.** Create `stdin_message.rs` with only the module doc, the two items of **Interfaces** (body of `read_all`: `todo!()`) and this test module:
+- [x] **Step 1: Write the failing tests.** Create `stdin_message.rs` with only the module doc, the two items of **Interfaces** (body of `read_all`: `todo!()`) and this test module:
 
   ```rust
   #[cfg(test)]
@@ -305,12 +305,12 @@
 
   Add `mod stdin_message;` to `main.rs` (alphabetical, after `mod paths;`).
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli stdin_message::`
   Expected: the six tests fail with `not yet implemented`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   ```rust
   //! Reading the message of `msg send` from stdin without waiting forever
@@ -395,12 +395,12 @@
 
   `read_all` has no caller until Task 3, so the non-test build warns about dead code and `cargo check-win` / `cargo check-mac` (`-D warnings`) cannot pass at this commit. Do **not** add `#[allow(dead_code)]`. This task is verified by its unit tests only; the cross-target checks run in Task 3 Step 5, right after the caller exists.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli stdin_message::`
   Expected: 6 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
   Commit: `feat(cli): add a stdin read that bounds the wait for the first arrival (#294)`
   Do not push yet: the branch is pushed again in Task 3, once the checks pass.
@@ -421,7 +421,7 @@
   fn no_input_diagnostic(target_id: Option<&str>, target_role: Option<&str>) -> String;
   ```
 
-- [ ] **Step 1: Write the failing unit tests** in the `tests` module of `main.rs` (extend the `use super::{...}` line):
+- [x] **Step 1: Write the failing unit tests** in the `tests` module of `main.rs` (extend the `use super::{...}` line):
 
   ```rust
       #[test]
@@ -444,7 +444,7 @@
       }
   ```
 
-- [ ] **Step 2: Write the failing end-to-end tests.** Create `crates/noriba-gui/tests/noriba_cli_msg_stdin.rs`:
+- [x] **Step 2: Write the failing end-to-end tests.** Create `crates/noriba-gui/tests/noriba_cli_msg_stdin.rs`:
 
   ```rust
   //! `noriba-cli msg send` against stdin pipes (#294). The real `noriba-cli`
@@ -629,14 +629,14 @@
   }
   ```
 
-- [ ] **Step 3: Run to verify failure**
+- [x] **Step 3: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --test noriba_cli_msg_stdin`
   Expected: `an_open_pipe_without_a_message_gives_up_after_five_seconds` fails after 20 s with `noriba-cli is still running` (the child is killed by the guard); the other five pass already (they pin behaviour that must not regress).
   Run: `cargo test -p noriba-gui --bin noriba-cli tests::`
   Expected: does not compile (`no_input_diagnostic`, `text_from_stdin` not found).
 
-- [ ] **Step 4: Implement** in `main.rs`.
+- [x] **Step 4: Implement** in `main.rs`.
 
   Imports: `use std::io::Write;` (drop `Read`), `use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};`, `use stdin_message::{NoInput, read_all};`.
 
@@ -709,7 +709,7 @@
               };
   ```
 
-- [ ] **Step 5: Run tests and checks**
+- [x] **Step 5: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli`
   Expected: all pass.
@@ -721,7 +721,7 @@
   Expected: no warnings, no diff.
   Manual probe (Windows, Git Bash, from a noriba terminal is not needed; any endpoint value does): `sleep 8 | NORIBA_TERMINAL_ID=t NORIBA_IPC=nobody-294 target/debug/noriba-cli msg send hello; echo "exit=$?"` prints the diagnostic and `exit=2`.
 
-- [ ] **Step 6: Commit, push, and post the review comment to the PR**
+- [x] **Step 6: Commit, push, and post the review comment to the PR**
 
   Commit: `fix(cli): give up on a msg send stdin that delivers nothing within 5 s (#294)`
   Push: `git fetch && git push origin feature/issue-294-msg-send-stdin-hang`
@@ -740,7 +740,7 @@
 **Interfaces:**
 - Consumes: nothing new. The parser already accepts `-` (Task 1); no `FlagSpec` is added, so `table_and_parser_agree` is untouched.
 
-- [ ] **Step 1: Write the failing test** in `usage/tests.rs`:
+- [x] **Step 1: Write the failing test** in `usage/tests.rs`:
 
   ```rust
   #[test]
@@ -761,12 +761,12 @@
 
   (use the imports the neighbouring tests of that file already use).
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli usage::`
   Expected: `send_help_tells_about_the_stdin_wait_and_the_dash` fails on the first fact.
 
-- [ ] **Step 3: Implement** in the `send` row of `usage/msg.rs`:
+- [x] **Step 3: Implement** in the `send` row of `usage/msg.rs`:
 
   ```rust
           notes: &[
@@ -788,7 +788,7 @@
 
   Leave `args`, `usage_notes` and `exit` as they are.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli`
   Expected: all pass, including the existing 80-column and "child help does not repeat usage notes" tests. If a rendered line exceeds 80 columns, shorten the note text (and the test's expected string with it), never the limit.
@@ -796,7 +796,7 @@
   Expected: all pass.
   Run: `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push, and post the review comment to the PR**
+- [x] **Step 5: Commit, push, and post the review comment to the PR**
 
   Commit: `docs(cli): describe the stdin wait and - in msg send --help (#294)`
   Push: `git fetch && git push origin feature/issue-294-msg-send-stdin-hang`
