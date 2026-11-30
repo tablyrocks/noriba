@@ -8,12 +8,13 @@
 //! tested; `main` only maps the result onto an `IpcRequest`.
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
-//! (making path arguments absolute), `web` (web URL arguments, #169) and `ipc`
-//! (the round trip to noriba).
+//! (making path arguments absolute), `stdin_message` (bounded stdin read),
+//! `web` (web URL arguments, #169) and `ipc` (the round trip to noriba).
 
 mod args;
 mod ipc;
 mod paths;
+mod stdin_message;
 mod usage;
 mod web;
 
