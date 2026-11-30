@@ -125,8 +125,9 @@ impl Sidebar {
         } else {
             slot.height.max(0.0)
         };
-        let labels: Vec<String> = pane.rows.iter().map(|r| r.label.clone()).collect();
-        let height = SidebarListPane::height_for(&labels, slot.width, slot_height);
+        let mut pane = pane;
+        pane.rewrap_for_width(slot.width);
+        let height = pane.height_for_wrapped(slot_height);
         let upper_height = (slot_height - height).max(0.0);
         let upper = Rect::new(slot.x, slot.y, slot.width, upper_height);
         let lower = Rect::new(slot.x, upper.bottom(), slot.width, height);
@@ -138,7 +139,9 @@ impl Sidebar {
             placed = placed.with_elsewhere(section);
         }
         self.panel = Some(placed.with_scroll_y(panel.scroll_y));
-        self.list = Some(pane.placed(lower));
+        pane.rect = lower;
+        let scroll_y = pane.scroll_y;
+        self.list = Some(pane.with_scroll_y(scroll_y));
         self
     }
 

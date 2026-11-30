@@ -35,20 +35,25 @@ pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String> {
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
     let mut cells = 0;
+    let mut overflow = false;
     for (i, &(_, w)) in chars.iter().enumerate() {
         if cells + w > limit && i > start {
             lines.push((start, i));
+            if lines.len() == MAX_LABEL_LINES {
+                overflow = true;
+                break;
+            }
             start = i;
             cells = w;
         } else {
             cells += w;
         }
     }
-    if start < chars.len() {
+    if !overflow && start < chars.len() {
         lines.push((start, chars.len()));
     }
 
-    if lines.len() <= MAX_LABEL_LINES {
+    if !overflow {
         return lines
             .into_iter()
             .map(|(s, e)| chars[s..e].iter().map(|&(c, _)| c).collect())
@@ -105,6 +110,32 @@ pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String> {
     }
 
     vec![line1, line2, line3]
+}
+
+/// Counts how many lines `wrap_label(label, max_cells)` produces (`1..=MAX_LABEL_LINES`)
+/// without allocating any strings.
+pub fn wrap_line_count(label: &str, max_cells: usize) -> usize {
+    let limit = max_cells.max(2);
+    if label.is_empty() {
+        return 1;
+    }
+    let mut lines = 1;
+    let mut cells = 0;
+    let mut has_chars_on_line = false;
+    for c in label.chars() {
+        let w = char_cell_width(c) as usize;
+        if cells + w > limit && has_chars_on_line {
+            lines += 1;
+            if lines == MAX_LABEL_LINES {
+                return MAX_LABEL_LINES;
+            }
+            cells = w;
+        } else {
+            cells += w;
+            has_chars_on_line = true;
+        }
+    }
+    lines
 }
 
 /// One row as the pane shows it.
@@ -169,13 +200,18 @@ impl SidebarListPane {
         }
     }
 
-    /// Moves the pane to `rect`, re-wraps its rows for the new width, and
-    /// clamps `scroll_y`.
-    pub fn placed(mut self, rect: Rect) -> Self {
-        let cells = Self::cells_for_width(rect.width);
+    /// Re-wraps rows for `width` without changing `rect` or `scroll_y`.
+    pub(crate) fn rewrap_for_width(&mut self, width: f32) {
+        let cells = Self::cells_for_width(width);
         for row in &mut self.rows {
             row.lines = wrap_label(&row.label, cells);
         }
+    }
+
+    /// Moves the pane to `rect`, re-wraps its rows for the new width, and
+    /// clamps `scroll_y`.
+    pub fn placed(mut self, rect: Rect) -> Self {
+        self.rewrap_for_width(rect.width);
         self.rect = rect;
         let scroll_y = self.scroll_y;
         self.with_scroll_y(scroll_y)
@@ -217,7 +253,7 @@ impl SidebarListPane {
         } else {
             let sum: f32 = labels
                 .iter()
-                .map(|l| Self::row_height(wrap_label(l, cells).len()))
+                .map(|l| Self::row_height(wrap_line_count(l, cells)))
                 .sum();
             sum + (labels.len() - 1) as f32 * Self::ROW_GAP_PX
         };
@@ -233,6 +269,19 @@ impl SidebarListPane {
         Self::content_height(labels, pane_width)
             .min((panel_height / 2.0).floor())
             .max(0.0)
+    }
+
+    /// Height for already-wrapped rows in a panel slot `panel_height` tall.
+    pub(crate) fn height_for_wrapped(&self, panel_height: f32) -> f32 {
+        if panel_height.is_nan() || panel_height <= 0.0 {
+            return 0.0;
+        }
+        let content_h = Self::DIVIDER_PX
+            + Self::PAD_PX
+            + Self::HEADING_PX
+            + self.total_rows_height()
+            + Self::PAD_PX;
+        content_h.min((panel_height / 2.0).floor()).max(0.0)
     }
 
     pub fn divider_rect(&self) -> Rect {
@@ -286,6 +335,18 @@ impl SidebarListPane {
         (self.total_rows_height() + Self::PAD_PX - self.rows_view().height).max(0.0)
     }
 
+    /// Yields `(index, row_rect, insert_rect)` in a single O(N) pass with a running `y` cursor.
+    pub fn row_rects(&self) -> impl Iterator<Item = (usize, Rect, Rect)> + '_ {
+        let x = self.rect.x + Self::PAD_PX;
+        let inner_w = self.inner_width();
+        let mut y = self.rows_view().y - self.scroll_y;
+        self.rows.iter().enumerate().map(move |(i, row)| {
+            let (row_r, insert_r) = row_and_insert_rect(x, y, inner_w, row.lines.len());
+            y = row_r.bottom() + Self::ROW_GAP_PX;
+            (i, row_r, insert_r)
+        })
+    }
+
     /// A row's rect with the scroll applied; rows outside `rows_view` are
     /// still listed and are clipped by `draw`.
     pub fn row_rect(&self, index: usize) -> Option<Rect> {
@@ -294,12 +355,13 @@ impl SidebarListPane {
             .iter()
             .map(|r| Self::row_height(r.lines.len()) + Self::ROW_GAP_PX)
             .sum();
-        Some(Rect::new(
+        let (row_r, _) = row_and_insert_rect(
             self.rect.x + Self::PAD_PX,
             self.rows_view().y + y_offset - self.scroll_y,
             self.inner_width(),
-            Self::row_height(row.lines.len()),
-        ))
+            row.lines.len(),
+        );
+        Some(row_r)
     }
 
     pub fn insert_rect(&self, index: usize) -> Option<Rect> {
@@ -320,11 +382,17 @@ impl SidebarListPane {
         if !contains(self.rows_view(), point) {
             return None;
         }
-        for i in 0..self.rows.len() {
-            if self.insert_rect(i).is_some_and(|r| contains(r, point)) {
+        for (i, row_r, insert_r) in self.row_rects() {
+            if row_r.y > point.1 {
+                break;
+            }
+            if row_r.bottom() <= point.1 {
+                continue;
+            }
+            if contains(insert_r, point) {
                 return Some(SidebarListHit::Insert(i));
             }
-            if self.row_rect(i).is_some_and(|r| contains(r, point)) {
+            if contains(row_r, point) {
                 return Some(SidebarListHit::Row(i));
             }
         }
@@ -392,13 +460,14 @@ impl SidebarListPane {
             } else {
                 InteractionState::Disabled
             };
-            for (i, row) in self.rows.iter().enumerate() {
-                let Some(rect) = self.row_rect(i) else {
-                    continue;
-                };
-                if rect.bottom() <= view.y || rect.y >= view.bottom() {
+            for (i, rect, button) in self.row_rects() {
+                if rect.y >= view.bottom() {
+                    break;
+                }
+                if rect.bottom() <= view.y {
                     continue;
                 }
+                let row = &self.rows[i];
                 let label_width = (rect.width - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
                 let text_h = row.lines.len() as f32 * lh;
                 let base_y = if rect.height > text_h + 2.0 * Self::ROW_PAD_Y {
@@ -421,9 +490,7 @@ impl SidebarListPane {
                     .with_truncate(TruncateMode::None)
                     .draw(canvas, fonts);
                 }
-                if let Some(button) = self.insert_rect(i)
-                    && button.width > 0.0
-                {
+                if button.width > 0.0 {
                     IconButton::new(button, IconName::Terminal)
                         .with_size(IconButtonSize::Sm)
                         .with_state(button_state)
@@ -435,6 +502,13 @@ impl SidebarListPane {
 
         canvas.pop_clip();
     }
+}
+
+fn row_and_insert_rect(x: f32, y: f32, inner_width: f32, lines: usize) -> (Rect, Rect) {
+    let row_r = Rect::new(x, y, inner_width, SidebarListPane::row_height(lines));
+    let w = SidebarListPane::BUTTON_PX.min(row_r.width);
+    let insert_r = Rect::new(row_r.right() - w, row_r.y, w, SidebarListPane::BUTTON_PX);
+    (row_r, insert_r)
 }
 
 fn contains(r: Rect, (x, y): (f32, f32)) -> bool {
@@ -714,6 +788,63 @@ mod tests {
                 .filter(|c| matches!(c, DrawCmd::PopClip))
                 .count();
             assert_eq!(pushes, pops);
+        }
+    }
+
+    #[test]
+    fn wrap_line_count_matches_wrap_label_len() {
+        let cases = [
+            "",
+            "a",
+            "hello world",
+            "abcdefghij1234567890xyz",
+            "0123456789abcdefghijABCDEFGHIJX",
+            "あいうえおかきくけこ",
+            "aあbいc",
+            "日本語とASCIIが混在する長いラベル文字列のテスト",
+        ];
+        for label in cases {
+            for width in [0, 1, 2, 3, 5, 10, 24, 60] {
+                assert_eq!(
+                    wrap_line_count(label, width),
+                    wrap_label(label, width).len(),
+                    "mismatch for label={label:?}, width={width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn row_rects_agrees_with_row_rect_and_insert_rect_and_200_row_hit_test() {
+        let mixed: Vec<String> = (0..200)
+            .map(|i| match i % 3 {
+                0 => format!("short {i}"),
+                1 => format!("medium row {i} — {}", "x".repeat(25)),
+                _ => format!("long row {i} — {}", "y".repeat(70)),
+            })
+            .collect();
+        let base = SidebarListPane::new(Rect::new(49.0, 300.0, 239.0, 300.0), "LIST · 200", mixed);
+
+        for pane in [
+            base.clone().with_scroll_y(base.max_scroll() / 2.0),
+            base.with_scroll_y(1e9),
+        ] {
+            let collected: Vec<_> = pane.row_rects().collect();
+            assert_eq!(collected.len(), 200);
+            for (i, r, ins) in collected {
+                assert_eq!(Some(r), pane.row_rect(i));
+                assert_eq!(Some(ins), pane.insert_rect(i));
+                if r.y >= pane.rows_view().y && r.bottom() <= pane.rows_view().bottom() {
+                    assert_eq!(
+                        pane.hit_test((r.x + 10.0, r.y + 10.0)),
+                        Some(SidebarListHit::Row(i))
+                    );
+                    assert_eq!(
+                        pane.hit_test((ins.x + ins.width / 2.0, ins.y + ins.height / 2.0)),
+                        Some(SidebarListHit::Insert(i))
+                    );
+                }
+            }
         }
     }
 }
