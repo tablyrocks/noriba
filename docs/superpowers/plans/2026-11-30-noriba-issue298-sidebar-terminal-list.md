@@ -2512,7 +2512,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 - Modify: `crates/noriba-gui/tests/pixel_snapshots.rs` (scene `sidebar-list`)
 - Create: the scene's baselines (blessed per OS)
 
-- [ ] **Step 1: Add the scene**
+- [x] **Step 1: Add the scene**
 
   ```rust
   /// #298: the expanded sidebar with the active terminal's list in the lower
@@ -2527,16 +2527,16 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   Register it as `("sidebar-list", scene_sidebar_list, None)` next to `sidebar-expanded`. Use fixed absolute paths in the rows (they are never opened): pick them per OS with `cfg!(windows)` so `validate`-shaped data stays honest, and labels that do not depend on the OS.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --test pixel_snapshots sidebar_list`
   Expected: FAIL, no baseline for `sidebar-list`.
 
-- [ ] **Step 3: Bless and look**
+- [x] **Step 3: Bless and look**
 
   Run: `cargo xtask qa bless`, then open the new baseline image and check it against the gallery showcase of Task 5 (divider, heading, three rows, buttons, no clipped glyphs). Confirm with `git status` that **only** the `sidebar-list` baselines changed; any other changed baseline is a regression to fix, not to bless.
 
-- [ ] **Step 4: Whole-branch verification** (each command's real output goes into the PR comment)
+- [x] **Step 4: Whole-branch verification** (each command's real output goes into the PR comment)
 
   - `cargo fmt --all --check`
   - `cargo check-win` and `cargo check-mac`
@@ -2550,7 +2550,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
     - `noriba-cli list clear` and the close button both remove the pane; a second terminal shows no pane; switching back shows it again.
   - Clean up: stop every subagent and stray test process (never a process named `noriba.exe`).
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `test(gui): add the sidebar list pixel scene (#298)`
   The macOS baselines are blessed on the Mac during Gate 1 of the release (or by the Mac terminal when asked through `noriba-cli msg`); say so in the PR comment.
