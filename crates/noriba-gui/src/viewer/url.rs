@@ -61,22 +61,11 @@ mod tests {
     }
 
     /// The viewer's width rule must stay the terminal's (the origin cap is
-    /// counted in the cells the confirmation draws).
+    /// counted in the cells the confirmation draws). Every scalar value is
+    /// compared, so a special case added to one side cannot go unnoticed.
     #[test]
     fn the_viewer_cell_width_equals_the_terminals() {
-        for c in [
-            'a',
-            ' ',
-            '~',
-            '東',
-            'ｱ',
-            '\u{0301}',
-            '😀',
-            '\u{00AD}',
-            '\u{0001}',
-            '\u{200B}',
-            '\u{1F1EF}',
-        ] {
+        for c in (0..=0x10FFFF_u32).filter_map(char::from_u32) {
             assert_eq!(
                 noriba_viewer::web::link_cell_width(c),
                 noriba_terminal::char_cell_width(c) as usize,
