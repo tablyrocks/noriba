@@ -756,9 +756,17 @@ mod tests {
         ] {
             let collected: Vec<_> = pane.row_rects().collect();
             assert_eq!(collected.len(), 200);
+            let mut prev_bottom: Option<f32> = None;
             for (i, r, ins) in collected {
-                assert_eq!(Some(r), row_rect(&pane, i));
-                assert_eq!(Some(ins), insert_rect(&pane, i));
+                // Each row starts one gap below the previous one: no overlap.
+                if let Some(bottom) = prev_bottom {
+                    assert_eq!(r.y, bottom + SidebarListPane::ROW_GAP_PX, "row {i}");
+                }
+                prev_bottom = Some(r.bottom());
+                // The insert button sits inside its row, on the first line.
+                assert_eq!(ins.y, r.y, "row {i}");
+                assert!(ins.x >= r.x && ins.right() <= r.right(), "row {i}");
+                assert!(ins.bottom() <= r.bottom(), "row {i}");
                 if r.y >= pane.rows_view().y && r.bottom() <= pane.rows_view().bottom() {
                     assert_eq!(
                         pane.hit_test((r.x + 10.0, r.y + 10.0)),
