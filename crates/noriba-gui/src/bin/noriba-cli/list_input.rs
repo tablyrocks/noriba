@@ -54,6 +54,17 @@ fn open_of(target: &str, cwd: &Path, distro: Option<&str>) -> Result<ListOpen, S
     })
 }
 
+/// `s` starts with a WSL UNC prefix (`\\wsl.localhost\` or `\\wsl$\`, either
+/// separator, ASCII case-insensitive). The link rule lets these through for
+/// a clicked link, but `list set` checks existence on piped text with no
+/// click: on a host without WSL such a name goes to the SMB client (an NTLM
+/// leak to a LAN spoofer), so the list is stricter than links here. Kept
+/// private because only this no-click check needs it.
+fn is_wsl_unc(s: &str) -> bool {
+    let n = s.replace('/', "\\").to_ascii_lowercase();
+    n.starts_with(r"\\wsl.localhost\") || n.starts_with(r"\\wsl$\")
+}
+
 /// A file row for `text` (a path as written, with the line that followed it)
 /// when it names an existing file. The text as written and the resolved path
 /// must both pass the link shape rule before `is_file` is asked, so no UNC,
@@ -71,6 +82,12 @@ fn file_open(
     }
     let path = resolve_path(&OsString::from(text), cwd, distro);
     if !link_path_shape_ok(&path.to_string_lossy()) {
+        return None;
+    }
+    if distro.is_none()
+        && !is_wsl_unc(&cwd.to_string_lossy())
+        && (is_wsl_unc(text) || is_wsl_unc(&path.to_string_lossy()))
+    {
         return None;
     }
     let open = ListOpen::File { path, line };
@@ -512,6 +529,52 @@ mod tests {
                 "{text:?}: {asked:?}"
             );
         }
+    }
+
+    fn is_wsl_prefixed(p: &Path) -> bool {
+        let s = p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        s.starts_with(r"\\wsl.localhost\") || s.starts_with(r"\\wsl$\")
+    }
+
+    /// Security (S3): outside WSL a WSL UNC name is never handed to `is_file`
+    /// (on a host without WSL it would go to the SMB client).
+    #[test]
+    fn a_wsl_unc_path_is_never_touched_outside_wsl() {
+        for text in [
+            r"\\wsl$\x\a.md",
+            r"\\wsl.localhost\x\a.md",
+            r"see \\wsl.localhost\x\a.md now",
+            "x //wsl$/x/a.md y",
+        ] {
+            // Everything exists: only the new gate can keep the row closed.
+            let asked = RefCell::new(Vec::new());
+            let _ = parse_rows(text, cwd(), None, &|p| {
+                asked.borrow_mut().push(p.to_path_buf());
+                true
+            })
+            .unwrap();
+            let asked = asked.into_inner();
+            assert!(
+                asked.iter().all(|p| !is_wsl_prefixed(p)),
+                "{text:?}: {asked:?}"
+            );
+            // Only a path outside the cwd exists: the whole-line probe (a
+            // local name) fails, so a WSL candidate would be the only hit.
+            let got = parse_rows(text, cwd(), None, &|p| !p.starts_with(cwd())).unwrap();
+            assert_eq!(got[0].open, None, "{text:?}");
+        }
+        let got = parse_rows(r"\\wsl$\x\a.md", cwd(), None, &|_| true).unwrap();
+        assert_eq!(got[0].open, None);
+    }
+
+    /// A WSL cwd or a WSL CLI proves the WSL file provider is present.
+    #[test]
+    fn a_name_is_a_file_row_when_the_cli_runs_in_wsl_or_from_a_wsl_cwd() {
+        let wsl_cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\u");
+        let got = parse_rows("a.md\n", wsl_cwd, None, &|_| true).unwrap();
+        assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
+        let got = parse_rows("a.md\n", cwd(), Some("Ubuntu"), &|_| true).unwrap();
+        assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
     }
 
     #[test]
