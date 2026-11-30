@@ -2,18 +2,20 @@
 //! `view`, `msg` and `terminal` is described once in a `CommandSpec`; the
 //! child help, the group help and the top-level `--help` are all built from it.
 
+mod list;
 mod msg;
 mod terminal;
 mod view;
 
 use std::fmt::Write as _;
 
-/// The three command groups (`term` is an alias of `terminal`).
+/// The command groups (`term` is an alias of `terminal`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
     View,
     Msg,
     Terminal,
+    List,
 }
 
 impl Group {
@@ -23,6 +25,7 @@ impl Group {
             Group::View => "view",
             Group::Msg => "msg",
             Group::Terminal => "terminal",
+            Group::List => "list",
         }
     }
 
@@ -32,6 +35,7 @@ impl Group {
             Group::View => "show and navigate files and web pages in this terminal's viewer",
             Group::Msg => "cross-machine terminal messaging",
             Group::Terminal => "open and close terminal tabs of this project",
+            Group::List => "set or clear this terminal's sidebar list",
         }
     }
 }
@@ -83,6 +87,7 @@ fn table() -> impl Iterator<Item = &'static CommandSpec> {
         .iter()
         .chain(terminal::COMMANDS)
         .chain(msg::COMMANDS)
+        .chain(list::COMMANDS)
 }
 
 /// The child commands of one group, in display order.
@@ -227,6 +232,7 @@ pub(crate) fn render_usage() -> String {
         Group::Msg,
         &[],
     );
+    push_section(&mut out, "Sidebar list", Group::List, &[]);
     out.push_str("  A flag takes its value as the next word or as --flag=value; `--` ends the\n");
     out.push_str("  flags so a message may start with `-`.\n\n");
     out.push_str("  General:\n");

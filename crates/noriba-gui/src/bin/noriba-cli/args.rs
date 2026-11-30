@@ -92,6 +92,12 @@ pub(crate) enum Cli {
     TerminalClose {
         target_id: String,
     },
+    /// #298: `list set`; `to_eof` when `-` asks for stdin with no bound.
+    ListSet {
+        title: Option<String>,
+        to_eof: bool,
+    },
+    ListClear,
 }
 
 /// The text to print on stderr before exiting with status 2.
@@ -511,6 +517,34 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     }
 }
 
+fn parse_list(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    match sub {
+        "set" => {
+            let t = tokenize(spec(Group::List, sub), rest)?;
+            let to_eof = match t.positionals.as_slice() {
+                [] => false,
+                [dash] if dash == "-" => true,
+                [dash, extra, ..] if dash == "-" => {
+                    return Err(stop_err(format!("list set: unexpected argument {extra:?}")));
+                }
+                [extra, ..] => {
+                    return Err(stop_err(format!("list set: unexpected argument {extra:?}")));
+                }
+            };
+            Ok(Cli::ListSet {
+                title: t.value("--title").map(|s| s.trim().to_string()),
+                to_eof,
+            })
+        }
+        "clear" => {
+            let t = tokenize(spec(Group::List, sub), rest)?;
+            no_positionals("list", sub, &t)?;
+            Ok(Cli::ListClear)
+        }
+        other => Err(unknown_sub(Group::List, other)),
+    }
+}
+
 /// Parse the command line (without the program name).
 pub(crate) fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
     match parse_words(args) {
@@ -546,16 +580,19 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("view"), Some("--help" | "-h"), ..] => group_help(Group::View),
         [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
+        [Some("list"), Some("--help" | "-h"), ..] => group_help(Group::List),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
             parse_terminal(sub, &utf8_words(rest, Group::Terminal)?)
         }
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
+        [Some("list"), Some(sub), rest @ ..] => parse_list(sub, &utf8_words(rest, Group::List)?),
         // A bare group names its children on stderr (exit 2).
         [Some("view")] => bare_group(Group::View),
         [Some("msg")] => bare_group(Group::Msg),
         [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
+        [Some("list")] => bare_group(Group::List),
         _ => Err(Stop::Usage(UsageError(render_usage()))),
     }
 }
