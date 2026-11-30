@@ -2565,9 +2565,9 @@ Decided by the maintainer after trying the branch: PowerShell's `ls` reaches a n
 
 **Files:** `crates/noriba-terminal/src/terminal/{links.rs,mod.rs}`, `crates/noriba-terminal/src/lib.rs` (export `find_links`), `crates/noriba-viewer/src/list.rs` (`open: Option<ListOpen>`), `crates/noriba-gui/src/bin/noriba-cli/{list_input.rs,main.rs}`, the GUI call sites of `ListRow.open` (`app/list_ops.rs`, `app/list_ipc.rs`, tests), `crates/noriba-gui/tests/noriba_cli_list.rs`.
 
-- [ ] Step 1: failing tests (the four-step rule of §5.5a, PowerShell table text, shape check before the existence check, a row without a target on the wire and in `open_list_row`)
-- [ ] Step 2: implement; `cargo check-win`, `cargo check-mac`
-- [ ] Step 3: commit `feat(cli): find a list row's target inside a line without a tab (#298)`
+- [x] Step 1: failing tests (the four-step rule of §5.5a, PowerShell table text, shape check before the existence check, a row without a target on the wire and in `open_list_row`)
+- [x] Step 2: implement; `cargo check-win`, `cargo check-mac`
+- [x] Step 3: commit `feat(cli): find a list row's target inside a line without a tab (#298)`
 
 ### Task 11: rows without a target look and behave as plain text
 
