@@ -172,19 +172,23 @@ pub fn check_row(row: &ListRow) -> Result<(), RowError> {
     check_text(&row.label, MAX_LABEL_CHARS).map_err(RowError::Label)?;
     check_text(&row.insert, MAX_INSERT_CHARS).map_err(RowError::Target)?;
     match &row.open {
-        None => {}
-        Some(ListOpen::File { path, .. }) => {
+        None => Ok(()),
+        Some(open) => check_open(open),
+    }
+}
+
+/// Check what a click opens: a file path is absolute and clean, a URL is one
+/// noriba can open.
+pub fn check_open(open: &ListOpen) -> Result<(), RowError> {
+    match open {
+        ListOpen::File { path, .. } => {
             if !path.is_absolute() {
                 return Err(RowError::RelativePath);
             }
-            check_path(path).map_err(RowError::Path)?;
+            check_path(path).map_err(RowError::Path)
         }
-        Some(ListOpen::Url { url }) if WebUrl::parse(url).is_err() => {
-            return Err(RowError::Url);
-        }
-        Some(ListOpen::Url { .. }) => {}
+        ListOpen::Url { url } => WebUrl::parse(url).map(|_| ()).map_err(|_| RowError::Url),
     }
-    Ok(())
 }
 
 /// Check a whole list. Nothing is trimmed or repaired: a list is taken as
@@ -443,7 +447,7 @@ mod tests {
         };
         assert_eq!(validate(None, std::slice::from_ref(&row)), Ok(()));
         let json = serde_json::to_string(&row).unwrap();
-        assert!(!json.contains("open"), "{json}");
+        assert!(!json.contains("\"open\""), "{json}");
         assert_eq!(serde_json::from_str::<ListRow>(&json).unwrap(), row);
         // A row without a target is still held to the label and insert limits.
         let mut bad = row;

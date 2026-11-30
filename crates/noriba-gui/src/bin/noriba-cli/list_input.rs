@@ -11,7 +11,8 @@ use std::path::Path;
 use noriba_terminal::{LinkTarget, find_links};
 use noriba_viewer::link::link_path_shape_ok;
 use noriba_viewer::list::{
-    ListError, ListOpen, ListRow, MAX_LABEL_CHARS, MAX_ROWS, RowError, check_row, check_text,
+    ListError, ListOpen, ListRow, MAX_LABEL_CHARS, MAX_ROWS, RowError, check_open, check_row,
+    check_text,
 };
 use noriba_viewer::location::{Location, split_quote};
 use noriba_viewer::web::WebUrl;
@@ -19,22 +20,33 @@ use noriba_viewer::web::WebUrl;
 use crate::paths::resolve_path;
 use crate::web::{is_url_arg, reason};
 
+/// A URL row's target, as noriba stores it (normalized).
+fn url_of(url: &WebUrl) -> ListOpen {
+    ListOpen::Url {
+        url: url.as_str().to_string(),
+    }
+}
+
+/// The line a `<path>[:<line>]` carries: `Some(None)` for none, `Some(Some(n))`
+/// for one line, `None` for a range or a page (not accepted in a list).
+fn single_line(at: Option<Location>) -> Option<Option<u32>> {
+    match at {
+        None => Some(None),
+        Some(Location::Lines { first, last }) if first == last => Some(Some(first)),
+        Some(_) => None,
+    }
+}
+
 fn open_of(target: &str, cwd: &Path, distro: Option<&str>) -> Result<ListOpen, String> {
     if is_url_arg(OsStr::new(target)) {
         return match WebUrl::parse(target) {
-            Ok(url) => Ok(ListOpen::Url {
-                url: url.as_str().to_string(),
-            }),
+            Ok(url) => Ok(url_of(&url)),
             Err(e) => Err(reason(&e).to_string()),
         };
     }
     let (path, at) = split_quote(target);
-    let line = match at {
-        None => None,
-        Some(Location::Lines { first, last }) if first == last => Some(first),
-        Some(_) => {
-            return Err("only <file> or <file>:<line> is accepted (no range or page)".into());
-        }
+    let Some(line) = single_line(at) else {
+        return Err("only <file> or <file>:<line> is accepted (no range or page)".into());
     };
     Ok(ListOpen::File {
         path: resolve_path(&OsString::from(path), cwd, distro),
@@ -63,24 +75,16 @@ fn file_open(
     }
     let open = ListOpen::File { path, line };
     // The path part of the row check (absolute, no hidden character, length).
-    let probe = ListRow {
-        label: "x".into(),
-        insert: "x".into(),
-        open: Some(open),
-    };
-    check_row(&probe).ok()?;
-    let Some(ListOpen::File { path, line }) = probe.open else {
+    check_open(&open).ok()?;
+    let ListOpen::File { path, .. } = &open else {
         return None;
     };
-    is_file(&path).then_some(ListOpen::File { path, line })
+    is_file(path).then_some(open)
 }
 
 /// A URL row for `text` when it is a web address noriba can open.
 fn url_open(text: &str) -> Option<ListOpen> {
-    let url = WebUrl::parse(text).ok()?;
-    Some(ListOpen::Url {
-        url: url.as_str().to_string(),
-    })
+    WebUrl::parse(text).ok().map(|url| url_of(&url))
 }
 
 /// The target of a line without a tab, and the text its insert button types:
@@ -98,12 +102,7 @@ fn find_target(
         return (Some(open), line.to_string());
     }
     let (path, at) = split_quote(line);
-    let whole = match at {
-        None => Some(None),
-        Some(Location::Lines { first, last }) if first == last => Some(Some(first)),
-        Some(_) => None,
-    };
-    if let Some(n) = whole
+    if let Some(n) = single_line(at)
         && let Some(open) = file_open(path, n, cwd, distro, is_file)
     {
         return (Some(open), line.to_string());
@@ -130,8 +129,8 @@ fn find_target(
 }
 
 /// Rows from the text piped to `list set`. `is_file` tells whether a path is
-/// an existing file; it is asked only for a line without a tab. `Err` is the stderr text
-/// without the `noriba-cli list set: ` prefix and the newline.
+/// an existing file; it is asked only for a line without a tab. `Err` is the
+/// stderr text without the `noriba-cli list set: ` prefix and the newline.
 pub(crate) fn parse_rows(
     text: &str,
     cwd: &Path,

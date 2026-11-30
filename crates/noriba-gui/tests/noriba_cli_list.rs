@@ -51,8 +51,22 @@ impl Running {
 }
 
 fn run_bytes(args: &[&str], input: &[u8], reply: IpcResponse) -> (i32, String, Option<IpcRequest>) {
+    run_bytes_in(None, args, input, reply)
+}
+
+/// `run_bytes` with the CLI's working directory set to `dir` when given.
+fn run_bytes_in(
+    dir: Option<&std::path::Path>,
+    args: &[&str],
+    input: &[u8],
+    reply: IpcResponse,
+) -> (i32, String, Option<IpcRequest>) {
     let server = unique_server();
-    let mut child = Running(cli_in(&server).args(args).spawn().unwrap());
+    let mut cmd = cli_in(&server);
+    if let Some(dir) = dir {
+        cmd.current_dir(dir);
+    }
+    let mut child = Running(cmd.args(args).spawn().unwrap());
     let mut stdin = child.0.stdin.take().unwrap();
     stdin.write_all(input).unwrap();
     drop(stdin);
@@ -218,24 +232,14 @@ fn a_table_listing_finds_the_file_in_its_row_and_nothing_else() {
         "d----          2026/11/10    14:28                docs\n",
     ]
     .concat();
-    let server = unique_server();
-    let mut cmd = cli_in(&server);
-    cmd.current_dir(dir.path()).args(["list", "set"]);
-    let mut child = Running(cmd.spawn().unwrap());
-    let mut stdin = child.0.stdin.take().unwrap();
-    stdin.write_all(input.as_bytes()).unwrap();
-    drop(stdin);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let req = loop {
-        if let Some(p) = server.try_recv() {
-            let req = p.request.clone();
-            p.reply(IpcResponse::ok_with_data("4"));
-            break req;
-        }
-        assert!(Instant::now() < deadline, "no request arrived");
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let IpcRequest::ListSet { rows, .. } = req else {
+    let (code, stderr, req) = run_bytes_in(
+        Some(dir.path()),
+        &["list", "set"],
+        input.as_bytes(),
+        IpcResponse::ok_with_data("4"),
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let Some(IpcRequest::ListSet { rows, .. }) = req else {
         panic!("{req:?}")
     };
     assert_eq!(rows.len(), 4);
