@@ -21,6 +21,17 @@ pub(crate) enum HelpTopic {
     Command(Group, &'static str),
 }
 
+/// Where the text of `msg send` comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MessageSource {
+    /// Given as an argument: stdin is never read.
+    Text(String),
+    /// No <MSG>: stdin, waiting a bounded time for the first data or EOF.
+    StdinBounded,
+    /// <MSG> is `-`: stdin until EOF, however long it takes.
+    StdinToEof,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -61,8 +72,7 @@ pub(crate) enum Cli {
     MsgSend {
         target_id: Option<String>,
         target_role: Option<String>,
-        /// `None`: read the message from stdin.
-        message: Option<String>,
+        message: MessageSource,
         no_enter: bool,
         all: bool,
         wait_secs: Option<u64>,
@@ -303,7 +313,11 @@ fn parse_msg(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
             } else {
                 None
             };
-            let message = positionals.next().cloned();
+            let message = match positionals.next() {
+                None => MessageSource::StdinBounded,
+                Some(m) if m == "-" => MessageSource::StdinToEof,
+                Some(m) => MessageSource::Text(m.clone()),
+            };
             if let Some(extra) = positionals.next() {
                 let hint = if target_role.is_some() {
                     " (a target <ID> cannot be combined with --role)"

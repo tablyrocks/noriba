@@ -22,6 +22,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use args::MessageSource;
 use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 
 use args::{Cli, HelpTopic, UsageError, parse_args};
@@ -177,14 +178,14 @@ fn main() -> ExitCode {
             // A message given as an argument is used as is, whatever stdin
             // is: agents and scripts never have a TTY on stdin.
             let message = match message {
-                Some(m) => m,
-                None if atty_stdin() => {
+                MessageSource::Text(m) => m,
+                MessageSource::StdinBounded if atty_stdin() => {
                     err(
                         "noriba-cli msg send: missing message text (give it as an argument or pipe it on stdin)\n",
                     );
                     return ExitCode::from(2);
                 }
-                None => {
+                MessageSource::StdinBounded | MessageSource::StdinToEof => {
                     let mut raw = String::new();
                     let _ = std::io::stdin().read_to_string(&mut raw);
                     message_from_stdin(raw)
