@@ -5,6 +5,7 @@ mod app_state_pane;
 mod app_state_previews;
 mod app_state_remote;
 pub mod ids;
+pub mod list;
 pub mod login_shell;
 pub mod modal;
 mod notice;

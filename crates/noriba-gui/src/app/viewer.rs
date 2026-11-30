@@ -176,6 +176,9 @@ impl App {
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
                 self.answer_terminal_request(req)
             }
+            IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
+                self.answer_list_request(req)
+            }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }

@@ -124,6 +124,7 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            lists: Default::default(),
             browser: Default::default(),
             pane_front: HashMap::new(),
             remote: Default::default(), // #87: runtime-only, never persisted

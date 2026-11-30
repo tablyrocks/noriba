@@ -18,6 +18,7 @@ mod header_notice;
 mod key_frames;
 mod links;
 mod links_hover;
+mod list_ipc;
 mod messaging_hosts;
 mod messaging_inject;
 mod mirror_publish;

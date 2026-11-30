@@ -420,6 +420,7 @@ mod native_modal;
 mod widget_dispatch;
 
 mod links;
+mod list_ipc;
 mod messaging;
 mod terminal_ipc;
 mod terminal_ops;
