@@ -4,11 +4,14 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use noriba_config::browser::OpenLinksIn;
 use noriba_pty::FakePty;
+use noriba_viewer::link::ExternalKind;
 use noriba_viewer::list::{ListOpen, ListRow};
 
 use crate::app::{App, InputHost, InputRouter};
 use crate::state::ids::TerminalId;
+use crate::state::modal::ModalForm;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
 use crate::window::{MOD_SHIFT, MouseButton};
@@ -96,17 +99,31 @@ fn a_left_click_on_the_row_body_starts_the_probe() {
 #[test]
 fn a_shift_click_on_a_url_row_asks_for_the_os_browser() {
     let (mut app, tid, _fake) = setup(vec![ListRow {
-        label: "Example".into(),
+        label: "https://example.com/".into(),
         open: ListOpen::Url {
             url: "https://example.com/".into(),
         },
         insert: "https://example.com/".into(),
     }]);
+    app.settings.browser.open_links_in = OpenLinksIn::Noriba;
     let rev = app.state().lists.get(tid).unwrap().rev;
     let pos = hit_centre(&app, &WidgetId::SidebarListRow(rev, 0));
-    click(&mut app, MouseButton::Left, pos, MOD_SHIFT);
 
-    assert!(!app.state().modal_stack.is_empty());
+    // Without Shift the click must not ask for the OS browser.
+    click(&mut app, MouseButton::Left, pos, 0);
+    assert!(!matches!(
+        app.modal_stack().last().map(|m| &m.form),
+        Some(ModalForm::OpenExternal { .. })
+    ));
+
+    click(&mut app, MouseButton::Left, pos, MOD_SHIFT);
+    assert!(matches!(
+        app.modal_stack().last().map(|m| &m.form),
+        Some(ModalForm::OpenExternal {
+            kind: ExternalKind::Url,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -131,6 +148,10 @@ fn a_right_or_middle_click_on_a_row_does_nothing() {
     click(&mut app, MouseButton::Middle, row_pos, 0);
     click(&mut app, MouseButton::Right, btn_pos, 0);
     click(&mut app, MouseButton::Middle, btn_pos, 0);
+    let rev = app.state().lists.get(tid).unwrap().rev;
+    let close_pos = hit_centre(&app, &WidgetId::SidebarListClose(rev));
+    click(&mut app, MouseButton::Right, close_pos, 0);
+    click(&mut app, MouseButton::Middle, close_pos, 0);
 
     assert_eq!(app.link_probes.len(), 0);
     assert!(fake.lock().unwrap().outgoing().is_empty());

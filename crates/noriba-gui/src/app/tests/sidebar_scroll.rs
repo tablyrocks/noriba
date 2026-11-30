@@ -160,6 +160,11 @@ fn a_wheel_over_the_list_pane_scrolls_the_list_and_not_the_panel() {
         App::LIST_WHEEL_PX
     );
     assert_eq!(app.state().panel_scroll_y, panel_before);
+    assert_eq!(
+        App::LIST_WHEEL_PX,
+        3.0 * (noriba_gallery::widgets::SidebarListPane::row_height(1)
+            + noriba_gallery::widgets::SidebarListPane::ROW_GAP_PX)
+    );
 }
 
 #[test]
@@ -247,14 +252,17 @@ fn repeated_wheel_down_on_long_three_line_labels_reaches_placed_max_scroll() {
         .iter()
         .map(|r| r.label.clone())
         .collect();
-    let placed_max =
-        noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels).max_scroll();
+    let placed = noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels);
+    assert_eq!(
+        placed.row_rect(0).unwrap().height,
+        noriba_gallery::widgets::SidebarListPane::row_height(3)
+    );
+    let placed_max = placed.max_scroll();
     assert!(
         placed_max
             > 20.0
                 * (noriba_gallery::widgets::SidebarListPane::row_height(1)
                     + noriba_gallery::widgets::SidebarListPane::ROW_GAP_PX)
-                - pane_rect.height
     );
 
     for _ in 0..50 {
