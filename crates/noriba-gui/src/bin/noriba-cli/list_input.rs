@@ -490,6 +490,31 @@ mod tests {
         assert_eq!(got[0].open, None);
     }
 
+    /// The scan path of the security test: the fake says yes only to a path
+    /// outside the cwd, so the whole-line probe (a local name) fails and the
+    /// link scan runs; the UNC candidate it finds must never be asked about.
+    #[test]
+    fn a_unc_path_inside_a_longer_line_is_never_touched_by_the_scan() {
+        for text in [
+            r"see \\evil\share\a.md now",
+            "look at //evil/share/a.md:3 please",
+        ] {
+            let asked = RefCell::new(Vec::new());
+            let got = parse_rows(text, cwd(), None, &|p| {
+                asked.borrow_mut().push(p.to_path_buf());
+                !p.starts_with(cwd())
+            })
+            .unwrap();
+            let asked = asked.into_inner();
+            assert_eq!(got[0].open, None, "{text:?}");
+            assert_eq!(got[0].insert, text, "{text:?}");
+            assert!(
+                asked.iter().all(|p| p.starts_with(cwd())),
+                "{text:?}: {asked:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_line_without_a_tab_is_still_refused_for_its_label() {
         let e = |text: &str| parse_rows(text, cwd(), None, &|_| true).unwrap_err();

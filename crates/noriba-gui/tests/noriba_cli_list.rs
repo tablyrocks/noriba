@@ -210,6 +210,7 @@ fn a_refusal_from_noriba_exits_1_with_its_reason() {
 fn a_table_listing_finds_the_file_in_its_row_and_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("README.md"), "# r\n").unwrap();
+    std::fs::create_dir(dir.path().join("docs")).unwrap();
     let input = [
         "Mode                 LastWriteTime         Length Name\n",
         "----                 -------------         ------ ----\n",
