@@ -1,0 +1,286 @@
+//! #298: the rows of a terminal's sidebar list. `noriba-cli list set` builds
+//! them and noriba checks them again with the same code, so a request that
+//! did not come from the CLI is held to the same limits.
+
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::link::has_hidden_format_char;
+use crate::web::WebUrl;
+
+/// Most rows of one list.
+pub const MAX_ROWS: usize = 200;
+/// Most characters of a row's label.
+pub const MAX_LABEL_CHARS: usize = 200;
+/// Most characters of the list's title.
+pub const MAX_TITLE_CHARS: usize = 60;
+/// Most characters of the text a row's button inserts.
+pub const MAX_INSERT_CHARS: usize = 2048;
+
+/// One row: what is shown, what the button types, and what a click opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListRow {
+    pub label: String,
+    /// The target as the feeder wrote it; what the insert button types.
+    pub insert: String,
+    pub open: ListOpen,
+}
+
+/// What a click on a row opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ListOpen {
+    /// An absolute path, and the line to show when one was given.
+    File {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+    },
+    Url {
+        url: String,
+    },
+}
+
+/// Why one text was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextError {
+    Empty,
+    /// Longer than this many characters.
+    TooLong(usize),
+    /// A control character or a hidden format character (bidi and the like).
+    Hidden,
+}
+
+/// Why a list was refused. Row numbers are 1-based. No variant carries the
+/// content: a label, path or URL may hold a secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListError {
+    TooManyRows(usize),
+    Title(TextError),
+    Label(usize, TextError),
+    Target(usize, TextError),
+    RelativePath(usize),
+    Url(usize),
+}
+
+fn text_reason(what: &str, e: TextError) -> String {
+    match e {
+        TextError::Empty => format!("the {what} is empty"),
+        TextError::TooLong(max) => format!("the {what} is too long ({max} characters at most)"),
+        TextError::Hidden => format!("the {what} has a hidden or control character"),
+    }
+}
+
+impl fmt::Display for ListError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            ListError::TooManyRows(n) => write!(f, "too many rows ({n}; {MAX_ROWS} at most)"),
+            ListError::Title(e) => f.write_str(&text_reason("title", e)),
+            ListError::Label(row, e) => write!(f, "row {row}: {}", text_reason("label", e)),
+            ListError::Target(row, e) => write!(f, "row {row}: {}", text_reason("target", e)),
+            ListError::RelativePath(row) => write!(f, "row {row}: the file path is not absolute"),
+            ListError::Url(row) => {
+                write!(f, "row {row}: the URL is not an http or https address")
+            }
+        }
+    }
+}
+
+/// A text shown in the sidebar or typed into a terminal: not blank, at most
+/// `max_chars` characters, and free of control characters (TAB, CR and LF
+/// included: a row is one line) and hidden format characters.
+pub fn check_text(text: &str, max_chars: usize) -> Result<(), TextError> {
+    if text.trim().is_empty() {
+        return Err(TextError::Empty);
+    }
+    if text.chars().count() > max_chars {
+        return Err(TextError::TooLong(max_chars));
+    }
+    if text.chars().any(char::is_control) || has_hidden_format_char(text) {
+        return Err(TextError::Hidden);
+    }
+    Ok(())
+}
+
+/// Check a whole list. Nothing is trimmed or repaired: a list is taken as
+/// it is or refused as a whole.
+pub fn validate(title: Option<&str>, rows: &[ListRow]) -> Result<(), ListError> {
+    if rows.len() > MAX_ROWS {
+        return Err(ListError::TooManyRows(rows.len()));
+    }
+    if let Some(title) = title {
+        check_text(title, MAX_TITLE_CHARS).map_err(ListError::Title)?;
+    }
+    for (i, row) in rows.iter().enumerate() {
+        let n = i + 1;
+        check_text(&row.label, MAX_LABEL_CHARS).map_err(|e| ListError::Label(n, e))?;
+        check_text(&row.insert, MAX_INSERT_CHARS).map_err(|e| ListError::Target(n, e))?;
+        match &row.open {
+            ListOpen::File { path, .. } => {
+                if !path.is_absolute() {
+                    return Err(ListError::RelativePath(n));
+                }
+            }
+            ListOpen::Url { url } => {
+                if WebUrl::parse(url).is_err() {
+                    return Err(ListError::Url(n));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn abs(name: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(format!(r"C:\w\{name}"))
+        } else {
+            PathBuf::from(format!("/w/{name}"))
+        }
+    }
+
+    fn file_row(label: &str) -> ListRow {
+        ListRow {
+            label: label.into(),
+            insert: "docs/a.md".into(),
+            open: ListOpen::File {
+                path: abs("a.md"),
+                line: None,
+            },
+        }
+    }
+
+    #[test]
+    fn a_plain_list_passes() {
+        let rows = vec![
+            file_row("a.md"),
+            ListRow {
+                label: "#12 Fix the bug".into(),
+                insert: "https://example.com/i/12".into(),
+                open: ListOpen::Url {
+                    url: "https://example.com/i/12".into(),
+                },
+            },
+        ];
+        assert_eq!(validate(Some("Open issues"), &rows), Ok(()));
+        assert_eq!(validate(None, &[]), Ok(()));
+    }
+
+    #[test]
+    fn text_is_refused_when_empty_too_long_or_hidden() {
+        assert_eq!(check_text("", 5), Err(TextError::Empty));
+        assert_eq!(check_text("   ", 5), Err(TextError::Empty));
+        assert_eq!(check_text("abcdef", 5), Err(TextError::TooLong(5)));
+        assert_eq!(check_text("日本語の題", 5), Ok(()));
+        for bad in [
+            "a\x1bb",
+            "a\nb",
+            "a\rb",
+            "a\tb",
+            "a\x7fb",
+            "a\u{9b}b",
+            "a\u{202e}b",
+        ] {
+            assert_eq!(check_text(bad, 50), Err(TextError::Hidden), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn each_limit_names_the_row_and_changes_nothing_else() {
+        let many: Vec<ListRow> = (0..=MAX_ROWS).map(|_| file_row("x")).collect();
+        assert_eq!(
+            validate(None, &many),
+            Err(ListError::TooManyRows(MAX_ROWS + 1))
+        );
+        let long = "x".repeat(MAX_LABEL_CHARS + 1);
+        assert_eq!(
+            validate(None, &[file_row("ok"), file_row(&long)]),
+            Err(ListError::Label(2, TextError::TooLong(MAX_LABEL_CHARS)))
+        );
+        let mut row = file_row("ok");
+        row.insert = "a\x1b[201~b".into();
+        assert_eq!(
+            validate(None, &[row]),
+            Err(ListError::Target(1, TextError::Hidden))
+        );
+        assert_eq!(
+            validate(Some(&"t".repeat(MAX_TITLE_CHARS + 1)), &[]),
+            Err(ListError::Title(TextError::TooLong(MAX_TITLE_CHARS)))
+        );
+    }
+
+    #[test]
+    fn a_relative_path_and_a_bad_url_are_refused() {
+        let mut row = file_row("ok");
+        row.open = ListOpen::File {
+            path: PathBuf::from("docs/a.md"),
+            line: None,
+        };
+        assert_eq!(validate(None, &[row]), Err(ListError::RelativePath(1)));
+        for url in [
+            "ftp://example.com/",
+            "javascript:alert(1)",
+            "https://u:p@example.com/",
+            "",
+        ] {
+            let row = ListRow {
+                label: "x".into(),
+                insert: "x".into(),
+                open: ListOpen::Url { url: url.into() },
+            };
+            assert_eq!(validate(None, &[row]), Err(ListError::Url(1)), "{url:?}");
+        }
+    }
+
+    #[test]
+    fn messages_are_one_based_and_never_echo_the_content() {
+        let text = ListError::Label(3, TextError::TooLong(200)).to_string();
+        assert_eq!(
+            text,
+            "row 3: the label is too long (200 characters at most)"
+        );
+        assert_eq!(
+            ListError::Target(1, TextError::Hidden).to_string(),
+            "row 1: the target has a hidden or control character"
+        );
+        assert_eq!(
+            ListError::TooManyRows(201).to_string(),
+            "too many rows (201; 200 at most)"
+        );
+        assert_eq!(
+            ListError::RelativePath(2).to_string(),
+            "row 2: the file path is not absolute"
+        );
+        assert_eq!(
+            ListError::Url(2).to_string(),
+            "row 2: the URL is not an http or https address"
+        );
+        assert_eq!(
+            ListError::Title(TextError::Empty).to_string(),
+            "the title is empty"
+        );
+    }
+
+    #[test]
+    fn a_row_round_trips_through_json() {
+        let row = ListRow {
+            label: "a".into(),
+            insert: "a.md:3".into(),
+            open: ListOpen::File {
+                path: abs("a.md"),
+                line: Some(3),
+            },
+        };
+        let json = serde_json::to_string(&row).unwrap();
+        assert!(json.contains(r#""kind":"file""#), "{json}");
+        assert_eq!(serde_json::from_str::<ListRow>(&json).unwrap(), row);
+        let no_line = serde_json::to_string(&file_row("a")).unwrap();
+        assert!(!no_line.contains("line"), "{no_line}");
+    }
+}
