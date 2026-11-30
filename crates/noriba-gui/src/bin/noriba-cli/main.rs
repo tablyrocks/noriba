@@ -30,7 +30,7 @@ use noriba_viewer::protocol::{IpcRequest, MAX_REQUEST_BYTES, decode_response, en
 use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
-use stdin_message::{NoInput, read_all};
+use stdin_message::{NoInput, StdinError, list_read_failure, read_all, read_all_strict};
 use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
 
@@ -291,7 +291,12 @@ fn main() -> ExitCode {
         Cli::ListSet { title, to_eof } => {
             let raw = if to_eof {
                 // `-` asks for stdin however long it takes, a TTY included.
-                read_all(std::io::stdin(), None).unwrap_or_default()
+                match read_all_strict(std::io::stdin(), None) {
+                    Ok(raw) => raw,
+                    // Without a wait there is no `NoInput`.
+                    Err(StdinError::NoInput) => return list_stdin_failure("no input"),
+                    Err(StdinError::Failed(reason)) => return list_stdin_failure(&reason),
+                }
             } else if atty_stdin() {
                 err(
                     "noriba-cli list set: pipe the rows on stdin, one per line: <label><TAB><target>\n",
@@ -300,9 +305,10 @@ fn main() -> ExitCode {
             } else {
                 // #294: a pipe nobody writes to and nobody closes must not
                 // hold the command forever.
-                match read_all(std::io::stdin(), Some(STDIN_FIRST_WAIT)) {
+                match read_all_strict(std::io::stdin(), Some(STDIN_FIRST_WAIT)) {
                     Ok(raw) => raw,
-                    Err(NoInput) => {
+                    Err(StdinError::Failed(reason)) => return list_stdin_failure(&reason),
+                    Err(StdinError::NoInput) => {
                         err(&format!(
                             "noriba-cli list set: no rows arrived on stdin within {} s\n\
                              pass - to wait for stdin to end\n",
@@ -411,6 +417,13 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// #298: a stdin that cannot be read is an error, not "no rows": the latter
+/// clears the list.
+fn list_stdin_failure(reason: &str) -> ExitCode {
+    err(&list_read_failure(reason));
+    ExitCode::from(1)
 }
 
 fn atty_stdin() -> bool {

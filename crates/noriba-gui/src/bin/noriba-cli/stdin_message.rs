@@ -11,10 +11,34 @@ use std::time::Duration;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct NoInput;
 
+/// What a drained reader gave: the bytes read, and why it stopped early when
+/// that was a read error rather than EOF.
+struct Drained {
+    bytes: Vec<u8>,
+    failure: Option<String>,
+}
+
 enum Progress {
     /// The first read returned: data, EOF or an error.
     Arrived,
-    Done(Vec<u8>),
+    Done(Drained),
+}
+
+/// Why `read_all_strict` gave no input.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StdinError {
+    /// Nothing arrived within the wait: no data and no EOF.
+    NoInput,
+    /// A read failed; the reason as the OS gave it.
+    Failed(String),
+}
+
+/// The stderr line for a failed read of stdin by `list set`.
+pub(crate) fn list_read_failure(reason: &str) -> String {
+    format!(
+        "noriba-cli list set: cannot read stdin: {reason}
+"
+    )
 }
 
 /// Read the whole of `reader`. With `first_wait`, give up when neither data
@@ -24,9 +48,33 @@ enum Progress {
 /// On `NoInput` the reader thread is still blocked in its read; the caller
 /// is expected to exit the process, which ends the thread with it.
 pub(crate) fn read_all<R: Read + Send + 'static>(
-    mut reader: R,
+    reader: R,
     first_wait: Option<Duration>,
 ) -> Result<Vec<u8>, NoInput> {
+    read_drained(reader, first_wait)
+        .map(|d| d.bytes)
+        .map_err(|NoInput| NoInput)
+}
+
+/// Like `read_all`, but a read error is reported instead of ending the input
+/// like EOF, so a caller that acts on "no input" (`list set` clears the
+/// list) can tell a broken stdin from an empty one. Data read before the
+/// error is dropped with it.
+pub(crate) fn read_all_strict<R: Read + Send + 'static>(
+    reader: R,
+    first_wait: Option<Duration>,
+) -> Result<Vec<u8>, StdinError> {
+    let drained = read_drained(reader, first_wait).map_err(|NoInput| StdinError::NoInput)?;
+    match drained.failure {
+        Some(reason) => Err(StdinError::Failed(reason)),
+        None => Ok(drained.bytes),
+    }
+}
+
+fn read_drained<R: Read + Send + 'static>(
+    mut reader: R,
+    first_wait: Option<Duration>,
+) -> Result<Drained, NoInput> {
     let Some(wait) = first_wait else {
         return Ok(drain(&mut reader, || {}));
     };
@@ -38,25 +86,31 @@ pub(crate) fn read_all<R: Read + Send + 'static>(
         });
         let _ = tx.send(Progress::Done(all));
     });
+    let nothing = || Drained {
+        bytes: Vec::new(),
+        failure: None,
+    };
     match rx.recv_timeout(wait) {
         Ok(Progress::Done(all)) => return Ok(all),
         Ok(Progress::Arrived) => {}
         Err(RecvTimeoutError::Timeout) => return Err(NoInput),
         // The reader thread died: nothing can be read any more.
-        Err(RecvTimeoutError::Disconnected) => return Ok(Vec::new()),
+        Err(RecvTimeoutError::Disconnected) => return Ok(nothing()),
     }
     loop {
         match rx.recv() {
             Ok(Progress::Done(all)) => return Ok(all),
             Ok(Progress::Arrived) => {}
-            Err(_) => return Ok(Vec::new()),
+            Err(_) => return Ok(nothing()),
         }
     }
 }
 
-/// Read to EOF, calling `on_first` once when the first read returns.
-fn drain(reader: &mut impl Read, on_first: impl FnOnce()) -> Vec<u8> {
+/// Read to EOF or a read error, calling `on_first` once when the first read
+/// returns.
+fn drain(reader: &mut impl Read, on_first: impl FnOnce()) -> Drained {
     let mut all = Vec::new();
+    let mut failure = None;
     let mut buf = [0u8; 8192];
     let mut on_first = Some(on_first);
     loop {
@@ -69,10 +123,17 @@ fn drain(reader: &mut impl Read, on_first: impl FnOnce()) -> Vec<u8> {
         }
         match read {
             Ok(n) if n > 0 => all.extend_from_slice(&buf[..n]),
-            _ => break,
+            Ok(_) => break,
+            Err(e) => {
+                failure = Some(e.to_string());
+                break;
+            }
         }
     }
-    all
+    Drained {
+        bytes: all,
+        failure,
+    }
 }
 
 #[cfg(test)]
@@ -82,7 +143,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::{NoInput, read_all};
+    use super::{NoInput, StdinError, list_read_failure, read_all, read_all_strict};
 
     /// Returns each chunk after its delay, then EOF.
     struct Script(VecDeque<(Duration, Vec<u8>)>);
@@ -179,5 +240,71 @@ mod tests {
             }
         }
         assert_eq!(read_all(Failing(false), GENEROUS), Ok(b"x".to_vec()));
+    }
+
+    /// Gives `first` once, then fails with BrokenPipe.
+    struct FailsAfter(Option<&'static [u8]>);
+    impl Read for FailsAfter {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.take() {
+                Some(bytes) => {
+                    buf[..bytes.len()].copy_from_slice(bytes);
+                    Ok(bytes.len())
+                }
+                None => Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "pipe is gone",
+                )),
+            }
+        }
+    }
+
+    #[test]
+    fn strict_reading_reports_a_read_error_with_and_without_data() {
+        for first in [None, Some(&b"x"[..])] {
+            for wait in [None, GENEROUS] {
+                assert_eq!(
+                    read_all_strict(FailsAfter(first), wait),
+                    Err(StdinError::Failed("pipe is gone".into())),
+                    "{first:?} {wait:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn strict_reading_keeps_eof_data_and_no_input_as_they_are() {
+        assert_eq!(read_all_strict(Script::new(&[]), None), Ok(Vec::new()));
+        assert_eq!(
+            read_all_strict(
+                Script::new(&[
+                    (
+                        0, "a
+"
+                    ),
+                    (
+                        0, "b
+"
+                    )
+                ]),
+                GENEROUS
+            ),
+            Ok(b"a
+b
+"
+            .to_vec())
+        );
+        let (release, held) = mpsc::channel();
+        assert_eq!(read_all_strict(Open(held), WAIT), Err(StdinError::NoInput));
+        drop(release);
+    }
+
+    #[test]
+    fn the_failure_line_names_the_command_and_the_reason() {
+        assert_eq!(
+            list_read_failure("pipe is gone"),
+            "noriba-cli list set: cannot read stdin: pipe is gone
+"
+        );
     }
 }
