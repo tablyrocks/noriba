@@ -756,7 +756,7 @@
   ```
   Line numbers in errors count every input line (blank ones included), 1-based.
 
-- [ ] **Step 1: Write the failing tests** in `list_input.rs`.
+- [x] **Step 1: Write the failing tests** in `list_input.rs`.
 
   ```rust
   #[cfg(test)]
@@ -829,12 +829,12 @@
 
   The blank-line test's fourth input line is `" \t "`: both sides are blank after trimming, so the whole line counts as blank and is skipped. Only a line with exactly one empty side is an error.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli list_input::`
   Expected: does not compile (`parse_rows` not found).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   ```rust
   //! #298: the rows piped to `list set`, one per line as `<label><TAB><target>`
@@ -915,13 +915,13 @@
 
   In `web.rs` change `fn reason` to `pub(crate) fn reason` (its doc comment stays).
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli list_input::` — Expected: 5 passed.
   Run: `cargo test -p noriba-gui --bin noriba-cli web::` — Expected: unchanged.
   Run: `cargo check-win` and `cargo check-mac` (the new function is unused until Task 4: if the build warns `dead_code`, do Task 4 in the same working session and commit the two together as two commits only once both are green; do not silence the warning).
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `feat(cli): read sidebar list rows from tab-separated text (#298)`
 
@@ -947,7 +947,7 @@
   Command lines: `noriba-cli list set [--title <TEXT>] [-]`, `noriba-cli list clear`.
   Exit codes: 0 done, 1 refused or no answer, 2 usage or input error (nothing is sent on 2).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   `args/tests.rs` (use the file's existing `ok` / `err` helpers):
 
@@ -1071,12 +1071,12 @@
 
   Write `run` and the non-UTF-8 test in full, following how `tests/noriba_cli_msg_stdin.rs` writes stdin bytes, closes the pipe and collects the output. A test whose `run` expects no request polls the server for at most 300 ms after the child has exited before concluding `None`.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli` and `cargo test -p noriba-gui --test noriba_cli_list`
   Expected: do not compile (`Group::List`, `Cli::ListSet` not found).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `usage/mod.rs`: `mod list;`; add `List` to `Group`; `word` -> `"list"`; `summary` -> `"set or clear this terminal's sidebar list"`; `table()` chains `.chain(list::COMMANDS)` last; fix the doc comment "The three command groups" to "The command groups"; in `render_usage`, after the messaging section and before the "A flag takes its value" lines:
 
@@ -1269,14 +1269,14 @@
     (`use noriba_viewer::protocol::MAX_REQUEST_BYTES`.)
   - Update the comment on `STDIN_FIRST_WAIT` to name `list set` as its second user.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --bin noriba-cli` — Expected: all pass, the new ones included.
   Run: `cargo test -p noriba-gui --test noriba_cli_list` — Expected: 5 passed.
   Run: `cargo test -p noriba-gui --test noriba_cli --test noriba_cli_msg_stdin --test noriba_cli_terminal` — Expected: unchanged.
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `feat(cli): add noriba-cli list set and list clear (#298)`
 
