@@ -187,6 +187,29 @@ fn scene_sidebar_expanded(app: &mut App) {
     }
     app.test_seed_remote_terminal(active, 80, 24, b"$ ");
 }
+/// #298: the three labels of the `sidebar-list` scene.
+const SIDEBAR_LIST_LABELS: [&str; 3] = [
+    "README.md",
+    "crates/noriba-gui/src/app/list_ops.rs",
+    "#298 Sidebar: show a per-terminal list in the lower part of the panel, filled from noriba-cli",
+];
+
+/// The scene is only worth blessing if its labels wrap to 1, 2 and 3 (elided)
+/// lines at the list pane's width (288 - rail - divider).
+#[test]
+fn sidebar_list_scene_labels_wrap_to_one_two_and_three_lines() {
+    use noriba_gallery::widgets::sidebar_list_pane::wrap_label;
+    use noriba_gallery::widgets::{ProjectRail, Sidebar, SidebarListPane};
+
+    let pane_width = Sidebar::DEFAULT_WIDTH_PX - ProjectRail::WIDTH_PX - Sidebar::DIVIDER_PX;
+    let cells = SidebarListPane::cells_for_width(pane_width);
+    let [short, two, long] = SIDEBAR_LIST_LABELS.map(|l| wrap_label(l, cells));
+    assert_eq!(short.len(), 1, "{short:?} at {cells} cells");
+    assert_eq!(two.len(), 2, "{two:?} at {cells} cells");
+    assert_eq!(long.len(), 3, "{long:?} at {cells} cells");
+    assert_eq!(long.concat().matches('\u{2026}').count(), 1, "{long:?}");
+}
+
 /// #298: the expanded sidebar with the active terminal's list in the lower
 /// part of the panel, under `OPEN ISSUES · 3`: a short label, a path that
 /// wraps to two lines, and a title long enough to be elided in the middle.
@@ -212,12 +235,10 @@ fn scene_sidebar_list(app: &mut App) {
         ("/w/README.md", "/w/crates/noriba-gui/src/app/list_ops.rs")
     };
     let rows = vec![
-        file("README.md", readme),
-        file("crates/noriba-gui/src/app/list_ops.rs", list_ops),
+        file(SIDEBAR_LIST_LABELS[0], readme),
+        file(SIDEBAR_LIST_LABELS[1], list_ops),
         ListRow {
-            label: "#298 Sidebar: show a per-terminal list in the lower part of the panel, \
-                    filled from noriba-cli"
-                .to_string(),
+            label: SIDEBAR_LIST_LABELS[2].to_string(),
             insert: "https://example.com/issues/298".to_string(),
             open: ListOpen::Url {
                 url: "https://example.com/issues/298".to_string(),
