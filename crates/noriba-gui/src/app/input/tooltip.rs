@@ -15,6 +15,12 @@ use crate::widget_tree::draw::{new_terminal_label, previews_label};
 use super::super::{App, DeadlineKind};
 
 impl App {
+    /// #298: the active terminal's list, only while its `rev` still matches.
+    fn active_list_with_rev(&self, rev: u64) -> Option<&crate::state::list::TerminalList> {
+        let tid = self.state.active_terminal?;
+        self.state.lists.get(tid).filter(|l| l.rev == rev)
+    }
+
     /// #238: the tooltip target for a hovered widget, if it has one. The
     /// anchor is read from the hit map of the frame the pointer was
     /// hit-tested against.
@@ -59,21 +65,26 @@ impl App {
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").
             WidgetId::SidebarListRow(rev, index) => {
-                let tid = self.state.active_terminal?;
-                let list = self.state.lists.get(tid).filter(|l| l.rev == *rev)?;
+                let list = self.active_list_with_rev(*rev)?;
                 (
                     list.rows.get(usize::from(*index))?.label.clone(),
                     TooltipSide::Right,
                 )
             }
-            WidgetId::SidebarListInsert(..) => (
-                noriba_gallery::widgets::SidebarListPane::INSERT_LABEL.to_string(),
-                TooltipSide::Right,
-            ),
-            WidgetId::SidebarListClose(_) => (
-                noriba_gallery::widgets::SidebarListPane::CLOSE_LABEL.to_string(),
-                TooltipSide::Right,
-            ),
+            WidgetId::SidebarListInsert(rev, _) => {
+                self.active_list_with_rev(*rev)?;
+                (
+                    noriba_gallery::widgets::SidebarListPane::INSERT_LABEL.to_string(),
+                    TooltipSide::Right,
+                )
+            }
+            WidgetId::SidebarListClose(rev) => {
+                self.active_list_with_rev(*rev)?;
+                (
+                    noriba_gallery::widgets::SidebarListPane::CLOSE_LABEL.to_string(),
+                    TooltipSide::Right,
+                )
+            }
             _ => return None,
         };
         Some(TooltipTarget {

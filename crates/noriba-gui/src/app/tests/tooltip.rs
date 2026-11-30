@@ -504,4 +504,8 @@ fn a_stale_row_id_has_no_tooltip() {
 
     f.hover(&WidgetId::SidebarListRow(rev, 0));
     assert_eq!(f.shown(), None);
+    f.hover(&WidgetId::SidebarListInsert(rev, 0));
+    assert_eq!(f.shown(), None);
+    f.hover(&WidgetId::SidebarListClose(rev));
+    assert_eq!(f.shown(), None);
 }

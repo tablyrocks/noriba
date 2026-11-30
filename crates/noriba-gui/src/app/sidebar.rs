@@ -71,6 +71,7 @@ impl App {
         // #298: the list pane scrolls on its own; the next build clamps the top.
         let pane = self
             .last_sidebar_node()
+            .filter(|node| matches!(node, WidgetNode::Sidebar { list: Some(_), .. }))
             .and_then(|node| crate::widget_tree::draw::gallery_sidebar_from_node(node, None, None))
             .and_then(|s| s.list_rect());
         if let Some(pane) = pane

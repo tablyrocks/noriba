@@ -115,6 +115,7 @@ fn a_shift_click_on_a_url_row_asks_for_the_os_browser() {
         app.modal_stack().last().map(|m| &m.form),
         Some(ModalForm::OpenExternal { .. })
     ));
+    assert!(app.state().browser.get(tid).is_some());
 
     click(&mut app, MouseButton::Left, pos, MOD_SHIFT);
     assert!(matches!(
@@ -148,7 +149,6 @@ fn a_right_or_middle_click_on_a_row_does_nothing() {
     click(&mut app, MouseButton::Middle, row_pos, 0);
     click(&mut app, MouseButton::Right, btn_pos, 0);
     click(&mut app, MouseButton::Middle, btn_pos, 0);
-    let rev = app.state().lists.get(tid).unwrap().rev;
     let close_pos = hit_centre(&app, &WidgetId::SidebarListClose(rev));
     click(&mut app, MouseButton::Right, close_pos, 0);
     click(&mut app, MouseButton::Middle, close_pos, 0);

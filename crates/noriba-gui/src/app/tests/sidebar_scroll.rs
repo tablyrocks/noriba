@@ -153,8 +153,14 @@ fn a_wheel_over_the_list_pane_scrolls_the_list_and_not_the_panel() {
 
     let pane = list_pane_rect(&app);
     let panel_before = app.state().panel_scroll_y;
-    let outcome = app.wheel_over_sidebar(-1, pane.x + 12.0, pane.y + 40.0);
-    assert_eq!(outcome, Some(WheelOutcome::LocalScrolled));
+    let scale = app.test_backend_dpi_scale();
+    let outcome = app.handle_wheel(
+        -120,
+        ((pane.x + 12.0) * scale).round() as i32,
+        ((pane.y + 40.0) * scale).round() as i32,
+        0,
+    );
+    assert_eq!(outcome, WheelOutcome::LocalScrolled);
     assert_eq!(
         app.state().lists.get(tid).unwrap().scroll_y,
         App::LIST_WHEEL_PX
@@ -207,17 +213,11 @@ fn the_next_frame_clamps_a_list_scrolled_past_its_end() {
     let (tid, _) = app.test_seed_fake_session();
     app.state_mut()
         .lists
-        .set(tid, Some("Files".into()), seed_list_rows(6, "row"));
+        .set(tid, Some("Files".into()), seed_list_rows(20, "row"));
     app.test_layout_frame();
 
     let pane = list_pane_rect(&app);
-    for _ in 0..10 {
-        app.wheel_over_sidebar(-1, pane.x + 12.0, pane.y + 40.0);
-    }
-    app.test_layout_frame();
-
     let placed_max = {
-        let pane_rect = list_pane_rect(&app);
         let labels: Vec<String> = app
             .state()
             .lists
@@ -227,8 +227,17 @@ fn the_next_frame_clamps_a_list_scrolled_past_its_end() {
             .iter()
             .map(|r| r.label.clone())
             .collect();
-        noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels).max_scroll()
+        noriba_gallery::widgets::SidebarListPane::new(pane, "Files", labels).max_scroll()
     };
+    assert!(placed_max > 0.0);
+    for _ in 0..10 {
+        app.wheel_over_sidebar(-1, pane.x + 12.0, pane.y + 40.0);
+    }
+    let unclamped = app.state().lists.get(tid).unwrap().scroll_y;
+    assert_eq!(unclamped, 10.0 * App::LIST_WHEEL_PX);
+    assert!(unclamped > placed_max);
+
+    app.test_layout_frame();
     assert_eq!(app.state().lists.get(tid).unwrap().scroll_y, placed_max);
 }
 
