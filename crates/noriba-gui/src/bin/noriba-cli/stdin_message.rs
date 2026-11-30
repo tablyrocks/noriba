@@ -86,22 +86,25 @@ fn read_drained<R: Read + Send + 'static>(
         });
         let _ = tx.send(Progress::Done(all));
     });
-    let nothing = || Drained {
+    // The reader thread died without a result (only a panic can do that):
+    // nothing can be read any more. `read_all_strict` reports it as a failure
+    // so `list set` does not take it for an empty list; `read_all` only
+    // looks at the bytes, so it still ends the input like EOF.
+    let lost = || Drained {
         bytes: Vec::new(),
-        failure: None,
+        failure: Some("the stdin reader stopped before it finished".into()),
     };
     match rx.recv_timeout(wait) {
         Ok(Progress::Done(all)) => return Ok(all),
         Ok(Progress::Arrived) => {}
         Err(RecvTimeoutError::Timeout) => return Err(NoInput),
-        // The reader thread died: nothing can be read any more.
-        Err(RecvTimeoutError::Disconnected) => return Ok(nothing()),
+        Err(RecvTimeoutError::Disconnected) => return Ok(lost()),
     }
     loop {
         match rx.recv() {
             Ok(Progress::Done(all)) => return Ok(all),
             Ok(Progress::Arrived) => {}
-            Err(_) => return Ok(nothing()),
+            Err(_) => return Ok(lost()),
         }
     }
 }
@@ -306,5 +309,25 @@ b
             "noriba-cli list set: cannot read stdin: pipe is gone
 "
         );
+    }
+
+    /// A reader that panics in `read`, which ends its thread without a result.
+    struct Panics;
+    impl Read for Panics {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("a reader that panics (expected by the test)");
+        }
+    }
+
+    #[test]
+    fn a_reader_thread_lost_without_a_result_is_a_failure_for_strict_reading_only() {
+        assert_eq!(
+            read_all_strict(Panics, GENEROUS),
+            Err(StdinError::Failed(
+                "the stdin reader stopped before it finished".into()
+            ))
+        );
+        // `msg send` keeps ending the input like EOF.
+        assert_eq!(read_all(Panics, GENEROUS), Ok(Vec::new()));
     }
 }
