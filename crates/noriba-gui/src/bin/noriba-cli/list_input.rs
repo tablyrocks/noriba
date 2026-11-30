@@ -32,7 +32,12 @@ fn url_of(url: &WebUrl) -> ListOpen {
 /// GUI uses), so the CLI never builds a row the GUI would refuse the whole
 /// list for.
 fn gated_url(text: &str) -> Option<ListOpen> {
-    validate_link_web(text).map(|url| url_of(&url))
+    // The stored form must also pass the row check (a percent-encoded
+    // serialization can outgrow the parser's cap), so a candidate is never
+    // accepted here and then refused for the whole list later.
+    validate_link_web(text)
+        .map(|url| url_of(&url))
+        .filter(|open| check_open(open).is_ok())
 }
 
 /// The line a `<path>[:<line>]` carries: `Some(None)` for none, `Some(Some(n))`
@@ -595,12 +600,14 @@ mod tests {
             &["docs/a.md"],
         );
         assert_eq!(file_of(&got[0]).0, cwd().join("docs").join("a.md"));
+        assert!(WebUrl::parse("https://example.com/a|b").is_ok());
         let (got, _) = rows_with("https://example.com/a|b\n", &[]);
         assert_eq!(got[0].open, None);
         assert_eq!(got[0].insert, "https://example.com/a|b");
         // An origin too long for the confirmation head is skipped too.
         let host = format!("{0}.{0}.{0}", "a".repeat(40));
         let long = format!("https://{host}.com/x");
+        assert!(WebUrl::parse(&long).is_ok());
         assert!(noriba_gui::viewer::url::validate_link_web(&long).is_none());
         let (got, _) = rows_with(&format!("{long}\n"), &[]);
         assert_eq!(got[0].open, None);
@@ -608,6 +615,7 @@ mod tests {
 
     #[test]
     fn a_url_the_gui_gate_refuses_is_an_error_on_a_line_with_a_tab() {
+        assert!(WebUrl::parse("https://example.com/a|b").is_ok());
         let text = "x\thttps://example.com/a|b\n";
         let e = parse_rows(text, cwd(), None, &none).unwrap_err();
         assert_eq!(e, "line 1: the URL cannot be opened");
@@ -618,6 +626,22 @@ mod tests {
                 url: "https://example.com/ok".into()
             })
         );
+    }
+
+    /// I2: 170 four-byte characters pass the gate as written but their
+    /// percent-encoded form is over the parser's cap, so the row check would
+    /// refuse the whole list: the candidate is skipped instead.
+    #[test]
+    fn a_url_whose_stored_form_is_too_long_is_skipped_or_refused() {
+        let url = format!("https://a.b/{}", "\u{1F600}".repeat(170));
+        assert!(WebUrl::parse(&url).is_ok());
+        let (got, _) = rows_with(&format!("{url}\n"), &[]);
+        assert_eq!(got[0].open, None);
+        let (got, _) = rows_with(&format!("see {url} a.md\n"), &["a.md"]);
+        assert_eq!(file_of(&got[0]).0, cwd().join("a.md"));
+        let text = format!("x\t{url}\n");
+        let e = parse_rows(&text, cwd(), None, &none).unwrap_err();
+        assert_eq!(e, "line 1: the URL cannot be opened");
     }
 
     #[test]

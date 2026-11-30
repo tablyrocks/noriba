@@ -26,7 +26,8 @@ pub const MAX_PATH_CHARS: usize = 4096;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListRow {
     pub label: String,
-    /// The target as the feeder wrote it; what the insert button types.
+    /// What the insert button types: the target as the feeder wrote it; for a
+    /// line without a tab, the whole line or the candidate found in it.
     pub insert: String,
     /// What a click opens. `None` is a row that opens nothing (a line of
     /// plain text whose target could not be found); its insert button still
