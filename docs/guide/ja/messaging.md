@@ -82,7 +82,7 @@ echo hello from windows
 
 `noriba-cli` は noriba のターミナルの中でだけ使えます (PowerShell / WSL / zsh / bash のどれでも、noriba が `PATH` に入れています)。noriba の外で実行すると `run this inside a noriba terminal (...)` と表示されます。
 
-フラグの値は `--role mac` のように次の語で渡すか、`--role=mac` の形で渡します。`--` 以降はフラグとして扱われないので、`-` で始まるメッセージは `noriba-cli msg send --role mac -- -v` のように送ります。
+フラグの値は `--role mac` のように次の語で渡すか、`--role=mac` の形で渡します。`--` 以降はフラグとして扱われないので、`-` で始まるメッセージは `noriba-cli msg send --role mac -- -v` のように送ります。ただし `-` 1 文字だけは例外で、いつでも「メッセージを標準入力から読む」という意味になります ([メッセージの渡し方](#メッセージの渡し方) を参照)。
 
 `noriba-cli msg <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli msg --help` はコマンドの一覧です。ヘルプは noriba の外でも表示できます。
 
@@ -178,7 +178,9 @@ cargo test -p noriba-render を macOS で実行して、
 EOF
 ```
 
-- 引数を渡したときは、標準入力は読みません。
+- 引数を省いたとき、標準入力は 5 秒以内に最初のデータを届けるか、終わる必要があります。ヒアドキュメント、ファイル、`echo` はすぐに届くので、これが問題になるのは、何も書き込まない相手が標準入力につながっているときだけです。そのときは `no message arrived on stdin within 5 s` と表示して止まり、何も送りません。最初のデータが届いた後は、残りを時間の制限なしで読みます。
+- 時間のかかるコマンドの出力を待つときは、メッセージとして `-` を渡します。`slow-command | noriba-cli msg send --role mac -` は、時間の制限なしで標準入力を終わりまで読みます。
+- それ以外の引数を渡したときは、標準入力は読みません。
 - 空のメッセージは送れません (`the message is empty`)。
 
 #### オプション
@@ -337,6 +339,7 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | 宛先が指定されていません |
 | `msg send: missing message text (...)` | メッセージがありません。引数で渡すか、標準入力から流してください |
 | `msg send: the message is empty` | 空のメッセージは送れません |
+| `msg send: no message arrived on stdin within 5 s (target: ...)` | メッセージの引数がなく、標準入力からも何も届きませんでした。表示された宛先を確かめてください。送りたかった文章がそこに出ていれば、宛先 (`<ID>`、`--role`、`--all`) の指定が抜けています。そうでなければ、メッセージを引数で渡すか、遅い標準入力を待つために `-` を渡してください |
 | `msg join: missing required flag --role <ROLE>` | `join` には `--role` が必要です |
 | `messaging could not start: ...` | メッセージングの準備 (mDNS や待ち受け) に失敗しました。ネットワークの状態を確かめて、もう一度実行してください |
 | `messaging is busy, try again` | 処理待ちが多すぎます。少し待ってから送り直してください |

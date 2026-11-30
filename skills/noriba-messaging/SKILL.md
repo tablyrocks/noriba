@@ -31,7 +31,8 @@ every machine.
 
 `--role`, `--desc` and `--wait` take their value as the next word or as
 `--flag=value`; `--auto-enter`, `--raw`, `--no-screen`, `--no-enter` and `--all` take none.
-Put `--` before a message that starts with `-`.
+Put `--` before a message that starts with `-`. A lone `-` as the message
+always means "read stdin to its end", also after `--`.
 
 ## Only when asked
 
@@ -108,8 +109,17 @@ the language the user is using with you, and a reply in the language of the
 message it answers.
 
 - One line without shell metacharacters: pass it as the argument. With an
-  argument stdin is ignored; without one the text is read from stdin, and a
-  send with neither fails at once (`the message is empty`).
+  argument stdin is ignored; without one the text is read from stdin.
+- Without a message argument stdin must deliver its first data or end
+  within 5 seconds. An stdin that ends at once fails with `the message is
+  empty`; one that stays open and silent (many agent harnesses attach such
+  a pipe) fails after 5 seconds with `no message arrived on stdin within
+  5 s (target: ...)`, and nothing is sent. So always give the message as
+  an argument or feed stdin yourself (heredoc, file, pipe); never run a
+  bare `msg send <target>`.
+- To send the output of a command that takes longer than 5 seconds to
+  print anything, pass `-` as the message: `slow-command | noriba-cli msg
+  send --role mac -` reads stdin to its end with no time limit.
 - Anything longer, or containing quotes, backticks or `$`: pipe it on stdin
   with a quoted heredoc so nothing is expanded. The whole text is delivered
   as one paste, and auto-enter presses Enter once at its end, so a
@@ -188,6 +198,7 @@ table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 |---|---|---|
 | 2 | `run this inside a noriba terminal ...` | The CLI is not running inside a noriba terminal; messaging cannot be reached. Do not retry. |
 | 2 | `msg send: specify a target ...`, `unknown flag`, `missing message text` | A usage error; fix the command. |
+| 2 | `msg send: no message arrived on stdin within 5 s (target: <ID> "...")` | No message argument was given and stdin delivered nothing; nothing was sent. If the target shown is the text you meant to send, the target was left out: add `<ID>`, `--role <ROLE>` or `--all` and send again. Otherwise give the message as an argument or a heredoc. |
 | 1 | `no passcode configured for this project` | The noriba project has no passcode. Ask the user to set one in the project settings modal (same passcode on every machine), then retry once. |
 | 1 | `failed to send message: no matching destination terminals found` | Nobody with that ID / role is joined, or the ID prefix is ambiguous. Run `msg list`: if the terminal is listed, retry once with `--wait 3`; if not, tell the user the other side has not joined. |
 | 1 | `failed to send message: failed to deliver message to target terminals` | A terminal was found but did not accept the message (passcode mismatch or it went away). Retry once at most. |

@@ -294,7 +294,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 noriba-cli msg join --role mac                 # paste only (⏸️); --auto-enter also presses Enter (⚡)
 noriba-cli msg join --role win --auto-enter
 noriba-cli msg list                            # terminals of this project on the LAN
-noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message
+noriba-cli msg send --role mac "cargo test"    # or <id> / --all; reads stdin without a message (5 s to start; - waits)
 noriba-cli msg status                          # this terminal's join state
 noriba-cli msg leave
 ```

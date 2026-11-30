@@ -82,7 +82,7 @@ echo hello from windows
 
 `noriba-cli` works only inside a noriba terminal (PowerShell, WSL, zsh or bash alike: noriba puts it on the `PATH`). Run outside noriba, it prints `run this inside a noriba terminal (...)`.
 
-A flag takes its value as the next word (`--role mac`) or as `--role=mac`. Nothing after `--` is read as a flag, so send a message that starts with `-` like this: `noriba-cli msg send --role mac -- -v`.
+A flag takes its value as the next word (`--role mac`) or as `--role=mac`. Nothing after `--` is read as a flag, so send a message that starts with `-` like this: `noriba-cli msg send --role mac -- -v`. A lone `-` is the exception: it always means "read the message from standard input" (see [Passing the message](#passing-the-message)).
 
 `noriba-cli msg <command> --help` (or `-h`) prints the flags and examples of one command, and `noriba-cli msg --help` lists the commands. Help works anywhere, also outside noriba.
 
@@ -178,7 +178,9 @@ with the result (PASS / FAIL and the names of failing tests).
 EOF
 ```
 
-- With a message argument, stdin is not read.
+- Without a message argument, stdin has 5 seconds to deliver its first data or to end. A heredoc, a file or an `echo` arrives at once, so this only matters when nothing is connected to stdin that will ever write: the command then stops with `no message arrived on stdin within 5 s` and sends nothing. Once the first data has arrived, the rest is read however long it takes.
+- To wait for a slow command, pass `-` as the message: `slow-command | noriba-cli msg send --role mac -` reads stdin until it ends, with no time limit.
+- With any other message argument, stdin is not read.
 - An empty message is refused (`the message is empty`).
 
 #### Options
@@ -337,6 +339,7 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |
 | `msg send: missing message text (...)` | No message was given. Pass it as an argument or pipe it on stdin |
 | `msg send: the message is empty` | An empty message cannot be sent |
+| `msg send: no message arrived on stdin within 5 s (target: ...)` | No message argument was given and stdin delivered nothing. Check the target shown: if it is the text you meant to send, the target (`<ID>`, `--role` or `--all`) is missing. Otherwise pass the message as an argument, or pass `-` to wait for a slow stdin |
 | `msg join: missing required flag --role <ROLE>` | `join` needs `--role` |
 | `messaging could not start: ...` | Setting up messaging (mDNS or the listener) failed. Check the network and try again |
 | `messaging is busy, try again` | Too many requests are waiting. Wait a moment and send again |
