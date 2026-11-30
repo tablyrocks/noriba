@@ -239,6 +239,8 @@ pub struct SidebarListNode {
     pub rev: u64,
     pub heading: String,
     pub rows: Vec<String>,
+    /// Per row: `false` for a row that opens nothing (plain text). Same length as `rows`.
+    pub openable: Vec<bool>,
     /// Clamped against this frame's pane.
     pub scroll_y: f32,
     pub insert_enabled: bool,

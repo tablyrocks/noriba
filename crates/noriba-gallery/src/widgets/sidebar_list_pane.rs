@@ -117,6 +117,9 @@ pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String> {
 pub struct ListPaneRow {
     pub label: String,
     pub lines: Vec<String>,
+    /// `false` for a row that opens nothing (plain text): its label is drawn
+    /// in the dimmer token. Geometry never depends on it.
+    pub openable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +168,7 @@ impl SidebarListPane {
             .map(|label| ListPaneRow {
                 label,
                 lines: Vec::new(),
+                openable: true,
             })
             .collect();
         Self {
@@ -206,6 +210,15 @@ impl SidebarListPane {
         } else {
             scroll_y.clamp(0.0, self.max_scroll())
         };
+        self
+    }
+
+    /// Marks which rows open something; a missing flag means openable and
+    /// extra flags are ignored.
+    pub fn with_openable(mut self, flags: &[bool]) -> Self {
+        for (row, &flag) in self.rows.iter_mut().zip(flags) {
+            row.openable = flag;
+        }
         self
     }
 
@@ -421,7 +434,11 @@ impl SidebarListPane {
                         ),
                         line.clone(),
                         Self::LABEL_STYLE,
-                        palette.on_surface,
+                        if row.openable {
+                            palette.on_surface
+                        } else {
+                            palette.on_surface_variant
+                        },
                     )
                     .with_truncate(TruncateMode::None)
                     .draw(canvas, fonts);
@@ -779,6 +796,70 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn with_openable_sets_flags_and_a_missing_flag_is_openable() {
+        let p = SidebarListPane::unplaced("L", labels(3)).with_openable(&[true, false]);
+        let flags: Vec<bool> = p.rows.iter().map(|r| r.openable).collect();
+        assert_eq!(flags, vec![true, false, true]);
+        // Extra flags are ignored.
+        let p = SidebarListPane::unplaced("L", labels(1)).with_openable(&[false, false, false]);
+        assert_eq!(p.rows.len(), 1);
+        assert!(!p.rows[0].openable);
+        // Default: every row opens something.
+        assert!(
+            SidebarListPane::unplaced("L", labels(2))
+                .rows
+                .iter()
+                .all(|r| r.openable)
+        );
+    }
+
+    #[test]
+    fn openable_flags_do_not_change_geometry() {
+        let mixed = vec![
+            "short".to_string(),
+            "x".repeat(60),
+            "y".repeat(120),
+            "Mode  LastWriteTime  Length Name".to_string(),
+        ];
+        let rect = Rect::new(49.0, 300.0, 239.0, 300.0);
+        let plain = placed_pane(rect, "L", mixed.clone());
+        let flagged = SidebarListPane::unplaced("L", mixed)
+            .with_openable(&[true, false, false, false])
+            .placed(rect);
+        let lines = |p: &SidebarListPane| -> Vec<Vec<String>> {
+            p.rows.iter().map(|r| r.lines.clone()).collect()
+        };
+        assert_eq!(lines(&plain), lines(&flagged));
+        assert_eq!(
+            plain.row_rects().collect::<Vec<_>>(),
+            flagged.row_rects().collect::<Vec<_>>()
+        );
+        assert_eq!(plain.max_scroll(), flagged.max_scroll());
+    }
+
+    #[test]
+    fn a_row_without_a_target_draws_its_label_in_the_dimmer_token() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).unwrap();
+        let palette = Palette::cool_dark();
+        let p = SidebarListPane::unplaced("L", vec!["open me".into(), "plain".into()])
+            .with_openable(&[true, false])
+            .placed(Rect::new(0.0, 0.0, 288.0, 300.0));
+        let mut rec = RecordingCanvas::new(1.0);
+        p.draw(&mut rec, &fonts, &palette);
+        let colour_of = |label: &str| {
+            rec.cmds.iter().find_map(|c| match c {
+                DrawCmd::Text { text, color, .. } if text == label => Some(*color),
+                _ => None,
+            })
+        };
+        assert_eq!(colour_of("open me"), Some(palette.on_surface.into()));
+        assert_eq!(colour_of("plain"), Some(palette.on_surface_variant.into()));
+        assert_ne!(palette.on_surface, palette.on_surface_variant);
     }
 
     #[test]

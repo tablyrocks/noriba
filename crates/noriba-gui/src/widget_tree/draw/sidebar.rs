@@ -90,6 +90,7 @@ pub(super) fn draw_sidebar(
         .unwrap_or_default();
 
     let mut list_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
+    let mut list_hover_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
     let mut list_buttons: Vec<(Rect, Rect, WidgetId)> = Vec::new();
     let mut list_close: Option<(Rect, Rect, WidgetId)> = None;
     let list_view = if let (Some(list_node), Some(pane)) = (list_node, sidebar.list.as_ref()) {
@@ -99,8 +100,16 @@ pub(super) fn draw_sidebar(
                 break;
             }
             let Ok(index) = u16::try_from(i) else { break };
+            // A plain-text row keeps its hit target (tooltip) but draws no hover.
             if let Some(hit) = intersect(row, view) {
                 list_rows.push((row, hit, WidgetId::SidebarListRow(list_node.rev, index)));
+                if list_node.openable.get(i).copied().unwrap_or(true) {
+                    list_hover_rows.push((
+                        row,
+                        hit,
+                        WidgetId::SidebarListRow(list_node.rev, index),
+                    ));
+                }
             }
             if let Some(hit) = intersect(button, view) {
                 list_buttons.push((
@@ -182,7 +191,7 @@ pub(super) fn draw_sidebar(
             now,
             clip,
             Radius::Sm,
-            &list_rows,
+            &list_hover_rows,
         );
         if list_node.as_ref().is_some_and(|l| l.insert_enabled) {
             draw_clipped_hovers(
@@ -253,6 +262,7 @@ pub(crate) fn gallery_sidebar_from_node(
     let sidebar = match list {
         Some(l) => sidebar.with_list(
             noriba_gallery::widgets::SidebarListPane::unplaced(l.heading.clone(), l.rows.clone())
+                .with_openable(&l.openable)
                 .with_scroll_y(l.scroll_y)
                 .with_insert_enabled(l.insert_enabled),
         ),
@@ -407,6 +417,7 @@ mod tests {
                 rev: 42,
                 heading: "LIST \u{00b7} 1".into(),
                 rows: vec!["a.md".into()],
+                openable: vec![true],
                 scroll_y: 0.0,
                 insert_enabled,
             }),
@@ -468,6 +479,50 @@ mod tests {
 
         assert_eq!(hovered_canvas.cmds.len(), still_canvas.cmds.len());
         assert!(hits.rect_of(&WidgetId::SidebarListInsert(42, 0)).is_some());
+    }
+
+    /// The number of draw commands of one frame of a two-row list (row 0
+    /// opens something, row 1 is plain text) with `hovered` fully hovered.
+    fn cmds_with_hover(hovered: Option<WidgetId>) -> (usize, HitTestMap) {
+        let now = Instant::now();
+        let mut node = list_sidebar_node(Rect::new(0.0, 0.0, 288.0, 600.0), true);
+        if let WidgetNode::Sidebar { list: Some(l), .. } = &mut node {
+            l.rows = vec!["a.md".into(), "Mode  Length Name".into()];
+            l.openable = vec![true, false];
+        }
+        let (palette, fonts, shadows) = test_env();
+        let mut animations = AnimationState::new();
+        if let Some(id) = hovered {
+            animations.start_hover_in(id, now);
+        }
+        let mut canvas = noriba_render::RecordingCanvas::new(1.0);
+        let mut hits = HitTestMap::new();
+        draw_sidebar(
+            &mut canvas,
+            &fonts,
+            &palette,
+            &shadows,
+            &animations,
+            now + std::time::Duration::from_millis(200),
+            &mut hits,
+            &node,
+        );
+        (canvas.cmds.len(), hits)
+    }
+
+    #[test]
+    fn a_plain_text_row_body_draws_no_hover_but_keeps_its_hit_target() {
+        let (still, _) = cmds_with_hover(None);
+        let (open_row, _) = cmds_with_hover(Some(WidgetId::SidebarListRow(42, 0)));
+        let (plain_row, hits) = cmds_with_hover(Some(WidgetId::SidebarListRow(42, 1)));
+        let (plain_insert, _) = cmds_with_hover(Some(WidgetId::SidebarListInsert(42, 1)));
+        assert!(open_row > still, "an openable row still shows its hover");
+        assert_eq!(plain_row, still, "a plain-text row body shows no hover");
+        assert!(
+            plain_insert > still,
+            "a plain-text row's insert button keeps its feedback"
+        );
+        assert!(hits.rect_of(&WidgetId::SidebarListRow(42, 1)).is_some());
     }
 
     #[test]

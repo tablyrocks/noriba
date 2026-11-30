@@ -414,8 +414,10 @@ fn build_sidebar_node(
             }
             let alive = spec.status == TerminalStatus::Alive;
             let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
+            let openable: Vec<bool> = list.rows.iter().map(|r| r.open.is_some()).collect();
             let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
             let pane = GallerySidebarListPane::unplaced(heading, labels)
+                .with_openable(&openable)
                 .with_scroll_y(list.scroll_y)
                 .with_insert_enabled(alive);
             Some((Some((tid, list.rev, alive)), Some(pane)))
@@ -497,6 +499,7 @@ fn build_sidebar_node(
                 tid,
                 rev,
                 heading: pane.heading,
+                openable: pane.rows.iter().map(|r| r.openable).collect(),
                 rows: pane.rows.into_iter().map(|r| r.label).collect(),
                 scroll_y: pane.scroll_y,
                 insert_enabled: alive,

@@ -187,15 +187,18 @@ fn scene_sidebar_expanded(app: &mut App) {
     }
     app.test_seed_remote_terminal(active, 80, 24, b"$ ");
 }
-/// #298: the three labels of the `sidebar-list` scene.
-const SIDEBAR_LIST_LABELS: [&str; 3] = [
+/// #298: the four labels of the `sidebar-list` scene; the last one is a
+/// plain-text row (it opens nothing).
+const SIDEBAR_LIST_LABELS: [&str; 4] = [
     "README.md",
     "crates/noriba-gui/src/app/list_ops.rs",
     "#298 Sidebar: show a per-terminal list in the lower part of the panel, filled from noriba-cli",
+    "Mode  Length Name",
 ];
 
 /// The scene is only worth blessing if its labels wrap to 1, 2 and 3 (elided)
-/// lines at the list pane's width (288 - rail - divider).
+/// lines at the list pane's width (288 - rail - divider); the plain-text row
+/// takes one line.
 #[test]
 fn sidebar_list_scene_labels_wrap_to_one_two_and_three_lines() {
     use noriba_gallery::widgets::sidebar_list_pane::wrap_label;
@@ -203,16 +206,18 @@ fn sidebar_list_scene_labels_wrap_to_one_two_and_three_lines() {
 
     let pane_width = Sidebar::DEFAULT_WIDTH_PX - ProjectRail::WIDTH_PX - Sidebar::DIVIDER_PX;
     let cells = SidebarListPane::cells_for_width(pane_width);
-    let [short, two, long] = SIDEBAR_LIST_LABELS.map(|l| wrap_label(l, cells));
+    let [short, two, long, plain] = SIDEBAR_LIST_LABELS.map(|l| wrap_label(l, cells));
     assert_eq!(short.len(), 1, "{short:?} at {cells} cells");
     assert_eq!(two.len(), 2, "{two:?} at {cells} cells");
     assert_eq!(long.len(), 3, "{long:?} at {cells} cells");
+    assert_eq!(plain.len(), 1, "{plain:?} at {cells} cells");
     assert_eq!(long.concat().matches('\u{2026}').count(), 1, "{long:?}");
 }
 
 /// #298: the expanded sidebar with the active terminal's list in the lower
-/// part of the panel, under `OPEN ISSUES · 3`: a short label, a path that
-/// wraps to two lines, and a title long enough to be elided in the middle.
+/// part of the panel, under `OPEN ISSUES · 4`: a short label, a path that
+/// wraps to two lines, a title long enough to be elided in the middle, and a
+/// plain-text row.
 fn scene_sidebar_list(app: &mut App) {
     use noriba_viewer::list::{ListOpen, ListRow};
     scene_base(app);
@@ -243,6 +248,11 @@ fn scene_sidebar_list(app: &mut App) {
             open: Some(ListOpen::Url {
                 url: "https://example.com/issues/298".to_string(),
             }),
+        },
+        ListRow {
+            label: SIDEBAR_LIST_LABELS[3].to_string(),
+            insert: SIDEBAR_LIST_LABELS[3].to_string(),
+            open: None,
         },
     ];
     app.test_state_mut()

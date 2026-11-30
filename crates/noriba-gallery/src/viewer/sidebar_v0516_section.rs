@@ -305,8 +305,9 @@ pub(super) fn draw_sidebar_v0516_section(
     // List pane (#298): 4-row list, and 40-row list capped at half the panel and scrolled
     // with disabled insert buttons.
     let list_y = y + V0516_CARD_H + rows_h + 24.0;
+    // The first row is a plain-text row (it opens nothing): its label is dimmer.
     let short_rows = vec![
-        "README.md".into(),
+        "Mode  LastWriteTime  Length Name".into(),
         "~/projects/noriba/crates/noriba-gallery/src/widgets/sidebar_list_pane.rs".into(),
         "#298 Sidebar: show a per-terminal list in the lower part of the panel, filled from noriba-cli".into(),
         "サイドバーのターミナル別リスト表示を3行折り返しに対応させる".into(),
@@ -326,7 +327,10 @@ pub(super) fn draw_sidebar_v0516_section(
             .with_current(current.clone())
             .with_elsewhere(elsewhere.clone()),
     )
-    .with_list(SidebarListPane::unplaced("FILES · 4", short_rows))
+    .with_list(
+        SidebarListPane::unplaced("FILES · 4", short_rows)
+            .with_openable(&[false, true, true, true]),
+    )
     .draw(canvas, fonts, palette, level1);
 
     let many_rows: Vec<String> = (1..=40)

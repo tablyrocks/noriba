@@ -91,9 +91,33 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             rev,
             heading: "OPEN ISSUES \u{00b7} 2".to_string(),
             rows: vec!["docs/a.md".to_string(), "#1 Title".to_string()],
+            openable: vec![true, true],
             scroll_y: 0.0,
             insert_enabled: true,
         })
+    );
+}
+
+#[test]
+fn a_row_without_a_target_is_not_openable() {
+    let (mut state, ids) = state();
+    let plain = ListRow {
+        label: "Mode  Length Name".to_string(),
+        insert: "Mode  Length Name".to_string(),
+        open: None,
+    };
+    state.lists.set(
+        ids[1],
+        None,
+        vec![file_row("docs/a.md"), url_row("#1 Title"), plain],
+    );
+    let tree = build(&mut state, Instant::now());
+    let WidgetNode::Sidebar { list, .. } = sidebar_node(&tree) else {
+        unreachable!()
+    };
+    assert_eq!(
+        list.as_ref().map(|l| l.openable.clone()),
+        Some(vec![true, true, false])
     );
 }
 

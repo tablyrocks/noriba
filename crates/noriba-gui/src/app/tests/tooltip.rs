@@ -442,6 +442,29 @@ fn a_list_row_shows_its_full_label() {
 }
 
 #[test]
+fn a_plain_text_list_row_still_shows_its_full_label() {
+    let mut f = fx();
+    let tid = f.app.state().active_terminal.expect("active terminal");
+    let full_label = "Mode  LastWriteTime  Length Name  and a tail long enough to be elided";
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Files".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: full_label.into(),
+            open: None,
+            insert: full_label.into(),
+        }],
+    );
+    f.app.render().unwrap();
+    let rev = f.app.state().lists.get(tid).unwrap().rev;
+    f.hover(&WidgetId::SidebarListRow(rev, 0));
+    assert_eq!(
+        f.shown().expect("tooltip for a plain-text row").0,
+        full_label
+    );
+}
+
+#[test]
 fn the_buttons_name_what_they_do() {
     let mut f = fx();
     let tid = f.app.state().active_terminal.expect("active terminal");
