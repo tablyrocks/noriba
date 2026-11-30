@@ -311,3 +311,43 @@ fn reveal_and_subsequent_frames_clamp_panel_scroll_against_the_shrunk_slot() {
         shrunk_max
     );
 }
+
+#[test]
+fn wrapped_list_scroll_is_not_truncated_to_one_line_heights() {
+    let (mut state, ids) = state();
+    let active = ids[1];
+    let long_label = "very/long/path/that/wraps/across/multiple/lines/in/the/sidebar/list/pane/example_file_name.rs";
+    let rows = vec![file_row(long_label); 20];
+    state.lists.set(active, None, rows);
+    state.lists.set_scroll_y(active, 1e9);
+
+    let now = Instant::now();
+    let home = PathBuf::from("/home/y");
+    let tree = build_widget_tree_at(
+        &mut state,
+        Rect::new(0.0, 0.0, 1280.0, 600.0),
+        (8.0, 16.0),
+        now,
+        Some(&home),
+    );
+    let node = sidebar_node(&tree);
+    let gallery = gallery_sidebar_from_node(node, None, None).expect("sidebar");
+    let gallery_pane = gallery.list.as_ref().expect("gallery pane");
+    let expected_max = gallery_pane.max_scroll();
+
+    assert!(
+        expected_max > 30.0 * 20.0 + 6.0,
+        "expected_max ({expected_max}) should exceed 1-line max_scroll"
+    );
+
+    let WidgetNode::Sidebar { list, .. } = node else {
+        unreachable!()
+    };
+    let list_node = list.as_ref().expect("list node");
+    assert_eq!(list_node.scroll_y, expected_max);
+    assert_eq!(
+        state.lists.get(active).expect("stored list").scroll_y,
+        expected_max
+    );
+    assert_eq!(gallery_pane.scroll_y, expected_max);
+}

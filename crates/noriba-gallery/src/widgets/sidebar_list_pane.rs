@@ -202,6 +202,7 @@ impl SidebarListPane {
 
     /// Constructs a pane without wrapping labels; must be placed by
     /// `Sidebar::with_list` or `placed()` before any geometry is read.
+    /// `with_scroll_y` defers its upper-bound clamp until placement.
     pub fn unplaced(heading: impl Into<String>, labels: Vec<String>) -> Self {
         let rows = labels
             .into_iter()
@@ -236,10 +237,15 @@ impl SidebarListPane {
         self.with_scroll_y(scroll_y)
     }
 
-    /// Clamps to `0..=max_scroll()`; NaN becomes 0.
+    /// Clamps to `0..=max_scroll()`; NaN becomes 0. When the pane has
+    /// unwrapped rows (from `unplaced`), only normalizes NaN and negatives so
+    /// `placed()` / `Sidebar::with_list()` can clamp after wrapping.
     pub fn with_scroll_y(mut self, scroll_y: f32) -> Self {
+        let unwrapped = self.rows.first().is_some_and(|r| r.lines.is_empty());
         self.scroll_y = if scroll_y.is_nan() {
             0.0
+        } else if unwrapped {
+            scroll_y.max(0.0)
         } else {
             scroll_y.clamp(0.0, self.max_scroll())
         };
@@ -886,5 +892,43 @@ mod tests {
         let pb = b.list.expect("placed from unplaced");
         assert_eq!(pa.rect, pb.rect);
         assert_eq!(pa.rows, pb.rows);
+    }
+
+    #[test]
+    fn unplaced_with_scroll_y_defers_clamp_until_with_list() {
+        let long_label = "very/long/path/that/wraps/across/multiple/lines/in/the/sidebar/list/pane/example_file_name.rs";
+        let labels = vec![long_label.to_string(); 20];
+        let card_rect = Rect::new(0.0, 0.0, 288.0, 600.0);
+
+        let placed_from_new = crate::widgets::Sidebar::new(card_rect, false)
+            .with_list(
+                SidebarListPane::new(Rect::default(), "LIST", labels.clone()).with_scroll_y(1e9),
+            )
+            .list
+            .expect("placed from new");
+        let placed_from_unplaced = crate::widgets::Sidebar::new(card_rect, false)
+            .with_list(SidebarListPane::unplaced("LIST", labels.clone()).with_scroll_y(1e9))
+            .list
+            .expect("placed from unplaced");
+
+        assert_eq!(
+            placed_from_unplaced.scroll_y,
+            placed_from_unplaced.max_scroll()
+        );
+        assert_eq!(placed_from_unplaced.rect, placed_from_new.rect);
+        assert_eq!(placed_from_unplaced.rows, placed_from_new.rows);
+        assert_eq!(placed_from_unplaced.scroll_y, placed_from_new.scroll_y);
+
+        let nan_pane = crate::widgets::Sidebar::new(card_rect, false)
+            .with_list(SidebarListPane::unplaced("LIST", labels.clone()).with_scroll_y(f32::NAN))
+            .list
+            .expect("nan pane");
+        assert_eq!(nan_pane.scroll_y, 0.0);
+
+        let neg_pane = crate::widgets::Sidebar::new(card_rect, false)
+            .with_list(SidebarListPane::unplaced("LIST", labels).with_scroll_y(-5.0))
+            .list
+            .expect("neg pane");
+        assert_eq!(neg_pane.scroll_y, 0.0);
     }
 }
