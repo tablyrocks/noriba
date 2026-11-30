@@ -400,7 +400,7 @@
   ```
   Reply of `ListSet`: `ok_with_data("<row count>")`; of `ListClear`: `ok()`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   In `state/list.rs` (unit tests of the hub):
 
@@ -578,12 +578,12 @@
   }
   ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-viewer protocol::` and `cargo test -p noriba-gui --lib list`
   Expected: neither compiles (`IpcRequest::ListSet`, `ListHub` not found).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `protocol.rs`: append the two variants from **Interfaces** to `IpcRequest` (after `TerminalClose`). `reply_secs` needs no change (the `_` arm covers them).
 
@@ -725,13 +725,13 @@
   IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => self.answer_list_request(req),
   ```
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-viewer protocol::`, `cargo test -p noriba-gui --lib list` — Expected: all pass (3 hub tests, 4 IPC tests, 1 protocol test).
   Run: `cargo test -p noriba-gui --test viewer_ipc` — Expected: unchanged, passes.
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, and post the review verdict to the PR**
+- [x] **Step 5: Commit, push, and post the review verdict to the PR**
 
   Commit: `feat(gui): keep a per-terminal sidebar list set over IPC (#298)`
   Push, then `gh pr comment <PR> --body "Task 2 review: <verdict>"`.
