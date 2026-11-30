@@ -106,9 +106,11 @@ impl Sidebar {
     }
 
     /// Puts `pane` in the lower part of the panel slot and gives the panel
-    /// the rest; the panel's scroll is clamped again for its shorter rect.
-    /// Ignored while collapsed and for a pane without rows. Order against
-    /// `with_panel` does not matter.
+    /// the rest; ignored while collapsed and for a pane without rows. Both
+    /// orders against `with_panel` produce the same split rects and leave
+    /// `panel.scroll_y` within `0..=max_scroll()`, but `with_panel` clamps
+    /// `scroll_y` against whichever panel rect is current, so call
+    /// `with_list` before `with_panel` to clamp against the shrunk slot.
     pub fn with_list(mut self, pane: SidebarListPane) -> Self {
         let Some(panel) = self.panel.take() else {
             return self;
@@ -424,10 +426,14 @@ mod tests {
 
     #[test]
     fn a_list_given_to_a_collapsed_card_or_without_rows_is_ignored() {
-        use crate::widgets::SidebarListPane;
-        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true).with_list(
-            SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
-        );
+        use crate::primitives::TruncateMode;
+        use crate::widgets::{ListPaneRow, SidebarListPane};
+        let one_row = vec![ListPaneRow {
+            label: "a".into(),
+            truncate: TruncateMode::End,
+        }];
+        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true)
+            .with_list(SidebarListPane::new(Rect::default(), "LIST · 1", one_row));
         assert!(collapsed.list.is_none());
         let empty = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
             SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
