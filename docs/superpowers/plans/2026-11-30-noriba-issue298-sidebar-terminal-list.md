@@ -2161,7 +2161,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   ```
   `LinkOrigin::List` routes exactly as `Osc8` does: confirm unless the label is the URL itself; an IDN host always confirms.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   `browser/link_route.rs`, in `route_table` or next to it:
 
@@ -2237,12 +2237,12 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   //    ListClose { rev: rev + 1 } keeps it; ListClose { rev } removes it.
   ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --lib list_ops` and `cargo test -p noriba-gui --lib link_route`
   Expected: `link_route` does not compile (`LinkOrigin::List`); after adding only the variant, the `list_ops` tests fail (stubs do nothing).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `browser/link_route.rs`: add the variant after `Osc8` and the arm
 
@@ -2367,14 +2367,14 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   `focus_terminal_after_list_insert`: the keyboard must end up on the terminal so the user can go on typing (spec §5.5). Find how a click on the terminal body takes the keyboard back from the viewer and the in-app browser (`set_viewer_focused(false)` and the browser's focus hand-back around `browser_focus_body` / `focus_settled`, invariants §18 and #264) and call that same path; write it as a private method in `list_ops.rs` with a doc comment naming what it calls. Add a test `inserting_takes_the_keyboard_back_from_the_viewer` (open a viewer, focus it, press the button, assert `viewer_focused` is false). Do not invent a second focus mechanism; if no shared function exists, extract one from the terminal-body click path and use it from both.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --lib list_ops` — Expected: 16 passed.
   Run: `cargo test -p noriba-gui --lib link` — Expected: the link tests and `route_table` pass unchanged plus the new one.
   Run: `cargo test -p noriba-gui --test link_click_router` — Expected: unchanged.
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `feat(gui): open and insert sidebar list rows through the link probe and paste (#298)`
   The review comment states, per audit criterion 1-4, which test proves it.
