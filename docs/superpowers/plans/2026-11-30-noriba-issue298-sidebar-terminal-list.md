@@ -2573,9 +2573,9 @@ Decided by the maintainer after trying the branch: PowerShell's `ls` reaches a n
 
 **Files:** `crates/noriba-gallery/src/widgets/sidebar_list_pane.rs`, `crates/noriba-gallery/src/viewer/sidebar_v0516_section.rs`, `crates/noriba-gui/src/widget_tree/{node.rs,build.rs,draw/sidebar.rs}`, tests, `crates/noriba-gui/tests/pixel_snapshots.rs` (the `sidebar-list` scene gains one such row).
 
-- [ ] Step 1: failing tests (no hover highlight, the dimmer existing token, the insert button and the tooltip unchanged)
-- [ ] Step 2: implement; showcase card; scene row
-- [ ] Step 3: commit `feat(gui): draw sidebar list rows without a target as plain text (#298)`
+- [x] Step 1: failing tests (no hover highlight, the dimmer existing token, the insert button and the tooltip unchanged)
+- [x] Step 2: implement; showcase card; scene row
+- [x] Step 3: commit `feat(gui): draw sidebar list rows without a target as plain text (#298)`
 
 ---
 
