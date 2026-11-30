@@ -9,11 +9,12 @@
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
 //! (making path arguments absolute), `stdin_message` (the bounded read of a
-//! piped message, #294), `web` (web URL arguments, #169) and `ipc` (the round
-//! trip to noriba).
+//! piped message, #294), `list_input` (sidebar list rows, #298), `web` (web
+//! URL arguments, #169) and `ipc` (the round trip to noriba).
 
 mod args;
 mod ipc;
+mod list_input;
 mod paths;
 mod stdin_message;
 mod usage;

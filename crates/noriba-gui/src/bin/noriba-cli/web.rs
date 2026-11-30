@@ -15,7 +15,7 @@ pub(crate) fn is_url_arg(arg: &OsStr) -> bool {
 
 /// The reason a URL was refused. Never contains the URL itself: it may hold
 /// credentials or a secret query.
-fn reason(e: &WebUrlError) -> &'static str {
+pub(crate) fn reason(e: &WebUrlError) -> &'static str {
     match e {
         WebUrlError::Empty => "the URL is empty",
         WebUrlError::TooLong => "the URL is too long",
