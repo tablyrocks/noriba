@@ -112,32 +112,6 @@ pub fn wrap_label(label: &str, max_cells: usize) -> Vec<String> {
     vec![line1, line2, line3]
 }
 
-/// Counts how many lines `wrap_label(label, max_cells)` produces (`1..=MAX_LABEL_LINES`)
-/// without allocating any strings.
-pub fn wrap_line_count(label: &str, max_cells: usize) -> usize {
-    let limit = max_cells.max(2);
-    if label.is_empty() {
-        return 1;
-    }
-    let mut lines = 1;
-    let mut cells = 0;
-    let mut has_chars_on_line = false;
-    for c in label.chars() {
-        let w = char_cell_width(c) as usize;
-        if cells + w > limit && has_chars_on_line {
-            lines += 1;
-            if lines == MAX_LABEL_LINES {
-                return MAX_LABEL_LINES;
-            }
-            cells = w;
-        } else {
-            cells += w;
-            has_chars_on_line = true;
-        }
-    }
-    lines
-}
-
 /// One row as the pane shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListPaneRow {
@@ -182,26 +156,8 @@ impl SidebarListPane {
     pub const INSERT_LABEL: &'static str = "Insert into terminal";
     pub const CLOSE_LABEL: &'static str = "Close list";
 
-    pub fn new(rect: Rect, heading: impl Into<String>, labels: Vec<String>) -> Self {
-        let cells = Self::cells_for_width(rect.width);
-        let rows = labels
-            .into_iter()
-            .map(|label| {
-                let lines = wrap_label(&label, cells);
-                ListPaneRow { label, lines }
-            })
-            .collect();
-        Self {
-            rect,
-            heading: heading.into(),
-            rows,
-            scroll_y: 0.0,
-            insert_enabled: true,
-        }
-    }
-
-    /// Constructs a pane without wrapping labels; must be placed by
-    /// `Sidebar::with_list` or `placed()` before any geometry is read.
+    /// The one constructor: a pane without wrapped labels. It must be placed
+    /// by `Sidebar::with_list` or `placed()` before any geometry is read.
     /// `with_scroll_y` defers its upper-bound clamp until placement.
     pub fn unplaced(heading: impl Into<String>, labels: Vec<String>) -> Self {
         let rows = labels
@@ -237,9 +193,10 @@ impl SidebarListPane {
         self.with_scroll_y(scroll_y)
     }
 
-    /// Clamps to `0..=max_scroll()`; NaN becomes 0. When the pane has
-    /// unwrapped rows (from `unplaced`), only normalizes NaN and negatives so
-    /// `placed()` / `Sidebar::with_list()` can clamp after wrapping.
+    /// Clamps to `0..=max_scroll()`; NaN becomes 0. A pane whose rows are not
+    /// wrapped yet (straight from `unplaced`) only normalizes NaN and
+    /// negatives, because its height is unknown; `placed()` and
+    /// `Sidebar::with_list()` wrap the rows and then clamp.
     pub fn with_scroll_y(mut self, scroll_y: f32) -> Self {
         let unwrapped = self.rows.first().is_some_and(|r| r.lines.is_empty());
         self.scroll_y = if scroll_y.is_nan() {
@@ -270,33 +227,9 @@ impl SidebarListPane {
         fit.saturating_sub(1).max(2)
     }
 
-    /// Height of a pane that shows all `labels` without scrolling at `pane_width`.
-    pub fn content_height(labels: &[String], pane_width: f32) -> f32 {
-        let cells = Self::cells_for_width(pane_width);
-        let rows_h = if labels.is_empty() {
-            0.0
-        } else {
-            let sum: f32 = labels
-                .iter()
-                .map(|l| Self::row_height(wrap_line_count(l, cells)))
-                .sum();
-            sum + (labels.len() - 1) as f32 * Self::ROW_GAP_PX
-        };
-        Self::DIVIDER_PX + Self::PAD_PX + Self::HEADING_PX + rows_h + Self::PAD_PX
-    }
-
-    /// The pane's height in a panel slot `panel_height` tall: its content,
-    /// at most half the slot (#298 D7). Returns 0 for NaN or non-positive `panel_height`.
-    pub fn height_for(labels: &[String], pane_width: f32, panel_height: f32) -> f32 {
-        if panel_height.is_nan() || panel_height <= 0.0 {
-            return 0.0;
-        }
-        Self::content_height(labels, pane_width)
-            .min((panel_height / 2.0).floor())
-            .max(0.0)
-    }
-
-    /// Height for already-wrapped rows in a panel slot `panel_height` tall.
+    /// The pane's height for its wrapped rows in a panel slot `panel_height`
+    /// tall: its content, at most half the slot (#298 D7). Returns 0 for NaN
+    /// or non-positive `panel_height`.
     pub(crate) fn height_for_wrapped(&self, panel_height: f32) -> f32 {
         if panel_height.is_nan() || panel_height <= 0.0 {
             return 0.0;
@@ -361,6 +294,7 @@ impl SidebarListPane {
     }
 
     /// Yields `(index, row_rect, insert_rect)` in a single O(N) pass with a running `y` cursor.
+    /// The scroll is applied; rows outside `rows_view` are still listed and are clipped by `draw`.
     pub fn row_rects(&self) -> impl Iterator<Item = (usize, Rect, Rect)> + '_ {
         let x = self.rect.x + Self::PAD_PX;
         let inner_w = self.inner_width();
@@ -370,29 +304,6 @@ impl SidebarListPane {
             y = row_r.bottom() + Self::ROW_GAP_PX;
             (i, row_r, insert_r)
         })
-    }
-
-    /// A row's rect with the scroll applied; rows outside `rows_view` are
-    /// still listed and are clipped by `draw`.
-    pub fn row_rect(&self, index: usize) -> Option<Rect> {
-        let row = self.rows.get(index)?;
-        let y_offset: f32 = self.rows[..index]
-            .iter()
-            .map(|r| Self::row_height(r.lines.len()) + Self::ROW_GAP_PX)
-            .sum();
-        let (row_r, _) = row_and_insert_rect(
-            self.rect.x + Self::PAD_PX,
-            self.rows_view().y + y_offset - self.scroll_y,
-            self.inner_width(),
-            row.lines.len(),
-        );
-        Some(row_r)
-    }
-
-    pub fn insert_rect(&self, index: usize) -> Option<Rect> {
-        let row = self.row_rect(index)?;
-        let w = Self::BUTTON_PX.min(row.width);
-        Some(Rect::new(row.right() - w, row.y, w, Self::BUTTON_PX))
     }
 
     /// The close button, then each visible row's button before its body.
@@ -549,7 +460,19 @@ mod tests {
     }
 
     fn pane(n: usize, height: f32) -> SidebarListPane {
-        SidebarListPane::new(Rect::new(49.0, 300.0, 239.0, height), "LIST · 3", labels(n))
+        placed_pane(Rect::new(49.0, 300.0, 239.0, height), "LIST · 3", labels(n))
+    }
+
+    fn placed_pane(rect: Rect, heading: &str, labels: Vec<String>) -> SidebarListPane {
+        SidebarListPane::unplaced(heading, labels).placed(rect)
+    }
+
+    fn row_rect(p: &SidebarListPane, index: usize) -> Option<Rect> {
+        p.row_rects().nth(index).map(|(_, r, _)| r)
+    }
+
+    fn insert_rect(p: &SidebarListPane, index: usize) -> Option<Rect> {
+        p.row_rects().nth(index).map(|(_, _, i)| i)
     }
 
     #[test]
@@ -626,20 +549,20 @@ mod tests {
 
     #[test]
     fn the_height_follows_the_rows_up_to_half_the_panel() {
-        let l3 = labels(3);
+        let at = |n: usize| placed_pane(Rect::new(0.0, 0.0, 239.0, 0.0), "L", labels(n));
         let expected_3 = SidebarListPane::DIVIDER_PX
             + SidebarListPane::PAD_PX
             + SidebarListPane::HEADING_PX
             + 3.0 * SidebarListPane::row_height(1)
             + 2.0 * SidebarListPane::ROW_GAP_PX
             + SidebarListPane::PAD_PX;
-        assert_eq!(SidebarListPane::content_height(&l3, 239.0), expected_3);
-        assert_eq!(SidebarListPane::height_for(&l3, 239.0, 600.0), expected_3);
-        let l50 = labels(50);
-        assert_eq!(SidebarListPane::height_for(&l50, 239.0, 600.0), 300.0);
-        assert_eq!(SidebarListPane::height_for(&l50, 239.0, 601.0), 300.0);
-        assert_eq!(SidebarListPane::height_for(&l3, 239.0, -4.0), 0.0);
-        assert_eq!(SidebarListPane::height_for(&l3, 239.0, f32::NAN), 0.0);
+        let l3 = at(3);
+        assert_eq!(l3.height_for_wrapped(600.0), expected_3);
+        let l50 = at(50);
+        assert_eq!(l50.height_for_wrapped(600.0), 300.0);
+        assert_eq!(l50.height_for_wrapped(601.0), 300.0);
+        assert_eq!(l3.height_for_wrapped(-4.0), 0.0);
+        assert_eq!(l3.height_for_wrapped(f32::NAN), 0.0);
     }
 
     #[test]
@@ -653,13 +576,13 @@ mod tests {
             Rect::new(57.0 + 223.0 - 28.0, 309.0, 28.0, 28.0)
         );
         assert_eq!(p.rows_view(), Rect::new(49.0, 337.0, 239.0, 96.0));
-        assert_eq!(p.row_rect(0), Some(Rect::new(57.0, 337.0, 223.0, h1)));
+        assert_eq!(row_rect(&p, 0), Some(Rect::new(57.0, 337.0, 223.0, h1)));
         assert_eq!(
-            p.row_rect(1).unwrap().y,
+            row_rect(&p, 1).unwrap().y,
             337.0 + h1 + SidebarListPane::ROW_GAP_PX
         );
         assert_eq!(
-            p.insert_rect(2),
+            insert_rect(&p, 2),
             Some(Rect::new(
                 252.0,
                 337.0 + 2.0 * (h1 + SidebarListPane::ROW_GAP_PX),
@@ -667,7 +590,7 @@ mod tests {
                 28.0
             ))
         );
-        assert_eq!(p.row_rect(3), None);
+        assert_eq!(row_rect(&p, 3), None);
         assert_eq!(p.max_scroll(), 0.0);
     }
 
@@ -677,7 +600,7 @@ mod tests {
         let one = "a".repeat(cells_wide.min(5));
         let two = "b".repeat(cells_wide + 2);
         let three = "c".repeat(cells_wide * 2 + 2);
-        let wide = SidebarListPane::new(
+        let wide = placed_pane(
             Rect::new(0.0, 0.0, 300.0, 300.0),
             "LIST · 3",
             vec![one, two, three],
@@ -686,9 +609,9 @@ mod tests {
         assert_eq!(wide.rows[1].lines.len(), 2);
         assert_eq!(wide.rows[2].lines.len(), 3);
 
-        let r0 = wide.row_rect(0).unwrap();
-        let r1 = wide.row_rect(1).unwrap();
-        let r2 = wide.row_rect(2).unwrap();
+        let r0 = row_rect(&wide, 0).unwrap();
+        let r1 = row_rect(&wide, 1).unwrap();
+        let r2 = row_rect(&wide, 2).unwrap();
         assert_eq!(r0.height, SidebarListPane::row_height(1));
         assert_eq!(r1.height, SidebarListPane::row_height(2));
         assert_eq!(r2.height, SidebarListPane::row_height(3));
@@ -698,8 +621,8 @@ mod tests {
         let narrow = wide.clone().placed(Rect::new(0.0, 0.0, 140.0, 300.0));
         assert!(narrow.rows[1].lines.len() > wide.rows[1].lines.len());
         assert_eq!(narrow.rows[1].lines.len(), 3);
-        let nr1 = narrow.row_rect(1).unwrap();
-        let nr2 = narrow.row_rect(2).unwrap();
+        let nr1 = row_rect(&narrow, 1).unwrap();
+        let nr2 = row_rect(&narrow, 2).unwrap();
         assert_eq!(nr1.height, SidebarListPane::row_height(3));
         assert_eq!(nr2.y, nr1.bottom() + SidebarListPane::ROW_GAP_PX);
     }
@@ -716,7 +639,7 @@ mod tests {
         assert_eq!(p.clone().with_scroll_y(f32::NAN).scroll_y, 0.0);
         assert_eq!(p.clone().with_scroll_y(-3.0).scroll_y, 0.0);
         let scrolled = p.with_scroll_y(60.0);
-        assert_eq!(scrolled.row_rect(2).unwrap().y, scrolled.rows_view().y);
+        assert_eq!(row_rect(&scrolled, 2).unwrap().y, scrolled.rows_view().y);
         assert_eq!(scrolled.heading_rect().y, 309.0);
     }
 
@@ -725,10 +648,10 @@ mod tests {
         let p = pane(50, 300.0).with_scroll_y(60.0);
         let centre = |r: Rect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
         assert_eq!(
-            p.hit_test(centre(p.insert_rect(3).unwrap())),
+            p.hit_test(centre(insert_rect(&p, 3).unwrap())),
             Some(SidebarListHit::Insert(3))
         );
-        let row = p.row_rect(3).unwrap();
+        let row = row_rect(&p, 3).unwrap();
         assert_eq!(
             p.hit_test((row.x + 10.0, row.y + 14.0)),
             Some(SidebarListHit::Row(3))
@@ -737,7 +660,7 @@ mod tests {
             p.hit_test(centre(p.close_rect())),
             Some(SidebarListHit::Close)
         );
-        let hidden = p.row_rect(0).unwrap();
+        let hidden = row_rect(&p, 0).unwrap();
         assert!(hidden.bottom() <= p.rows_view().y);
         assert_eq!(p.hit_test((hidden.x + 10.0, hidden.y + 14.0)), None);
         let h = p.heading_rect();
@@ -757,7 +680,7 @@ mod tests {
 
         // Narrow (16 < width < 44): buttons clamp inside heading/row, left padding misses,
         // and inside the clamped button hits.
-        let mid = SidebarListPane::new(Rect::new(0.0, 0.0, 30.0, 200.0), "L", labels(1));
+        let mid = placed_pane(Rect::new(0.0, 0.0, 30.0, 200.0), "L", labels(1));
         assert_eq!(mid.close_rect().x, mid.heading_rect().x);
         assert_eq!(mid.close_rect().width, 14.0);
         assert_eq!(mid.hit_test((2.0, 15.0)), None);
@@ -765,9 +688,9 @@ mod tests {
         assert_eq!(mid.hit_test((12.0, 45.0)), Some(SidebarListHit::Insert(0)));
 
         // Very narrow (<= 16): no hit in left padding or on zero-width rows.
-        let narrow = SidebarListPane::new(Rect::new(0.0, 0.0, 10.0, 200.0), "L", labels(1));
+        let narrow = placed_pane(Rect::new(0.0, 0.0, 10.0, 200.0), "L", labels(1));
         assert_eq!(narrow.close_rect().width, 0.0);
-        assert_eq!(narrow.insert_rect(0).unwrap().width, 0.0);
+        assert_eq!(insert_rect(&narrow, 0).unwrap().width, 0.0);
         assert_eq!(narrow.hit_test((2.0, 15.0)), None);
         assert_eq!(narrow.hit_test((2.0, 45.0)), None);
     }
@@ -786,7 +709,7 @@ mod tests {
             Rect::new(0.0, 0.0, f32::NAN, 200.0),
         ] {
             let mut bad = RecordingCanvas::new(1.0);
-            SidebarListPane::new(bad_rect, "L", labels(2)).draw(&mut bad, &fonts, &palette);
+            placed_pane(bad_rect, "L", labels(2)).draw(&mut bad, &fonts, &palette);
             assert!(bad.cmds.is_empty(), "expected no cmds for {bad_rect:?}");
         }
 
@@ -817,30 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn wrap_line_count_matches_wrap_label_len() {
-        let cases = [
-            "",
-            "a",
-            "hello world",
-            "abcdefghij1234567890xyz",
-            "0123456789abcdefghijABCDEFGHIJX",
-            "あいうえおかきくけこ",
-            "aあbいc",
-            "日本語とASCIIが混在する長いラベル文字列のテスト",
-        ];
-        for label in cases {
-            for width in [0, 1, 2, 3, 5, 10, 24, 60] {
-                assert_eq!(
-                    wrap_line_count(label, width),
-                    wrap_label(label, width).len(),
-                    "mismatch for label={label:?}, width={width}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn row_rects_agrees_with_row_rect_and_insert_rect_and_200_row_hit_test() {
+    fn row_rects_stack_without_overlap_and_200_row_hit_test() {
         let mixed: Vec<String> = (0..200)
             .map(|i| match i % 3 {
                 0 => format!("short {i}"),
@@ -848,7 +748,7 @@ mod tests {
                 _ => format!("long row {i} — {}", "y".repeat(70)),
             })
             .collect();
-        let base = SidebarListPane::new(Rect::new(49.0, 300.0, 239.0, 300.0), "LIST · 200", mixed);
+        let base = placed_pane(Rect::new(49.0, 300.0, 239.0, 300.0), "LIST · 200", mixed);
 
         for pane in [
             base.clone().with_scroll_y(base.max_scroll() / 2.0),
@@ -857,8 +757,8 @@ mod tests {
             let collected: Vec<_> = pane.row_rects().collect();
             assert_eq!(collected.len(), 200);
             for (i, r, ins) in collected {
-                assert_eq!(Some(r), pane.row_rect(i));
-                assert_eq!(Some(ins), pane.insert_rect(i));
+                assert_eq!(Some(r), row_rect(&pane, i));
+                assert_eq!(Some(ins), insert_rect(&pane, i));
                 if r.y >= pane.rows_view().y && r.bottom() <= pane.rows_view().bottom() {
                     assert_eq!(
                         pane.hit_test((r.x + 10.0, r.y + 10.0)),
@@ -874,50 +774,26 @@ mod tests {
     }
 
     #[test]
-    fn unplaced_placed_by_with_list_matches_new() {
-        let labels = vec![
-            "short.md".to_string(),
-            "very/long/path/that/wraps/across/multiple/lines/in/the/sidebar/list/pane/example.rs"
-                .to_string(),
-        ];
-        let card_rect = Rect::new(0.0, 0.0, 288.0, 600.0);
-        let a = crate::widgets::Sidebar::new(card_rect, false).with_list(SidebarListPane::new(
-            Rect::default(),
-            "LIST",
-            labels.clone(),
-        ));
-        let b = crate::widgets::Sidebar::new(card_rect, false)
-            .with_list(SidebarListPane::unplaced("LIST", labels));
-        let pa = a.list.expect("placed from new");
-        let pb = b.list.expect("placed from unplaced");
-        assert_eq!(pa.rect, pb.rect);
-        assert_eq!(pa.rows, pb.rows);
-    }
-
-    #[test]
     fn unplaced_with_scroll_y_defers_clamp_until_with_list() {
         let long_label = "very/long/path/that/wraps/across/multiple/lines/in/the/sidebar/list/pane/example_file_name.rs";
         let labels = vec![long_label.to_string(); 20];
         let card_rect = Rect::new(0.0, 0.0, 288.0, 600.0);
 
-        let placed_from_new = crate::widgets::Sidebar::new(card_rect, false)
-            .with_list(
-                SidebarListPane::new(Rect::default(), "LIST", labels.clone()).with_scroll_y(1e9),
-            )
-            .list
-            .expect("placed from new");
-        let placed_from_unplaced = crate::widgets::Sidebar::new(card_rect, false)
+        let unwrapped = SidebarListPane::unplaced("LIST", labels.clone()).with_scroll_y(1e9);
+        assert_eq!(unwrapped.scroll_y, 1e9);
+
+        let placed = crate::widgets::Sidebar::new(card_rect, false)
             .with_list(SidebarListPane::unplaced("LIST", labels.clone()).with_scroll_y(1e9))
             .list
             .expect("placed from unplaced");
+        assert!(placed.max_scroll() > 0.0);
+        assert_eq!(placed.scroll_y, placed.max_scroll());
 
-        assert_eq!(
-            placed_from_unplaced.scroll_y,
-            placed_from_unplaced.max_scroll()
-        );
-        assert_eq!(placed_from_unplaced.rect, placed_from_new.rect);
-        assert_eq!(placed_from_unplaced.rows, placed_from_new.rows);
-        assert_eq!(placed_from_unplaced.scroll_y, placed_from_new.scroll_y);
+        let by_hand = SidebarListPane::unplaced("LIST", labels.clone())
+            .with_scroll_y(1e9)
+            .placed(placed.rect);
+        assert_eq!(by_hand.rows, placed.rows);
+        assert_eq!(by_hand.scroll_y, placed.scroll_y);
 
         let nan_pane = crate::widgets::Sidebar::new(card_rect, false)
             .with_list(SidebarListPane::unplaced("LIST", labels.clone()).with_scroll_y(f32::NAN))

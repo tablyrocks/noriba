@@ -363,20 +363,19 @@ mod tests {
         assert_eq!(plain.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
 
         let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
-            .with_list(SidebarListPane::new(Rect::default(), "LIST · 3", labels(3)));
+            .with_list(SidebarListPane::unplaced("LIST · 3", labels(3)));
         assert_eq!(s.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 467.0)));
         assert_eq!(s.list_rect(), Some(Rect::new(49.0, 467.0, 239.0, 133.0)));
 
-        let capped = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
-            SidebarListPane::new(Rect::default(), "LIST · 50", labels(50)).with_scroll_y(1e9),
-        );
+        let capped = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_list(SidebarListPane::unplaced("LIST · 50", labels(50)).with_scroll_y(1e9));
         assert_eq!(
             capped.list_rect(),
             Some(Rect::new(49.0, 300.0, 239.0, 300.0))
         );
         let pane = capped.list.as_ref().unwrap();
         assert_eq!(pane.scroll_y, pane.max_scroll());
-        let hit = pane.row_rect(49).unwrap();
+        let (_, hit, _) = pane.row_rects().nth(49).unwrap();
         assert_eq!(
             capped.hit_test((hit.x + 10.0, hit.y + 14.0)),
             Some(SidebarHit::List(SidebarListHit::Row(49)))
@@ -395,7 +394,7 @@ mod tests {
                 items,
             })
             .with_scroll_y(5_000.0);
-        let pane = SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]);
+        let pane = SidebarListPane::unplaced("LIST · 1", vec!["a".into()]);
         let a = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
             .with_list(pane.clone())
             .with_panel(panel.clone());
@@ -406,7 +405,12 @@ mod tests {
             let p = s.panel.as_ref().unwrap();
             assert_eq!(
                 p.rect.height,
-                600.0 - SidebarListPane::content_height(&["a".into()], 239.0)
+                600.0
+                    - (SidebarListPane::DIVIDER_PX
+                        + SidebarListPane::PAD_PX
+                        + SidebarListPane::HEADING_PX
+                        + SidebarListPane::row_height(1)
+                        + SidebarListPane::PAD_PX)
             );
             assert!(p.scroll_y <= p.max_scroll());
         }
@@ -417,13 +421,11 @@ mod tests {
     #[test]
     fn a_list_given_to_a_collapsed_card_or_without_rows_is_ignored() {
         use crate::widgets::SidebarListPane;
-        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true).with_list(
-            SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]),
-        );
+        let collapsed = Sidebar::new(Rect::new(0.0, 0.0, 48.0, 600.0), true)
+            .with_list(SidebarListPane::unplaced("LIST · 1", vec!["a".into()]));
         assert!(collapsed.list.is_none());
-        let empty = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false).with_list(
-            SidebarListPane::new(Rect::default(), "LIST · 0", Vec::new()),
-        );
+        let empty = Sidebar::new(Rect::new(0.0, 0.0, 288.0, 600.0), false)
+            .with_list(SidebarListPane::unplaced("LIST · 0", Vec::new()));
         assert!(empty.list.is_none());
         assert_eq!(empty.panel_rect(), Some(Rect::new(49.0, 0.0, 239.0, 600.0)));
     }
@@ -432,9 +434,8 @@ mod tests {
     fn with_list_sanitizes_negative_and_nan_card_heights() {
         use crate::widgets::SidebarListPane;
         for h in [-10.0, f32::NAN] {
-            let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, h), false).with_list(
-                SidebarListPane::new(Rect::default(), "LIST · 1", vec!["a".into()]),
-            );
+            let s = Sidebar::new(Rect::new(0.0, 0.0, 288.0, h), false)
+                .with_list(SidebarListPane::unplaced("LIST · 1", vec!["a".into()]));
             let pr = s.panel_rect().unwrap();
             let lr = s.list_rect().unwrap();
             assert_eq!(pr.height, 0.0);

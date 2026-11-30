@@ -326,11 +326,7 @@ pub(super) fn draw_sidebar_v0516_section(
             .with_current(current.clone())
             .with_elsewhere(elsewhere.clone()),
     )
-    .with_list(SidebarListPane::new(
-        Rect::default(),
-        "FILES · 4",
-        short_rows,
-    ))
+    .with_list(SidebarListPane::unplaced("FILES · 4", short_rows))
     .draw(canvas, fonts, palette, level1);
 
     let many_rows: Vec<String> = (1..=40)
@@ -352,7 +348,7 @@ pub(super) fn draw_sidebar_v0516_section(
             .with_elsewhere(elsewhere.clone()),
     )
     .with_list(
-        SidebarListPane::new(Rect::default(), "ISSUES · 40", many_rows)
+        SidebarListPane::unplaced("ISSUES · 40", many_rows)
             .with_scroll_y(45.0)
             .with_insert_enabled(false),
     )

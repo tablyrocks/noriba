@@ -227,7 +227,9 @@ fn the_next_frame_clamps_a_list_scrolled_past_its_end() {
             .iter()
             .map(|r| r.label.clone())
             .collect();
-        noriba_gallery::widgets::SidebarListPane::new(pane, "Files", labels).max_scroll()
+        noriba_gallery::widgets::SidebarListPane::unplaced("Files", labels)
+            .placed(pane)
+            .max_scroll()
     };
     assert!(placed_max > 0.0);
     for _ in 0..10 {
@@ -261,9 +263,10 @@ fn repeated_wheel_down_on_long_three_line_labels_reaches_placed_max_scroll() {
         .iter()
         .map(|r| r.label.clone())
         .collect();
-    let placed = noriba_gallery::widgets::SidebarListPane::new(pane_rect, "Files", labels);
+    let placed =
+        noriba_gallery::widgets::SidebarListPane::unplaced("Files", labels).placed(pane_rect);
     assert_eq!(
-        placed.row_rect(0).unwrap().height,
+        placed.row_rects().next().unwrap().1.height,
         noriba_gallery::widgets::SidebarListPane::row_height(3)
     );
     let placed_max = placed.max_scroll();

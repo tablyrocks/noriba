@@ -248,7 +248,7 @@ fn a_long_label_makes_the_pane_taller_than_a_short_one() {
 
     assert!(long_h > short_h, "{long_h} should exceed {short_h}");
     assert_eq!(
-        long_pane.row_rect(0).expect("row 0").height,
+        long_pane.row_rects().next().expect("row 0").1.height,
         SidebarListPane::row_height(3)
     );
 }
