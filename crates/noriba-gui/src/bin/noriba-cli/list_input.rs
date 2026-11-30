@@ -8,7 +8,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use noriba_gui::viewer::url::validate_link_web;
 use noriba_terminal::{LinkTarget, find_links};
 use noriba_viewer::link::link_path_shape_ok;
 use noriba_viewer::list::{
@@ -16,7 +15,9 @@ use noriba_viewer::list::{
     check_text,
 };
 use noriba_viewer::location::{Location, split_quote};
-use noriba_viewer::web::WebUrl;
+// The CLI must not use the `noriba_gui` library (it would link AppKit /
+// WebKit into a console tool); the GUI calls this same gate function.
+use noriba_viewer::web::{WebUrl, validate_link_web};
 
 use crate::paths::resolve_path;
 use crate::web::{is_url_arg, reason};
@@ -608,7 +609,7 @@ mod tests {
         let host = format!("{0}.{0}.{0}", "a".repeat(40));
         let long = format!("https://{host}.com/x");
         assert!(WebUrl::parse(&long).is_ok());
-        assert!(noriba_gui::viewer::url::validate_link_web(&long).is_none());
+        assert!(validate_link_web(&long).is_none());
         let (got, _) = rows_with(&format!("{long}\n"), &[]);
         assert_eq!(got[0].open, None);
     }
