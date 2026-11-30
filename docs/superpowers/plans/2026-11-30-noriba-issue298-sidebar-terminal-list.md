@@ -1919,7 +1919,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   Heading text: `heading_text(title.unwrap_or("LIST"), rows.len())` (the panel's existing helper, so `Open issues` shows as `OPEN ISSUES · 12`).
   Row truncation: `TruncateMode::Start` when the row opens a file and `label == insert`; `TruncateMode::End` otherwise.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   `widget_tree/build_sidebar_list_tests.rs` — read `build_sidebar_tests.rs` first and reuse its way of making an `AppState` with one project and terminals and of calling the build; then:
 
@@ -1967,12 +1967,12 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   In `tests/dispatch_matrix.rs` add the three ids to the matrix the file keeps (it lists every `WidgetId` against its action), with `MOD_SHIFT` in `ClickCtx::mods` giving `shift: true`.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
   Run: `cargo test -p noriba-gui --lib build_sidebar_list` and `cargo test -p noriba-gui --test sidebar_list_hits --test dispatch_matrix`
   Expected: do not compile.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
   `widget_id.rs`: add the three variants after `TerminalListItem(TerminalId)`.
 
@@ -2124,7 +2124,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
 
   Every other `WidgetNode::Sidebar { .. }` site from Review Focus: add `list: None` where the node is built, `..` or `list: _` where it is destructured in full.
 
-- [ ] **Step 4: Run tests and checks**
+- [x] **Step 4: Run tests and checks**
 
   Run: `cargo test -p noriba-gui --lib build_sidebar` — Expected: the 6 new tests and the existing build tests pass.
   Run: `cargo test -p noriba-gui --test sidebar_list_hits --test sidebar_hits --test dispatch_matrix --test hit_test --test widget_tree_draw_smoke` — Expected: all pass.
@@ -2132,7 +2132,7 @@ Decided by the maintainer after looking at the Task 5 showcase: one line holds t
   Run: `cargo test -p noriba-gui --test pixel_snapshots` on the host OS — Expected: unchanged baselines pass (no list in any scene yet).
   Run: `cargo check-win` and `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
 
   Commit: `feat(gui): show the active terminal's list pane in the sidebar (#298)`
 
