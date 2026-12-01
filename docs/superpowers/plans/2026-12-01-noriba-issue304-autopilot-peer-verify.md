@@ -17,7 +17,7 @@
 - No file under `crates/` or `skills/` changes; `~/.dotfiles` needs no sync.
 - Skill files and `process.md` are English; the spec is Japanese. Single-line English commit messages ending with `(#304)`.
 - `SKILL.md` of the autopilot stays under 220 lines: detail goes to `references/`.
-- Every value of the spec is copied as written: roles `mac` / `win`; worktree `.superpowers/peer-verify/wt`; results `.superpowers/peer-verify/results/<id>.md`; logs `.superpowers/peer-verify/logs/<id>.log`; limits 20 / 120 / 240 minutes; peer disk floor 30 GB; scratch branch `autopilot-red/<N>-<run time>`; first line of a reply `noriba-bugfix-autopilot peer result`; statuses `ACK`, `RESULT`, `REFUSED <reason>`; outcomes `PASS`, `FAIL (test)`, `FAIL (build)`, `NOT RUN`; field patterns of spec section 5.4.
+- Every value of the spec is copied as written: roles `mac` / `win`; worktree `.superpowers/peer-verify/wt`; results `.superpowers/peer-verify/results/<id>.md`; logs `.superpowers/peer-verify/logs/<id>.log`; limits 20 / 60 / 120 minutes (halved from 120 / 240 after the trial of Task 4); peer disk floor 30 GB; scratch branch `autopilot-red/<N>-<run time>`; first line of a reply `noriba-bugfix-autopilot peer result`; statuses `ACK`, `RESULT`, `REFUSED <reason>`; outcomes `PASS`, `FAIL (test)`, `FAIL (build)`, `NOT RUN`; field patterns of spec section 5.4.
 - No request is ever sent twice with the same id, and nothing is sent to any terminal other than the recorded peer.
 - During this work no message is sent to the `mac` terminal except in Task 4 Step 3, after the person's explicit go-ahead.
 

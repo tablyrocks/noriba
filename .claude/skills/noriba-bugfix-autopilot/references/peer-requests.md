@@ -34,7 +34,7 @@ The other four verification commands give the same result on either OS and alrea
 1. The commit must be on `origin`: push first, then check that `git rev-parse HEAD` equals `git rev-parse origin/<ref>`.
 2. Fill template 6 of `templates.md` into a file in the run directory. Every value is written by you and matches its pattern in `peer-check.md`; no word from an Issue goes into a request.
    - `id`: `<run UTC timestamp, digits and "t" only>-<n>-<8 random hex digits>` (`od -An -N4 -tx1 /dev/urandom | tr -d ' \n'`), `n` counting the requests of this run from 1. A new request always gets a new `id`, also when it repeats an earlier one. The random part keeps a stale or stray reply from matching by accident; it is not a secret.
-   - `expires`: now plus the limits of the kind (20 + 120 minutes for `test`, 20 + 240 for `verify`), in UTC as `2026-12-01T09:30:00Z`.
+   - `expires`: now plus the limits of the kind (20 + 60 minutes for `test`, 20 + 120 for `verify`), in UTC as `2026-12-01T09:30:00Z`.
    - `expect`: the full name of the one test that must run, as `cargo test` prints it (`module::tests::name`). `filter` is that name or a prefix of it.
    - `target`: only for a test in an integration test binary (for example `macos_events`). A test that needs any other argument (`--include-ignored`) cannot be requested.
 3. Send it to the recorded ID, never to a role: `noriba-cli msg send <peer id> - < <file>`. A send that fails is retried once with `--wait 3`; a second failure is "Peer gone".
@@ -47,14 +47,14 @@ Start a background timer for the limit (`sleep <seconds>`, run in the background
 | Waiting for | Limit | At the limit |
 |---|---|---|
 | `ACK` (or the `RESULT` itself) | 20 minutes after the send | Peer gone |
-| the `RESULT` of a `test` | 120 minutes after the `ACK` | Peer gone |
-| the `RESULT` of a `verify` | 240 minutes after the `ACK` | Peer gone |
+| the `RESULT` of a `test` | 60 minutes after the `ACK` | Peer gone |
+| the `RESULT` of a `verify` | 120 minutes after the `ACK` | Peer gone |
 
-- On `ACK`, add `ack <UTC time>` to the request's line in `run.md` and start the timer of the second limit.
+- On `ACK`, add `ack <UTC time>` to the request's line in `run.md` and start the timer of the second limit. A second `ACK` for the same request changes nothing: the limit counts from the first one (the trial of #304 saw an `ACK` arrive twice).
 - After a context compaction or a restart of the session, a timer may be gone. For a request that `run.md` shows as open, start a new timer for the time that is left (at once "Peer gone" when the limit has passed).
 - When a timer ends, compare with `run.md`: if the request it belonged to is already answered or closed, ignore the notification (a timer whose reply came early ends later, possibly in another phase). Otherwise compute the limit from the recorded times, not from memory.
 - **Never send the same request again**, and never send a reminder. A terminal that shows a permission prompt would read pasted text as an answer to it. A lost message simply becomes "Peer gone".
-- The limits are provisional (first measured in the trial of #304; see the spec).
+- The limits come from one trial (#304, 2026-12-01, an idle Apple Silicon Mac, a new `target/`): `ACK` after 1 minute 17 seconds and 31 seconds; one `noriba-terminal` test 1.5 minutes after the `ACK`; `verify` 11 minutes after the `ACK`. They leave room for a busy peer and are not tuned further.
 
 ## Accept a reply
 
