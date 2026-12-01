@@ -532,3 +532,13 @@ kind = "auto"
 tests = [
   "noriba-render[test:grid_bounds_clip]::box_drawing_at_grid_boundary_does_not_bleed_past_bounds",
 ]
+
+[[item]]
+id = "RENDER-039"
+title = "After the draw closure of a scaled bake panics, the bake context is back at 96 DPI with no target bound, and the next bake inside an open frame succeeds and draws its bitmap"
+introduced = "v0.11.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::d2d::bake::tests::a_panic_in_the_draw_closure_leaves_the_context_ready_for_the_next_bake",
+]
