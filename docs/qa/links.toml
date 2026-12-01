@@ -286,7 +286,7 @@ introduced = "v0.5.19"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::viewer::url::tests::link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts",
+  "noriba-viewer[lib]::web::link_gate::tests::link_urls_refuse_userinfo_hidden_characters_and_hidden_hosts",
   "noriba-gui[lib]::app::tests::links::a_url_hiding_its_host_is_refused",
   "noriba-gui[test:link_click_router]::a_refused_url_is_no_link",
   "noriba-gui[test:link_click_router]::an_unresolvable_relative_path_is_no_link",

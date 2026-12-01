@@ -75,6 +75,18 @@ impl App {
                 self.set_active_terminal(tid);
                 None
             }
+            WidgetAction::ListOpenRow { rev, index, shift } => {
+                self.open_list_row(rev, index, shift);
+                None
+            }
+            WidgetAction::ListInsertRow { rev, index } => {
+                self.insert_list_row(rev, index);
+                None
+            }
+            WidgetAction::ListClose { rev } => {
+                self.close_list(rev);
+                None
+            }
             WidgetAction::CloseTerminal(tid) => {
                 self.request_close_terminal(tid);
                 None

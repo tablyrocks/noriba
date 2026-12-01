@@ -147,6 +147,17 @@ pub enum IpcRequest {
         terminal: String,
         target_id: String,
     },
+    /// #298: replace the calling terminal's sidebar list.
+    ListSet {
+        terminal: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        rows: Vec<crate::list::ListRow>,
+    },
+    /// #298: remove the calling terminal's sidebar list.
+    ListClear {
+        terminal: String,
+    },
 }
 
 impl IpcRequest {

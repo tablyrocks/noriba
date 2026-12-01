@@ -31,6 +31,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 - ターミナルの名前は、カレントディレクトリ (OSC 7) か、実行中のプログラムが設定したタイトルのうち、最後に変わったほうに追従します。
 - ワークスペース (プロジェクト、ターミナル、ビューアで開いているファイル、レイアウト) とウィンドウの位置・大きさは、次回の起動時に復元されます。メインウィンドウは実行ファイルごとに 1 つだけで、2 回目に起動すると実行中のウィンドウが前面に出ます。
 - **CLI によるターミナル管理** (v0.5.36, #178): `noriba-cli terminal open` で現在のプロジェクトウィンドウに新しいターミナルタブを開き（コマンド実行、シェルやディレクトリの指定、`--role` によるメッセージング参加が可能）、一意な ID を返します。`noriba-cli terminal close <id>` でセッションを終了してタブを閉じます。
+- **サイドバーのリスト** (#298): `noriba-cli list set` に行をパイプで流し込むと (`ls`、`grep -n`、`gh issue list ...` など)、そのターミナルのファイルやリンクの一覧が、サイドバーのパネルの下に出ます。行をクリックするとそのターミナルのビューアに開き、行のボタンを押すとプロンプトに入力されます。`noriba-cli list clear` で消します。
 
 ### ファイルビューアとウェブブラウザー (v0.5.0、PDF は v0.5.8、ソースコードは v0.5.13、画像は v0.5.26、Mermaid は v0.5.34、ウェブページは v0.6.0 から)
 - `noriba-cli view open <file>` で、コマンドを実行したターミナルの右隣に Markdown、PDF、画像、Mermaid、ソースコードを表示します。`noriba-cli view close` で閉じます。PowerShell、WSL (エージェントが使う非対話シェルを含む)、macOS のログインシェルから使えます。
@@ -151,7 +152,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 `view open` はこのターミナルのビューアでファイルを開き (すでに開いていれば置き換え)、PDF、画像、Mermaid の図、ソースコードも同じビューアで開きます。`src/main.rs:40-60` のように行を付けると、その位置までスクロールします。`view goto` は行・行の範囲・PDF のページへ移動し、`view find` は最初に一致した箇所へジャンプします (`--next` / `--prev` / `--list` / `--nth <n>`)。`view outline` は見出し (Markdown) かしおり (PDF) を一覧し、`view status` は今どのファイルのどの行 / ページを表示しているかを答えます。`view close` で閉じます。
 
 - `noriba-cli open` / `noriba-cli close` は同じコマンドの短縮形です。
-- `noriba-cli view <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli view --help` はコマンドの一覧です (`msg` と `terminal` も同じ)。ヘルプは noriba の外でも表示できます。
+- `noriba-cli view <コマンド> --help` (または `-h`) で、そのコマンドのフラグと例を表示します。`noriba-cli view --help` はコマンドの一覧です (`msg`、`terminal`、`list` も同じ)。ヘルプは noriba の外でも表示できます。
 - 引数が `http://` か `https://` で始まるとウェブページ、それ以外はファイルとして扱います。ページには `:行` も `p.N` も付けられず、ページが前に出ている間の `goto` / `find` / `outline` は `not available for a web page` と答えます。`view status --web` は `<origin><path> (Web, "<title>")` を表示します。`status` と `close` の `--web` / `--file` で対象の枠を選べます (付けなければ前に出ているほう)。
 - Markdown (`.md` / `.markdown`)、画像、Mermaid (`.mmd` / `.mermaid`)、ソースコードは 10 MB まで、PDF (`.pdf`) は 50 MB までです。WSL のパス (`/mnt/c/...`、`/home/...`) は自動で変換されます。
 - 終了コード: `0` は成功、`1` は拒否された / noriba から応答がない、`2` は使い方の誤り (`noriba-cli` 自身が URL を断った場合も含む) か noriba のターミナルの外で実行した場合です。
@@ -201,6 +202,23 @@ noriba-cli terminal close <TERMINAL_ID>                     # 完全な UUID ま
 - `terminal open` は新しく作成されたターミナルの 36 文字の UUID を標準出力に 1 行で返すため、スクリプト内で変数にキャプチャして利用できます (`TID=$(noriba-cli terminal open ...)` )。
 - `--role` を指定すると、復帰する前にローカルのメッセージングバスへ同期的に参加するため、起動直後のメッセージ送信競合が起きません。
 - `--` 以降に渡したコマンドと引数は、空白や引用符を保持したまま安全にシェルへ渡されます。
+
+### サイドバーのリスト
+
+noriba のターミナルの中から、そのターミナルのリスト (サイドバーのパネルの下に出ます) を作れます:
+
+```sh
+ls | noriba-cli list set                                    # それぞれの行から、書かれているファイルを見つける
+grep -rn TODO src | noriba-cli list set --title TODO        # それぞれの行の位置で開く
+gh issue list --json number,title,url \
+  --jq '.[] | "#\(.number) \(.title)\t\(.url)"' | noriba-cli list set --title Issues -
+noriba-cli list clear                                       # リストを消す
+```
+
+- 1 行が 1 つの行になります。`表示<TAB>開く先` と書くと、クリックで開くものをはっきり決められます (`http(s)` の URL か、`<file>` / `<file>:<line>`)。タブのない行は全体が表示になり、行の中にある URL か実在するファイルが開く先になります。どちらもない行は、何も開かない文字だけの行です。
+- 行をクリックすると、開く先がそのターミナルのビューアに開きます (URL は内蔵ブラウザ)。行の右端のボタンを押すと、開く先がプロンプトに入力されます。Enter は押されません。
+- リストはターミナルごとに 1 つで、200 行までです。再起動をまたいでは保存されません。入力がないとき `list set` は 5 秒であきらめます。`-` を付けると stdin が終わるまで待ちます。
+- 詳しい使い方: [`docs/guide/ja/list.md`](docs/guide/ja/list.md)
 
 ### エージェント用スキル
 

@@ -20,5 +20,5 @@ pub use selection::{Selection, SelectionMode, SelectionPoint};
 pub use terminal::{
     FedChange, LinkHit, LinkTarget, MouseEncoding, MouseTrackingMode, NotificationKind,
     SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent, SyncOutput, Terminal, TerminalDefaults,
-    TerminalNotification, char_cell_width, cluster_cell_width, is_ambiguous_wide_char,
+    TerminalNotification, char_cell_width, cluster_cell_width, find_links, is_ambiguous_wide_char,
 };

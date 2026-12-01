@@ -56,7 +56,7 @@ Win32 message loop (platform/windows/wnd_proc.rs)
                     └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
-## `noriba-cli` requests (v0.5.0, `msg` since v0.5.4, `terminal` since v0.5.36)
+## `noriba-cli` requests (v0.5.0, `msg` since v0.5.4, `terminal` since v0.5.36, `list` #298)
 
 `noriba-cli` (`crates/noriba-gui/src/bin/noriba-cli/`) is a separate console binary. It
 finds the hosting noriba through the `NORIBA_IPC` / `NORIBA_TERMINAL_ID` environment of the
@@ -64,7 +64,7 @@ terminal it runs in, sends one `IpcRequest` (`noriba_viewer::protocol`) per conn
 current-user-only endpoint (named pipe on Windows, unix socket on macOS), and prints the reply.
 
 ```
-noriba-cli view … / msg … / terminal …
+noriba-cli view … / msg … / terminal … / list …
    └─ IPC server thread (viewer/ipc.rs) ─→ channel + WakeFn
          └─ Phase A: sync_viewer_requests → App::dispatch_ipc_request (app/messaging.rs)
                ├─ view open / close / goto / find / outline / status → viewer (app/viewer*.rs);
@@ -73,10 +73,17 @@ noriba-cli view … / msg … / terminal …
                │     view status / close with slot=web reach the web slot only
                ├─ msg join / leave / status   → answered on the UI thread
                ├─ msg list / send             → MessagingHost::submit(NetJob) (below)
-               └─ terminal open / close       → App::answer_terminal_request (app/terminal_ipc.rs)
-                     open:  launch_spec + spawn_terminal_custom (+ quoted `-- <cmd>`),
-                            optional synchronous msg join, reply = new terminal UUID
-                     close: exact UUID or ≥ 8-char prefix in the caller's project → close_terminal
+               ├─ terminal open / close       → App::answer_terminal_request (app/terminal_ipc.rs)
+               │     open:  launch_spec + spawn_terminal_custom (+ quoted `-- <cmd>`),
+               │            optional synchronous msg join, reply = new terminal UUID
+               │     close: exact UUID or ≥ 8-char prefix in the caller's project → close_terminal
+               └─ list set / clear            → App::answer_list_request (app/list_ipc.rs)
+                     set:   rows built by the CLI (bin/noriba-cli/list_input.rs) are checked again
+                            (noriba_viewer::list::validate + validate_link_web), then replace
+                            AppState.lists[tid] (ListHub, runtime only); the pane is drawn by
+                            SidebarListPane in the lower part of the sidebar panel
+                     click: open_list_row → queue_link_probe / route_web_link;
+                            insert_list_row → paste_into (no Enter) (app/list_ops.rs)
 ```
 
 `terminal open` / `close` exist only on this local endpoint: no messaging or mirror frame can

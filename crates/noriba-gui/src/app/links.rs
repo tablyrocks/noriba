@@ -71,22 +71,33 @@ impl App {
                 let Some(path) = self.resolve_link_target_path(tid, &text) else {
                     return;
                 };
-                let pending = self
-                    .link_probes
-                    .iter()
-                    .any(|j| j.tid == tid && j.path == path);
-                if pending || self.link_probes.len() >= MAX_LINK_JOBS {
-                    return;
-                }
-                let rx = self.spawn_link_probe(path.clone());
-                self.link_probes.push(LinkProbeJob {
-                    tid,
-                    line,
-                    path,
-                    rx,
-                });
+                self.queue_link_probe(tid, path, line);
             }
         }
+    }
+
+    /// Queue a click probe for the absolute `path`; nothing is queued when the
+    /// same probe is already running for `tid` or `MAX_LINK_JOBS` are in flight.
+    pub(in crate::app) fn queue_link_probe(
+        &mut self,
+        tid: TerminalId,
+        path: PathBuf,
+        line: Option<u32>,
+    ) {
+        let pending = self
+            .link_probes
+            .iter()
+            .any(|j| j.tid == tid && j.path == path);
+        if pending || self.link_probes.len() >= MAX_LINK_JOBS {
+            return;
+        }
+        let rx = self.spawn_link_probe(path.clone());
+        self.link_probes.push(LinkProbeJob {
+            tid,
+            line,
+            path,
+            rx,
+        });
     }
 
     /// `text` (a path as written in terminal `tid`) as an absolute path: from

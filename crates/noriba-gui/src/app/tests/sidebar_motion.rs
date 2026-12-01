@@ -525,6 +525,7 @@ fn tile_only_tree(
             current_heading: None,
             elsewhere_heading: None,
             drag: None,
+            list: None,
         }],
     }
 }

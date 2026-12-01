@@ -714,3 +714,40 @@ fn a_url_after_open_is_kept_whole_and_never_split_as_a_quote() {
     let e = parse(&["view", "open", "https://a.example/x", "p.3"]).unwrap_err();
     assert!(e.0.contains("URL"), "{e:?}");
 }
+
+#[test]
+fn list_set_takes_a_title_and_an_optional_dash() {
+    assert_eq!(
+        ok(&["list", "set"]),
+        Cli::ListSet {
+            title: None,
+            to_eof: false
+        }
+    );
+    assert_eq!(
+        ok(&["list", "set", "--title", "Open issues"]),
+        Cli::ListSet {
+            title: Some("Open issues".into()),
+            to_eof: false
+        }
+    );
+    assert_eq!(
+        ok(&["list", "set", "--title=PRs", "-"]),
+        Cli::ListSet {
+            title: Some("PRs".into()),
+            to_eof: true
+        }
+    );
+    assert_eq!(ok(&["list", "clear"]), Cli::ListClear);
+}
+
+#[test]
+fn list_refuses_extra_words_and_unknown_children() {
+    let err = |line: &[&str]| parse(line).unwrap_err().0;
+    assert!(
+        err(&["list", "set", "rows.txt"]).contains("list set: unexpected argument \"rows.txt\"")
+    );
+    assert!(err(&["list", "set", "-", "-"]).contains("list set: unexpected argument \"-\""));
+    assert!(err(&["list", "clear", "x"]).contains("list clear: unexpected argument \"x\""));
+    assert!(err(&["list", "show"]).contains("list: unknown subcommand \"show\" (set, clear)"));
+}

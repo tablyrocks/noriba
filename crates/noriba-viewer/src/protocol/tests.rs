@@ -705,3 +705,30 @@ fn open_url_obeys_the_default_reply_timeout() {
     };
     assert_eq!(req.reply_secs(), REPLY_SECS);
 }
+
+#[test]
+fn list_requests_round_trip_and_an_absent_title_is_not_written() {
+    use crate::list::{ListOpen, ListRow};
+    let set = IpcRequest::ListSet {
+        terminal: "t".into(),
+        title: None,
+        rows: vec![ListRow {
+            label: "a".into(),
+            insert: "https://example.com/".into(),
+            open: Some(ListOpen::Url {
+                url: "https://example.com/".into(),
+            }),
+        }],
+    };
+    let line = encode_request(&set).unwrap();
+    assert!(line.contains(r#""op":"listset""#), "{line}");
+    assert!(!line.contains("title"), "{line}");
+    assert_eq!(decode_request(line.trim_end()).unwrap(), set);
+    let clear = IpcRequest::ListClear {
+        terminal: "t".into(),
+    };
+    assert_eq!(
+        decode_request(encode_request(&clear).unwrap().trim_end()).unwrap(),
+        clear
+    );
+}

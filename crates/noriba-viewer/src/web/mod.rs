@@ -4,7 +4,12 @@
 
 mod display;
 pub mod download;
+mod link_gate;
 pub use display::{UrlDisplay, registrable_domain};
+pub use link_gate::{
+    FORBIDDEN, LINK_ORIGIN_MAX_CELLS, link_cell_width, validate_link_url, validate_link_web,
+    validate_web_url,
+};
 
 use crate::link::is_hidden_format_char;
 

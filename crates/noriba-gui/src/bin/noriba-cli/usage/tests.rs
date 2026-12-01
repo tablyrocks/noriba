@@ -2,7 +2,7 @@
 
 use super::{Group, command, commands, flag_label, render_command, render_group, render_usage};
 
-const GROUPS: [Group; 3] = [Group::View, Group::Msg, Group::Terminal];
+const GROUPS: [Group; 4] = [Group::View, Group::Msg, Group::Terminal, Group::List];
 
 fn all_commands() -> Vec<&'static super::CommandSpec> {
     GROUPS.into_iter().flat_map(commands).collect()
@@ -118,6 +118,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert_eq!(commands(Group::View).count(), 6);
     assert_eq!(commands(Group::Msg).count(), 5);
     assert_eq!(commands(Group::Terminal).count(), 2);
+    assert_eq!(commands(Group::List).count(), 2);
 }
 
 #[test]
@@ -303,4 +304,26 @@ fn send_help_tells_about_the_stdin_wait_and_the_dash() {
     // The same notes reach the top-level help.
     let all = render_usage();
     assert!(all.contains("Pass `-` as <MSG>"), "{all}");
+}
+
+#[test]
+fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
+    let set = render_command(command(Group::List, "set").unwrap());
+    for needle in [
+        "<label><TAB><target>",
+        "--title <TEXT>",
+        "within 5 s",
+        "200 rows",
+        "its own label",
+        "the row opens nothing)",
+        "gh issue list",
+    ] {
+        assert!(set.contains(needle), "{needle}\n{set}");
+    }
+    let usage = render_usage();
+    assert!(usage.contains("  Sidebar list:\n"), "{usage}");
+    assert!(
+        usage.contains("noriba-cli list set [--title <TEXT>] [-]"),
+        "{usage}"
+    );
 }

@@ -1,0 +1,310 @@
+area = "sidebar-list"
+title = "Sidebar list (#298): a per-terminal list in the lower part of the panel, filled by noriba-cli list set / clear"
+
+[[item]]
+id = "SLIST-001"
+title = "List rows are checked by one code path shared by the CLI and noriba: a title, label or inserted text that is empty, too long or holds a control / hidden format character is refused; a file path must be absolute, free of such characters and within its length cap; a URL must parse; more rows than the cap are refused; messages name the row (1-based) and never echo a label, path or URL; a row without a target is valid and is written without an `open` key; ListSet / ListClear round-trip and an absent title is not written"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::list::tests::a_plain_list_passes",
+  "noriba-viewer[lib]::list::tests::text_is_refused_when_empty_too_long_or_hidden",
+  "noriba-viewer[lib]::list::tests::each_limit_names_the_row_and_changes_nothing_else",
+  "noriba-viewer[lib]::list::tests::a_relative_path_and_a_bad_url_are_refused",
+  "noriba-viewer[lib]::list::tests::a_file_path_with_a_hidden_character_or_too_long_is_refused",
+  "noriba-viewer[lib]::list::tests::a_path_message_never_echoes_the_path",
+  "noriba-viewer[lib]::list::tests::messages_are_one_based_and_never_echo_the_content",
+  "noriba-viewer[lib]::list::tests::a_row_round_trips_through_json",
+  "noriba-viewer[lib]::list::tests::check_row_gives_the_reason_without_a_row_prefix",
+  "noriba-viewer[lib]::list::tests::a_row_without_a_target_is_valid_and_has_no_open_key",
+  "noriba-viewer[lib]::protocol::tests::list_requests_round_trip_and_an_absent_title_is_not_written",
+]
+
+[[item]]
+id = "SLIST-002"
+title = "noriba-cli list parsing and help: `list set` takes --title and an optional `-`, extra words and unknown children are usage errors, and `list set --help` explains the row format and the stdin wait"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::args::tests::list_set_takes_a_title_and_an_optional_dash",
+  "noriba-gui[bin:noriba-cli]::args::tests::list_refuses_extra_words_and_unknown_children",
+  "noriba-gui[bin:noriba-cli]::usage::tests::list_set_help_explains_the_row_format_and_the_stdin_wait",
+]
+
+[[item]]
+id = "SLIST-003"
+title = "list set rows with a tab: the text before the tab is the label and the text after it the target (a URL is normalized, a file is made absolute with no existence check, `:<line>` is kept for the viewer and in the inserted text); blank lines are skipped and edges trimmed; rows past the cap are counted, not built; every row error names the input line (blank lines counted), not the row index"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_tab_splits_the_label_from_the_target_and_a_url_is_normalized",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_line_number_is_kept_for_the_viewer_and_in_the_inserted_text",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_line_with_a_tab_makes_no_existence_check",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::blank_lines_are_skipped_and_edges_are_trimmed",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::rows_past_the_cap_are_counted_not_built",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::errors_name_the_input_line",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_row_error_names_the_input_line_not_the_row_index",
+]
+
+[[item]]
+id = "SLIST-004"
+title = "list set rows without a tab find their target inside the line: the whole line when it is a URL or an existing file (a name with no extension included), else the first URL or existing file the terminal link rule finds (a PowerShell listing row finds its file and skips the date, a grep row keeps its line number, a URL inside prose is found), else no target (a header, a dashes line, a directory, a missing name); such a line is refused only for its label, and a too-long line is refused before any scan"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_line_without_a_tab_is_its_own_label_and_its_file_is_the_target",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_name_that_is_not_a_file_is_a_row_without_a_target",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_name_with_no_extension_is_found_by_the_whole_line_rule",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_powershell_listing_row_finds_its_file_and_skips_the_date",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_header_and_a_dashes_line_open_nothing",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_directory_row_opens_nothing",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_grep_row_keeps_its_line_number_in_the_target_and_the_insert",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_url_inside_prose_is_the_target",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_whole_line_url_is_the_target_as_written",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_line_without_a_tab_is_still_refused_for_its_label",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_too_long_line_is_refused_before_any_scan",
+  "noriba-gui[test:noriba_cli_list]::a_table_listing_finds_the_file_in_its_row_and_nothing_else",
+]
+
+[[item]]
+id = "SLIST-005"
+title = "The list set existence check never touches a path the link shape rule refuses (a UNC path alone on a line or inside a longer line), and outside WSL never a WSL UNC path, while a name under a WSL cwd or from a CLI running in WSL is still checked"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_unc_path_is_never_touched",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_unc_path_inside_a_longer_line_is_never_touched_by_the_scan",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_wsl_unc_path_is_never_touched_outside_wsl",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_name_is_a_file_row_when_the_cli_runs_in_wsl_or_from_a_wsl_cwd",
+]
+
+[[item]]
+id = "SLIST-006"
+title = "list set holds a URL to the gate noriba applies when it opens one: on a line without a tab a URL the parser or the gate refuses, or whose stored form is too long, is skipped (a file after it is found); on a line with a tab it is the error `line N: the URL cannot be opened`; the gate's cell-width rule equals the terminal's for every character"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_url_noriba_refuses_is_skipped_for_a_file_after_it",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_url_the_gui_gate_refuses_is_skipped_on_a_line_without_a_tab",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_url_the_gui_gate_refuses_is_an_error_on_a_line_with_a_tab",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::a_url_whose_stored_form_is_too_long_is_skipped_or_refused",
+  "noriba-gui[lib]::viewer::url::tests::the_viewer_cell_width_equals_the_terminals",
+]
+
+[[item]]
+id = "SLIST-007"
+title = "noriba-cli list end to end: piped rows become one ListSet request, no rows and `list clear` send a clear, a bad row or an oversized list exits 2 before any request, a file target with a hidden character is refused before any request, input that is not UTF-8 is refused, a refusal from noriba exits 1 with its reason; a stdin read error is reported as a failure naming the command and never becomes an empty list"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_list]::piped_rows_become_one_list_set_request",
+  "noriba-gui[test:noriba_cli_list]::no_rows_clears_and_list_clear_sends_clear",
+  "noriba-gui[test:noriba_cli_list]::a_bad_row_or_an_oversized_list_exits_2_before_any_request",
+  "noriba-gui[test:noriba_cli_list]::a_file_target_with_a_hidden_character_is_refused_before_any_request",
+  "noriba-gui[test:noriba_cli_list]::input_that_is_not_utf8_is_refused",
+  "noriba-gui[test:noriba_cli_list]::a_refusal_from_noriba_exits_1_with_its_reason",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::strict_reading_reports_a_read_error_with_and_without_data",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::strict_reading_keeps_eof_data_and_no_input_as_they_are",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::the_failure_line_names_the_command_and_the_reason",
+  "noriba-gui[bin:noriba-cli]::stdin_message::tests::a_reader_thread_lost_without_a_result_is_a_failure_for_strict_reading_only",
+]
+
+[[item]]
+id = "SLIST-008"
+title = "noriba keeps one list per terminal: a set replaces the whole list, resets its scroll and takes a revision number that is never reused; the list belongs to the calling terminal only; a refused list (bad row, hidden character in a file path, a URL that cannot be opened) leaves the previous one untouched; a clear, an empty set and closing the terminal drop it; an unknown terminal is refused; a row without a target is accepted"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::list::tests::set_replaces_the_whole_list_resets_the_scroll_and_bumps_the_rev",
+  "noriba-gui[lib]::state::list::tests::a_rev_is_never_reused_after_a_clear",
+  "noriba-gui[lib]::state::list::tests::lists_are_per_terminal_and_forget_drops_one",
+  "noriba-gui[lib]::app::tests::list_ipc::set_stores_the_rows_for_the_calling_terminal_only",
+  "noriba-gui[lib]::app::tests::list_ipc::a_refused_list_leaves_the_previous_one_untouched",
+  "noriba-gui[lib]::app::tests::list_ipc::clear_an_empty_set_and_closing_the_terminal_all_drop_the_list",
+  "noriba-gui[lib]::app::tests::list_ipc::an_unknown_terminal_is_refused",
+  "noriba-gui[lib]::app::tests::list_ipc::a_file_path_with_a_hidden_character_is_refused_and_leaves_the_list_untouched",
+  "noriba-gui[lib]::app::tests::list_ipc::unopenable_url_row_is_refused_and_leaves_previous_list_untouched",
+  "noriba-gui[lib]::app::tests::list_ipc::a_row_without_a_target_is_accepted_and_stored",
+]
+
+[[item]]
+id = "SLIST-009"
+title = "The list pane geometry: the pane takes the lower part of the panel slot with a height that follows its rows up to half the panel; labels wrap to at most three lines by cells (wide characters count two) and a longer label keeps its head and tail around one ellipsis; the cell count fits the label area in the real font; rows of different heights stack without overlap; a capped pane scrolls and clamps; the hit test tells the insert button from the row and misses what is scrolled out; nothing is drawn for a zero size and drawing is clipped to the pane; a collapsed card or a list without rows gets no pane"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_list_takes_the_lower_part_of_the_panel_slot",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_panel_after_with_list_keeps_the_shrunk_slot_and_reclamps_the_scroll",
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_list_given_to_a_collapsed_card_or_without_rows_is_ignored",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_list_sanitizes_negative_and_nan_card_heights",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_keeps_one_to_three_lines_unchanged",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_elides_four_or_more_lines_in_the_middle",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_handles_wide_chars_and_tiny_max_cells",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::the_height_follows_the_rows_up_to_half_the_panel",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::the_heading_the_close_button_and_the_rows_have_fixed_places",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::variable_height_rows_stack_and_placed_rewraps",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::a_capped_pane_scrolls_its_rows_and_clamps",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::hit_test_tells_the_button_from_the_row_and_misses_what_is_scrolled_out",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::hit_test_handles_short_and_narrow_panes",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::draw_emits_nothing_for_zero_size_and_clips_to_pane_rect",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::row_rects_stack_without_overlap_and_200_row_hit_test",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::unplaced_with_scroll_y_defers_clamp_until_with_list",
+  "noriba-gallery[test:sidebar_list_pane_fit]::cells_for_width_fits_the_label_area_in_the_real_font",
+]
+
+[[item]]
+id = "SLIST-010"
+title = "The pane in the window: the active terminal's list becomes the pane (default heading LIST), no list / no active terminal / a collapsed sidebar builds none, the panel rows are placed in the shrunk panel and its scroll is clamped against it, the list scroll is clamped (by the wrapped row heights) and written back, a long label makes the pane taller, an exited terminal disables the insert buttons; the hit map holds a row target, a button target and the close target, none for a row scrolled out or a collapsed sidebar, and terminal rows still hit; the close button's hit area is clipped to a short pane"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_active_terminals_list_becomes_the_pane_node",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::no_list_no_active_terminal_or_a_collapsed_sidebar_builds_no_pane",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_default_heading_is_list",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_scroll_is_clamped_and_written_back",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_panel_rows_are_placed_in_the_shrunk_panel",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::an_exited_terminal_disables_the_insert_buttons",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_long_label_makes_the_pane_taller_than_a_short_one",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::reveal_and_subsequent_frames_clamp_panel_scroll_against_the_shrunk_slot",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::wrapped_list_scroll_is_not_truncated_to_one_line_heights",
+  "noriba-gui[lib]::widget_tree::draw::sidebar::tests::disabled_insert_button_emits_no_hover_wash",
+  "noriba-gui[lib]::widget_tree::draw::sidebar::tests::close_button_hit_is_clipped_to_short_pane",
+  "noriba-gui[test:sidebar_list_hits]::the_pane_pushes_a_row_target_a_button_target_and_the_close_target",
+  "noriba-gui[test:sidebar_list_hits]::a_row_scrolled_out_of_the_pane_has_no_target",
+  "noriba-gui[test:sidebar_list_hits]::without_a_list_the_hit_map_has_no_list_target_and_terminal_rows_still_hit",
+  "noriba-gui[test:sidebar_list_hits]::a_collapsed_sidebar_has_no_list_target",
+]
+
+[[item]]
+id = "SLIST-011"
+title = "Clicking a row body opens its target: a file goes through the link probe into the viewer (at its line when one was given), a missing file shows File not found and opens nothing, a folder asks before opening outside, a second click while the probe runs adds no second job; a URL row asks before navigating unless its label is the URL, always asks for an IDN host, goes to the OS browser confirmation with Shift, and is refused when the open-time gate refuses it; a stale revision, an index out of range and a background terminal's list do nothing; only the left button acts"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::list_ops::a_file_row_opens_in_the_viewer_through_the_probe",
+  "noriba-gui[lib]::app::tests::list_ops::a_file_row_with_a_line_opens_at_that_line",
+  "noriba-gui[lib]::app::tests::list_ops::a_missing_file_shows_file_not_found_and_opens_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::a_folder_asks_before_opening_it_outside",
+  "noriba-gui[lib]::app::tests::list_ops::a_second_click_while_the_probe_runs_adds_no_second_job",
+  "noriba-gui[lib]::app::tests::list_ops::a_url_row_with_a_title_label_asks_before_navigating",
+  "noriba-gui[lib]::app::tests::list_ops::a_url_row_whose_label_is_the_url_opens_without_asking",
+  "noriba-gui[lib]::app::tests::list_ops::an_idn_url_row_always_asks_even_when_label_matches_url",
+  "noriba-gui[lib]::app::tests::list_ops::shift_sends_a_url_row_to_the_os_browser_confirmation",
+  "noriba-gui[lib]::app::tests::list_ops::open_list_row_enforces_validate_link_web_and_refuses_hostile_urls",
+  "noriba-gui[lib]::app::tests::list_ops::a_stale_rev_or_an_index_out_of_range_does_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::the_list_of_a_background_terminal_is_not_reachable",
+  "noriba-gui[lib]::browser::link_route::tests::a_list_row_confirms_unless_its_label_is_the_url",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_left_click_on_the_row_body_starts_the_probe",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_shift_click_on_a_url_row_asks_for_the_os_browser",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_right_or_middle_click_on_a_row_does_nothing",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_click_after_the_list_was_replaced_hits_nothing_stale",
+  "noriba-gui[test:dispatch_matrix]::sidebar_list_row_maps_to_list_open_row_with_shift_from_mods",
+]
+
+[[item]]
+id = "SLIST-012"
+title = "The row's button types the row's inserted text into its terminal as written and never sends Enter (wrapped when bracketed paste is on), sanitizes a row that slipped past the checks, does nothing for an exited terminal, and takes the keyboard back from the viewer and from the browser; the close button removes the list and a stale revision does not"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::list_ops::the_button_types_the_target_as_written_and_never_enter",
+  "noriba-gui[lib]::app::tests::list_ops::with_bracketed_paste_the_target_is_wrapped_and_still_no_enter",
+  "noriba-gui[lib]::app::tests::list_ops::a_row_that_slipped_past_the_checks_is_still_sanitized",
+  "noriba-gui[lib]::app::tests::list_ops::an_exited_terminal_gets_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::inserting_takes_the_keyboard_back_from_the_viewer",
+  "noriba-gui[lib]::app::tests::list_ops::inserting_takes_the_keyboard_back_from_the_browser",
+  "noriba-gui[lib]::app::tests::list_ops::the_close_button_removes_the_list_and_a_stale_rev_does_not",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_left_click_on_the_button_types_into_the_terminal",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_click_on_the_close_button_removes_the_pane_on_the_next_frame",
+  "noriba-gui[test:dispatch_matrix]::sidebar_list_insert_maps_to_list_insert_row",
+  "noriba-gui[test:dispatch_matrix]::sidebar_list_close_maps_to_list_close",
+]
+
+[[item]]
+id = "SLIST-013"
+title = "A row without a target is plain text: clicking its body opens nothing, its button types its text, it is marked not openable, its label is drawn in the dimmer token, its body draws no hover while it keeps its hit target, its geometry is the same as an openable row's, and its tooltip still shows the full label"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::list_ops::a_row_without_a_target_opens_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::the_button_of_a_row_without_a_target_types_its_text",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_row_without_a_target_is_not_openable",
+  "noriba-gui[lib]::widget_tree::draw::sidebar::tests::a_plain_text_row_body_draws_no_hover_but_keeps_its_hit_target",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::with_openable_sets_flags_and_a_missing_flag_is_openable",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::openable_flags_do_not_change_geometry",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::a_row_without_a_target_draws_its_label_in_the_dimmer_token",
+  "noriba-gui[lib]::app::tests::tooltip::a_plain_text_list_row_still_shows_its_full_label",
+]
+
+[[item]]
+id = "SLIST-014"
+title = "Wheel and tooltips: a wheel over the list pane scrolls the list and not the panel, over the panel above it still scrolls the panel, a wheel up at the top is a no-op, the next frame clamps a list scrolled past its end, and repeated wheel down on long three-line labels reaches the placed maximum; a row's tooltip is its full label, the buttons name what they do, and a stale row id has no tooltip"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::sidebar_scroll::a_wheel_over_the_list_pane_scrolls_the_list_and_not_the_panel",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::a_wheel_over_the_panel_above_the_pane_still_scrolls_the_panel",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::a_wheel_up_at_the_top_of_the_list_is_a_noop",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::the_next_frame_clamps_a_list_scrolled_past_its_end",
+  "noriba-gui[lib]::app::tests::sidebar_scroll::repeated_wheel_down_on_long_three_line_labels_reaches_placed_max_scroll",
+  "noriba-gui[lib]::app::tests::tooltip::a_list_row_shows_its_full_label",
+  "noriba-gui[lib]::app::tests::tooltip::the_buttons_name_what_they_do",
+  "noriba-gui[lib]::app::tests::tooltip::a_stale_row_id_has_no_tooltip",
+]
+
+[[item]]
+id = "SLIST-015"
+title = "Pixel: the expanded sidebar with a list of four rows in the lower part of the panel (labels of one, two and three lines, the third elided in the middle, and a one-line row without a target) (sidebar-list) and the gallery's sidebar section with its list cards match the blessed baselines; the scene's labels wrap to one, two, three and one lines"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:pixel-gui",
+  "gate:pixel-gallery",
+  "noriba-gui[test:pixel_snapshots]::sidebar_list_scene_labels_wrap_to_one_two_and_three_lines",
+]
+
+[[item]]
+id = "SLIST-016"
+title = "Feeding the list from a real shell and using it by hand"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/list_input.rs",
+  "crates/noriba-gui/src/app/list_ops.rs",
+  "crates/noriba-gui/src/app/list_ipc.rs",
+  "crates/noriba-gallery/src/widgets/sidebar_list_pane.rs",
+]
+steps = """
+1. In a noriba terminal, in a folder with a README.md, run `ls | noriba-cli list set --title ls` (PowerShell on Windows, the login shell on macOS): the list appears in the lower part of the sidebar panel under `LS · <n>`
+2. Click the README.md row: the file opens in this terminal's viewer. On Windows the header, the dashes line and the folder rows are dimmer and clicking them does nothing
+3. Click the button at the right of the README.md row: `README.md` is typed at the prompt with no Enter, and typing goes on in the terminal
+4. Run `printf 'Issue 298\\thttps://github.com/tablyrocks/noriba/issues/298\\n' | noriba-cli list set` (or the PowerShell equivalent with a tab): clicking the row asks before navigating, then the page opens in the in-app browser
+5. Switch to another terminal: the pane goes away; switch back: it returns. Click the pane's close button: the pane goes away; `noriba-cli list clear` does the same
+"""
+expect = "Rows open what they name, plain-text rows open nothing, the button types without Enter, and the list follows its terminal"
+
+[[item]]
+id = "SLIST-017"
+title = "A list row's file path that is not valid Unicode is refused"
+introduced = "v0.11.0"
+os = ["macos"]
+kind = "auto"
+tests = ["noriba-viewer[lib]::list::tests::a_path_that_is_not_unicode_is_refused"]

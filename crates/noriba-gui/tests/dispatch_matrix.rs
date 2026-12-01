@@ -278,3 +278,44 @@ fn browser_header_widgets_map_to_their_actions() {
         Some(WidgetAction::PaneSwitch(t, PaneFront::Web))
     );
 }
+
+#[test]
+fn sidebar_list_row_maps_to_list_open_row_with_shift_from_mods() {
+    let action = widget_id_to_action(WidgetId::SidebarListRow(7, 2), 0.0, 0.0, None, &ctx());
+    assert_eq!(
+        action,
+        Some(WidgetAction::ListOpenRow {
+            rev: 7,
+            index: 2,
+            shift: false,
+        })
+    );
+    let shift_ctx = ClickCtx {
+        mods: noriba_gui::window::MOD_SHIFT,
+        ..ctx()
+    };
+    let shifted = widget_id_to_action(WidgetId::SidebarListRow(7, 2), 0.0, 0.0, None, &shift_ctx);
+    assert_eq!(
+        shifted,
+        Some(WidgetAction::ListOpenRow {
+            rev: 7,
+            index: 2,
+            shift: true,
+        })
+    );
+}
+
+#[test]
+fn sidebar_list_insert_maps_to_list_insert_row() {
+    let action = widget_id_to_action(WidgetId::SidebarListInsert(7, 2), 0.0, 0.0, None, &ctx());
+    assert_eq!(
+        action,
+        Some(WidgetAction::ListInsertRow { rev: 7, index: 2 })
+    );
+}
+
+#[test]
+fn sidebar_list_close_maps_to_list_close() {
+    let action = widget_id_to_action(WidgetId::SidebarListClose(7), 0.0, 0.0, None, &ctx());
+    assert_eq!(action, Some(WidgetAction::ListClose { rev: 7 }));
+}

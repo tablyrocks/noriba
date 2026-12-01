@@ -24,7 +24,7 @@ fn err(line: &[&str]) -> String {
     err_of(parse(line))
 }
 
-const GROUPS: [Group; 3] = [Group::View, Group::Msg, Group::Terminal];
+const GROUPS: [Group; 4] = [Group::View, Group::Msg, Group::Terminal, Group::List];
 
 #[test]
 fn every_child_answers_help_and_h() {
@@ -122,6 +122,8 @@ fn group_help_and_bare_group() {
         (&["msg", "-h"][..], Group::Msg),
         (&["term", "--help"][..], Group::Terminal),
         (&["terminal", "-h"][..], Group::Terminal),
+        (&["list", "--help"][..], Group::List),
+        (&["list", "-h"][..], Group::List),
     ] {
         assert_eq!(ok(line), Cli::Help(HelpTopic::Group(g)), "{line:?}");
     }

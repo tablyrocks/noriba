@@ -11,6 +11,8 @@ pub enum LinkOrigin {
     TerminalText,
     /// An OSC 8 hyperlink and the text the user sees on it.
     Osc8 { shown: String },
+    /// #298: a row of a terminal's sidebar list and the label shown on it.
+    List { shown: String },
     /// A Markdown link; `None`: an image-only link or an old page.
     Markdown { text: Option<String> },
     /// A PDF link annotation: always "different".
@@ -67,7 +69,7 @@ pub fn link_route(
     }
     let same = match origin {
         LinkOrigin::TerminalText => true,
-        LinkOrigin::Osc8 { shown } => shown_matches(shown, url),
+        LinkOrigin::Osc8 { shown } | LinkOrigin::List { shown } => shown_matches(shown, url),
         LinkOrigin::Markdown { text } => text.as_deref().is_some_and(|t| shown_matches(t, url)),
         LinkOrigin::Pdf | LinkOrigin::OldPage => false,
     };
@@ -266,6 +268,18 @@ mod tests {
             );
             assert_eq!(
                 link_route(
+                    &LinkOrigin::List {
+                        shown: target.into()
+                    },
+                    &u,
+                    false,
+                    n
+                ),
+                confirm,
+                "{target}"
+            );
+            assert_eq!(
+                link_route(
                     &LinkOrigin::Markdown {
                         text: Some(target.into())
                     },
@@ -311,6 +325,27 @@ mod tests {
                 n
             ),
             same
+        );
+    }
+
+    #[test]
+    fn a_list_row_confirms_unless_its_label_is_the_url() {
+        let u = url("https://example.com/i/12");
+        let n = OpenLinksIn::Noriba;
+        let label = |s: &str| LinkOrigin::List { shown: s.into() };
+        assert_eq!(
+            link_route(&label("#12 Fix the bug"), &u, false, n),
+            LinkRoute::Browser { confirm: true }
+        );
+        assert_eq!(
+            link_route(&label("https://example.com/i/12"), &u, false, n),
+            LinkRoute::Browser { confirm: false }
+        );
+        assert_eq!(link_route(&label("#12"), &u, true, n), LinkRoute::System);
+        let idn = url("https://xn--e1afmkfd.example/");
+        assert_eq!(
+            link_route(&label("https://xn--e1afmkfd.example/"), &idn, false, n),
+            LinkRoute::Browser { confirm: true }
         );
     }
 }

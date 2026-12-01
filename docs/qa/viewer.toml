@@ -433,8 +433,8 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_messages::percent_encoded_relative_links_open_and_dotdot_stays_refused",
   "noriba-gui[lib]::app::tests::viewer_messages::scroll_is_remembered_and_focus_terminal_moves_focus",
   "noriba-gui[lib]::app::tests::viewer_messages::malformed_messages_are_ignored",
-  "noriba-gui[lib]::viewer::url::tests::accepts_plain_http_and_https",
-  "noriba-gui[lib]::viewer::url::tests::refuses_everything_else",
+  "noriba-viewer[lib]::web::link_gate::tests::accepts_plain_http_and_https",
+  "noriba-viewer[lib]::web::link_gate::tests::refuses_everything_else",
   "noriba-gui[lib]::app::tests::viewer_messages::a_scroll_for_another_document_version_is_ignored",
 ]
 

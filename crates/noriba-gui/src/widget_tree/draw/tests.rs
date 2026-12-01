@@ -52,6 +52,7 @@ fn fixture_tree() -> WidgetTree {
                 current_heading: Some("GENERAL · 1".into()),
                 elsewhere_heading: None,
                 drag: None,
+                list: None,
             },
             WidgetNode::Splitter {
                 rect: Rect::new(288.0, 0.0, 6.0, 800.0),

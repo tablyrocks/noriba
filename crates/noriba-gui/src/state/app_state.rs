@@ -101,6 +101,8 @@ pub struct AppState {
     pub window_state: WindowState,
     /// v0.5.0: per-terminal file viewer state.
     pub viewer: crate::viewer::state::ViewerHub,
+    /// #298: per-terminal sidebar list state (runtime only).
+    pub lists: crate::state::list::ListHub,
     /// #169: per-terminal in-app browser state (runtime; the URL is persisted
     /// through `persist`, never stored in `TerminalSpec`).
     pub browser: crate::browser::state::BrowserHub,
@@ -169,6 +171,7 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            lists: Default::default(),
             browser: Default::default(),
             pane_front: HashMap::new(),
             remote: Default::default(),
@@ -213,6 +216,7 @@ impl AppState {
             active_notice: None,
             window_state: WindowState::boot(),
             viewer: Default::default(),
+            lists: Default::default(),
             browser: Default::default(),
             pane_front: HashMap::new(),
             remote: Default::default(),
@@ -335,6 +339,7 @@ impl AppState {
         self.viewer.forget(tid);
         self.browser.forget(tid);
         self.pane_front.remove(&tid);
+        self.lists.forget(tid);
     }
 
     /// Remove `tid` from its owning project and hand back the terminal

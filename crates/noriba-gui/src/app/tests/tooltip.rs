@@ -416,3 +416,119 @@ fn new_terminal_label_names_the_platform_shortcut() {
     );
     assert_eq!(new_terminal_label(ShortcutScheme::Mac), "New Terminal (⌘T)");
 }
+
+#[test]
+fn a_list_row_shows_its_full_label() {
+    let mut f = fx();
+    let tid = f.app.state().active_terminal.expect("active terminal");
+    let full_label = "Issue #298: a very long label that will be elided in the sidebar pane";
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Issues".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: full_label.into(),
+            open: Some(noriba_viewer::list::ListOpen::Url {
+                url: "https://example.com/issues/298".into(),
+            }),
+            insert: "#298".into(),
+        }],
+    );
+    f.app.render().unwrap();
+    let rev = f.app.state().lists.get(tid).unwrap().rev;
+    f.hover(&WidgetId::SidebarListRow(rev, 0));
+    let shown = f.shown().expect("tooltip for list row");
+    assert_eq!(shown.0, full_label);
+    assert!(!shown.0.contains("https://"));
+}
+
+#[test]
+fn a_plain_text_list_row_still_shows_its_full_label() {
+    let mut f = fx();
+    let tid = f.app.state().active_terminal.expect("active terminal");
+    let full_label = "Mode  LastWriteTime  Length Name  and a tail long enough to be elided";
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Files".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: full_label.into(),
+            open: None,
+            insert: full_label.into(),
+        }],
+    );
+    f.app.render().unwrap();
+    let rev = f.app.state().lists.get(tid).unwrap().rev;
+    f.hover(&WidgetId::SidebarListRow(rev, 0));
+    assert_eq!(
+        f.shown().expect("tooltip for a plain-text row").0,
+        full_label
+    );
+}
+
+#[test]
+fn the_buttons_name_what_they_do() {
+    let mut f = fx();
+    let tid = f.app.state().active_terminal.expect("active terminal");
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Issues".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: "First".into(),
+            open: Some(noriba_viewer::list::ListOpen::Url {
+                url: "https://example.com/1".into(),
+            }),
+            insert: "1".into(),
+        }],
+    );
+    f.app.render().unwrap();
+    let rev = f.app.state().lists.get(tid).unwrap().rev;
+
+    f.hover(&WidgetId::SidebarListInsert(rev, 0));
+    assert_eq!(
+        f.shown().as_ref().map(|(s, _)| s.as_str()),
+        Some(noriba_gallery::widgets::SidebarListPane::INSERT_LABEL)
+    );
+
+    f.hover(&WidgetId::SidebarListClose(rev));
+    assert_eq!(
+        f.shown().as_ref().map(|(s, _)| s.as_str()),
+        Some(noriba_gallery::widgets::SidebarListPane::CLOSE_LABEL)
+    );
+}
+
+#[test]
+fn a_stale_row_id_has_no_tooltip() {
+    let mut f = fx();
+    let tid = f.app.state().active_terminal.expect("active terminal");
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Issues".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: "First".into(),
+            open: Some(noriba_viewer::list::ListOpen::Url {
+                url: "https://example.com/1".into(),
+            }),
+            insert: "1".into(),
+        }],
+    );
+    f.app.render().unwrap();
+    let rev = f.app.state().lists.get(tid).unwrap().rev;
+    // Replace the list without rendering so `hits` still holds `rev`.
+    f.app.state_mut().lists.set(
+        tid,
+        Some("Issues".into()),
+        vec![noriba_viewer::list::ListRow {
+            label: "Second".into(),
+            open: Some(noriba_viewer::list::ListOpen::Url {
+                url: "https://example.com/2".into(),
+            }),
+            insert: "2".into(),
+        }],
+    );
+
+    f.hover(&WidgetId::SidebarListRow(rev, 0));
+    assert_eq!(f.shown(), None);
+    f.hover(&WidgetId::SidebarListInsert(rev, 0));
+    assert_eq!(f.shown(), None);
+    f.hover(&WidgetId::SidebarListClose(rev));
+    assert_eq!(f.shown(), None);
+}

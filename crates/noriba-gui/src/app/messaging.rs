@@ -151,6 +151,9 @@ impl App {
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
                 IpcStep::Reply(self.answer_terminal_request(req))
             }
+            IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
+                IpcStep::Reply(self.answer_list_request(req))
+            }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }
@@ -280,6 +283,9 @@ Viewers: {}",
             }
             IpcRequest::TerminalOpen { .. } | IpcRequest::TerminalClose { .. } => {
                 unreachable!("terminal requests are answered by answer_terminal_request")
+            }
+            IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
+                unreachable!("list requests are answered by answer_list_request")
             }
             IpcRequest::OpenUrl { .. } => {
                 unreachable!("web page requests are answered by dispatch_ipc_request")

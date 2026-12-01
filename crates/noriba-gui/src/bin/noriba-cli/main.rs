@@ -9,11 +9,12 @@
 //!
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
 //! (making path arguments absolute), `stdin_message` (the bounded read of a
-//! piped message, #294), `web` (web URL arguments, #169) and `ipc` (the round
-//! trip to noriba).
+//! piped message, #294), `list_input` (sidebar list rows, #298), `web` (web
+//! URL arguments, #169) and `ipc` (the round trip to noriba).
 
 mod args;
 mod ipc;
+mod list_input;
 mod paths;
 mod stdin_message;
 mod usage;
@@ -24,21 +25,21 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
+use noriba_viewer::protocol::{IpcRequest, MAX_REQUEST_BYTES, decode_response, encode_request};
 
 use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
-use stdin_message::{NoInput, read_all};
+use stdin_message::{NoInput, StdinError, list_read_failure, read_all, read_all_strict};
 use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
 
 /// How long past the host's own reply deadline the CLI keeps waiting.
 const TIMEOUT_SLACK_SECS: u64 = 5;
 
-/// How long `msg send` without <MSG> waits for stdin to start (#294): a
-/// heredoc, a file or an `echo` arrives in milliseconds, while an agent
-/// harness may hold an open pipe that never delivers anything.
+/// How long `msg send` without <MSG> and `list set` without `-` wait for stdin
+/// to start (#294, #298): a heredoc, a file or an `echo` arrives in milliseconds,
+/// while an agent harness may hold an open pipe that never delivers anything.
 const STDIN_FIRST_WAIT: Duration = Duration::from_secs(5);
 
 fn emit(w: &mut impl Write, text: &str) {
@@ -140,6 +141,11 @@ fn main() -> ExitCode {
     let terminal_sub = match &cli {
         Cli::TerminalOpen { .. } => Some("open"),
         Cli::TerminalClose { .. } => Some("close"),
+        _ => None,
+    };
+    let list_sub = match &cli {
+        Cli::ListSet { .. } => Some("set"),
+        Cli::ListClear => Some("clear"),
         _ => None,
     };
     let is_terminal_open = matches!(cli, Cli::TerminalOpen { .. });
@@ -281,6 +287,65 @@ fn main() -> ExitCode {
             terminal,
             target_id,
         },
+        Cli::ListClear => IpcRequest::ListClear { terminal },
+        Cli::ListSet { title, to_eof } => {
+            let raw = if to_eof {
+                // `-` asks for stdin however long it takes, a TTY included.
+                match read_all_strict(std::io::stdin(), None) {
+                    Ok(raw) => raw,
+                    // Without a wait there is no `NoInput`.
+                    Err(StdinError::NoInput) => return list_stdin_failure("no input"),
+                    Err(StdinError::Failed(reason)) => return list_stdin_failure(&reason),
+                }
+            } else if atty_stdin() {
+                err(
+                    "noriba-cli list set: pipe the rows on stdin, one per line: <label><TAB><target>\n",
+                );
+                return ExitCode::from(2);
+            } else {
+                // #294: a pipe nobody writes to and nobody closes must not
+                // hold the command forever.
+                match read_all_strict(std::io::stdin(), Some(STDIN_FIRST_WAIT)) {
+                    Ok(raw) => raw,
+                    Err(StdinError::Failed(reason)) => return list_stdin_failure(&reason),
+                    Err(StdinError::NoInput) => {
+                        err(&format!(
+                            "noriba-cli list set: no rows arrived on stdin within {} s\n\
+                             pass - to wait for stdin to end\n",
+                            STDIN_FIRST_WAIT.as_secs()
+                        ));
+                        return ExitCode::from(2);
+                    }
+                }
+            };
+            let Ok(text) = String::from_utf8(raw) else {
+                err("noriba-cli list set: the input is not valid UTF-8\n");
+                return ExitCode::from(2);
+            };
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let distro = std::env::var("WSL_DISTRO_NAME").ok();
+            let rows =
+                match list_input::parse_rows(&text, &cwd, distro.as_deref(), &|p| p.is_file()) {
+                    Ok(rows) => rows,
+                    Err(reason) => {
+                        err(&format!("noriba-cli list set: {reason}\n"));
+                        return ExitCode::from(2);
+                    }
+                };
+            if let Err(e) = noriba_viewer::list::validate(title.as_deref(), &rows) {
+                err(&format!("noriba-cli list set: {e}\n"));
+                return ExitCode::from(2);
+            }
+            if rows.is_empty() {
+                IpcRequest::ListClear { terminal }
+            } else {
+                IpcRequest::ListSet {
+                    terminal,
+                    title,
+                    rows,
+                }
+            }
+        }
     };
 
     let line = match encode_request(&request) {
@@ -290,6 +355,15 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // #298: noriba reads at most this much; say so here instead of
+    // letting it answer "request too large".
+    if matches!(request, IpcRequest::ListSet { .. }) && line.len() > MAX_REQUEST_BYTES {
+        err(&format!(
+            "noriba-cli list set: the list is too large ({} bytes; {MAX_REQUEST_BYTES} at most)\n",
+            line.len()
+        ));
+        return ExitCode::from(2);
+    }
 
     let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
     match round_trip_retrying(&endpoint, &line, timeout) {
@@ -309,16 +383,21 @@ fn main() -> ExitCode {
             }
             Ok(r) => {
                 let error = r.error.unwrap_or_else(|| "refused".into());
-                match (view_sub, terminal_sub) {
+                match (view_sub, terminal_sub, list_sub) {
                     // An older noriba does not know the op at all.
-                    (Some(sub), _) if error.starts_with("bad request: unknown variant") => {
+                    (Some(sub), _, _) if error.starts_with("bad request: unknown variant") => {
                         err(&format!(
                             "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
                         ))
                     }
-                    (_, Some(sub)) if error.starts_with("bad request: unknown variant") => {
+                    (_, Some(sub), _) if error.starts_with("bad request: unknown variant") => {
                         err(&format!(
                             "noriba-cli: this noriba does not support `terminal {sub}` (update noriba)\n"
+                        ))
+                    }
+                    (_, _, Some(sub)) if error.starts_with("bad request: unknown variant") => {
+                        err(&format!(
+                            "noriba-cli: this noriba does not support `list {sub}` (update noriba)\n"
                         ))
                     }
                     _ => err(&format!("noriba-cli: {error}\n")),
@@ -339,6 +418,13 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// #298: a stdin that cannot be read is an error, not "no rows": the latter
+/// clears the list.
+fn list_stdin_failure(reason: &str) -> ExitCode {
+    err(&list_read_failure(reason));
+    ExitCode::from(1)
 }
 
 fn atty_stdin() -> bool {

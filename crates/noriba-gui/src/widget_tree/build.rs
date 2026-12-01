@@ -8,7 +8,8 @@ use noriba_gallery::primitives::{InteractionState, Rect, TruncateMode};
 use noriba_gallery::widgets::{
     HeaderAction, PanelSection, PreviewCard as GalleryPreviewCard,
     PreviewCarousel as GalleryPreviewCarousel, PreviewsButton, ProjectRail as GalleryProjectRail,
-    RailTile, Sidebar as GallerySidebar, SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
+    RailTile, Sidebar as GallerySidebar, SidebarListPane as GallerySidebarListPane,
+    SidebarPanel as GallerySidebarPanel, SidebarPanelHit,
     TerminalListItem as GalleryTerminalListItem, heading_text,
 };
 
@@ -26,7 +27,8 @@ use crate::widget_tree::elsewhere::{
     NotableKind, age_text, collect_notables, sort_notables, state_badges,
 };
 use crate::widget_tree::node::{
-    PreviewCardLayout, RailTileRow, RemoteMark, TerminalRow, ViewerHeaderView, WidgetNode,
+    PreviewCardLayout, RailTileRow, RemoteMark, SidebarListNode, TerminalRow, ViewerHeaderView,
+    WidgetNode,
 };
 use crate::widget_tree::remote_input::remote_input_panel_node;
 
@@ -339,6 +341,8 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 ///
 /// `home` is what `display_cwd_path` abbreviates to `~` (`App` passes its
 /// cached `dirs::home_dir()`; tests pass a fixed path).
+/// When expanded and the active local terminal has a list, also builds its
+/// `SidebarListNode` and clamps its `scroll_y` back into `state.lists`.
 fn build_sidebar_node(
     state: &mut AppState,
     rect: Rect,
@@ -397,6 +401,29 @@ fn build_sidebar_node(
     let elsewhere_heading =
         (!elsewhere.is_empty()).then(|| heading_text("ELSEWHERE", elsewhere.len()));
 
+    // #298: the active terminal's list, shown under the panel. A remote
+    // terminal is never in `find_terminal`, so it never has one.
+    let (list_meta, list_pane) = (!collapsed)
+        .then_some(state.active_terminal)
+        .flatten()
+        .and_then(|tid| {
+            let spec = state.find_terminal(tid)?;
+            let list = state.lists.get(tid)?;
+            if list.rows.is_empty() {
+                return None;
+            }
+            let alive = spec.status == TerminalStatus::Alive;
+            let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
+            let openable: Vec<bool> = list.rows.iter().map(|r| r.open.is_some()).collect();
+            let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
+            let pane = GallerySidebarListPane::unplaced(heading, labels)
+                .with_openable(&openable)
+                .with_scroll_y(list.scroll_y)
+                .with_insert_enabled(alive);
+            Some((Some((tid, list.rev, alive)), Some(pane)))
+        })
+        .unwrap_or((None, None));
+
     let mut panel = GallerySidebarPanel::new(Rect::default());
     if let Some(heading) = &current_heading {
         panel = panel.with_current(placeholder_section(heading, current.len()));
@@ -404,13 +431,17 @@ fn build_sidebar_node(
     if let Some(heading) = &elsewhere_heading {
         panel = panel.with_elsewhere(placeholder_section(heading, elsewhere.len()));
     }
-    let mut sidebar = GallerySidebar::new(rect, collapsed)
-        .with_rail(
-            GalleryProjectRail::new(Rect::default())
-                .with_tiles(rail_tiles)
-                .with_scroll_y(state.rail_scroll_y),
-        )
-        .with_panel(panel.with_scroll_y(state.panel_scroll_y));
+    let mut sidebar = GallerySidebar::new(rect, collapsed).with_rail(
+        GalleryProjectRail::new(Rect::default())
+            .with_tiles(rail_tiles)
+            .with_scroll_y(state.rail_scroll_y),
+    );
+
+    if let Some(pane) = list_pane {
+        sidebar = sidebar.with_list(pane);
+    }
+
+    sidebar = sidebar.with_panel(panel.with_scroll_y(state.panel_scroll_y));
 
     if std::mem::take(&mut state.sidebar_reveal_pending) {
         if let Some(index) = state
@@ -461,6 +492,22 @@ fn build_sidebar_node(
         })
         .collect();
 
+    let list = match (list_meta, sidebar.list) {
+        (Some((tid, rev, alive)), Some(pane)) => {
+            state.lists.set_scroll_y(tid, pane.scroll_y);
+            Some(SidebarListNode {
+                tid,
+                rev,
+                heading: pane.heading,
+                openable: pane.rows.iter().map(|r| r.openable).collect(),
+                rows: pane.rows.into_iter().map(|r| r.label).collect(),
+                scroll_y: pane.scroll_y,
+                insert_enabled: alive,
+            })
+        }
+        _ => None,
+    };
+
     WidgetNode::Sidebar {
         rect,
         collapsed,
@@ -472,6 +519,7 @@ fn build_sidebar_node(
         current_heading,
         elsewhere_heading,
         drag: None,
+        list,
     }
 }
 
@@ -704,6 +752,10 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
 #[cfg(test)]
 #[path = "build_sidebar_tests.rs"]
 mod sidebar_tests;
+
+#[cfg(test)]
+#[path = "build_sidebar_list_tests.rs"]
+mod sidebar_list_tests;
 
 #[cfg(test)]
 #[path = "build_tooltip_tests.rs"]
