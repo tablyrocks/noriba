@@ -10,4 +10,5 @@ tmp/
 .claude/worktrees/
 .claude/skills/*
 !.claude/skills/noriba-issue-tracking/
+!.claude/skills/noriba-bugfix-autopilot/
 .codex/
