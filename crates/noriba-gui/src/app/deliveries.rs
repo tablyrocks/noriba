@@ -155,8 +155,16 @@ impl App {
             }
         }
         self.frame_deadlines.disarm(DeadlineKind::Delivery);
-        if let Some(at) = earliest {
-            self.arm_frame_deadline(DeadlineKind::Delivery, at);
+        // Ask for this deadline itself, not the earliest: while the window is hidden a past
+        // deadline of another kind stays armed (only Phase B clears it), and asking for that one
+        // redraws at once on macOS, so Phase A would spin until the queue stops waiting.
+        if let Some(at) = earliest
+            && self
+                .frame_deadlines
+                .arm(DeadlineKind::Delivery, at, now)
+                .is_some()
+        {
+            self.window().request_frame_at(at);
         }
         if wrote {
             self.mark_dirty();

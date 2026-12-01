@@ -1248,3 +1248,13 @@ kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::usage::tests::send_help_tells_about_the_stdin_wait_and_the_dash",
 ]
+
+[[item]]
+id = "MSG-069"
+title = "A waiting delivery asks the window for its own time, not for the earliest armed deadline (#288): on a hidden window a past deadline of another kind stays armed, and asking for that one would redraw at once on macOS and spin Phase A until the gate opens"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_gate::a_waiting_delivery_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window",
+]
