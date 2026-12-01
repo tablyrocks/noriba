@@ -38,7 +38,7 @@
 **Interfaces:**
 - Produces: private `struct OpenDraw<'a>` in `bake.rs`. No public interface changes.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   Append this test at the end of `mod tests` in `crates/noriba-render/src/d2d/bake.rs` (after `bake_inside_an_open_frame_keeps_earlier_draws`, inside the module's closing brace), exactly as written:
 
@@ -103,7 +103,7 @@
       }
   ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
   Run: `cargo test -p noriba-render --lib d2d::bake::tests`
 
@@ -121,7 +121,7 @@
   test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out
   ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
   In `bake_scaled`, replace
 
@@ -203,7 +203,7 @@
 
   Keep the SAFETY comment above the `unsafe` block of `bake_scaled` (it stays true: the pair is now closed by the guard on every path).
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
   ```
   cargo test -p noriba-render --lib d2d::
@@ -215,7 +215,7 @@
 
   Expected: every `d2d::` test passes, the new one included (21 in the prototype run; the intended panic message of the draw closure still appears in the test's captured output); clippy, both checks and the format check are clean.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
   Commit: `fix(render): end the draw and reset the bake context when the draw closure unwinds (#45)`
 
@@ -238,9 +238,9 @@ Append one `[[item]]` row at the end of `docs/qa/render.toml`, in the format of 
 
 The title claims only what the test proves under the Rule of Proof (`.agents/rules/process.md`): after the draw closure of a scaled bake panics, the bake context is back at 96 DPI with no target bound, and the next bake inside an open frame succeeds and draws its bitmap. Do not claim anything about the main context, the glyph or layer caches, or device loss, and do not write "fully reset" or "safe to reuse": the guard restores the draw state, the target and the DPI only (a transform or a clip the closure left behind is outside #45).
 
-- [ ] **Step 1:** Add the row.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit `docs(qa): add the bake unwind row (#45)` and push.
+- [x] **Step 1:** Add the row.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit `docs(qa): add the bake unwind row (#45)` and push.
 
 ### Task 3: Documents made stale by the fix
 
@@ -250,6 +250,6 @@ The title claims only what the test proves under the Rule of Proof (`.agents/rul
 
 Search `.agents/rules/invariants.md` and `docs/guide/` for a statement about the bake context (`BakeContext`, `bake_scaled`, "bake context") that the fix makes wrong. When nothing there describes the old behaviour, say so in the task report and change nothing there. The module docs of `bake.rs` describe the BeginDraw/EndDraw state of the context: add one sentence saying that a bake leaves the context outside a draw, without a target and at 96 DPI, also when the draw closure unwinds (#45). Keep to those three things; do not write that the context is fully reset. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
 
-- [ ] **Step 1:** Search the two places; add the sentence to the module docs of `bake.rs`.
-- [ ] **Step 2:** Run `cargo test -p noriba-render --lib d2d::bake::tests`, `cargo fmt --all --check` and `cargo xtask qa lint`.
-- [ ] **Step 3:** Commit `docs(render): say that a bake resets its context when the draw closure unwinds (#45)` and push.
+- [x] **Step 1:** Search the two places; add the sentence to the module docs of `bake.rs`.
+- [x] **Step 2:** Run `cargo test -p noriba-render --lib d2d::bake::tests`, `cargo fmt --all --check` and `cargo xtask qa lint`.
+- [x] **Step 3:** Commit `docs(render): say that a bake resets its context when the draw closure unwinds (#45)` and push.
