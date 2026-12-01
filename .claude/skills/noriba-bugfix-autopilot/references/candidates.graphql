@@ -1,0 +1,24 @@
+query($endCursor: String) {
+  organization(login: "tablyrocks") {
+    projectV2(number: 3) {
+      items(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+          content {
+            ... on Issue {
+              number
+              title
+              state
+              issueType { name }
+              labels(first: 20) { nodes { name } }
+              closedByPullRequestsReferences(first: 5) { nodes { number state } }
+              comments(last: 100) { nodes { body authorAssociation } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
