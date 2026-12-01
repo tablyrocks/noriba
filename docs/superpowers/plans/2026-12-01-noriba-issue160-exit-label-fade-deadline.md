@@ -42,7 +42,7 @@
 **Interfaces:**
 - Produces: `pub const RESIDUAL_FADE_AFTER: Duration` in `crate::state::session_status`; `pub(super) fn shown_exit_label_end(&self, now: Instant) -> Option<Instant>` on `App`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   Create `crates/noriba-gui/src/app/tests/exit_label.rs` with exactly this content:
 
@@ -128,7 +128,7 @@
 
   In `crates/noriba-gui/src/app/tests/mod.rs`, add `mod exit_label;` on the line after `mod delivery_gate;` (the list is alphabetical).
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
   Run: `cargo test -p noriba-gui --lib app::tests::exit_label`
 
@@ -146,7 +146,7 @@
 
   `a_faded_exit_label_arms_no_deadline` passes before the fix on purpose: it guards against a fix that arms for every `Finished` status.
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
   **3a. `crates/noriba-gui/src/state/session_status.rs`:** delete the line `const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);` at the top of the body of `main_terminal_status_label`, and add this module-level item directly above the doc comment that starts with ``/// Lives here rather than alongside `StatusLabel` in `noriba-gallery` `` (keep every existing comment):
 
@@ -230,7 +230,7 @@
 
   Two comments in other files name what this step changes; touch each with one line and nothing else: the doc comment of `DeadlineKind::StatusLabel` in `crates/noriba-gui/src/app/frame_deadlines.rs` (it lists only the counting labels; add the exit label's end, #160), and the doc comment of `tree_has_status_label` in `crates/noriba-gui/src/app/badges.rs` (it says "`RESIDUAL_FADE_AFTER` in `main_terminal_status_label`"; the constant is now a module item of `session_status`).
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
   ```
   cargo test -p noriba-gui --lib app::tests::exit_label
@@ -242,7 +242,7 @@
 
   Expected: both `exit_label` tests pass (the first takes about 2 s: it waits for the real 3 s boundary); the neighbouring tests pass (`wait_label` and `remote_sync` hold the idle, hidden-window and remote cases of the function being changed); both checks and the format check are clean.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
   Commit: `fix(gui): arm a frame deadline for the end of the main header's exit label (#160)`
 
@@ -266,9 +266,9 @@ Append one `[[item]]` row at the end of the file with the id `MARKS-011` (the fi
 
 The title claims only what the two tests prove under the Rule of Proof (`.agents/rules/process.md`): in an unfocused window with no output, the main header's exit label arms a `StatusLabel` deadline shortly after 3 s from the finish, the frame at that deadline drops the label and leaves no deadline, and a label already gone arms none. Do not claim the hidden-window, wait, standby, dead or remote cases.
 
-- [ ] **Step 1:** Add the row.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit `docs(qa): add the exit label deadline row (#160)` and push.
+- [x] **Step 1:** Add the row.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit `docs(qa): add the exit label deadline row (#160)` and push.
 
 ### Task 3: Documents made stale by the fix
 
@@ -280,6 +280,6 @@ The bullet "Header Label Tick (#158)" in `.agents/rules/invariants.md` says the 
 
 Search `docs/guide/` for a description of the exit label's lifetime; when nothing there describes the old behaviour, say so in the task report and change nothing there. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
 
-- [ ] **Step 1:** Update the invariants bullet; check `docs/guide/`.
-- [ ] **Step 2:** Run `cargo xtask qa lint` and `cargo fmt --all --check`.
-- [ ] **Step 3:** Commit `docs(rules): describe the exit label's deadline in the header label tick invariant (#160)` and push.
+- [x] **Step 1:** Update the invariants bullet; check `docs/guide/`.
+- [x] **Step 2:** Run `cargo xtask qa lint` and `cargo fmt --all --check`.
+- [x] **Step 3:** Commit `docs(rules): describe the exit label's deadline in the header label tick invariant (#160)` and push.
