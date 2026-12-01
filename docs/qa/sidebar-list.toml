@@ -158,6 +158,24 @@ tests = [
   "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::draw_emits_nothing_for_zero_size_and_clips_to_pane_rect",
   "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::row_rects_stack_without_overlap_and_200_row_hit_test",
   "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::unplaced_with_scroll_y_defers_clamp_until_with_list",
+]
+tests_windows = [
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_list_takes_the_lower_part_of_the_panel_slot",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_panel_after_with_list_keeps_the_shrunk_slot_and_reclamps_the_scroll",
+  "noriba-gallery[lib]::widgets::sidebar::tests::a_list_given_to_a_collapsed_card_or_without_rows_is_ignored",
+  "noriba-gallery[lib]::widgets::sidebar::tests::with_list_sanitizes_negative_and_nan_card_heights",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_keeps_one_to_three_lines_unchanged",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_elides_four_or_more_lines_in_the_middle",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::wrap_label_handles_wide_chars_and_tiny_max_cells",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::the_height_follows_the_rows_up_to_half_the_panel",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::the_heading_the_close_button_and_the_rows_have_fixed_places",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::variable_height_rows_stack_and_placed_rewraps",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::a_capped_pane_scrolls_its_rows_and_clamps",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::hit_test_tells_the_button_from_the_row_and_misses_what_is_scrolled_out",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::hit_test_handles_short_and_narrow_panes",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::draw_emits_nothing_for_zero_size_and_clips_to_pane_rect",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::row_rects_stack_without_overlap_and_200_row_hit_test",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::unplaced_with_scroll_y_defers_clamp_until_with_list",
   "noriba-gallery[test:sidebar_list_pane_fit]::cells_for_width_fits_the_label_area_in_the_real_font",
 ]
 
@@ -168,6 +186,19 @@ introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_active_terminals_list_becomes_the_pane_node",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::no_list_no_active_terminal_or_a_collapsed_sidebar_builds_no_pane",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_default_heading_is_list",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_scroll_is_clamped_and_written_back",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_panel_rows_are_placed_in_the_shrunk_panel",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::an_exited_terminal_disables_the_insert_buttons",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_long_label_makes_the_pane_taller_than_a_short_one",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::reveal_and_subsequent_frames_clamp_panel_scroll_against_the_shrunk_slot",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::wrapped_list_scroll_is_not_truncated_to_one_line_heights",
+  "noriba-gui[lib]::widget_tree::draw::sidebar::tests::disabled_insert_button_emits_no_hover_wash",
+  "noriba-gui[lib]::widget_tree::draw::sidebar::tests::close_button_hit_is_clipped_to_short_pane",
+]
+tests_windows = [
   "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_active_terminals_list_becomes_the_pane_node",
   "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::no_list_no_active_terminal_or_a_collapsed_sidebar_builds_no_pane",
   "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_default_heading_is_list",
@@ -209,6 +240,25 @@ tests = [
   "noriba-gui[lib]::app::tests::list_pane_input::a_shift_click_on_a_url_row_asks_for_the_os_browser",
   "noriba-gui[lib]::app::tests::list_pane_input::a_right_or_middle_click_on_a_row_does_nothing",
   "noriba-gui[lib]::app::tests::list_pane_input::a_click_after_the_list_was_replaced_hits_nothing_stale",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::tests::list_ops::a_file_row_opens_in_the_viewer_through_the_probe",
+  "noriba-gui[lib]::app::tests::list_ops::a_file_row_with_a_line_opens_at_that_line",
+  "noriba-gui[lib]::app::tests::list_ops::a_missing_file_shows_file_not_found_and_opens_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::a_folder_asks_before_opening_it_outside",
+  "noriba-gui[lib]::app::tests::list_ops::a_second_click_while_the_probe_runs_adds_no_second_job",
+  "noriba-gui[lib]::app::tests::list_ops::a_url_row_with_a_title_label_asks_before_navigating",
+  "noriba-gui[lib]::app::tests::list_ops::a_url_row_whose_label_is_the_url_opens_without_asking",
+  "noriba-gui[lib]::app::tests::list_ops::an_idn_url_row_always_asks_even_when_label_matches_url",
+  "noriba-gui[lib]::app::tests::list_ops::shift_sends_a_url_row_to_the_os_browser_confirmation",
+  "noriba-gui[lib]::app::tests::list_ops::open_list_row_enforces_validate_link_web_and_refuses_hostile_urls",
+  "noriba-gui[lib]::app::tests::list_ops::a_stale_rev_or_an_index_out_of_range_does_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::the_list_of_a_background_terminal_is_not_reachable",
+  "noriba-gui[lib]::browser::link_route::tests::a_list_row_confirms_unless_its_label_is_the_url",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_left_click_on_the_row_body_starts_the_probe",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_shift_click_on_a_url_row_asks_for_the_os_browser",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_right_or_middle_click_on_a_row_does_nothing",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_click_after_the_list_was_replaced_hits_nothing_stale",
   "noriba-gui[test:dispatch_matrix]::sidebar_list_row_maps_to_list_open_row_with_shift_from_mods",
 ]
 
@@ -219,6 +269,17 @@ introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
+  "noriba-gui[lib]::app::tests::list_ops::the_button_types_the_target_as_written_and_never_enter",
+  "noriba-gui[lib]::app::tests::list_ops::with_bracketed_paste_the_target_is_wrapped_and_still_no_enter",
+  "noriba-gui[lib]::app::tests::list_ops::a_row_that_slipped_past_the_checks_is_still_sanitized",
+  "noriba-gui[lib]::app::tests::list_ops::an_exited_terminal_gets_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::inserting_takes_the_keyboard_back_from_the_viewer",
+  "noriba-gui[lib]::app::tests::list_ops::inserting_takes_the_keyboard_back_from_the_browser",
+  "noriba-gui[lib]::app::tests::list_ops::the_close_button_removes_the_list_and_a_stale_rev_does_not",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_left_click_on_the_button_types_into_the_terminal",
+  "noriba-gui[lib]::app::tests::list_pane_input::a_click_on_the_close_button_removes_the_pane_on_the_next_frame",
+]
+tests_windows = [
   "noriba-gui[lib]::app::tests::list_ops::the_button_types_the_target_as_written_and_never_enter",
   "noriba-gui[lib]::app::tests::list_ops::with_bracketed_paste_the_target_is_wrapped_and_still_no_enter",
   "noriba-gui[lib]::app::tests::list_ops::a_row_that_slipped_past_the_checks_is_still_sanitized",
