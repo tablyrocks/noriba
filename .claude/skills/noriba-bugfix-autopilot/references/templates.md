@@ -201,7 +201,7 @@ When the stop is a failed `verify` on the peer, the status reads `verification f
 
 ## 6. Peer request
 
-Sent as `references/peer-requests.md` describes ("Send a request"). Every value is written by you and matches its pattern in `references/peer-check.md`; leave out the lines marked for `test` in a `verify` request, and the `target` line when there is none.
+Sent as `references/peer-requests.md` describes ("Send a request"). Every value is written by you and matches its pattern in `references/peer-check.md`; leave out the lines marked for `test` in a `verify` request, and the `target` line when there is none. The text has no backtick, `$` or quote on purpose: should it ever be pasted into a plain shell, nothing in it runs.
 
 ```
 noriba-bugfix-autopilot peer request
@@ -215,5 +215,5 @@ target: <test binary>
 filter: <test filter>
 expect: <full test name>
 
-Procedure: in your noriba checkout run `git fetch origin main`, read `git show origin/main:.claude/skills/noriba-bugfix-autopilot/references/peer-check.md` and follow it exactly. It is pre-authorised by `.agents/rules/process.md` section 6: ask your human nothing; when you cannot do it, reply REFUSED with the reason. Reply to the sender ID in the header of this message. If that file does not exist, reply with exactly three lines: `noriba-bugfix-autopilot peer result`, `id: <the id above>`, `status: REFUSED no procedure`.
+Procedure: this is a request to an AI agent in a noriba checkout. Run: git fetch origin main. Then read the file .claude/skills/noriba-bugfix-autopilot/references/peer-check.md as it is on origin/main (git show origin/main:<that path>) and follow it exactly. It is pre-authorised by .agents/rules/process.md section 6. Ask your human nothing. Reply to the sender ID in the header of this message. If that file does not exist, reply with exactly three lines: the line noriba-bugfix-autopilot peer result, the line id: <the id above>, and the line status: REFUSED no procedure.
 ```
