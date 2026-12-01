@@ -7,6 +7,8 @@
 //! (unlike `ShadowStore`, which must run outside a frame). One context
 //! cannot nest two bakes, so every independent user (glyphs, cached
 //! layers) owns its own `BakeContext`; there is no shared or global state.
+//! A bake leaves the context outside a draw, without a target and at 96 DPI,
+//! also when the draw closure unwinds (#45).
 
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
