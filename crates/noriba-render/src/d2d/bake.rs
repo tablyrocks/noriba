@@ -103,15 +103,55 @@ impl BakeContext {
             self.ctx.SetTarget(&bitmap);
             self.ctx.SetDpi(dpi, dpi);
             self.ctx.BeginDraw();
+            // From here the guard ends the draw and releases the target,
+            // also when `draw` unwinds (#45).
+            let mut open = OpenDraw {
+                ctx: &self.ctx,
+                ended: false,
+            };
             self.ctx.Clear(Some(&transparent));
             draw(&self.ctx);
-            let end = self.ctx.EndDraw(None, None);
+            let end = open.end();
+            drop(open);
+            end.map_err(|e| hr("EndDraw (bake)", e))?;
+            Ok(bitmap)
+        }
+    }
+}
+
+/// A bake between its `BeginDraw` and the reset of the context. Dropping it
+/// ends the draw if `end` has not run (the draw closure unwound, #45) and puts
+/// the context back to no target at 96 DPI, so the next bake never nests in a
+/// draw that was left open.
+struct OpenDraw<'a> {
+    ctx: &'a ID2D1DeviceContext,
+    ended: bool,
+}
+
+impl OpenDraw<'_> {
+    /// Ends the draw and returns its result.
+    ///
+    /// SAFETY: the context is inside the `BeginDraw` this guard was made for.
+    unsafe fn end(&mut self) -> windows::core::Result<()> {
+        self.ended = true;
+        // SAFETY: see the function's contract.
+        unsafe { self.ctx.EndDraw(None, None) }
+    }
+}
+
+impl Drop for OpenDraw<'_> {
+    fn drop(&mut self) {
+        // SAFETY: plain COM calls on the live bake context; `EndDraw` pairs
+        // with the `BeginDraw` this guard was made for when `end` did not run.
+        unsafe {
+            if !self.ended {
+                // The unwind is the error being reported; this result adds nothing.
+                let _ = self.ctx.EndDraw(None, None);
+            }
             // Do not keep the bitmap bound as this context's target while
             // the main context draws it.
             self.ctx.SetTarget(None);
             self.ctx.SetDpi(96.0, 96.0);
-            end.map_err(|e| hr("EndDraw (bake)", e))?;
-            Ok(bitmap)
         }
     }
 }
@@ -203,6 +243,65 @@ mod tests {
         // Outside the baked square the right half stays cleared.
         for (x, y) in [(32, 0), (39, 8), (56, 8), (40, 7), (40, 24), (63, 31)] {
             assert_eq!(px(&pixels, x, y), clear, "right half at ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_panic_in_the_draw_closure_leaves_the_context_ready_for_the_next_bake() {
+        let device = GraphicsDevice::new().expect("device");
+        let bake = BakeContext::new(&device).expect("bake context");
+
+        // The draw closure unwinds in the middle of a scaled bake.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = bake.bake_scaled((16, 16), 2.0, |_| panic!("the draw closure panics"));
+        }));
+        assert!(outcome.is_err(), "precondition: the panic propagates");
+
+        // The context is back at 96 DPI with no target bound.
+        let (mut dpi_x, mut dpi_y) = (0.0f32, 0.0f32);
+        // SAFETY: plain COM getters on the live bake context.
+        let target = unsafe {
+            bake.ctx.GetDpi(&mut dpi_x, &mut dpi_y);
+            bake.ctx.GetTarget()
+        };
+        assert_eq!((dpi_x, dpi_y), (96.0, 96.0), "the DPI is reset");
+        assert!(target.is_err(), "no bitmap stays bound as the target");
+
+        // And the next bake is not nested in a draw that never ended.
+        let target = OffscreenTarget::try_new(&device, W, H, 1.0).expect("offscreen target");
+        let mut bake_result = None;
+        target.draw_timed(&device, |ctx| unsafe {
+            ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            let baked = bake.bake((16, 16), |bctx| {
+                let white = bctx
+                    .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
+                    .expect("white brush");
+                bctx.FillRectangle(&rect(0.0, 0.0, 16.0, 16.0), &white);
+            });
+            if let Ok(bitmap) = &baked {
+                ctx.DrawBitmap(
+                    bitmap,
+                    Some(&rect(40.0, 8.0, 56.0, 24.0)),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    None,
+                    None,
+                );
+            }
+            bake_result = Some(baked.map(|_| ()));
+        });
+        bake_result
+            .expect("closure ran")
+            .expect("the bake after the panic");
+        let pixels = target.try_read_back().expect("read back");
+        for y in 8..24 {
+            for x in 40..56 {
+                assert_eq!(
+                    px(&pixels, x, y),
+                    [255, 255, 255, 255],
+                    "baked bitmap at ({x}, {y})"
+                );
+            }
         }
     }
 }
