@@ -1,7 +1,7 @@
 # 設計仕様書: bug-fix autopilot が、もう片方の OS の確認を相手ロールのエージェントに頼む
 
 - **Issue**: [#304: Tooling: let the bug-fix autopilot ask the mac-role agent to reproduce and verify on macOS](https://github.com/tablyrocks/noriba/issues/304)
-- **ステータス**: レビュー待ち
+- **ステータス**: 承認済み (2026-12-01)
 - **日付**: 2026-12-01
 - **対象エリア**: `area:tooling`, `area:docs`
 - **ブランチ**: `feat/304-autopilot-peer-verify`
