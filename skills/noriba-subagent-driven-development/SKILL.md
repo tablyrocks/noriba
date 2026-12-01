@@ -1,7 +1,7 @@
 ---
 name: noriba-subagent-driven-development
 description: "Execute implementation plans using noriba terminal tabs (noriba-cli terminal open/close) and P2P messaging (noriba-cli msg send) for visible, context-preserving, and LAN-distributed subagent development."
-argument-hint: "<plan-file-path>"
+argument-hint: "<plan-file-path> [--unattended <answers-file>]"
 allowed-tools: Bash(noriba-cli *), Bash(git *), Bash(gh *)
 ---
 
@@ -205,9 +205,14 @@ For complete protocol details, transport mechanisms, and bracketed paste behavio
 
 When invoked with an implementation plan (e.g. `/noriba-subagent-driven-development <plan-file-path>`), execute the following three disciplined phases:
 
+### Unattended Mode
+
+Invoked as `<plan-file-path> --unattended <answers-file>`, the skill runs with no human present, for a caller that starts a run and reads its result later. In unattended mode every point that asks or waits for the human resolves from the answers file, from a fixed rule in that file's gate table, or aborts; it never proceeds on a guess. Read [references/unattended-mode.md](references/unattended-mode.md) before Phase 0, validate the answers file as it describes, and follow its gate table at each step below that carries an *Unattended* note. Without `--unattended`, ignore those notes: every step applies as written.
+
 ### Phase 0: Setup, Plan Reading & Topology Discovery
 
 #### Step 0.1: Work vs. Non-Work Privacy Assessment (Mandatory Human Gate)
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Privacy and engine" and "Stale catalog" and "Scratch ignore".
 Before launching any subagent tabs or initializing topology, the Controller MUST ask the user:
 > *"Is this task for Work (confidential / model training prohibited) or Non-Work (personal / OSS)?"*
 
@@ -231,6 +236,7 @@ Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git i
 ```
 
 #### Step 0.2: Read Specifications & Build the Project Profile
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Verification commands".
 - Read the implementation plan file (`<plan-file-path>`) and the design spec it references (wherever the plan links it).
 - Read the project's agent instructions: `CLAUDE.md` and `AGENTS.md` at the repository root (and in the directories the plan touches), plus every rule or convention file they point to. Also consult `CONTRIBUTING.md`, the README's development section, and build / CI files (`package.json` scripts, `Makefile`, `justfile`, `.github/workflows/`, `.cargo/config.toml` aliases, ...) when the instructions do not name the commands.
 - Write the Project Profile at `.superpowers/sdd/<plan-name>/project-profile.md`, copying exact commands and paths from those files:
@@ -261,6 +267,7 @@ Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git i
   ```
 
 #### Step 0.4: Register Controller
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Bus messages".
 - Check registration status: `noriba-cli msg status`.
 - If not joined, join the bus:
   ```bash
@@ -269,6 +276,7 @@ Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git i
 - Always join with `--auto-enter`: status messages from subagents (`Status: READY_FOR_REVIEW`, `Status: PASS`, ...) are then pasted and submitted at once, so they wake the controller without anyone pressing Enter. If `msg status` shows the controller joined with `Auto-Enter` `OFF`, join again with the command above (joining again replaces the registration).
 
 #### Step 0.5: Discover Topology & Node Registry
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Topology".
 - Run `noriba-cli msg list` to detect active peers on the LAN.
 - If remote machines are detected (e.g. a macOS Apple Silicon peer while running on Windows):
   - Probe remote capabilities (OS, CPU architecture, git branch status) via `noriba-cli msg send`.
@@ -323,6 +331,7 @@ Determine whether the task is executed locally or delegated remotely:
      ```
 
 #### Step 1.3: Await Worker Completion
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Blocked".
 Wait for the worker's status message (`Status: READY_FOR_REVIEW - <id>`) or detect it via the **Active Watchdog Loop**:
 1. Check every 60 seconds for updates to `.superpowers/sdd/<plan-name>/task-<id>-report.md` and verify process liveliness via `noriba-cli msg list`.
 2. If `Status: READY_FOR_REVIEW - <id>` appears in the report file, proceed immediately to review even if the incoming message notification was missed.
@@ -331,6 +340,7 @@ Wait for the worker's status message (`Status: READY_FOR_REVIEW - <id>`) or dete
 If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resolve dependencies, or provide guidance via `noriba-cli msg send "$WORKER_TID"`.
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
 1. Spawn a fresh, isolated tab for the Spec Compliance Reviewer using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
@@ -365,6 +375,7 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      5. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
 
 #### Step 1.5: Stage 2 Review - Code Quality
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
 1. Spawn a fresh, isolated tab for the Code Quality Reviewer using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
    
    *Step A: Bare Process Launch*
@@ -445,6 +456,7 @@ After all tasks in the plan have been marked complete in `progress.md`:
    - Summary of any parked items or rulings recorded in `progress.md`.
 
 #### Step 2.2: Conditional Security Review
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Security findings".
 A security review is required when the Implementation Plan or Design Spec says so in any formatting (the marker named under `security_trigger` in the Project Profile, e.g. `Security Review: Required` or `**Security Review:** Required (Areas: ...)`), or when the human partner asks for one:
 - **If Required**:
   1. Spawn a dedicated, isolated Security Reviewer tab using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID and registering it in the Terminal Registry:
@@ -469,6 +481,7 @@ Branch diff audited against the threats declared in the design spec and the proj
 - **If Not Required**: Skip to Step 2.3.
 
 #### Step 2.3: Dispatch Whole-Branch Reviewer
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Stall".
 Spawn an isolated reviewer tab using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID:
 
 *Step A: Process Launch*
@@ -483,6 +496,7 @@ noriba-cli msg send "$FINAL_REVIEWER_TID" "<whole-branch-reviewer-bootstrap>"
 The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
 
 #### Step 2.4: Adjudicate Findings & Final Clean Gate
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Whole-branch residue".
 1. Await reviewer verdict (via status message or 60s active watchdog checking `.superpowers/sdd/<plan-name>/final-review-findings.md`):
    - **Passed (`Status: PASS - whole-branch`)**:
      1. Close the reviewer tab immediately:
@@ -513,6 +527,7 @@ Branch diff $MERGE_BASE..HEAD satisfies architectural cohesion, the project's ru
 Once the whole-branch review passes cleanly:
 
 #### Step 3.1: Terminal Cleanup Sweep
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Close failure".
 Perform an active terminal cleanup sweep to ensure no auxiliary worker or reviewer tabs remain:
 1. Close every auxiliary worker, reviewer, or sub-controller terminal still in the [Terminal Registry](#terminal-registry), treating `terminal not found` as already closed:
    ```bash
@@ -536,6 +551,7 @@ Perform an active terminal cleanup sweep to ensure no auxiliary worker or review
 Collect all lines containing `Ruling:` from `.superpowers/sdd/<plan-name>/progress.md` and present them under `### Rulings I made` in the conversation response for human inspection.
 
 #### Step 3.3: Adaptive Completion Gate
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Finish".
 Check whether the `superpowers:finishing-a-development-branch` skill is registered in the agent's available skills catalog:
 
 - **Case A: Superpowers Available**:
@@ -585,9 +601,12 @@ The controller agent executes implementation tasks continuously without interrup
 
 Whenever one of these four conditions is reached, STOP immediately and ask the human partner for explicit guidance.
 
+In unattended mode the same four conditions stop the run, but there is nobody to ask: abort as [unattended-mode.md](references/unattended-mode.md) describes and end with `Status: ABORTED - <reason>`.
+
 ---
 
 ## 7. Hierarchical Sub-Controller Delegation
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Topology".
 
 For large, multi-area initiatives, the Root Controller can delegate entire sub-plans:
 
@@ -626,6 +645,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 9. **Strict Lifecycle Teardown Invariant**: Reviewer terminals must be closed via `noriba-cli terminal close "$REVIEWER_TID"` immediately upon verdict (`PASS` or `CHANGES_REQUESTED`). Worker terminals must be closed via `noriba-cli terminal close "$WORKER_TID"` upon completing Stage 2 review. The controller must never rely on `--close-on-exit` alone, records every terminal it opens in the [Terminal Registry](#terminal-registry), and must ensure the registry is empty (only the primary controller terminal remains open) upon entering Phase 3.
 10. **Direct Terminal ID Targeting Invariant**: Message delivery to subagents must use the captured terminal UUID (`noriba-cli msg send "$TID"`) rather than `--role <ROLE>` to eliminate multi-tab collisions and ghost tabs.
 11. **Active Watchdog Invariant**: The controller must never wait passively indefinitely for subagent messages. It must actively poll disk artifacts (`task-<id>-report.md`, findings files) at 60-second intervals, auto-advance upon detecting definitive status lines, and escalate after 5 minutes of total inactivity.
+12. **Unattended Runs Never Guess and Never Merge**: With `--unattended`, every human gate resolves from the answers file or a fixed rule of the gate table, or aborts the run (see [unattended-mode.md](references/unattended-mode.md)); the run never fills a gap in the answers file with a default, never accepts `finish: merge`, and ends by writing `outcome.md`.
 
 ---
 
@@ -633,6 +653,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 
 - [Model Catalog Reference](references/model-catalog.md)
 - [Messaging Protocol Specification](references/messaging-protocol.md)
+- [Unattended Mode](references/unattended-mode.md)
 - [Implementer Prompt Contract](prompts/implementer-prompt.md)
 - [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md)
 - [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md)
