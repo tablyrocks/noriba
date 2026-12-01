@@ -648,6 +648,12 @@ impl Window {
         }
     }
 
+    /// Test seam: the deadline last kept by `request_frame_at`, if any.
+    #[doc(hidden)]
+    pub fn test_pending_frame_at(&self) -> Option<Instant> {
+        *self.deadline.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Queue a render that only needs `rect_dip` (v0.5.0-mac.5b spec §2-4).
     pub fn invalidate_body_rect(&self, rect_dip: Rect, _dpi: f32) {
         self.frame_cause.note_explicit();

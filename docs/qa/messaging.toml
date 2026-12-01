@@ -1014,7 +1014,7 @@ tests = [
 [[item]]
 id = "MSG-055"
 title = "A delivered message's Enter is its own write 300 ms after the paste (#288), written only for a delivery that may execute, after the closing bracket when bracketed paste is on, and never after a paste that failed"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1029,7 +1029,7 @@ tests = [
 [[item]]
 id = "MSG-056"
 title = "Deliveries to one terminal stay in order (the next paste never precedes the previous Enter) and its queue is bounded to 16 deliveries and 256 KiB of text (#288)"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1043,7 +1043,7 @@ tests = [
 [[item]]
 id = "MSG-057"
 title = "A terminal opened with a command holds its deliveries until bracketed paste is on and it has been quiet for 1 s, at most 30 s after the open, and the gate never closes again; terminals opened without a command or from the GUI are not gated (#288)"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1069,7 +1069,7 @@ tests = [
 [[item]]
 id = "MSG-058"
 title = "A queued delivery that is not yet pasted is dropped when the terminal closes or dies, leaves messaging, loses its messaging host, or (a remote reply) stops sharing its screen, and a message that wants an Enter also when it re-joins without auto-enter (one without an Enter stays); the Enter of a written paste is still written after a leave, a re-join or a lost host, and only the terminal closing or dying drops it, so a later delivery never submits text a dropped Enter left behind (#288)"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1105,7 +1105,7 @@ tests = [
 [[item]]
 id = "MSG-059"
 title = "A remote reply's text is pasted first and its Enter is written 300 ms later (#288); the result is Delivered when it is queued, Refused when the terminal's queue is full and NotRunning for a dead terminal"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1117,7 +1117,7 @@ tests = [
 [[item]]
 id = "MSG-060"
 title = "The Delivery frame deadline (#288) is non-ambient, is armed for the next queued step and cleared by the Enter, and a due one is taken by the hidden-window wake handler (wake_hidden_for_phase_a_deadlines), which asks for a Phase A wake-up, while a pending one is kept and a Mirror or tray-age deadline is left alone"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1132,7 +1132,7 @@ tests = [
 [[item]]
 id = "MSG-061"
 title = "Codex tab opened with a command and messaged at once (#288): the prompt is submitted without a manual Enter and the reply arrives"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "external-app"
@@ -1152,7 +1152,7 @@ expect = "The Codex tab shows the message submitted as a prompt (not left in the
 [[item]]
 id = "MSG-062"
 title = "Antigravity (agy) tab opened with a command and messaged at once (#288): the prompt is submitted without a manual Enter and the reply arrives"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "external-app"
@@ -1172,7 +1172,7 @@ expect = "The agy tab shows the message submitted as a prompt (not lost, not lef
 [[item]]
 id = "MSG-063"
 title = "Remote reply to a Codex tab (#288): text typed in the remote terminal view's reply field is submitted in the Codex tab"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "external-app"
@@ -1191,7 +1191,7 @@ expect = "The reply arrives in the Codex tab on machine A and is submitted there
 [[item]]
 id = "MSG-064"
 title = "The Delivery deadline wakes a minimized window once (#288): a due one asks for one wake-up through on_deadline and is disarmed, and a pending one is asked for behind a stale one"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -1202,7 +1202,7 @@ tests = [
 [[item]]
 id = "MSG-065"
 title = "msg send without <MSG> gives up on a silent stdin (#294): on a stdin pipe that stays open and delivers nothing it exits 2 after 5 s with a diagnostic naming the target as parsed (<ID> / --role / --all) and sends nothing; the wait bounds only the first arrival, so a later gap longer than the wait is still read through; a stdin that ends at once is refused as an empty message; a read error ends the input like EOF; stdin that is not UTF-8 becomes an empty message"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1220,7 +1220,7 @@ tests = [
 [[item]]
 id = "MSG-066"
 title = "msg send with `-` as <MSG> (#294): the stdin read without a wait, which `-` uses, still takes a first chunk that arrives late, and a message piped to `msg send --role <ROLE> -` is sent without its trailing newline"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1231,7 +1231,7 @@ tests = [
 [[item]]
 id = "MSG-067"
 title = "An open, silent stdin pipe holds up neither msg send with a message argument nor msg list (#294): each sends its request and exits 0 within 4 s while the pipe stays open"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1242,9 +1242,19 @@ tests = [
 [[item]]
 id = "MSG-068"
 title = "msg send --help tells that without <MSG> stdin must deliver its first data or end within 5 s, that `-` as <MSG> waits for stdin however long it takes, and shows a `slow-command | noriba-cli msg send --role mac -` example; the top-level --help carries the `-` note (#294)"
-introduced = "v0.10.1"
+introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::usage::tests::send_help_tells_about_the_stdin_wait_and_the_dash",
+]
+
+[[item]]
+id = "MSG-069"
+title = "A waiting delivery asks the window for its own time, not for the earliest armed deadline (#288): on a hidden window a past deadline of another kind stays armed, and asking for that one would redraw at once on macOS and spin Phase A until the gate opens"
+introduced = "v0.11.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_gate::a_waiting_delivery_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window",
 ]

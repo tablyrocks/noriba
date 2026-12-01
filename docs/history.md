@@ -3637,4 +3637,47 @@ Spec `docs/superpowers/specs/2026-11-25-noriba-issue272-working-spinner-design.m
   - Left for a follow-up: a working row scrolled out of view still keeps `Spin` armed, and the deadline classification test walks a hand-written list next to its exhaustive match.
 
 
+## v0.11.0 sidebar list (issue #298), RIS and XTVERSION (issues #5, #7), the reflow cursor (issue #9) and message delivery to agent terminals (issues #288, #294) (2026-12-01)
+
+Specs and plans: the `2026-11-27` (#5, #7, #9), `2026-11-28` (#288) and `2026-11-30` (#294, #298) files under `docs/superpowers/specs/` and `docs/superpowers/plans/`. Range: `a9229739..` the release merge (release branch `chore/release-v0.11.0`; the feature PRs #280, #281, #287, #289, #296, #297 and #299 were merged to `main` before it).
+
+- Versioning: a B bump (the sidebar list, the `noriba-cli list` commands, RIS and the XTVERSION reply are functional changes).
+- Sidebar list (#298): each terminal can hold one list, shown in the lower part of the sidebar panel while that terminal is selected.
+  - `noriba-cli list set [--title <TEXT>]` reads rows from stdin (`<label><TAB><target>`, or a plain line in which the CLI finds a URL or an existing file) and `noriba-cli list clear` removes the list. At most 200 rows, 200 characters per label, 60 per title.
+  - A click on a row opens its target in that terminal's viewer: a file at its line, a URL in the in-app browser. A URL row whose label is not the URL itself asks first. The row's button types the target at the prompt without Enter.
+  - noriba checks every row again and does not trust the CLI. URLs pass the same gate as clickable links, now shared in `noriba-viewer` (`web/link_gate.rs`). The list is never saved and goes with its terminal.
+  - The pane takes at most half the panel; labels wrap to three lines and a longer one keeps its start and end around `…`.
+  - New skill `noriba-list`. QA: SLIST-001..017.
+- RIS (#5): `ESC c` (`reset`, `tput reset`) returns the display state to its power-on defaults: both screens, scrollback, selection, pen, charsets, modes, mouse tracking, scroll regions and the saved-cursor slots. It used to end only an open OSC 8 link.
+  - Kept: the size, title / cwd / home, everything queued for the GUI (bell count, OSC 133 / 7501 / notification events) and replies queued for the PTY.
+  - `Terminal::reset_to_initial_state` destructures `Self` with no `..`, so a new field does not compile until it is listed as reset or kept.
+  - QA: VT-027..029.
+- XTVERSION (#7): the reply to `ESC [ > 0 q` is `noriba <release version>`. It was `noriba 0.0.1` in every release, because the version was read in `noriba-terminal`, a crate that is never bumped. `noriba-gui` now passes its own version through `TerminalDefaults::app_version`. QA: VT-030..032.
+- Reflow (#9): a cursor on the second cell of a wide character stays on that character when the grid is resized; it used to land one column to the right. The reflow code moved from `terminal/ops.rs` to `terminal/reflow.rs` unchanged. QA: VT-033.
+- Message delivery (#288): a message delivered with auto-enter is submitted in Codex and Antigravity terminals too.
+  - Every delivery (a message or a remote reply) goes through one queue per terminal: the paste is one write and its Enter a separate write 300 ms later. Codex takes an Enter that comes with the paste as a newline.
+  - A terminal opened by `terminal open` with a command holds its deliveries until its program reads input (bracketed paste on and 1 s without output), 30 s at most. `agy` loses a paste that arrives earlier.
+  - A new frame deadline `DeadlineKind::Delivery`, not ambient, runs the next step, also while the window is hidden.
+  - Ruling S2: once the text is pasted, its Enter is always pressed; only a dead terminal cancels it.
+  - The SDD skill launches Codex and agy with flags that Claude Code's auto mode accepts.
+  - QA: MSG-055..064, MSG-069.
+- `msg send` stdin (#294): without a message argument, `noriba-cli msg send` gives up after 5 s when stdin delivers neither data nor EOF (exit 2, nothing sent), and names the target as parsed so a forgotten target is easy to see. `-` as the message reads stdin to its end with no limit. Behaviour change: a lone `-` now means stdin, also after `--`. QA: MSG-065..068.
+- Tooling (#295): the SDD skill takes model names from `references/model-catalog.md` only and launches workers, reviewers and leads through launch lines copied from it. No product code.
+- Gate 2: `docs/superpowers/reviews/2026-12-01-v0.11.0-review.md`, PASS. Three independent read-only reviews, one per area.
+  - One Important finding, fixed in `1175a6f2`: on a hidden macOS window a waiting delivery asked for the earliest armed deadline, a past one of another kind, so Phase A could spin for up to 30 s. `sync_deliveries` now asks for the delivery's own time. Found by reading; not reproduced on a Mac.
+  - The `noriba-list` skill said `list set` prints nothing on success; it prints the row count. The skill was corrected (`07209022`).
+  - Left for follow-ups: a leading BOM fails `list set`; the 64 KB request cap is reached inside the documented list limits; the stdin branches of `list set` have no end-to-end test; reflow counts characters in `u16`; XTVERSION answers any `Ps`; a full delivery queue drops a message without telling the sender; the `Mirror` deadline arms like the one fixed here.
+- Gate 1: Windows and macOS (through msg), both at `9df49034`.
+  - Windows: gates 11/11; items 453 pass / 0 fail / 0 broken / 0 skipped; tests 4920 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 523 pass / 0 fail / 0 broken / 0 skipped; tests 4801 passed / 0 failed / 5 ignored.
+  - Recorded as `docs/qa/results/v0.11.0-{windows,macos}.json`. `qa merge` / `qa status v0.11.0`: 0 automated problems.
+  - Runs before the recorded ones, none committed:
+    - The first runs (`a0fb11e0`) were stopped for the Gate 2 fix.
+    - At `07209022` both OSes failed the two pixel gates, because PR #299 had left the baselines for the release. They were blessed on both OSes after checking that only `widgets-t0`..`t8` and the new GUI scene `sidebar-list` differ.
+    - At `07209022` macOS also failed one `list_input` test that used a WSL UNC path as the working directory (`c08aa4d7`: that half is Windows only) and the `link` gate for SLIST-009..012, which cited Windows-only tests for both OSes (`9df49034`: moved to `tests_windows`). #298 had not been through Gate 1 on macOS before.
+    - At `9df49034` one Windows run failed on `viewer_webview_windows::clicks_and_the_wheel_reach_the_page` (VIEW-029). The test passed three times alone and in the next full run, which is the recorded one. Treated as a flake; the cause was not looked for.
+  - The 14 messaging items that still said `introduced = "v0.10.1"` now say `v0.11.0`.
+  - Manual checks left on a Mac: a Codex / agy round trip (MSG-061..063), the list by hand (SLIST-016), and CPU while a delivery waits behind a hidden window (the Gate 2 fix).
+
+
 ## Unreleased / Next Release

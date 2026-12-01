@@ -515,3 +515,28 @@ fn a_held_delivery_is_dropped_when_the_terminal_dies_before_the_gate_opens() {
         "no Delivery deadline is left armed"
     );
 }
+
+/// #288 (v0.11.0 Gate 2): while the window is hidden a past deadline of another kind stays armed
+/// (only Phase B clears it). A waiting delivery must ask for its own time: asking for the earliest
+/// one redraws at once on macOS, and Phase A then spins until the gate opens.
+#[test]
+fn a_waiting_delivery_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window() {
+    let mut g = G::new();
+    g.open(&["echo", "hi"]);
+    g.app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    g.app
+        .frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+
+    g.app.sync_deliveries(now);
+
+    let at = g
+        .app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Delivery)
+        .expect("armed");
+    assert!(at > now, "the gate is still closed");
+    assert_eq!(g.app.window().test_pending_frame_at(), Some(at));
+}

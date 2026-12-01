@@ -585,9 +585,12 @@ mod tests {
     /// A WSL cwd or a WSL CLI proves the WSL file provider is present.
     #[test]
     fn a_name_is_a_file_row_when_the_cli_runs_in_wsl_or_from_a_wsl_cwd() {
-        let wsl_cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\u");
-        let got = parse_rows("a.md\n", wsl_cwd, None, &|_| true).unwrap();
-        assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
+        // A WSL UNC cwd is an absolute path only on Windows; elsewhere it is a relative name.
+        if cfg!(windows) {
+            let wsl_cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\u");
+            let got = parse_rows("a.md\n", wsl_cwd, None, &|_| true).unwrap();
+            assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
+        }
         let got = parse_rows("a.md\n", cwd(), Some("Ubuntu"), &|_| true).unwrap();
         assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
     }

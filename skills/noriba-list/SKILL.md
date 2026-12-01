@@ -115,7 +115,9 @@ a click opens a row and the button types it.
 
 ## Reading the result
 
-`list set` and `list clear` print nothing on success (exit 0). Otherwise:
+On success (exit 0) `list set` prints the number of rows it set on stdout, and
+`list clear` prints nothing; a `list set` with no rows clears the list and prints
+nothing either. Otherwise:
 
 | Exit | stderr | What to do |
 |---|---|---|
