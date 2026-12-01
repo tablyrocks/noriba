@@ -162,3 +162,14 @@ tests = [
   "noriba-gallery[lib]::widgets::status_badges::tests::a_working_dot_on_the_header_uses_the_header_color",
   "noriba-gallery[lib]::widgets::status_motion::tests::dot_motion_defaults_to_still",
 ]
+
+[[item]]
+id = "MARKS-011"
+title = "The main header's exit label (\"exit N in Ns\") arms a StatusLabel deadline shortly after 3 s from the finish in an unfocused window with no output, the frame at that deadline drops the label and leaves no deadline, and a label already gone arms none"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::exit_label::the_exit_label_fades_at_its_deadline_in_an_unfocused_window_with_no_output",
+  "noriba-gui[lib]::app::tests::exit_label::a_faded_exit_label_arms_no_deadline",
+]
