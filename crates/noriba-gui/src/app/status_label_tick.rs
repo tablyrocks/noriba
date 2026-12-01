@@ -19,6 +19,10 @@
 //! the active terminal (`sync_remote_terminals`), which also redraws the wait
 //! counter, so a second deadline would double its frames.
 //!
+//! #160: the residual "exit N in Ns" label counts nothing; it gets one
+//! deadline just after `RESIDUAL_FADE_AFTER` from the finish, the frame that
+//! drops it (`shown_exit_label_end`).
+//!
 //! A hidden window keeps no label deadline: a past-due one would be replaced
 //! by every later `arm` and wake the hidden window for nothing. The first
 //! visible frame arms it again.
@@ -27,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use super::frame_deadlines::AMBIENT_SNAP_SLACK;
 use super::{App, DeadlineKind};
-use crate::state::session_status::SessionStatus;
+use crate::state::session_status::{RESIDUAL_FADE_AFTER, SessionStatus};
 
 /// How the header label shows the time elapsed since its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,9 +92,38 @@ impl App {
         }
     }
 
+    /// #160: the first instant at which the active terminal's residual
+    /// "exit N in Ns" label is no longer shown, while it still shows at `now`.
+    /// `None` when `main_terminal_status_label` words anything else (a wait,
+    /// an agent in standby, a dead or remote terminal) or the label is gone.
+    pub(super) fn shown_exit_label_end(&self, now: Instant) -> Option<Instant> {
+        let tid = self.state.active_terminal?;
+        if self.terminal_is_dead(tid) {
+            return None;
+        }
+        let session = self.sessions.get(&tid)?;
+        let waits = self
+            .state
+            .attention
+            .get(&tid)
+            .is_some_and(|attn| attn.waiting_since().is_some());
+        if waits || session.is_osc7501_idle() {
+            return None;
+        }
+        match session.status() {
+            SessionStatus::Finished { finished_at, .. } => {
+                // The label hides once strictly more than the fade time passed.
+                let end = *finished_at + RESIDUAL_FADE_AFTER + Duration::from_millis(1);
+                (now < end).then_some(end)
+            }
+            _ => None,
+        }
+    }
+
     /// Arm `DeadlineKind::StatusLabel` at the first ambient grid point at or
-    /// after the shown label's next change, or disarm it when no counting
-    /// label shows or the window is hidden. Runs before the hidden gate.
+    /// after the shown label's next change (a counting label's next value, or
+    /// the end of the residual exit label, #160), or disarm it when neither
+    /// shows or the window is hidden. Runs before the hidden gate.
     pub(super) fn sync_status_label_deadline(&mut self, now: Instant) {
         let hidden = self.state.window_state.is_hidden();
         // #213: a shown notice replaces the label, so the one change to ask a
@@ -109,11 +142,20 @@ impl App {
             } else {
                 self.shown_label_clock()
             };
-            let Some((start, clock)) = clock else {
-                self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
-                return;
+            let exit_end = if hidden {
+                None
+            } else {
+                self.shown_exit_label_end(now)
             };
-            next_label_change(start, now, clock)
+            match (clock, exit_end) {
+                (Some((start, clock)), _) => next_label_change(start, now, clock),
+                // #160: the exit label counts nothing; its one change is its end.
+                (None, Some(end)) => end,
+                (None, None) => {
+                    self.frame_deadlines.disarm(DeadlineKind::StatusLabel);
+                    return;
+                }
+            }
         };
         let interval_ms = self.ambient_frame_interval_ms();
         // `snap_ambient` may round down by its slack; a frame before the

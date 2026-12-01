@@ -59,7 +59,8 @@ pub enum DeadlineKind {
     AmbientOutput,
     /// #158: the next visible change of the active terminal's header label
     /// ("Running — Ns", "Question — 3s", "Waiting for input — 2m"), on the
-    /// ambient grid (`App::sync_status_label_deadline`).
+    /// ambient grid (`App::sync_status_label_deadline`); #160: also the end of
+    /// the residual "exit N in Ns" label.
     StatusLabel,
     /// #169: a browser notice or the URL field's highlight ends.
     BrowserNotice,

@@ -58,6 +58,10 @@ pub fn format_status_time(elapsed: Duration) -> String {
     }
 }
 
+/// How long the residual "exit N in Ns" header label stays after its command
+/// finished; it is hidden once more than this has passed.
+pub const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
+
 /// Lives here rather than alongside `StatusLabel` in `noriba-gallery`
 /// because it consumes `SessionStatus`, and the dependency direction
 /// (`noriba-gui` -> `noriba-gallery`, never the reverse) keeps that type
@@ -72,7 +76,6 @@ pub fn main_terminal_status_label(
     agent_idle: bool,
     now: Instant,
 ) -> Option<StatusLabel> {
-    const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
     if let Some(since) = waiting_since {
         let elapsed = now.saturating_duration_since(since);
         let time_str = format_status_time(elapsed);
