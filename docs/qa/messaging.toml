@@ -1109,7 +1109,7 @@ introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_text_is_pasted_first_and_entered_300_ms_later",
+  "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_text_is_pasted_first_and_entered_later",
   "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_to_a_full_queue_is_refused",
   "noriba-gui[lib]::app::tests::remote_input_apply::a_reply_to_a_dead_terminal_is_not_running",
 ]

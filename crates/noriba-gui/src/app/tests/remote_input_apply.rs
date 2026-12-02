@@ -372,7 +372,7 @@ fn scroll_and_page_keys_do_not_clear_wait_mark() {
 }
 
 #[test]
-fn a_reply_text_is_pasted_first_and_entered_300_ms_later() {
+fn a_reply_text_is_pasted_first_and_entered_later() {
     let mut f = fx();
     let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
     assert_eq!(

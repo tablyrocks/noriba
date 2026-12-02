@@ -79,7 +79,8 @@ impl App {
 
     /// Write the Enter of a delivery: a single `\r`, always its own write and
     /// never inside a paste bracket (Codex takes an Enter that arrives in the
-    /// same write as the paste, or within ~120 ms of it, as a newline; #288).
+    /// same write as the paste, or before it has taken the paste in, as a newline;
+    /// #288, #310).
     /// CR on both OSes, exactly what the key encoder sends for the Enter key
     /// (`noriba_input::encode`). A cooked-mode PTY turns it into LF through
     /// ICRNL, and a raw-mode TUI (Ink, which Claude Code uses) only treats CR

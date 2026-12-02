@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// The shortest time between a paste and its Enter, which is its own write (#288):
-/// Codex takes an Enter within 120 ms of a fast run of characters as a newline.
+/// Codex takes an Enter that follows a fast run of characters at once as a newline.
 pub(crate) const ENTER_DELAY: Duration = Duration::from_millis(300);
 /// What each character of a paste adds to `ENTER_DELAY` (#310): Codex on Windows
 /// takes a paste in at about 0.8 ms per character (100 ms + 0.8 ms each, measured
