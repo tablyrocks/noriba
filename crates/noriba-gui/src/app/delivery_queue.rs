@@ -2,8 +2,8 @@
 //!
 //! Messaging and the remote reply paste text into a terminal and may follow it
 //! with Enter. Codex takes an Enter that arrives in the same write as the paste
-//! (or within ~120 ms of it) as a newline, so the Enter is its own write,
-//! `ENTER_DELAY` after the paste. This queue keeps the deliveries of one
+//! (or before it has taken the paste in) as a newline, so the Enter is its own
+//! write, `enter_delay` after the paste. This queue keeps the deliveries of one
 //! terminal in order, never lets the next paste overtake the previous Enter,
 //! and has no Enter for a paste that was not written. Once a paste is written its
 //! Enter is always written (a lost precondition drops only deliveries not yet
@@ -15,9 +15,17 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// How long after a paste its Enter is written, as its own write (#288):
+/// The shortest time between a paste and its Enter, which is its own write (#288):
 /// Codex takes an Enter within 120 ms of a fast run of characters as a newline.
 pub(crate) const ENTER_DELAY: Duration = Duration::from_millis(300);
+/// What each character of a paste adds to `ENTER_DELAY` (#310): Codex on Windows
+/// takes a paste in at about 0.8 ms per character (100 ms + 0.8 ms each, measured
+/// up to 4,068 characters) and takes an Enter that arrives before the end as a
+/// line break of the paste. Characters, not bytes: 400 Japanese characters took
+/// what 400 ASCII ones do.
+pub(crate) const ENTER_DELAY_PER_CHAR: Duration = Duration::from_millis(2);
+/// The longest time between a paste and its Enter, whatever the length.
+pub(crate) const ENTER_DELAY_MAX: Duration = Duration::from_secs(30);
 /// A terminal counts as ready once `?2004h` is on and it has printed nothing for this long.
 pub(crate) const READY_QUIET: Duration = Duration::from_secs(1);
 /// A terminal that is still not ready this long after it was opened gets its deliveries anyway.
@@ -26,6 +34,15 @@ pub(crate) const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const MAX_QUEUED_DELIVERIES: usize = 16;
 /// Most text bytes one terminal's queue holds.
 pub(crate) const MAX_QUEUED_BYTES: usize = 256 * 1024;
+
+/// How long after the paste of `text` its Enter is written:
+/// `ENTER_DELAY` plus `ENTER_DELAY_PER_CHAR` per character, `ENTER_DELAY_MAX` at most.
+pub(crate) fn enter_delay(text: &str) -> Duration {
+    let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
+    ENTER_DELAY
+        .saturating_add(ENTER_DELAY_PER_CHAR.saturating_mul(chars))
+        .min(ENTER_DELAY_MAX)
+}
 
 /// Who queued a delivery; it decides what the delivery needs to still be written
 /// (a message: joined; a remote reply: joined and sharing the screen).
@@ -163,10 +180,10 @@ impl TerminalQueue {
         }
     }
 
-    /// The paste returned by `step` was written at `now`; its Enter, if it has one, is due `ENTER_DELAY` later.
+    /// The paste returned by `step` was written at `now`; its Enter, if it has one, is due `enter_delay` of its text later.
     pub(crate) fn pasted(&mut self, d: &Delivery, now: Instant) {
         if d.enter {
-            self.enter_due = Some(now + ENTER_DELAY);
+            self.enter_due = Some(now + enter_delay(&d.text));
         }
     }
 

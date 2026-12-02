@@ -1,6 +1,6 @@
 //! Phase A glue for the per-terminal delivery queues (#288): messaging and the
 //! remote reply paste text into a terminal and may follow it with Enter. The
-//! Enter is its own write, `ENTER_DELAY` after the paste. A queued delivery is
+//! Enter is its own write, `enter_delay` after the paste. A queued delivery is
 //! pasted only while its precondition still holds: a message needs the terminal
 //! joined to messaging (and, for an Enter, auto-enter still on), a remote reply
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that

@@ -512,7 +512,7 @@ Viewers: {}",
         for (tid, auto_enter, raw, msg) in deliveries {
             // ExecuteEnter = receiver.auto_enter && !message.no_enter, and the
             // Enter goes after the paste bracket, as its own write
-            // `ENTER_DELAY` later (the delivery queue; Codex takes an Enter
+            // `enter_delay` later (the delivery queue; Codex takes an Enter
             // in the paste's write as a newline, #288): a multi-line message
             // is one paste, never a sequence of commands.
             let execute = auto_enter && !msg.no_enter;

@@ -1013,12 +1013,12 @@ tests = [
 
 [[item]]
 id = "MSG-055"
-title = "A delivered message's Enter is its own write 300 ms after the paste (#288), written only for a delivery that may execute, after the closing bracket when bracketed paste is on, and never after a paste that failed"
+title = "A delivered message's Enter is its own write at least 300 ms after the paste (#288), written only for a delivery that may execute, after the closing bracket when bracketed paste is on, and never after a paste that failed"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::app::delivery_queue::tests::a_paste_is_stepped_at_once_and_its_enter_300_ms_later",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_paste_is_stepped_at_once_and_its_enter_304_ms_later_for_two_characters",
   "noriba-gui[lib]::app::delivery_queue::tests::a_delivery_without_enter_goes_straight_to_the_next",
   "noriba-gui[lib]::app::delivery_queue::tests::a_failed_paste_leaves_no_enter",
   "noriba-gui[lib]::app::tests::messaging_inject::the_enter_is_a_separate_write_after_the_paste",
@@ -1104,7 +1104,7 @@ tests = [
 
 [[item]]
 id = "MSG-059"
-title = "A remote reply's text is pasted first and its Enter is written 300 ms later (#288); the result is Delivered when it is queued, Refused when the terminal's queue is full and NotRunning for a dead terminal"
+title = "A remote reply's text is pasted first and its Enter is written at least 300 ms later (#288); the result is Delivered when it is queued, Refused when the terminal's queue is full and NotRunning for a dead terminal"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1257,4 +1257,18 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::delivery_gate::a_waiting_delivery_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window",
+]
+
+[[item]]
+id = "MSG-070"
+title = "The Enter of a delivery waits 300 ms plus 2 ms for each character of the paste, 30 s at most, counted in characters and not in bytes (#310): Codex CLI on Windows takes a paste in at about 0.8 ms per character and takes an Enter that arrives before the end as a line break, so the Enter of 1,000 characters is not written 1 s after the paste and is written 2.3 s after it"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::the_enter_delay_grows_by_2_ms_per_character_from_300_ms",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_enter_delay_counts_characters_not_bytes",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_enter_delay_stops_at_30_s",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_enter_of_a_long_paste_is_not_due_300_ms_after_it",
+  "noriba-gui[lib]::app::tests::messaging_inject::the_enter_of_a_long_message_waits_for_its_length",
 ]

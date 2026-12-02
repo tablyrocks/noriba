@@ -114,12 +114,14 @@ peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ M
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → enqueue_delivery
                                                            → sync_deliveries (per-terminal TerminalQueue, #288)
-                                                              → paste_into, then  as its own write ENTER_DELAY later
+                                                              → paste_into, then  as its own write enter_delay(text) later
 ```
 
 Delivery queue (#288): messages and remote replies go through one `TerminalQueue` per terminal
 (`app/delivery_queue.rs`, a pure state machine; glue in `app/deliveries.rs`). The Enter is its own
-write 300 ms after the paste, a terminal opened by `terminal open` with a command holds deliveries
+write 300 ms plus 2 ms for each character after the paste (30 s at most; Codex CLI on Windows
+takes a paste in at about 0.8 ms per character and takes an earlier Enter as a line break, #310),
+a terminal opened by `terminal open` with a command holds deliveries
 until bracketed paste is on and it has been quiet for 1 s (30 s at most), and
 `DeadlineKind::Delivery` wakes Phase A for the next step, on a hidden window too.
 

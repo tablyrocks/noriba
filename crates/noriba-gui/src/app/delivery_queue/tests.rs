@@ -1,6 +1,8 @@
 use super::*;
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
+/// Past the Enter of every short text these tests paste (under 50 characters).
+const AFTER_ENTER: Duration = Duration::from_millis(400);
 
 fn delivery(text: &str, enter: bool, source: DeliverySource) -> Delivery {
     Delivery {
@@ -34,20 +36,58 @@ fn take(q: &mut TerminalQueue, now: Instant) -> Delivery {
 }
 
 #[test]
-fn a_paste_is_stepped_at_once_and_its_enter_300_ms_later() {
+fn a_paste_is_stepped_at_once_and_its_enter_304_ms_later_for_two_characters() {
     let t0 = Instant::now();
     let mut q = TerminalQueue::default();
     assert!(q.push(msg("hi", true)));
     take(&mut q, t0);
     assert!(!q.is_idle());
-    assert_eq!(q.step(t0, true, true), Step::Wait(t0 + ENTER_DELAY));
-    assert_eq!(
-        q.step(t0 + MS(299), true, true),
-        Step::Wait(t0 + ENTER_DELAY)
-    );
-    assert_eq!(q.step(t0 + MS(300), true, true), Step::Enter);
-    assert_eq!(q.step(t0 + MS(300), true, true), Step::Idle);
+    assert_eq!(q.step(t0, true, true), Step::Wait(t0 + MS(304)));
+    assert_eq!(q.step(t0 + MS(303), true, true), Step::Wait(t0 + MS(304)));
+    assert_eq!(q.step(t0 + MS(304), true, true), Step::Enter);
+    assert_eq!(q.step(t0 + MS(304), true, true), Step::Idle);
     assert!(q.is_idle());
+}
+
+#[test]
+fn the_enter_delay_grows_by_2_ms_per_character_from_300_ms() {
+    assert_eq!(enter_delay(""), MS(300));
+    assert_eq!(enter_delay("hi"), MS(304));
+    assert_eq!(enter_delay(&"a".repeat(1000)), MS(2300));
+}
+
+#[test]
+fn the_enter_delay_counts_characters_not_bytes() {
+    let text = "あ".repeat(100);
+    assert_eq!(text.len(), 300);
+    assert_eq!(enter_delay(&text), MS(500));
+}
+
+#[test]
+fn the_enter_delay_stops_at_30_s() {
+    assert_eq!(enter_delay(&"a".repeat(14_849)), MS(29_998));
+    assert_eq!(enter_delay(&"a".repeat(14_850)), ENTER_DELAY_MAX);
+    assert_eq!(enter_delay(&"a".repeat(MAX_QUEUED_BYTES)), ENTER_DELAY_MAX);
+}
+
+// #310: Codex on Windows takes about 0.8 ms per character to take a paste in
+// (1,220 characters: 1,050 ms measured), and an Enter that arrives before that
+// becomes a line break of the paste.
+#[test]
+fn the_enter_of_a_long_paste_is_not_due_300_ms_after_it() {
+    let t0 = Instant::now();
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg(&"a".repeat(1220), true)));
+    take(&mut q, t0);
+    assert!(
+        matches!(q.step(t0 + MS(300), true, true), Step::Wait(_)),
+        "Codex is still taking the paste in"
+    );
+    assert!(
+        matches!(q.step(t0 + MS(2000), true, true), Step::Wait(_)),
+        "about twice the measured time is still inside the margin"
+    );
+    assert_eq!(q.step(t0 + MS(2740), true, true), Step::Enter);
 }
 
 #[test]
@@ -68,8 +108,8 @@ fn the_second_paste_waits_for_the_first_enter() {
     assert!(q.push(msg("two", true)));
     assert_eq!(take(&mut q, t0).text, "one");
     assert!(matches!(q.step(t0 + MS(100), true, true), Step::Wait(_)));
-    assert_eq!(q.step(t0 + MS(300), true, true), Step::Enter);
-    assert_eq!(text_of(q.step(t0 + MS(300), true, true)), "two");
+    assert_eq!(q.step(t0 + MS(306), true, true), Step::Enter);
+    assert_eq!(text_of(q.step(t0 + MS(306), true, true)), "two");
 }
 
 #[test]
@@ -154,8 +194,8 @@ fn drop_source_removes_that_sources_queued_deliveries_and_keeps_its_pending_ente
     assert_eq!(take(&mut q, t0).text, "first");
     assert_eq!(q.drop_source(DeliverySource::Message), 2);
     // The Enter of the written message paste stays; the reply follows it.
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
-    assert_eq!(text_of(q.step(t0 + ENTER_DELAY, true, true)), "reply");
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Enter);
+    assert_eq!(text_of(q.step(t0 + AFTER_ENTER, true, true)), "reply");
 }
 
 #[test]
@@ -165,8 +205,8 @@ fn dropping_a_source_keeps_its_pending_enter() {
     assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
     assert_eq!(take(&mut q, t0).text, "reply");
     assert_eq!(q.drop_source(DeliverySource::RemoteReply), 0);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Enter);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Idle);
 }
 
 #[test]
@@ -177,8 +217,8 @@ fn drop_source_keeps_a_pending_enter_of_the_other_source() {
     assert!(q.push(msg("m2", true)));
     assert_eq!(take(&mut q, t0).text, "reply");
     q.drop_source(DeliverySource::Message);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Enter);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Idle);
 }
 
 #[test]
@@ -203,8 +243,8 @@ fn dropping_entering_messages_keeps_a_pending_enter() {
     assert!(q.push(msg("second", true)));
     assert_eq!(take(&mut q, t0).text, "first");
     assert_eq!(q.drop_entering(DeliverySource::Message), 1);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Enter);
-    assert_eq!(q.step(t0 + ENTER_DELAY, true, true), Step::Idle);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Enter);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true), Step::Idle);
 }
 
 #[test]

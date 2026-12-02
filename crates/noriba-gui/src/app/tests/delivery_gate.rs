@@ -10,9 +10,7 @@ use std::time::{Duration, Instant};
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::delivery_queue::{
-    Delivery, DeliverySource, ENTER_DELAY, GATE_TIMEOUT, READY_QUIET,
-};
+use crate::app::delivery_queue::{Delivery, DeliverySource, GATE_TIMEOUT, READY_QUIET};
 use crate::app::{App, DeadlineKind};
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
@@ -26,6 +24,8 @@ struct G {
 }
 
 const PASSCODE: &str = "gate-pass";
+/// Past the Enter of every text these tests deliver (`enter_delay` of under 350 characters).
+const ENTER_WAIT: Duration = Duration::from_secs(1);
 
 impl G {
     fn new() -> Self {
@@ -153,7 +153,7 @@ fn a_held_message_is_written_after_the_ready_time_then_entered() {
     assert!(g.written().is_empty(), "999 ms of quiet is not enough");
     g.app.sync_deliveries(t_out + READY_QUIET);
     assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~\r".to_vec());
 }
 
@@ -182,7 +182,7 @@ fn leaving_messaging_drops_a_held_message() {
     assert!(resp.ok, "{resp:?}");
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -239,7 +239,7 @@ fn a_reply_enter_pending_at_msg_leave_is_still_written() {
     g.app.enqueue_delivery(tid, reply("go"));
     assert_eq!(g.written(), b"go".to_vec(), "pasted, Enter pending");
     leave(&mut g, tid);
-    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(g.written(), b"go\r".to_vec());
 }
 
@@ -252,7 +252,7 @@ fn a_held_reply_is_dropped_when_the_terminal_leaves_messaging() {
     leave(&mut g, tid);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -264,7 +264,7 @@ fn a_held_reply_is_dropped_when_the_terminal_stops_sharing_its_screen() {
     g.join(tid, false);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -301,7 +301,7 @@ fn a_held_auto_enter_message_is_dropped_when_the_terminal_rejoins_without_auto_e
     rejoin_without_auto_enter(&mut g, tid);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -312,7 +312,7 @@ fn a_message_enter_pending_at_a_rejoin_without_auto_enter_is_still_written() {
     g.deliver(tid, "hi", DeliverySource::Message);
     assert_eq!(g.written(), b"hi".to_vec(), "pasted, Enter pending");
     rejoin_without_auto_enter(&mut g, tid);
-    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(g.written(), b"hi\r".to_vec());
 }
 
@@ -332,7 +332,7 @@ fn a_held_message_without_enter_survives_a_rejoin_without_auto_enter() {
     rejoin_without_auto_enter(&mut g, tid);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert_eq!(g.written(), b"\x1b[200~hi\x1b[201~".to_vec());
 }
 
@@ -345,8 +345,8 @@ fn a_message_queued_behind_a_reply_whose_sharing_was_withdrawn_follows_its_enter
     g.deliver(tid, "later", DeliverySource::Message);
     g.join(tid, false);
     let now = Instant::now();
-    g.app.sync_deliveries(now + ENTER_DELAY);
-    g.app.sync_deliveries(now + ENTER_DELAY * 4);
+    g.app.sync_deliveries(now + ENTER_WAIT);
+    g.app.sync_deliveries(now + ENTER_WAIT * 4);
     assert_eq!(
         g.written(),
         b"go\rlater\r".to_vec(),
@@ -361,10 +361,10 @@ fn a_delivery_after_a_withdrawn_reply_is_submitted_on_its_own() {
     g.app.enqueue_delivery(tid, reply("go"));
     g.join(tid, false);
     let t = Instant::now();
-    g.app.sync_deliveries(t + ENTER_DELAY);
+    g.app.sync_deliveries(t + ENTER_WAIT);
     assert_eq!(g.written(), b"go\r".to_vec(), "the Enter was still written");
     g.deliver(tid, "later", DeliverySource::Message);
-    g.app.sync_deliveries(t + ENTER_DELAY * 4);
+    g.app.sync_deliveries(t + ENTER_WAIT * 4);
     assert_eq!(g.written(), b"go\rlater\r".to_vec(), "never golater");
 }
 
@@ -390,7 +390,7 @@ fn a_pending_enter_is_still_written_when_the_messaging_host_is_gone() {
     g.deliver(tid, "hi", DeliverySource::Message);
     assert_eq!(g.written(), b"hi".to_vec(), "pasted, Enter pending");
     drop_host(&mut g);
-    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(
         g.written(),
         b"hi\r".to_vec(),
@@ -408,7 +408,7 @@ fn a_held_reply_is_dropped_when_the_messaging_host_is_gone() {
     drop_host(&mut g);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -421,7 +421,7 @@ fn a_held_message_is_dropped_when_the_messaging_host_is_gone() {
     drop_host(&mut g);
     let t_out = Instant::now() + Duration::from_secs(2);
     g.print_at(tid, t_out);
-    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_DELAY);
+    g.app.sync_deliveries(t_out + READY_QUIET + ENTER_WAIT);
     assert!(g.written().is_empty());
 }
 
@@ -490,7 +490,7 @@ fn a_pending_enter_is_dropped_when_the_terminal_dies_before_it() {
     g.deliver(tid, "hi", DeliverySource::Message);
     assert_eq!(g.written(), b"hi".to_vec(), "the paste is written");
     mark_dead(&mut g, tid);
-    g.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(g.written(), b"hi".to_vec(), "no Enter after the death");
     assert!(!g.app.deliveries.contains_key(&tid));
 }
