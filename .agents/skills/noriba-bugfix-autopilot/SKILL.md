@@ -56,7 +56,7 @@ In a normal run, create the run directory `.superpowers/autopilot/<UTC timestamp
 Fetch the board in its own order:
 
 ```bash
-gh api graphql --paginate -F query=@.claude/skills/noriba-bugfix-autopilot/references/candidates.graphql
+gh api graphql --paginate -F query=@.agents/skills/noriba-bugfix-autopilot/references/candidates.graphql
 ```
 
 The items arrive in board order, ToDo and Backlog interleaved, one result per page. An Issue is a candidate when all of these hold. None of them needs the Issue body.
@@ -124,7 +124,7 @@ A scratch branch that cannot be deleted on `origin` is written to `run.md` and n
 
 The red test exists, so the first outward changes happen now.
 
-1. **Set the Issue to In Progress, and leave its position alone.** Use the `item-edit` command and ids of `.claude/skills/noriba-issue-tracking/SKILL.md` ("Transition 2"); the item id is `id` in the Phase 1 result. Do not run that skill's position mutation: the usual "top of ToDo" step would rewrite the person's priority order. Write the previous Status to `run.md` first.
+1. **Set the Issue to In Progress, and leave its position alone.** Use the `item-edit` command and ids of `.agents/skills/noriba-issue-tracking/SKILL.md` ("Transition 2"); the item id is `id` in the Phase 1 result. Do not run that skill's position mutation: the usual "top of ToDo" step would rewrite the person's priority order. Write the previous Status to `run.md` first.
 2. **Write the spec** from template 1 of `references/templates.md`. Section 6 lists every `Decision:` so far.
 3. **Write the plan** from template 2 (for a peer-routed Bug, its peer-routed variant: the worker cannot run the test, so the plan carries the peer's results and `fix.patch`). Task 1 Step 1 carries the red test's code verbatim and Step 2 its recorded failure. Then restore the working tree file by file, so the SDD worker writes the test again in Task 1 and every commit on the branch passes verification.
 4. **Have a fresh agent review both**, in place of the person's approval. Give a subagent with no context the Issue number, the spec and the plan, and ask exactly: "Does the plan satisfy the spec? Does the spec fix only the defect of the Issue? Is any point left that needs a human decision?" Apply its findings once. A remaining finding that needs a human decision is a give-up (`review found an open decision`): restore the Issue's previous Status with the same `item-edit` command, delete the spec and plan files this run wrote, then follow "To give up on a candidate" in Phase 2 (comment, restore the tree, switch to `main`, delete the unpushed branch). It counts toward the three in a row; continue Phase 2 with the next candidate unless it was the third.
@@ -137,7 +137,7 @@ A board or network error in this phase is not a give-up, since the Issue is not 
 Read `skills/noriba-subagent-driven-development/SKILL.md` **from this repository** with the Read tool and follow it, invoked as:
 
 ```
-<plan path> --unattended .claude/skills/noriba-bugfix-autopilot/references/sdd-answers.md
+<plan path> --unattended .agents/skills/noriba-bugfix-autopilot/references/sdd-answers.md
 ```
 
 Do not load SDD through the Skill tool: that loads the copy installed for the user, which may be older than this repository's and may not know `--unattended`; it would stop at its first human gate and wait.
