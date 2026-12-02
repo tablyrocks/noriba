@@ -1272,3 +1272,13 @@ tests = [
   "noriba-gui[lib]::app::delivery_queue::tests::the_enter_of_a_long_paste_is_not_due_300_ms_after_it",
   "noriba-gui[lib]::app::tests::messaging_inject::the_enter_of_a_long_message_waits_for_its_length",
 ]
+
+[[item]]
+id = "MSG-071"
+title = "Delivered message content loses the bidi controls and the zero-width / invisible format characters of the shared hidden-character list before it is pasted, while tab, CR, LF and visible non-ASCII text are kept (#42)"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::sanitize_content_drops_bidi_and_zero_width_format_characters",
+]
