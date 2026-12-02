@@ -114,6 +114,6 @@
 **Files:**
 - Possibly none: `.agents/rules/invariants.md` §14 and `docs/guide/` (en / ja)
 
-- [ ] **Step 1:** Search `.agents/rules/` and `docs/guide/` for any sentence that describes the double-click dedupe of the link confirmation or says that a click is ignored while a confirmation is closing. Update only such a sentence so that it no longer describes the old behaviour. When nothing does (at planning time none was found), say so in the task report and change nothing.
-- [ ] **Step 2:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 3:** When a file changed, commit (`docs(links): describe the confirmation dedupe during a closing fade (#105)`) and push.
+- [x] **Step 1:** Search `.agents/rules/` and `docs/guide/` for any sentence that describes the double-click dedupe of the link confirmation or says that a click is ignored while a confirmation is closing. Update only such a sentence so that it no longer describes the old behaviour. When nothing does (at planning time none was found), say so in the task report and change nothing.
+- [x] **Step 2:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 3:** When a file changed, commit (`docs(links): describe the confirmation dedupe during a closing fade (#105)`) and push.
