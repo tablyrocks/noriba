@@ -22,16 +22,15 @@ Claude Code でしか動かない原因は次の 5 つである。
 | 4 | 本文が Claude Code の道具の名前で書かれている (Agent tool、Skill tool、`--permission-mode auto`、バックグラウンドのタイマーと完了通知) | `SKILL.md`、`references/peer-requests.md` |
 | 5 | 子エージェントの系統が `engine: claude` に固定されている | `references/sdd-answers.md` |
 
-### 1.1 実機で確かめたこと (2026-12-02、codex-cli 0.171.0 / agy 1.5.21、Windows)
+### 1.1 実機で確かめたこと (2026-12-02、codex-cli 0.171.0 / agy 1.5.21、Windows 11、noriba 0.11.0)
 
 | 確認したこと | Codex CLI | Antigravity CLI |
 |---|---|---|
 | プロジェクト単位のスキルを読む場所 | `.codex/skills/` (`sync-skills` が張るリンク) | `.agents/skills/` を直接読む |
 | 人だけが起動できるようにする設定 | ある。スキルのフォルダーの `agents/openai.yaml` に `policy.allow_implicit_invocation: false` を書くと、モデルの文脈に入らず、`$noriba-bugfix-autopilot` と名指ししたときだけ動く (同梱の `skill-creator` の説明による) | ない。frontmatter は `name` と `description` だけ (同梱の `agy-customizations` の説明による) |
-| 文脈なしの子エージェントを起動できるか | できる (本人の申告) | できる (本人の申告) |
+| 文脈なしの子エージェントを起動できるか | できる (実測: 会話に出た単語を子に聞くと `unknown` と答えた) | できる (実測: 同左) |
+| バックグラウンドのコマンドの終わりでセッションが動き出すか | 動き出さない (実測: `sleep 60` の終了から 4 分以上、何も起きなかった) | 動き出す (実測: 66 秒後。`sleep 120` の途中で届いたメッセージにも 5 秒で応答し、終了時にもう一度動き出した) |
 | `superpowers:systematic-debugging` | 入っている | 入っている |
-
-「本人の申告」の行は、モデルに 1 問だけ聞いた答えであり、実装の中で実際に動かして確かめる (6 節)。
 
 ## 2. ゴールと非ゴール (Goals & Non-Goals)
 
@@ -141,7 +140,7 @@ Rust のコード、IPC、PTY、暗号、WebView には触れない。ただし�
 | 無人で走るセッションの起動 | `claude --permission-mode auto` | `codex -a on-request -c approvals_reviewer="auto_review"` | `agy --mode auto` |
 | 文脈なしの子エージェント | Agent tool | 会話を引き継がない sub-agent | `invoke_subagent` |
 | リポジトリの SDD を読む方法 | Read tool で `skills/noriba-subagent-driven-development/SKILL.md` を読む。Skill tool では読まない | そのファイルを直接読む。インストール済みのスキルとしては読まない | 同左 |
-| 終わりを知らせてくれるタイマー | バックグラウンドの `sleep` と完了通知 | 実機で確認する (5.5 節) | 実機で確認する (5.5 節) |
+| 終わりを知らせてくれるタイマー | バックグラウンドの `sleep` と完了通知 | なし (peer を使わない) | バックグラウンドのコマンド (終わりでセッションが動き出す) |
 | 系統の既定値 | `claude` | `codex` | `agy` |
 
 - 起動の行は、SDD の Model Catalog が子エージェント用に実測した権限の指定と同じものである。承認を全部飛ばすフラグは使わない。モデルの指定はここには書かない。controller のモデルは人が選ぶ。

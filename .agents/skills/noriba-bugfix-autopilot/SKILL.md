@@ -29,7 +29,7 @@ The procedure is the same in every CLI. Where the text below uses a term of the 
 | Unattended session | `claude --permission-mode auto` | `codex -a on-request -c approvals_reviewer="auto_review"` | `agy --mode auto` |
 | Fresh agent | the Agent tool | a sub-agent | `invoke_subagent` |
 | Reading this repository's SDD | the Read tool, never the Skill tool | read the file, never the installed skill | read the file, never the installed skill |
-| Timer that wakes the session | `sleep` run in the background; its end arrives as a notification | (Task 6) | (Task 6) |
+| Timer that wakes the session | `sleep` run in the background; its end arrives as a notification | none: no peer is used | a command run in the background; its end wakes the session |
 | Default engine | `claude` | `codex` | `agy` |
 
 A fresh agent is a new agent that inherits no turn of this conversation, whatever the tool: it is given only the inputs the step names and the boundary of rule 8. Never start the session with a flag that skips every approval. The model of the session is the person's choice.

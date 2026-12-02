@@ -10,6 +10,8 @@ Without a peer the run behaves as it did before peers existed: Bugs of the other
 
 In Phase 0, after the other checks. Nothing here fails the preflight.
 
+0. When "Host CLI" has no timer that wakes the session for your CLI, write `Peer: none - this CLI has no timer that wakes the session` to `run.md` and skip the steps below. Do not join the bus for the peer's sake. With `--dry-run`, print only that `Peer:` line for this step.
+
 1. Run `noriba-cli msg status`.
 
    | State | Do |
@@ -42,7 +44,7 @@ The other four verification commands give the same result on either OS and alrea
 
 ## Wait
 
-Start a background timer for the limit (`sleep <seconds>`, run in the background) and stop working until something arrives. A reply arrives as a prompt starting with `[noriba msg from ...]`; the end of the timer arrives as a notification. This is the one place where the run waits, and the timer is what guarantees that the wait ends.
+Start the timer of "Host CLI" for the limit and stop working until something arrives. A reply arrives as a prompt starting with `[noriba msg from ...]`; the end of the timer arrives as a notification. This is the one place where the run waits, and the timer is what guarantees that the wait ends.
 
 | Waiting for | Limit | At the limit |
 |---|---|---|
