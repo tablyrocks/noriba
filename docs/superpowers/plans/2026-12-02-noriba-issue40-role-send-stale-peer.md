@@ -36,7 +36,7 @@
 - Modify: `crates/noriba-gui/tests/messaging_host.rs` (append one test at the end of the file)
 - Modify: `crates/noriba-gui/src/messaging/host.rs` (`NetContext::wait_for_destinations` and `NetContext::send` only)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   Append this test at the end of `crates/noriba-gui/tests/messaging_host.rs`, after `send_all_waits_the_whole_window_and_reaches_a_late_peer` (it uses the file's existing helpers `host`, `peer`, `loopback_peer`, `run_job`, the constants `A` / `B` and the `PeerEvent` import):
 
@@ -91,7 +91,7 @@
   }
   ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
   Run: `cargo test -p noriba-gui --test messaging_host -- a_role_send_passes_a_stale_peer`
 
@@ -104,7 +104,7 @@
   test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 1.74s
   ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
   In `crates/noriba-gui/src/messaging/host.rs`:
 
@@ -156,7 +156,7 @@
 
   This exact change passed all 28 `messaging_host` tests on Windows during the autopilot's Phase 2. Change nothing else in the file.
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
   - `cargo test -p noriba-gui --test messaging_host` : every test passes, the new one included.
   - `cargo test -p noriba-gui --test messaging_loopback` : no change in result.
@@ -164,7 +164,7 @@
   - `cargo fmt --all --check`.
   - This host cannot run the tests on macOS. Do not claim that they pass there: after the last task, the autopilot asks the macOS peer to run them (spec §5).
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
   Commit message: `fix(msg): let a role send look past a stale peer and reach a live one (#40)`
 
