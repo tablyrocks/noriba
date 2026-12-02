@@ -150,6 +150,6 @@ tests = [
 
 `v0.11.1` is provisional until the release picks the version. Run `cargo xtask qa lint` (it passes). Commit (`test(qa): add OSNOTIFY-015 for OSC 99 chunk appending (#38)`) and push.
 
-### Task 3: Documents made stale by the fix
+### Task 3: Documents made stale by the fix (done: nothing was stale)
 
 Search `.agents/rules/invariants.md` and `docs/guide/` for text that describes how OSC 99 chunks are combined (`grep -rn -i "osc 99\|osc99" .agents/rules/invariants.md docs/guide/`). Update any sentence that says a later chunk replaces an earlier one. When nothing describes it, say so in the task report and change nothing. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
