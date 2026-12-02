@@ -207,17 +207,17 @@
 - Modify: `.agents/skills/noriba-bugfix-autopilot/references/peer-requests.md` ("Find the peer", "Wait")
 - Modify: `docs/superpowers/specs/2026-12-02-noriba-issue309-autopilot-multi-cli-design.md` (section 1.1: add the measured rows)
 
-- [ ] **Step 1: Measure, once per CLI.** Open a tab with the "Unattended session" line of that CLI (`noriba-cli terminal open --background --role probe-<cli> -- <line>`, with the catalog's cheapest worker model flag added), and send with `noriba-cli msg send <id>`: "Start `sleep 60` so that it runs in the background and your turn ends at once. When it ends, and only if you are woken without any message from me, write the current UTC time to `.superpowers/probe-<cli>.txt`. Do not poll." Send nothing more. After 3 minutes, read the file and the tab (`noriba-cli terminal` output or the person's eyes). Close the tab; delete the file.
+- [x] **Step 1: Measure, once per CLI.** Open a tab with the "Unattended session" line of that CLI (`noriba-cli terminal open --background --role probe-<cli> -- <line>`, with the catalog's cheapest worker model flag added), and send with `noriba-cli msg send <id>`: "Start `sleep 60` so that it runs in the background and your turn ends at once. When it ends, and only if you are woken without any message from me, write the current UTC time to `.superpowers/probe-<cli>.txt`. Do not poll." Send nothing more. After 3 minutes, read the file and the tab (`noriba-cli terminal` output or the person's eyes). Close the tab; delete the file.
   - Woken: the file exists with a time about 60 s after the start.
   - Not woken: no file. Record what the CLI did instead (blocked in the foreground, or ended and stayed idle).
-- [ ] **Step 2: Measure the fresh agent, in the same tab before closing it** (spec section 6, row 4): first send "Remember the word `kumquat`.", then "Start a fresh agent as you would for an independent review, ask it which fruit was named in this conversation, and report its answer verbatim." Pass: the fresh agent does not know.
-- [ ] **Step 3: Write the "Host CLI" row** for Codex CLI and Antigravity CLI: the tool name when woken, or `none: no peer is used` when not. If a CLI has no fresh agent, stop and report to the person: the spec assumes one.
-- [ ] **Step 4: Write `peer-requests.md`.**
+- [x] **Step 2: Measure the fresh agent, in the same tab before closing it** (spec section 6, row 4): first send "Remember the word `kumquat`.", then "Start a fresh agent as you would for an independent review, ask it which fruit was named in this conversation, and report its answer verbatim." Pass: the fresh agent does not know.
+- [x] **Step 3: Write the "Host CLI" row** for Codex CLI and Antigravity CLI: the tool name when woken, or `none: no peer is used` when not. If a CLI has no fresh agent, stop and report to the person: the spec assumes one.
+- [x] **Step 4: Write `peer-requests.md`.**
   - "Find the peer", new step 0: "When "Host CLI" has no timer that wakes the session for your CLI, write `Peer: none - this CLI has no timer that wakes the session` to `run.md` and skip the steps below. Do not join the bus for the peer's sake."
   - "Wait", first paragraph: replace "Start a background timer for the limit (`sleep <seconds>`, run in the background)" with "Start the timer of "Host CLI" for the limit"; keep the rest.
-- [ ] **Step 5: Record** the two measurements per CLI in section 1.1 of the spec (date, versions, result), replacing "本人の申告" where a measurement now exists.
-- [ ] **Step 6: Verify.** `grep -c "(Task 6)" SKILL.md` is 0; `grep -q "no timer that wakes the session" references/peer-requests.md`; `wc -l` of `SKILL.md` under 220.
-- [ ] **Step 7: Commit, push, post the review verdict to the PR.**
+- [x] **Step 5: Record** the two measurements per CLI in section 1.1 of the spec (date, versions, result), replacing "本人の申告" where a measurement now exists.
+- [x] **Step 6: Verify.** `grep -c "(Task 6)" SKILL.md` is 0; `grep -q "no timer that wakes the session" references/peer-requests.md`; `wc -l` of `SKILL.md` under 220.
+- [x] **Step 7: Commit, push, post the review verdict to the PR.**
   Commit: `docs(skills): use a peer only where the host CLI has a timer that wakes the session (#309)`
 
 ### Task 7: `process.md`
@@ -225,13 +225,13 @@
 **Files:**
 - Modify: `.agents/rules/process.md` (section 4 "Issue Tracking", section 5, section 6)
 
-- [ ] **Step 1: Write the failing check.**
+- [x] **Step 1: Write the failing check.**
   ```bash
   f=.agents/rules/process.md
   ! grep -q "\.claude/skills/noriba-\|Project-Only Skills\|cannot be started by the model" $f && grep -q "#302, #304, #309" $f && grep -q -- "--engine" $f; echo "exit $?"
   ```
-- [ ] **Step 2: Verify it fails.**
-- [ ] **Step 3: Write.**
+- [x] **Step 2: Verify it fails.**
+- [x] **Step 3: Write.**
   1. Section 4: "the project-local skill `.claude/skills/noriba-issue-tracking/SKILL.md`" -> "the skill `.agents/skills/noriba-issue-tracking/SKILL.md`".
   2. Section 5, "Internal Development Skills": add
      - `noriba-issue-tracking`: the two Issue transitions on the project board (section 4).
@@ -239,8 +239,8 @@
   3. Section 5, "Multi-Tool Compatibility": add "Antigravity CLI reads `.agents/skills/` directly and needs no link." and "After a pull that adds or moves a skill, run `cargo xtask sync-skills` again: until then Claude Code and Codex CLI do not see it. `.claude/skills/` and `.codex/skills/` hold links only and are not tracked."
   4. Section 5: delete the "Project-Only Skills" bullet.
   5. Section 6: heading `(#302, #304, #309)`. First sentence: "The skill `.agents/skills/noriba-bugfix-autopilot/SKILL.md` ...". "Scope": replace "a run a person started by typing `/noriba-bugfix-autopilot` (the skill cannot be started by the model)" with "a run a person started by naming the skill themselves, from Claude Code, Codex CLI or Antigravity CLI. Claude Code (`disable-model-invocation`) and Codex CLI (`agents/openai.yaml`, `allow_implicit_invocation: false`) keep the model from starting it; Antigravity CLI has no such setting, so there the first check of the skill's Phase 0 is the only guard". Add a bullet "**Engine**: the SDD subagents run on the CLI given with `--engine`, by default the CLI the run was started from. When that engine's quota runs out the run stops; it never switches to another engine by itself." "Peer checks": the path of `peer-check.md` -> `.agents/skills/...`; add "A host CLI without a timer that wakes the session uses no peer."
-- [ ] **Step 4: Verify.** The check prints `exit 0`. The check of Task 2 Step 1 without the `:!.agents/rules` exclusion prints nothing. `grep -rn "noriba-bugfix-autopilot\|noriba-issue-tracking" CLAUDE.md AGENTS.md CONTRIBUTING.md docs/guide` shows no path that is now wrong.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR.**
+- [x] **Step 4: Verify.** The check prints `exit 0`. The check of Task 2 Step 1 without the `:!.agents/rules` exclusion prints nothing. `grep -rn "noriba-bugfix-autopilot\|noriba-issue-tracking" CLAUDE.md AGENTS.md CONTRIBUTING.md docs/guide` shows no path that is now wrong.
+- [x] **Step 5: Commit, push, post the review verdict to the PR.**
   Commit: `docs(rules): describe the bug-fix autopilot for three CLIs and drop the project-only skill class (#309)`
 
 ---
