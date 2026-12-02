@@ -35,7 +35,7 @@
 - Modify: `crates/noriba-terminal/src/terminal/notify.rs` (add `append_text`)
 - Modify: `crates/noriba-terminal/src/terminal/vt/osc.rs` (`handle_osc_99`)
 
-- [ ] **Step 1: Write the failing tests** at the end of `crates/noriba-terminal/src/terminal/tests/notify.rs`:
+- [x] **Step 1: Write the failing tests** at the end of `crates/noriba-terminal/src/terminal/tests/notify.rs`:
 
 ```rust
 #[test]
@@ -64,7 +64,7 @@ fn osc_99_appended_chunks_are_capped_at_4_kb_on_a_char_boundary() {
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `cargo test -p noriba-terminal --lib -- tests::notify::osc_99_`
 
@@ -82,7 +82,7 @@ assertion `left == right` failed
 ```
 All the other `osc_99_` tests pass.
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 In `crates/noriba-terminal/src/terminal/notify.rs`, after `osc_text`, add:
 
@@ -123,11 +123,11 @@ In `crates/noriba-terminal/src/terminal/vt/osc.rs`, `handle_osc_99`, inside `if 
 
 and change the last sentence of its doc comment from "`p=title` / `p=body` (or no `p`) chunks of one id are joined; `e=1` (base64) is dropped." to "`p=title` / `p=body` (or no `p`) chunks of one id are joined; `e=1` (base64) is dropped. v0.11.1 (#38): each chunk is appended to the earlier ones, up to 4 KB per text." Keep every other comment.
 
-- [ ] **Step 4: Run the tests and both cross-target checks**
+- [x] **Step 4: Run the tests and both cross-target checks**
 
 Run: `cargo test -p noriba-terminal --lib -- tests::notify::` (every notify test passes), then `cargo check-win` and `cargo check-mac` (zero warnings).
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit with a single-line message such as `fix(terminal): append OSC 99 title / body chunks of one id (#38)` (`git commit -F <file>`), push the branch `fix/38-osc99-append-chunks`, and create the draft PR with `gh pr create --draft --title "Terminal: append OSC 99 chunks of one id instead of overwriting them" --body-file <file>`, the file starting with `Closes #38.`
 
