@@ -37,7 +37,7 @@
 - Modify: `crates/noriba-gui/src/messaging/sanitize.rs` (`sanitize_content` and its doc comment)
 - Modify: `crates/noriba-viewer/src/link.rs` (the doc comment of `is_hidden_format_char` only)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   Add this test to `crates/noriba-gui/tests/messaging_host.rs`, right after the test `sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout` and before the line `use noriba_gui::messaging::format_peer_table;`:
 
@@ -84,7 +84,7 @@
   }
   ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
   Run: `cargo test -p noriba-gui --test messaging_host -- sanitize_content`
 
@@ -101,7 +101,7 @@
   test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out
   ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
   In `crates/noriba-gui/src/messaging/sanitize.rs`, `pub fn sanitize_content(text: &str) -> String` keeps its signature. Its filter keeps a character when it is `'\t'`, `'\n'` or `'\r'`, or when none of these is true: `c.is_control()`, `('\u{80}'..='\u{9f}').contains(&c)`, `noriba_viewer::link::is_hidden_format_char(c)`.
 
@@ -111,7 +111,7 @@
 
   In `crates/noriba-viewer/src/link.rs`, the doc comment of `is_hidden_format_char` calls it the one source of truth "for the terminal link checks and the web URL parser (`web::is_hidden_char`)". Add the message content sanitizer (`noriba-gui`'s `messaging::sanitize_content`, #42) to the users it names. Change no other word of that comment and nothing in the function body: the list of characters stays as it is.
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
   - `cargo test -p noriba-gui --test messaging_host -- sanitize_content` : both `sanitize_content_*` tests pass.
   - `cargo test -p noriba-gui` : no other test of the crate changed its result.
@@ -119,7 +119,7 @@
   - `cargo fmt --all --check`.
   - This host cannot run the tests on macOS. Do not claim that they pass there: after the last task, the autopilot asks the macOS peer to run them (spec §5).
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
   Commit message: `fix(msg): drop bidi and zero-width format characters in the content sanitizer (#42)`
 
