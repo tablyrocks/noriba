@@ -573,6 +573,47 @@ fn sanitize_content_drops_escape_and_control_characters_but_keeps_text_layout() 
     assert_eq!(sanitize_content(""), "");
 }
 
+/// #42: a bidi control or a zero-width character makes a pasted command line
+/// look different from what runs, so none of them reaches the PTY.
+#[test]
+fn sanitize_content_drops_bidi_and_zero_width_format_characters() {
+    assert_eq!(
+        sanitize_content("echo \u{202e}dlrow\u{202c} hi"),
+        "echo dlrow hi"
+    );
+    for c in [
+        '\u{061c}',
+        '\u{180e}',
+        '\u{200b}',
+        '\u{200c}',
+        '\u{200d}',
+        '\u{200e}',
+        '\u{200f}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{202a}',
+        '\u{202e}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{feff}',
+        '\u{fff9}',
+        '\u{fffb}',
+        '\u{e0001}',
+        '\u{e007f}',
+    ] {
+        assert_eq!(
+            sanitize_content(&format!("a{c}b")),
+            "ab",
+            "U+{:04X}",
+            c as u32
+        );
+    }
+    // Text layout and visible non-ASCII text still pass.
+    assert_eq!(sanitize_content("日本語\t✓\r\n"), "日本語\t✓\r\n");
+}
+
 use noriba_gui::messaging::format_peer_table;
 
 /// Gate 2 re-review C: the table goes through `noriba-cli` to the operator's
