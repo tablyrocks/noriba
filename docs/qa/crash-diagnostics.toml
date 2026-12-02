@@ -236,3 +236,14 @@ steps = """
 3. Click the `noriba: Crash report detected` notification (banner or Notification Center)
 """
 expect = "Finder opens showing the crash-reports folder."
+
+[[item]]
+id = "CRASH-018"
+title = "Windows: an SEH exception on a thread already inside CRASH_ONCE skips re-entry and terminates with the exception code without deadlocking"
+introduced = "v0.11.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:crash_seh_windows]::seh_exception_inside_panic_crash_once_terminates_without_deadlock",
+  "noriba-gui[lib]::crash::panic_hook::tests::run_in_crash_once_skips_same_thread_reentry_without_deadlock",
+]

@@ -85,13 +85,49 @@ pub fn install_panic_hook_early() {
     }));
 }
 
+thread_local! {
+    /// Lock-free, allocation-free re-entry guard for `CRASH_ONCE` (#23).
+    /// Placed in native TLS (`const { Cell::new(false) }`) so a Windows SEH
+    /// filter firing on a thread already inside `CRASH_ONCE.call_once` can
+    /// detect re-entry safely without deadlocking.
+    static IN_CRASH_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct CrashOnceGuard;
+
+impl CrashOnceGuard {
+    fn enter() -> Self {
+        IN_CRASH_ONCE.set(true);
+        Self
+    }
+}
+
+impl Drop for CrashOnceGuard {
+    fn drop(&mut self) {
+        IN_CRASH_ONCE.set(false);
+    }
+}
+
+/// Runs `write` inside `once.call_once`, skipping same-thread re-entry (#23).
+/// Cross-thread callers still block on `once.call_once` until the in-flight
+/// crash report finishes.
+pub(super) fn run_in_crash_once(once: &Once, write: impl FnOnce()) {
+    if IN_CRASH_ONCE.get() {
+        return;
+    }
+    once.call_once(|| {
+        let _guard = CrashOnceGuard::enter();
+        write();
+    });
+}
+
 /// Runs `write` at most once per `once`, and only when this hook won the
 /// crash claim (`claimed`). A lost claim never touches `once`, so it cannot
 /// consume the Once on behalf of the winning thread (which would leave the
 /// crash with zero reports).
 fn write_report_once(once: &Once, claimed: bool, write: impl FnOnce()) {
     if claimed {
-        once.call_once(write);
+        run_in_crash_once(once, write);
     }
 }
 
@@ -345,5 +381,34 @@ mod tests {
              Details: boom"
         );
         assert_eq!(FATAL_ERROR_TITLE, "noriba - fatal error");
+    }
+
+    #[test]
+    fn run_in_crash_once_skips_same_thread_reentry_without_deadlock() {
+        let once = Once::new();
+        let mut outer_ran = false;
+        let mut inner_ran = false;
+        run_in_crash_once(&once, || {
+            outer_ran = true;
+            run_in_crash_once(&once, || {
+                inner_ran = true;
+            });
+        });
+        assert!(outer_ran, "outer closure must run");
+        assert!(!inner_ran, "same-thread re-entry must be skipped");
+        assert!(
+            !IN_CRASH_ONCE.get(),
+            "IN_CRASH_ONCE must be reset after run_in_crash_once returns"
+        );
+
+        let fresh = Once::new();
+        let mut second_ran = false;
+        run_in_crash_once(&fresh, || {
+            second_ran = true;
+        });
+        assert!(
+            second_ran,
+            "fresh Once on the same thread must run after guard reset"
+        );
     }
 }
