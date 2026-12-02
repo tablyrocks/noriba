@@ -75,7 +75,7 @@ Upon receiving explicit approval:
    Note the returned Issue URL and number (e.g., `#201`).
 
 2. **Add to Project Board #3 as Backlog**:
-   Project Board details (from `.claude/skills/noriba-issue-tracking/SKILL.md`):
+   Project Board details (from `.agents/skills/noriba-issue-tracking/SKILL.md`):
    - Project: number `3`, owner `tablyrocks`, id `PVT_kwDOA2cJY84BniYK`
    - Status field id: `PVTSSF_lADOA2cJY84BniYKzhmGhnE`
    - Backlog option id: `0b18494d`
