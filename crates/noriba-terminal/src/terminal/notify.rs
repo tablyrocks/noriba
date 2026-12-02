@@ -41,6 +41,21 @@ pub(crate) fn osc_text(bytes: &[u8]) -> Option<String> {
     Some(text[..end].to_string())
 }
 
+/// v0.11.1 (#38): appends an OSC 99 chunk to the text collected so far
+/// for its id, keeping the result within `MAX_TEXT_BYTES` on a char
+/// boundary (a chunk past the limit adds nothing).
+pub(crate) fn append_text(slot: &mut Option<String>, chunk: String) {
+    let Some(text) = slot else {
+        *slot = Some(chunk);
+        return;
+    };
+    let mut end = chunk.len().min(MAX_TEXT_BYTES.saturating_sub(text.len()));
+    while !chunk.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.push_str(&chunk[..end]);
+}
+
 /// `OSC 9 ; <msg>` is a notification unless `<msg>` is empty or all
 /// digits: ConEmu / Windows Terminal use `9;4;…` (progress) and `9;9;…`
 /// (cwd) as numeric subcommands.

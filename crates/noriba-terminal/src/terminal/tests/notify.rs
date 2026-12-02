@@ -196,3 +196,28 @@ fn empty_texts_are_none() {
     t.feed(b"\x1b]777;notify;;\x07");
     assert_eq!(texts(&mut t), vec![(None, None)]);
 }
+
+#[test]
+fn osc_99_chunks_of_one_id_are_appended() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]99;i=5:d=0:p=title;Build \x1b\\");
+    t.feed(b"\x1b]99;i=5:d=0:p=title;finished\x1b\\");
+    t.feed(b"\x1b]99;i=5:d=0:p=body;All tests \x1b\\");
+    t.feed(b"\x1b]99;i=5:p=body;passed\x1b\\");
+    assert_eq!(
+        texts(&mut t),
+        vec![(s("Build finished"), s("All tests passed"))]
+    );
+}
+
+#[test]
+fn osc_99_appended_chunks_are_capped_at_4_kb_on_a_char_boundary() {
+    let mut t = Terminal::new(10, 2);
+    let mut first = b"\x1b]99;i=6:d=0:p=body;".to_vec();
+    first.extend(std::iter::repeat_n(b'a', 4095));
+    first.extend(b"\x1b\\");
+    t.feed(&first);
+    t.feed("\x1b]99;i=6:p=body;\u{e9}z\x1b\\".as_bytes());
+    let (_, body) = texts(&mut t).remove(0);
+    assert_eq!(body, Some("a".repeat(4095)));
+}
