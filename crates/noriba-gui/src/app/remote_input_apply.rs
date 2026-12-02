@@ -94,7 +94,7 @@ impl App {
                     None => InputOutcome::Refused,
                     Some(clean) => {
                         // Enter goes after the closing bracket, never inside it,
-                        // and as its own write `ENTER_DELAY` later (#288).
+                        // and as its own write `enter_delay` later (#288).
                         let delivery = Delivery {
                             text: clean,
                             enter: true,

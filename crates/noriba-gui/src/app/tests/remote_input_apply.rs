@@ -11,13 +11,15 @@ use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::App;
 use crate::app::deliveries::Enqueued;
-use crate::app::delivery_queue::{Delivery, DeliverySource, ENTER_DELAY, MAX_QUEUED_DELIVERIES};
+use crate::app::delivery_queue::{Delivery, DeliverySource, MAX_QUEUED_DELIVERIES};
 use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::messaging::remote_input::IncomingInput;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 
 const PASS: &str = "input-pass";
+/// Past the Enter of every text these tests deliver (`enter_delay` of under 350 characters).
+const ENTER_WAIT: Duration = Duration::from_secs(1);
 
 type Fake = Arc<Mutex<FakePty>>;
 
@@ -96,13 +98,13 @@ impl Fx {
         self.written()[before..].to_vec()
     }
 
-    /// Like `send`, then step the delivery queue to `ENTER_DELAY` later: the
+    /// Like `send`, then step the delivery queue to `ENTER_WAIT` later: the
     /// Enter of a reply is its own write after the paste (#288).
     fn send_and_enter(&mut self, action: InputAction) -> Vec<u8> {
         let before = self.written().len();
         self.push(1, uuid(self.tid), action);
         self.app.sync_remote_input();
-        self.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+        self.app.sync_deliveries(Instant::now() + ENTER_WAIT);
         self.written()[before..].to_vec()
     }
 
@@ -370,7 +372,7 @@ fn scroll_and_page_keys_do_not_clear_wait_mark() {
 }
 
 #[test]
-fn a_reply_text_is_pasted_first_and_entered_300_ms_later() {
+fn a_reply_text_is_pasted_first_and_entered_later() {
     let mut f = fx();
     let input = incoming(1, uuid(f.tid), InputAction::Text("go".into()));
     assert_eq!(
@@ -378,7 +380,7 @@ fn a_reply_text_is_pasted_first_and_entered_300_ms_later() {
         InputOutcome::Delivered
     );
     assert_eq!(f.written(), b"go".to_vec());
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(f.written(), b"go\r".to_vec());
 }
 

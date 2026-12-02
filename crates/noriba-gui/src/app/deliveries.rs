@@ -1,6 +1,6 @@
 //! Phase A glue for the per-terminal delivery queues (#288): messaging and the
 //! remote reply paste text into a terminal and may follow it with Enter. The
-//! Enter is its own write, `ENTER_DELAY` after the paste. A queued delivery is
+//! Enter is its own write, `enter_delay` after the paste. A queued delivery is
 //! pasted only while its precondition still holds: a message needs the terminal
 //! joined to messaging (and, for an Enter, auto-enter still on), a remote reply
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that
@@ -79,7 +79,8 @@ impl App {
 
     /// Write the Enter of a delivery: a single `\r`, always its own write and
     /// never inside a paste bracket (Codex takes an Enter that arrives in the
-    /// same write as the paste, or within ~120 ms of it, as a newline; #288).
+    /// same write as the paste, or before it has taken the paste in, as a newline;
+    /// #288, #310).
     /// CR on both OSes, exactly what the key encoder sends for the Enter key
     /// (`noriba_input::encode`). A cooked-mode PTY turns it into LF through
     /// ICRNL, and a raw-mode TUI (Ink, which Claude Code uses) only treats CR

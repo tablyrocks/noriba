@@ -16,13 +16,14 @@ use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::delivery_queue::ENTER_DELAY;
 use crate::app::{App, DeadlineKind};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
 
 const PASSCODE: &str = "inject-pass";
+/// Past the Enter of every text these tests deliver (`enter_delay` of under 350 characters).
+const ENTER_WAIT: Duration = Duration::from_secs(1);
 
 /// The Enter key's byte on both OSes (what `noriba_input::encode` sends for
 /// Enter); LF would be noriba's "insert newline" and is never appended.
@@ -103,10 +104,10 @@ impl Fixture {
         }
     }
 
-    /// Step the delivery queues to `ENTER_DELAY` from now: the Enter of a
+    /// Step the delivery queues to `ENTER_WAIT` from now: the Enter of a
     /// delivery is its own write that long after the paste (#288).
     fn step_enter(&mut self) {
-        self.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+        self.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     }
 
     /// Run Phase A's injection for a while and return what reached each PTY.
@@ -495,7 +496,7 @@ fn header_values_from_the_network_lose_control_characters() {
     assert_eq!(outgoing(&f.pty(0)), expected.into_bytes());
 }
 
-// --- #288: the Enter is its own write, ENTER_DELAY after the paste ---
+// --- #288: the Enter is its own write, `enter_delay` after the paste ---
 
 const BRACKETED_PASTE_ON: &[u8] = b"\x1b[?2004h";
 
@@ -508,8 +509,30 @@ fn the_enter_is_a_separate_write_after_the_paste() {
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
     assert_eq!(outgoing(&f.pty(0)), b"echo hi".to_vec());
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(outgoing(&f.pty(0)), b"echo hi\r".to_vec());
+}
+
+// #310: Codex on Windows needs about 0.8 ms per character to take a paste in,
+// so the Enter of 1,000 characters waits 2.3 s, not 300 ms.
+#[test]
+fn the_enter_of_a_long_message_waits_for_its_length() {
+    let mut f = Fixture::new();
+    f.join_raw(f.t1, "dev", true);
+    let text = "a".repeat(1000);
+
+    f.deliver(to(f.t1, &text));
+
+    assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
+    let pasted = Instant::now();
+    f.app.sync_deliveries(pasted + Duration::from_secs(1));
+    assert_eq!(
+        outgoing(&f.pty(0)),
+        text.as_bytes().to_vec(),
+        "no Enter while the receiver may still be taking the paste in"
+    );
+    f.app.sync_deliveries(pasted + Duration::from_millis(2300));
+    assert_eq!(outgoing(&f.pty(0)), format!("{text}\r").into_bytes());
 }
 
 #[test]
@@ -546,7 +569,7 @@ fn with_bracketed_paste_the_enter_comes_after_the_closing_bracket() {
 
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
     assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~echo hi\x1b[201~".to_vec());
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
     assert_eq!(outgoing(&f.pty(0)), b"\x1b[200~echo hi\x1b[201~\r".to_vec());
 }
 
@@ -568,7 +591,7 @@ fn two_messages_are_written_paste_enter_paste_enter() {
     while outgoing(&f.pty(0)) != b"one\rtwo\r".to_vec() && Instant::now() < end {
         f.app.sync_messaging_incoming();
         k += 1;
-        f.app.sync_deliveries(base + ENTER_DELAY * k);
+        f.app.sync_deliveries(base + ENTER_WAIT * k);
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(outgoing(&f.pty(0)), b"one\rtwo\r".to_vec());
@@ -582,7 +605,7 @@ fn closing_the_terminal_before_the_enter_drops_it() {
     assert!(f.pump_until(|f| !outgoing(&f.pty(0)).is_empty()));
 
     f.app.close_terminal(f.t1);
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
 
     assert_eq!(outgoing(&f.pty(0)), b"echo hi".to_vec());
     assert!(!f.app.deliveries.contains_key(&f.t1));
@@ -599,7 +622,7 @@ fn leaving_messaging_before_the_enter_still_presses_it() {
         terminal: f.t1.into_uuid().to_string(),
     });
     assert!(resp.ok, "{resp:?}");
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
 
     assert_eq!(outgoing(&f.pty(0)), b"echo hi\r".to_vec());
 }
@@ -617,7 +640,7 @@ fn a_delivery_arms_the_delivery_deadline_and_the_enter_clears_it() {
             .is_some()
     );
 
-    f.app.sync_deliveries(Instant::now() + ENTER_DELAY);
+    f.app.sync_deliveries(Instant::now() + ENTER_WAIT);
 
     assert!(
         f.app
@@ -683,6 +706,6 @@ fn a_terminal_opened_with_a_command_holds_a_message_until_it_is_ready() {
     f.app.sync_deliveries(t_out + Duration::from_secs(1));
     assert_eq!(outgoing(&pty), b"\x1b[200~echo hi\x1b[201~".to_vec());
     f.app
-        .sync_deliveries(t_out + Duration::from_secs(1) + ENTER_DELAY);
+        .sync_deliveries(t_out + Duration::from_secs(1) + ENTER_WAIT);
     assert_eq!(outgoing(&pty), b"\x1b[200~echo hi\x1b[201~\r".to_vec());
 }

@@ -136,8 +136,10 @@ message it answers.
   `--auto-enter` AND this send has no `--no-enter`. Pass `--no-enter` when
   the user wants the text reviewed or edited over there before it runs.
 - noriba writes a delivered message as one paste and, when it presses Enter,
-  does so 300 ms later as a separate write, because an agent TUI such as Codex takes an
-  Enter that comes with the paste as a newline.
+  does so later as a separate write: 300 ms plus 2 ms for each character of the
+  message (about 2.3 seconds for 1,000 characters, 30 seconds at most). An agent
+  TUI such as Codex takes an Enter that comes with the paste, or before it has
+  taken the paste in, as a newline.
 - A terminal opened by `noriba-cli terminal open` with a command holds a
   delivered message until its program reads input (bracketed paste is on and
   the terminal has printed nothing for 1 second, 30 seconds at most), so a
