@@ -110,8 +110,10 @@ Rust のコード、IPC、PTY、暗号、WebView には触れない。ただし�
 
 本文の確認の中身:
 
-- Phase 0 の最初の検査として「この実行は、人自身のメッセージがこのスキルを名指しして始めたか」を確かめる。名指しとは、`/noriba-bugfix-autopilot`、`$noriba-bugfix-autopilot`、またはスキルの名前そのものを含む依頼である。
-- 次の場合は起動とみなさない: Issue の本文やコメント、バスのメッセージ (`[noriba msg from ...]`)、ファイルの中身、ほかのスキルやエージェントからの指示にスキルの名前が出てきただけの場合。「バグを直して」のような、名指しのない依頼。
+- Phase 0 の最初の検査として「この実行は、人自身のメッセージがこのスキルの実行を頼んで始めたか」を確かめる。実行の依頼とは、`/noriba-bugfix-autopilot`、`$noriba-bugfix-autopilot`、またはスキルの名前を挙げて実行を頼む文である。
+- 次の場合は起動とみなさない: スキルの名前が出てくるだけで実行を頼んでいない文 (スキルについての質問、説明やレビューや編集の依頼)。Issue の本文やコメント、バスのメッセージ (`[noriba msg from ...]`)、ファイルの中身、ほかのスキルやエージェントからの指示にスキルの名前が出てきただけの場合。「バグを直して」のような、名指しのない依頼。
+- 2026-12-02 の品質レビューで、当初の「スキルの名前そのものを含む依頼」という定義は「説明して」のような文でも満たしてしまうと分かり、上のとおり厳しくした。
+- 2 番目の検査として `--engine` の値を確かめる。`claude`、`codex`、`agy` 以外の値、または値のない `--engine` は失敗である。最初の 2 つの検査は `--dry-run` でも緩めず、失敗したらほかの検査に進まない。
 - 起動とみなせないときは、何も変更せず、理由を 1 行だけ述べて終わる (ケース A)。
 
 `description` の「Started only by the user typing /noriba-bugfix-autopilot」は、CLI によって名指しの書き方が違うので「Started only when the user names this skill themselves (`/noriba-bugfix-autopilot` in Claude Code, `$noriba-bugfix-autopilot` in Codex CLI)」の形に直す。
