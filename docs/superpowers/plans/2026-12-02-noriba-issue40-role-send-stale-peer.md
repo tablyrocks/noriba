@@ -186,7 +186,7 @@
 **Files:**
 - Modify: `.agents/rules/invariants.md` (the "Candidate Address Delivery" bullet of the messaging section)
 
-- [ ] **Step 1:** In the "Candidate Address Delivery" bullet, after the sentence that says a send without `--all` stops waiting for the `PeerTable` only on `send_can_stop`, add one sentence: a role-addressed send without `--all` that reached none of its targets waits again, until the same discovery deadline, for records it has not tried (by fullname), delivering within the same job budget (#40). Change no other word of the bullet.
-- [ ] **Step 2:** `docs/guide/en/messaging.md` and `docs/guide/ja/messaging.md` already describe `--role` as "the first terminal of that role that answers", which the fix makes true; do not change them. Search `.agents/rules/` and `docs/guide/` for any other sentence that says a role send stops at the first record; when there is none, say so in the task report.
-- [ ] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 4:** Commit (`docs(msg): state that a role send looks past a stale peer (#40)`) and push.
+- [x] **Step 1:** In the "Candidate Address Delivery" bullet, after the sentence that says a send without `--all` stops waiting for the `PeerTable` only on `send_can_stop`, add one sentence: a role-addressed send without `--all` that reached none of its targets waits again, until the same discovery deadline, for records it has not tried (by fullname), delivering within the same job budget (#40). Change no other word of the bullet.
+- [x] **Step 2:** `docs/guide/en/messaging.md` and `docs/guide/ja/messaging.md` already describe `--role` as "the first terminal of that role that answers", which the fix makes true; do not change them. Search `.agents/rules/` and `docs/guide/` for any other sentence that says a role send stops at the first record; when there is none, say so in the task report.
+- [x] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 4:** Commit (`docs(msg): state that a role send looks past a stale peer (#40)`) and push.
