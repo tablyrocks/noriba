@@ -1,0 +1,5 @@
+interface:
+  display_name: "noriba bug-fix autopilot"
+  short_description: "Fix one Bug Issue unattended, up to a pull request"
+policy:
+  allow_implicit_invocation: false
