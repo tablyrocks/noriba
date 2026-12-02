@@ -105,9 +105,9 @@
 **Files:**
 - Modify: `docs/qa/links.toml`
 
-- [ ] **Step 1:** Add a new `[[item]]` row after the last `LINK-` row with the next free id (the highest id on `main` is `LINK-016`, so `LINK-017` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[lib]::app::tests::links::a_click_while_the_same_confirmation_is_closing_opens_a_new_one"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): clicking a URL again while its dismissed `OpenExternal` confirmation is still fading opens a new confirmation on top. Follow the fields and their order of the neighbouring rows (for example `LINK-013`). Do not edit `LINK-013`.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit (`docs(qa): add the manifest row for a click during a closing link confirmation (#105)`) and push.
+- [x] **Step 1:** Add a new `[[item]]` row after the last `LINK-` row with the next free id (the highest id on `main` is `LINK-016`, so `LINK-017` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[lib]::app::tests::links::a_click_while_the_same_confirmation_is_closing_opens_a_new_one"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): clicking a URL again while its dismissed `OpenExternal` confirmation is still fading opens a new confirmation on top. Follow the fields and their order of the neighbouring rows (for example `LINK-013`). Do not edit `LINK-013`.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit (`docs(qa): add the manifest row for a click during a closing link confirmation (#105)`) and push.
 
 ### Task 3: Documents made stale by the fix
 
