@@ -67,7 +67,7 @@ Find the host OS (`windows` or `macos`). Then check all of the following. In a n
 | Disk space | at least 20 GB free on the drive of `target/` (`df -k .`); a full disk once failed the build with `LNK1180` |
 | Peer (never fails the preflight) | "Find the peer" in `references/peer-requests.md`; the result is the `Peer:` line of `run.md`, and `--dry-run` prints it |
 
-The first two checks are not relaxed by `--dry-run`, and nothing else is checked or done after either fails: when the first fails, change nothing, say in one line that the run was not started by the person, and stop (case A); when the second fails, change nothing, name the value that was given, and stop (case A). In Antigravity CLI the first check is the only guard: Claude Code (`disable-model-invocation`) and Codex CLI (`agents/openai.yaml`) also keep the model from starting the skill by a setting, and Antigravity CLI has no such setting.
+The first two checks are not relaxed by `--dry-run`, and nothing else is checked or done after either fails: when the first fails, change nothing, say in one line that the run was not started by the person, and stop (case A); when the second fails, change nothing, name the value that was given (or say that `--engine` needs a value), and stop (case A). In Antigravity CLI the first check is the only guard: Claude Code (`disable-model-invocation`) and Codex CLI (`agents/openai.yaml`) also keep the model from starting the skill by a setting, and Antigravity CLI has no such setting.
 
 In a normal run, create the run directory `.superpowers/autopilot/<UTC timestamp>/` and start `run.md` there with the host OS, the `main` commit and `Phase: 1`. Write `Engine: <engine>` to `run.md`. With `--dry-run`, print the engine a normal run would use. Update the `Phase:` line whenever a phase starts.
 
@@ -115,7 +115,7 @@ For each candidate:
    - The defect no longer reproduces: give up (`no longer reproduces`). Do not close the Issue; closing is the person's call.
    - A flaky-test Issue qualifies only with a reproduction that fails every time. A test that fails now and then is not a clear check: give up (`flaky without a deterministic reproduction`).
    - No such test can be written on this host: give up (`no failing test could be written`).
-5. **Have a fresh agent confirm it.** Dispatch a fresh agent (see "Host CLI"). Give it the Issue number, the test and the failure output, and ask exactly: "Does this test fail for the reason the Issue describes? Is the stated root cause correct?" On "no", revise once and ask again; on a second "no", give up with the reason that fits.
+5. **Have a fresh agent confirm it.** Dispatch a fresh agent (see "Host CLI"). Give it the Issue number, the root cause you found in step 3 in one or two sentences, the test and the failure output, and ask exactly: "Does this test fail for the reason the Issue describes? Is the stated root cause correct?" On "no", revise once and ask again; on a second "no", give up with the reason that fits.
 
 ### A Bug of the other OS (peer-routed)
 
