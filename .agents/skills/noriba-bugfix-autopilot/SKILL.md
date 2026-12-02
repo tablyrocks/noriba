@@ -66,7 +66,7 @@ Find the host OS (`windows` or `macos`). Then check all of the following. In a n
 | Disk space | at least 20 GB free on the drive of `target/` (`df -k .`); a full disk once failed the build with `LNK1180` |
 | Peer (never fails the preflight) | "Find the peer" in `references/peer-requests.md`; the result is the `Peer:` line of `run.md`, and `--dry-run` prints it |
 
-The first check is not relaxed by `--dry-run`: when it fails, change nothing, say in one line that the run was not started by the person, and stop (case A).
+The first check is not relaxed by `--dry-run`: when it fails, change nothing, say in one line that the run was not started by the person, and stop (case A). In Antigravity CLI this check is the only guard: Claude Code (`disable-model-invocation`) and Codex CLI (`agents/openai.yaml`) also keep the model from starting the skill by a setting, and Antigravity CLI has no such setting.
 
 In a normal run, create the run directory `.superpowers/autopilot/<UTC timestamp>/` and start `run.md` there with the host OS, the `main` commit and `Phase: 1`. Write `Engine: <engine>` to `run.md`. With `--dry-run`, print the engine a normal run would use. Update the `Phase:` line whenever a phase starts.
 
