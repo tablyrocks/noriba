@@ -132,9 +132,9 @@
 **Files:**
 - Modify: `docs/qa/messaging.toml`
 
-- [ ] **Step 1:** Add a new `[[item]]` row after the last `MSG-` row with the next free id (the highest id on `main` is `MSG-070`, so `MSG-071` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:messaging_host]::sanitize_content_drops_bidi_and_zero_width_format_characters"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): delivered content loses the bidi controls and the zero-width / invisible format characters of the shared hidden-character list before it is pasted, and tab, CR, LF and visible non-ASCII text are kept. Follow the fields and their order of the neighbouring rows (for example `MSG-013`). Do not edit `MSG-013`.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit (`docs(qa): add the manifest row for hidden format characters in the content sanitizer (#42)`) and push.
+- [x] **Step 1:** Add a new `[[item]]` row after the last `MSG-` row with the next free id (the highest id on `main` is `MSG-070`, so `MSG-071` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:messaging_host]::sanitize_content_drops_bidi_and_zero_width_format_characters"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): delivered content loses the bidi controls and the zero-width / invisible format characters of the shared hidden-character list before it is pasted, and tab, CR, LF and visible non-ASCII text are kept. Follow the fields and their order of the neighbouring rows (for example `MSG-013`). Do not edit `MSG-013`.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit (`docs(qa): add the manifest row for hidden format characters in the content sanitizer (#42)`) and push.
 
 ### Task 3: Documents made stale by the fix
 
