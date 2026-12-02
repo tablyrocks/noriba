@@ -203,7 +203,7 @@ pub(super) fn apply_session_badges(
 
 /// Whether `tree` shows a MainTerminal header status label. The residual
 /// "exit N in Ns" label disappears by time alone (`RESIDUAL_FADE_AFTER`
-/// in `main_terminal_status_label`), so a frame that drew one forces the
+/// of `state::session_status`), so a frame that drew one forces the
 /// next frame full (v0.5.0-mac.5b final review I1).
 pub(super) fn tree_has_status_label(tree: &WidgetTree) -> bool {
     tree.nodes.iter().any(|node| {
