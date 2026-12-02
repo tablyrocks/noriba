@@ -170,23 +170,25 @@ impl NetContext {
 
     /// The peers to pick destinations from, under two rules. A targeted
     /// send stops at the first deliverable match (`send_can_stop`). A send
-    /// with `--all` waits the whole `wait` window, so peers that resolve a
-    /// little later are not left out (the table may still be filling on a
-    /// fresh host). Either way it answers with what the table holds at the
+    /// with `--all` waits the whole window up to `deadline`, so peers that
+    /// resolve a little later are not left out (the table may still be
+    /// filling on a fresh host). Records whose fullname is in `tried` are
+    /// left out. Either way it answers with what the table holds at the
     /// end (possibly nothing), or at once when the host is shutting down.
     fn wait_for_destinations(
         &self,
         target_id: Option<&str>,
         target_role: Option<&str>,
         all: bool,
-        wait: Duration,
+        deadline: Instant,
+        tried: &[String],
     ) -> Vec<DiscoveredPeer> {
-        let deadline = Instant::now() + wait;
         loop {
             // Generation before snapshot: a change in between is seen by
             // `wait_past`, never lost.
             let seen = self.peers.generation();
-            let peers = self.peers.snapshot();
+            let mut peers = self.peers.snapshot();
+            peers.retain(|p| !tried.contains(&p.instance_name));
             let ready = !all && send_can_stop(&peers, target_id, target_role, &self.hostname);
             let remaining = deadline.saturating_duration_since(Instant::now());
             if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
@@ -210,33 +212,45 @@ impl NetContext {
         wait_secs: Option<u64>,
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let started = Instant::now();
-        let peers =
-            self.wait_for_destinations(target_id, target_role, all, discovery_wait(wait_secs));
-        if self.shutdown.load(Ordering::Relaxed) {
-            return Err("messaging host is shutting down".into());
-        }
-        let targets = select_targets(peers, target_id, target_role, all);
-        if targets.is_empty() {
-            return Err("no matching destination terminals found".into());
-        }
-
+        let deadline = started + discovery_wait(wait_secs);
         // The role travels with the payload only when the send asked for
         // one: the receiver then checks it against the role its terminal
         // joined with, so a forged record cannot steer the message.
         let requested_role = target_role.filter(|_| target_id.is_none());
-        let plan = plan_deliveries(&targets, requested_role, sender, message, no_enter);
-        let sent_count = deliver_plan(
-            &plan,
-            &self.master_key,
-            JOB_BUDGET.saturating_sub(started.elapsed()),
-            all,
-        );
+        // A role send without `--all` that reached nobody looks again: the
+        // records it tried may be stale, and another peer of the role may
+        // have resolved since the browse stopped (#40).
+        let retry = requested_role.is_some() && !all;
+        let mut tried: Vec<String> = Vec::new();
+        loop {
+            let peers = self.wait_for_destinations(target_id, target_role, all, deadline, &tried);
+            if self.shutdown.load(Ordering::Relaxed) {
+                return Err("messaging host is shutting down".into());
+            }
+            let targets = select_targets(peers, target_id, target_role, all);
+            if targets.is_empty() {
+                return Err(if tried.is_empty() {
+                    "no matching destination terminals found".into()
+                } else {
+                    "failed to deliver message to target terminals".into()
+                });
+            }
 
-        if sent_count == 0 {
-            return Err("failed to deliver message to target terminals".into());
+            let plan = plan_deliveries(&targets, requested_role, sender, message, no_enter);
+            let sent_count = deliver_plan(
+                &plan,
+                &self.master_key,
+                JOB_BUDGET.saturating_sub(started.elapsed()),
+                all,
+            );
+            if sent_count > 0 {
+                return Ok(sent_count);
+            }
+            if !retry || started.elapsed() >= JOB_BUDGET {
+                return Err("failed to deliver message to target terminals".into());
+            }
+            tried.extend(targets.into_iter().map(|t| t.instance_name));
         }
-
-        Ok(sent_count)
     }
 }
 

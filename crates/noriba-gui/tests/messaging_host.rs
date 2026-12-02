@@ -968,3 +968,52 @@ fn send_all_waits_the_whole_window_and_reaches_a_late_peer() {
         assert_eq!(got[0].content, "echo all");
     }
 }
+
+#[test]
+fn a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later() {
+    let (sender, _) = host();
+    let (live, _) = host();
+    // A record nobody listens at: the port of a listener already closed.
+    let closed_port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        l.local_addr().unwrap().port()
+    };
+    let mut stale = peer(A, "worker", &["127.0.0.1"]);
+    stale.host = "another-host".into();
+    stale.port = closed_port;
+    let table = sender.peers();
+    table.apply(PeerEvent::Resolved(stale));
+    let fresh = loopback_peer(B, "worker", &live);
+    let filler = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        table.apply(PeerEvent::Resolved(fresh));
+    });
+
+    let resp = run_job(
+        &sender,
+        NetJob::Send {
+            sender_term: None,
+            sender_role: None,
+            target_id: None,
+            target_role: Some("worker".into()),
+            message: "echo role".into(),
+            no_enter: false,
+            all: false,
+            wait_secs: None,
+        },
+    );
+    filler.join().unwrap();
+    assert!(resp.ok, "{:?}", resp.error);
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut got = Vec::new();
+    while got.is_empty() && Instant::now() < deadline {
+        got = live.drain_incoming();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].content, "echo role");
+}
