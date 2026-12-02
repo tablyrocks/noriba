@@ -1282,3 +1282,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:messaging_host]::sanitize_content_drops_bidi_and_zero_width_format_characters",
 ]
+
+[[item]]
+id = "MSG-072"
+title = "A role-addressed send without --all whose first record of the role nobody listens at looks at the peer table again and delivers to a live peer of the role that resolved later (#40)"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:messaging_host]::a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later",
+]
