@@ -35,7 +35,7 @@
 - Modify: `crates/noriba-gui/src/app/tests/links.rs` (add one test right after `two_clicks_on_a_url_open_one_confirmation`)
 - Modify: `crates/noriba-gui/src/app/links.rs` (`push_open_external` only)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   Add, right after `two_clicks_on_a_url_open_one_confirmation`:
 
@@ -66,7 +66,7 @@
   }
   ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
   `cargo test -p noriba-gui --lib a_click_while_the_same_confirmation_is_closing`
 
@@ -81,18 +81,18 @@
 
   The line number may differ slightly; the failing assertion must be the last one (the top modal is still the closing one).
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
   In `crates/noriba-gui/src/app/links.rs`, `pub(in crate::app) fn push_open_external(&mut self, kind: ExternalKind, target: String)` keeps its signature. `same` becomes true only when the top modal is an `OpenExternal` with the same `kind` and `target` **and** its `animation` is not `ModalAnimation::Closing { .. }`. Add a short English comment saying that a confirmation already dismissed and still fading does not count (#105). Import `ModalAnimation` from `crate::state::modal` if it is not already in scope. Change nothing else in the file.
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
   - `cargo test -p noriba-gui --lib app::tests::links` : every test of the module passes, including the new one and the two double-click tests.
   - `cargo check-win` and `cargo check-mac` : zero warnings.
   - `cargo fmt --all --check`.
   - This host cannot run the tests on macOS. Do not claim that they pass there: after the last task, the autopilot asks the macOS peer to run them (spec §5).
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
   Commit message: `fix(links): ask again when the same confirmation is still closing (#105)`
 
