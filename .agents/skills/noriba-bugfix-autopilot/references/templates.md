@@ -162,12 +162,12 @@ Opened by the `noriba-bugfix-autopilot` skill with no human in the loop. The spe
 - After the fix, on <macos|windows>, run by the `<role>` peer at `<sha7>`: <the two commands and their results; "first run failed in `<tests>`, second run passed" when that happened>   (only when the peer verified)
 
 ## Decisions made without a human
-Engine of the SDD subagents: `<engine>` (`--engine`, or the CLI the run was started from).
+Engine of the SDD subagents: `<engine>` (<"given with `--engine`", or "the default of the host CLI">).
 <every row of the spec's section 6, every `Decision:` line of run.md, and every `Ruling:` line of SDD's outcome.md; "None." when there are none>
 
 ## Not verified
 - <the other OS, unless the peer verified it. One of:>
-  - `<os>: type-checked with `cargo check-<win|mac>` only; its tests were not run (no `<role>` peer on the bus).`
+  - `<os>: type-checked with `cargo check-<win|mac>` only; its tests were not run (<the reason after "Peer: none - " in run.md>).`
   - `<os>: type-checked only; the `<role>` peer did not answer within <n> minutes.` (or `refused: <reason>`)
   - for a peer-routed Bug: `<os>: the final commit was not run there (<why>). In Phase 2 the fix candidate `<sha7>` passed `<test>` on <os>.`
 - <manual QA rows whose `paths` this change touches, by id; or "No manual QA row covers the changed paths.">
@@ -185,7 +185,7 @@ Posted on the draft pull request with `gh pr comment <PR> --body-file <file>` (o
 **The unattended run stopped before this pull request was complete.**
 
 - **Status**: <the first line of outcome.md, or "verification failed: <command>">
-- Engine: `<engine>`
+- **Engine**: `<engine>`
 - **Completed tasks**: <ids>
 - **Pull request**: <URL, or "none yet">
 - **Left in the working tree** (<host>, branch `fix/<N>-<slug>`): <`git status --short` output, or "clean">

@@ -115,7 +115,7 @@ Rust のコード、IPC、PTY、暗号、WebView には触れない。ただし�
 - 2 番目の検査として `--engine` の値を確かめる。`claude`、`codex`、`agy` 以外の値、または値のない `--engine` は失敗である。最初の 2 つの検査は `--dry-run` でも緩めず、失敗したらほかの検査に進まない。
 - 起動とみなせないときは、何も変更せず、理由を 1 行だけ述べて終わる (ケース A)。
 
-`description` の「Started only by the user typing /noriba-bugfix-autopilot」は、CLI によって名指しの書き方が違うので「Started only when the user names this skill themselves (`/noriba-bugfix-autopilot` in Claude Code, `$noriba-bugfix-autopilot` in Codex CLI)」の形に直す。
+`description` の「Started only by the user typing /noriba-bugfix-autopilot」は、CLI によって名指しの書き方が違うので「Started only when the user asks to run this skill by name (`/noriba-bugfix-autopilot` in Claude Code, `$noriba-bugfix-autopilot` in Codex CLI); never start it on your own.」の形に直す。
 
 `process.md` 6 節の「the skill cannot be started by the model」は、CLI ごとの保証の強さを書いた文に直す。Claude Code と Codex は CLI の設定で防ぎ、agy は本文の確認だけで防ぐ、と明記する。
 
@@ -140,7 +140,7 @@ Rust のコード、IPC、PTY、暗号、WebView には触れない。ただし�
 | 無人で走るセッションの起動 | `claude --permission-mode auto` | `codex -a on-request -c approvals_reviewer="auto_review"` | `agy --mode auto` |
 | 文脈なしの子エージェント | Agent tool | 会話を引き継がない sub-agent | `invoke_subagent` |
 | リポジトリの SDD を読む方法 | Read tool で `skills/noriba-subagent-driven-development/SKILL.md` を読む。Skill tool では読まない | そのファイルを直接読む。インストール済みのスキルとしては読まない | 同左 |
-| 終わりを知らせてくれるタイマー | バックグラウンドの `sleep` と完了通知 | なし (peer を使わない) | バックグラウンドのコマンド (終わりでセッションが動き出す) |
+| 終わりを知らせてくれるタイマー | バックグラウンドの `sleep` と完了通知 | なし (peer を使わない) | バックグラウンドの `sleep` (終わりでセッションが動き出す) |
 | 系統の既定値 | `claude` | `codex` | `agy` |
 
 - 起動の行は、SDD の Model Catalog が子エージェント用に実測した権限の指定と同じものである。承認を全部飛ばすフラグは使わない。モデルの指定はここには書かない。controller のモデルは人が選ぶ。
@@ -191,7 +191,7 @@ Rust のコードを変えないので、単体テストは足さない。`cargo
 ## 7. レビューと承認ゲート
 
 - [x] 洋一郎さんによる spec の承認 (2026-12-02)
-- [ ] `noriba-plan` による実装計画の作成と承認
+- [x] `noriba-plan` による実装計画の作成と承認 (2026-12-02)
 - [x] セキュリティレビュー (4 節の 5 項目、2026-12-02、agy、指摘なし)
 - [ ] 6 節の 1 から 6 の実機確認
 
