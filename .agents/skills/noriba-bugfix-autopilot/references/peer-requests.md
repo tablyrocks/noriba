@@ -10,7 +10,7 @@ Without a peer the run behaves as it did before peers existed: Bugs of the other
 
 In Phase 0, after the other checks. Nothing here fails the preflight.
 
-0. When "Host CLI" has no timer that wakes the session for your CLI, write `Peer: none - this CLI has no timer that wakes the session` to `run.md` and skip the steps below. Do not join the bus for the peer's sake. With `--dry-run`, print only that `Peer:` line for this step.
+0. When "Host CLI" has no timer that wakes the session for your CLI, the result is `Peer: none - this CLI has no timer that wakes the session`: skip the steps below, and do not join the bus for the peer's sake.
 
 1. Run `noriba-cli msg status`.
 
