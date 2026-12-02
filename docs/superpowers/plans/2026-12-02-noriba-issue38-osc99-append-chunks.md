@@ -131,7 +131,7 @@ Run: `cargo test -p noriba-terminal --lib -- tests::notify::` (every notify test
 
 Commit with a single-line message such as `fix(terminal): append OSC 99 title / body chunks of one id (#38)` (`git commit -F <file>`), push the branch `fix/38-osc99-append-chunks`, and create the draft PR with `gh pr create --draft --title "Terminal: append OSC 99 chunks of one id instead of overwriting them" --body-file <file>`, the file starting with `Closes #38.`
 
-### Task 2: QA manifest
+### Task 2: QA manifest (done)
 
 Add a row to `docs/qa/os-notify.toml` after `OSNOTIFY-014`:
 
