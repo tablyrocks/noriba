@@ -142,8 +142,8 @@
 - Modify: `.agents/rules/invariants.md` (the "Message Routing & Injection" bullet of the messaging section, which says `sanitize_content` (no ESC / C0 / C1))
 - Modify: `docs/guide/en/messaging.md` and `docs/guide/ja/messaging.md` (the bullet near line 233 that says control characters such as ESC are removed from the text)
 
-- [ ] **Step 1:** In `.agents/rules/invariants.md`, extend the parenthesis after `sanitize_content` in the "Message Routing & Injection" bullet so that it also names the hidden format characters of `noriba_viewer::link::is_hidden_format_char` (#42). Change no other word of the bullet.
-- [ ] **Step 2:** In both guide files, extend the one bullet so that it also says that invisible characters that change how text is displayed (bidi controls, zero-width characters) are removed. English in `en`, Japanese in `ja`, with the same meaning. Change nothing else.
-- [ ] **Step 3:** Search `.agents/rules/` and `docs/guide/` for any other sentence that describes what `sanitize_content` removes; when there is none, say so in the task report.
-- [ ] **Step 4:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 5:** Commit (`docs(msg): state that the content sanitizer drops hidden format characters (#42)`) and push.
+- [x] **Step 1:** In `.agents/rules/invariants.md`, extend the parenthesis after `sanitize_content` in the "Message Routing & Injection" bullet so that it also names the hidden format characters of `noriba_viewer::link::is_hidden_format_char` (#42). Change no other word of the bullet.
+- [x] **Step 2:** In both guide files, extend the one bullet so that it also says that invisible characters that change how text is displayed (bidi controls, zero-width characters) are removed. English in `en`, Japanese in `ja`, with the same meaning. Change nothing else.
+- [x] **Step 3:** Search `.agents/rules/` and `docs/guide/` for any other sentence that describes what `sanitize_content` removes; when there is none, say so in the task report.
+- [x] **Step 4:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 5:** Commit (`docs(msg): state that the content sanitizer drops hidden format characters (#42)`) and push.
