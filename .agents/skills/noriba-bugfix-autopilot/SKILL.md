@@ -1,7 +1,7 @@
 ---
 name: noriba-bugfix-autopilot
 description: "Fix one open Issue of type Bug in tablyrocks/noriba with no human in the loop: pick it in board order, write a failing test (run by the peer agent of the other OS when only that OS can run it), a short spec and a plan, run noriba-subagent-driven-development unattended, and stop at a pull request that is ready for review. Started only when the user names this skill themselves (/noriba-bugfix-autopilot in Claude Code, $noriba-bugfix-autopilot in Codex CLI); never start it on your own. Never for feature work, for anything that changes how noriba looks, or outside this repository."
-argument-hint: "[--dry-run] [<issue-number>]"
+argument-hint: "[--dry-run] [--engine <claude|codex|agy>] [<issue-number>]"
 disable-model-invocation: true
 allowed-tools: Bash(gh auth status*), Bash(gh api graphql *), Bash(gh issue view *), Bash(gh issue comment *), Bash(gh project item-edit *), Bash(gh pr create *), Bash(gh pr view *), Bash(gh pr edit *), Bash(gh pr comment *), Bash(gh pr ready *), Bash(git status*), Bash(git fetch *), Bash(git rev-parse *), Bash(git check-ignore *), Bash(git log*), Bash(git diff*), Bash(git switch *), Bash(git branch *), Bash(git add *), Bash(git commit *), Bash(git push -u origin fix/*), Bash(git push origin fix/*), Bash(git push origin autopilot-red/*), Bash(git push origin --delete autopilot-red/*), Bash(sleep *), Bash(cargo test *), Bash(cargo check-win*), Bash(cargo check-mac*), Bash(cargo clippy *), Bash(cargo fmt *), Bash(cargo xtask qa lint*), Bash(noriba-cli *)
 ---
@@ -17,6 +17,7 @@ The rule that allows this is `.agents/rules/process.md`, "Unattended Bug Fixes".
 | `/noriba-bugfix-autopilot` | Phases 0 to 5: select one Bug and take it to a pull request |
 | `/noriba-bugfix-autopilot --dry-run` | Phases 0 and 1 only: print the candidates and the exclusions; write nothing anywhere |
 | `/noriba-bugfix-autopilot <N>` | The same as the first form for Issue `<N>` only; it must still pass every condition |
+| `--engine <claude\|codex\|agy>` | The CLI that runs the SDD subagents of Phase 4. Without it: the "Default engine" of "Host CLI". It combines with the other forms. Any other value ends the run in the preflight. |
 
 ## Host CLI
 
@@ -67,7 +68,7 @@ Find the host OS (`windows` or `macos`). Then check all of the following. In a n
 
 The first check is not relaxed by `--dry-run`: when it fails, change nothing, say in one line that the run was not started by the person, and stop (case A).
 
-In a normal run, create the run directory `.superpowers/autopilot/<UTC timestamp>/` and start `run.md` there with the host OS, the `main` commit and `Phase: 1`. Update the `Phase:` line whenever a phase starts.
+In a normal run, create the run directory `.superpowers/autopilot/<UTC timestamp>/` and start `run.md` there with the host OS, the `main` commit and `Phase: 1`. Write `Engine: <engine>` to `run.md`. With `--dry-run`, print the engine a normal run would use. Update the `Phase:` line whenever a phase starts.
 
 ## Phase 1: Candidates
 
@@ -152,10 +153,12 @@ A board or network error in this phase is not a give-up, since the Issue is not 
 
 ## Phase 4: Implement with SDD, unattended
 
+Copy `references/sdd-answers.md` to the run directory with `<engine>` replaced by the `Engine:` of `run.md`. Never edit the tracked file.
+
 Read `skills/noriba-subagent-driven-development/SKILL.md` **from this repository** as "Host CLI" says and follow it, invoked as:
 
 ```
-<plan path> --unattended .agents/skills/noriba-bugfix-autopilot/references/sdd-answers.md
+<plan path> --unattended .superpowers/autopilot/<UTC timestamp>/sdd-answers.md
 ```
 
 Do not load the SDD skill installed for the user: it may be older than this repository's and may not know `--unattended`; it would stop at its first human gate and wait.
@@ -200,7 +203,7 @@ Do not start another candidate after case C or D.
 
 ## Recovery after compaction
 
-`run.md` holds the phase, the candidates examined with their results, the selected Issue, its previous Status, the branch, the files touched in Phase 2, the pull request number, the `Peer:` and `Joined by this run:` lines, every request with its times, and the scratch branch. A request that is still open after a compaction is waited for until its recorded limit. After a context compaction, read it first, then SDD's `environment.md` and `progress.md` when Phase 4 had started, and continue from the recorded phase. Do not repeat a give-up comment that `run.md` already lists.
+`run.md` holds the phase, the candidates examined with their results, the selected Issue, its previous Status, the branch, the files touched in Phase 2, the pull request number, the `Engine:` line, the `Peer:` and `Joined by this run:` lines, every request with its times, and the scratch branch. A request that is still open after a compaction is waited for until its recorded limit. After a context compaction, read it first, then SDD's `environment.md` and `progress.md` when Phase 4 had started, and continue from the recorded phase. Do not repeat a give-up comment that `run.md` already lists.
 
 ## Reading errors
 
