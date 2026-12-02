@@ -177,9 +177,9 @@
 **Files:**
 - Modify: `docs/qa/messaging.toml`
 
-- [ ] **Step 1:** Add a new `[[item]]` row after the last `MSG-` row with the next free id (the highest id on `main` is `MSG-071`, so `MSG-072` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:messaging_host]::a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): a role-addressed send without `--all` whose first record nobody listens at looks at the peer table again and delivers to a live peer of the role that resolved later. Follow the fields and their order of the neighbouring rows. Do not edit `MSG-012`.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit (`docs(qa): add the manifest row for a role send past a stale peer (#40)`) and push.
+- [x] **Step 1:** Add a new `[[item]]` row after the last `MSG-` row with the next free id (the highest id on `main` is `MSG-071`, so `MSG-072` unless it is taken), `introduced = "v0.11.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:messaging_host]::a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): a role-addressed send without `--all` whose first record nobody listens at looks at the peer table again and delivers to a live peer of the role that resolved later. Follow the fields and their order of the neighbouring rows. Do not edit `MSG-012`.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit (`docs(qa): add the manifest row for a role send past a stale peer (#40)`) and push.
 
 ### Task 3: Documents made stale by the fix
 
