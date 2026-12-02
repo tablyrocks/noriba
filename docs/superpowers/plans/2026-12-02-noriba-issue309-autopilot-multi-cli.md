@@ -48,23 +48,23 @@
 **Interfaces:**
 - Produces: the paths `.agents/skills/noriba-bugfix-autopilot/{SKILL.md,references/*}` and `.agents/skills/noriba-issue-tracking/SKILL.md` that every later task edits.
 
-- [ ] **Step 1: Write the failing check.** Run:
+- [x] **Step 1: Write the failing check.** Run:
   ```bash
   test -f .agents/skills/noriba-bugfix-autopilot/SKILL.md && test -f .agents/skills/noriba-issue-tracking/SKILL.md && ! git ls-files --error-unmatch .claude/skills/noriba-bugfix-autopilot/SKILL.md 2>/dev/null; echo "exit $?"
   ```
-- [ ] **Step 2: Verify it fails** (`exit 1`).
-- [ ] **Step 3: Move.**
+- [x] **Step 2: Verify it fails** (`exit 1`).
+- [x] **Step 3: Move.**
   ```bash
   git mv .claude/skills/noriba-bugfix-autopilot .agents/skills/noriba-bugfix-autopilot
   git mv .claude/skills/noriba-issue-tracking .agents/skills/noriba-issue-tracking
   ```
   In `.gitignore`, delete the two lines `!.claude/skills/noriba-issue-tracking/` and `!.claude/skills/noriba-bugfix-autopilot/`; keep `.claude/skills/*`.
-- [ ] **Step 4: Link and verify.** Run `cargo xtask sync-skills` (expect `linked 10 skills`), then the check of Step 1 (expect `exit 0`), then:
+- [x] **Step 4: Link and verify.** Run `cargo xtask sync-skills` (expect `linked 10 skills`), then the check of Step 1 (expect `exit 0`), then:
   ```bash
   ls .claude/skills .codex/skills | sort | uniq -c   # every name appears twice
   git status --porcelain                              # only renames (R) and .gitignore (M); no untracked .claude/ or .codex/ entry
   ```
-- [ ] **Step 5: Commit and create the draft PR.**
+- [x] **Step 5: Commit and create the draft PR.**
   Commit: `chore(skills): move the bug-fix autopilot and issue tracking skills to .agents/skills (#309)`
   Push: `git push -u origin feature/issue-309-autopilot-multi-cli`
   Draft PR: title `Tooling: run the bug-fix autopilot from Codex CLI and Antigravity CLI`, body starting with `Closes #309.`, a line "After pulling, run `cargo xtask sync-skills` once: until then Claude Code and Codex CLI do not see these two skills.", and a link to the spec. Pass the body with `--body-file`.
@@ -80,14 +80,14 @@
 **Interfaces:**
 - Consumes: the moved files of Task 1.
 
-- [ ] **Step 1: Write the failing check.**
+- [x] **Step 1: Write the failing check.**
   ```bash
   git grep -n "\.claude/skills/noriba-\(bugfix-autopilot\|issue-tracking\)" -- . ':!docs/superpowers' ':!.agents/rules'
   ```
-- [ ] **Step 2: Verify it fails** (it prints lines; `.agents/rules` is Task 7).
-- [ ] **Step 3: Replace** `.claude/skills/noriba-bugfix-autopilot/` with `.agents/skills/noriba-bugfix-autopilot/` and `.claude/skills/noriba-issue-tracking/` with `.agents/skills/noriba-issue-tracking/` in every line the check printed. Change nothing else in those lines.
-- [ ] **Step 4: Verify.** The check prints nothing. `gh api graphql --paginate -F query=@.agents/skills/noriba-bugfix-autopilot/references/candidates.graphql --jq '.data | keys'` exits 0 (the query file is found at its new path).
-- [ ] **Step 5: Commit, push, and post the review verdict to the PR.**
+- [x] **Step 2: Verify it fails** (it prints lines; `.agents/rules` is Task 7).
+- [x] **Step 3: Replace** `.claude/skills/noriba-bugfix-autopilot/` with `.agents/skills/noriba-bugfix-autopilot/` and `.claude/skills/noriba-issue-tracking/` with `.agents/skills/noriba-issue-tracking/` in every line the check printed. Change nothing else in those lines.
+- [x] **Step 4: Verify.** The check prints nothing. `gh api graphql --paginate -F query=@.agents/skills/noriba-bugfix-autopilot/references/candidates.graphql --jq '.data | keys'` exits 0 (the query file is found at its new path).
+- [x] **Step 5: Commit, push, and post the review verdict to the PR.**
   Commit: `docs(skills): point the autopilot and backlog skills at .agents/skills (#309)`
 
 ---
