@@ -49,8 +49,9 @@ pub fn resolve_link_path(
 /// make a confirmation show something other than what opens: U+200B..U+200F,
 /// U+2028..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF, the Arabic letter
 /// mark, the Mongolian vowel separator, the interlinear annotation marks and
-/// the tag characters. The one source of truth for the terminal link checks
-/// and the web URL parser (`web::is_hidden_char`).
+/// the tag characters. The one source of truth for the terminal link checks,
+/// the web URL parser (`web::is_hidden_char`) and the message content
+/// sanitizer (`noriba-gui`'s `messaging::sanitize_content`, #42).
 pub fn is_hidden_format_char(c: char) -> bool {
     matches!(
         c,

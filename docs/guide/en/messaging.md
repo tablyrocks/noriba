@@ -230,7 +230,7 @@ The main header shows the badge with the role, such as `⚡ worker`.
 
 ### 5.3 How the text is handled
 
-- Control characters such as ESC are removed from the text (tabs and line breaks, CR / LF, are kept). Delivered text cannot drive the receiving terminal's display or behaviour.
+- Control characters such as ESC are removed from the text (tabs and line breaks, CR / LF, are kept). So are invisible characters that change how text is displayed, such as bidi controls and zero-width characters. Delivered text cannot drive the receiving terminal's display or behaviour.
 - A multi-line message is typed in as one paste (bracketed paste). With `--auto-enter`, Enter is pressed only once, at the end, so several lines arrive as one request.
 - Enter is pressed after the paste, as a separate key press rather than as part of the paste: 300 ms plus 2 ms for each character of the message later (about 2.3 seconds for 1,000 characters, 30 seconds at most). A longer message waits longer because an agent screen needs time to take the paste in. That is how agent screens such as Codex's take it as "submit" instead of a line break.
 - When the receiving application has not turned on bracketed paste and Enter will not be pressed, line breaks become spaces and the text arrives on one line (so that it cannot run halfway through).
