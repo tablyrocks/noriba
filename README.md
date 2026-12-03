@@ -64,7 +64,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Sidebar list** (#298): `noriba-cli list set` puts a list of files and links for the current
   terminal in the lower part of the sidebar panel, from lines piped on stdin (`ls`, `grep -n`,
   `gh issue list ...`); clicking a row opens it in that terminal's viewer, and the row's button types
-  it at the prompt. `noriba-cli list clear` removes it.
+  it at the prompt. `noriba-cli list clear` removes it. With `--display-only` (#318) the list only
+  shows, e.g. progress: no buttons, no target found in a line without a tab, and its scroll is kept when
+  another display-only list replaces it; `<label><TAB><target>` rows still open.
 
 ### File viewer and web browser (v0.5.0, PDF since v0.5.8, source code since v0.5.13, images since v0.5.26, Mermaid since v0.5.34, web pages since v0.6.0)
 - `noriba-cli view open <file>` shows a Markdown, PDF, image, Mermaid or source code file to the right of the
@@ -351,6 +353,9 @@ noriba-cli list clear                                       # remove the list
   existing file found in it; a line with neither is a plain-text row that opens nothing.
 - Clicking a row opens its target in the terminal's viewer (a URL in the in-app browser); the button at
   the right of a row types the target at the prompt without Enter.
+- `--display-only` (#318) makes a list that only shows, such as progress: no buttons, every row in the
+  normal colour, no target found in a line without a tab (a `<label><TAB><target>` row still opens),
+  and the scroll is kept when another display-only list replaces it.
 - The list belongs to one terminal, holds at most 200 rows and is not saved across restarts.
   Without input, `list set` gives up after 5 seconds; `-` waits for stdin to end.
 - Full guide: [`docs/guide/en/list.md`](docs/guide/en/list.md)
