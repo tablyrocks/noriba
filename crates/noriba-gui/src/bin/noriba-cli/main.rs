@@ -343,6 +343,7 @@ fn main() -> ExitCode {
                     terminal,
                     title,
                     rows,
+                    display_only: false,
                 }
             }
         }

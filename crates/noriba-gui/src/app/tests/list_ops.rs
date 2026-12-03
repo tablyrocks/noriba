@@ -31,6 +31,18 @@ fn set_list(app: &mut App, tid: TerminalId, rows: Vec<ListRow>) -> u64 {
         terminal: tid.into_uuid().to_string(),
         title: Some("Items".into()),
         rows,
+        display_only: false,
+    });
+    assert!(resp.ok, "{resp:?}");
+    app.state().lists.get(tid).expect("list stored").rev
+}
+
+fn set_display_only_list(app: &mut App, tid: TerminalId, rows: Vec<ListRow>) -> u64 {
+    let resp = app.handle_ipc_request(IpcRequest::ListSet {
+        terminal: tid.into_uuid().to_string(),
+        title: Some("Items".into()),
+        rows,
+        display_only: true,
     });
     assert!(resp.ok, "{resp:?}");
     app.state().lists.get(tid).expect("list stored").rev
@@ -363,6 +375,36 @@ fn shift_sends_a_url_row_to_the_os_browser_confirmation() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_display_only_list_inserts_nothing() {
+    let (mut app, tid, pty) = setup_fake_app();
+    let rev = set_display_only_list(&mut app, tid, vec![url_row("#1", "https://example.com/")]);
+    app.dispatch(WidgetAction::ListInsertRow { rev, index: 0 });
+    assert!(outgoing(&pty).is_empty());
+}
+
+#[test]
+fn a_display_only_tab_row_still_opens() {
+    let (mut app, tid, _pty) = setup_fake_app();
+    let rev = set_display_only_list(
+        &mut app,
+        tid,
+        vec![url_row(
+            "https://example.com/i/12",
+            "https://example.com/i/12",
+        )],
+    );
+    app.dispatch(WidgetAction::ListOpenRow {
+        rev,
+        index: 0,
+        shift: false,
+    });
+    assert_eq!(
+        opened_url(&app, tid).as_deref(),
+        Some("https://example.com/i/12")
+    );
 }
 
 #[test]

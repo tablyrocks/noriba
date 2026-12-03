@@ -52,6 +52,10 @@ impl App {
         let Some((tid, row)) = self.list_row(rev, index) else {
             return;
         };
+        // #318: a display-only list has no insert button and never types.
+        if self.state.lists.get(tid).is_some_and(|l| l.display_only) {
+            return;
+        }
         let text: String = crate::messaging::sanitize_content(&row.insert)
             .chars()
             .filter(|c| !c.is_control())

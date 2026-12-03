@@ -120,6 +120,7 @@ fn piped_rows_become_one_list_set_request() {
         terminal,
         title,
         rows,
+        ..
     }) = req
     else {
         panic!("{req:?}")
