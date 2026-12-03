@@ -125,7 +125,7 @@ Commit (`fix(input): AltGr+Shift+C / V are not the Windows clipboard chords (#11
 **Files:**
 - Modify: `.agents/rules/invariants.md` (the "Windows Ctrl+Shift Chords" bullet)
 
-- [ ] **Step 1:** At the end of the "Windows Ctrl+Shift Chords" bullet, add one sentence: with Alt also held (AltGr+Shift, reported as Ctrl+Alt+Shift) the copy / paste chords do not match, as shortcuts already do not (#11). Change no other word of the bullet.
-- [ ] **Step 2:** Search `.agents/rules/` and `docs/guide/` for any other sentence that says Alt is ignored by the Windows copy / paste chord; when there is none, say so in the task report. Do not edit `docs/superpowers/specs/` (historical records).
-- [ ] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 4:** Commit (`docs(input): state that AltGr+Shift+C / V are not the clipboard chords (#11)`) and push.
+- [x] **Step 1:** At the end of the "Windows Ctrl+Shift Chords" bullet, add one sentence: with Alt also held (AltGr+Shift, reported as Ctrl+Alt+Shift) the copy / paste chords do not match, as shortcuts already do not (#11). Change no other word of the bullet.
+- [x] **Step 2:** Search `.agents/rules/` and `docs/guide/` for any other sentence that says Alt is ignored by the Windows copy / paste chord; when there is none, say so in the task report. Do not edit `docs/superpowers/specs/` (historical records).
+- [x] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 4:** Commit (`docs(input): state that AltGr+Shift+C / V are not the clipboard chords (#11)`) and push.
