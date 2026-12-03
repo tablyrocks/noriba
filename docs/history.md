@@ -3680,4 +3680,33 @@ Specs and plans: the `2026-11-27` (#5, #7, #9), `2026-11-28` (#288) and `2026-11
   - Manual checks left on a Mac: a Codex / agy round trip (MSG-061..063), the list by hand (SLIST-016), and CPU while a delivery waits behind a hidden window (the Gate 2 fix).
 
 
+## v0.12.0 display-only sidebar list (issue #318), message delivery and link fixes (issues #40, #42, #105, #310), OSC 99 chunks (issue #38), the exit label (issue #160), crash and render guards (issues #23, #45) and the bug-fix autopilot (issues #302, #304, #309) (2026-12-03)
+
+Specs and plans: the `2026-12-01` and `2026-12-02` files under `docs/superpowers/specs/` and `docs/superpowers/plans/`. Range: `0e163c0d..` the release merge (release branch `chore/release-v0.12.0`; the PRs #303, #305, #307, #308, #311, #312, #313, #314, #315, #316, #317 and #319 were merged to `main` before it).
+
+- Versioning: a B bump (`list set --display-only` is a functional change; everything else is a fix or tooling).
+- Display-only list (#318): `noriba-cli list set --display-only` shows rows with no insert button, so a progress or status list cannot type anything at the prompt. A row with a target still opens it; the label takes the button's width. The flag is written only when true, so an older noriba ignores it and an older CLI is read as `false`. A display-only list keeps its scroll when it is replaced by another display-only list. `insert_list_row` refuses a display-only list a second time. QA: SLIST-018..022.
+- Message delivery:
+  - #310: the Enter of a delivery waits 300 ms plus 2 ms for each character of the paste, 30 s at most. Codex takes a paste in at about 0.8 ms per character, so a long message lost its Enter to a newline. QA: MSG-070.
+  - #42: delivered text loses bidi controls and zero-width / invisible format characters, through the shared hidden-character list of `noriba-viewer`. QA: MSG-071.
+  - #40: a role send (without `--all`) whose first peer of the role does not listen looks at the peer table again and reaches a live peer of that role, within one discovery deadline. QA: MSG-072.
+- Links (#105): clicking a link again while its dismissed confirmation is still fading opens a new confirmation instead of doing nothing. QA: LINK-017.
+- OSC 99 (#38): title / body chunks of one id are appended in order instead of the last one winning, up to 4 KB on a char boundary. QA: OSNOTIFY-015.
+- Exit label (#160): the main header's `exit N in Ns` label is dropped at 3 s also in an unfocused window with no other activity, through a `StatusLabel` deadline. QA: MARKS-011.
+- Windows crash reports (#23): an SEH exception on a thread already inside `CRASH_ONCE` no longer deadlocks on its own `Once`; it skips the report and ends with the exception code (`IN_CRASH_ONCE` thread-local, cleared on unwind). QA: CRASH-018.
+- Windows glyph bake (#45): a panic in a bake's draw closure ends the draw and puts the bake context back at 96 DPI with no target, so the next bake is correct. QA: RENDER-039.
+- Tooling, no product code: the `noriba-bugfix-autopilot` skill fixes one Bug Issue end to end and stops at a ready pull request (#302); it asks the `mac` role to reproduce and verify on macOS (#304); it can be started from Codex CLI and Antigravity CLI (#309).
+- Gate 2: `docs/superpowers/reviews/2026-12-03-v0.12.0-review.md`, PASS. Three independent read-only reviews, one per area.
+  - Two Important findings, fixed in `829624e4`: three documents still said the Enter comes a fixed 300 ms after the paste; the autopilot skill pre-approved every `gh api graphql` call, now only its candidate query.
+  - Left for follow-ups: the 30 s Enter cap is short for Codex above about 37,000 characters; #40 marks peers with no usable address yet as tried; the in-app browser's link confirmation still ignores a click while it closes; `tests/messaging_host.rs` is 1,019 lines; hover and tooltip reset at each display-only list update.
+- Gate 1: Windows and macOS (through msg), both at `829624e4`.
+  - Windows: gates 11/11; items 466 pass / 0 fail / 0 broken / 0 skipped; tests 4957 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 534 pass / 0 fail / 0 broken / 0 skipped; tests 4835 passed / 0 failed / 5 ignored.
+  - Recorded as `docs/qa/results/v0.12.0-{windows,macos}.json`. `qa merge` / `qa status v0.12.0`: 0 automated problems.
+  - Runs before the recorded ones, none committed:
+    - At `9a4a3e8e` both OSes failed `pixel-gallery`, because PR #319 had left the baselines for the release. They were blessed on both OSes after checking that only `widgets-t0` / `widgets-t1` (both scales) differ.
+    - At `9a4a3e8e` Windows also failed `cached_glyph_matches_direct_draw_text` (RENDER-024) and `pixel-gui` after an NVIDIA driver update without a reboot; the test failed on `v0.11.0` too and passed after a reboot. WEV-008 failed once in the same run and passed alone and in the recorded run.
+  - The 8 items that still said `introduced = "v0.11.1"` and two OSC 99 doc comments now say `v0.12.0`.
+
+
 ## Unreleased / Next Release
