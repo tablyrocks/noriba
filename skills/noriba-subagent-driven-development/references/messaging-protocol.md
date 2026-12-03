@@ -22,7 +22,7 @@ Subagents are activated in a decoupled two-step procedure:
    ```bash
    noriba-cli msg send "$TID" "<BOOTSTRAP_PROMPT>"
    ```
-   Because terminals spawned with `--role` run under `--auto-enter` in noriba's message delivery pipeline, the bootstrap prompt is pasted into the target terminal's PTY and submitted by an Enter pressed 300 ms later; if the agent has not started reading input yet, noriba holds the message until it does (bracketed paste on and 1 second without output, 30 seconds at most), so a `msg send` right after `terminal open` is not lost. Execution then starts without manual user interaction or multi-tab role collisions.
+   Because terminals spawned with `--role` run under `--auto-enter` in noriba's message delivery pipeline, the bootstrap prompt is pasted into the target terminal's PTY and submitted by an Enter pressed later (300 ms plus 2 ms for each character of the message, 30 seconds at most); if the agent has not started reading input yet, noriba holds the message until it does (bracketed paste on and 1 second without output, 30 seconds at most), so a `msg send` right after `terminal open` is not lost. Execution then starts without manual user interaction or multi-tab role collisions.
 
 ## 3. Normalized Status Strings
 

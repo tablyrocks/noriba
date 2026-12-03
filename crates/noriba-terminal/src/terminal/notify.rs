@@ -43,7 +43,8 @@ pub(crate) fn osc_text(bytes: &[u8]) -> Option<String> {
 
 /// v0.12.0 (#38): appends an OSC 99 chunk to the text collected so far
 /// for its id, keeping the result within `MAX_TEXT_BYTES` on a char
-/// boundary (a chunk past the limit adds nothing).
+/// boundary (a chunk crossing the limit is cut at a char boundary;
+/// later chunks add nothing).
 pub(crate) fn append_text(slot: &mut Option<String>, chunk: String) {
     let Some(text) = slot else {
         *slot = Some(chunk);
