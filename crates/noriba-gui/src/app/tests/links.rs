@@ -204,6 +204,34 @@ fn two_clicks_on_a_url_open_one_confirmation() {
 }
 
 #[test]
+fn a_click_while_the_same_confirmation_is_closing_opens_a_new_one() {
+    let mut app = App::new_test_app().unwrap();
+    app.settings.browser.open_links_in = noriba_config::browser::OpenLinksIn::System;
+    let (tid, _fake) = app.test_seed_fake_session();
+    app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
+    // The confirmation is dismissed: it stays on the stack while it fades.
+    app.close_top_modal_cancel();
+    assert!(matches!(
+        app.modal_stack()
+            .last()
+            .expect("the closing modal")
+            .animation,
+        crate::state::modal::ModalAnimation::Closing { .. }
+    ));
+    // Clicking the same link again during the fade asks again.
+    app.activate_link(tid, LinkTarget::Url("https://example.com/x".into()));
+    let top = app.modal_stack().last().expect("a modal");
+    assert!(
+        matches!(&top.form, ModalForm::OpenExternal { target, .. } if target == "https://example.com/x"),
+        "expected a new OpenExternal confirmation on top"
+    );
+    assert!(!matches!(
+        top.animation,
+        crate::state::modal::ModalAnimation::Closing { .. }
+    ));
+}
+
+#[test]
 fn a_url_hiding_its_host_is_refused() {
     let mut app = App::new_test_app().unwrap();
     let (tid, _fake) = app.test_seed_fake_session();

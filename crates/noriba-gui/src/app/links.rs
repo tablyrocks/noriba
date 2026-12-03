@@ -16,7 +16,7 @@ use noriba_viewer::resolve::document_kind;
 use super::App;
 use crate::browser::link_route::LinkOrigin;
 use crate::state::ids::TerminalId;
-use crate::state::modal::{Modal, ModalForm};
+use crate::state::modal::{Modal, ModalAnimation, ModalForm};
 use crate::state::shell_choice::ShellChoice;
 
 /// A click waiting for its probe.
@@ -199,8 +199,10 @@ impl App {
     /// Ask before opening `target`, unless the very same confirmation is
     /// already the top modal (a double click opens it once).
     pub(in crate::app) fn push_open_external(&mut self, kind: ExternalKind, target: String) {
+        // A confirmation already dismissed and still fading does not count (#105).
         let same = self.modal_stack().last().is_some_and(|m| {
             matches!(&m.form, ModalForm::OpenExternal { kind: k, target: t } if *k == kind && *t == target)
+                && !matches!(m.animation, ModalAnimation::Closing { .. })
         });
         if !same {
             self.push_modal(Modal::open_external(kind, target));

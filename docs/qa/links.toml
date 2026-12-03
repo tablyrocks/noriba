@@ -339,3 +339,13 @@ tests = [
   "noriba-viewer[lib]::web::tests::has_idn_host_detects_any_xn_label",
   "noriba-viewer[lib]::web::tests::display_shows_idn_hosts_as_punycode",
 ]
+
+[[item]]
+id = "LINK-017"
+title = "Clicking a URL again while its dismissed open-externally confirmation is still fading opens a new confirmation on top"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::links::a_click_while_the_same_confirmation_is_closing_opens_a_new_one",
+]
