@@ -240,7 +240,7 @@
 - Modify: `skills/noriba-subagent-driven-development/SKILL.md` (one line at each step listed below, plus the reference in §9 Reference Links)
 - Copy to dotfiles: `~/.dotfiles/claude/skills/noriba-list/SKILL.md`, `~/.dotfiles/claude/skills/noriba-subagent-driven-development/` (SKILL.md and references/progress-list.md)
 
-- [ ] **Step 1: Write `references/progress-list.md`** (English), stating:
+- [x] **Step 1: Write `references/progress-list.md`** (English), stating:
   - Command: `noriba-cli list set --display-only --title "SDD <plan-name>"` with the rows on stdin (title cut to 60 characters).
   - Rows: one per plan task in plan order — `✅ Task <N>: <name>` (done; `<label><TAB><URL of the task's review comment on the PR>`, the URL `gh pr comment` prints; no target when there is no PR; never the task report, which Finish deletes with the scratch folder — decided by Yoichiro on 2026-12-03), `🔄 Task <N>: <name> — <stage>` (stage = `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`), `⬜ Task <N>: <name>`, `⛔ Task <N>: <name> — stopped: <reason in a few words>`; then `Final whole-branch review` and `Finish` rows with the same marks.
   - When to replace it: Step 0.3 (start and resume), 1.2, each verdict in 1.4 / 1.5, 1.6, each Phase 2 step, Phase 3 end, any stopping condition (§6).
@@ -250,9 +250,9 @@
   - Unattended mode: same behaviour.
   - Labels never carry text from Issues, reviews or worker output (only plan task names and the fixed words above), and contain no tab.
   - A ready-to-copy shell snippet (bash and PowerShell) that pipes the rows.
-- [ ] **Step 2: Hook it into SKILL.md**: at Steps 0.3, 1.2, 1.4, 1.5, 1.6, Phase 2 (2.1–2.4), Phase 3 (3.3) and §6 Stopping Conditions add one line `Update the progress list ([references/progress-list.md](references/progress-list.md)).`; add the file to §9 Reference Links.
-- [ ] **Step 3: Sync to dotfiles**: `cp` the two skills' changed files into `~/.dotfiles/claude/skills/`, `diff -r` each pair to confirm they match, commit in `~/.dotfiles` only those files (`Sync noriba-list and SDD skills with display-only progress list (#318)`). Do not push dotfiles (the push waits for Yoichiro's instruction).
-- [ ] **Step 4: Commit, push, post review comment**
+- [x] **Step 2: Hook it into SKILL.md**: at Steps 0.3, 1.2, 1.4, 1.5, 1.6, Phase 2 (2.1–2.4), Phase 3 (3.3) and §6 Stopping Conditions add one line `Update the progress list ([references/progress-list.md](references/progress-list.md)).`; add the file to §9 Reference Links.
+- [x] **Step 3: Sync to dotfiles**: `cp` the two skills' changed files into `~/.dotfiles/claude/skills/`, `diff -r` each pair to confirm they match, commit in `~/.dotfiles` only those files (`Sync noriba-list and SDD skills with display-only progress list (#318)`). Do not push dotfiles (the push waits for Yoichiro's instruction).
+- [x] **Step 4: Commit, push, post review comment**
   Commit: `docs(skills): show SDD progress in a display-only sidebar list (#318)`.
 
 ---
