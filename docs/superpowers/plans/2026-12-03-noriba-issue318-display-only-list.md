@@ -77,7 +77,7 @@
   }
   ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `protocol/tests.rs`, new test `a_display_only_list_set_round_trips_and_false_is_not_written`: encode a `ListSet` with `display_only: true`, assert the line contains `"display_only":true` and decodes equal; encode one with `false`, assert the line does not contain `display_only`; decode a hand-written line without the key (copy the shape `encode_request` writes for the `false` case) and assert `display_only == false`. Add `display_only: false` to the existing `list_requests_round_trip_and_an_absent_title_is_not_written` literal.
   - `state/list.rs` tests:
     - `display_only_to_display_only_keeps_the_scroll`: `replace(t, .., true)`, `set_scroll_y(t, 40.0)`, `replace(t, .., true)` → `scroll_y == 40.0`, `display_only == true`, new `rev` greater.
@@ -87,17 +87,17 @@
     - `a_display_only_list_inserts_nothing`: set a display-only list with `url_row("#1", "https://example.com/")`, dispatch `WidgetAction::ListInsertRow { rev, index: 0 }`, assert `outgoing(&pty)` is empty.
     - `a_display_only_tab_row_still_opens`: set a display-only list with a URL row whose label is the URL itself, dispatch `WidgetAction::ListOpenRow` the same way the existing URL-open test does, assert `opened_url(&app, tid)` is that URL.
   - `app/tests/list_ipc.rs`: `a_display_only_set_is_stored_with_its_flag`: send `ListSet { display_only: true, .. }`, assert `state().lists.get(tid).unwrap().display_only`.
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
   `cargo test -p noriba-viewer protocol::tests::a_display_only` and `cargo test -p noriba-gui --lib list` → compile errors (field missing) / failures.
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - Add the field to `ListSet` (doc comment above).
   - `TerminalList.display_only`; `ListHub::replace` computes `let keep = display_only && self.per_terminal.get(&tid).is_some_and(|l| l.display_only);` and uses the old `scroll_y` when `keep`, else `0.0`; `set` calls `replace(.., false)`. Update the doc comment of `set` (it is no longer the only way in) without dropping its content.
   - `list_ipc.rs`: destructure `display_only` and call `self.state.lists.replace(tid, title, rows, display_only)`.
   - `list_ops.rs::insert_list_row`: after `list_row`, return when `self.state.lists.get(tid).is_some_and(|l| l.display_only)` with the comment `// #318: a display-only list has no insert button and never types.`
   - Add `display_only: false` to every other `ListSet` literal / destructure listed under Files (`rg "ListSet \{" crates` must show none missing).
-- [ ] **Step 4: Run tests and cross-target checks**
+- [x] **Step 4: Run tests and cross-target checks**
   `cargo test -p noriba-viewer`, `cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
   Commit: `feat(list): add display_only to ListSet, keep its scroll and refuse insert (#318)`
   Push: `git push -u origin feature/issue-318-display-only-list`
   Draft PR: `gh pr create --draft --title "Sidebar: display-only list (list set --display-only)" --body "Closes #318.<newline><newline>Spec: docs/superpowers/specs/2026-12-03-noriba-issue318-display-only-list-design.md<newline>Plan: docs/superpowers/plans/2026-12-03-noriba-issue318-display-only-list.md"` (write the body with real newlines via `--body-file -`).
