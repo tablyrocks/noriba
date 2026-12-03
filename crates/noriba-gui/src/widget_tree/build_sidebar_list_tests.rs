@@ -94,6 +94,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             openable: vec![true, true],
             scroll_y: 0.0,
             insert_enabled: true,
+            display_only: false,
         })
     );
 }
@@ -374,4 +375,167 @@ fn wrapped_list_scroll_is_not_truncated_to_one_line_heights() {
         expected_max
     );
     assert_eq!(gallery_pane.scroll_y, expected_max);
+}
+
+fn plain_row(label: &str) -> ListRow {
+    ListRow {
+        label: label.to_string(),
+        insert: label.to_string(),
+        open: None,
+    }
+}
+
+fn list_node(tree: &WidgetTree) -> &SidebarListNode {
+    let WidgetNode::Sidebar { list, .. } = sidebar_node(tree) else {
+        unreachable!()
+    };
+    list.as_ref().expect("list node")
+}
+
+/// Draws `tree` the way a frame does, with `hovered` fully hovered, and
+/// returns the draw command count and the hit map.
+fn draw_with_hover(
+    tree: &WidgetTree,
+    hovered: Option<crate::widget_id::WidgetId>,
+) -> (usize, crate::hit_test::HitTestMap) {
+    use crate::animation::AnimationState;
+    use crate::widget_tree::draw::walk_and_draw;
+    use noriba_gallery::tokens::Palette;
+    use noriba_gallery::ui_fonts::UiFonts;
+    use noriba_render::{RecordingCanvas, ShadowFactory, ShadowId, ShadowSpec};
+
+    struct DummyShadowFactory;
+    impl ShadowFactory for DummyShadowFactory {
+        fn create_shadow(
+            &mut self,
+            _spec: &ShadowSpec,
+        ) -> Result<ShadowId, noriba_render::RenderError> {
+            Ok(ShadowId(0))
+        }
+    }
+    let now = Instant::now();
+    let palette = Palette::cool_dark();
+    let fonts =
+        UiFonts::new(std::rc::Rc::new(noriba_render::FakeFontLoader::new())).expect("ui fonts");
+    let shadows = crate::shadows::bake_all(&mut DummyShadowFactory, &palette).expect("shadows");
+    let mut animations = AnimationState::new();
+    if let Some(id) = hovered {
+        animations.start_hover_in(id, now);
+    }
+    let mut canvas = RecordingCanvas::new(1.0);
+    let mut hits = crate::hit_test::HitTestMap::new();
+    walk_and_draw(
+        tree,
+        &mut canvas,
+        now + std::time::Duration::from_millis(200),
+        &palette,
+        &fonts,
+        &shadows,
+        &animations,
+        None,
+        &mut hits,
+        false,
+        None,
+    );
+    (canvas.cmds.len(), hits)
+}
+
+#[test]
+fn a_display_only_list_builds_a_display_only_node() {
+    let (mut state, ids) = state();
+    state.lists.replace(
+        ids[1],
+        None,
+        vec![file_row("a.md"), plain_row("\u{2705} Task 1")],
+        true,
+    );
+    let tree = build(&mut state, Instant::now());
+    let node = list_node(&tree);
+    assert!(node.display_only);
+    assert_eq!(node.openable, vec![true, false]);
+}
+
+#[test]
+fn a_display_only_list_has_no_insert_hits_and_no_hover_on_plain_rows() {
+    use crate::widget_id::WidgetId;
+    let (mut state, ids) = state();
+    let rev = state.lists.replace(
+        ids[1],
+        None,
+        vec![file_row("a.md"), plain_row("\u{2705} Task 1")],
+        true,
+    );
+    let tree = build(&mut state, Instant::now());
+    let (still, _) = draw_with_hover(&tree, None);
+    let (plain_row_hover, hits) = draw_with_hover(&tree, Some(WidgetId::SidebarListRow(rev, 1)));
+    let (open_row_hover, _) = draw_with_hover(&tree, Some(WidgetId::SidebarListRow(rev, 0)));
+    assert!(hits.rect_of(&WidgetId::SidebarListRow(rev, 1)).is_some());
+    for index in 0..2 {
+        assert!(
+            hits.rect_of(&WidgetId::SidebarListInsert(rev, index))
+                .is_none(),
+            "row {index} has an insert hit"
+        );
+    }
+    assert_eq!(plain_row_hover, still, "a plain row shows no hover");
+    assert!(open_row_hover > still, "an openable row still shows hover");
+}
+
+#[test]
+fn build_and_draw_wrap_a_display_only_list_alike() {
+    let (mut state, ids) = state();
+    let active = ids[1];
+    // Probe the pane width the tree really uses with a throwaway build.
+    state
+        .lists
+        .replace(active, None, vec![file_row("a.md")], true);
+    let probe = build(&mut state, Instant::now());
+    let width = gallery_sidebar_from_node(sidebar_node(&probe), None, None)
+        .expect("sidebar")
+        .list
+        .as_ref()
+        .expect("pane")
+        .rect
+        .width;
+    // Too long for a normal row, short enough once the button is gone.
+    let len = SidebarListPane::cells_for_width(width) + 2;
+    assert!(len <= SidebarListPane::cells_for_width_without_button(width));
+    let label = "a".repeat(len);
+    state
+        .lists
+        .replace(active, None, vec![file_row(&label); 20], true);
+    state.lists.set_scroll_y(active, 1e9);
+
+    let tree = build(&mut state, Instant::now());
+    let node = sidebar_node(&tree);
+    let gallery = gallery_sidebar_from_node(node, None, None).expect("sidebar");
+    let pane = gallery.list.as_ref().expect("gallery pane");
+    assert_eq!(pane.rows[0].lines.len(), 1, "draw wraps it as display-only");
+    assert!(pane.max_scroll() > 0.0);
+    assert_eq!(list_node(&tree).scroll_y, pane.max_scroll());
+    assert_eq!(
+        state.lists.get(active).expect("stored list").scroll_y,
+        pane.max_scroll()
+    );
+}
+
+#[test]
+fn a_normal_list_still_has_insert_hits() {
+    use crate::widget_id::WidgetId;
+    let (mut state, ids) = state();
+    let rev = state.lists.replace(
+        ids[1],
+        None,
+        vec![file_row("a.md"), plain_row("plain")],
+        false,
+    );
+    let tree = build(&mut state, Instant::now());
+    assert!(!list_node(&tree).display_only);
+    let (_, hits) = draw_with_hover(&tree, None);
+    for index in 0..2 {
+        assert!(
+            hits.rect_of(&WidgetId::SidebarListInsert(rev, index))
+                .is_some()
+        );
+    }
 }

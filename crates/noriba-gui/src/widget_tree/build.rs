@@ -418,9 +418,10 @@ fn build_sidebar_node(
             let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
             let pane = GallerySidebarListPane::unplaced(heading, labels)
                 .with_openable(&openable)
+                .with_display_only(list.display_only)
                 .with_scroll_y(list.scroll_y)
                 .with_insert_enabled(alive);
-            Some((Some((tid, list.rev, alive)), Some(pane)))
+            Some((Some((tid, list.rev, alive, list.display_only)), Some(pane)))
         })
         .unwrap_or((None, None));
 
@@ -493,7 +494,7 @@ fn build_sidebar_node(
         .collect();
 
     let list = match (list_meta, sidebar.list) {
-        (Some((tid, rev, alive)), Some(pane)) => {
+        (Some((tid, rev, alive, display_only)), Some(pane)) => {
             state.lists.set_scroll_y(tid, pane.scroll_y);
             Some(SidebarListNode {
                 tid,
@@ -503,6 +504,7 @@ fn build_sidebar_node(
                 rows: pane.rows.into_iter().map(|r| r.label).collect(),
                 scroll_y: pane.scroll_y,
                 insert_enabled: alive,
+                display_only,
             })
         }
         _ => None,
