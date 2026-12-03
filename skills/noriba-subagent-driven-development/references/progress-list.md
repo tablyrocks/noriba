@@ -54,14 +54,22 @@ The Step 1.6 `gh pr comment` that posts the task's review verdict prints the URL
 
 ## Keeping the comment URL
 
-Shell variables do not survive between tool calls, so the ledger is the store. At Step 1.6 item 5, capture the URL that `gh pr comment` prints and append this exact line to `progress.md`:
+Shell variables do not survive between tool calls, so the ledger is the store. At Step 1.6 item 5, capture the URL that `gh pr comment` prints and append this exact line to `progress.md`, **only when a URL came back**:
 
 ```bash
-URL=$(gh pr comment <PR_NUMBER> --body "<the Step 1.6 comment body>")
-echo "Task <N>: review comment $URL" >> ".superpowers/sdd/<plan-name>/progress.md"
+LEDGER=".superpowers/sdd/<plan-name>/progress.md"
+URL=$(gh pr comment <PR_NUMBER> --body-file - <<'EOF'
+### Task <N> Review Complete: <Title>
+- **Spec Compliance**: PASS
+- **Code Quality**: PASS
+- Commits: `<base7>..<head7>`
+EOF
+) && [ -n "$URL" ] && echo "Task <N>: review comment $URL" >> "$LEDGER"
 ```
 
-Every later rebuild of the rows (next update, resume, Step 3.3) reads each done row's target from the line `Task <N>: review comment <URL>`. A done task with no such line (no PR, `gh` failed) gets no target. This line is separate from the `Task <N>: complete (...)` line, which Step 1.6 item 3 writes before the comment exists.
+- The body goes in through a **quoted heredoc** (`<<'EOF'` with `--body-file -`), never in double quotes after `--body`: the body holds the plan's task name, and a backtick or `$` in it would run as a command. The same applies to the comment Step 1.6 posts, whichever way it is written.
+- When `gh` fails or prints nothing, no line is written, and the done row has no target. A `review comment` line with no URL after it is treated the same way: never build a `<label><TAB>` row with an empty target, because `list set` refuses an empty target and rejects the whole list.
+- Every later rebuild of the rows (next update, resume, Step 3.3) reads each done row's target from the line `Task <N>: review comment <URL>`. This line is separate from the `Task <N>: complete (...)` line, which Step 1.6 item 3 writes before the comment exists.
 
 ## When to replace the list
 
@@ -75,7 +83,8 @@ Every point below is marked with one line in `SKILL.md`: `Update the progress li
 | Step 1.6 | The task `✅` with its comment URL as target |
 | Steps 2.1 to 2.4 | `Final whole-branch review` `🔄`, then `✅` on approval |
 | Step 3.3 (Finish), first line | `Finish` `🔄`, sent before the integration options are presented |
-| Step 3.3 (Finish), second line | `Finish` `✅`, sent after the human's choice is done and **before** "Clean Workspace Scratch" removes the scratch folder |
+| Step 3.3 Case A (finishing skill), after it returns | `Finish` `✅` (the ledger is still there; same final-update rules) |
+| Step 3.3 Case B (native protocol), in item 4 | `Finish` `✅`, sent after the human's choice is done and **before** "Clean Workspace Scratch" removes the scratch folder |
 | Any stopping condition (§6) | The task or phase in progress becomes `⛔ ... — stopped: <reason>` |
 
 At Step 3.3 read the done rows' URLs from `progress.md` before the scratch folder is removed. The final `✅` update writes nothing to the ledger: if `list set` fails then, only say so in the conversation.
@@ -143,8 +152,9 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 ) | noriba-cli list set --display-only --title $title
 # $LASTEXITCODE is not set when noriba-cli is not found, so test $? too.
 if (-not $? -or $LASTEXITCODE -ne 0) {
+  $code = if (Get-Command noriba-cli -ErrorAction SilentlyContinue) { $LASTEXITCODE } else { 'noriba-cli not found' }
   if (-not (Select-String -Path $ledger -Pattern 'Progress list unavailable' -Quiet -ErrorAction SilentlyContinue)) {
-    Add-Content $ledger "Progress list unavailable: exit $LASTEXITCODE"
+    Add-Content $ledger "Progress list unavailable: exit $code"
   }
 }
 ```

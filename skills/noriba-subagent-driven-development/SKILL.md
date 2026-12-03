@@ -570,7 +570,9 @@ Collect all lines containing `Ruling:` from `.superpowers/sdd/<plan-name>/progre
 
 #### Step 3.3: Adaptive Completion Gate
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Finish".
+
 Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 Check whether the `superpowers:finishing-a-development-branch` skill is registered in the agent's available skills catalog:
 
 - **Case A: Superpowers Available**:
@@ -578,6 +580,7 @@ Check whether the `superpowers:finishing-a-development-branch` skill is register
   ```text
   Use superpowers:finishing-a-development-branch.
   ```
+  Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 - **Case B: Superpowers Absent (Native Finish Protocol)**:
   Execute the native completion protocol directly:
@@ -597,8 +600,8 @@ Check whether the `superpowers:finishing-a-development-branch` skill is register
      - **If Option 1 (Local Merge)**: Switch to `<base-branch>`, pull latest, merge topic branch, verify tests, and delete topic branch if requested.
      - **If Option 2 (Pull Request)**: Push topic branch (`git push origin <branch>`), create PR via `gh pr create`, output the PR link, and **STOP IMMEDIATELY**.
      - **If Option 3 (Keep Branch)**: Retain branch and report.
-  Update the progress list ([references/progress-list.md](references/progress-list.md)).
   4. **Clean Workspace Scratch**:
+     Update the progress list ([references/progress-list.md](references/progress-list.md)).
      Remove `.superpowers/sdd/<plan-name>/`.
 
 > [!CAUTION]
