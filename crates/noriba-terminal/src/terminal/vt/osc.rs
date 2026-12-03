@@ -96,7 +96,7 @@ impl Terminal {
     /// notification (`d` absent or `1`, not a `p=?` query), unless it has
     /// the same id as the last counted one. v0.5.2: `p=title` / `p=body`
     /// (or no `p`) chunks of one id are joined; `e=1` (base64) is dropped.
-    /// v0.11.1 (#38): each chunk is appended to the earlier ones, up to 4 KB
+    /// v0.12.0 (#38): each chunk is appended to the earlier ones, up to 4 KB
     /// per text.
     fn handle_osc_99(&mut self, meta: &[u8], payload: &[u8]) {
         let meta = notify::parse_osc99_meta(meta);

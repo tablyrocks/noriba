@@ -166,7 +166,7 @@ tests = [
 [[item]]
 id = "MARKS-011"
 title = "The main header's exit label (\"exit N in Ns\") arms a StatusLabel deadline shortly after 3 s from the finish in an unfocused window with no output, the frame at that deadline drops the label and leaves no deadline, and a label already gone arms none"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

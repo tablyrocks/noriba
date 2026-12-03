@@ -536,7 +536,7 @@ tests = [
 [[item]]
 id = "RENDER-039"
 title = "After the draw closure of a scaled bake panics, the bake context is back at 96 DPI with no target bound, and the next bake inside an open frame succeeds and draws its bitmap"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows"]
 kind = "auto"
 tests = [

@@ -246,7 +246,7 @@ tests = [
 [[item]]
 id = "OSNOTIFY-015"
 title = "OSC 99 title / body chunks of one id are appended in order without a separator, and the joined body is capped at 4 KB on a char boundary"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

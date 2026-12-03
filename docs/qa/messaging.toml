@@ -1262,7 +1262,7 @@ tests = [
 [[item]]
 id = "MSG-070"
 title = "The Enter of a delivery waits 300 ms plus 2 ms for each character of the paste, 30 s at most, counted in characters and not in bytes (#310): Codex CLI on Windows takes a paste in at about 0.8 ms per character and takes an Enter that arrives before the end as a line break, so the Enter of 1,000 characters is not written 1 s after the paste and is written 2.3 s after it"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1276,7 +1276,7 @@ tests = [
 [[item]]
 id = "MSG-071"
 title = "Delivered message content loses the bidi controls and the zero-width / invisible format characters of the shared hidden-character list before it is pasted, while tab, CR, LF and visible non-ASCII text are kept (#42)"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1286,7 +1286,7 @@ tests = [
 [[item]]
 id = "MSG-072"
 title = "A role-addressed send without --all whose first record of the role nobody listens at looks at the peer table again and delivers to a live peer of the role that resolved later (#40)"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
