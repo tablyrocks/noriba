@@ -227,7 +227,7 @@
 - [ ] **Step 2: Invariants §19.** Add a bullet **Display-only (#318)** (no insert button and no `SidebarListInsert` hit; `insert_list_row` does nothing; tab-less lines get no target in the CLI; every row `on_surface`; scroll kept only display-only → display-only). Add the exceptions to "Whole or Nothing", "Rows without a Tab" and "Pane Geometry", and correct "build and draw both go through `gallery_sidebar_from_node`" to: `build.rs` builds the pane itself and `gallery_sidebar_from_node` rebuilds it from `SidebarListNode` for draw, wheel and rail drag; both apply the same builders in the same order.
 - [ ] **Step 3: Guide (en, ja).** §3: new subsection "Display-only lists (`--display-only`)" with the SDD-style example and what changes; §3.2: one sentence that a display-only list finds no target; §6: "an insert button still shows → noriba is older than the CLI".
 - [ ] **Step 4: `docs/architecture.md`** list paragraph: one sentence on display-only.
-- [ ] **Step 5: `skills/noriba-list/SKILL.md`**: a section "Lists that only show (progress)" — when to use `--display-only`, row style with ✅ / 🔄 / ⬜, a tab row to open a report, scroll kept between display-only replacements, older noriba shows insert buttons; and the tab-less line description notes that `--display-only` skips the target search.
+- [ ] **Step 5: `skills/noriba-list/SKILL.md`**: a section "Lists that only show (progress)" — when to use `--display-only`, row style with ✅ / 🔄 / ⬜, a tab row to open a page (e.g. a PR comment), scroll kept between display-only replacements, older noriba shows insert buttons; and the tab-less line description notes that `--display-only` skips the target search.
 - [ ] **Step 6: Commit, push, post review comment**
   Commit: `docs(list): document display-only sidebar lists (#318)`.
 
@@ -242,7 +242,7 @@
 
 - [ ] **Step 1: Write `references/progress-list.md`** (English), stating:
   - Command: `noriba-cli list set --display-only --title "SDD <plan-name>"` with the rows on stdin (title cut to 60 characters).
-  - Rows: one per plan task in plan order — `✅ Task <N>: <name>` (done; `<label><TAB>.superpowers/sdd/<plan-name>/task-<N>-report.md`), `🔄 Task <N>: <name> — <stage>` (stage = `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`), `⬜ Task <N>: <name>`, `⛔ Task <N>: <name> — stopped: <reason in a few words>`; then `Final whole-branch review` and `Finish` rows with the same marks.
+  - Rows: one per plan task in plan order — `✅ Task <N>: <name>` (done; `<label><TAB><URL of the task's review comment on the PR>`, the URL `gh pr comment` prints; no target when there is no PR; never the task report, which Finish deletes with the scratch folder — decided by Yoichiro on 2026-12-03), `🔄 Task <N>: <name> — <stage>` (stage = `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`), `⬜ Task <N>: <name>`, `⛔ Task <N>: <name> — stopped: <reason in a few words>`; then `Final whole-branch review` and `Finish` rows with the same marks.
   - When to replace it: Step 0.3 (start and resume), 1.2, each verdict in 1.4 / 1.5, 1.6, each Phase 2 step, Phase 3 end, any stopping condition (§6).
   - After the end: leave the last state; the human closes it with the pane's close button.
   - Failure is not fatal: if `noriba-cli list set` fails (outside noriba, an older noriba), note it once in the ledger and go on; `progress.md` is the record.

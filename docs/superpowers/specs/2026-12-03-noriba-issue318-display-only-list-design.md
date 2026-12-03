@@ -158,7 +158,7 @@ pub fn set(&mut self, tid, title, rows, display_only: bool) -> u64
 - **`skills/noriba-subagent-driven-development/`**: `references/progress-list.md` を新しく作り、本体の各 Step からは 1 行で参照する。
   - タイトル: `SDD <plan-name>` (60 文字を超えるときは末尾を切る)。
   - 行: タスクごとに 1 行 (`✅` 完了 / `🔄` 作業中 / `⬜` 未着手 / `⛔` 停止)。作業中のタスクには段階とラウンドを付ける (`🔄 Task 3: <name> — Stage 1 review, round 2`)。最後に `Final whole-branch review` と `Finish` の 2 行を置く。
-  - 完了したタスクの行は、`<label><TAB>.superpowers/sdd/<plan-name>/task-<id>-report.md` の形でレポートを開けるようにする。
+  - 完了したタスクの行は、そのタスクのレビュー結果を書いた PR コメントの URL を `<label><TAB><URL>` の形で開けるようにする (`gh pr comment` が出力する URL)。PR がない (GitHub でない、`gh` がない) ときは開く先を付けない。`task-<id>-report.md` は Finish で作業フォルダごと消えるので、開く先にはしない (実装中の 2026-12-03 に洋一郎さんが決定)。
   - 置き換えるタイミング: Step 0.3 (初期化と再開)、1.2 (ワーカー起動)、1.4 / 1.5 (判定のたび)、1.6 (完了)、Phase 2 の各 Step、Phase 3 (終了)、停止条件で止まったとき (`⛔`)。
   - 終わったときは、最後の状態のまま残す。消すのは洋一郎さんが閉じるボタンで行う。
   - `noriba-cli list set` が失敗しても (noriba の外、古い noriba など) SDD は止めない。進捗リストはおまけで、記録の正本は `progress.md`。
