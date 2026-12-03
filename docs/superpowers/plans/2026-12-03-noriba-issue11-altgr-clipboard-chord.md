@@ -36,7 +36,7 @@
 - Modify: `crates/noriba-gui/tests/mouse_clipboard_router.rs` (imports, one constant, two tests)
 - Modify: `crates/noriba-gui/src/shortcut.rs` (`clipboard_mods_match` and its doc comment; the unit test `clipboard_chords_follow_the_scheme`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/noriba-gui/tests/mouse_clipboard_router.rs`:
 - change the import `use noriba_gui::window::{MB_LEFT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};` to `use noriba_gui::window::{MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};`
@@ -81,7 +81,7 @@ fn altgr_shift_v_does_not_paste_on_windows() {
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `cargo test -p noriba-gui --test mouse_clipboard_router altgr`
 
@@ -96,18 +96,18 @@ assertion `left == right` failed: AltGr+Shift+C must not copy
  right: Some("keep")
 ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 In `crates/noriba-gui/src/shortcut.rs`:
 - `clipboard_mods_match`: the Windows arm becomes `ShortcutScheme::Windows => mods.ctrl && mods.shift && !mods.alt,`. The Mac arm is unchanged.
 - Its doc comment becomes: `/// Modifiers of the terminal copy / paste chords: Windows \`Ctrl+Shift\`` / `/// without Alt (AltGr arrives as Ctrl+Alt and types a character, #11),` / `/// Mac \`Cmd\` alone.` (three lines, as the existing two-line comment is formatted).
 - In the unit test `clipboard_chords_follow_the_scheme`: the comment `// Windows: Ctrl+Shift+C/V; Alt is not inspected (pre-mac.4 behavior).` becomes `// Windows: Ctrl+Shift+C/V; with Alt (AltGr) they are not chords (#11).`; the assertion `assert!(is_paste_chord(VK_V, KeyMods { alt: true, ..ctrl_shift() }, ShortcutScheme::Windows));` becomes `assert!(!is_paste_chord(...))` with the same arguments; add right after it the same negative assertion for `is_copy_chord(VK_C, KeyMods { alt: true, ..ctrl_shift() }, ShortcutScheme::Windows)`. Keep rustfmt's layout.
 
-- [ ] **Step 4: Run the tests and both cross-target checks**
+- [x] **Step 4: Run the tests and both cross-target checks**
 
 Run: `cargo test -p noriba-gui --test mouse_clipboard_router` (all pass, the two new tests included), `cargo test -p noriba-gui --lib shortcut` (all pass), `cargo test -p noriba-gui --lib menu` (all pass), `cargo check-win`, `cargo check-mac` (zero warnings), `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit (`fix(input): AltGr+Shift+C / V are not the Windows clipboard chords (#11)`), push `fix/11-altgr-clipboard-chord`, and create the draft PR: `gh pr create --draft --title "Input: AltGr+Shift+C / V no longer copy / paste on Windows" --body-file <file>`, the file starting with `Closes #11.`
 
