@@ -1,6 +1,6 @@
 ---
 name: noriba-list
-description: Put a clickable list in the lower part of the noriba sidebar for the current terminal (`noriba-cli list set`, rows piped on stdin) or remove it (`noriba-cli list clear`). Each row opens a file or a web page in the terminal's viewer when clicked, and has a button that types the row's text at the prompt (except in a `--display-only` list, which has no button). Use it only inside a noriba terminal, when the user asks to show, pin or list things in the sidebar or "in the list" - e.g. "サイドバーに一覧を出して", "Issue の一覧をサイドバーに", "PR をリストに出して", "変更したファイルをリストにして", "検索結果をサイドバーに並べて", "リストを消して", "put the open issues in the sidebar", "list the changed files in the sidebar", "pin these results", "clear the list". Also use it when you want to hand the user a short set of files or links they will open one by one (review targets, failing tests, search hits). Do not use it to open one file or page (that is noriba-viewer) or to print a list in the chat.
+description: Put a clickable list in the lower part of the noriba sidebar for the current terminal (`noriba-cli list set`, rows piped on stdin) or remove it (`noriba-cli list clear`). Each row opens a file or a web page in the terminal's viewer when clicked, and has a button that types the row's text at the prompt (none with `--display-only`). Use it only inside a noriba terminal, when the user asks to show, pin or list things in the sidebar or "in the list" - e.g. "サイドバーに一覧を出して", "Issue の一覧をサイドバーに", "変更したファイルをリストにして", "検索結果をサイドバーに並べて", "リストを消して", "put the open issues in the sidebar", "pin these results", "clear the list". Also use it when you want to hand the user a short set of files or links they will open one by one (review targets, failing tests, search hits). Do not use it to open one file or page (that is noriba-viewer) or to print a list in the chat.
 argument-hint: "[set [--title <TEXT>] [--display-only] [-] | clear]"
 allowed-tools: Bash(noriba-cli list set *), Bash(noriba-cli list clear), Bash(noriba-cli list --help), Bash(noriba-cli list -h), Bash(noriba-cli list set --help), Bash(noriba-cli list clear --help)
 ---
@@ -136,8 +136,9 @@ Use `-` with a producer that goes to the network (`gh`, `curl`): without it,
   viewer (at its line), a URL in the in-app browser. A URL row whose label is
   not the URL itself asks before navigating. A missing file shows "File not
   found".
-- The button at the right of a row (none in a display-only list) types the row's target (for a row without a
-  target, the line) at the terminal's prompt, without Enter.
+- The button at the right of a row (none in a display-only list) types the
+  row's target (for a row without a target, the line) at the terminal's
+  prompt, without Enter.
 - The `×` in the heading removes the list, like `list clear`.
 - The pane is hidden while the sidebar is collapsed or another terminal is
   selected; the list itself stays.
